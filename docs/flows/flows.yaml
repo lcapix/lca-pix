@@ -1468,6 +1468,12 @@ permissions:
   - {id: R177, method: GET, path: /api/books/should-cost, rule: authenticated, expect: *A200}
   - {id: R178, method: POST, path: /api/books/should-cost, rule: authenticated, body: {name: 'Matrix {role}', unit: '1 kWh', as_of: '2024-12-31', lines: [{section: energy, name: Electricity, quantity: 1, unit: kWh, price_from: {kind: market, what: electricity}}]}, expect: *A201, note: 'EIA US industrial average; a reference the caller books do not hold is 400'}
   - {id: R179, method: GET, path: '/api/books/should-cost/{sheetId}', params: {sheetId: $P.books.sheet}, rule: 'org owner or admin', expect: *OW200, not_found: 'Should-cost sheet not found'}
+  # Facility carbon (migrate-213, V2 Phase 4): factors, emission runs, the facility inventory.
+  - {id: R180, method: GET, path: /api/books/ghg-factors, rule: authenticated, expect: *A200, note: 'EPA hub 2025 fuels and eGRID2023 subregions, seeded once per organisation'}
+  - {id: R181, method: POST, path: /api/books/ghg-factors, rule: authenticated, body: {activity: propane, scope: 1, unit: gal, co2_kg: '5.72', ch4_kg: '0.00027', n2o_kg: '0.00005', valid_from: '2024-01-01', source: 'EPA GHG Emission Factors Hub 2025, Table 1: Propane, per gallon'}, expect: *A201, note: 'a second factor in force for the same activity, region and unit is 409'}
+  - {id: R182, method: GET, path: /api/books/emission-runs, rule: authenticated, expect: *A200}
+  - {id: R183, method: POST, path: /api/books/emission-runs, rule: authenticated, body: {period_from: '2024-01-01', period_to: '2024-12-31'}, expect: *A201, note: 'each caller runs their own books; lines without a factor are listed, never zero'}
+  - {id: R184, method: GET, path: '/api/books/facility-inventory?from=2024-01-01&to=2024-12-31', rule: authenticated, expect: *A200}
   - {id: R81, method: GET, path: /api/orgs, rule: authenticated, expect: *A200, note: 'the caller own organisations and the current one'}
   - {id: R82, method: PUT, path: /api/orgs/current/settings, rule: authenticated, body: {currency: USD}, expect: *A200, note: 'each caller owns their own organisation, the current one until they switch; a member who is not owner or admin gets 403'}
   - {id: R83, method: GET, path: /api/orgs/current/settings, rule: authenticated, expect: *A200, note: 'read under row-level security (withOrg)'}

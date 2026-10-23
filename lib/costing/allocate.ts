@@ -129,6 +129,8 @@ export interface ActivityRate {
 export function activityRate(
   centre: { cost_center_id: number; currency: string; pool: string },
   capacity: { driver: string; practical_capacity: number; used: number },
+  /** Money to the cent; kg CO2e (a carbon run) to the gram. */
+  places = 2,
 ): ActivityRate {
   if (!(capacity.practical_capacity > 0)) throw new Error('Practical capacity is more than zero.')
   if (capacity.used > capacity.practical_capacity) {
@@ -136,16 +138,16 @@ export function activityRate(
   }
   const pool = money(centre.pool)!
   const rate = pool.div(money(capacity.practical_capacity)!)
-  const used = rate.times(money(capacity.used)!).toDecimalPlaces(2)
+  const used = rate.times(money(capacity.used)!).toDecimalPlaces(places)
   return {
     cost_center_id: centre.cost_center_id,
     currency: centre.currency,
-    pool: toDb(pool, 2)!,
+    pool: toDb(pool, places)!,
     driver: capacity.driver,
     practical_capacity: capacity.practical_capacity,
     used: capacity.used,
     rate: toDb(rate)!,
-    used_cost: toDb(used, 2)!,
-    unused_cost: toDb(pool.minus(used), 2)!,
+    used_cost: toDb(used, places)!,
+    unused_cost: toDb(pool.minus(used), places)!,
   }
 }

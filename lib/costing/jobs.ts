@@ -127,9 +127,12 @@ export async function listJobs(conn: Conn, orgId: number, jobId?: number) {
       WHERE org_id = ? AND job_id = ANY(?::integer[]) GROUP BY job_id, is_rework, (charge_id IS NOT NULL)`,
     [orgId, ids],
   )
-  const charges = await rowsOf(conn, `SELECT result FROM job_charges WHERE org_id = ?`, [orgId])
-  const charged = (jid: number) =>
-    charges.flatMap((c) => ((typeof c.result === 'string' ? JSON.parse(c.result) : c.result).jobs ?? []) as any[]).filter((x) => Number(x.job_id) === jid)
+  const charges = await rowsOf(conn, `SELECT result, basis FROM job_charges WHERE org_id = ?`, [orgId])
+  const charged = (jid: number, basis: 'cost' | 'carbon' = 'cost') =>
+    charges
+      .filter((c) => String(c.basis) === basis)
+      .flatMap((c) => ((typeof c.result === 'string' ? JSON.parse(c.result) : c.result).jobs ?? []) as any[])
+      .filter((x) => Number(x.job_id) === jid)
   return jobs.map((j) => {
     const jid = Number(j.job_id)
     const mine = ledger.filter((l) => Number(l.job_id) === jid)
@@ -142,6 +145,8 @@ export async function listJobs(conn: Conn, orgId: number, jobId?: number) {
       const wipValue = of.reduce((t, l) => t.plus(money(String(l.wip ?? 0))!), zero())
       return { currency: cur, cost: toDb(cost, 2)!, revenue: toDb(revenue, 2)!, margin: toDb(revenue.minus(cost), 2)!, kg_co2e: toDb(kg, 3)!, work_in_process: toDb(wipValue, 2)! }
     })
+    // The footprint per unit of the job's quantity: its carbon (stock issued, hours charged for carbon) over its units.
+    const jobKg = mine.filter((l) => l.account_type === 'asset' || l.account_type === 'expense').reduce((t, l) => t.plus(money(String(l.kg ?? 0))!), zero())
     const mat = material.filter((m) => Number(m.job_id) === jid)
     const h = hours.filter((x) => Number(x.job_id) === jid)
     const sumH = (pred: (x: any) => boolean) => toDb(h.filter(pred).reduce((t, x) => t.plus(money(String(x.q))!), zero()), 4)!
@@ -174,7 +179,12 @@ export async function listJobs(conn: Conn, orgId: number, jobId?: number) {
         rework: sumH((x) => flag(x.is_rework)),
         charged_cost: toDb(ch.reduce((t, x) => t.plus(money(x.charged)!), zero()), 2)!,
         rework_cost: toDb(ch.filter((x) => x.is_rework).reduce((t, x) => t.plus(money(x.charged)!), zero()), 2)!,
+        charged_kg_co2e: toDb(charged(jid, 'carbon').reduce((t, x) => t.plus(money(x.charged)!), zero()), 3)!,
       },
+      footprint:
+        j.quantity === null
+          ? null
+          : { kg_co2e: toDb(jobKg, 3)!, per_unit: toDb(jobKg.div(money(String(j.quantity))!), 8)!, unit: j.unit ?? null, uncounted_material: mat.some((m) => !money(String(m.uncounted))!.isZero()) },
       material: mat.map((m) => ({
         item_id: Number(m.item_id),
         item_name: String(m.item_name),
@@ -250,21 +260,33 @@ interface RunRate {
 async function costRun(conn: Conn, orgId: number, runId: number) {
   const [r] = await rowsOf(conn, `SELECT run_id, basis, period_from::text AS period_from, period_to::text AS period_to, result FROM allocation_runs WHERE run_id = ? AND org_id = ?`, [runId, orgId])
   if (!r) return null
-  if (String(r.basis) !== 'cost') throw new BooksError('Hours are charged at a cost run\'s activity rates, not a carbon run\'s.')
   const result = typeof r.result === 'string' ? JSON.parse(r.result) : r.result
   const rates: RunRate[] = ((result.activity_rates ?? []) as any[]).filter((x) => x.rate !== undefined && !x.error)
-  return { run_id: Number(r.run_id), period_from: String(r.period_from), period_to: String(r.period_to), lines: result.lines as Array<{ cost_center_id: number; account_id: number; currency: string; amount: string }>, rates, reconciliation: result.reconciliation }
+  return {
+    run_id: Number(r.run_id),
+    basis: String(r.basis) as 'cost' | 'carbon',
+    period_from: String(r.period_from),
+    period_to: String(r.period_to),
+    lines: result.lines as Array<{ cost_center_id: number; account_id: number; currency: string; amount: string }>,
+    rates,
+    reconciliation: result.reconciliation,
+  }
 }
 
 /**
- * Charge the hours recorded in a cost run's period, not yet charged, at the
- * run's activity rates: one entry dated the period's end. Null when the run
- * is not in these books; `charged: []` when there is nothing to charge.
+ * Charge the hours recorded in a run's period, not yet charged on its basis,
+ * at the run's activity rates: one entry dated the period's end. A cost run
+ * charges money; a carbon run charges kg CO2e (carbon-only lines), apart, so
+ * an hour is charged once for each. Null when the run is not in these books;
+ * `charged: []` when there is nothing to charge.
  */
 export async function chargeJobs(conn: Conn, orgId: number, userId: number, b: z.infer<typeof ChargeBody>) {
   const run = await costRun(conn, orgId, b.run_id)
   if (!run) return null
   const acc = await jobAccounts(conn, orgId)
+  const carbon = run.basis === 'carbon'
+  const mark = carbon ? 'carbon_charge_id' : 'charge_id'
+  const places = carbon ? 3 : 2
   const lines: LineInput[] = []
   const centres: any[] = []
   const jobs: any[] = []
@@ -273,13 +295,13 @@ export async function chargeJobs(conn: Conn, orgId: number, userId: number, b: z
     const rows = await rowsOf(
       conn,
       `SELECT hours_id, job_id, quantity, is_rework FROM job_hours
-        WHERE org_id = ? AND cost_center_id = ? AND driver = ? AND work_date BETWEEN ?::date AND ?::date AND charge_id IS NULL ORDER BY hours_id FOR UPDATE`,
+        WHERE org_id = ? AND cost_center_id = ? AND driver = ? AND work_date BETWEEN ?::date AND ?::date AND ${mark} IS NULL ORDER BY hours_id FOR UPDATE`,
       [orgId, r.cost_center_id, r.driver, run.period_from, run.period_to],
     )
     if (!rows.length) continue
     const [before] = await rowsOf(
       conn,
-      `SELECT coalesce(SUM(h.quantity), 0) AS q FROM job_hours h JOIN job_charges c ON c.charge_id = h.charge_id AND c.org_id = h.org_id
+      `SELECT coalesce(SUM(h.quantity), 0) AS q FROM job_hours h JOIN job_charges c ON c.charge_id = h.${mark} AND c.org_id = h.org_id
         WHERE h.org_id = ? AND c.run_id = ? AND h.cost_center_id = ? AND h.driver = ?`,
       [orgId, run.run_id, r.cost_center_id, r.driver],
     )
@@ -298,27 +320,38 @@ export async function chargeJobs(conn: Conn, orgId: number, userId: number, b: z
     }
     let centreTotal = zero()
     for (const g of groups.values()) {
-      const amt = g.hours.times(rate).toDecimalPlaces(2)
+      const amt = g.hours.times(rate).toDecimalPlaces(places)
       if (amt.isZero()) continue
       centreTotal = centreTotal.plus(amt)
-      lines.push({
-        accountId: acc.wip, costCenterId: r.cost_center_id, jobId: g.job_id, currency: r.currency, debit: toDb(amt, 2)!,
-        memo: `${toDb(g.hours, 4)} ${r.driver}${g.is_rework ? ' (rework)' : ''} at ${r.rate}`,
-      })
-      jobs.push({ job_id: g.job_id, cost_center_id: r.cost_center_id, is_rework: g.is_rework, hours: toDb(g.hours, 4), charged: toDb(amt, 2), currency: r.currency })
+      const memo = `${toDb(g.hours, 4)} ${r.driver}${g.is_rework ? ' (rework)' : ''} at ${r.rate}${carbon ? ' kg CO2e' : ''}`
+      lines.push(
+        carbon
+          ? { accountId: acc.wip, costCenterId: r.cost_center_id, jobId: g.job_id, kgCo2e: amt.toNumber(), memo }
+          : { accountId: acc.wip, costCenterId: r.cost_center_id, jobId: g.job_id, currency: r.currency, debit: toDb(amt, 2)!, memo },
+      )
+      jobs.push({ job_id: g.job_id, cost_center_id: r.cost_center_id, is_rework: g.is_rework, hours: toDb(g.hours, 4), charged: toDb(amt, places), currency: r.currency })
     }
-    if (!centreTotal.isZero()) lines.push({ accountId: acc.applied, costCenterId: r.cost_center_id, currency: r.currency, credit: toDb(centreTotal, 2)!, memo: `Applied to jobs at ${r.rate} per ${r.driver}` })
-    centres.push({ cost_center_id: r.cost_center_id, currency: r.currency, driver: r.driver, rate: r.rate, practical_capacity: r.practical_capacity, hours: toDb(total.minus(money(String(before.q))!), 4), charged: toDb(centreTotal, 2) })
+    if (!centreTotal.isZero()) {
+      const memo = `Applied to jobs at ${r.rate} per ${r.driver}`
+      lines.push(
+        carbon
+          ? { accountId: acc.applied, costCenterId: r.cost_center_id, kgCo2e: centreTotal.negated().toNumber(), memo }
+          : { accountId: acc.applied, costCenterId: r.cost_center_id, currency: r.currency, credit: toDb(centreTotal, 2)!, memo },
+      )
+    }
+    centres.push({ cost_center_id: r.cost_center_id, currency: r.currency, driver: r.driver, rate: r.rate, practical_capacity: r.practical_capacity, hours: toDb(total.minus(money(String(before.q))!), 4), charged: toDb(centreTotal, places) })
   }
-  if (!hourIds.length) return { run_id: run.run_id, charge_id: null, entry_id: null, centres: [], charged: [] }
-  const entryId = lines.length ? await postEntry(conn, orgId, { postingDate: run.period_to, memo: `Hours charged to jobs, ${run.period_from} to ${run.period_to} (allocation run ${run.run_id})`, lines }) : null
+  if (!hourIds.length) return { run_id: run.run_id, basis: run.basis, charge_id: null, entry_id: null, centres: [], charged: [] }
+  const entryId = lines.length
+    ? await postEntry(conn, orgId, { postingDate: run.period_to, memo: `Hours charged to jobs${carbon ? ' (carbon)' : ''}, ${run.period_from} to ${run.period_to} (allocation run ${run.run_id})`, lines })
+    : null
   const [res] = await conn.query(
-    `INSERT INTO job_charges (org_id, run_id, period_from, period_to, entry_id, result, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, run.run_id, run.period_from, run.period_to, entryId, JSON.stringify({ centres, jobs }), userId],
+    `INSERT INTO job_charges (org_id, run_id, basis, period_from, period_to, entry_id, result, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [orgId, run.run_id, run.basis, run.period_from, run.period_to, entryId, JSON.stringify({ centres, jobs }), userId],
   )
   const chargeId = Number((res as any).insertId)
-  await conn.query(`UPDATE job_hours SET charge_id = ? WHERE org_id = ? AND hours_id = ANY(?::integer[])`, [chargeId, orgId, hourIds])
-  return { run_id: run.run_id, charge_id: chargeId, entry_id: entryId, centres, charged: jobs }
+  await conn.query(`UPDATE job_hours SET ${mark} = ? WHERE org_id = ? AND hours_id = ANY(?::integer[])`, [chargeId, orgId, hourIds])
+  return { run_id: run.run_id, basis: run.basis, charge_id: chargeId, entry_id: entryId, centres, charged: jobs }
 }
 
 export async function listCharges(conn: Conn, orgId: number) {
@@ -434,39 +467,45 @@ export async function margins(conn: Conn, orgId: number) {
 }
 
 /**
- * For a cost run's period: the ledger's cost (expense lines, less the
- * accounts that move cost to jobs, plus costs posted straight to jobs) against
- * job costs + unused capacity + overhead. Null when the run is not in these books.
+ * For a run's period: the ledger's cost (or, for a carbon run, its kg CO2e:
+ * expense lines less the accounts that move to jobs, plus what was posted
+ * straight to jobs) against job costs + unused capacity + overhead. Null when
+ * the run is not in these books.
  */
 export async function costReconciliation(conn: Conn, orgId: number, runId: number) {
   const run = await costRun(conn, orgId, runId)
   if (!run) return null
+  const carbon = run.basis === 'carbon'
+  const places = carbon ? 3 : 2
+  // What a line adds: money (debit less credit), or its kg CO2e; the "currency" a carbon run reports in.
+  const amount = carbon ? 'coalesce(SUM(l.kg_co2e), 0)' : 'SUM(l.debit) - SUM(l.credit)'
+  const currency = carbon ? `'kg CO2e'` : 'l.currency'
   const transfers = await transferAccounts(conn, orgId)
   const chargeEntries = (await rowsOf(conn, `SELECT entry_id FROM job_charges WHERE org_id = ? AND run_id = ? AND entry_id IS NOT NULL`, [orgId, run.run_id])).map((r) => Number(r.entry_id))
   const allCharges = (await rowsOf(conn, `SELECT entry_id FROM job_charges WHERE org_id = ? AND entry_id IS NOT NULL`, [orgId])).map((r) => Number(r.entry_id))
   const closings = (await rowsOf(conn, `SELECT entry_id, reopen_entry_id FROM job_closings WHERE org_id = ?`, [orgId])).flatMap((r) => [r.entry_id, r.reopen_entry_id]).filter((v) => v !== null).map(Number)
   const expense = await rowsOf(
     conn,
-    `SELECT l.currency, SUM(l.debit) - SUM(l.credit) AS net FROM journal_lines l JOIN journal_entries e ON e.entry_id = l.entry_id AND e.org_id = l.org_id
+    `SELECT ${currency} AS currency, ${amount} AS net FROM journal_lines l JOIN journal_entries e ON e.entry_id = l.entry_id AND e.org_id = l.org_id
        JOIN gl_accounts a ON a.account_id = l.account_id AND a.org_id = l.org_id
       WHERE l.org_id = ? AND a.account_type = 'expense' AND l.job_id IS NULL AND l.account_id <> ALL(?::integer[]) AND e.posting_date BETWEEN ?::date AND ?::date
-      GROUP BY l.currency`,
+      GROUP BY 1`,
     [orgId, transfers, run.period_from, run.period_to],
   )
-  // Costs posted straight to jobs in the period: stock issued, a vendor's bill line naming a job; not charges, not closings.
+  // Posted straight to jobs in the period: stock issued, a vendor's bill line naming a job; not charges, not closings.
   const direct = await rowsOf(
     conn,
-    `SELECT l.currency, SUM(l.debit) - SUM(l.credit) AS net FROM journal_lines l JOIN journal_entries e ON e.entry_id = l.entry_id AND e.org_id = l.org_id
+    `SELECT ${currency} AS currency, ${amount} AS net FROM journal_lines l JOIN journal_entries e ON e.entry_id = l.entry_id AND e.org_id = l.org_id
        JOIN gl_accounts a ON a.account_id = l.account_id AND a.org_id = l.org_id
       WHERE l.org_id = ? AND a.account_type IN ('asset', 'expense') AND l.job_id IS NOT NULL AND e.posting_date BETWEEN ?::date AND ?::date
         AND l.entry_id <> ALL(?::integer[])
-      GROUP BY l.currency`,
+      GROUP BY 1`,
     [orgId, run.period_from, run.period_to, [...allCharges, ...closings]],
   )
   const charged = await rowsOf(
     conn,
-    `SELECT l.currency, SUM(l.debit) - SUM(l.credit) AS net FROM journal_lines l
-      WHERE l.org_id = ? AND l.job_id IS NOT NULL AND l.entry_id = ANY(?::integer[]) GROUP BY l.currency`,
+    `SELECT ${currency} AS currency, ${amount} AS net FROM journal_lines l
+      WHERE l.org_id = ? AND l.job_id IS NOT NULL AND l.entry_id = ANY(?::integer[]) GROUP BY 1`,
     [orgId, chargeEntries],
   )
   const chargedBy = new Map<string, Money>()
@@ -482,6 +521,7 @@ export async function costReconciliation(conn: Conn, orgId: number, runId: numbe
   const centres = [...new Set(run.lines.map((l) => l.cost_center_id))]
   return {
     run_id: run.run_id,
+    basis: run.basis,
     period_from: run.period_from,
     period_to: run.period_to,
     by_currency: currencies.map((cur) => {
@@ -493,16 +533,16 @@ export async function costReconciliation(conn: Conn, orgId: number, runId: numbe
       const jobs = pick(direct, cur).plus(pick(charged, cur))
       return {
         currency: cur,
-        ledger: toDb(ledger, 2)!,
-        jobs: toDb(jobs, 2)!,
-        unused_capacity: toDb(unused, 2)!,
-        overhead: toDb(overhead, 2)!,
-        difference: toDb(ledger.minus(jobs).minus(unused).minus(overhead), 2)!,
+        ledger: toDb(ledger, places)!,
+        jobs: toDb(jobs, places)!,
+        unused_capacity: toDb(unused, places)!,
+        overhead: toDb(overhead, places)!,
+        difference: toDb(ledger.minus(jobs).minus(unused).minus(overhead), places)!,
         centres: pools.map((p) => ({
           cost_center_id: p.cost_center_id,
-          pool: toDb(p.pool, 2)!,
+          pool: toDb(p.pool, places)!,
           rated: rated.has(p.cost_center_id),
-          charged: toDb(chargedBy.get(`${p.cost_center_id}|${cur}`) ?? zero(), 2)!,
+          charged: toDb(chargedBy.get(`${p.cost_center_id}|${cur}`) ?? zero(), places)!,
         })),
       }
     }),

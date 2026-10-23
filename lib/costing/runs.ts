@@ -102,6 +102,18 @@ export function monthsIn(from: string, to: string): number {
   return (ty - fy) * 12 + (tm - fm) + 1
 }
 
+/** Which ISO 14044 allocation step a key is: a physical relationship (energy, machine or labour time, area, the peak) or another (headcount, a fixed share). */
+export const ISO_STEP: Readonly<Record<string, 'physical relationship' | 'other relationship'>> = {
+  kWh: 'physical relationship',
+  peak_share: 'physical relationship',
+  machine_h: 'physical relationship',
+  labor_h: 'physical relationship',
+  area: 'physical relationship',
+  headcount: 'other relationship',
+  fixed_share: 'other relationship',
+  other: 'other relationship',
+}
+
 /**
  * Accounts that only move cost between a centre and its jobs (cost applied to
  * jobs, jobs delivered): never part of a centre's pool, or a run after the
@@ -136,13 +148,14 @@ export async function runAllocation(conn: Conn, orgId: number, userId: number, b
   )
     .map((r) => ({ cost_center_id: Number(r.cost_center_id), account_id: Number(r.account_id), currency: String(r.currency), amount: toDb(money(String(r.amount)), basis === 'cost' ? 2 : 3)! }))
     .filter((l) => !money(l.amount)!.isZero())
-  const rules: Rule[] = (await listRules(conn, orgId, basis))
-    .filter((r) => r.is_active)
+  const active = (await listRules(conn, orgId, basis)).filter((r) => r.is_active)
+  const keyKind = new Map(active.map((r) => [r.rule_id, String(r.key_kind)]))
+  const rules: Rule[] = active
     .map((r) => ({ rule_id: r.rule_id, from_center_id: r.from_center_id, account_ids: r.account_ids, shares: r.shares.map((s: { to_center_id: number; key_quantity: number }) => ({ to_center_id: s.to_center_id, key: s.key_quantity })) }))
   const result = allocate(pool, rules, basis === 'cost' ? 2 : 3)
-  // Activity rates for cost runs, where a centre has a capacity in force at the period's end.
+  // Activity rates (money, or kg CO2e for a carbon run), where a centre has a capacity in force at the period's end.
   const rates: unknown[] = []
-  if (basis === 'cost') {
+  {
     const months = monthsIn(body.period_from, body.period_to)
     const caps = (await listCapacity(conn, orgId)).filter((c) => c.valid_from <= body.period_to && (c.valid_to === null || c.valid_to >= body.period_to))
     for (const c of caps) {
@@ -155,7 +168,8 @@ export async function runAllocation(conn: Conn, orgId: number, userId: number, b
           [orgId, c.cost_center_id, c.driver, body.period_from, body.period_to],
         )
         try {
-          rates.push(activityRate({ cost_center_id: c.cost_center_id, currency: cur, pool: toDb(poolAmt, 2)! }, { driver: c.driver, practical_capacity: (c.practical_capacity * months) / c.per_months, used: Number(used.used) }))
+          const places = basis === 'cost' ? 2 : 3
+          rates.push(activityRate({ cost_center_id: c.cost_center_id, currency: cur, pool: toDb(poolAmt, places)! }, { driver: c.driver, practical_capacity: (c.practical_capacity * months) / c.per_months, used: Number(used.used) }, places))
         } catch (e: any) {
           rates.push({ cost_center_id: c.cost_center_id, currency: cur, driver: c.driver, error: String(e.message) })
         }
@@ -163,7 +177,10 @@ export async function runAllocation(conn: Conn, orgId: number, userId: number, b
     }
   }
   const reconciled = result.reconciliation.every((r) => money(r.difference)!.isZero())
-  const stored = { ...result, activity_rates: rates }
+  // ISO 14044 4.3.4.2: avoid allocation by subdividing, then allocate by physical relationships, then by
+  // other relationships (such as economic value). A carbon run says which step each of its keys is.
+  const iso = basis === 'carbon' ? rules.map((r) => ({ rule_id: r.rule_id, key_kind: keyKind.get(r.rule_id), step: ISO_STEP[keyKind.get(r.rule_id) ?? 'other'] })) : undefined
+  const stored = { ...result, activity_rates: rates, ...(iso ? { iso_14044: iso } : {}) }
   const [res] = await conn.query(
     `INSERT INTO allocation_runs (org_id, basis, period_from, period_to, result, reconciled, run_by) VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [orgId, basis, body.period_from, body.period_to, JSON.stringify(stored), reconciled, userId],

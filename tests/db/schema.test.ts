@@ -252,6 +252,7 @@ describe('schema after the baseline and every migration', () => {
     // invoices changed only by a void, allocations and bank matches within their sums.
     // migrate-209 (stock): a move's own facts are never edited and a move is never deleted.
     // migrate-210 (assets): an asset's usage spans never overlap.
+    // migrate-213 (carbon): two factors for one activity, region and unit are never in force on one day.
     expect(triggers.filter((r) => r.fn !== 'set_updated_at').map((r) => `${r.t}: ${r.fn}`)).toEqual([
       'account: lcapix_account_org',
       'asset_usage: lcapix_usage_window',
@@ -260,6 +261,7 @@ describe('schema after the baseline and every migration', () => {
       'bills: lcapix_void_only',
       'center_capacity: lcapix_capacity_window',
       'fiscal_periods: lcapix_period_no_overlap',
+      'ghg_factors: lcapix_factor_window',
       'invoices: lcapix_credit_note_applies',
       'invoices: lcapix_void_only',
       'journal_entries: lcapix_entry_append_only',
@@ -291,6 +293,7 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_entry_balanced',
       'lcapix_entry_log_override',
       'lcapix_entry_post',
+      'lcapix_factor_window',
       'lcapix_invoice_open',
       'lcapix_line_append_only',
       'lcapix_match_check',

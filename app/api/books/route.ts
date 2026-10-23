@@ -11,6 +11,7 @@ import { seedSite } from '@/lib/ledger/sites';
 import { ensureControlAccounts } from '@/lib/ledger/payables';
 import { ensureStockAccounts } from '@/lib/costing/inventory';
 import { ensureJobAccounts } from '@/lib/costing/jobs';
+import { seedFactors } from '@/lib/carbon/emissions';
 
 export async function GET(request: NextRequest) {
   try {
@@ -34,6 +35,7 @@ export async function POST(request: NextRequest) {
       await ensureControlAccounts(conn, orgId);
       await ensureStockAccounts(conn, orgId);
       await ensureJobAccounts(conn, orgId);
+      await seedFactors(conn, orgId);
       const year = await fiscalYearOf(conn, orgId, new Date());
       const periods = await openFiscalYear(conn, orgId, year);
       return { added: { accounts, site, periods }, fiscal_year: year, books: await booksStatus(conn, orgId) };
