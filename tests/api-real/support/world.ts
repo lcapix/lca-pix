@@ -166,6 +166,8 @@ export interface Books {
   /** migrate-209: Odoo's AVCO example product, received 8 for $10/unit on 2024-03-01 into the world's location. */
   item: number;
   location: number;
+  /** migrate-210: IRS Pub 946's office furniture, $10,000, 7-year property, placed in service 2025-08-11, nothing posted. */
+  asset: number;
 }
 
 /** Set up `u`'s books and post one entry; `memo` is a secret of that tenant. */
@@ -198,7 +200,7 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
     'plant accounts',
   ).json.plant_accounts[0].plant_account_id;
   // Payables and the bank on the standards' examples (migrate-204): their own years.
-  for (const year of [2017, 1999, 2024]) expectStatus(await api.post('/api/books/periods', { token: u.token, json: { year } }), 200, `year ${year}`);
+  for (const year of [2017, 1999, 2024, 2025]) expectStatus(await api.post('/api/books/periods', { token: u.token, json: { year } }), 200, `year ${year}`);
   const created = async (url: string, json: unknown, key: string) =>
     expectStatus(await api.post(url, { token: u.token, json }), 201, url).json[key];
   const vendor = (await created('/api/books/vendors', { name: BASE_EXAMPLE.supplier }, 'vendor')).id;
@@ -254,7 +256,12 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
   const item = (await created('/api/books/stock-items', { item_name: 'Odoo AVCO example product', stock_unit: 'each' }, 'item')).item_id;
   const location = (await created('/api/books/stock-locations', { location_name: 'Stores' }, 'locations'))[0].location_id;
   await created('/api/books/stock-receipts', { move_date: '2024-03-01', location_id: location, lines: [{ item_id: item, quantity: 8, amount: '80.00' }] }, 'receipt');
+  // IRS Publication 946's worked example: office furniture, 7-year property, $10,000, August 11, 2025.
+  const asset = (await created('/api/books/assets', {
+    asset_name: 'Office furniture (IRS Pub 946 example)', acquired_on: '2025-08-11', cost: '10000.00', method: 'straight_line', life_months: 84, macrs_class: '7-year',
+  }, 'asset')).asset_id;
   return {
+    asset: Number(asset),
     item: Number(item),
     location: Number(location),
     rateCard: Number(rateCard),

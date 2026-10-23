@@ -103,7 +103,7 @@ export function valueMoves(moves: MoveIn[], opts: { allowNegative: boolean; cust
       q = counted.minus(qty)
     }
     if (OUT_KINDS.includes(m.kind) && !q.isNegative()) throw new StockError(`A move of kind ${m.kind} takes stock out (a negative quantity).`)
-    if ((m.kind === 'receipt' || m.kind === 'customer_in') && !q.isPositive()) throw new StockError(`A ${m.kind === 'receipt' ? 'receipt' : 'customer delivery'} brings stock in (a positive quantity).`)
+    if ((m.kind === 'receipt' || m.kind === 'customer_in') && !q.greaterThan(0)) throw new StockError(`A ${m.kind === 'receipt' ? 'receipt' : 'customer delivery'} brings stock in (a positive quantity).`)
 
     if (opts.customerOwned) {
       if (m.kind !== 'customer_in' && m.kind !== 'customer_out' && m.kind !== 'count') throw new StockError('Customer-owned material only comes in from and goes back to its customer, or is counted.')
@@ -132,7 +132,7 @@ export function valueMoves(moves: MoveIn[], opts: { allowNegative: boolean; cust
       mv = v
       mk = k === null ? null : k.toDecimalPlaces(K)
       mu = k === null ? q : zero()
-      if (!qty.isPositive()) {
+      if (!qty.greaterThan(0)) {
         // Into stock at or below zero: the average resets to this receipt's own (ERPNext).
         const after = qty.plus(q)
         const valueAfter = after.times(v).div(q).toDecimalPlaces(V)
@@ -151,7 +151,7 @@ export function valueMoves(moves: MoveIn[], opts: { allowNegative: boolean; cust
       }
     } else if (q.isZero()) {
       // A count that matches the shelf moves nothing.
-    } else if (q.isPositive()) {
+    } else if (q.greaterThan(0)) {
       // A count above what the chain had: in at the average; with no average yet, it needs a cost (a receipt).
       const a = average()
       if (!a) throw new StockError(`A count that adds ${what} before any receipt has no cost to take: enter it as a receipt with its value.`)

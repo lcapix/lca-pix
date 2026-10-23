@@ -246,13 +246,17 @@ export async function reverseEntry(conn: Conn, orgId: number, entryId: number, p
   if (!entry) return null
   if (flag(entry.is_cancelled)) throw new BooksError('This entry is already reversed.')
   if (entry.reverses_entry_id !== null) throw new BooksError('This entry is a reversal; post a new entry instead.')
-  // Stock and the ledger stay equal: a stock move's entry is answered by another move.
+  // Stock and the asset register stay equal to the ledger: their entries are answered by their own records.
   const [owned] = await rowsOf(
     conn,
-    `SELECT 1 AS x FROM stock_moves WHERE org_id = ? AND entry_id = ? UNION ALL SELECT 1 FROM stock_revaluations WHERE org_id = ? AND entry_id = ? LIMIT 1`,
-    [orgId, entryId, orgId, entryId],
+    `SELECT 'stock' AS by FROM stock_moves WHERE org_id = ? AND entry_id = ?
+     UNION ALL SELECT 'stock' FROM stock_revaluations WHERE org_id = ? AND entry_id = ?
+     UNION ALL SELECT 'asset' FROM asset_depreciation WHERE org_id = ? AND entry_id = ?
+     UNION ALL SELECT 'asset' FROM assets WHERE org_id = ? AND disposal_entry_id = ? LIMIT 1`,
+    [orgId, entryId, orgId, entryId, orgId, entryId, orgId, entryId],
   )
-  if (owned) throw new BooksError('A stock move posted this entry: record a return, a count or scrap instead, so the stock and the ledger stay equal.')
+  if (owned?.by === 'stock') throw new BooksError('A stock move posted this entry: record a return, a count or scrap instead, so the stock and the ledger stay equal.')
+  if (owned) throw new BooksError('The asset register posted this entry (depreciation or a disposal): it is not reversed by hand, so the register and the ledger stay equal.')
   const lines = await rowsOf(
     conn,
     `SELECT account_id, cost_center_id, job_id, debit, credit, currency, quantity, unit, kg_co2e, memo FROM journal_lines WHERE entry_id = ? AND org_id = ? ORDER BY line_id`,

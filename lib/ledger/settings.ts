@@ -1,0 +1,68 @@
+// The books' settings (V2 Phases 3d and 3e), on org_settings: whether stock
+// may go below zero (off unless the organisation turns it on; RIGOUR.md 3),
+// the accounts stock posts to, and the capitalisation threshold (by default
+// $2,500, the IRS de minimis safe harbor per invoice or item for a taxpayer
+// without an applicable financial statement; $5,000 with one).
+
+import { z } from 'zod'
+import { money, toDb } from '@/lib/exact-money'
+import { BooksError, type Conn } from './books'
+
+const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
+  const [rows] = await conn.query(sql, params)
+  return rows as any[]
+}
+const id = z.number().int().positive()
+
+export const SettingsBody = z
+  .object({
+    allow_negative_stock: z.boolean().optional(),
+    grni_account_id: id.optional(),
+    stock_adjustment_account_id: id.optional(),
+    wip_account_id: id.optional(),
+    capitalization_threshold: z.union([z.string(), z.number()]).optional(),
+  })
+  .strict()
+
+export async function booksSettings(conn: Conn, orgId: number) {
+  const [s] = await rowsOf(
+    conn,
+    `SELECT allow_negative_stock, grni_account_id, stock_adjustment_account_id, wip_account_id, default_cost_center_id, capitalization_threshold, fiscal_year_start_month
+       FROM org_settings WHERE org_id = ?`,
+    [orgId],
+  )
+  const n = (v: unknown) => (v === null || v === undefined ? null : Number(v))
+  return {
+    allow_negative_stock: s?.allow_negative_stock === true || Number(s?.allow_negative_stock) === 1,
+    grni_account_id: n(s?.grni_account_id),
+    stock_adjustment_account_id: n(s?.stock_adjustment_account_id),
+    wip_account_id: n(s?.wip_account_id),
+    default_cost_center_id: n(s?.default_cost_center_id),
+    capitalization_threshold: toDb(money(s ? String(s.capitalization_threshold) : '2500'), 2)!,
+    fiscal_year_start_month: Number(s?.fiscal_year_start_month ?? 1),
+  }
+}
+
+export async function setBooksSettings(conn: Conn, orgId: number, b: z.infer<typeof SettingsBody>) {
+  let threshold: string | null = null
+  if (b.capitalization_threshold !== undefined) {
+    let m
+    try {
+      m = money(b.capitalization_threshold)
+    } catch {
+      m = null
+    }
+    if (m === null || m.isNegative() || m.decimalPlaces() > 2) throw new BooksError('capitalization_threshold: an amount in cents, zero or more.')
+    threshold = toDb(m, 2)
+  }
+  await conn.query(
+    `UPDATE org_settings SET
+       allow_negative_stock = coalesce(?::boolean, allow_negative_stock),
+       grni_account_id = coalesce(?::integer, grni_account_id),
+       stock_adjustment_account_id = coalesce(?::integer, stock_adjustment_account_id),
+       wip_account_id = coalesce(?::integer, wip_account_id),
+       capitalization_threshold = coalesce(?::numeric, capitalization_threshold)
+     WHERE org_id = ?`,
+    [b.allow_negative_stock ?? null, b.grni_account_id ?? null, b.stock_adjustment_account_id ?? null, b.wip_account_id ?? null, threshold, orgId],
+  )
+}

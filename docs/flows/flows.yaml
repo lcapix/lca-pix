@@ -1432,9 +1432,9 @@ permissions:
   - {id: R145, method: POST, path: /api/books/capacity, rule: 'org owner or admin', body: {cost_center_id: $P.books.costCenter, driver: 'h', valid_from: '2024-01-01', valid_to: '2024-12-31', practical_capacity: 2080, per_months: 12, source: 'DOE ITAC WV0661 annual production hours'}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'an overlapping window for the same centre and driver is 409'}
   - {id: R146, method: GET, path: /api/books/allocation-runs, rule: authenticated, expect: *A200}
   - {id: R147, method: POST, path: /api/books/allocation-runs, rule: authenticated, body: {period_from: '2024-01-01', period_to: '2024-12-31'}, expect: *A201, note: 'each caller runs their own books; reconciled is false only when the centres do not add back to the ledger'}
-  # Stock and jobs (migrate-209, V2 Phase 3d): moving-average cost carrying carbon.
-  - {id: R148, method: GET, path: /api/books/stock-settings, rule: authenticated, expect: *A200}
-  - {id: R149, method: PUT, path: /api/books/stock-settings, rule: authenticated, body: {allow_negative_stock: false}, expect: *A200, note: 'each caller sets their own books; stock below zero stays refused unless turned on'}
+  # Stock and jobs (migrate-209, V2 Phase 3d): moving-average cost carrying carbon; the books' settings (3d, 3e).
+  - {id: R148, method: GET, path: /api/books/settings, rule: authenticated, expect: *A200}
+  - {id: R149, method: PUT, path: /api/books/settings, rule: authenticated, body: {allow_negative_stock: false}, expect: *A200, note: 'each caller sets their own books; stock below zero stays refused unless turned on; the capitalisation threshold defaults to 2500.00'}
   - {id: R150, method: GET, path: /api/books/stock-items, rule: authenticated, expect: *A200}
   - {id: R151, method: POST, path: /api/books/stock-items, rule: authenticated, body: {item_name: 'Matrix {role}', stock_unit: each}, expect: *A201, note: '409 for a name the organisation has'}
   - {id: R152, method: GET, path: /api/books/stock-locations, rule: authenticated, expect: *A200}
@@ -1445,6 +1445,15 @@ permissions:
   - {id: R157, method: GET, path: /api/books/stock-on-hand, rule: authenticated, expect: *A200, note: 'each inventory account against its ledger balance; a difference is shown, never hidden'}
   - {id: R158, method: GET, path: /api/books/jobs, rule: authenticated, expect: *A200}
   - {id: R159, method: POST, path: /api/books/jobs, rule: authenticated, body: {job_number: 'M-{role}', opened_on: '2024-03-01'}, expect: *A201, note: '409 for a job number the organisation has'}
+  # Fixed assets (migrate-210, V2 Phase 3e): depreciation journals, the tax book beside them, usage, maintenance, disposal.
+  - {id: R160, method: GET, path: /api/books/assets, rule: authenticated, expect: *A200, note: 'the register against the ledger, account by account'}
+  - {id: R161, method: POST, path: /api/books/assets, rule: authenticated, body: {asset_name: 'Matrix {role}', acquired_on: '2025-08-11', cost: '10000.00', method: straight_line, life_months: 84, macrs_class: 7-year}, expect: *A201, note: 'IRS Pub 946 office furniture; below the capitalisation threshold (2500.00 by default) is 400'}
+  - {id: R162, method: GET, path: '/api/books/assets/{assetId}', params: {assetId: $P.books.asset}, rule: 'org owner or admin', expect: *OW200, not_found: 'Asset not found'}
+  - {id: R163, method: POST, path: '/api/books/assets/{assetId}/usage', params: {assetId: $P.books.asset}, rule: 'org owner or admin', body: {period_start: '2024-01-01', period_end: '2024-01-31', units: 1, source: 'matrix probe'}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 400, padmin: 404}, not_found: 'Asset not found', note: 'P owner asset is on a straight line: usage is refused (400); others do not find it'}
+  - {id: R164, method: POST, path: '/api/books/assets/{assetId}/maintenance', params: {assetId: $P.books.asset}, rule: 'org owner or admin', body: {performed_on: '2025-09-01', kind: inspection, description: 'matrix probe'}, expect: *OW201, not_found: 'Asset not found'}
+  - {id: R165, method: POST, path: '/api/books/assets/{assetId}/dispose', params: {assetId: $P.books.asset}, rule: 'org owner or admin', body: {disposed_on: '2025-10-15', proceeds: '0.00'}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 400, padmin: 404}, not_found: 'Asset not found', note: 'refused until depreciation is posted through 2025-09-30 (400); others do not find it'}
+  - {id: R166, method: GET, path: /api/books/depreciation-runs, rule: authenticated, expect: *A200}
+  - {id: R167, method: POST, path: /api/books/depreciation-runs, rule: authenticated, body: {through: '2024-12-31'}, expect: *A201, note: 'each caller runs their own books; a second run posts nothing twice'}
   - {id: R81, method: GET, path: /api/orgs, rule: authenticated, expect: *A200, note: 'the caller own organisations and the current one'}
   - {id: R82, method: PUT, path: /api/orgs/current/settings, rule: authenticated, body: {currency: USD}, expect: *A200, note: 'each caller owns their own organisation, the current one until they switch; a member who is not owner or admin gets 403'}
   - {id: R83, method: GET, path: /api/orgs/current/settings, rule: authenticated, expect: *A200, note: 'read under row-level security (withOrg)'}

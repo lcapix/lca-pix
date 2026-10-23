@@ -29,7 +29,7 @@ beforeAll(async () => {
 
 describe('F44 stock', () => {
   it('set-up points stock at the starting chart: goods received not billed 2110, adjustments 5010, work in process 1210; below zero off', async () => {
-    const s = expectStatus(await get('/api/books/stock-settings'), 200, 'settings').json.settings;
+    const s = expectStatus(await get('/api/books/settings'), 200, 'settings').json.settings;
     expect(s).toMatchObject({ allow_negative_stock: false, grni_account_id: acc['2110'], stock_adjustment_account_id: acc['5010'], wip_account_id: acc['1210'] });
   });
 
@@ -67,7 +67,7 @@ describe('F44 stock', () => {
     const short = await post('/api/books/stock-moves', { kind: 'issue', move_date: '2024-04-04', item_id: item, location_id: location, quantity: 7, job_id: job });
     expect(short.status).toBe(400);
     expect(short.json.error).toMatch(/short by 1\.000000/);
-    expectStatus(await api.put('/api/books/stock-settings', { token: u.token, json: { allow_negative_stock: true } }), 200, 'allow');
+    expectStatus(await api.put('/api/books/settings', { token: u.token, json: { allow_negative_stock: true } }), 200, 'allow');
     const below = expectStatus(await post('/api/books/stock-moves', { kind: 'issue', move_date: '2024-04-04', item_id: item, location_id: location, quantity: 7, job_id: job }), 201, 'below zero').json.move;
     const after = (await get(`/api/books/stock-moves?item_id=${item}`)).json.moves.find((m: any) => m.move_id === below.move_id);
     expect(after).toMatchObject({ negative_stock: true, after: { quantity: '-1.000000' } });

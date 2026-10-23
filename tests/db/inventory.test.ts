@@ -19,7 +19,8 @@ import { createAccount } from './support/world';
 import { openFiscalYear, postEntry, reverseEntry, seedChart } from '@/lib/ledger/books';
 import { seedSite } from '@/lib/ledger/sites';
 import { addParty, ensureControlAccounts } from '@/lib/ledger/payables';
-import { addItem, addJob, addLocation, ensureStockAccounts, listJobs, onHand, receiveStock, recordMove, setStockSettings } from '@/lib/costing/inventory';
+import { addItem, addJob, addLocation, ensureStockAccounts, listJobs, onHand, receiveStock, recordMove } from '@/lib/costing/inventory';
+import { setBooksSettings } from '@/lib/ledger/settings';
 import { runAllocation } from '@/lib/costing/runs';
 
 type Conn = Awaited<ReturnType<typeof connect>>;
@@ -229,7 +230,7 @@ describe("a customer's material", () => {
 
 describe('below zero, when the organisation allows it (ERPNext)', () => {
   it('the issue is flagged; the next receipt resets the average and posts the difference to stock adjustments; the ledger still agrees', async () => {
-    await inBooks(() => setStockSettings(c(), orgId, { allow_negative_stock: true }));
+    await inBooks(() => setBooksSettings(c(), orgId, { allow_negative_stock: true }));
     const p = await item('Below-zero probe');
     await receive('2024-08-01', [{ item_id: p, quantity: 8, amount: '80.00' }]);
     await move({ kind: 'issue', move_date: '2024-08-02', item_id: p, quantity: 10, cost_center_id: gen });
@@ -241,7 +242,7 @@ describe('below zero, when the organisation allows it (ERPNext)', () => {
     const flagged = await rows(conn, `SELECT negative_stock FROM stock_moves WHERE org_id = ? AND item_id = ? ORDER BY move_date`, [orgId, p]);
     expect(flagged.map((f) => Boolean(f.negative_stock))).toEqual([false, true, false]);
     expect((await inBooks(() => onHand(c(), orgId, '2024-08-31'))).reconciliation[0].difference).toBe('0.00');
-    await inBooks(() => setStockSettings(c(), orgId, { allow_negative_stock: false }));
+    await inBooks(() => setBooksSettings(c(), orgId, { allow_negative_stock: false }));
   });
 });
 

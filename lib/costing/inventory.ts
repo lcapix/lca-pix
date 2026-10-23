@@ -19,6 +19,7 @@
 import { z } from 'zod'
 import { money, toDb, type Money } from '@/lib/exact-money'
 import { BooksError, postEntry, type Conn, type LineInput } from '@/lib/ledger/books'
+import { booksSettings } from '@/lib/ledger/settings'
 import { averages, StockError, valueMoves, type MoveIn, type MoveKind, type Valued } from './stock'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
@@ -45,46 +46,9 @@ export async function ensureStockAccounts(conn: Conn, orgId: number): Promise<vo
   )
 }
 
-export const StockSettingsBody = z
-  .object({
-    allow_negative_stock: z.boolean().optional(),
-    grni_account_id: id.optional(),
-    stock_adjustment_account_id: id.optional(),
-    wip_account_id: id.optional(),
-  })
-  .strict()
-
-export async function stockSettings(conn: Conn, orgId: number) {
-  const [s] = await rowsOf(
-    conn,
-    `SELECT allow_negative_stock, grni_account_id, stock_adjustment_account_id, wip_account_id, default_cost_center_id FROM org_settings WHERE org_id = ?`,
-    [orgId],
-  )
-  const n = (v: unknown) => (v === null || v === undefined ? null : Number(v))
-  return {
-    allow_negative_stock: flag(s?.allow_negative_stock),
-    grni_account_id: n(s?.grni_account_id),
-    stock_adjustment_account_id: n(s?.stock_adjustment_account_id),
-    wip_account_id: n(s?.wip_account_id),
-    default_cost_center_id: n(s?.default_cost_center_id),
-  }
-}
-
-export async function setStockSettings(conn: Conn, orgId: number, b: z.infer<typeof StockSettingsBody>) {
-  await conn.query(
-    `UPDATE org_settings SET
-       allow_negative_stock = coalesce(?::boolean, allow_negative_stock),
-       grni_account_id = coalesce(?::integer, grni_account_id),
-       stock_adjustment_account_id = coalesce(?::integer, stock_adjustment_account_id),
-       wip_account_id = coalesce(?::integer, wip_account_id)
-     WHERE org_id = ?`,
-    [b.allow_negative_stock ?? null, b.grni_account_id ?? null, b.stock_adjustment_account_id ?? null, b.wip_account_id ?? null, orgId],
-  )
-}
-
 async function accounts(conn: Conn, orgId: number) {
   await ensureStockAccounts(conn, orgId)
-  const s = await stockSettings(conn, orgId)
+  const s = await booksSettings(conn, orgId)
   const need = (v: number | null, what: string) => {
     if (v === null) throw new BooksError(`These books have no ${what} account set (Books settings, stock).`)
     return v
@@ -171,7 +135,7 @@ export async function listItems(conn: Conn, orgId: number, itemId?: number) {
 export const LocationBody = z.object({ location_name: z.string().trim().min(1).max(160), cost_center_id: id.optional() }).strict()
 
 export async function addLocation(conn: Conn, orgId: number, b: z.infer<typeof LocationBody>): Promise<number> {
-  const centre = b.cost_center_id ?? (await stockSettings(conn, orgId)).default_cost_center_id
+  const centre = b.cost_center_id ?? (await booksSettings(conn, orgId)).default_cost_center_id
   if (centre === null) throw new BooksError('Name the cost centre that holds this stock.')
   const [r] = await conn.query(`INSERT INTO stock_locations (org_id, location_name, cost_center_id) VALUES (?, ?, ?)`, [orgId, b.location_name, centre])
   return Number((r as any).insertId)
@@ -465,7 +429,7 @@ function toLines(buckets: Bucket[], unit: string, memo: string): LineInput[] {
       accountId: b.accountId,
       costCenterId: b.costCenterId,
       jobId: b.jobId,
-      debit: b.amount.isPositive() ? toDb(b.amount, 2)! : 0,
+      debit: b.amount.greaterThan(0) ? toDb(b.amount, 2)! : 0,
       credit: b.amount.isNegative() ? toDb(b.amount.negated(), 2)! : 0,
       // kg CO2e follows the line's side (positive with a debit), a figure kept beside the money.
       kgCo2e: b.kg.isZero() ? null : b.kg.toNumber(),
@@ -575,7 +539,7 @@ export const ReceiptBody = z
 /** Split `amount` over the keys exactly at `places`, the last part taking the rounding. */
 export function spread(amount: Money, keys: Money[], places: number): Money[] {
   const total = keys.reduce((s, k) => s.plus(k), zero())
-  if (!total.isPositive()) throw new BooksError('Freight is spread over lines with a value or quantity above zero.')
+  if (!total.greaterThan(0)) throw new BooksError('Freight is spread over lines with a value or quantity above zero.')
   let given = zero()
   return keys.map((k, i) => {
     const part = i === keys.length - 1 ? amount.minus(given) : amount.times(k).div(total).toDecimalPlaces(places)

@@ -67,6 +67,12 @@ describe('below zero (ERPNext)', () => {
   })
 })
 
+describe('zero is not positive', () => {
+  it('a receipt of nothing is refused (decimal.js counts zero as positive; the chain does not)', () => {
+    expect(() => valueMoves([{ move_id: 1, kind: 'receipt', quantity: '0', value: '0.00', kg: null }], { allowNegative: false })).toThrow(/brings stock in/)
+  })
+})
+
 describe('the cents stay with the stock', () => {
   it('$10.00 for three leaves as $3.33, then $3.34 ($6.67 for two, $3.335 rounded half up), then all that is left', () => {
     const v = valueMoves(

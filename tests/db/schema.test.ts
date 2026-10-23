@@ -251,8 +251,10 @@ describe('schema after the baseline and every migration', () => {
     // migrate-204 (payables and the bank): credits within what is open, bills and
     // invoices changed only by a void, allocations and bank matches within their sums.
     // migrate-209 (stock): a move's own facts are never edited and a move is never deleted.
+    // migrate-210 (assets): an asset's usage spans never overlap.
     expect(triggers.filter((r) => r.fn !== 'set_updated_at').map((r) => `${r.t}: ${r.fn}`)).toEqual([
       'account: lcapix_account_org',
+      'asset_usage: lcapix_usage_window',
       'bank_matches: lcapix_match_check',
       'bills: lcapix_credit_applies',
       'bills: lcapix_void_only',
@@ -300,6 +302,7 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_rate_window',
       'lcapix_stock_move_guard',
       'lcapix_tax_window',
+      'lcapix_usage_window',
       'lcapix_void_only',
       'set_updated_at',
     ]);
