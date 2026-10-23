@@ -96,7 +96,7 @@ export async function facilityBenchmark(conn: Conn, orgId: number, q: { facility
     conn,
     `SELECT coalesce(SUM(l.credit) - SUM(l.debit), 0) AS revenue FROM journal_lines l JOIN journal_entries e ON e.entry_id = l.entry_id AND e.org_id = l.org_id
        JOIN gl_accounts a ON a.account_id = l.account_id AND a.org_id = l.org_id
-      WHERE l.org_id = ? AND l.facility_id = ? AND a.account_type = 'income' AND e.posting_date BETWEEN ?::date AND ?::date`,
+      WHERE l.org_id = ? AND l.facility_id = ? AND a.account_type = 'income' AND e.posting_date BETWEEN ?::date AND ?::date AND NOT e.is_opening`,
     [orgId, q.facility_id, q.from, q.to],
   )
   const revenue = money(String(rev.revenue))!

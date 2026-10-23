@@ -6,6 +6,11 @@
  */
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+  // Error monitoring is on once ERROR_WEBHOOK_URL is set (lib/observability/webhook.ts).
+  if (process.env.ERROR_WEBHOOK_URL) {
+    const [{ setErrorSink }, { webhookSink }] = await Promise.all([import('./lib/observability/report'), import('./lib/observability/webhook')]);
+    setErrorSink(webhookSink(process.env.ERROR_WEBHOOK_URL));
+  }
   if (process.env.NODE_ENV !== 'production' && process.env.LOG_FORMAT !== 'json') return;
   const { installJsonConsole } = await import('./lib/observability/console-json');
   installJsonConsole();

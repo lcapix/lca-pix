@@ -488,7 +488,7 @@ export async function costReconciliation(conn: Conn, orgId: number, runId: numbe
     conn,
     `SELECT ${currency} AS currency, ${amount} AS net FROM journal_lines l JOIN journal_entries e ON e.entry_id = l.entry_id AND e.org_id = l.org_id
        JOIN gl_accounts a ON a.account_id = l.account_id AND a.org_id = l.org_id
-      WHERE l.org_id = ? AND a.account_type = 'expense' AND l.job_id IS NULL AND l.account_id <> ALL(?::integer[]) AND e.posting_date BETWEEN ?::date AND ?::date
+      WHERE l.org_id = ? AND a.account_type = 'expense' AND l.job_id IS NULL AND l.account_id <> ALL(?::integer[]) AND e.posting_date BETWEEN ?::date AND ?::date AND NOT e.is_opening
       GROUP BY 1`,
     [orgId, transfers, run.period_from, run.period_to],
   )

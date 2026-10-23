@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { readJson } from '@/lib/http';
 import { EntryBody, parseBody } from '@/lib/ledger/requests';
 import { listEntries, postEntry, withBooks } from '@/lib/ledger/books';
+import { hideWageDetail } from '@/lib/ledger/settings';
 import { bad, booksCaller, booksError, isDate } from '@/lib/ledger/http';
 
 export async function GET(request: NextRequest) {
@@ -18,7 +19,8 @@ export async function GET(request: NextRequest) {
     const from = q.get('from');
     const to = q.get('to');
     if ((from && !isDate(from)) || (to && !isDate(to))) return bad('from, to: dates as YYYY-MM-DD');
-    const entries = await withBooks(caller.userId, caller.org.org_id, (conn) => listEntries(conn, caller.org.org_id, { from, to }));
+    const orgId = caller.org.org_id;
+    const entries = await withBooks(caller.userId, orgId, async (conn) => hideWageDetail(conn, orgId, caller.org.org_role, await listEntries(conn, orgId, { from, to })));
     return NextResponse.json({ success: true, entries });
   } catch (error: any) {
     return booksError(error, 'read the journal');

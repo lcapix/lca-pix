@@ -259,6 +259,9 @@ export async function reverseEntry(conn: Conn, orgId: number, entryId: number, p
      UNION ALL SELECT 'job' FROM job_closings WHERE org_id = ? AND (entry_id = ? OR reopen_entry_id = ?) LIMIT 1`,
     [orgId, entryId, orgId, entryId, orgId, entryId, orgId, entryId, orgId, entryId, orgId, entryId, entryId],
   )
+  if ((await rowsOf(conn, `SELECT 1 AS ok FROM opening_balances WHERE org_id = ? AND entry_id = ?`, [orgId, entryId])).length) {
+    throw new BooksError('This is the opening: it is never reversed. Correct it with an adjusting entry after the cut-over.')
+  }
   if (owned?.by === 'stock') throw new BooksError('A stock move posted this entry: record a return, a count or scrap instead, so the stock and the ledger stay equal.')
   if (owned?.by === 'asset') throw new BooksError('The asset register posted this entry (depreciation or a disposal): it is not reversed by hand, so the register and the ledger stay equal.')
   if (owned) throw new BooksError("Job costing posted this entry (hours charged, a job closed or reopened): it is not reversed by hand; reopen the job instead.")

@@ -134,13 +134,13 @@ export async function runAllocation(conn: Conn, orgId: number, userId: number, b
       basis === 'cost'
         ? `SELECT l.cost_center_id, l.account_id, l.currency, SUM(l.debit) - SUM(l.credit) AS amount
              FROM journal_lines l JOIN journal_entries e ON e.entry_id = l.entry_id JOIN gl_accounts a ON a.account_id = l.account_id
-            WHERE l.org_id = ? AND a.account_type = 'expense' AND e.posting_date BETWEEN ?::date AND ?::date
+            WHERE l.org_id = ? AND a.account_type = 'expense' AND e.posting_date BETWEEN ?::date AND ?::date AND NOT e.is_opening
               AND l.job_id IS NULL AND l.account_id <> ALL(?::integer[])
             GROUP BY l.cost_center_id, l.account_id, l.currency`
         : // Expense lines only, as for cost: carbon still in stock or in a job's work in process is not the period's to allocate.
           `SELECT l.cost_center_id, l.account_id, 'kg CO2e' AS currency, SUM(l.kg_co2e) AS amount
              FROM journal_lines l JOIN journal_entries e ON e.entry_id = l.entry_id JOIN gl_accounts a ON a.account_id = l.account_id
-            WHERE l.org_id = ? AND a.account_type = 'expense' AND l.kg_co2e IS NOT NULL AND e.posting_date BETWEEN ?::date AND ?::date
+            WHERE l.org_id = ? AND a.account_type = 'expense' AND l.kg_co2e IS NOT NULL AND e.posting_date BETWEEN ?::date AND ?::date AND NOT e.is_opening
               AND l.job_id IS NULL AND l.account_id <> ALL(?::integer[])
             GROUP BY l.cost_center_id, l.account_id`,
       [orgId, body.period_from, body.period_to, await transferAccounts(conn, orgId)],
@@ -164,7 +164,7 @@ export async function runAllocation(conn: Conn, orgId: number, userId: number, b
         const [used] = await rowsOf(
           conn,
           `SELECT coalesce(SUM(l.quantity), 0) AS used FROM journal_lines l JOIN journal_entries e ON e.entry_id = l.entry_id
-            WHERE l.org_id = ? AND l.cost_center_id = ? AND l.unit = ? AND l.debit > 0 AND e.posting_date BETWEEN ?::date AND ?::date`,
+            WHERE l.org_id = ? AND l.cost_center_id = ? AND l.unit = ? AND l.debit > 0 AND e.posting_date BETWEEN ?::date AND ?::date AND NOT e.is_opening`,
           [orgId, c.cost_center_id, c.driver, body.period_from, body.period_to],
         )
         try {

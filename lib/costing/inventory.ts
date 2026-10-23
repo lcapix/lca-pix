@@ -307,6 +307,9 @@ function linesFor(m: { kind: MoveKind; quantity: string; value: string | null; k
     case 'count':
       pair({ accountId: c.adjustment, costCenterId: m.cost_center_id ?? c.centre, jobId: null }, v, k, q)
       break
+    case 'opening':
+      // Stock on hand at the cut-over: the opening entry carries its value and carbon (lib/ledger/opening.ts).
+      break
     case 'return':
       // Back to the vendor: the value against goods received, not billed (the credit memo clears it); its carbon leaves with it.
       out.push({ accountId: inv, costCenterId: c.centre, jobId: null, amount: v, kg: k, quantity: q })
@@ -590,6 +593,54 @@ export async function recordMove(conn: Conn, orgId: number, userId: number, b: z
   const entryId = lines.length ? await postEntry(conn, orgId, { postingDate: b.move_date, memo, lines }) : null
   if (entryId !== null) await conn.query(`UPDATE stock_moves SET entry_id = ? WHERE move_id = ? AND org_id = ?`, [entryId, moveId, orgId])
   return { move_id: moveId, entry_id: entryId }
+}
+
+// ── opening stock ─────────────────────────────────────────────────────────
+
+export interface OpeningStockLine {
+  item_id: number
+  location_id: number
+  quantity: string
+  value: string
+  kg_co2e: string | null
+  carbon_source: string | null
+}
+
+/**
+ * Stock on hand at the cut-over (migrate-216): one move of kind 'opening' per
+ * item and location, dated the cut-over, valued as the old books held it and
+ * answered by the opening entry (lib/ledger/opening.ts), which carries its
+ * value and carbon on the inventory account. Moves after it average against it.
+ */
+export async function addOpeningStock(conn: Conn, orgId: number, userId: number, entryId: number, asOf: string, lines: OpeningStockLine[]) {
+  const out: Array<{ move_id: number; item_id: number; inventory_account_id: number }> = []
+  for (const l of lines) {
+    const item = await lockItem(conn, orgId, l.item_id)
+    if (item.owner !== 'plant') throw new BooksError(`${item.item_name} is a customer's material: it is not on the plant's trial balance.`)
+    await locationCentre(conn, orgId, l.location_id)
+    const [r] = await conn.query(
+      `INSERT INTO stock_moves (org_id, item_id, location_id, move_date, kind, entered_quantity, entered_unit, quantity, value, kg_co2e, carbon_source, memo, entry_id, created_by)
+       VALUES (?, ?, ?, ?, 'opening', ?, ?, ?, ?, ?, ?, 'On hand at the cut-over', ?, ?)`,
+      [orgId, l.item_id, l.location_id, asOf, l.quantity, item.stock_unit, l.quantity, l.value, l.kg_co2e, l.carbon_source, entryId, userId],
+    )
+    const moveId = Number((r as any).insertId)
+    await rechain(conn, orgId, userId, item, l.location_id, new Set([moveId]), moveId)
+    out.push({ move_id: moveId, item_id: item.item_id, inventory_account_id: item.inventory_account_id! })
+  }
+  return out
+}
+
+/** The stock items named, with their owner and inventory account (for the opening's tie). */
+export async function itemsById(conn: Conn, orgId: number, itemIds: number[]) {
+  if (!itemIds.length) return []
+  const rows = await rowsOf(conn, `SELECT item_id, item_name, owner, inventory_account_id, stock_unit FROM stock_items WHERE org_id = ? AND item_id = ANY(?::integer[])`, [orgId, itemIds])
+  return rows.map((r) => ({
+    item_id: Number(r.item_id),
+    item_name: String(r.item_name),
+    owner: String(r.owner),
+    stock_unit: String(r.stock_unit),
+    inventory_account_id: r.inventory_account_id === null ? null : Number(r.inventory_account_id),
+  }))
 }
 
 // ── reading ───────────────────────────────────────────────────────────────

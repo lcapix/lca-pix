@@ -29,7 +29,8 @@
 
 import { money, toDb, type Money } from '@/lib/exact-money'
 
-export type MoveKind = 'receipt' | 'issue' | 'scrap' | 'count' | 'return' | 'customer_in' | 'customer_out'
+// An opening move (migrate-216) is stock on hand at the cut-over, valued as the old books held it: it comes in as a receipt does.
+export type MoveKind = 'receipt' | 'issue' | 'scrap' | 'count' | 'return' | 'customer_in' | 'customer_out' | 'opening'
 
 export interface MoveIn {
   move_id: number
@@ -103,7 +104,9 @@ export function valueMoves(moves: MoveIn[], opts: { allowNegative: boolean; cust
       q = counted.minus(qty)
     }
     if (OUT_KINDS.includes(m.kind) && !q.isNegative()) throw new StockError(`A move of kind ${m.kind} takes stock out (a negative quantity).`)
-    if ((m.kind === 'receipt' || m.kind === 'customer_in') && !q.greaterThan(0)) throw new StockError(`A ${m.kind === 'receipt' ? 'receipt' : 'customer delivery'} brings stock in (a positive quantity).`)
+    if ((m.kind === 'receipt' || m.kind === 'opening' || m.kind === 'customer_in') && !q.greaterThan(0)) {
+      throw new StockError(`A ${m.kind === 'customer_in' ? 'customer delivery' : m.kind === 'opening' ? 'balance brought in' : 'receipt'} brings stock in (a positive quantity).`)
+    }
 
     if (opts.customerOwned) {
       if (m.kind !== 'customer_in' && m.kind !== 'customer_out' && m.kind !== 'count') throw new StockError('Customer-owned material only comes in from and goes back to its customer, or is counted.')
@@ -123,7 +126,7 @@ export function valueMoves(moves: MoveIn[], opts: { allowNegative: boolean; cust
     // The average at this place in the chain: the stock's own while it is not zero, else the last one.
     const average = () => (!qty.isZero() ? { rate: value.div(qty), kgRate: kg.div(qty), uncShare: unc.div(qty) } : last)
 
-    if (m.kind === 'receipt') {
+    if (m.kind === 'receipt' || m.kind === 'opening') {
       const v = money(m.value ?? null)
       if (v === null || v.isNegative()) throw new StockError('A receipt has a value, zero or more.')
       if (v.decimalPlaces() > V) throw new StockError(`A receipt's value keeps cents (${v.toString()} has more places).`)

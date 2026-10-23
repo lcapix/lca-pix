@@ -10,7 +10,7 @@
 import { execute } from '@/lib/db-helpers'
 
 export type AuditAction = 'create' | 'update' | 'delete'
-export type AuditTable = 'project' | 'project_members' | 'case_table'
+export type AuditTable = 'project' | 'project_members' | 'case_table' | 'org_members' | 'organizations'
 
 export interface AuditEntry {
   userId: number

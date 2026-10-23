@@ -5,7 +5,8 @@
 // `period_start`, `period_end`, `provider`. One entry per journal; hours kept
 // on their lines; a production labour line without hours is posted and
 // flagged (hours_complete false, its rows named). The same file twice posts
-// once.
+// once. Line by line, only the roles that see wages bring one in (D8); kept
+// as totals by account and cost centre, any books role may.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { readUploadForm, MAX_UPLOAD_BYTES, UPLOAD_TOO_LARGE_MESSAGE } from '@/lib/ingest/extract-text';
@@ -14,6 +15,7 @@ import { parseBody } from '@/lib/ledger/requests';
 import { withBooks } from '@/lib/ledger/books';
 import { bad, booksCaller, booksError } from '@/lib/ledger/http';
 import { importPayroll, listPayrollRuns, parsePayrollCsv, PayrollMap, PayrollRunFields } from '@/lib/ledger/payroll';
+import { booksSettings } from '@/lib/ledger/settings';
 
 export async function GET(request: NextRequest) {
   try {
@@ -30,6 +32,11 @@ export async function POST(request: NextRequest) {
   try {
     const caller = await booksCaller(request);
     if ('response' in caller) return caller.response;
+    // A journal kept line by line carries wage-level detail: the roles that see wages bring it (D8). Kept as totals, any books role may.
+    const settings = await withBooks(caller.userId, caller.org.org_id, (conn) => booksSettings(conn, caller.org.org_id));
+    if (settings.payroll_detail !== 'totals' && !settings.wage_roles.includes(caller.org.org_role)) {
+      return bad('Only the roles that see wages bring in a payroll journal line by line; the owner can keep payroll as totals instead', 403);
+    }
     let form: FormData;
     try {
       form = await readUploadForm(request);

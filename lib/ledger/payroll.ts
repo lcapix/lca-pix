@@ -8,11 +8,17 @@
 // flagged, never filled in. The file is a document: the same journal twice
 // posts once. Owner's drawings, mapped to an equity account, never count as
 // labour.
+//
+// D8's totals-only option (Phase 8, org_settings.payroll_detail = 'totals'):
+// the journal is kept as its totals by account, cost centre and side, with
+// their hours; no line's words are stored, so a name in the provider's file
+// never reaches the books.
 
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { money, toDb } from '@/lib/exact-money'
 import { BooksError, postEntry, type Conn, type LineInput } from './books'
+import { booksSettings } from './settings'
 import { csvRows } from './statements'
 
 export const PayrollMap = z
@@ -160,7 +166,9 @@ export async function importPayroll(
         sourceLineKey: `row ${l.row}`,
       }
     })
-  if (entryLines.length < 2) throw new BooksError('The journal has fewer than two lines with an amount.')
+  const detail = (await booksSettings(conn, orgId)).payroll_detail
+  const posted = detail === 'totals' ? totals(entryLines) : entryLines
+  if (posted.length < 2) throw new BooksError('The journal has fewer than two lines with an amount.')
   const [d] = await conn.query(`INSERT INTO documents (org_id, doc_kind, content_hash, file_name, uploaded_by) VALUES (?, 'payroll_journal', ?, ?, ?)`, [
     orgId, contentHash, file.name.slice(0, 255), userId,
   ])
@@ -169,7 +177,7 @@ export async function importPayroll(
     postingDate: run.pay_date,
     memo: `Payroll ${run.pay_date}${run.provider ? ` (${run.provider})` : ''}`,
     documentId,
-    lines: entryLines,
+    lines: posted,
   })
   const [r] = await conn.query(
     `INSERT INTO payroll_runs (org_id, document_id, pay_date, period_start, period_end, provider, entry_id, hours, hours_complete, created_by)
@@ -185,6 +193,34 @@ export async function importPayroll(
     hours_complete: missing.length === 0,
     missing_hours: missing,
   }
+}
+
+/** The journal as totals: one line per account, cost centre and side, its hours summed (unknown when any line had none), no words. */
+function totals(lines: LineInput[]): LineInput[] {
+  const by = new Map<string, { line: LineInput; amount: ReturnType<typeof money>; hours: number | null; anyMissing: boolean }>()
+  for (const l of lines) {
+    const side = l.debit !== undefined ? 'debit' : 'credit'
+    const key = `${l.accountId}|${l.costCenterId ?? ''}|${side}`
+    const cur = by.get(key) ?? { line: l, amount: money(0), hours: 0, anyMissing: false }
+    cur.amount = cur.amount!.plus(money(side === 'debit' ? l.debit : l.credit)!)
+    if (l.quantity === null || l.quantity === undefined) cur.anyMissing = true
+    else cur.hours = (cur.hours ?? 0) + l.quantity
+    by.set(key, cur)
+  }
+  return [...by.entries()].map(([key, g]) => {
+    const debit = key.endsWith('|debit')
+    const hours = g.anyMissing ? null : g.hours
+    return {
+      accountId: g.line.accountId,
+      costCenterId: g.line.costCenterId ?? null,
+      debit: debit ? toDb(g.amount, 2)! : undefined,
+      credit: debit ? undefined : toDb(g.amount, 2)!,
+      quantity: hours,
+      unit: hours === null ? null : 'h',
+      memo: null,
+      sourceLineKey: `total ${key}`,
+    }
+  })
 }
 
 export async function listPayrollRuns(conn: Conn, orgId: number) {

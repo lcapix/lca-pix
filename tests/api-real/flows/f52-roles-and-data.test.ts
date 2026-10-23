@@ -1,0 +1,120 @@
+/**
+ * F52. The accountant, wages, and an organisation's data (V2 Phase 8, D8),
+ * through the routes against the real database:
+ *  - the owner adds an accountant and an admin by their accounts' emails; the
+ *    accountant works in the books (the trial balance, the year-end set) but
+ *    does not set them up, change their settings, manage people, export or
+ *    delete the organisation;
+ *  - only the owner decides who sees wages and whether payroll is kept as
+ *    totals; a payroll journal line by line comes only from a role that sees
+ *    wages, and as totals from any books role. The journal sent is RFC 4180's
+ *    own example (it has no amounts, so the importer refuses it, 400): no
+ *    payroll journal is made up, so reaching the importer is what is tested;
+ *  - a role taken away closes the books; the owner exports everything as JSON
+ *    Lines and deletes the organisation only with its name typed back.
+ */
+import { beforeAll, describe, expect, it } from 'vitest';
+import { api, expectStatus } from '../support/api';
+import { createUser, type TestUser } from '../support/users';
+
+let owner: TestUser;
+let accountant: TestUser;
+let admin: TestUser;
+let orgId: number;
+let orgName: string;
+const as = (u: TestUser) => ({
+  get: (url: string) => api.get(url, { token: u.token }),
+  post: (url: string, json?: unknown) => api.post(url, { token: u.token, json }),
+  put: (url: string, json: unknown) => api.put(url, { token: u.token, json }),
+  patch: (url: string, json: unknown) => api.patch(url, { token: u.token, json }),
+  delete: (url: string, json?: unknown) => api.delete(url, { token: u.token, json }),
+});
+
+function rfc4180(): FormData {
+  const fd = new FormData();
+  fd.append('file', new File(['field_name,field_name,field_name\r\naaa,bbb,ccc\r\nzzz,yyy,xxx\r\n'], 'journal.csv', { type: 'text/csv' }));
+  fd.append('map', JSON.stringify({ account: 'field_name', debit: 'field_name', credit: 'field_name' }));
+  fd.append('pay_date', '2025-01-31');
+  return fd;
+}
+
+beforeAll(async () => {
+  owner = await createUser('roles-owner', { company: 'Roles Flow Plating' });
+  accountant = await createUser('roles-accountant');
+  admin = await createUser('roles-admin');
+  const org = expectStatus(await as(owner).get('/api/orgs'), 200, 'orgs').json.current;
+  orgId = org.org_id;
+  orgName = org.org_name;
+  expectStatus(await as(owner).post('/api/books'), 200, 'set up');
+});
+
+describe('F52 people and roles', () => {
+  it('the owner adds an accountant and an admin by email; an unknown email is 404; twice is 409', async () => {
+    const a = expectStatus(await as(owner).post('/api/orgs/members', { email: accountant.email, org_role: 'accountant' }), 201, 'accountant').json.member;
+    expect(a).toMatchObject({ user_id: accountant.id, org_role: 'accountant' });
+    expectStatus(await as(owner).post('/api/orgs/members', { email: admin.email, org_role: 'admin' }), 201, 'admin');
+    expect((await as(owner).post('/api/orgs/members', { email: 'nobody-roles@example.test', org_role: 'member' })).status).toBe(404);
+    expect((await as(owner).post('/api/orgs/members', { email: accountant.email, org_role: 'member' })).status).toBe(409);
+    const list = expectStatus(await as(owner).get('/api/orgs/members'), 200, 'members').json.members;
+    expect(list.map((m: any) => m.org_role)).toEqual(['owner', 'admin', 'accountant']);
+    for (const u of [accountant, admin]) expectStatus(await as(u).post('/api/orgs/current', { org_id: orgId }), 200, 'switch');
+  });
+
+  it('the accountant works in the books, but does not set them up, change settings, manage people, export or delete', async () => {
+    const acc = as(accountant);
+    expectStatus(await acc.get('/api/books/trial-balance'), 200, 'trial balance');
+    expectStatus(await acc.get('/api/books/year-end?fiscal_year=2025&format=json'), 200, 'year-end');
+    expectStatus(await acc.get('/api/books/settings'), 200, 'settings read');
+    const refusals: Array<[string, Promise<any>, number]> = [
+      ['set up', acc.post('/api/books'), 403],
+      ['settings', acc.put('/api/books/settings', { allow_negative_stock: false }), 403],
+      ['members', acc.get('/api/orgs/members'), 403],
+      ['export', acc.get('/api/orgs/current/export'), 403],
+      ['delete', acc.delete('/api/orgs/current', { confirm_name: orgName, acknowledge_retention: true }), 403],
+    ];
+    for (const [what, p, status] of refusals) expect([what, (await p).status]).toEqual([what, status]);
+    expect((await acc.put('/api/books/settings', { allow_negative_stock: false })).json.error).toBe("Only the organisation's owner or an admin can do this");
+  });
+
+  it('only the owner decides who sees wages; line-by-line payroll is for those roles, totals for any books role', async () => {
+    expect((await as(admin).put('/api/books/settings', { payroll_detail: 'totals' })).status).toBe(403);
+    expect((await as(owner).put('/api/books/settings', { wage_roles: ['admin'] })).status).toBe(400);
+    const lines = await api.post('/api/books/payroll-runs', { token: accountant.token, form: rfc4180() });
+    expect([lines.status, lines.json.error]).toEqual([403, 'Only the roles that see wages bring in a payroll journal line by line; the owner can keep payroll as totals instead']);
+    const set = expectStatus(await as(owner).put('/api/books/settings', { payroll_detail: 'totals' }), 200, 'totals').json.settings;
+    expect([set.payroll_detail, set.wage_roles]).toEqual(['totals', ['owner', 'admin']]);
+    // Kept as totals, the accountant reaches the importer, which refuses RFC 4180's example (no amounts).
+    expect((await api.post('/api/books/payroll-runs', { token: accountant.token, form: rfc4180() })).status).toBe(400);
+    expect(expectStatus(await as(owner).put('/api/books/settings', { wage_roles: ['owner', 'accountant'], payroll_detail: 'lines' }), 200, 'wage roles').json.settings.wage_roles).toEqual(['owner', 'accountant']);
+    expect((await api.post('/api/books/payroll-runs', { token: accountant.token, form: rfc4180() })).status).toBe(400);
+    expect((await api.post('/api/books/payroll-runs', { token: admin.token, form: rfc4180() })).status).toBe(403);
+  });
+
+  it('a role taken away closes the books; an admin cannot unmake an admin; removing a person ends their access', async () => {
+    expect((await as(admin).patch(`/api/orgs/members/${admin.id}`, { org_role: 'member' })).status).toBe(403);
+    expectStatus(await as(owner).patch(`/api/orgs/members/${accountant.id}`, { org_role: 'member' }), 200, 'demote');
+    const closed = await as(accountant).get('/api/books/trial-balance');
+    expect([closed.status, closed.json.error]).toEqual([403, "Only the organisation's owner, an admin or its accountant can open its books"]);
+    expectStatus(await as(admin).delete(`/api/orgs/members/${accountant.id}`), 200, 'remove');
+    const theirs = expectStatus(await as(accountant).get('/api/orgs'), 200, 'orgs').json;
+    expect(theirs.orgs.map((o: any) => o.org_id)).not.toContain(orgId);
+    expect(theirs.current.org_id).not.toBe(orgId);
+    expect((await as(owner).delete(`/api/orgs/members/${owner.id}`)).status).toBe(403);
+  });
+});
+
+describe("F52 an organisation's data", () => {
+  it('the owner exports everything; deleting takes the name typed back, then the organisation is gone', async () => {
+    const zip = await as(owner).get('/api/orgs/current/export');
+    expect([zip.status, zip.headers.get('content-type')]).toEqual([200, 'application/zip']);
+    expect(Buffer.from(zip.bytes).includes(Buffer.from('manifest.json'))).toBe(true);
+    expect((await as(owner).delete('/api/orgs/current', { confirm_name: 'Not this one', acknowledge_retention: true })).status).toBe(400);
+    expect((await as(owner).delete('/api/orgs/current', { confirm_name: orgName })).status).toBe(400);
+    const gone = expectStatus(await as(owner).delete('/api/orgs/current', { confirm_name: orgName, acknowledge_retention: true }), 200, 'delete').json.deleted;
+    expect(gone).toMatchObject({ org_id: orgId, org_name: orgName });
+    expect(gone.rows_deleted.gl_accounts).toBeGreaterThan(0);
+    // The admin is left with an organisation of their own; the owner too, made afresh.
+    expect(expectStatus(await as(admin).get('/api/orgs'), 200, 'orgs').json.orgs.map((o: any) => o.org_id)).not.toContain(orgId);
+    expect(expectStatus(await as(owner).get('/api/orgs'), 200, 'orgs').json.current.org_id).not.toBe(orgId);
+  });
+});

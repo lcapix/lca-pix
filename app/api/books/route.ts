@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const caller = await booksCaller(request);
+    const caller = await booksCaller(request, ['owner', 'admin']);
     if ('response' in caller) return caller.response;
     const orgId = caller.org.org_id;
     const result = await withBooks(caller.userId, orgId, async (conn) => {

@@ -1,13 +1,20 @@
 // POST /api/orgs/current { org_id }: act for another organisation the person
 // belongs to (V2 Phase 2a). One they do not belong to answers 404, the same as
 // one that does not exist.
+// DELETE /api/orgs/current { confirm_name, acknowledge_retention: true }:
+// delete the current organisation and everything it holds (V2 Phase 8), for
+// its owner, who types its name back and says they have kept what the law
+// asks them to keep (records are the plant's to retain: export them first,
+// GET /api/orgs/current/export). What was deleted is kept as counts only.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAuth } from '@/lib/auth';
 import { isAuthError } from '@/lib/route-guard';
 import { internalError, readJson } from '@/lib/http';
-import { currentOrg, switchOrg } from '@/lib/org';
+import { currentOrg, ensureOrg, switchOrg, withOrg } from '@/lib/org';
+import { deleteOrg } from '@/lib/org-data';
+import { recordAudit } from '@/lib/audit';
 
 const Body = z.object({ org_id: z.number().int().positive() }).strict();
 
@@ -25,5 +32,28 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     if (isAuthError(error)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     return internalError('orgs current', 'Could not change the organisation', error);
+  }
+}
+
+const DeleteBody = z.object({ confirm_name: z.string().min(1).max(200), acknowledge_retention: z.literal(true) }).strict();
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const userId = await requireAuth(request);
+    const org = await ensureOrg(userId);
+    if (org.org_role !== 'owner') return NextResponse.json({ error: "Only the organisation's owner deletes it" }, { status: 403 });
+    const json = await readJson(request);
+    if (!json.ok) return json.response;
+    const parsed = DeleteBody.safeParse(json.body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'confirm_name: the organisation\'s name, typed back; acknowledge_retention: true, once its records are kept as the law asks' }, { status: 400 });
+    }
+    if (parsed.data.confirm_name.trim() !== org.org_name) return NextResponse.json({ error: 'confirm_name: not this organisation\'s name' }, { status: 400 });
+    const gone = await withOrg(org.org_id, (conn) => deleteOrg(conn as any, org.org_id, userId));
+    await recordAudit({ userId, action: 'delete', table: 'organizations', recordId: org.org_id, before: { org_name: org.org_name }, request });
+    return NextResponse.json({ success: true, deleted: gone });
+  } catch (error: any) {
+    if (isAuthError(error)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    return internalError('orgs current', 'Could not delete the organisation', error);
   }
 }

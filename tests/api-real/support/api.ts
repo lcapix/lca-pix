@@ -56,6 +56,7 @@ export const api = {
   get: (url: string, opts?: CallOptions) => request('GET', url, opts),
   post: (url: string, opts?: CallOptions) => request('POST', url, opts),
   put: (url: string, opts?: CallOptions) => request('PUT', url, opts),
+  patch: (url: string, opts?: CallOptions) => request('PATCH', url, opts),
   delete: (url: string, opts?: CallOptions) => request('DELETE', url, opts),
 };
 

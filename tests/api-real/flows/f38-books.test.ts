@@ -4,8 +4,8 @@
  * year's months; an entry posts in exact cents and must balance; a closed
  * month refuses a posting unless the owner gives a reason, which is logged;
  * a correction is a reversal, after which the trial balance nets to zero; and
- * only the organisation's owner or an admin opens the books (a person who
- * joined through a project invitation does not).
+ * only the organisation's owner, an admin or (Phase 8) its accountant opens
+ * the books (a person who joined through a project invitation does not).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api } from '../support/api';
@@ -150,7 +150,7 @@ describe('F38 the books', () => {
     try {
       const res = await api.get('/api/books', { token: ben.token });
       expect(res.status).toBe(403);
-      expect(res.json.error).toBe("Only the organisation's owner or an admin can open its books");
+      expect(res.json.error).toBe("Only the organisation's owner, an admin or its accountant can open its books");
       expect((await api.get('/api/books/trial-balance', { token: ben.token })).status).toBe(403);
     } finally {
       const own = orgs.find((o: any) => o.org_role === 'owner').org_id;

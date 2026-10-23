@@ -4,9 +4,10 @@
  * internalError), uncaught errors Next sees (instrumentation.ts
  * onRequestError) and, in production, every console.error.
  *
- * Today it writes one structured line marked "alert": true. Monitoring is off
- * until an account exists; turning it on is one of:
- *   - a Vercel log drain to the provider, filtered on "alert":true (no code), or
+ * It writes one structured line marked "alert": true, and, once
+ * ERROR_WEBHOOK_URL is set, posts the report there too (webhook.ts,
+ * registered in instrumentation.ts). Other ways on, with no code:
+ *   - a Vercel log drain to the provider, filtered on "alert":true, or
  *   - the provider's SDK, registered in instrumentation.ts register():
  *       setErrorSink((err, ctx) => Sentry.captureException(err, { extra: ctx }))
  */

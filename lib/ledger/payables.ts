@@ -342,9 +342,11 @@ export async function enterInvoice(conn: Conn, orgId: number, userId: number, v:
 /** Void a bill or invoice: its entry is reversed on `date`. Null when it is not in these books. */
 export async function voidDocument(conn: Conn, orgId: number, kind: 'bill' | 'invoice', id: number, date: string): Promise<number | null> {
   const t = kind === 'bill' ? 'bills' : 'invoices'
-  const [d] = await rowsOf(conn, `SELECT entry_id, is_void FROM ${t} WHERE ${kind}_id = ? AND org_id = ?`, [id, orgId])
+  const [d] = await rowsOf(conn, `SELECT entry_id, is_void, opening_id FROM ${t} WHERE ${kind}_id = ? AND org_id = ?`, [id, orgId])
   if (!d) return null
   if (flag(d.is_void)) throw new BooksError(`This ${kind} is void already.`)
+  // Its entry is the opening (migrate-216): what was open at the cut-over is settled by payment or credited, never voided.
+  if (d.opening_id !== null) throw new BooksError(`This ${kind} came in open at the cut-over: settle it with a payment or ${kind === 'bill' ? 'a credit memo' : 'a credit note'}; it is not voided.`)
   const reversal = await reverseEntry(conn, orgId, Number(d.entry_id), date, `Void of ${kind} ${id}`)
   await conn.query(`UPDATE ${t} SET is_void = true, void_entry_id = ? WHERE ${kind}_id = ? AND org_id = ?`, [reversal, id, orgId])
   return reversal

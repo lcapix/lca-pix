@@ -1,7 +1,7 @@
 'use client'
 
 // One read of a books route for a screen (V2 Phase 2h): the answer, a refusal
-// (403: only the organisation's owner or an admin opens the books), or an
+// (403: only the organisation's owner, an admin or its accountant opens the books), or an
 // error with its message, and a way to read it again.
 
 import { useCallback, useEffect, useState } from 'react'

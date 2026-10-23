@@ -7,7 +7,12 @@
 // tax book computed beside it (lib/costing/depreciation.ts).
 //
 // An asset's purchase posts through its bill (a line coded to the asset's cost
-// account) or an opening entry; making the asset posts nothing. The list sets
+// account) or an opening entry; making the asset posts nothing. An asset
+// brought in at the cut-over (migrate-216) carries its depreciation so far as
+// one posted period answered by the opening entry, and the months (or units)
+// it took; what is left of cost less salvage spreads over what is left of its
+// life, as ERPNext treats an existing asset (opening accumulated depreciation,
+// depreciations booked). The list sets
 // the assets' cost and accumulated depreciation against those accounts in the
 // ledger: a difference is shown, never hidden (a bill coded to plant and
 // equipment with no asset, or the other way round).
@@ -16,7 +21,7 @@ import { z } from 'zod'
 import { money, toDb, type Money } from '@/lib/exact-money'
 import { BooksError, postEntry, type Conn, type LineInput } from '@/lib/ledger/books'
 import { booksSettings } from '@/lib/ledger/settings'
-import { byUsage, machineHourRate, MACRS_SOURCE, macrs, midQuarterApplies, straightLine } from './depreciation'
+import { byUsage, machineHourRate, MACRS_SOURCE, macrs, midQuarterApplies, straightLine, type Month } from './depreciation'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -106,6 +111,88 @@ export async function addAsset(conn: Conn, orgId: number, userId: number, b: z.i
   return Number((r as any).insertId)
 }
 
+// ── brought in at the cut-over ────────────────────────────────────────────
+
+export const OpeningAssetBody = AssetBody.omit({ bill_id: true })
+  .extend({
+    /** Depreciation to the cut-over, as the old books hold it. */
+    accumulated_depreciation: cents,
+    /** Straight line: the months of its life depreciated before the cut-over. */
+    months_depreciated: z.number().int().min(0).max(1200).optional(),
+    /** By usage: the units used before the cut-over. */
+    units_used: z.number().min(0).optional(),
+  })
+  .strict()
+
+export interface OpeningAsset {
+  body: z.infer<typeof OpeningAssetBody>
+  cost: Money
+  salvage: Money
+  accumulated: Money
+  placed_in_service: string
+  cost_account_id: number
+  accumulated_account_id: number
+  expense_account_id: number
+  cost_center_id: number
+}
+
+/** An asset for the opening, checked against the cut-over and with its accounts resolved; or what is wrong with it. */
+export async function checkOpeningAsset(conn: Conn, orgId: number, asOf: string, b: z.infer<typeof OpeningAssetBody>): Promise<OpeningAsset | { problem: string }> {
+  const settings = await booksSettings(conn, orgId)
+  let cost: Money, salvage: Money, accumulated: Money
+  try {
+    cost = amount(b.cost, 'cost', true)
+    salvage = amount(b.salvage ?? 0, 'salvage')
+    accumulated = amount(b.accumulated_depreciation, 'accumulated depreciation')
+  } catch (e) {
+    return { problem: (e as Error).message }
+  }
+  if (!salvage.lessThan(cost)) return { problem: 'Salvage is less than cost.' }
+  if (accumulated.greaterThan(cost.minus(salvage))) return { problem: `Accumulated depreciation of $${toDb(accumulated, 2)} is more than cost less salvage ($${toDb(cost.minus(salvage), 2)}).` }
+  const placed = b.placed_in_service ?? b.acquired_on
+  if (placed < b.acquired_on) return { problem: 'An asset is placed in service on or after it is acquired.' }
+  if (placed > asOf) return { problem: `Placed in service on ${placed}, after the cut-over: it is not on the old books' trial balance.` }
+  if (b.method === 'straight_line') {
+    if (b.life_months == null || b.total_units != null || b.units_used != null) return { problem: 'Straight line takes a life in months and the months depreciated before the cut-over (and no units).' }
+    if (b.months_depreciated == null) return { problem: 'Say how many months of its life were depreciated before the cut-over.' }
+    if (b.months_depreciated > b.life_months) return { problem: `${b.months_depreciated} months depreciated is more than its life of ${b.life_months}.` }
+  } else {
+    if (b.total_units == null || b.units_name == null || b.life_months != null || b.months_depreciated != null) return { problem: 'By usage takes the expected units and their name, and the units used before the cut-over.' }
+    if (b.units_used == null) return { problem: `Say how many ${b.units_name} it was used for before the cut-over.` }
+    if (b.units_used > b.total_units) return { problem: `${b.units_used} ${b.units_name} used is more than the ${b.total_units} expected.` }
+  }
+  const costAccount = b.cost_account_id ?? (await accountByNumber(conn, orgId, '1500'))
+  const accumulatedAccount = b.accumulated_account_id ?? (await accountByNumber(conn, orgId, '1510'))
+  const expense = b.expense_account_id ?? (await accountByNumber(conn, orgId, '5800'))
+  const centre = b.cost_center_id ?? settings.default_cost_center_id
+  if (costAccount === null || accumulatedAccount === null || expense === null) return { problem: "Name the asset's cost, accumulated depreciation and expense accounts (the starting chart's 1500, 1510 and 5800 are not in these books)." }
+  if (centre === null) return { problem: 'Name the cost centre that uses the asset.' }
+  return { body: b, cost, salvage, accumulated, placed_in_service: placed, cost_account_id: costAccount, accumulated_account_id: accumulatedAccount, expense_account_id: expense, cost_center_id: centre }
+}
+
+/** Put a checked asset on the register at the cut-over: its depreciation to then is one period, answered by the opening entry. */
+export async function addOpeningAsset(conn: Conn, orgId: number, userId: number, opening: { opening_id: number; entry_id: number; as_of: string }, a: OpeningAsset): Promise<number> {
+  const b = a.body
+  const [r] = await conn.query(
+    `INSERT INTO assets (org_id, asset_name, tag, cost_center_id, cost_account_id, accumulated_account_id, expense_account_id, acquired_on, placed_in_service,
+                         cost, salvage, method, life_months, total_units, units_name, practical_hours_per_year, macrs_class, created_by, opening_id, opening_months, opening_units)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      orgId, b.asset_name, b.tag ?? null, a.cost_center_id, a.cost_account_id, a.accumulated_account_id, a.expense_account_id, b.acquired_on, a.placed_in_service,
+      toDb(a.cost, 2), toDb(a.salvage, 2), b.method, b.life_months ?? null, b.total_units ?? null, b.units_name ?? null, b.practical_hours_per_year ?? null,
+      b.macrs_class ?? null, userId, opening.opening_id, b.months_depreciated ?? null, b.units_used ?? null,
+    ],
+  )
+  const assetId = Number((r as any).insertId)
+  if (!a.accumulated.isZero() || b.method === 'units') {
+    await conn.query(
+      `INSERT INTO asset_depreciation (org_id, asset_id, period_start, period_end, amount, units, entry_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [orgId, assetId, a.placed_in_service, opening.as_of, toDb(a.accumulated, 2), b.method === 'units' ? b.units_used : null, a.accumulated.isZero() ? null : opening.entry_id],
+    )
+  }
+  return assetId
+}
+
 interface AssetRow {
   asset_id: number
   asset_name: string
@@ -129,6 +216,8 @@ interface AssetRow {
   disposed_on: string | null
   disposal_proceeds: string | null
   disposal_entry_id: number | null
+  /** Brought in at the cut-over: its day, the months or units used before it, and its depreciation to then. */
+  opening: { as_of: string; months: number | null; units: string | null; accumulated: string } | null
 }
 
 async function assetRows(conn: Conn, orgId: number, assetId?: number, lock = false): Promise<AssetRow[]> {
@@ -136,7 +225,10 @@ async function assetRows(conn: Conn, orgId: number, assetId?: number, lock = fal
     conn,
     `SELECT asset_id, asset_name, tag, cost_center_id, cost_account_id, accumulated_account_id, expense_account_id, bill_id, acquired_on::text AS acquired_on,
             placed_in_service::text AS placed_in_service, cost, salvage, method, life_months, total_units, units_name, practical_hours_per_year, macrs_class, status,
-            disposed_on::text AS disposed_on, disposal_proceeds, disposal_entry_id
+            disposed_on::text AS disposed_on, disposal_proceeds, disposal_entry_id, opening_months, opening_units,
+            (SELECT o.as_of::text FROM opening_balances o WHERE o.opening_id = assets.opening_id AND o.org_id = assets.org_id) AS opening_as_of,
+            (SELECT d.amount FROM asset_depreciation d WHERE d.org_id = assets.org_id AND d.asset_id = assets.asset_id AND assets.opening_id IS NOT NULL
+                AND d.period_start = assets.placed_in_service AND d.entry_id = (SELECT o.entry_id FROM opening_balances o WHERE o.opening_id = assets.opening_id AND o.org_id = assets.org_id)) AS opening_accumulated
        FROM assets WHERE org_id = ? AND (?::integer IS NULL OR asset_id = ?::integer) ORDER BY placed_in_service, asset_id${lock ? ' FOR UPDATE' : ''}`,
     [orgId, assetId ?? null, assetId ?? null],
   )
@@ -163,7 +255,36 @@ async function assetRows(conn: Conn, orgId: number, assetId?: number, lock = fal
     disposed_on: s(r.disposed_on),
     disposal_proceeds: s(r.disposal_proceeds),
     disposal_entry_id: n(r.disposal_entry_id),
+    opening:
+      r.opening_as_of === null
+        ? null
+        : { as_of: String(r.opening_as_of), months: n(r.opening_months), units: s(r.opening_units), accumulated: toDb(money(String(r.opening_accumulated ?? '0')), 2)! },
   }))
+}
+
+const dayAfter = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)
+
+/**
+ * The management book's straight-line months for an asset (until `untilDay`,
+ * a disposal, when given). One brought in at the cut-over: its depreciation to
+ * then as one period, and the rest of cost less salvage over the rest of its
+ * life from the day after.
+ */
+export function scheduleOf(a: Pick<AssetRow, 'cost' | 'salvage' | 'life_months' | 'placed_in_service' | 'opening'>, untilDay?: string): Month[] {
+  if (a.opening === null) return straightLine({ cost: a.cost, salvage: a.salvage, life_months: a.life_months!, placed_in_service: a.placed_in_service }, untilDay)
+  const before = money(a.opening.accumulated)!
+  const head: Month[] = before.isZero() ? [] : [{ period_start: a.placed_in_service, period_end: a.opening.as_of, amount: toDb(before, 2)!, cumulative: toDb(before, 2)! }]
+  const months = a.life_months! - (a.opening.months ?? 0)
+  if (months <= 0) return head
+  const rest = straightLine({ cost: toDb(money(a.cost)!.minus(before), 2)!, salvage: a.salvage, life_months: months, placed_in_service: dayAfter(a.opening.as_of) }, untilDay)
+  return [...head, ...rest.map((m) => ({ ...m, cumulative: toDb(money(m.cumulative)!.plus(before), 2)! }))]
+}
+
+/** By usage, for an asset brought in at the cut-over: what is left of cost less salvage over the units left. */
+function usageBasis(a: AssetRow): { cost: string; salvage: string; total_units: string; offset: Money } {
+  if (a.opening === null) return { cost: a.cost, salvage: a.salvage, total_units: a.total_units!, offset: zero() }
+  const used = money(a.opening.units ?? '0')!
+  return { cost: toDb(money(a.cost)!.minus(money(a.opening.accumulated)!), 2)!, salvage: a.salvage, total_units: toDb(money(a.total_units!)!.minus(used), 4)!, offset: used }
 }
 
 async function postedOf(conn: Conn, orgId: number, assetIds: number[]) {
@@ -258,7 +379,7 @@ export async function assetDetail(conn: Conn, orgId: number, assetId: number) {
   }))
   const management =
     a.method === 'straight_line'
-      ? straightLine({ cost: a.cost, salvage: a.salvage, life_months: a.life_months!, placed_in_service: a.placed_in_service }, a.disposed_on ?? undefined).map((m) => ({
+      ? scheduleOf(a, a.disposed_on ?? undefined).map((m) => ({
           ...m,
           posted: posted.some((p) => p.period_start === m.period_start),
         }))
@@ -301,6 +422,7 @@ export async function addUsage(conn: Conn, orgId: number, assetId: number, b: z.
   if (a.method !== 'units') throw new BooksError('This asset is depreciated on a straight line: it takes no usage.')
   if (b.period_end < b.period_start) throw new BooksError('The span ends before it starts.')
   if (b.period_start < a.placed_in_service) throw new BooksError('Usage starts on or after the asset is placed in service.')
+  if (a.opening && b.period_start <= a.opening.as_of) throw new BooksError(`This asset came in at the cut-over with its usage to ${a.opening.as_of}: usage starts after it.`)
   if (a.disposed_on !== null) throw new BooksError('This asset is disposed of.')
   const [r] = await conn.query(`INSERT INTO asset_usage (org_id, asset_id, period_start, period_end, units, source) VALUES (?, ?, ?, ?, ?, ?)`, [
     orgId, assetId, b.period_start, b.period_end, b.units, b.source,
@@ -328,7 +450,7 @@ async function dueThrough(conn: Conn, orgId: number, through: string, only?: Ass
   for (const a of assets) {
     const mine = posted.filter((p) => p.asset_id === a.asset_id)
     if (a.method === 'straight_line') {
-      for (const m of straightLine({ cost: a.cost, salvage: a.salvage, life_months: a.life_months!, placed_in_service: a.placed_in_service })) {
+      for (const m of scheduleOf(a)) {
         if (m.period_end > through) break
         if (mine.some((p) => p.period_start === m.period_start)) continue
         due.push({ asset: a, period_start: m.period_start, period_end: m.period_end, amount: money(m.amount)!, units: null, usage_id: null })
@@ -343,8 +465,11 @@ async function dueThrough(conn: Conn, orgId: number, through: string, only?: Ass
           ORDER BY u.period_start`,
         [orgId, a.asset_id, through],
       )
+      const basis = usageBasis(a)
       for (const u of usage) {
-        const got = byUsage({ cost: a.cost, salvage: a.salvage, total_units: a.total_units! }, toDb(before, 4)!, String(u.units))
+        const got = money(basis.total_units)!.greaterThan(0)
+          ? byUsage(basis, toDb(before.minus(basis.offset), 4)!, String(u.units))
+          : { amount: '0.00', cumulative: toDb(money(basis.cost)!.minus(money(basis.salvage)!), 2)! }
         due.push({ asset: a, period_start: String(u.period_start), period_end: String(u.period_end), amount: money(got.amount)!, units: String(u.units), usage_id: Number(u.usage_id) })
         before = before.plus(money(String(u.units))!)
       }
@@ -426,7 +551,7 @@ export async function disposeAsset(conn: Conn, orgId: number, assetId: number, b
   // The disposal month depreciated in full already (a run through its end): the days after the disposal come back.
   let excess = zero()
   if (a.method === 'straight_line') {
-    const schedule = straightLine({ cost: a.cost, salvage: a.salvage, life_months: a.life_months!, placed_in_service: a.placed_in_service }, b.disposed_on)
+    const schedule = scheduleOf(a, b.disposed_on)
     const tail = schedule[schedule.length - 1]
     const finalMonth = tail && tail.period_start <= b.disposed_on && b.disposed_on <= tail.period_end ? tail : null
     const earlier = finalMonth ? schedule.slice(0, -1) : schedule

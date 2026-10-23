@@ -1,10 +1,13 @@
-// GET, PUT /api/books/settings: the books' settings (V2 Phases 3d and 3e):
+// GET, PUT /api/books/settings: the books' settings (V2 Phases 3d, 3e, 8):
 // whether stock may go below zero (off unless the organisation turns it on;
 // RIGOUR.md 3); the accounts stock posts to (goods received not billed,
 // inventory adjustments, work in process; set-up points them at the starting
 // chart's 2110, 5010, 1210); and the capitalisation threshold ($2,500 by
 // default, the IRS de minimis safe harbor without an applicable financial
-// statement).
+// statement). Phase 8: who posts into a closed period; which roles see
+// wage-level detail and whether payroll is kept as totals (D8), which only
+// the owner changes. The accountant reads the settings; the owner or an admin
+// changes them.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { readJson } from '@/lib/http';
@@ -31,12 +34,15 @@ export async function GET(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    const caller = await booksCaller(request);
+    const caller = await booksCaller(request, ['owner', 'admin']);
     if ('response' in caller) return caller.response;
     const json = await readJson(request);
     if (!json.ok) return json.response;
     const parsed = parseBody(SettingsBody, json.body);
     if (!parsed.ok) return bad(parsed.error);
+    if ((parsed.data.wage_roles !== undefined || parsed.data.payroll_detail !== undefined) && caller.org.org_role !== 'owner') {
+      return bad("Only the organisation's owner decides who sees wages and how payroll is kept", 403);
+    }
     const orgId = caller.org.org_id;
     const settings = await withBooks(caller.userId, orgId, async (conn) => {
       await setBooksSettings(conn, orgId, parsed.data);

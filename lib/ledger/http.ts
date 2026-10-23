@@ -1,11 +1,15 @@
 // What every /api/books route shares (V2 Phase 2c): who is calling and for
 // which organisation (their current one, from the session, never from the
-// request: RIGOUR.md rule 12), the rule that only its owner or an admin opens
-// the books, and the database's refusals turned into answers.
+// request: RIGOUR.md rule 12), the rule that only its owner, an admin or its
+// accountant (Phase 8) opens the books, and the database's refusals turned
+// into answers.
 //
 // The books hold payroll, margins and debts, so reading them takes the same
 // role as changing them: a person who joined an organisation through a
-// project invitation sees that project, not the books.
+// project invitation sees that project, not the books. The accountant works
+// in the books (entries, the close, the opening, year-end exports) but does
+// not set them up or change their settings; wage-level detail is for the
+// roles the owner names (lib/ledger/settings.ts, D8).
 
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/auth'
@@ -14,14 +18,18 @@ import { ensureOrg, type OrgMembership } from '@/lib/org'
 import { isAuthError } from '@/lib/route-guard'
 import { BooksError } from './books'
 
-export const ONLY_OWNER_OR_ADMIN = "Only the organisation's owner or an admin can open its books"
+export const ONLY_BOOKS_ROLES = "Only the organisation's owner, an admin or its accountant can open its books"
+export const ONLY_OWNER_OR_ADMIN = "Only the organisation's owner or an admin can do this"
+export type BooksRole = 'owner' | 'admin' | 'accountant'
+const BOOKS_ROLES: readonly BooksRole[] = ['owner', 'admin', 'accountant']
 
-/** The caller and their current organisation, or the response that refuses them. */
-export async function booksCaller(request: NextRequest): Promise<{ userId: number; org: OrgMembership } | { response: NextResponse }> {
+/** The caller and their current organisation, or the response that refuses them. `roles` narrows who may (owner and admin: setting the books up). */
+export async function booksCaller(request: NextRequest, roles: readonly BooksRole[] = BOOKS_ROLES): Promise<{ userId: number; org: OrgMembership } | { response: NextResponse }> {
   const userId = await requireAuth(request)
   const org = await ensureOrg(userId)
-  if (org.org_role !== 'owner' && org.org_role !== 'admin') {
-    return { response: NextResponse.json({ error: ONLY_OWNER_OR_ADMIN }, { status: 403 }) }
+  if (!(roles as readonly string[]).includes(org.org_role)) {
+    const books = (BOOKS_ROLES as readonly string[]).includes(org.org_role)
+    return { response: NextResponse.json({ error: books ? ONLY_OWNER_OR_ADMIN : ONLY_BOOKS_ROLES }, { status: 403 }) }
   }
   return { userId, org }
 }

@@ -9,7 +9,7 @@
 import { query, queryOne, transaction } from '@/lib/db-helpers'
 import type { PoolConnection } from '@/lib/db'
 
-export type OrgRole = 'owner' | 'admin' | 'member'
+export type OrgRole = 'owner' | 'admin' | 'accountant' | 'member'
 
 export interface OrgMembership {
   org_id: number
