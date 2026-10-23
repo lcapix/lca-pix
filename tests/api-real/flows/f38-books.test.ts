@@ -34,10 +34,10 @@ describe('F38 the books', () => {
     expect(before.json.books).toMatchObject({ set_up: false, accounts: 0 });
     const setup = await api.post('/api/books', { token: ana.token });
     expect(setup.status, setup.text).toBe(200);
-    expect(setup.json.added).toEqual({ accounts: STARTING_CHART.length, periods: 12 });
+    expect(setup.json.added).toEqual({ accounts: STARTING_CHART.length, site: true, periods: 12 });
     year = setup.json.fiscal_year;
     const again = await api.post('/api/books', { token: ana.token });
-    expect(again.json.added).toEqual({ accounts: 0, periods: 0 });
+    expect(again.json.added).toEqual({ accounts: 0, site: false, periods: 0 });
     const chart = (await api.get('/api/books/accounts', { token: ana.token })).json.accounts;
     expect(chart).toHaveLength(STARTING_CHART.length);
     for (const a of chart) acc[a.account_number] = a.account_id;

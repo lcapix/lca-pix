@@ -154,6 +154,8 @@ export async function openFiscalYear(conn: Conn, orgId: number, year: number): P
 
 export interface LineInput {
   accountId: number
+  /** The cost centre (its facility comes with it); none: the organisation's default (migrate-203). */
+  costCenterId?: number | null
   debit?: string | number
   credit?: string | number
   currency?: string
@@ -217,10 +219,10 @@ export async function postEntry(conn: Conn, orgId: number, input: EntryInput): P
   const entryId = Number((r as any).insertId)
   for (const l of lines) {
     await conn.query(
-      `INSERT INTO journal_lines (entry_id, org_id, account_id, debit, credit, currency, quantity, unit, kg_co2e, memo, source_line_key)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO journal_lines (entry_id, org_id, account_id, cost_center_id, debit, credit, currency, quantity, unit, kg_co2e, memo, source_line_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        entryId, orgId, l.accountId, toDb(l.debit, 2), toDb(l.credit, 2), (l.currency ?? 'USD').toUpperCase(),
+        entryId, orgId, l.accountId, l.costCenterId ?? null, toDb(l.debit, 2), toDb(l.credit, 2), (l.currency ?? 'USD').toUpperCase(),
         l.quantity ?? null, l.quantity == null ? null : l.unit ?? null, l.kgCo2e ?? null, l.memo ?? null, l.sourceLineKey ?? null,
       ],
     )
@@ -244,7 +246,7 @@ export async function reverseEntry(conn: Conn, orgId: number, entryId: number, p
   if (entry.reverses_entry_id !== null) throw new BooksError('This entry is a reversal; post a new entry instead.')
   const lines = await rowsOf(
     conn,
-    `SELECT account_id, debit, credit, currency, quantity, unit, kg_co2e, memo FROM journal_lines WHERE entry_id = ? AND org_id = ? ORDER BY line_id`,
+    `SELECT account_id, cost_center_id, debit, credit, currency, quantity, unit, kg_co2e, memo FROM journal_lines WHERE entry_id = ? AND org_id = ? ORDER BY line_id`,
     [entryId, orgId],
   )
   const [r] = await conn.query(
@@ -255,10 +257,10 @@ export async function reverseEntry(conn: Conn, orgId: number, entryId: number, p
   const reversalId = Number((r as any).insertId)
   for (const l of lines) {
     await conn.query(
-      `INSERT INTO journal_lines (entry_id, org_id, account_id, debit, credit, currency, quantity, unit, kg_co2e, memo)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO journal_lines (entry_id, org_id, account_id, cost_center_id, debit, credit, currency, quantity, unit, kg_co2e, memo)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        reversalId, orgId, l.account_id, l.credit, l.debit, l.currency,
+        reversalId, orgId, l.account_id, l.cost_center_id, l.credit, l.debit, l.currency,
         l.quantity === null ? null : -Number(l.quantity), l.unit, l.kg_co2e === null ? null : -Number(l.kg_co2e), l.memo,
       ],
     )
@@ -282,6 +284,9 @@ export interface EntryView {
     account_id: number
     account_number: string
     account_name: string
+    facility_id: number
+    cost_center_id: number
+    cost_center_code: string
     debit: string
     credit: string
     currency: string
@@ -310,9 +315,11 @@ export async function listEntries(conn: Conn, orgId: number, opts: { from?: stri
   if (!entries.length) return []
   const lines = await rowsOf(
     conn,
-    `SELECT l.entry_id, l.line_id, l.account_id, a.account_number, a.account_name, l.debit, l.credit, l.currency,
+    `SELECT l.entry_id, l.line_id, l.account_id, a.account_number, a.account_name, l.facility_id, l.cost_center_id,
+            c.code AS cost_center_code, l.debit, l.credit, l.currency,
             l.quantity, l.unit, l.kg_co2e, l.memo, l.source_line_key, l.is_cancelled
        FROM journal_lines l JOIN gl_accounts a ON a.account_id = l.account_id
+       JOIN cost_centers c ON c.cost_center_id = l.cost_center_id
       WHERE l.org_id = ? AND l.entry_id = ANY(?::integer[]) ORDER BY l.line_id`,
     [orgId, entries.map((e) => Number(e.entry_id))],
   )
@@ -332,6 +339,9 @@ export async function listEntries(conn: Conn, orgId: number, opts: { from?: stri
         account_id: Number(l.account_id),
         account_number: String(l.account_number),
         account_name: String(l.account_name),
+        facility_id: Number(l.facility_id),
+        cost_center_id: Number(l.cost_center_id),
+        cost_center_code: String(l.cost_center_code),
         debit: toDb(money(l.debit), 2)!,
         credit: toDb(money(l.credit), 2)!,
         currency: String(l.currency),

@@ -132,6 +132,11 @@ export interface Books {
   /** The entry's posting date (today), inside an open period. */
   date: string;
   period: number;
+  /** migrate-203: the first facility, its general cost centre, one meter, one plant account. */
+  facility: number;
+  costCenter: number;
+  meter: number;
+  plantAccount: number;
 }
 
 /** Set up `u`'s books and post one entry; `memo` is a secret of that tenant. */
@@ -149,7 +154,31 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
     'post an entry',
   ).json.entry.entry_id;
   const periods = expectStatus(await api.get('/api/books/periods', { token: u.token }), 200, 'periods').json.periods;
-  return { account: acc('5200'), payable: acc('2000'), entry: Number(entry), date, period: Number(periods[0].period_id) };
+  const centre = expectStatus(await api.get('/api/books/cost-centers', { token: u.token }), 200, 'centres').json.cost_centers[0];
+  const meter = expectStatus(
+    await api.post('/api/books/meters', { token: u.token, json: { facility_id: centre.facility_id, service_kind: 'electricity', unit: 'kWh', meter_number: 'E-1' } }),
+    201,
+    'meter',
+  ).json.meter.meter_id;
+  const plant = expectStatus(
+    await api.post('/api/books/plant-accounts', {
+      token: u.token,
+      json: { source_system: 'quickbooks', accounts: [{ name: 'Utilities:Electric', type: 'Expenses', detail_type: 'Utilities' }] },
+    }),
+    201,
+    'plant accounts',
+  ).json.plant_accounts[0].plant_account_id;
+  return {
+    account: acc('5200'),
+    payable: acc('2000'),
+    entry: Number(entry),
+    date,
+    period: Number(periods[0].period_id),
+    facility: Number(centre.facility_id),
+    costCenter: Number(centre.cost_center_id),
+    meter: Number(meter),
+    plantAccount: Number(plant),
+  };
 }
 
 export interface World {

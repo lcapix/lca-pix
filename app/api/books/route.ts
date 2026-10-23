@@ -1,11 +1,13 @@
 // GET, POST /api/books: whether the current organisation's books are set up,
-// and setting them up (V2 Phase 2c): the starting chart of accounts for a
-// plating shop (lib/ledger/starting-chart.ts) and the monthly periods of the
+// and setting them up (V2 Phases 2c and 2d): the starting chart of accounts
+// for a plating shop (lib/ledger/starting-chart.ts), a first facility with a
+// general cost centre (both renamed later), and the monthly periods of the
 // fiscal year that holds today. Setting up twice changes nothing.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { booksCaller, booksError } from '@/lib/ledger/http';
 import { booksStatus, fiscalYearOf, openFiscalYear, seedChart, withBooks } from '@/lib/ledger/books';
+import { seedSite } from '@/lib/ledger/sites';
 
 export async function GET(request: NextRequest) {
   try {
@@ -25,9 +27,10 @@ export async function POST(request: NextRequest) {
     const orgId = caller.org.org_id;
     const result = await withBooks(caller.userId, orgId, async (conn) => {
       const accounts = await seedChart(conn, orgId);
+      const site = await seedSite(conn, orgId);
       const year = await fiscalYearOf(conn, orgId, new Date());
       const periods = await openFiscalYear(conn, orgId, year);
-      return { added: { accounts, periods }, fiscal_year: year, books: await booksStatus(conn, orgId) };
+      return { added: { accounts, site, periods }, fiscal_year: year, books: await booksStatus(conn, orgId) };
     });
     return NextResponse.json({ success: true, org: caller.org, ...result });
   } catch (error: any) {

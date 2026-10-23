@@ -86,6 +86,11 @@ const EXPECTED_FKS: [string, string, string, string][] = [
   ['journal_lines', 'entry_id', 'journal_entries', 'CASCADE'],
   ['journal_lines', 'account_id', 'gl_accounts', 'NO ACTION'],
   ['journal_entries', 'period_id', 'fiscal_periods', 'NO ACTION'],
+  // migrate-203 (demarcation): a line's centre and facility, inside its organisation.
+  ['journal_lines', 'cost_center_id', 'cost_centers', 'NO ACTION'],
+  ['cost_centers', 'facility_id', 'facilities', 'CASCADE'],
+  ['meters', 'facility_id', 'facilities', 'CASCADE'],
+  ['plant_accounts', 'account_id', 'gl_accounts', 'NO ACTION'],
   ['assessment_results', 'component_id', 'component', 'SET NULL'], // RUN-1, migrate-027
   ['assessment_results', 'run_id', 'assessment_runs', 'CASCADE'],
   ['assessment_results', 'category_id', 'impact_categories', 'RESTRICT'],
@@ -259,6 +264,7 @@ describe('schema after the baseline and every migration', () => {
     expect(fns.map((f) => f.proname)).toEqual([
       'lcapix_account_org',
       'lcapix_backfill_orgs',
+      'lcapix_backfill_sites',
       'lcapix_books_user',
       'lcapix_check_balanced',
       'lcapix_entry_append_only',

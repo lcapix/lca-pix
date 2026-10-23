@@ -19,6 +19,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { connect, rows } from './support/db';
 import { createAccount } from './support/world';
 import { STARTING_CHART } from '@/lib/ledger/starting-chart';
+import { seedSite } from '@/lib/ledger/sites';
 import { BooksError, cents, fiscalYearMonths, openFiscalYear, postEntry, reverseEntry, seedChart, trialBalance } from '@/lib/ledger/books';
 
 type Conn = Awaited<ReturnType<typeof connect>>;
@@ -57,6 +58,7 @@ beforeAll(async () => {
     who[name] = { userId, orgId: current_org_id };
     await as(name, async () => {
       await seedChart(conn as any, who[name].orgId);
+      await seedSite(conn as any, who[name].orgId);
       await openFiscalYear(conn as any, who[name].orgId, 2026);
     });
   }
