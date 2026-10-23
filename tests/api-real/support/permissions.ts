@@ -75,6 +75,7 @@ function resolveHandle(ref: string, ctx: BuildContext): string | number {
   const u = w.user(ctx.caller);
   const table: Record<string, () => string | number> = {
     $P: () => w.P.id,
+    '$P.org': () => w.P.org,
     '$P.base': () => w.P.base.id,
     '$P.base.product': () => w.P.base.product,
     '$P.base.machine': () => w.P.base.machine,

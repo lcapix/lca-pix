@@ -123,6 +123,16 @@ export async function PUT(request: NextRequest) {
         WHERE id = ?`,
       [fullName, company, role, useCase, country, userId],
     )
+    // The organisation made at sign-up (migrate-200) took a placeholder name
+    // before the company was known: it takes the company's now. One the person
+    // has named themselves keeps its name.
+    if (company) {
+      await execute(
+        `UPDATE organizations SET org_name = LEFT(?, 160)
+          WHERE created_by = ? AND (org_name COLLATE "C") LIKE '%''s organisation'`,
+        [company, userId],
+      )
+    }
 
     return NextResponse.json({ success: true })
   } catch (e: any) {

@@ -136,6 +136,8 @@ export interface World {
   substances: { electricity: number; naturalGas: number; steel: number };
   P: {
     id: number;
+    /** P's organisation (migrate-200): its owner's. */
+    org: number;
     name: string;
     base: { id: number; name: string; product: number; machine: number; subprocess: number; op: number; task: number; flow: number; gasFlow: number; run: number };
     comp: { id: number; name: string; run: number };
@@ -287,6 +289,7 @@ export async function buildWorld(opts: { runs?: boolean } = {}): Promise<World> 
     substances: { electricity, naturalGas, steel },
     P: {
       id: pId,
+      org: Number((await sqlOne('SELECT org_id FROM project WHERE project_id = ?', [pId])).org_id),
       name: pName,
       base: { id: baseId, name: baseName, product, machine, subprocess, op, task, flow, gasFlow, run: baseRun },
       comp: { id: compId, name: compName, run: compRun },

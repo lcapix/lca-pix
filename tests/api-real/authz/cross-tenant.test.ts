@@ -16,7 +16,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { api, expectStatus } from '../support/api';
 import { call } from '../support/http';
 import { loadHandler } from '../support/routes';
-import { sql, tableChecksums } from '../support/db';
+import { sql, sqlOne, tableChecksums } from '../support/db';
 import { buildRowRequest, loadPermissions, type PermissionRow } from '../support/permissions';
 import { buildWorld, createCase, createComponent, addFlow, type World } from '../support/world';
 
@@ -64,6 +64,8 @@ beforeAll(async () => {
   );
   qOverrides = {
     $P: w.Q.id,
+    // Q's organisation (userB's own): P's owner is not a member of it.
+    '$P.org': Number((await sqlOne('SELECT org_id FROM project WHERE project_id = ?', [w.Q.id])).org_id),
     '$P.base': w.Q.caseId,
     '$P.comp': qCopy,
     '$P.base.product': w.Q.component,

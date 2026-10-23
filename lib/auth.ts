@@ -7,6 +7,7 @@ import bcrypt from 'bcrypt';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import jwt from 'jsonwebtoken';
 import { exists, queryOne } from './db-helpers';
+import { isOrgMember } from './org';
 
 // A guessable signing secret turns every account into a forgeable token; the
 // app refuses to start without a real one (tests may inject their own).
@@ -274,9 +275,15 @@ export async function checkProjectAccess(
 ): Promise<boolean> {
   // First check if user is the project owner (direct ownership via owner_id)
   const project = await queryOne<any>(
-    `SELECT owner_id FROM project WHERE project_id = ?`,
+    `SELECT owner_id, org_id FROM project WHERE project_id = ?`,
     [projectId]
   );
+
+  // A project is reached only by a member of its organisation (migrate-200),
+  // whatever role they hold on it: the project roles sit underneath.
+  if (!project || !(await isOrgMember(userId, Number(project.org_id)))) {
+    return false;
+  }
 
   if (project && project.owner_id === userId) {
     // Project owner always has full access
@@ -321,8 +328,10 @@ export async function getProjectRole(
   userId: number,
   projectId: number
 ): Promise<ProjectPermission | null> {
-  const project = await queryOne<any>(`SELECT owner_id FROM project WHERE project_id = ?`, [projectId]);
+  const project = await queryOne<any>(`SELECT owner_id, org_id FROM project WHERE project_id = ?`, [projectId]);
   if (!project) return null;
+  // Outside the project's organisation, no role (migrate-200).
+  if (!(await isOrgMember(userId, Number(project.org_id)))) return null;
   if (Number(project.owner_id) === userId) return 'owner';
 
   const member = await queryOne<any>(

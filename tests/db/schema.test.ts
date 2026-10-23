@@ -223,11 +223,28 @@ describe('schema after the baseline and every migration', () => {
     }
   });
 
-  it("keeps MySQL's ON UPDATE CURRENT_TIMESTAMP: an updated_at trigger on every table that has one, and no other function", async () => {
+  it("keeps MySQL's ON UPDATE CURRENT_TIMESTAMP: an updated_at trigger on every table that has one; the only other triggers and functions are tenancy's", async () => {
     const withColumn = await rows<any>(conn, `SELECT table_name AS t FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'updated_at' ORDER BY 1`);
-    const triggers = await rows<any>(conn, `SELECT c.relname AS t FROM pg_trigger tg JOIN pg_class c ON c.oid = tg.tgrelid WHERE NOT tg.tgisinternal ORDER BY 1`);
-    expect(triggers.map((r) => r.t)).toEqual(withColumn.map((r) => r.t));
-    const fns = await rows<any>(conn, `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'`);
-    expect(fns.map((f) => f.proname)).toEqual(['set_updated_at']);
+    const triggers = await rows<any>(
+      conn,
+      `SELECT c.relname AS t, p.proname AS fn FROM pg_trigger tg JOIN pg_class c ON c.oid = tg.tgrelid JOIN pg_proc p ON p.oid = tg.tgfoid WHERE NOT tg.tgisinternal ORDER BY 1, 2`,
+    );
+    expect(triggers.filter((r) => r.fn === 'set_updated_at').map((r) => r.t)).toEqual(withColumn.map((r) => r.t));
+    // migrate-200 (tenancy): a new account's organisation, a new project's, a new member's.
+    expect(triggers.filter((r) => r.fn !== 'set_updated_at').map((r) => `${r.t}: ${r.fn}`)).toEqual([
+      'account: lcapix_account_org',
+      'project: lcapix_project_org',
+      'project_members: lcapix_member_joins_org',
+    ]);
+    const fns = await rows<any>(conn, `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' ORDER BY 1`);
+    expect(fns.map((f) => f.proname)).toEqual([
+      'lcapix_account_org',
+      'lcapix_backfill_orgs',
+      'lcapix_member_joins_org',
+      'lcapix_org_name',
+      'lcapix_own_org',
+      'lcapix_project_org',
+      'set_updated_at',
+    ]);
   });
 });

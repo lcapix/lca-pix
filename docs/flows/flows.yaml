@@ -1354,6 +1354,11 @@ permissions:
   - {id: R76, method: GET, path: '/api/cases/{caseId}/inventory', params: {caseId: $P.base}, rule: member, expect: *M200, not_found: 'Case not found', note: 'reads only: the engine pass, no run written'}
   # --- V2 (2026-10-22): step-level changes for Magic Insights ---
   - {id: R79, method: GET, path: '/api/cases/{caseId}/changes', params: {caseId: $P.base}, rule: member, expect: *M200, not_found: 'Case not found', note: 'reads only: each change is worked out by the engine in a transaction that is rolled back; 30 per user per hour'}
+  # --- V2 Phase 2a (2026-10-22): organisations. The switch row comes last: it changes the caller's current organisation. ---
+  - {id: R81, method: GET, path: /api/orgs, rule: authenticated, expect: *A200, note: 'the caller own organisations and the current one'}
+  - {id: R82, method: PUT, path: /api/orgs/current/settings, rule: authenticated, body: {currency: USD}, expect: *A200, note: 'each caller owns their own organisation, the current one until they switch; a member who is not owner or admin gets 403'}
+  - {id: R83, method: GET, path: /api/orgs/current/settings, rule: authenticated, expect: *A200, note: 'read under row-level security (withOrg)'}
+  - {id: R84, method: POST, path: /api/orgs/current, rule: member, body: {org_id: $P.org}, primary: body.org_id, expect: *M200, not_found: 'Organisation not found', note: 'members of a project are members of its organisation (migrate-200)'}
   - {id: R80, method: POST, path: '/api/cases/{caseId}/changes/try', params: {caseId: $P.base}, rule: editor, body: {kind: cut, flow_id: $P.base.flow}, expect: *E201, not_found: 'Case not found', note: 'makes a comparative copy with the one change and runs it (the assessments rate limit)'}
   - {id: R78, method: GET, path: /api/health, rule: public, expect: *PUB200, note: 'uptime and smoke test; 503 only when the database does not answer within 3 s; reveals no host, name or data'}
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { readJson } from '@/lib/http';
 import { COLUMN_LIMITS, firstLengthError } from '@/lib/field-limits';
 import { query, insert, queryOne } from '@/lib/db-helpers';
+import { ensureOrg } from '@/lib/org';
 import { requireAuth } from '@/lib/auth';
 import { isAuthError } from '@/lib/route-guard';
 import { headlineOf } from '@/lib/summary/case-summary';
@@ -135,9 +136,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // A new project belongs to the creator's current organisation (migrate-200).
+    const org = await ensureOrg(userId);
     const projectId = await insert(
-      `INSERT INTO project (project_name, description, owner_id) VALUES (?, ?, ?)`,
-      [project_name, description || null, userId]
+      `INSERT INTO project (project_name, description, owner_id, org_id) VALUES (?, ?, ?, ?)`,
+      [project_name, description || null, userId, org.org_id]
     );
 
     // Automatically add owner to project_members with owner permission
