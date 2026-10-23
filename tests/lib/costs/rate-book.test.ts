@@ -46,11 +46,17 @@ describe('the published rate book', () => {
 
   it('natural gas: volume exactly, energy through EIA heat content; electricity in any unit kWh converts from', () => {
     const mcf = energyPrice('natural_gas', 1, 'Mcf')
-    expect('amount' in mcf && mcf.amount).toBe(5.23)
+    expect('amount' in mcf && mcf.amount).toBe('5.23000000')
+    // $5.23/Mcf over 1.036 MMBtu/Mcf is $5.04826255/MMBtu at eight places.
     const mmbtu = energyPrice('natural_gas', 1.036, 'MMBtu')
-    expect('amount' in mmbtu && mmbtu.amount).toBeCloseTo(5.23, 9)
+    expect('amount' in mmbtu && [mmbtu.rate, mmbtu.amount]).toEqual([5.04826255, '5.23000000'])
     const mwh = energyPrice('electricity', 1, 'MWh')
-    expect('amount' in mwh && mwh.amount).toBeCloseTo(86.2, 9)
+    expect('amount' in mwh && [mwh.quantity, mwh.unit, mwh.amount]).toEqual([1000, 'kWh', '86.20000000'])
     expect(energyPrice('electricity', 1, 'kg')).toEqual({ reason: 'electricity in kg does not convert to kWh' })
+  })
+
+  it('a price under a cent is exact (RIGOUR.md 2.5): 0.0021 kWh at $0.0862 is $0.00018102, not $0.00', () => {
+    const p = energyPrice('electricity', 0.0021, 'kWh')
+    expect('amount' in p && p.amount).toBe('0.00018102')
   })
 })

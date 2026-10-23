@@ -1,7 +1,9 @@
 // The inspector's calculators as plain arithmetic: labor (hours × rate),
-// machine energy (hours × kW × load), and the allocation share. Rounding is
-// to the cent for money and to 0.001 for hours and kWh.
+// machine energy (hours × kW × load), and the allocation share. Money is
+// exact to eight places, as the cost columns keep it (migrate-201: a step's
+// cost per unit is often under a cent); hours and kWh round to 0.001.
 
+import { times, toNumber } from '@/lib/exact-money'
 import type { InspectorEditFormData } from './types'
 
 /* ── Labor = hours × rate ─────────────────────────────────────────────── */
@@ -20,8 +22,8 @@ export function isLaborNode(nodeType: string, fd: Pick<InspectorEditFormData, 'l
   )
 }
 
-/** Labor cost for some hours at a rate, to the cent. */
-export const laborCostFor = (hours: number, rate: number) => Math.round(hours * rate * 100) / 100
+/** Labor cost for some hours at a rate, exact to eight places. */
+export const laborCostFor = (hours: number, rate: number) => toNumber(times(hours, rate))!
 
 /**
  * The hours shown: the stored hours, or for rows saved before hours were
@@ -80,9 +82,9 @@ export function machineEnergy({ hours, kw, loadPct, price, machineRate }: Machin
   const l = Number(loadPct)
   const kwh = h > 0 && p > 0 && l > 0 ? Math.round(h * p * (l / 100) * 1000) / 1000 : null
   const energyCost =
-    kwh != null && Number(price) > 0 ? Math.round(kwh * Number(price) * 100) / 100 : null
+    kwh != null && Number(price) > 0 ? toNumber(times(kwh, Number(price))) : null
   const equipmentCost =
-    h > 0 && Number(machineRate) > 0 ? Math.round(h * Number(machineRate) * 100) / 100 : null
+    h > 0 && Number(machineRate) > 0 ? toNumber(times(h, Number(machineRate))) : null
   return { h, p, l, kwh, energyCost, equipmentCost }
 }
 

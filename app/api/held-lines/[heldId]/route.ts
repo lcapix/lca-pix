@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { execOn, refreshFlowCosts } from '@/lib/costs/flow-costs';
+import { asText } from '@/lib/exact-money';
 import { readJson } from '@/lib/http';
 import { queryOne, transaction } from '@/lib/db-helpers';
 import { requireAuth } from '@/lib/auth';
@@ -114,7 +115,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       const [[locked]]: any = await conn.query(`SELECT status FROM import_held_lines WHERE held_id = ? FOR UPDATE`, [heldId]);
       if (locked?.status !== 'held') return false;
       await conn.query(`UPDATE component SET ${col} = COALESCE(${col}, 0) + ? WHERE component_id = ?`, [
-        Number(line.amount),
+        asText(line.amount),
         act.component_id,
       ]);
       const kind = String(line.cost_category) as CostBasisKind;

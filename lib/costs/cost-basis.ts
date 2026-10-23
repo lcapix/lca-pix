@@ -11,6 +11,7 @@
  */
 
 import { z } from 'zod'
+import { times, toDb, type MoneyText } from '@/lib/exact-money'
 
 export const COST_BASIS_KINDS = [
   'labor',
@@ -150,12 +151,12 @@ export const CostBasisInput = z.union([LookupInput, EnteredInput])
 export type CostBasisInput = z.infer<typeof CostBasisInput>
 
 /**
- * The amount a driver and rate make, to 6 decimals. The component cost
- * columns store cents (DECIMAL(15,2)), so 0.015 h x $25.83/h = 0.38745 is
- * saved as $0.39; the basis keeps the driver and rate exact.
+ * The amount a driver and rate make, as exact text to eight places, which the
+ * component cost columns keep (numeric(21,8), migrate-201): 0.015 h x
+ * $25.83/h is $0.38745000, not $0.39.
  */
-export function costAmount(driverQuantity: number, rate: number): number {
-  return Math.round(driverQuantity * rate * 1e6) / 1e6
+export function costAmount(driverQuantity: number | string, rate: number | string): MoneyText {
+  return toDb(times(driverQuantity, rate))!
 }
 
 /** "2025-05-01" or "2026-06-01" → "2025-05" / "2026-06"; a year stays a year. */

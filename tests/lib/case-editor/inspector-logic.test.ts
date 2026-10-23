@@ -47,8 +47,10 @@ describe('labor = hours × rate', () => {
     expect(isLaborNode('Product', { laborCost: 0 })).toBe(true)
     expect(isLaborNode('Subprocess', { laborHours: 1 })).toBe(true)
   })
-  it('works out cost to the cent and back-derives hours for old rows', () => {
-    expect(laborCostFor(1.5, 23.456)).toBe(35.18)
+  it('works out cost exactly (eight places, a unit cost under a cent survives) and back-derives hours for old rows', () => {
+    expect(laborCostFor(1.5, 23.456)).toBe(35.184)
+    expect(laborCostFor(0.015, 25.83)).toBe(0.38745) // was $0.39
+    expect(laborCostFor(0.1, 0.05)).toBe(0.005) // half a cent, was $0.01
     expect(laborHoursShown(2, 99, 20)).toBe(2)
     expect(laborHoursShown(undefined, 50, 30)).toBe(1.667)
     expect(laborHoursShown(undefined, undefined, 30)).toBeUndefined()
@@ -65,7 +67,7 @@ describe('machine energy = hours × kW × load', () => {
     expect(machineEnergy({ hours: '2', kw: '15', loadPct: '', price: '0.1', machineRate: '' }).kwh).toBeNull()
     const r = machineEnergy({ hours: '2', kw: '15', loadPct: '60', price: '0.0912', machineRate: '40' })
     expect(r.kwh).toBe(18)
-    expect(r.energyCost).toBe(1.64)
+    expect(r.energyCost).toBe(1.6416) // 18 kWh x $0.0912, was $1.64
     expect(r.equipmentCost).toBe(80)
     expect(machineEnergy({ hours: '2', kw: '15', loadPct: '60', price: '0', machineRate: '' })).toMatchObject({ energyCost: null, equipmentCost: null })
     expect(machineEnergyDescription(2, 15, 60)).toBe('Machine energy: 2 h × 15 kW × 60% load')

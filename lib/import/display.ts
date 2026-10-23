@@ -75,7 +75,7 @@ export function costsByStep(costs: IngestPlan['costs']): Map<string, { total: nu
   const out = new Map<string, { total: number; kinds: Set<string> }>()
   for (const c of costs) {
     const cur = out.get(c.node) ?? { total: 0, kinds: new Set<string>() }
-    cur.total += Number(c.amount) || 0
+    cur.total += Number(c.amount) || 0 // money: display
     cur.kinds.add(c.category)
     out.set(c.node, cur)
   }
@@ -84,5 +84,5 @@ export function costsByStep(costs: IngestPlan['costs']): Map<string, { total: nu
 
 /** The document's total cost across every step. */
 export function documentCostTotal(costs: IngestPlan['costs']): number {
-  return costs.reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
+  return costs.reduce((sum, c) => sum + (Number(c.amount) || 0), 0) // money: display
 }

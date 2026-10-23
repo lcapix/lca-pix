@@ -26,6 +26,7 @@ import type { MappedFlow } from '@/lib/ingest/maplca';
 import { nodeDepths, validateProcessModel } from '@/lib/ingest/schema';
 
 import { costColumn } from '@/lib/ingest/cost-columns';
+import { money, toDb, type Money } from '@/lib/exact-money';
 import { recordHeldLines, type HeldLine } from '@/lib/import/held-lines';
 
 // ── Body validation ──────────────────────────────────────────────────────────
@@ -373,7 +374,7 @@ export async function POST(request: NextRequest) {
         }
 
         // Costs ADD onto each step's existing columns (append, never overwrite).
-        const totals = new Map<string, number>(); // "componentId|column" -> amount
+        const totals = new Map<string, Money>(); // "componentId|column" -> amount, exact
         // Labor multiplicands per step (hours, and the occupation that priced
         // them), so a replaced or added labor cost keeps hours × wage true.
         const laborHours = new Map<number, { hours: number; soc?: string }>();
@@ -391,7 +392,7 @@ export async function POST(request: NextRequest) {
             continue;
           }
           const key = `${target}|${col}`;
-          totals.set(key, (totals.get(key) ?? 0) + Number(c.amount || 0));
+          totals.set(key, (totals.get(key) ?? money(0)!).plus(money(c.amount || 0)!));
           usedSteps.add(target);
           if (col === 'labor_cost' && Number((c as any).hours) > 0) {
             const acc = laborHours.get(target) ?? { hours: 0 };
@@ -415,7 +416,7 @@ export async function POST(request: NextRequest) {
             mode === 'replace'
               ? `UPDATE component SET ${col} = ? WHERE component_id = ?`
               : `UPDATE component SET ${col} = COALESCE(${col}, 0) + ? WHERE component_id = ?`,
-            [amount, Number(id)]
+            [toDb(amount), Number(id)]
           );
           const lh = col === 'labor_cost' ? laborHours.get(Number(id)) : undefined;
           if (lh) {
@@ -673,7 +674,7 @@ export async function POST(request: NextRequest) {
       }
 
       // Aggregate costs per node into the component cost columns.
-      const costByNode = new Map<string, Record<string, number>>();
+      const costByNode = new Map<string, Record<string, Money>>();
       for (const c of costs) {
         const col = costColumn(c.category);
         const componentId = idByName.get(c.node);
@@ -690,14 +691,14 @@ export async function POST(request: NextRequest) {
           continue;
         }
         const acc = costByNode.get(c.node) ?? {};
-        acc[col] = (acc[col] ?? 0) + Number(c.amount || 0);
+        acc[col] = (acc[col] ?? money(0)!).plus(money(c.amount || 0)!);
         costByNode.set(c.node, acc);
       }
       for (const [node, cols] of costByNode) {
         const componentId = idByName.get(node)!;
         const sets = Object.keys(cols).map((k) => `${k} = ?`).join(', ');
         await conn.query(`UPDATE component SET ${sets} WHERE component_id = ?`, [
-          ...Object.values(cols),
+          ...Object.values(cols).map((m) => toDb(m)),
           componentId,
         ]);
       }

@@ -327,7 +327,7 @@ function LaborLookup({ step, cost, onDone, onClose }: EditProps) {
     setBusy(null)
     if (!res.ok) return setError(d?.error ?? `The wage lookup failed (${res.status}).`)
     const source = String(d?.rate?.source ?? '')
-    setPreview({ soc: forState.soc, state: st, rate: Number(d?.rate?.rateValue), source, live: !/reference/i.test(source) })
+    setPreview({ soc: forState.soc, state: st, rate: Number(d?.rate?.rateValue), source, live: !/reference/i.test(source) }) // money: display
   }
 
   const useOwn = async () => {

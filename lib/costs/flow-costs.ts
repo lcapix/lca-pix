@@ -6,6 +6,7 @@
 // number beside it instead. Callers run this in the same transaction as the
 // flow change, so the flow and its step's cost change together or not at all.
 
+import { money, sameMoney, type MoneyText } from '@/lib/exact-money'
 import { REFERENCE_VINTAGE } from '@/lib/integrations/reference-rates'
 import { COST_COLUMN, type CostLine } from './cost-basis'
 import { FROM_FLOWS } from './from-flows'
@@ -31,14 +32,13 @@ export type FlowCostAction = 'write' | 'clear' | 'keep'
  * when it has none); `total` what the flows price to (null when none prices).
  */
 export function flowCostAction(
-  stored: number | null,
+  stored: MoneyText | number | null,
   basis: { rate_code: string | null } | null,
-  total: number | null,
+  total: MoneyText | null,
 ): FlowCostAction {
-  // The cost columns keep cents: under half a cent would be stored as $0.00
-  // and read as "costs nothing", so it counts as no price (Phase 2b's exact
-  // unit costs lift this).
-  const priced = total !== null && Math.round(total * 100) !== 0 ? total : null
+  // The cost columns keep eight places (migrate-201), so a part that costs
+  // half a cent is stored as such; only a total of exactly zero is no price.
+  const priced = total !== null && !money(total)!.isZero() ? total : null
   if (basis?.rate_code === FROM_FLOWS) return priced === null ? 'clear' : 'write'
   if (!basis && stored === null && priced !== null) return 'write'
   return 'keep'
@@ -49,7 +49,7 @@ export async function writeFlowCost(
   exec: Exec,
   componentId: number,
   kind: FlowCostKind,
-  amount: number,
+  amount: MoneyText,
   lines: CostLine[],
   userId: number | null,
 ): Promise<void> {
@@ -72,7 +72,7 @@ export async function refreshFlowCosts(
   exec: Exec,
   componentId: number,
   userId: number | null,
-): Promise<Array<{ kind: FlowCostKind; action: Exclude<FlowCostAction, 'keep'>; amount: number | null }>> {
+): Promise<Array<{ kind: FlowCostKind; action: Exclude<FlowCostAction, 'keep'>; amount: MoneyText | null }>> {
   const flows = await exec(
     `SELECT f.flow_id, s.substance_name, f.flow_type, f.quantity, f.unit
        FROM flows f LEFT JOIN substances s ON s.substance_id = f.substance_id
@@ -94,15 +94,15 @@ export async function refreshFlowCosts(
       unit: String(r.unit ?? ''),
     })),
   )
-  const changed: Array<{ kind: FlowCostKind; action: Exclude<FlowCostAction, 'keep'>; amount: number | null }> = []
+  const changed: Array<{ kind: FlowCostKind; action: Exclude<FlowCostAction, 'keep'>; amount: MoneyText | null }> = []
   for (const kind of ['material', 'energy'] as const) {
     const raw = step[COST_COLUMN[kind]]
-    const stored = raw === null || raw === undefined ? null : Number(raw)
+    const stored: MoneyText | null = raw === null || raw === undefined ? null : String(raw)
     const basis = bases.find((b: any) => b.cost_kind === kind) ?? null
     const total = pricing.totals[kind]
     const action = flowCostAction(stored, basis, total)
     if (action === 'write' && total !== null) {
-      if (basis && stored !== null && Math.abs(stored - total) < 1e-9) continue
+      if (basis && stored !== null && sameMoney(stored, total)) continue
       await writeFlowCost(exec, componentId, kind, total, pricing.priced.filter((p) => p.kind === kind).map((p) => p.line), userId)
       changed.push({ kind, action, amount: total })
     } else if (action === 'clear') {

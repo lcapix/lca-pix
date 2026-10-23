@@ -201,8 +201,8 @@ export async function generateAssessmentPPTX(data: ReportData): Promise<Buffer> 
   // ─── Slide 4: Cost summary ──────────────────────────────────────────────────
   const costSlide = pptx.addSlide()
   slideHeader(costSlide, 'Cost summary')
-  const totalOpex = data.components.reduce((s, c) => s + (Number(c.opex) || 0), 0)
-  const totalCapex = data.components.reduce((s, c) => s + (Number(c.capex) || 0), 0)
+  const totalOpex = data.components.reduce((s, c) => s + (Number(c.opex) || 0), 0) // money: display
+  const totalCapex = data.components.reduce((s, c) => s + (Number(c.capex) || 0), 0) // money: display
   const totalCost = totalOpex + totalCapex
   // Three KPI cards.
   const cards: Array<[string, string]> = [

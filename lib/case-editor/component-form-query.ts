@@ -31,10 +31,10 @@ export function componentFormFromQuery(searchParams: { get: (key: string) => str
           }
         })(),
         operationalCostUSD: searchParams.get('operationalCostUSD')
-          ? parseFloat(searchParams.get('operationalCostUSD')!)
+          ? parseFloat(searchParams.get('operationalCostUSD')!) // money: display (a form's starting value)
           : undefined,
         capitalCostUSD: searchParams.get('capitalCostUSD')
-          ? parseFloat(searchParams.get('capitalCostUSD')!)
+          ? parseFloat(searchParams.get('capitalCostUSD')!) // money: display (a form's starting value)
           : undefined,
       }
     : undefined

@@ -7,6 +7,7 @@
 
 import { convertQuantity } from '@/lib/units'
 import { isPriced, priceFlow } from '@/lib/costs/price-flows'
+import { money, toNumber } from '@/lib/exact-money'
 import type { FlowStatus, SourceKind } from '@/lib/ui/words'
 import type { FlowContribution, LCAResult } from '@/lib/lca-engine'
 
@@ -143,7 +144,7 @@ export function buildInventory(flows: CaseFlowRow[], result: Pick<LCAResult, 'co
         ? null
         : isPriced(priced)
           ? {
-              amount: priced.amount,
+              amount: toNumber(money(priced.amount))!,
               quantity: priced.line.quantity,
               unit: priced.line.unit,
               rate: priced.line.rate,

@@ -9,6 +9,8 @@
 //
 // Pure and dependency-free so it can be unit-tested and reused server-side.
 
+import { cents } from '@/lib/ui/format';
+
 export interface InsightContributor {
   name: string;
   pct: number;   // share of the active category, 0-100
@@ -104,7 +106,8 @@ export function buildInsightMessages(facts: InsightFacts): {
     factLines.push(`Category total: ${facts.total.value} ${facts.total.unit}`);
   }
   if (facts.totalCost !== undefined) {
-    factLines.push(`Total activity-based cost: $${facts.totalCost.toLocaleString()}`);
+    // To the cent, as the screens show it, so the reply's number can match one the person sees.
+    factLines.push(`Total activity-based cost: ${cents(facts.totalCost)}`);
   }
   if (facts.mode === 'reduce' && facts.reducePct !== undefined) {
     factLines.push(`Requested reduction target: ${facts.reducePct}%`);

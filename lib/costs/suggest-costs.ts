@@ -6,6 +6,7 @@
 // Labor is costed only from real hours.
 
 import { getLaborRate } from '@/lib/integrations/reference-rates'
+import { money, toNumber } from '@/lib/exact-money'
 import { priceFlows } from './price-flows'
 
 export interface SuggestFlow {
@@ -49,7 +50,7 @@ export function suggestCostsFromFlows(
   )
   for (const p of pricing.priced) {
     const what = p.kind === 'energy' ? 'Energy' : 'Material'
-    lines.push(`${what}: ${round2(p.line.quantity).toLocaleString()} ${p.line.unit} · ${p.line.source_name} $${p.line.rate}/${p.line.unit} = $${p.amount.toFixed(2)}`)
+    lines.push(`${what}: ${round2(p.line.quantity).toLocaleString()} ${p.line.unit} · ${p.line.source_name} $${p.line.rate}/${p.line.unit} = $${money(p.amount)!.toFixed(2)}`)
   }
   for (const u of pricing.unpriced) notes.push(`${u.substance}: ${u.reason}.`)
 
@@ -58,8 +59,9 @@ export function suggestCostsFromFlows(
     notes,
     grounded: pricing.priced.length > 0,
   }
-  if (pricing.totals.energy !== null) out.energy = round2(pricing.totals.energy)
-  if (pricing.totals.material !== null) out.material = round2(pricing.totals.material)
+  // Suggestions are shown in cents; the exact totals are what a fill stores.
+  if (pricing.totals.energy !== null) out.energy = toNumber(money(pricing.totals.energy)!.toDecimalPlaces(2))!
+  if (pricing.totals.material !== null) out.material = toNumber(money(pricing.totals.material)!.toDecimalPlaces(2))!
 
   // Labor: only from REAL hours. Never assumed.
   if (opts.laborHours && opts.laborHours > 0) {

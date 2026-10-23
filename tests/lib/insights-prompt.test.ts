@@ -19,7 +19,7 @@ describe('buildInsightMessages', () => {
   it('puts every computed figure into the FACTS block verbatim', () => {
     const { user } = buildInsightMessages(BASE)
     expect(user).toContain('Category total: 1763.83 kg CO2 eq')
-    expect(user).toContain('Total activity-based cost: $92,500')
+    expect(user).toContain('Total activity-based cost: $92,500.00')
     expect(user).toContain('Spray coat + fabrication: 86.8% (1530 kg CO2 eq)')
     expect(user).toContain('Paint line: 13.2% (233 kg CO2 eq)')
   })

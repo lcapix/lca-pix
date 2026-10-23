@@ -9,6 +9,7 @@
 // stock) over both.
 
 import { convertQuantity } from '@/lib/units'
+import { money, times, toDb, toNumber, UNIT_PLACES, type MoneyText } from '@/lib/exact-money'
 
 export interface CitedRate {
   /** Dollars per one `per`. */
@@ -147,26 +148,42 @@ export function energyPrice(
   carrier: EnergyCarrierId,
   quantity: number,
   unit: string,
-): { amount: number; rate: number; rate_unit: string; cited: CitedRate; note?: string } | { reason: string } {
+):
+  | { amount: MoneyText; quantity: number; unit: string; rate: number; rate_unit: string; cited: CitedRate; note?: string }
+  | { reason: string } {
+  // The amount is the quantity in the rate's unit times the rate, in exact
+  // arithmetic, so the line a cost keeps (quantity, unit, rate) multiplies
+  // back to it to the last of its eight places.
+  const priced = (q: number, u: string, rate: number, cited: CitedRate, note?: string) => ({
+    amount: toDb(times(q, rate))!,
+    quantity: q,
+    unit: u,
+    rate,
+    rate_unit: `$/${u}`,
+    cited,
+    ...(note ? { note } : {}),
+  })
   if (carrier === 'electricity') {
     const kwh = convertQuantity(quantity, unit, 'kWh')
     if (!kwh) return { reason: `electricity in ${unit} does not convert to kWh` }
-    return { amount: kwh.quantity * ELECTRICITY_INDUSTRIAL.rate, rate: ELECTRICITY_INDUSTRIAL.rate, rate_unit: '$/kWh', cited: ELECTRICITY_INDUSTRIAL }
+    return priced(kwh.quantity, 'kWh', ELECTRICITY_INDUSTRIAL.rate, ELECTRICITY_INDUSTRIAL)
   }
   const mcf = convertQuantity(quantity, unit, 'Mcf')
-  if (mcf) return { amount: mcf.quantity * NATURAL_GAS_INDUSTRIAL.rate, rate: NATURAL_GAS_INDUSTRIAL.rate, rate_unit: '$/Mcf', cited: NATURAL_GAS_INDUSTRIAL }
+  if (mcf) return priced(mcf.quantity, 'Mcf', NATURAL_GAS_INDUSTRIAL.rate, NATURAL_GAS_INDUSTRIAL)
   const mmbtu = convertQuantity(quantity, unit, 'MMBtu')
   if (!mmbtu) return { reason: `natural gas in ${unit} is neither a volume nor an energy` }
-  // 1 Mcf = 1,000 ft3 x 1,036 Btu/ft3 = 1.036 MMBtu.
-  const mcfPerMmbtu = 1 / ((NATURAL_GAS_BTU_PER_FT3.value * 1000) / 1e6)
-  const rate = NATURAL_GAS_INDUSTRIAL.rate * mcfPerMmbtu
-  return {
-    amount: mmbtu.quantity * rate,
+  // 1 Mcf = 1,000 ft3 x 1,036 Btu/ft3 = 1.036 MMBtu, so $/MMBtu = $/Mcf / 1.036,
+  // kept to eight places.
+  const mmbtuPerMcf = money(NATURAL_GAS_BTU_PER_FT3.value)!.times(1000).div(1e6)
+  // Eight places is under fifteen digits, so the number holds it exactly.
+  const rate = toNumber(money(NATURAL_GAS_INDUSTRIAL.rate)!.div(mmbtuPerMcf).toDecimalPlaces(UNIT_PLACES))!
+  return priced(
+    mmbtu.quantity,
+    'MMBtu',
     rate,
-    rate_unit: '$/MMBtu',
-    cited: NATURAL_GAS_INDUSTRIAL,
-    note: `at ${NATURAL_GAS_BTU_PER_FT3.value} Btu/ft3 (${NATURAL_GAS_BTU_PER_FT3.source}, ${NATURAL_GAS_BTU_PER_FT3.period})`,
-  }
+    NATURAL_GAS_INDUSTRIAL,
+    `at ${NATURAL_GAS_BTU_PER_FT3.value} Btu/ft3 (${NATURAL_GAS_BTU_PER_FT3.source}, ${NATURAL_GAS_BTU_PER_FT3.period})`,
+  )
 }
 
 // A compound (copper sulfate, nickel chloride: plating chemicals) or scrap,

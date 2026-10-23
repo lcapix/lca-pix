@@ -23,6 +23,7 @@ export function CostsCard({
       {costs.map((c, i) => (
         <div key={i} style={{ display: 'flex', gap: 10, padding: '3px 0', fontSize: 12.5, alignItems: 'baseline' }}>
           <span className="mono" style={{ minWidth: 110 }}>
+            {/* money: display */}
             ${Number(c.amount).toLocaleString()}
           </span>
           <span className="chip" style={{ fontSize: 9, padding: '1px 7px' }}>{c.category}</span>

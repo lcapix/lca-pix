@@ -31,6 +31,9 @@ describe('fixed: the decimal a person reads, half away from zero', () => {
     expect(amountBox(12)).toBe('12')
     expect(amountBox(null)).toBe('')
     expect(money(0.38745)).toBe('$0.39')
+    expect(money(0.00018102)).toBe('< $0.01') // kept exactly, never shown as $0.00
+    expect(money(-0.004, 'EUR')).toBe('−< EUR 0.01')
+    expect(money(0)).toBe('$0.00')
     expect(money(1.75)).toBe('$1.75')
     expect(co2Unit('kg CO2 eq')).toBe('kg CO₂-eq')
   })

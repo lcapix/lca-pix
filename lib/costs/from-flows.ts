@@ -5,6 +5,7 @@
 // changes. The pricing is lib/costs/price-flows (one engine, published rates
 // only); this keeps the shape the Cost view and the costs route read.
 
+import { money, toNumber, type MoneyText } from '@/lib/exact-money'
 import { priceFlows, type FlowToPrice } from './price-flows'
 import type { CostLine } from './cost-basis'
 
@@ -17,8 +18,10 @@ export interface FlowForCost {
 
 export interface FlowCostSuggestion {
   kind: 'material' | 'energy'
-  /** The amount from the priced flows; null when none could be priced. */
+  /** The amount from the priced flows, for showing; null when none could be priced. */
   amount: number | null
+  /** The same amount exact (eight places), the one that is stored. */
+  exact: MoneyText | null
   lines: CostLine[]
   /** "Argon (no published price…)": flows left out, for the person to cost by hand. */
   noPrice: string[]
@@ -31,7 +34,8 @@ function suggestion(kind: 'material' | 'energy', flows: FlowToPrice[]): FlowCost
   const s = priceFlows(flows)
   return {
     kind,
-    amount: s.totals[kind],
+    amount: toNumber(money(s.totals[kind])),
+    exact: s.totals[kind],
     lines: s.priced.filter((p) => p.kind === kind).map((p) => p.line),
     noPrice: [...new Set(s.unpriced.filter((u) => u.kind === kind).map((u) => `${u.substance} (${u.reason})`))],
   }
@@ -52,11 +56,12 @@ export function costsFromFlows(flows: FlowForCost[]): { material: FlowCostSugges
 
 /**
  * True when the flows' number is worth offering over the stored cost: they
- * differ by half a cent or more (the column keeps cents), or nothing is
- * stored and the flows come to at least half a cent.
+ * differ by half a cent or more (the screen shows cents), or nothing is
+ * stored and the flows price to anything at all (a cost under a cent is
+ * kept exactly since migrate-201).
  */
 export function differsFromStored(stored: number | null, suggested: number | null): boolean {
   if (suggested === null) return false
-  if (stored === null) return Math.round(suggested * 100) !== 0
+  if (stored === null) return suggested !== 0
   return Math.abs(stored - suggested) >= 0.005
 }

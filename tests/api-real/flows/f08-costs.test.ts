@@ -30,18 +30,19 @@ describe('F8 costs', () => {
     });
     expect(res.status, res.text).toBe(200);
     expect(await costsOf(id)).toEqual({
-      labor_cost: '12.50', energy_cost: '0.00', material_cost: '3.25', transportation_cost: '1.00', equipment_cost: '0.40', overhead_cost: '2.00',
+      // numeric(21,8) since migrate-201.
+      labor_cost: '12.50000000', energy_cost: '0.00000000', material_cost: '3.25000000', transportation_cost: '1.00000000', equipment_cost: '0.40000000', overhead_cost: '2.00000000',
       labor_hours: '0.5000', labor_occupation: '51-9195', currency: 'EUR', cost_allocation_type: 'calculated',
     });
 
     const cleared = await api.put(`/api/components/${id}`, { token: t, json: { labor_cost: null, energy_cost: '', labor_hours: null } });
     expect(cleared.status).toBe(200);
     const after = await costsOf(id);
-    expect(after).toMatchObject({ labor_cost: null, energy_cost: null, labor_hours: null, material_cost: '3.25' });
+    expect(after).toMatchObject({ labor_cost: null, energy_cost: null, labor_hours: null, material_cost: '3.25000000' });
 
     // A save that sends no cost keys leaves the costs alone.
     await api.put(`/api/components/${id}`, { token: t, json: { component_name: `Mold Cleaning ${w.tag}` } });
-    expect((await costsOf(id)).material_cost).toBe('3.25');
+    expect((await costsOf(id)).material_cost).toBe('3.25000000');
   });
 
   it('400 for a negative or non-numeric cost, a bad SOC code, currency or allocation type (COST-8 fixed)', async () => {

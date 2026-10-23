@@ -3,6 +3,7 @@
 // chips (see ./citations). Pure: no React, no browser globals.
 
 import { fmtSig } from '@/components/lcapix/formatters'
+import { cents } from '@/lib/ui/format'
 import { stepLabel, type ConsultantItem } from '@/lib/insights/consultant'
 import {
   OVERALL_KEY,
@@ -61,7 +62,9 @@ export function buildInsightText({
     activeTotal !== undefined
       ? `${fmtSig(activeTotal)} ${activeUnit}`
       : 'an indicative overall load'
-  const costStr = totalCost !== undefined ? `$${totalCost.toLocaleString()}` : '–'
+  // To the cent, as the cost tile and the results panel show it (a cost kept
+  // to eight places since migrate-201 would otherwise read "$1.858").
+  const costStr = totalCost !== undefined ? cents(totalCost) : '–'
   const loadLabel = selectedCategory === OVERALL_KEY ? 'environmental load' : activeLabel
 
   switch (activeChip) {

@@ -15,6 +15,7 @@
 import { convertQuantity } from '@/lib/units'
 import { classifyEnergyCarrier, REFERENCE_VINTAGE } from '@/lib/integrations/reference-rates'
 import { energyCarrier, energyPrice, materialRate } from './rate-book'
+import { sum, toDb, type MoneyText } from '@/lib/exact-money'
 import { costAmount, type CostLine } from './cost-basis'
 
 export type FlowCostKind = 'energy' | 'material' | 'transportation'
@@ -30,7 +31,8 @@ export interface FlowToPrice {
 export interface PricedFlow {
   flowId: number | null
   kind: 'energy' | 'material'
-  amount: number
+  /** Exact, to eight places: the line's quantity x rate. */
+  amount: MoneyText
   line: CostLine
   /** Where the rate is published, for a link next to the number. */
   url: string
@@ -72,15 +74,17 @@ export function priceFlow(f: FlowToPrice): FlowPrice | null {
     return {
       flowId,
       kind: 'energy',
-      amount: costAmount(1, p.amount),
+      amount: p.amount,
       url: p.cited.url,
       short: `${p.cited.source.split(' ')[0]}, ${p.cited.period}`,
+      // In the published rate's unit (kWh, Mcf, MMBtu), so the line shows the
+      // rate as published and quantity x rate is the amount.
       line: {
         label: f.substance,
-        quantity: f.quantity,
-        unit,
-        rate: costAmount(1, p.amount / f.quantity),
-        rate_unit: `$/${unit}`,
+        quantity: p.quantity,
+        unit: p.unit,
+        rate: p.rate,
+        rate_unit: p.rate_unit,
         source_kind: 'reference',
         source_name: `${p.cited.label} (${p.cited.source}, ${p.cited.period})${p.note ? `, ${p.note}` : ''}`,
         vintage: REFERENCE_VINTAGE,
@@ -118,8 +122,8 @@ export function priceFlow(f: FlowToPrice): FlowPrice | null {
 export interface StepPricing {
   priced: PricedFlow[]
   unpriced: UnpricedFlow[]
-  /** Dollars by kind from the priced flows; null when no flow of that kind is priced. */
-  totals: Record<'energy' | 'material', number | null>
+  /** Dollars by kind from the priced flows, exact; null when no flow of that kind is priced. */
+  totals: Record<'energy' | 'material', MoneyText | null>
 }
 
 /** Every flow on a step, priced or named. */
@@ -134,7 +138,7 @@ export function priceFlows(flows: FlowToPrice[]): StepPricing {
   }
   const total = (kind: 'energy' | 'material') => {
     const lines = priced.filter((p) => p.kind === kind)
-    return lines.length ? costAmount(1, lines.reduce((t, p) => t + p.amount, 0)) : null
+    return lines.length ? toDb(sum(lines.map((p) => p.amount))) : null
   }
   return { priced, unpriced, totals: { energy: total('energy'), material: total('material') } }
 }

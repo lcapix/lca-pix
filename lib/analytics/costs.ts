@@ -27,15 +27,15 @@ export function sumComponentCosts(
 ): CostBreakdown {
   const costs = into
   for (const r of rows) {
-    const labor = Number(r.labor_cost ?? r.laborCost ?? 0) || 0
-    const energy = Number(r.energy_cost ?? r.energyCost ?? 0) || 0
-    const material = Number(r.material_cost ?? r.materialCost ?? 0) || 0
+    const labor = Number(r.labor_cost ?? r.laborCost ?? 0) || 0 // money: display
+    const energy = Number(r.energy_cost ?? r.energyCost ?? 0) || 0 // money: display
+    const material = Number(r.material_cost ?? r.materialCost ?? 0) || 0 // money: display
     const transport =
-      Number(r.transportation_cost ?? r.transportationCost ?? 0) || 0
-    const equipment = Number(r.equipment_cost ?? r.equipmentCost ?? 0) || 0
-    const overhead = Number(r.overhead_cost ?? r.overheadCost ?? 0) || 0
-    const opex = Number(r.opex ?? r.operationalCostUSD ?? 0) || 0
-    const capex = Number(r.capex ?? r.capitalCostUSD ?? 0) || 0
+      Number(r.transportation_cost ?? r.transportationCost ?? 0) || 0 // money: display
+    const equipment = Number(r.equipment_cost ?? r.equipmentCost ?? 0) || 0 // money: display
+    const overhead = Number(r.overhead_cost ?? r.overheadCost ?? 0) || 0 // money: display
+    const opex = Number(r.opex ?? r.operationalCostUSD ?? 0) || 0 // money: display
+    const capex = Number(r.capex ?? r.capitalCostUSD ?? 0) || 0 // money: display
     costs.labor += labor
     costs.energy += energy
     costs.material += material

@@ -64,7 +64,7 @@ describe('fmtShare / NOT_MATERIAL', () => {
 describe('summary', () => {
   it('leads with the total, the top material and the top steps', () => {
     expect(buildInsightText(BASE)).toBe(
-      'Your Bike assessment under TRACI 2.1 totals {{1,235 kg CO2 eq}} for {{Global Warming}}, and costs {{$500}}.' +
+      'Your Bike assessment under TRACI 2.1 totals {{1,235 kg CO2 eq}} for {{Global Warming}}, and costs {{$500.00}}.' +
         ' By material, {{Aluminum}} makes up {{70.0%}} of it, across 2 steps: that is the biggest lever.' +
         ' By step, {{Frame tubes (step 10)}} carries the most ({{60.0%}}), and the top two steps account for {{85.0%}}.',
     )
@@ -216,7 +216,7 @@ describe('trade-off', () => {
   it('is reached from the trade-off chip with the case’s cost', () => {
     expect(
       buildInsightText({ ...BASE, activeChip: 'tradeoff', costView: costView({ material: 60, labor: 40, energy: 0, other: 0 }) }),
-    ).toContain('of the {{$500}} cost')
+    ).toContain('of the {{$500.00}} cost')
     expect(buildInsightText({ ...BASE, activeChip: 'tradeoff', totalCost: undefined, costView: costView({ material: 60, labor: 40, energy: 0, other: 0 }) })).toContain(
       'of the {{–}} cost',
     )

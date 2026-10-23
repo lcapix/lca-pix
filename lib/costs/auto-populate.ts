@@ -13,6 +13,7 @@ import { query, queryOne, transaction } from '@/lib/db-helpers';
 import { stateCode } from '@/lib/integrations/rate-lookup';
 import { classifyEnergyCarrier } from '@/lib/integrations/reference-rates';
 import { costAmount, type CostLine } from './cost-basis';
+import { sum, toDb, type MoneyText } from '@/lib/exact-money';
 import { RateNotFound, isEnergyCarrier, resolveEnergyRate, resolveLaborRate, type ResolvedRate } from './rate-resolve';
 
 export interface AutoPopulateResult {
@@ -32,7 +33,7 @@ export function lookupRegion(regionCode: unknown): string {
 async function writeCost(
   componentId: number,
   kind: 'labor' | 'energy',
-  amount: number,
+  amount: MoneyText,
   basis: {
     driver_quantity: number | null;
     driver_unit: string | null;
@@ -136,11 +137,11 @@ export async function autoPopulateCosts(componentId: number): Promise<AutoPopula
   }
 
   if (lines.length) {
-    const amount = lines.reduce((s, l) => s + costAmount(l.quantity, l.rate), 0);
+    const amount = toDb(sum(lines.map((l) => costAmount(l.quantity, l.rate))))!;
     const one = lines.length === 1 ? lines[0] : null;
     const allLive = lines.every((l) => l.source_kind === 'live');
     const names = [...new Set(lines.map((l) => l.source_name).filter(Boolean))];
-    await writeCost(componentId, 'energy', Math.round(amount * 1e6) / 1e6, {
+    await writeCost(componentId, 'energy', amount, {
       driver_quantity: one ? one.quantity : null,
       driver_unit: one ? one.unit : null,
       rate: one ? one.rate : null,

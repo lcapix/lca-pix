@@ -10,6 +10,7 @@
 // index, not a price), freight per tonne-km, coal, fuel oil, LPG, diesel and
 // wood fuel, and the "generic material $1.50/kg" fallback.
 
+import { money, toNumber } from '@/lib/exact-money'
 import {
   citation,
   ELECTRICITY_INDUSTRIAL,
@@ -117,5 +118,5 @@ export function energyReferencePrice(substance: string, unit: string): { rate: n
   if (!carrier) return null
   const one = energyPrice(carrier, 1, unit)
   if ('reason' in one) return null
-  return { rate: one.amount, label: citation(one.cited) }
+  return { rate: toNumber(money(one.amount))!, label: citation(one.cited) }
 }

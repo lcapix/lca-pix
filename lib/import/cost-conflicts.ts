@@ -9,6 +9,7 @@ import type { IngestPlan } from '@/lib/ingest/maplca'
 import { costColumn, type CostMode } from '@/lib/ingest/cost-columns'
 import type { TargetComponent } from '@/lib/import/placement-suggestions'
 import { costKey } from '@/lib/import/review'
+import { money, toNumber, type Money } from '@/lib/exact-money'
 
 /** One step and cost column that the document would write over an existing value. */
 export interface CostConflict {
@@ -48,7 +49,7 @@ export function costConflicts(args: {
   const { plan, placement, newStep, attachComponentId, components, finalName = (n) => n } = args
   const byId = new Map(components.map((c) => [c.component_id, c]))
   const byName = new Map(components.map((c) => [c.name.trim().toLowerCase(), c.component_id]))
-  const incoming = new Map<string, number>()
+  const incoming = new Map<string, Money>()
   plan.costs.forEach((c, i) => {
     const key = costKey(c, i)
     const col = costColumn(c.category)
@@ -57,7 +58,7 @@ export function costConflicts(args: {
       placement[key] ?? (c.node ? byName.get(finalName(c.node).trim().toLowerCase()) : undefined) ?? attachComponentId
     if (target == null) return
     const k = `${target}|${col}`
-    incoming.set(k, (incoming.get(k) ?? 0) + (Number(c.amount) || 0))
+    incoming.set(k, (incoming.get(k) ?? money(0)!).plus(money(c.amount || 0)!))
   })
   const out: CostConflict[] = []
   for (const [key, amount] of incoming) {
@@ -65,7 +66,7 @@ export function costConflicts(args: {
     const step = byId.get(Number(id))
     const existing = step?.costs?.[col] ?? 0
     if (!step || existing === 0) continue
-    out.push({ key, stepName: step.name, label: COLUMN_LABEL[col] ?? col, existing, incoming: amount })
+    out.push({ key, stepName: step.name, label: COLUMN_LABEL[col] ?? col, existing, incoming: toNumber(amount)! })
   }
   return out
 }

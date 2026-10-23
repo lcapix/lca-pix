@@ -100,20 +100,20 @@ export function transformComponentFromDB(dbComponent: any): ComponentNode {
         : dbComponent.flow_count != null
           ? Number(dbComponent.flow_count)
           : undefined,
-    operationalCostUSD: dbComponent.opex ? parseFloat(dbComponent.opex) : undefined,
-    capitalCostUSD: dbComponent.capex ? parseFloat(dbComponent.capex) : undefined,
+    operationalCostUSD: dbComponent.opex ? parseFloat(dbComponent.opex) : undefined, // money: display
+    capitalCostUSD: dbComponent.capex ? parseFloat(dbComponent.capex) : undefined, // money: display
 
     // ABC Costing - Detailed cost breakdown
-    laborCost: dbComponent.labor_cost ? parseFloat(dbComponent.labor_cost) : undefined,
+    laborCost: dbComponent.labor_cost ? parseFloat(dbComponent.labor_cost) : undefined, // money: display
     // Labor multiplicands (hours × SOC rate = labor_cost), so the calculation
     // is auditable and editable instead of only the final number.
     laborHours: dbComponent.labor_hours != null ? parseFloat(dbComponent.labor_hours) : undefined,
     laborOccupation: dbComponent.labor_occupation ?? undefined,
-    energyCost: dbComponent.energy_cost ? parseFloat(dbComponent.energy_cost) : undefined,
-    transportationCost: dbComponent.transportation_cost ? parseFloat(dbComponent.transportation_cost) : undefined,
-    materialCost: dbComponent.material_cost ? parseFloat(dbComponent.material_cost) : undefined,
-    equipmentCost: dbComponent.equipment_cost ? parseFloat(dbComponent.equipment_cost) : undefined,
-    overheadCost: dbComponent.overhead_cost ? parseFloat(dbComponent.overhead_cost) : undefined,
+    energyCost: dbComponent.energy_cost ? parseFloat(dbComponent.energy_cost) : undefined, // money: display
+    transportationCost: dbComponent.transportation_cost ? parseFloat(dbComponent.transportation_cost) : undefined, // money: display
+    materialCost: dbComponent.material_cost ? parseFloat(dbComponent.material_cost) : undefined, // money: display
+    equipmentCost: dbComponent.equipment_cost ? parseFloat(dbComponent.equipment_cost) : undefined, // money: display
+    overheadCost: dbComponent.overhead_cost ? parseFloat(dbComponent.overhead_cost) : undefined, // money: display
     currency: dbComponent.currency || 'USD',
     costAllocationType: dbComponent.cost_allocation_type || undefined,
 

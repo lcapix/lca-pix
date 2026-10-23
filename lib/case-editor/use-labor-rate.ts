@@ -58,7 +58,7 @@ export function useLaborRate({
   const savedHours = Number(editFormData.laborHours)
   const savedUserRate =
     editFormData.laborOccupation === 'user' && savedHours > 0 && editFormData.laborCost != null
-      ? Math.round((Number(editFormData.laborCost) / savedHours) * 100) / 100
+      ? Math.round((Number(editFormData.laborCost) / savedHours) * 100) / 100 // money: display
       : null
   const typed =
     typedRate.trim() !== '' && Number.isFinite(Number(typedRate)) ? Number(typedRate) : savedUserRate
@@ -96,7 +96,7 @@ export function useLaborRate({
       })
       const d = await res.json()
       if (res.ok && d?.success && d.rate?.rateValue) {
-        const r = Number(d.rate.rateValue)
+        const r = Number(d.rate.rateValue) // money: display
         setLiveRate({ rate: r, source: `${d.rate.source} · ${stateCode}` })
         recost(r, trade.soc)
         return true

@@ -56,14 +56,14 @@ export const COLUMN_LIMITS = {
     driver_type: varchar(100),
     labor_occupation: varchar(10),
     labor_hours: decimal(10, 4),
-    opex: decimal(15, 2),
-    capex: decimal(15, 2),
-    labor_cost: decimal(15, 2),
-    energy_cost: decimal(15, 2),
-    transportation_cost: decimal(15, 2),
-    material_cost: decimal(15, 2),
-    equipment_cost: decimal(15, 2),
-    overhead_cost: decimal(15, 2),
+    opex: decimal(21, 8),
+    capex: decimal(21, 8),
+    labor_cost: decimal(21, 8),
+    energy_cost: decimal(21, 8),
+    transportation_cost: decimal(21, 8),
+    material_cost: decimal(21, 8),
+    equipment_cost: decimal(21, 8),
+    overhead_cost: decimal(21, 8),
     currency: varchar(3),
     allocation_factor: decimal(8, 6),
     allocation_note: varchar(500),
@@ -89,9 +89,17 @@ export const COLUMN_LIMITS = {
 export type TextLimit = Extract<ColumnLimit, { kind: 'chars' | 'bytes' }>;
 export type DecimalLimit = Extract<ColumnLimit, { kind: 'decimal' }>;
 
-/** The largest value a DECIMAL(p, s) column holds, e.g. DECIMAL(15,2) -> 9,999,999,999,999.99. */
+/**
+ * The largest value a DECIMAL(p, s) column holds, e.g. DECIMAL(15,2) ->
+ * 9,999,999,999,999.99, as a number. A number keeps fifteen significant
+ * digits, so for a wider column (the cost columns' numeric(21,8)) it is the
+ * largest fifteen-digit value under the column's maximum: written out in full,
+ * 9,999,999,999,999.99999999 rounds up to 1e13, which the column refuses.
+ */
 export function decimalMax(limit: DecimalLimit): number {
-  return Number(`${'9'.repeat(limit.precision - limit.scale)}.${'9'.repeat(limit.scale)}`);
+  const whole = limit.precision - limit.scale;
+  const places = Math.max(0, Math.min(limit.scale, 15 - whole));
+  return Number(`${'9'.repeat(whole)}${places ? `.${'9'.repeat(places)}` : ''}`);
 }
 
 /** Characters as MySQL counts them (code points, not UTF-16 units). */

@@ -237,7 +237,7 @@ describe('POST /api/ingest/apply append: keep, replace or add an existing cost',
   it('replace sets the column to the document figure', async () => {
     const res = await POST(req(append({ flows: [], cost_modes: { '100|labor_cost': 'replace' } })) as any);
     expect(res.status).toBe(200);
-    expect(laborWrites()).toEqual([['UPDATE component SET labor_cost = ? WHERE component_id = ?', [12.5, 100]]]);
+    expect(laborWrites()).toEqual([['UPDATE component SET labor_cost = ? WHERE component_id = ?', ['12.50000000', 100]]]);
     expect((await res.json()).costs_replaced).toBe(1);
   });
 
@@ -263,7 +263,7 @@ describe('POST /api/ingest/apply append: keep, replace or add an existing cost',
       conn.query.mockClear();
       const res = await POST(req(append({ flows: [], cost_modes: modes })) as any);
       expect(res.status).toBe(200);
-      expect(laborWrites()).toEqual([['UPDATE component SET labor_cost = COALESCE(labor_cost, 0) + ? WHERE component_id = ?', [12.5, 100]]]);
+      expect(laborWrites()).toEqual([['UPDATE component SET labor_cost = COALESCE(labor_cost, 0) + ? WHERE component_id = ?', ['12.50000000', 100]]]);
     }
   });
 

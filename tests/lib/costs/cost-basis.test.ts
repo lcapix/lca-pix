@@ -11,9 +11,10 @@ import {
 import { buildRunSnapshot } from '@/lib/run-snapshot'
 
 describe('costAmount and vintageOf', () => {
-  it('0.015 h x $25.83/h = $0.38745, kept to 6 decimals', () => {
-    expect(costAmount(0.015, 25.83)).toBe(0.38745)
-    expect(costAmount(1 / 3, 1)).toBe(0.333333)
+  it('0.015 h x $25.83/h = $0.38745, exact text to eight places (the columns keep eight since migrate-201)', () => {
+    expect(costAmount(0.015, 25.83)).toBe('0.38745000')
+    expect(costAmount(1 / 3, 1)).toBe('0.33333333')
+    expect(costAmount('0.1', '0.2')).toBe('0.02000000')
   })
   it('reads a vintage from an effective date', () => {
     expect(vintageOf('2026-06-01')).toBe('2026-06')

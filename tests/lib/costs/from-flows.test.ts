@@ -37,8 +37,9 @@ describe("a step's cost from its flows", () => {
 
   it('electricity in any unit kWh converts from gets the one reference price', () => {
     const { energy } = costsFromFlows([f('Electricity', 0.002, 'MWh')]);
-    expect(energy.lines[0].rate).toBeCloseTo(86.2, 6);
-    expect(energy.amount).toBeCloseTo(0.1724, 6);
+    // The line is in the published rate's unit, so it shows the rate as published.
+    expect(energy.lines[0]).toMatchObject({ quantity: 2, unit: 'kWh', rate: 0.0862, rate_unit: '$/kWh' });
+    expect([energy.amount, energy.exact]).toEqual([0.1724, '0.17240000']);
   });
 
   it('never guesses a price: an unpriced material, a count or a compound is named, not costed', () => {
@@ -58,7 +59,7 @@ describe("a step's cost from its flows", () => {
   });
 
   it('skips a flow with no amount yet (the step already says it needs one)', () => {
-    expect(costsFromFlows([f('Steel', null, 'kg')]).material).toEqual({ kind: 'material', amount: null, lines: [], noPrice: [] });
+    expect(costsFromFlows([f('Steel', null, 'kg')]).material).toEqual({ kind: 'material', amount: null, exact: null, lines: [], noPrice: [] });
   });
 
   it('offers the number only when it differs from what is stored by a cent or more', () => {
@@ -66,8 +67,9 @@ describe("a step's cost from its flows", () => {
     expect(differsFromStored(0.76, 0.7612)).toBe(false);
     expect(differsFromStored(0.76, 1.14)).toBe(true);
     expect(differsFromStored(null, 0.5)).toBe(true);
-    // 0.05 kWh of electricity is under half a cent: nothing worth storing.
-    expect(differsFromStored(null, 0.00431)).toBe(false);
+    // 0.05 kWh of electricity is under half a cent, and kept exactly now (migrate-201).
+    expect(differsFromStored(null, 0.00431)).toBe(true);
+    expect(differsFromStored(null, 0)).toBe(false);
     expect(differsFromStored(0.5, null)).toBe(false);
   });
 });

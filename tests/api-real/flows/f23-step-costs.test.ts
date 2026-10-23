@@ -74,9 +74,9 @@ describe('F23 step costs', () => {
       driver_quantity: 0.015, driver_unit: 'h', rate: 27.29, rate_unit: '$/h', rate_label: 'Welders, cutters, solderers, and brazers',
       rate_code: '51-4121', region: 'US', source_kind: 'reference', source_name: 'BLS OEWS May 2025, national mean', vintage: '2025-05',
     });
-    expect(labor.amount).toBe(0.41); // 0.015 h × $27.29 = 0.40935, stored in cents
+    expect(labor.amount).toBe(0.40935); // 0.015 h × $27.29, exact (it was stored as $0.41 before migrate-201)
     expect(await sqlOne('SELECT labor_cost, labor_hours, labor_occupation FROM component WHERE component_id = ?', [w.P.base.op]))
-      .toEqual({ labor_cost: '0.41', labor_hours: '0.0150', labor_occupation: '51-4121' });
+      .toEqual({ labor_cost: '0.40935000', labor_hours: '0.0150', labor_occupation: '51-4121' });
   });
 
   it('a live answer is tagged live, with its state and year', async () => {
@@ -86,7 +86,7 @@ describe('F23 step costs', () => {
     });
     expect(res.status, res.text).toBe(200);
     expect(kind(res.json, 'labor')).toMatchObject({
-      amount: 11.94, // 0.5 x 23.87 = 11.935, stored in cents
+      amount: 11.935, // 0.5 x 23.87, exact
       basis: { rate: 23.87, region: 'MI', source_kind: 'live', source_name: 'BLS OEWS 2025', vintage: '2025', rate_label: 'Welders, cutters, solderers, and brazers' },
     });
   });
@@ -99,7 +99,7 @@ describe('F23 step costs', () => {
     });
     expect(res.status, res.text).toBe(200);
     expect(kind(res.json, 'labor')).toMatchObject({
-      amount: 0.41,
+      amount: 0.40935,
       basis: { rate: 27.29, region: 'US', source_kind: 'reference', vintage: '2025-05', rate_label: 'Welders, cutters, solderers, and brazers' },
     });
     const energy = await api.put(`/api/components/${w.P.base.task}/costs`, {
@@ -122,7 +122,7 @@ describe('F23 step costs', () => {
     });
     expect(energy.status, energy.text).toBe(200);
     expect(kind(energy.json, 'energy')).toMatchObject({
-      amount: 0.01, basis: { driver_quantity: 0.12, rate: 0.09, source_kind: 'entered', rate_label: 'Campus tariff' },
+      amount: 0.0108, basis: { driver_quantity: 0.12, rate: 0.09, source_kind: 'entered', rate_label: 'Campus tariff' }, // 0.12 x 0.09, was $0.01
     });
     const overhead = await api.put(url(), { token: t, json: { kind: 'overhead', mode: 'entered', amount: 0.12, source_name: 'Shop overhead 2025' } });
     expect(kind(overhead.json, 'overhead')).toMatchObject({ amount: 0.12, basis: { driver_quantity: null, rate: null, source_kind: 'entered', source_name: 'Shop overhead 2025' } });
@@ -150,7 +150,7 @@ describe('F23 step costs', () => {
     const snap = await snapshotOf(run.json.run_id);
     const step = snap.steps.find((s: any) => s.component_id === w.P.base.op);
     expect(step.cost_basis.map((b: any) => `${b.kind} ${b.source_kind}`)).toEqual(['labor reference', 'energy entered']);
-    expect(step.cost_basis[0]).toMatchObject({ amount: 0.41, rate: 27.29, vintage: '2025-05' });
+    expect(step.cost_basis[0]).toMatchObject({ amount: 0.40935, rate: 27.29, vintage: '2025-05' });
 
     const dup = await api.post(`/api/cases/${w.P.base.id}/duplicate`, { token: t, json: { case_name: `Costs copy ${w.tag}` } });
     expect(dup.status, dup.text).toBe(201);
@@ -162,8 +162,9 @@ describe('F23 step costs', () => {
       [dup.json.case_id, w.P.base.op],
     );
     expect(copied).toEqual([
-      { cost_kind: 'labor', rate: 27.29, source_kind: 'reference' },
-      { cost_kind: 'energy', rate: 0.09, source_kind: 'entered' },
+      // Exact decimals since migrate-201 (the column was double precision).
+      { cost_kind: 'labor', rate: '27.29000000', source_kind: 'reference' },
+      { cost_kind: 'energy', rate: '0.09000000', source_kind: 'entered' },
     ]);
 
     // Scale the copy from 1 to 2 units: driver and amount double, the rate stays.
@@ -181,7 +182,7 @@ describe('F23 step costs', () => {
       `SELECT driver_quantity, rate FROM component_cost_basis WHERE component_id = ? AND cost_kind = 'labor'`,
       [copyOp],
     );
-    expect(scaled).toEqual({ driver_quantity: 0.03, rate: 27.29 });
+    expect(scaled).toEqual({ driver_quantity: 0.03, rate: '27.29000000' });
   });
 
   it('DELETE clears one cost and its basis; an unknown kind is 400', async () => {

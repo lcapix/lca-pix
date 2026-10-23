@@ -51,10 +51,14 @@ export function co2Unit(unit: string | null | undefined): string {
   return String(unit ?? 'kg CO2 eq').replace(/CO2(\s*eq)?/i, 'CO₂-eq').replace(/CO₂-eq\.?/, 'CO₂-eq')
 }
 
-/** Money in cents ("$0.55", "$1.75"). */
+/**
+ * Money in cents ("$0.55", "$1.75"). A unit cost under half a cent is kept
+ * exactly since migrate-201, and reads "< $0.01", never "$0.00".
+ */
 export function money(x: number | null | undefined, currency = 'USD'): string {
   if (x === null || x === undefined || !Number.isFinite(x)) return '–'
   const symbol = currency === 'USD' ? '$' : `${currency} `
+  if (x !== 0 && Math.abs(x) < 0.005) return `${x < 0 ? '−' : ''}< ${symbol}0.01`
   return `${x < 0 ? '−' : ''}${symbol}${fixed(Math.abs(x), 2)}`
 }
 

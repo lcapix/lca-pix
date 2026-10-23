@@ -40,7 +40,7 @@ describe('autoPopulateCosts', () => {
 
     const r = await autoPopulateCosts(42);
     expect(r).toEqual({ laborSet: true, energySet: false, totalsSet: 1, skipped: [] });
-    expect(write(calls, /SET labor_cost/)!.params).toEqual([expect.closeTo(14.075, 9), 42]);
+    expect(write(calls, /SET labor_cost/)!.params).toEqual(['14.07500000', 42]);
     const basis = write(calls, /INSERT INTO component_cost_basis/)!.params;
     expect(basis.slice(0, 12)).toEqual([42, 'labor', 0.5, 'h', 28.15, '$/h', 'Welders, cutters, solderers, and brazers', '51-4121', 'NY', 'live', 'BLS OEWS 2024', '2024']);
   });
@@ -68,7 +68,7 @@ describe('autoPopulateCosts', () => {
 
     const r = await autoPopulateCosts(50);
     expect(r.energySet).toBe(true);
-    expect(write(calls, /SET energy_cost/)!.params).toEqual([expect.closeTo(2.3936, 9), 50]);
+    expect(write(calls, /SET energy_cost/)!.params).toEqual(['2.39360000', 50]);
     const basis = write(calls, /INSERT INTO component_cost_basis/)!.params;
     expect(basis.slice(0, 12)).toEqual([50, 'energy', 18.7, 'kWh', 0.128, '$/kWh', 'Electricity', null, 'NY', 'live', 'EIA 2026-01', '2026-01']);
   });

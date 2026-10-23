@@ -16,6 +16,7 @@ import {
   type CostBasisKind,
 } from '@/lib/costs/cost-basis';
 import { costsFromFlows, type FlowForCost } from '@/lib/costs/from-flows';
+import type { MoneyText } from '@/lib/exact-money';
 import { execOn, writeFlowCost } from '@/lib/costs/flow-costs';
 import {
   RateNotFound,
@@ -73,7 +74,7 @@ async function costsOf(componentId: number) {
   const byKind = new Map(rows.map((r: any) => [r.cost_kind as CostBasisKind, r]));
   const costs = COST_BASIS_KINDS.map((kind) => {
     const raw = step?.[COST_COLUMN[kind]];
-    const amount = raw === null || raw === undefined ? null : Number(raw);
+    const amount = raw === null || raw === undefined ? null : Number(raw); // money: display (the API answers numbers)
     const row = byKind.get(kind);
     return { kind, amount, basis: row ? toCostBasis(row, raw) : null };
   });
@@ -143,7 +144,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       source_name: string | null;
       vintage: string | null;
     };
-    let amount: number;
+    let amount: MoneyText | number;
 
     if (input.mode === 'lookup') {
       const referenceOnly = input.prefer === 'reference';
@@ -249,14 +250,14 @@ async function useFlows(componentId: number, body: any, userId: number) {
   const kind = body?.kind;
   if (kind !== 'material' && kind !== 'energy') return bad('kind: material or energy, for mode "flows"');
   const suggestion = costsFromFlows(await flowsOf(componentId))[kind as 'material' | 'energy'];
-  if (suggestion.amount === null) {
+  if (suggestion.exact === null) {
     return bad(
       suggestion.noPrice.length
         ? `No ${kind} flow on this step has a published price (${suggestion.noPrice.map((n) => n.replace(/\s*\(.*\)$/, '')).join(', ')}): add the cost by hand.`
         : `This step has no ${kind} flow with an amount to price.`,
     );
   }
-  const amount = suggestion.amount;
+  const amount = suggestion.exact;
   await transaction(async (conn) => {
     await writeFlowCost(execOn(conn), componentId, kind, amount, suggestion.lines, userId);
   });

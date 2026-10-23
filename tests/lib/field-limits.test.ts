@@ -43,7 +43,11 @@ describe('lengthError', () => {
 
 describe('decimalMax', () => {
   it('is the largest value DECIMAL(p, s) holds', () => {
+    // numeric(21,8) since migrate-201: a number keeps fifteen digits, so the
+    // largest is 9,999,999,999,999.99 (in full, ...99.99999999 rounds up to 1e13,
+    // which the column refuses).
     expect(decimalMax(COLUMN_LIMITS.component.labor_cost)).toBe(9_999_999_999_999.99);
+    expect(decimalMax({ kind: 'decimal', precision: 21, scale: 8 })).toBeLessThan(1e13);
     expect(decimalMax(COLUMN_LIMITS.component.quantity)).toBe(999_999_999.999999);
     expect(decimalMax(COLUMN_LIMITS.component.labor_hours)).toBe(999_999.9999);
   });

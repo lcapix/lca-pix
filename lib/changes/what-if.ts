@@ -14,6 +14,7 @@
 import type { Connection } from '@/lib/db'
 import { calculateCaseImpacts, type LCAResult } from '@/lib/lca-engine'
 import { isPriced, priceFlow } from '@/lib/costs/price-flows'
+import { money, toNumber, type Money } from '@/lib/exact-money'
 import { execOn, type Exec } from '@/lib/costs/flow-costs'
 import { isClimate } from '@/lib/workspace/inventory'
 
@@ -89,10 +90,10 @@ function climateOf(result: LCAResult): { total: number; unit: string; category: 
 }
 
 /** A flow's cost at published prices, or the reason it has none. */
-function costOf(f: { substance: string; direction: 'input' | 'output'; quantity: number | null; unit: string }): { amount: number | null; reason: string | null } {
+function costOf(f: { substance: string; direction: 'input' | 'output'; quantity: number | null; unit: string }): { amount: Money | null; reason: string | null } {
   const p = priceFlow(f)
   if (!p) return { amount: null, reason: 'not a cost' }
-  return isPriced(p) ? { amount: p.amount, reason: null } : { amount: null, reason: `${p.substance}: ${p.reason}` }
+  return isPriced(p) ? { amount: money(p.amount), reason: null } : { amount: null, reason: `${p.substance}: ${p.reason}` }
 }
 
 /**
@@ -181,21 +182,22 @@ export async function whatIf(
     const beforeCost = costOf({ substance: flow.substance_name, direction: 'input', quantity: qty, unit: flow.unit })
     const afterCost =
       cand.kind === 'cut'
-        ? { amount: beforeCost.amount === null ? null : beforeCost.amount * (1 - (cand.share ?? CUT_SHARE)), reason: beforeCost.reason }
+        ? { amount: beforeCost.amount === null ? null : beforeCost.amount.times(money(1)!.minus(money(cand.share ?? CUT_SHARE)!)), reason: beforeCost.reason }
         : costOf({ substance: cand.to_substance!, direction: 'input', quantity: qty, unit: flow.unit })
     const delta = after.total - base.total
-    const costDelta = beforeCost.amount !== null && afterCost.amount !== null ? afterCost.amount - beforeCost.amount : null
+    // Exact to here; numbers only in the answer.
+    const costDelta = beforeCost.amount !== null && afterCost.amount !== null ? afterCost.amount.minus(beforeCost.amount) : null
     const tonnes = /kg CO2/i.test(base.unit) ? -delta / 1000 : null
     changes.push({
       ...cand,
       impact: { before: base.total, after: after.total, delta, unit: base.unit, category: base.category },
       cost: {
-        before: beforeCost.amount,
-        after: afterCost.amount,
-        delta: costDelta,
+        before: toNumber(beforeCost.amount),
+        after: toNumber(afterCost.amount),
+        delta: toNumber(costDelta),
         note: costDelta === null ? [...new Set([beforeCost.reason, afterCost.reason].filter(Boolean))].join('; ') || null : null,
       },
-      per_tonne: costDelta !== null && tonnes !== null && tonnes > 0 ? costDelta / tonnes : null,
+      per_tonne: costDelta !== null && tonnes !== null && tonnes > 0 ? toNumber(costDelta.div(money(tonnes)!)) : null,
     })
   }
 

@@ -93,3 +93,63 @@ describe('precision of stored values', () => {
     expect(c.type).toBe('double precision');
   });
 });
+
+describe('exact money (migrate-201, RIGOUR.md 2.5)', () => {
+  const COST_COLUMNS = ['opex', 'capex', 'labor_cost', 'energy_cost', 'transportation_cost', 'material_cost', 'equipment_cost', 'overhead_cost'];
+
+  afterAll(async () => {
+    await conn.query(`DELETE FROM cost_rates WHERE rate_key = 'precision-test'`);
+  });
+
+  it('unit costs and rates are numeric(21,8); a driver quantity stays a float', async () => {
+    const cols = await rows<{ column_name: string; data_type: string; numeric_precision: number | null; numeric_scale: number | null }>(
+      conn,
+      `SELECT column_name, data_type, numeric_precision, numeric_scale FROM information_schema.columns
+        WHERE table_schema = 'public' AND (
+          (table_name = 'component' AND column_name = ANY(?)) OR
+          (table_name = 'component_cost_basis' AND column_name IN ('rate', 'driver_quantity')) OR
+          (table_name = 'cost_rates' AND column_name = 'rate_value'))`,
+      [COST_COLUMNS],
+    );
+    expect(cols).toHaveLength(COST_COLUMNS.length + 3);
+    for (const c of cols) {
+      const want = c.column_name === 'driver_quantity' ? ['double precision', 53, null] : ['numeric', 21, 8];
+      expect([c.column_name, c.data_type, c.numeric_precision, c.numeric_scale]).toEqual([c.column_name, ...want]);
+    }
+  });
+
+  it('a half-cent unit cost survives the round trip (it was stored as $0.01)', async () => {
+    const leaf = world.cases[0].leafId;
+    await conn.query(`UPDATE component SET material_cost = ?, labor_cost = ? WHERE component_id = ?`, ['0.005', '0.38745', leaf]);
+    const [row] = await rows(conn, `SELECT material_cost, labor_cost FROM component WHERE component_id = ?`, [leaf]);
+    expect(row).toEqual({ material_cost: '0.00500000', labor_cost: '0.38745000' });
+  });
+
+  it('a $0.1032 rate survives on a cost basis, with its currency (USD unless named)', async () => {
+    const leaf = world.cases[0].leafId;
+    await conn.query(
+      `INSERT INTO component_cost_basis (component_id, cost_kind, driver_quantity, driver_unit, rate, rate_unit, source_kind)
+       VALUES (?, 'energy', 0.0021, 'kWh', ?, '$/kWh', 'entered')`,
+      [leaf, '0.1032'],
+    );
+    const [row] = await rows(conn, `SELECT rate, currency, driver_quantity FROM component_cost_basis WHERE component_id = ? AND cost_kind = 'energy'`, [leaf]);
+    expect(row).toEqual({ rate: '0.10320000', currency: 'USD', driver_quantity: 0.0021 });
+  });
+
+  it('a cached rate keeps eight places (it kept four: $0.10324 read back as $0.1032)', async () => {
+    await conn.query(
+      `INSERT INTO cost_rates (rate_type, rate_key, region_code, rate_value, rate_unit, effective_date, source)
+       VALUES ('electricity', 'precision-test', 'US', ?, '$/kWh', '2025-01-01', 'test')`,
+      ['0.10324'],
+    );
+    const [row] = await rows(conn, `SELECT rate_value FROM cost_rates WHERE rate_key = 'precision-test'`);
+    expect(row.rate_value).toBe('0.10324000');
+  });
+
+  it('a currency is three capital letters', async () => {
+    const leaf = world.cases[0].leafId;
+    await expect(
+      conn.query(`INSERT INTO component_cost_basis (component_id, cost_kind, source_kind, currency) VALUES (?, 'labor', 'entered', 'usd')`, [leaf]),
+    ).rejects.toThrow(/check constraint/);
+  });
+});

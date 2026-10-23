@@ -1,6 +1,7 @@
 // lib/integrations/cost-rates.ts — thin cache for BLS/EIA/Metals API rate lookups.
 import { queryOne, insert } from '@/lib/db-helpers';
 import { log } from '@/lib/observability/log';
+import { money, toNumber } from '@/lib/exact-money';
 
 export interface CostRate {
   rateValue: number;
@@ -60,7 +61,8 @@ export async function getOrFetchRate(params: GetOrFetchParams): Promise<CostRate
     const ageMs = Date.now() - fetchedAt;
     if (ageMs < maxAgeDays * 24 * 60 * 60 * 1000) {
       return {
-        rateValue: parseFloat(String(cached.rate_value)),
+        // numeric(21,8) text; eight places fit a number exactly.
+        rateValue: toNumber(money(cached.rate_value))!,
         unit: cached.rate_unit,
         source: cached.source,
         effectiveDate: isoDate(cached.effective_date),

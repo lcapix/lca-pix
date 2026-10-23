@@ -70,7 +70,7 @@ export async function fetchIntegrationSuggestion(
     })
     if (r.ok) {
       const d = await r.json()
-      const hourly = Number(d?.rate?.rateValue ?? d?.hourlyRate ?? 0)
+      const hourly = Number(d?.rate?.rateValue ?? d?.hourlyRate ?? 0) // money: display
       if (hourly > 0) {
         // Assume 0.5h labor per unit.
         payload.labor = Math.round(hourly * 0.5 * q * 100) / 100
@@ -87,7 +87,7 @@ export async function fetchIntegrationSuggestion(
     })
     if (r.ok) {
       const d = await r.json()
-      const perKwh = Number(d?.rate?.rateValue ?? d?.pricePerKwh ?? 0)
+      const perKwh = Number(d?.rate?.rateValue ?? d?.pricePerKwh ?? 0) // money: display
       if (perKwh > 0) {
         // Assume 2 kWh per unit (typical operation).
         payload.energy = Math.round(perKwh * 2 * q * 100) / 100
@@ -107,7 +107,7 @@ export async function fetchIntegrationSuggestion(
       })
       if (r.ok) {
         const d = await r.json()
-        const perKg = Number(d?.rate?.rateValue ?? d?.pricePerKg ?? 0)
+        const perKg = Number(d?.rate?.rateValue ?? d?.pricePerKg ?? 0) // money: display
         if (perKg > 0) {
           payload.material = Math.round(perKg * q * 100) / 100
           sources.push(`Metals-API ${symbol} $${perKg.toFixed(2)}/kg × ${q}`)

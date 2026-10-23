@@ -9,13 +9,15 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api } from '../support/api';
+import { sum, times, toDb } from '@/lib/exact-money';
 import { sqlOne } from '../support/db';
 import { addFlow, buildWorld, substanceId, type World } from '../support/world';
 
 // USGS Mineral Commodity Summaries 2026: aluminum ingot 180 cents/lb.
 const AL_PER_KG = 1.8 / 0.45359237;
 // EIA: industrial natural gas $5.23/Mcf (2025); 1 Mcf = 28.316846592 m3.
-const GAS_PER_M3 = 5.23 / 28.316846592;
+const GAS_PER_MCF = 5.23;
+const M3_PER_MCF = 28.316846592;
 
 let w: World;
 let argon: number;
@@ -53,10 +55,11 @@ describe('F35 cost from flows', () => {
     const material = kind(res.json, 'material');
     expect(material.amount).toBeCloseTo(0.5 * AL_PER_KG, 2);
     expect(material.basis).toMatchObject({ rate_code: 'flows', source_name: "Published prices for the step's flows" });
-    // The world's operation also burns 1.8 m3 of natural gas, priced at EIA's industrial price.
+    // The world's operation also burns 1.8 m3 of natural gas, priced at EIA's
+    // industrial price; the line is in Mcf, the unit EIA publishes it in.
     expect(res.json.from_flows.energy.lines).toHaveLength(1);
-    expect(res.json.from_flows.energy.lines[0]).toMatchObject({ label: 'Natural Gas', quantity: 1.8, unit: 'm3', rate_unit: '$/m3' });
-    expect(res.json.from_flows.energy.lines[0].rate).toBeCloseTo(GAS_PER_M3, 6);
+    expect(res.json.from_flows.energy.lines[0]).toMatchObject({ label: 'Natural Gas', unit: 'Mcf', rate: GAS_PER_MCF, rate_unit: '$/Mcf' });
+    expect(res.json.from_flows.energy.lines[0].quantity).toBeCloseTo(1.8 / M3_PER_MCF, 12);
   });
 
   it('access: a viewer cannot use it (403); outsiders 404; anonymous 401', async () => {
@@ -99,14 +102,15 @@ describe('F35 cost from flows', () => {
     expect(labor.json.error).toBe('kind: material or energy, for mode "flows"');
   });
 
-  it("energy from the task's electricity and gas: priced line by line in its own units", async () => {
+  it("energy from the task's electricity and gas: priced line by line in the published rates' units, exactly", async () => {
     const res = await api.put(url(w.P.base.task), { token: w.users.editor.token, json: { kind: 'energy', mode: 'flows' } });
     expect(res.status, res.text).toBe(200);
     const energy = kind(res.json, 'energy');
     expect(energy.basis.rate_code).toBe('flows');
     expect(energy.basis.lines.map((l: any) => l.label)).toEqual(expect.arrayContaining(['Electricity']));
-    const sum = energy.basis.lines.reduce((t: number, l: any) => t + l.quantity * l.rate, 0);
-    expect(energy.amount).toBe(Math.round(sum * 100) / 100);
-    expect(res.json.from_flows.energy.amount).toBeCloseTo(sum, 6);
+    // Each line's quantity x rate, to eight places, adds up to the stored amount exactly.
+    const exact = toDb(sum(energy.basis.lines.map((l: any) => toDb(times(l.quantity, l.rate)))));
+    expect((await sqlOne<any>('SELECT energy_cost FROM component WHERE component_id = ?', [w.P.base.task])).energy_cost).toBe(exact);
+    expect(res.json.from_flows.energy.amount).toBe(Number(exact));
   });
 });

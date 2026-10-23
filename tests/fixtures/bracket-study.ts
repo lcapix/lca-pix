@@ -24,7 +24,8 @@
 
 import type { StageId } from '@/lib/life-cycle'
 import { ENERGY_RATES, LABOR_RATES, REFERENCE_VINTAGE } from '@/lib/integrations/reference-rates'
-import type { CostBasisKind } from '@/lib/costs/cost-basis'
+import { costAmount, type CostBasisKind } from '@/lib/costs/cost-basis'
+import { asText, type MoneyText } from '@/lib/exact-money'
 
 export const SAMPLE_PROJECT = {
   name: 'Painted steel bracket',
@@ -236,12 +237,12 @@ export const SAMPLE_STEPS: SampleStep[] = [
 
 export const SAMPLE_REFERENCE_VINTAGE = REFERENCE_VINTAGE
 
-/** Cents, as the component cost columns store them. */
-export const cents = (v: number) => Math.round(v * 100) / 100
-
-/** The amount a cost line puts in its column. */
-export function sampleCostAmount(c: SampleCost): number {
-  return c.source === 'entered' ? cents(c.amount) : cents(c.driver * c.rate)
+/**
+ * The amount a cost line puts in its column: exact, to the eight places the
+ * columns keep since migrate-201 (0.015 h x $27.29/h is $0.40935, not $0.41).
+ */
+export function sampleCostAmount(c: SampleCost): MoneyText {
+  return c.source === 'entered' ? asText(c.amount)! : costAmount(c.driver, c.rate)
 }
 
 export const TIER_LEVEL: Record<Tier, number> = {

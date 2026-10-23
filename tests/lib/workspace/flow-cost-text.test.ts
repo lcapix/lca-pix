@@ -13,8 +13,8 @@ const steel = { label: 'Steel', quantity: 0.8, unit: 'kg', rate: 0.95, rate_unit
 const power = { label: 'Electricity', quantity: 2.5, unit: 'kWh', rate: 0.0862, rate_unit: '$/kWh', source_kind: 'reference' as const, source_name: 'Electricity', vintage: '2026-06' }
 
 const flows = (material: number | null, energy: number | null, noPrice: string[] = []): FromFlows => ({
-  material: { kind: 'material', amount: material, lines: material === null ? [] : [steel], noPrice },
-  energy: { kind: 'energy', amount: energy, lines: energy === null ? [] : [power], noPrice: [] },
+  material: { kind: 'material', amount: material, exact: material === null ? null : String(material), lines: material === null ? [] : [steel], noPrice },
+  energy: { kind: 'energy', amount: energy, exact: energy === null ? null : String(energy), lines: energy === null ? [] : [power], noPrice: [] },
 })
 const cost = (kind: 'material' | 'energy', amount: number | null, basis: { rate_code: string | null; source_kind: 'reference' | 'live' | 'entered' } | null = null) => ({
   kind,
@@ -56,8 +56,10 @@ describe('flowCostNotes', () => {
     ])
   })
 
-  it('under half a cent from the flows and nothing stored: nothing to offer', () => {
-    expect(flowCostNotes([cost('energy', null)], flows(null, 0.00431))).toEqual([])
+  it('under half a cent from the flows and nothing stored: offered, since it is kept exactly (migrate-201), and reads "< $0.01"', () => {
+    const notes = flowCostNotes([cost('energy', null)], flows(null, 0.00431))
+    expect(notes).toEqual([{ kind: 'energy', offer: 0.00431, stored: null, noPrice: [] }])
+    expect(offerText(notes[0])).toBe('Energy cost from these flows: < $0.01')
   })
 
   it('no answer from the flows (an older server): nothing', () => {
