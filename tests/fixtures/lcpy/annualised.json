@@ -1,0 +1,98 @@
+{
+  "source": "lcpy (BSD-3) calc.pyx annualized_cost, built per scripts/oracle/lcpy_annualised.py",
+  "numpy": "2.2.6",
+  "cases": [
+    {
+      "name": "lcpy LCC example: capex 110, 10 years, 5%, continuous",
+      "capex": [
+        "110"
+      ],
+      "opex": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "rate": "0.05",
+      "discount": "continuous",
+      "lcpy": {
+        "annualised_capex": 14.245503246200228,
+        "annualised_opex": 0.0,
+        "annualised": 14.245503246200228
+      }
+    },
+    {
+      "name": "Pub 946 furniture with WV0661 energy, 7 years, 5%, annual",
+      "capex": [
+        "10000"
+      ],
+      "opex": [
+        "101150",
+        "101150",
+        "101150",
+        "101150",
+        "101150",
+        "101150",
+        "101150"
+      ],
+      "rate": "0.05",
+      "discount": "annual",
+      "lcpy": {
+        "annualised_capex": 1728.1981844617062,
+        "annualised_opex": 106207.49999999991,
+        "annualised": 107935.69818446162
+      }
+    },
+    {
+      "name": "Pub 946 furniture with WV0661 energy, 7 years, 5%, continuous",
+      "capex": [
+        "10000"
+      ],
+      "opex": [
+        "101150",
+        "101150",
+        "101150",
+        "101150",
+        "101150",
+        "101150",
+        "101150"
+      ],
+      "rate": "0.05",
+      "discount": "continuous",
+      "lcpy": {
+        "annualised_capex": 1728.1981844617062,
+        "annualised_opex": 105847.96534508246,
+        "annualised": 107576.16352954417
+      }
+    },
+    {
+      "name": "Pub 946 bases as two construction years, WV0661 energy, 7 years, 5%, annual",
+      "capex": [
+        "5100",
+        "10000"
+      ],
+      "opex": [
+        "101150",
+        "101150",
+        "101150",
+        "101150",
+        "101150",
+        "101150",
+        "101150"
+      ],
+      "rate": "0.05",
+      "discount": "annual",
+      "lcpy": {
+        "annualised_capex": 2653.64831224095,
+        "annualised_opex": 106207.49999999991,
+        "annualised": 108861.14831224087
+      }
+    }
+  ]
+}

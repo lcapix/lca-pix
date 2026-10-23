@@ -51,6 +51,7 @@ export const IDENTITY: Readonly<Record<string, string>> = {
   job_charges: 'charge_id',
   job_hours: 'hours_id',
   job_closings: 'closing_id',
+  should_cost_sheets: 'sheet_id',
   rate_cards: 'rate_card_id',
   rate_card_versions: 'version_id',
   rate_card_parts: 'part_id',

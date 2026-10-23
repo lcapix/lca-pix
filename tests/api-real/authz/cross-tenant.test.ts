@@ -97,6 +97,7 @@ beforeAll(async () => {
     '$P.books.asset': w.Q.books.asset,
     '$P.books.job': w.Q.books.job,
     '$P.books.run': w.Q.books.run,
+    '$P.books.sheet': w.Q.books.sheet,
     '$P.comp': qCopy,
     '$P.base.product': w.Q.component,
     '$P.base.machine': qLeaf,

@@ -23,6 +23,7 @@ import { ensureStockAccounts } from '@/lib/costing/inventory';
 import { addHours, addJob, chargeJobs, closeJob, costReconciliation, ensureJobAccounts, listJobs, margins, reopenJob } from '@/lib/costing/jobs';
 import { streamCents, WV0661 } from '../fixtures/wv0661';
 import { BASE_CREDIT_NOTE, BASE_EXAMPLE, billLines, VAT_CATEGORY_S } from '../fixtures/standards/peppol-examples';
+import { listSheets, makeSheet } from '@/lib/costing/should-cost-sheets';
 
 type Conn = Awaited<ReturnType<typeof connect>>;
 let conn: Conn;
@@ -95,7 +96,12 @@ beforeAll(async () => {
     await addCapacity(c(), orgId, { cost_center_id: prod, driver: 'h', valid_from: '2024-01-01', valid_to: '2024-12-31', practical_capacity: WV0661.plant.productionHours.value!, per_months: 12, source: `${ITAC}: annual production hours` });
   });
   runId = (await inBooks(() => runAllocation(c(), orgId, userId, { period_from: '2024-01-01', period_to: '2024-12-31' }))).run_id;
-  job = await inBooks(() => addJob(c(), orgId, { job_number: 'WV0661 FY2024', description: `${ITAC}: the year's production (ITAC names no customers)`, opened_on: '2024-01-01' }));
+  job = await inBooks(() =>
+    addJob(c(), orgId, {
+      job_number: 'WV0661 FY2024', description: `${ITAC}: the year's production (ITAC names no customers)`, opened_on: '2024-01-01',
+      quantity: WV0661.plant.productionLevel.value!, unit: 'units',
+    }),
+  );
 });
 
 afterAll(async () => {
@@ -187,5 +193,41 @@ describe("revenue on Peppol BIS Billing 3.0's examples", () => {
     expect(bad.b).toBe('8550.00');
     const m = await inBooks(() => margins(c(), orgId));
     expect(m.find((x) => x.customer_id === customer)!.by_currency).toEqual([{ currency: 'EUR', revenue: '7000.00', cost: '0.00', margin: '7000.00', revenue_on_no_job: '0.00' }]);
+  });
+});
+
+describe("the should-cost sheet on WV0661 (5,200 units a year)", () => {
+  it("energy at EIA's US industrial averages, production at its activity rate (flagged: it holds energy), against the job's actual cost per unit", async () => {
+    const per = (v: number) => (v / WV0661.plant.productionLevel.value!).toFixed(8);
+    const sheet = await inBooks(() =>
+      makeSheet(c(), orgId, userId, {
+        name: 'WV0661 per unit', unit: '1 unit (ITAC does not say what a unit is)', as_of: '2024-12-31', job_id: job,
+        lines: [
+          { section: 'energy', name: 'Electricity', quantity: per(usage('EC')), unit: 'kWh', price_from: { kind: 'market', what: 'electricity' } },
+          { section: 'energy', name: 'Natural gas', quantity: per(usage('E2')), unit: 'MMBtu', price_from: { kind: 'market', what: 'natural_gas' } },
+          { section: 'machine', name: 'Production', quantity: per(WV0661.plant.productionHours.value!), unit: 'h', price_from: { kind: 'activity', run_id: runId, cost_center_id: prod } },
+        ],
+      }),
+    );
+    expect(sheet.lines.map((l) => [l.name, l.price, l.amount])).toEqual([
+      ['Electricity', '0.0862', '7.73928465'],
+      ['Natural gas', '5.04826255', '3.73280184'],
+      ['Production', '27.03059135', '10.81223654'],
+    ]);
+    expect(sheet.warnings).toHaveLength(1);
+    expect(sheet.cost).toBe('22.28432303');
+    // The job holds $56,223.63 for 5,200 units: production's charge only.
+    expect(sheet.actual).toEqual([{ currency: 'USD', job_cost: '56223.63', quantity: '5200.000000', per_unit: '10.81223654', against_should_cost: '-11.47208649', margin_final: false }]);
+    const [kept] = await inBooks(() => listSheets(c(), orgId, sheet.sheet_id));
+    expect(kept).toMatchObject({ sheet_name: 'WV0661 per unit', as_of: '2024-12-31', cost: '22.28432303' });
+  });
+
+  it('a line from a reference the books do not hold is refused', async () => {
+    await expect(
+      inBooks(() => makeSheet(c(), orgId, userId, { name: 'x', unit: '1', as_of: '2024-12-31', lines: [{ section: 'machine', name: 'GEN', quantity: 1, unit: 'h', price_from: { kind: 'activity', run_id: runId, cost_center_id: gen } }] })),
+    ).rejects.toThrow(/no activity rate for centre/);
+    await expect(
+      inBooks(() => makeSheet(c(), orgId, userId, { name: 'x', unit: '1', as_of: '2024-12-31', lines: [{ section: 'materials', name: 'Unobtainium', quantity: 1, unit: 'kg', price_from: { kind: 'market', what: 'material', substance: 'Unobtainium' } }] })),
+    ).rejects.toThrow(/no cited market price/);
   });
 });

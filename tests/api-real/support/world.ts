@@ -171,6 +171,8 @@ export interface Books {
   /** migrate-211: a job opened 2024-03-01 with nothing on it; a cost run over 2024 (no capacities, so no activity rates). */
   job: number;
   run: number;
+  /** migrate-212: a should-cost sheet pricing one kWh at EIA's US industrial average. */
+  sheet: number;
 }
 
 /** Set up `u`'s books and post one entry; `memo` is a secret of that tenant. */
@@ -265,7 +267,12 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
   }, 'asset')).asset_id;
   const job = (await created('/api/books/jobs', { job_number: 'J-1', opened_on: '2024-03-01' }, 'job')).job_id;
   const run = (await created('/api/books/allocation-runs', { period_from: '2024-01-01', period_to: '2024-12-31' }, 'run')).run_id;
+  const sheet = (await created('/api/books/should-cost', {
+    name: 'One kWh at the US industrial average', unit: '1 kWh', as_of: '2024-12-31',
+    lines: [{ section: 'energy', name: 'Electricity', quantity: 1, unit: 'kWh', price_from: { kind: 'market', what: 'electricity' } }],
+  }, 'sheet')).sheet_id;
   return {
+    sheet: Number(sheet),
     job: Number(job),
     run: Number(run),
     asset: Number(asset),

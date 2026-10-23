@@ -1464,6 +1464,10 @@ permissions:
   - {id: R174, method: POST, path: /api/books/job-charges, rule: 'org owner or admin', body: {run_id: $P.books.run}, primary: body.run_id, expect: *OW201, not_found: 'Allocation run not found', note: 'P owner run has no activity rates, so nothing is charged; hours past a centre practical capacity are 400'}
   - {id: R175, method: GET, path: /api/books/margins, rule: authenticated, expect: *A200}
   - {id: R176, method: GET, path: '/api/books/cost-reconciliation?run_id={runId}', params: {runId: $P.books.run}, primary: query.runId, rule: 'org owner or admin', expect: *OW200, not_found: 'Allocation run not found', note: 'ledger = job costs + unused capacity + overhead, or the difference shown'}
+  # Should-cost sheets (migrate-212, V2 Phase 3g).
+  - {id: R177, method: GET, path: /api/books/should-cost, rule: authenticated, expect: *A200}
+  - {id: R178, method: POST, path: /api/books/should-cost, rule: authenticated, body: {name: 'Matrix {role}', unit: '1 kWh', as_of: '2024-12-31', lines: [{section: energy, name: Electricity, quantity: 1, unit: kWh, price_from: {kind: market, what: electricity}}]}, expect: *A201, note: 'EIA US industrial average; a reference the caller books do not hold is 400'}
+  - {id: R179, method: GET, path: '/api/books/should-cost/{sheetId}', params: {sheetId: $P.books.sheet}, rule: 'org owner or admin', expect: *OW200, not_found: 'Should-cost sheet not found'}
   - {id: R81, method: GET, path: /api/orgs, rule: authenticated, expect: *A200, note: 'the caller own organisations and the current one'}
   - {id: R82, method: PUT, path: /api/orgs/current/settings, rule: authenticated, body: {currency: USD}, expect: *A200, note: 'each caller owns their own organisation, the current one until they switch; a member who is not owner or admin gets 403'}
   - {id: R83, method: GET, path: /api/orgs/current/settings, rule: authenticated, expect: *A200, note: 'read under row-level security (withOrg)'}

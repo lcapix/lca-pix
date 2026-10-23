@@ -63,3 +63,40 @@ describe('activity rate and unused capacity', () => {
     expect(() => activityRate({ cost_center_id: PROD, currency: 'USD', pool: '1.00' }, { driver: 'h', practical_capacity: 10, used: 11 })).toThrow(/capacity is too low/)
   })
 })
+
+// SAP's Global Bike controlling case (GBI 2.40, CO-CCA lecturer notes, "Result
+// Verification"): the canteen's $150,000 assessed by headcount (assembly 15,
+// maintenance 5, the canteen's own 5 keep their share); maintenance's $90,000
+// over 1,800 hours is $50.00 an hour; assembly's $270,000 ($150,000 of its own,
+// $90,000 assessed, $30,000 of maintenance) over 6,000 hours is $45.00, of
+// which $25.00 variable and $20.00 fixed. The notes give maintenance's $30,000
+// to assembly as a cost; 600 hours is that over $50.00.
+describe("GBI's cost centre case, by hand", () => {
+  const CA = 10
+  const MA = 11
+  const AS = 12
+  const gbi: PoolLine[] = [
+    { cost_center_id: CA, account_id: 700000, currency: 'USD', amount: '60000.00' },
+    { cost_center_id: CA, account_id: 741000, currency: 'USD', amount: '90000.00' },
+    { cost_center_id: MA, account_id: 700000, currency: 'USD', amount: '60000.00' },
+    { cost_center_id: AS, account_id: 700000, currency: 'USD', amount: '150000.00' },
+  ]
+  const centre = (r: ReturnType<typeof allocate>, c: number) => r.lines.filter((l) => l.cost_center_id === c).reduce((t, l) => t.plus(money(l.amount)!), money(0)!).toFixed(2)
+
+  it('maintenance: $90,000 over 1,800 hours, $50.00', () => {
+    const r = allocate(gbi, [{ rule_id: 1, from_center_id: CA, account_ids: null, shares: [{ to_center_id: AS, key: 15 }, { to_center_id: MA, key: 5 }, { to_center_id: CA, key: 5 }] }])
+    expect([centre(r, AS), centre(r, MA), centre(r, CA)]).toEqual(['240000.00', '90000.00', '30000.00'])
+    expect(activityRate({ cost_center_id: MA, currency: 'USD', pool: centre(r, MA) }, { driver: 'h', practical_capacity: 1800, used: 1800 }).rate).toBe('50.00000000')
+  })
+
+  it('assembly: $270,000 over 6,000 hours, $45.00 ($25.00 variable, $20.00 fixed)', () => {
+    const r = allocate(gbi, [
+      { rule_id: 1, from_center_id: CA, account_ids: null, shares: [{ to_center_id: AS, key: 15 }, { to_center_id: MA, key: 5 }, { to_center_id: CA, key: 5 }] },
+      { rule_id: 2, from_center_id: MA, account_ids: null, shares: [{ to_center_id: AS, key: 600 }, { to_center_id: MA, key: 1200 }] },
+    ])
+    expect(centre(r, AS)).toBe('270000.00')
+    expect(activityRate({ cost_center_id: AS, currency: 'USD', pool: centre(r, AS) }, { driver: 'h', practical_capacity: 6000, used: 6000 }).rate).toBe('45.00000000')
+    expect(money('150000')!.div(6000).toFixed(2)).toBe('25.00')
+    expect(r.reconciliation).toEqual([{ currency: 'USD', ledger: '360000.00', allocated: '360000.00', difference: '0.00' }])
+  })
+})

@@ -60,7 +60,9 @@ beforeAll(async () => {
     cost_center_id: prod, driver: 'h', valid_from: '2024-01-01', valid_to: '2024-12-31', practical_capacity: WV0661.plant.productionHours.value, per_months: 12, source: `${ITAC}: annual production hours`,
   }), 201, 'capacity');
   runId = expectStatus(await post('/api/books/allocation-runs', { period_from: '2024-01-01', period_to: '2024-12-31' }), 201, 'run').json.run.run_id;
-  job = expectStatus(await post('/api/books/jobs', { job_number: 'WV0661 FY2024', description: `${ITAC}: the year's production`, opened_on: '2024-01-01' }), 201, 'job').json.job.job_id;
+  job = expectStatus(await post('/api/books/jobs', {
+    job_number: 'WV0661 FY2024', description: `${ITAC}: the year's production`, opened_on: '2024-01-01', quantity: WV0661.plant.productionLevel.value, unit: 'units',
+  }), 201, 'job').json.job.job_id;
 });
 
 describe('F46 job costing', () => {
@@ -85,5 +87,19 @@ describe('F46 job costing', () => {
     expect((await get(`/api/books/cost-reconciliation?run_id=${runId}`)).json.by_currency[0].difference).toBe('0.00');
     const margins = expectStatus(await get('/api/books/margins'), 200, 'margins').json.customers;
     expect(margins).toEqual([{ customer_id: null, customer_name: 'No customer named', jobs: 1, open_jobs: 0, by_currency: [{ currency: 'USD', revenue: '2000000.00', cost: '56223.63', margin: '1943776.37', revenue_on_no_job: '0.00' }] }]);
+  });
+
+  it("the should-cost sheet: WV0661's energy per unit at EIA's US industrial averages, $11.47208649, against $10.81223654 charged to the job per unit", async () => {
+    const per = (v: number) => (v / WV0661.plant.productionLevel.value!).toFixed(8);
+    const sheet = expectStatus(await post('/api/books/should-cost', {
+      name: 'WV0661 energy per unit', unit: '1 unit', as_of: '2024-12-31', job_id: job,
+      lines: [
+        { section: 'energy', name: 'Electricity', quantity: per(usage('EC')), unit: 'kWh', price_from: { kind: 'market', what: 'electricity' } },
+        { section: 'energy', name: 'Natural gas', quantity: per(usage('E2')), unit: 'MMBtu', price_from: { kind: 'market', what: 'natural_gas' } },
+      ],
+    }), 201, 'sheet').json.sheet;
+    expect(sheet.cost).toBe('11.47208649');
+    expect(sheet.actual[0]).toMatchObject({ per_unit: '10.81223654', margin_final: true });
+    expect((await get(`/api/books/should-cost/${sheet.sheet_id}`)).json.sheet.cost).toBe('11.47208649');
   });
 });

@@ -109,6 +109,7 @@ function resolveHandle(ref: string, ctx: BuildContext): string | number {
     '$P.books.asset': () => w.P.books.asset,
     '$P.books.job': () => w.P.books.job,
     '$P.books.run': () => w.P.books.run,
+    '$P.books.sheet': () => w.P.books.sheet,
     '$P.base': () => w.P.base.id,
     '$P.base.product': () => w.P.base.product,
     '$P.base.machine': () => w.P.base.machine,
