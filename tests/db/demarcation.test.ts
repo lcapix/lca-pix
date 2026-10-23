@@ -133,15 +133,18 @@ describe('the backfill for books that had lines before migrate-203', () => {
   it('gives each such organisation "Main site" and "General", the default, with every line on them', async () => {
     await conn.beginTransaction();
     try {
-      // The state migrate-203 found: lines with no facility or centre, no facilities, no default.
+      // The state migrate-203 found, for this test's two organisations (the
+      // other files' books keep theirs): lines with no facility or centre, no
+      // facilities, no default.
+      const mine = [org('cara'), org('dan')];
       await conn.query(`ALTER TABLE journal_lines ALTER COLUMN facility_id DROP NOT NULL, ALTER COLUMN cost_center_id DROP NOT NULL`);
       await conn.query(`ALTER TABLE journal_lines DISABLE TRIGGER journal_lines__append_only`);
-      await conn.query(`UPDATE journal_lines SET facility_id = NULL, cost_center_id = NULL`);
+      await conn.query(`UPDATE journal_lines SET facility_id = NULL, cost_center_id = NULL WHERE org_id = ANY(?)`, [mine]);
       await conn.query(`ALTER TABLE journal_lines ENABLE TRIGGER journal_lines__append_only`);
-      await conn.query(`UPDATE org_settings SET default_cost_center_id = NULL`);
-      await conn.query(`DELETE FROM meters`);
-      await conn.query(`DELETE FROM cost_centers`);
-      await conn.query(`DELETE FROM facilities`);
+      await conn.query(`UPDATE org_settings SET default_cost_center_id = NULL WHERE org_id = ANY(?)`, [mine]);
+      await conn.query(`DELETE FROM meters WHERE org_id = ANY(?)`, [mine]);
+      await conn.query(`DELETE FROM cost_centers WHERE org_id = ANY(?)`, [mine]);
+      await conn.query(`DELETE FROM facilities WHERE org_id = ANY(?)`, [mine]);
       await conn.query(`SELECT lcapix_backfill_sites()`);
       expect(await rows(conn, `SELECT line_id FROM journal_lines WHERE facility_id IS NULL OR cost_center_id IS NULL`)).toEqual([]);
       const caras = await rows(
@@ -152,9 +155,8 @@ describe('the backfill for books that had lines before migrate-203', () => {
         [org('cara')],
       );
       expect(caras).toEqual([{ facility_name: 'Main site', code: 'GEN', is_default: 1 }]);
-      // An organisation with books (accounts) gets its site even with no lines; the others none.
-      const withChart = (await rows(conn, `SELECT COUNT(DISTINCT org_id)::int AS n FROM gl_accounts`))[0].n;
-      expect((await rows(conn, `SELECT COUNT(*)::int AS n FROM facilities`))[0].n).toBe(withChart);
+      // An organisation with books (accounts) gets its site even with no lines: one each.
+      expect((await rows(conn, `SELECT org_id, COUNT(*)::int AS n FROM facilities WHERE org_id = ANY(?) GROUP BY org_id ORDER BY org_id`, [mine])).map((r: any) => r.n)).toEqual([1, 1]);
     } finally {
       await conn.rollback();
     }

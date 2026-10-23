@@ -161,6 +161,8 @@ export interface Books {
   /** migrate-206: the Green Button guide's example utility, and its bill on the world's electricity meter. */
   utilityVendor: number;
   utilityBill: number;
+  /** migrate-207: a welder's loaded rate (BLS OEWS May 2025 wage, BLS ECEC burden), its first version ending 2026-05-31. */
+  rateCard: number;
 }
 
 /** Set up `u`'s books and post one entry; `memo` is a secret of that tenant. */
@@ -234,7 +236,19 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
       { charge_type: 'tax', amount: '5.05', description: 'Sales Tax' },
     ],
   }, 'utility_bill')).bill_id;
+  const rateCard = (await created('/api/books/rate-cards', {
+    card_kind: 'labor', card_name: 'Welders', occupation_code: '51-4121',
+    version: {
+      valid_from: '2025-05-01', valid_to: '2026-05-31',
+      source: 'BLS OEWS May 2025 national mean (51-4121); burden from BLS ECEC, manufacturing',
+      parts: [
+        { part_kind: 'wage', price: '27.29', per_unit: 'h' },
+        { part_kind: 'burden', price: '0.496', per_unit: 'fraction' },
+      ],
+    },
+  }, 'rate_card')).rate_card_id;
   return {
+    rateCard: Number(rateCard),
     utilityVendor: Number(utilityVendor),
     utilityBill: Number(utilityBill),
     cash: acc('1000'),

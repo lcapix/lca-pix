@@ -255,6 +255,7 @@ describe('schema after the baseline and every migration', () => {
       'bank_matches: lcapix_match_check',
       'bills: lcapix_credit_applies',
       'bills: lcapix_void_only',
+      'center_capacity: lcapix_capacity_window',
       'fiscal_periods: lcapix_period_no_overlap',
       'invoices: lcapix_credit_note_applies',
       'invoices: lcapix_void_only',
@@ -267,6 +268,7 @@ describe('schema after the baseline and every migration', () => {
       'payment_allocations: lcapix_allocation_check',
       'project: lcapix_project_org',
       'project_members: lcapix_member_joins_org',
+      'rate_card_versions: lcapix_rate_window',
       'tax_codes: lcapix_tax_window',
     ]);
     const fns = await rows<any>(conn, `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' ORDER BY 1`);
@@ -277,6 +279,7 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_backfill_sites',
       'lcapix_bill_open',
       'lcapix_books_user',
+      'lcapix_capacity_window',
       'lcapix_check_balanced',
       'lcapix_credit_applies',
       'lcapix_credit_note_applies',
@@ -292,6 +295,7 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_own_org',
       'lcapix_period_no_overlap',
       'lcapix_project_org',
+      'lcapix_rate_window',
       'lcapix_tax_window',
       'lcapix_void_only',
       'set_updated_at',

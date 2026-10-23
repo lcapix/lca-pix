@@ -245,7 +245,12 @@ DECLARE
   e journal_entries;
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    SELECT * INTO e FROM journal_entries WHERE entry_id = NEW.entry_id;
+    -- Within the organisation only (this runs before the foreign key): an
+    -- entry of another organisation is left for the key to refuse.
+    SELECT * INTO e FROM journal_entries WHERE entry_id = NEW.entry_id AND org_id = NEW.org_id;
+    IF NOT FOUND THEN
+      RETURN NEW;
+    END IF;
     IF e.posting_xact <> pg_current_xact_id() THEN
       RAISE EXCEPTION 'entry % is posted: a line cannot be added to it', NEW.entry_id USING ERRCODE = 'restrict_violation';
     END IF;

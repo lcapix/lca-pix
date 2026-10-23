@@ -303,7 +303,9 @@ CREATE FUNCTION lcapix_credit_applies() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE target bills;
 BEGIN
   IF NEW.applies_to_bill_id IS NULL THEN RETURN NEW; END IF;
-  SELECT * INTO target FROM bills WHERE bill_id = NEW.applies_to_bill_id;
+  -- Within the organisation only (this runs before the foreign key).
+  SELECT * INTO target FROM bills WHERE bill_id = NEW.applies_to_bill_id AND org_id = NEW.org_id;
+  IF NOT FOUND THEN RETURN NEW; END IF;
   IF target.kind <> 'bill' OR target.vendor_id <> NEW.vendor_id OR target.currency <> NEW.currency THEN
     RAISE EXCEPTION 'a credit memo applies to a bill of the same vendor, in the same currency' USING ERRCODE = 'check_violation';
   END IF;
@@ -320,7 +322,9 @@ CREATE FUNCTION lcapix_credit_note_applies() RETURNS trigger LANGUAGE plpgsql AS
 DECLARE target invoices;
 BEGIN
   IF NEW.applies_to_invoice_id IS NULL THEN RETURN NEW; END IF;
-  SELECT * INTO target FROM invoices WHERE invoice_id = NEW.applies_to_invoice_id;
+  -- Within the organisation only (this runs before the foreign key).
+  SELECT * INTO target FROM invoices WHERE invoice_id = NEW.applies_to_invoice_id AND org_id = NEW.org_id;
+  IF NOT FOUND THEN RETURN NEW; END IF;
   IF target.kind <> 'invoice' OR target.customer_id <> NEW.customer_id OR target.currency <> NEW.currency THEN
     RAISE EXCEPTION 'a credit note applies to an invoice of the same customer, in the same currency' USING ERRCODE = 'check_violation';
   END IF;
