@@ -151,7 +151,8 @@ describe('copyCaseInventory (CMP-1 / CMP-2 / CMP-3)', () => {
       transport_mode: 'truck',
     })
     expect(f[0].flow_id).toBeUndefined()
-    expect(result).toEqual({ components: 3, flows: 1 })
+    expect(result).toMatchObject({ components: 3, flows: 1 })
+    expect(result.flowIds.size).toBe(1)
   })
 
   it("keeps a flow's own factor (migrate-034), on the copied flow's new id", async () => {

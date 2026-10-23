@@ -471,17 +471,21 @@ function CostCell({ cost, direction }: { cost: InventoryRow['cost']; direction: 
     )
   }
   if ('reason' in cost) {
+    // The short form in the cell; the whole reason (and what to do) on hover.
+    const short = cost.reason.split(':')[0].replace(/ for this material$/, '')
     return (
       <>
         <span className="ds-mono">–</span>
-        <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>{cost.reason}</span>
+        <span title={cost.reason} style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>
+          {short.charAt(0).toUpperCase() + short.slice(1)}
+        </span>
       </>
     )
   }
   return (
     <>
       <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span className="ds-mono">{dollars(cost.amount)}</span>
+        <span className="ds-mono" style={{ whiteSpace: 'nowrap' }}>{dollars(cost.amount)}</span>
         <a className="ds-tag ds-tag--reference" href={cost.url} target="_blank" rel="noreferrer" title={cost.source}>
           {cost.short}
         </a>

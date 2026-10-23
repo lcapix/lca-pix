@@ -58,6 +58,17 @@ export function money(x: number | null | undefined, currency = 'USD'): string {
   return `${x < 0 ? '−' : ''}${symbol}${fixed(Math.abs(x), 2)}`
 }
 
+/**
+ * A cost to the cent, thousands grouped ("$1,234.57"). Per-unit costs are
+ * often under a dollar, so whole dollars would show $1.83 as "$2" and $0.02
+ * as "$0"; under half a cent reads "< $0.01", never "$0.00".
+ */
+export function cents(x: number | null | undefined): string {
+  if (x === null || x === undefined || !Number.isFinite(x)) return '–'
+  if (x !== 0 && Math.abs(x) < 0.005) return `${x < 0 ? '−' : ''}< $0.01`
+  return `${x < 0 ? '−' : ''}$${Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
 /** Thousands grouped for reading ("1,520.158"). Display only: Number() cannot read it back. */
 export function grouped(s: string): string {
   const [int, dec] = s.split('.')

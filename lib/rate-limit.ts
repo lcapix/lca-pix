@@ -74,6 +74,8 @@ export const RATE_LIMITS = {
   ingestPreview: { id: 'ingest-preview', limit: 10, windowMs: HOUR },
   /** Per user: one run holds a DB transaction for the whole engine pass. */
   assessments: { id: 'assessments', limit: 30, windowMs: HOUR },
+  /** Per user: one call runs the engine once for every candidate change (Magic Insights). */
+  changes: { id: 'changes', limit: 30, windowMs: HOUR },
   /** Per user: one call can make hundreds of PubChem requests. */
   pubchemEnrich: { id: 'pubchem-enrich', limit: 5, windowMs: HOUR },
   /** Per user, shared by the BLS / EIA / Metals rate lookups (upstream quotas). */

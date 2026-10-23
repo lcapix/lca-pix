@@ -13,6 +13,12 @@ describe('which costs follow the flows (2026-10-22)', () => {
     expect(flowCostAction(null, null, null)).toBe('keep')
   })
 
+  it('under half a cent is not stored: the cents column would show $0.00, read as "costs nothing"', () => {
+    expect(flowCostAction(null, null, 0.0004)).toBe('keep')
+    expect(flowCostAction(0.03, { rate_code: FROM_FLOWS }, 0.0004)).toBe('clear')
+    expect(flowCostAction(null, null, 0.005)).toBe('write')
+  })
+
   it('a typed, looked-up or document-stated cost is never overwritten', () => {
     expect(flowCostAction(9.99, { rate_code: null }, 3.4)).toBe('keep') // entered
     expect(flowCostAction(9.99, { rate_code: 'electricity' }, 3.4)).toBe('keep') // looked up

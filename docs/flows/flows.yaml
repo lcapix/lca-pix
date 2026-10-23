@@ -1352,6 +1352,9 @@ permissions:
   - {id: R75, method: DELETE, path: '/api/projects/{projectId}/pin', params: {projectId: $P}, rule: member, expect: *M200, not_found: 'Project not found'}
   # --- education build: the case inventory for the workspace (stage 4) ---
   - {id: R76, method: GET, path: '/api/cases/{caseId}/inventory', params: {caseId: $P.base}, rule: member, expect: *M200, not_found: 'Case not found', note: 'reads only: the engine pass, no run written'}
+  # --- V2 (2026-10-22): step-level changes for Magic Insights ---
+  - {id: R79, method: GET, path: '/api/cases/{caseId}/changes', params: {caseId: $P.base}, rule: member, expect: *M200, not_found: 'Case not found', note: 'reads only: each change is worked out by the engine in a transaction that is rolled back; 30 per user per hour'}
+  - {id: R80, method: POST, path: '/api/cases/{caseId}/changes/try', params: {caseId: $P.base}, rule: editor, body: {kind: cut, flow_id: $P.base.flow}, expect: *E201, not_found: 'Case not found', note: 'makes a comparative copy with the one change and runs it (the assessments rate limit)'}
   - {id: R78, method: GET, path: /api/health, rule: public, expect: *PUB200, note: 'uptime and smoke test; 503 only when the database does not answer within 3 s; reveals no host, name or data'}
 
 # Routes a flow needs that do not exist (see PERMISSIONS_MATRIX.md §2.9).

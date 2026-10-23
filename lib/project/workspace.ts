@@ -2,6 +2,7 @@
 // case is active, the KPI strip, the right-rail numbers and the run request.
 
 import { DEFAULT_IMPACT_UNIT, type CaseImpact } from './case-impact'
+import { cents } from '@/lib/ui/format'
 
 /** A case as the workspace holds it (lib/data-transformers transformCaseFromDB). */
 export type WorkspaceCase = any
@@ -89,7 +90,7 @@ export function workspaceKpis(args: {
     },
     {
       label: 'Cost',
-      value: totalCost != null ? `$${Math.round(totalCost).toLocaleString()}` : '–',
+      value: totalCost != null ? cents(totalCost) : '–',
       note: totalCost != null ? 'Total ABC cost' : 'Add cost data on operations',
       tone: totalCost != null ? 'brand' : 'neutral',
     },

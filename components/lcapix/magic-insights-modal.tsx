@@ -14,6 +14,7 @@ import { ReduceTargetRow } from '@/components/lcapix/magic-insights/reduce-targe
 import { CustomPromptForm } from '@/components/lcapix/magic-insights/prompt-form'
 import { InsightBody } from '@/components/lcapix/magic-insights/insight-body'
 import { ConsultantList } from '@/components/lcapix/magic-insights/consultant-list'
+import { ChangesList } from '@/components/lcapix/magic-insights/changes-list'
 import { ContributorsList } from '@/components/lcapix/magic-insights/contributors-list'
 import { MagicInsightsFooter } from '@/components/lcapix/magic-insights/footer'
 
@@ -37,6 +38,8 @@ interface MagicInsightsModalProps {
   caseId: string
   /** The run being read (AI narration needs it: access and the project's AI switch). */
   runId?: number | null
+  /** May make a comparative copy to try a change (an editor); false shows the changes only. */
+  canTry?: boolean
 }
 
 export function MagicInsightsModal({
@@ -53,6 +56,7 @@ export function MagicInsightsModal({
   projectId,
   caseId,
   runId,
+  canTry = false,
 }: MagicInsightsModalProps) {
   const ins = useMagicInsights({
     open,
@@ -124,6 +128,9 @@ export function MagicInsightsModal({
         aiStatus={ins.aiStatus}
         aiModel={ins.aiModel}
       />
+
+      {/* Step-level changes, ranked by climate and money saved, each worked out by the engine */}
+      <ChangesList projectId={projectId} caseId={caseId} open={open} canTry={canTry} />
 
       {/* What a consultant would look at: levers triggered by this case */}
       {ins.consultant.length > 0 && <ConsultantList items={ins.consultant} />}

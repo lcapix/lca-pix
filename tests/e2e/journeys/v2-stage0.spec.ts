@@ -135,8 +135,8 @@ test.describe('v2 stage 0 gate', () => {
     expect(finishing.parent_component_id).toBe(root.component_id);
     expect(booth.parent_component_id).toBe(finishing.component_id);
     expect(paint.parent_component_id).toBe(booth.component_id);
-    // 0.5 h run (setup left out: no lot size) × $21.00/h production worker.
-    expect(num(paint.labor_cost)).toBeCloseTo(10.5, 2);
+    // 0.5 h run (setup left out: no lot size) × $24.81/h production occupations (BLS OEWS May 2025).
+    expect(num(paint.labor_cost)).toBeCloseTo(12.41, 2);
 
     // A third time: nothing new.
     await preview(page, projectId, { connector: 'routing', file: 'routing-revised.csv', caseId });
@@ -153,7 +153,7 @@ test.describe('v2 stage 0 gate', () => {
     const { page } = await signIn(user);
     const caseId = await routingCase(page, projectId);
     const cut = num(named(await components(api, user, caseId), '10. Cut tube')!.labor_cost);
-    expect(cut).toBeCloseTo(6.3, 2); // 0.3 h × $21.00/h
+    expect(cut).toBeCloseTo(7.44, 2); // 0.3 h × $24.81/h
 
     await preview(page, projectId, { connector: 'routing', file: 'small-routing.csv', caseId });
     // Each step that already has the cost is listed, set to Keep.
@@ -162,8 +162,8 @@ test.describe('v2 stage 0 gate', () => {
     const body = await apply(page, true);
     expect(body.costs_kept).toBe(3);
     const after = await components(api, user, caseId);
-    expect(num(named(after, '10. Cut tube')!.labor_cost)).toBeCloseTo(6.3, 2);
-    expect(num(named(after, '20. Weld frame')!.labor_cost)).toBeCloseTo(20.66, 2);
+    expect(num(named(after, '10. Cut tube')!.labor_cost)).toBeCloseTo(7.44, 2);
+    expect(num(named(after, '20. Weld frame')!.labor_cost)).toBeCloseTo(21.83, 2);
   });
 
   test('E1c the reviewer can replace a step\'s cost, or add to it, instead', async ({ api, newUser, signIn }) => {
@@ -183,11 +183,11 @@ test.describe('v2 stage 0 gate', () => {
     const after = await components(api, user, caseId);
     const cut = named(after, '10. Cut tube')!;
     const pack = named(after, '30. Pack')!;
-    expect(num(cut.labor_cost)).toBeCloseTo(10.5, 2); // 0.5 h × $21.00
+    expect(num(cut.labor_cost)).toBeCloseTo(12.41, 2); // 0.5 h × $24.81
     expect(num(cut.labor_hours)).toBeCloseTo(0.5, 4); // hours follow the replaced cost
-    expect(num(pack.labor_cost)).toBeCloseTo(12.6, 2); // 6.30 + 6.30
+    expect(num(pack.labor_cost)).toBeCloseTo(14.88, 2); // 7.44 + 7.443, stored in cents
     expect(num(pack.labor_hours)).toBeCloseTo(0.6, 4); // 0.3 + 0.3
-    expect(num(named(after, '20. Weld frame')!.labor_cost)).toBeCloseTo(20.66, 2); // kept
+    expect(num(named(after, '20. Weld frame')!.labor_cost)).toBeCloseTo(21.83, 2); // kept
   });
 
   test('E2 appending a BOM creates no placeholder step, and a line goes where it is put', async ({ api, newUser, signIn }) => {
@@ -257,8 +257,8 @@ test.describe('v2 stage 0 gate', () => {
     const names = list.map((c) => c.component_name);
     expect(names).toContain('20. TIG weld frame');
     expect(names).not.toContain('20. Weld frame');
-    // Its labour came along: 0.8 h × $25.83/h welder.
-    expect(num(named(list, '20. TIG weld frame')!.labor_cost)).toBeCloseTo(20.66, 2);
+    // Its labour came along: 0.8 h × $27.29/h welders (BLS OEWS May 2025).
+    expect(num(named(list, '20. TIG weld frame')!.labor_cost)).toBeCloseTo(21.83, 2);
   });
 
   test('E4 a typed wage rate saves as the user\'s and survives a reload', async ({ api, newUser, signIn }) => {
@@ -291,16 +291,16 @@ test.describe('v2 stage 0 gate', () => {
     await expect(page.getByRole('button', { name: /^Labor/ })).toContainText('$35.20');
   });
 
-  test('E5 a "Run Hours Per Unit" header is read: 0.3875 h and $10.01, not ten times less', async ({ api, newUser, signIn }) => {
+  test('E5 a "Run Hours Per Unit" header is read: 0.3875 h and $10.57, not ten times less', async ({ api, newUser, signIn }) => {
     const user = await newUser('s0-hours');
     const projectId = await ownProject(api, user);
     const { page } = await signIn(user);
     await preview(page, projectId, { connector: 'routing', file: 'routing-per-unit-header.csv', product: 'Weld test', lot: '20' });
     const body = await apply(page, false);
     const weld = named(await components(api, user, body.case_id), '10. TIG weld frame')!;
-    // 0.35 h run + 0.75 h setup ÷ lot 20 = 0.3875 h × $25.83/h welder.
+    // 0.35 h run + 0.75 h setup ÷ lot 20 = 0.3875 h × $27.29/h welders.
     expect(num(weld.labor_hours)).toBeCloseTo(0.3875, 4);
-    expect(num(weld.labor_cost)).toBeCloseTo(10.01, 2);
+    expect(num(weld.labor_cost)).toBeCloseTo(10.57, 2);
   });
 
   test('E7 each step\'s cost in the import review, and on the step after Save', async ({ api, newUser, signIn }) => {
@@ -309,15 +309,15 @@ test.describe('v2 stage 0 gate', () => {
     const { page } = await signIn(user);
 
     await preview(page, projectId, { connector: 'routing', file: 'small-routing.csv', product: 'Layout frame' });
-    // 6.30 + 20.66 + 6.30 (0.3 h × $21.00 for Pack: setup left out).
-    await expect(page.getByText(/\$33\.26 of cost in this document/)).toBeVisible();
-    await expect(page.getByText('$20.66', { exact: true }).first()).toBeVisible();
+    // 7.44 + 21.83 + 7.44 (0.3 h × $24.81 for Pack: setup left out).
+    await expect(page.getByText(/\$36\.71 of cost in this document/)).toBeVisible();
+    await expect(page.getByText('$21.83', { exact: true }).first()).toBeVisible();
     const body = await apply(page, false);
 
     // Each step's cost came along: the Cost view shows it with where it came from.
     await openCase(page, projectId, body.case_id);
     await page.getByRole('radio', { name: 'Cost', exact: true }).click();
     await page.getByRole('treeitem', { name: /^20\. Weld frame, / }).click();
-    await expect(page.getByRole('button', { name: /^Labor/ })).toContainText('$20.66');
+    await expect(page.getByRole('button', { name: /^Labor/ })).toContainText('$21.83');
   });
 });

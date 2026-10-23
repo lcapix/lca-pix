@@ -3,7 +3,7 @@
 // Cost summary from the active case's real component cost columns, an honest
 // empty state, or why the costs could not be read.
 
-import { fmtInt } from '@/components/lcapix'
+import { cents } from '@/lib/ui/format'
 import type { CaseImpact } from '@/lib/project/case-impact'
 
 export function CostSummaryCard({
@@ -32,23 +32,23 @@ export function CostSummaryCard({
         >
           <div style={{ color: 'var(--text-secondary)' }}>Labor</div>
           <div className="mono">
-            ${fmtInt(caseImpact.costs.labor)}
+            {cents(caseImpact.costs.labor)}
           </div>
           <div style={{ color: 'var(--text-secondary)' }}>Energy</div>
           <div className="mono">
-            ${fmtInt(caseImpact.costs.energy)}
+            {cents(caseImpact.costs.energy)}
           </div>
           <div style={{ color: 'var(--text-secondary)' }}>
             Material
           </div>
           <div className="mono">
-            ${fmtInt(caseImpact.costs.material)}
+            {cents(caseImpact.costs.material)}
           </div>
           <div style={{ color: 'var(--text-secondary)' }}>
             Overhead
           </div>
           <div className="mono">
-            ${fmtInt(caseImpact.costs.overhead)}
+            {cents(caseImpact.costs.overhead)}
           </div>
           <div
             style={{
@@ -73,7 +73,7 @@ export function CostSummaryCard({
               color: 'var(--brand-primary)',
             }}
           >
-            ${fmtInt(caseImpact.costs.total)}
+            {cents(caseImpact.costs.total)}
           </div>
         </div>
       ) : loadError ? (

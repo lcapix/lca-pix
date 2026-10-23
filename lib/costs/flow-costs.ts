@@ -35,8 +35,12 @@ export function flowCostAction(
   basis: { rate_code: string | null } | null,
   total: number | null,
 ): FlowCostAction {
-  if (basis?.rate_code === FROM_FLOWS) return total === null ? 'clear' : 'write'
-  if (!basis && stored === null && total !== null) return 'write'
+  // The cost columns keep cents: under half a cent would be stored as $0.00
+  // and read as "costs nothing", so it counts as no price (Phase 2b's exact
+  // unit costs lift this).
+  const priced = total !== null && Math.round(total * 100) !== 0 ? total : null
+  if (basis?.rate_code === FROM_FLOWS) return priced === null ? 'clear' : 'write'
+  if (!basis && stored === null && priced !== null) return 'write'
   return 'keep'
 }
 

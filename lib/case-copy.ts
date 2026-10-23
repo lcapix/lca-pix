@@ -121,7 +121,7 @@ export async function copyCaseInventory(
   conn: Conn,
   sourceCaseId: number,
   targetCaseId: number,
-): Promise<{ components: number; flows: number }> {
+): Promise<{ components: number; flows: number; stepIds: Map<number, number>; flowIds: Map<number, number> }> {
   const [components]: [any[]] = await conn.query(
     `SELECT * FROM component WHERE case_id = ? ORDER BY component_id`,
     [sourceCaseId],
@@ -148,12 +148,13 @@ export async function copyCaseInventory(
 
   let flowsCopied = 0
   const oldIds = [...idMap.keys()]
+  // Each source flow's copy, so a caller can change one flow on the copy.
+  const flowIdMap = new Map<number, number>()
   if (oldIds.length) {
     const [flows]: [any[]] = await conn.query(
       `SELECT * FROM flows WHERE component_id IN (${oldIds.map(() => '?').join(', ')}) ORDER BY flow_id`,
       oldIds,
     )
-    const flowIdMap = new Map<number, number>()
     for (const flow of flows) {
       const newFlowId = await insertRow(conn, 'flows', [
         ['component_id', idMap.get(Number(flow.component_id))],
@@ -165,7 +166,7 @@ export async function copyCaseInventory(
     await copyFactorOverrides(conn, flowIdMap)
   }
 
-  return { components: idMap.size, flows: flowsCopied }
+  return { components: idMap.size, flows: flowsCopied, stepIds: idMap, flowIds: flowIdMap }
 }
 
 /**

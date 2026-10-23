@@ -350,6 +350,7 @@ export function CaseWorkspace() {
         projectId={String(kase.project_id)}
         caseId={String(kase.case_id)}
         runId={run?.run_id ?? null}
+        canTry={!readOnly}
       />
     </div>
   )
