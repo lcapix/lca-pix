@@ -156,6 +156,8 @@ export interface LineInput {
   accountId: number
   /** The cost centre (its facility comes with it); none: the organisation's default (migrate-203). */
   costCenterId?: number | null
+  /** The job the line is for (work in process; migrate-209). */
+  jobId?: number | null
   debit?: string | number
   credit?: string | number
   currency?: string
@@ -219,10 +221,10 @@ export async function postEntry(conn: Conn, orgId: number, input: EntryInput): P
   const entryId = Number((r as any).insertId)
   for (const l of lines) {
     await conn.query(
-      `INSERT INTO journal_lines (entry_id, org_id, account_id, cost_center_id, debit, credit, currency, quantity, unit, kg_co2e, memo, source_line_key)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO journal_lines (entry_id, org_id, account_id, cost_center_id, job_id, debit, credit, currency, quantity, unit, kg_co2e, memo, source_line_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        entryId, orgId, l.accountId, l.costCenterId ?? null, toDb(l.debit, 2), toDb(l.credit, 2), (l.currency ?? 'USD').toUpperCase(),
+        entryId, orgId, l.accountId, l.costCenterId ?? null, l.jobId ?? null, toDb(l.debit, 2), toDb(l.credit, 2), (l.currency ?? 'USD').toUpperCase(),
         l.quantity ?? null, l.quantity == null ? null : l.unit ?? null, l.kgCo2e ?? null, l.memo ?? null, l.sourceLineKey ?? null,
       ],
     )
@@ -244,9 +246,16 @@ export async function reverseEntry(conn: Conn, orgId: number, entryId: number, p
   if (!entry) return null
   if (flag(entry.is_cancelled)) throw new BooksError('This entry is already reversed.')
   if (entry.reverses_entry_id !== null) throw new BooksError('This entry is a reversal; post a new entry instead.')
+  // Stock and the ledger stay equal: a stock move's entry is answered by another move.
+  const [owned] = await rowsOf(
+    conn,
+    `SELECT 1 AS x FROM stock_moves WHERE org_id = ? AND entry_id = ? UNION ALL SELECT 1 FROM stock_revaluations WHERE org_id = ? AND entry_id = ? LIMIT 1`,
+    [orgId, entryId, orgId, entryId],
+  )
+  if (owned) throw new BooksError('A stock move posted this entry: record a return, a count or scrap instead, so the stock and the ledger stay equal.')
   const lines = await rowsOf(
     conn,
-    `SELECT account_id, cost_center_id, debit, credit, currency, quantity, unit, kg_co2e, memo FROM journal_lines WHERE entry_id = ? AND org_id = ? ORDER BY line_id`,
+    `SELECT account_id, cost_center_id, job_id, debit, credit, currency, quantity, unit, kg_co2e, memo FROM journal_lines WHERE entry_id = ? AND org_id = ? ORDER BY line_id`,
     [entryId, orgId],
   )
   const [r] = await conn.query(
@@ -257,10 +266,10 @@ export async function reverseEntry(conn: Conn, orgId: number, entryId: number, p
   const reversalId = Number((r as any).insertId)
   for (const l of lines) {
     await conn.query(
-      `INSERT INTO journal_lines (entry_id, org_id, account_id, cost_center_id, debit, credit, currency, quantity, unit, kg_co2e, memo)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO journal_lines (entry_id, org_id, account_id, cost_center_id, job_id, debit, credit, currency, quantity, unit, kg_co2e, memo)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        reversalId, orgId, l.account_id, l.cost_center_id, l.credit, l.debit, l.currency,
+        reversalId, orgId, l.account_id, l.cost_center_id, l.job_id, l.credit, l.debit, l.currency,
         l.quantity === null ? null : -Number(l.quantity), l.unit, l.kg_co2e === null ? null : -Number(l.kg_co2e), l.memo,
       ],
     )
@@ -287,6 +296,7 @@ export interface EntryView {
     facility_id: number
     cost_center_id: number
     cost_center_code: string
+    job_id: number | null
     debit: string
     credit: string
     currency: string
@@ -316,7 +326,7 @@ export async function listEntries(conn: Conn, orgId: number, opts: { from?: stri
   const lines = await rowsOf(
     conn,
     `SELECT l.entry_id, l.line_id, l.account_id, a.account_number, a.account_name, l.facility_id, l.cost_center_id,
-            c.code AS cost_center_code, l.debit, l.credit, l.currency,
+            c.code AS cost_center_code, l.job_id, l.debit, l.credit, l.currency,
             l.quantity, l.unit, l.kg_co2e, l.memo, l.source_line_key, l.is_cancelled
        FROM journal_lines l JOIN gl_accounts a ON a.account_id = l.account_id
        JOIN cost_centers c ON c.cost_center_id = l.cost_center_id
@@ -342,6 +352,7 @@ export async function listEntries(conn: Conn, orgId: number, opts: { from?: stri
         facility_id: Number(l.facility_id),
         cost_center_id: Number(l.cost_center_id),
         cost_center_code: String(l.cost_center_code),
+        job_id: l.job_id === null ? null : Number(l.job_id),
         debit: toDb(money(l.debit), 2)!,
         credit: toDb(money(l.credit), 2)!,
         currency: String(l.currency),

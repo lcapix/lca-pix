@@ -48,6 +48,7 @@ export async function POST(request: NextRequest) {
           lines: e.lines.map((l) => ({
             accountId: l.account_id,
             costCenterId: l.cost_center_id,
+            jobId: l.job_id,
             debit: l.debit,
             credit: l.credit,
             currency: l.currency,

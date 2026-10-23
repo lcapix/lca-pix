@@ -60,6 +60,8 @@ export const STARTING_CHART: readonly StartingAccount[] = [
 
   a('2000', 'Accounts payable', 'liability', 'AccountsPayableCurrent'),
   a('2100', 'Accrued liabilities', 'liability', 'AccruedLiabilitiesCurrent'),
+  // Stock received before its bill (Phase 3d): the receipt credits it, the bill's line debits it.
+  a('2110', 'Goods received, not yet billed', 'liability', 'AccruedLiabilitiesCurrent'),
   a('2200', 'Wages and payroll taxes payable', 'liability', 'EmployeeRelatedLiabilitiesCurrent'),
   a('2300', 'Sales tax payable', 'liability', 'SalesAndExciseTaxPayableCurrent'),
   a('2400', 'Long-term debt, due within a year', 'liability', 'LongTermDebtCurrent'),
@@ -71,6 +73,9 @@ export const STARTING_CHART: readonly StartingAccount[] = [
   a('4000', 'Plating and finishing sales', 'income', 'RevenueFromContractWithCustomerExcludingAssessedTax'),
 
   a('5000', 'Chemicals, anodes and supplies used', 'expense', 'CostOfGoodsAndServicesSold', 2),
+  // Scrap, counts and the reset of an average after stock below zero (Phase 3d). No line of its own
+  // on Form 1125-A: a loss of stock reaches it through the year-end inventory (line 7) (inferred).
+  a('5010', 'Inventory adjustments and scrap', 'expense', 'CostOfGoodsAndServicesSold'),
   a('5100', 'Production labor', 'expense', 'CostOfGoodsAndServicesSold', 3),
   a('5200', 'Electricity, energy', 'expense', 'CostOfGoodsAndServicesSold', 5),
   a('5210', 'Electricity, demand', 'expense', 'CostOfGoodsAndServicesSold', 5),

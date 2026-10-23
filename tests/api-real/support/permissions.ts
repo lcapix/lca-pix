@@ -104,6 +104,8 @@ function resolveHandle(ref: string, ctx: BuildContext): string | number {
     '$P.books.utilityVendor': () => w.P.books.utilityVendor,
     '$P.books.utilityBill': () => w.P.books.utilityBill,
     '$P.books.rateCard': () => w.P.books.rateCard,
+    '$P.books.item': () => w.P.books.item,
+    '$P.books.location': () => w.P.books.location,
     '$P.base': () => w.P.base.id,
     '$P.base.product': () => w.P.base.product,
     '$P.base.machine': () => w.P.base.machine,

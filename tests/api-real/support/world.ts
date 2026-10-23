@@ -163,6 +163,9 @@ export interface Books {
   utilityBill: number;
   /** migrate-207: a welder's loaded rate (BLS OEWS May 2025 wage, BLS ECEC burden), its first version ending 2026-05-31. */
   rateCard: number;
+  /** migrate-209: Odoo's AVCO example product, received 8 for $10/unit on 2024-03-01 into the world's location. */
+  item: number;
+  location: number;
 }
 
 /** Set up `u`'s books and post one entry; `memo` is a secret of that tenant. */
@@ -247,7 +250,13 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
       ],
     },
   }, 'rate_card')).rate_card_id;
+  // Odoo's AVCO example (Odoo 18 documentation, inventory valuation): its first receipt, 8 for $10/unit.
+  const item = (await created('/api/books/stock-items', { item_name: 'Odoo AVCO example product', stock_unit: 'each' }, 'item')).item_id;
+  const location = (await created('/api/books/stock-locations', { location_name: 'Stores' }, 'locations'))[0].location_id;
+  await created('/api/books/stock-receipts', { move_date: '2024-03-01', location_id: location, lines: [{ item_id: item, quantity: 8, amount: '80.00' }] }, 'receipt');
   return {
+    item: Number(item),
+    location: Number(location),
     rateCard: Number(rateCard),
     utilityVendor: Number(utilityVendor),
     utilityBill: Number(utilityBill),

@@ -1432,6 +1432,19 @@ permissions:
   - {id: R145, method: POST, path: /api/books/capacity, rule: 'org owner or admin', body: {cost_center_id: $P.books.costCenter, driver: 'h', valid_from: '2024-01-01', valid_to: '2024-12-31', practical_capacity: 2080, per_months: 12, source: 'DOE ITAC WV0661 annual production hours'}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'an overlapping window for the same centre and driver is 409'}
   - {id: R146, method: GET, path: /api/books/allocation-runs, rule: authenticated, expect: *A200}
   - {id: R147, method: POST, path: /api/books/allocation-runs, rule: authenticated, body: {period_from: '2024-01-01', period_to: '2024-12-31'}, expect: *A201, note: 'each caller runs their own books; reconciled is false only when the centres do not add back to the ledger'}
+  # Stock and jobs (migrate-209, V2 Phase 3d): moving-average cost carrying carbon.
+  - {id: R148, method: GET, path: /api/books/stock-settings, rule: authenticated, expect: *A200}
+  - {id: R149, method: PUT, path: /api/books/stock-settings, rule: authenticated, body: {allow_negative_stock: false}, expect: *A200, note: 'each caller sets their own books; stock below zero stays refused unless turned on'}
+  - {id: R150, method: GET, path: /api/books/stock-items, rule: authenticated, expect: *A200}
+  - {id: R151, method: POST, path: /api/books/stock-items, rule: authenticated, body: {item_name: 'Matrix {role}', stock_unit: each}, expect: *A201, note: '409 for a name the organisation has'}
+  - {id: R152, method: GET, path: /api/books/stock-locations, rule: authenticated, expect: *A200}
+  - {id: R153, method: POST, path: /api/books/stock-locations, rule: authenticated, body: {location_name: 'Matrix {role}'}, expect: *A201}
+  - {id: R154, method: POST, path: /api/books/stock-receipts, rule: 'org owner or admin', body: {move_date: '2024-03-01', location_id: $P.books.location, lines: [{item_id: $P.books.item, quantity: 8, amount: '80.00'}]}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'Odoo AVCO example first receipt (8 for $10/unit) into P owner item and location: other callers books refuse them (400)'}
+  - {id: R155, method: GET, path: /api/books/stock-moves, rule: authenticated, expect: *A200}
+  - {id: R156, method: POST, path: /api/books/stock-moves, rule: 'org owner or admin', body: {kind: issue, move_date: '2024-03-03', item_id: $P.books.item, location_id: $P.books.location, quantity: 1, cost_center_id: $P.books.costCenter}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'an issue from P owner stock; more than is on hand is 400 (short by), unless the books allow stock below zero'}
+  - {id: R157, method: GET, path: /api/books/stock-on-hand, rule: authenticated, expect: *A200, note: 'each inventory account against its ledger balance; a difference is shown, never hidden'}
+  - {id: R158, method: GET, path: /api/books/jobs, rule: authenticated, expect: *A200}
+  - {id: R159, method: POST, path: /api/books/jobs, rule: authenticated, body: {job_number: 'M-{role}', opened_on: '2024-03-01'}, expect: *A201, note: '409 for a job number the organisation has'}
   - {id: R81, method: GET, path: /api/orgs, rule: authenticated, expect: *A200, note: 'the caller own organisations and the current one'}
   - {id: R82, method: PUT, path: /api/orgs/current/settings, rule: authenticated, body: {currency: USD}, expect: *A200, note: 'each caller owns their own organisation, the current one until they switch; a member who is not owner or admin gets 403'}
   - {id: R83, method: GET, path: /api/orgs/current/settings, rule: authenticated, expect: *A200, note: 'read under row-level security (withOrg)'}

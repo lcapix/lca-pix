@@ -9,6 +9,7 @@ import { booksCaller, booksError } from '@/lib/ledger/http';
 import { booksStatus, fiscalYearOf, openFiscalYear, seedChart, withBooks } from '@/lib/ledger/books';
 import { seedSite } from '@/lib/ledger/sites';
 import { ensureControlAccounts } from '@/lib/ledger/payables';
+import { ensureStockAccounts } from '@/lib/costing/inventory';
 
 export async function GET(request: NextRequest) {
   try {
@@ -30,6 +31,7 @@ export async function POST(request: NextRequest) {
       const accounts = await seedChart(conn, orgId);
       const site = await seedSite(conn, orgId);
       await ensureControlAccounts(conn, orgId);
+      await ensureStockAccounts(conn, orgId);
       const year = await fiscalYearOf(conn, orgId, new Date());
       const periods = await openFiscalYear(conn, orgId, year);
       return { added: { accounts, site, periods }, fiscal_year: year, books: await booksStatus(conn, orgId) };

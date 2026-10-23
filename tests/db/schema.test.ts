@@ -250,6 +250,7 @@ describe('schema after the baseline and every migration', () => {
     // log, append-only entries and lines, and the balance at commit.
     // migrate-204 (payables and the bank): credits within what is open, bills and
     // invoices changed only by a void, allocations and bank matches within their sums.
+    // migrate-209 (stock): a move's own facts are never edited and a move is never deleted.
     expect(triggers.filter((r) => r.fn !== 'set_updated_at').map((r) => `${r.t}: ${r.fn}`)).toEqual([
       'account: lcapix_account_org',
       'bank_matches: lcapix_match_check',
@@ -269,6 +270,7 @@ describe('schema after the baseline and every migration', () => {
       'project: lcapix_project_org',
       'project_members: lcapix_member_joins_org',
       'rate_card_versions: lcapix_rate_window',
+      'stock_moves: lcapix_stock_move_guard',
       'tax_codes: lcapix_tax_window',
     ]);
     const fns = await rows<any>(conn, `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' ORDER BY 1`);
@@ -296,6 +298,7 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_period_no_overlap',
       'lcapix_project_org',
       'lcapix_rate_window',
+      'lcapix_stock_move_guard',
       'lcapix_tax_window',
       'lcapix_void_only',
       'set_updated_at',
