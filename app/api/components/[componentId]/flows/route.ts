@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { readJson } from '@/lib/http';
 import { COLUMN_LIMITS, decimalMax, firstLengthError } from '@/lib/field-limits';
-import { query, insert, queryOne, execute } from '@/lib/db-helpers';
+import { query, queryOne, execute, transaction } from '@/lib/db-helpers';
+import { execOn, refreshFlowCosts } from '@/lib/costs/flow-costs';
 import { requireAuth } from '@/lib/auth';
 import { caseAccessDenied, isAuthError } from '@/lib/route-guard';
 import { convertQuantity, compatibleUnits } from '@/lib/units';
@@ -189,14 +190,20 @@ export async function POST(
     }
 
     // Bug #9: default is_driver to TRUE so new flows count in assessments.
+    // The flow and its step's flow-built costs (lib/costs/flow-costs) change
+    // together, in one transaction.
     let flowId: number;
     try {
-      flowId = await insert(
-        `INSERT INTO flows
-           (component_id, substance_id, flow_type, quantity, unit, is_driver, driver_description)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [componentId, Number(substance_id), flow_type, quantity, unit, body.is_driver === false ? 0 : 1, driver_description]
-      );
+      flowId = await transaction(async (conn) => {
+        const [ins]: any = await conn.query(
+          `INSERT INTO flows
+             (component_id, substance_id, flow_type, quantity, unit, is_driver, driver_description)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [componentId, Number(substance_id), flow_type, quantity, unit, body.is_driver === false ? 0 : 1, driver_description]
+        );
+        await refreshFlowCosts(execOn(conn), componentId, userId);
+        return Number(ins.insertId);
+      });
     } catch (insertErr: any) {
       // A database before migration 033 refuses a flow without an amount.
       if (quantity === null && insertErr?.code === 'ER_BAD_NULL_ERROR') {

@@ -113,7 +113,7 @@ describe('rate limits', () => {
     const calls: Array<[string, unknown]> = [
       ['/api/integrations/bls/fetch-wage', { occupation: '51-4121', state: 'US' }],
       ['/api/integrations/eia/fetch-energy-price', { fuel: 'electricity', state: 'NC' }],
-      ['/api/integrations/metals/fetch-price', { symbol: 'STL' }],
+      ['/api/integrations/metals/fetch-price', { symbol: 'ALU' }],
     ];
     for (let i = 0; i < 60; i++) {
       const [url, json] = calls[i % 3];

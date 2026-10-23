@@ -15,8 +15,8 @@ import {
   toCostBasis,
   type CostBasisKind,
 } from '@/lib/costs/cost-basis';
-import { FROM_FLOWS, costsFromFlows, type FlowForCost } from '@/lib/costs/from-flows';
-import { REFERENCE_VINTAGE } from '@/lib/integrations/reference-rates';
+import { costsFromFlows, type FlowForCost } from '@/lib/costs/from-flows';
+import { execOn, writeFlowCost } from '@/lib/costs/flow-costs';
 import {
   RateNotFound,
   energyReferenceRate,
@@ -252,24 +252,13 @@ async function useFlows(componentId: number, body: any, userId: number) {
   if (suggestion.amount === null) {
     return bad(
       suggestion.noPrice.length
-        ? `No ${kind} flow on this step has a price (${suggestion.noPrice.join(', ')}): add the cost by hand.`
+        ? `No ${kind} flow on this step has a published price (${suggestion.noPrice.map((n) => n.replace(/\s*\(.*\)$/, '')).join(', ')}): add the cost by hand.`
         : `This step has no ${kind} flow with an amount to price.`,
     );
   }
   const amount = suggestion.amount;
   await transaction(async (conn) => {
-    await conn.query(`UPDATE component SET ${COST_COLUMN[kind as CostBasisKind]} = ? WHERE component_id = ?`, [amount, componentId]);
-    await conn.query(
-      `INSERT INTO component_cost_basis
-         (component_id, cost_kind, driver_quantity, driver_unit, rate, rate_unit, rate_label, rate_code,
-          region, source_kind, source_name, vintage, cost_lines, updated_by)
-       VALUES (?, ?, NULL, NULL, NULL, NULL, NULL, ?, NULL, 'reference', ?, ?, ?, ?)
-       ON CONFLICT (component_id, cost_kind) DO UPDATE SET driver_quantity = NULL, driver_unit = NULL, rate = NULL, rate_unit = NULL,
-         rate_label = NULL, rate_code = EXCLUDED.rate_code, region = NULL, source_kind = EXCLUDED.source_kind,
-         source_name = EXCLUDED.source_name, vintage = EXCLUDED.vintage, cost_lines = EXCLUDED.cost_lines,
-         updated_by = EXCLUDED.updated_by`,
-      [componentId, kind, FROM_FLOWS, "Reference prices for the step's flows", REFERENCE_VINTAGE, JSON.stringify(suggestion.lines), userId],
-    );
+    await writeFlowCost(execOn(conn), componentId, kind, amount, suggestion.lines, userId);
   });
   return NextResponse.json({ success: true, ...(await costsOf(componentId)) });
 }

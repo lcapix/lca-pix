@@ -105,11 +105,11 @@ describe('structureRouting', () => {
   })
 
   it('costs labor from the stated hours (real hours × cited wage), never invents them', () => {
-    // Weld frame: 1.5 h × $25.83 welder ≈ 38.74
+    // Weld frame: 1.5 h × $27.29 welders (BLS OEWS May 2025) = 40.935
     const labor = pm.costs.filter((c) => c.category === 'labor')
     expect(labor).toHaveLength(3)
     const weld = labor.find((c) => /Weld frame/.test(c.node))
-    expect(weld?.amount).toBeCloseTo(38.75, 1)
+    expect(weld?.amount).toBeCloseTo(40.94, 1)
     expect(weld?.basis).toMatch(/1\.5 h/)
   })
 

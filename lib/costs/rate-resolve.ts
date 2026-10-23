@@ -37,10 +37,18 @@ export interface ResolvedRate {
 
 export class RateNotFound extends Error {}
 
-/** The reference occupation for a BLS OEWS code, or the production-worker average. */
+/**
+ * The published wage for a BLS OEWS code (May 2025 national mean), or, for a
+ * code the book does not hold, the production occupations mean (51-0000),
+ * recorded under that code so the cost says which wage it used.
+ */
 export function laborReference(code: string): { rate: number; label: string; soc: string } {
   return Object.values(LABOR_RATES).find((r) => r.soc === code) ?? LABOR_RATES.generic
 }
+
+/** Where a reference wage comes from, as the cost basis records it. */
+const OEWS_SOURCE = 'BLS OEWS May 2025, national mean'
+const OEWS_VINTAGE = '2025-05'
 
 /** "Welders/cutters (51-4121)" → "Welders/cutters". */
 const occupationName = (label: string) => label.replace(/\s*\([^)]*\)\s*$/, '').trim()
@@ -78,8 +86,8 @@ export function laborReferenceRate(code: string): ResolvedRate {
     rate_code: ref.soc,
     region: 'US',
     source_kind: 'reference',
-    source_name: 'Reference',
-    vintage: REFERENCE_VINTAGE,
+    source_name: OEWS_SOURCE,
+    vintage: OEWS_VINTAGE,
   }
 }
 
@@ -196,7 +204,7 @@ export function energyReferenceRate(carrier: EnergyCarrier, driverUnit: string):
     rate_code: carrier,
     region: 'US',
     source_kind: 'reference',
-    source_name: 'Reference',
-    vintage: REFERENCE_VINTAGE,
+    source_name: ref.label,
+    vintage: '2025',
   }
 }

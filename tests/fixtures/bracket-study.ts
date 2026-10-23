@@ -23,7 +23,7 @@
  */
 
 import type { StageId } from '@/lib/life-cycle'
-import { ENERGY_RATES, LABOR_RATES, MATERIAL_DEFAULT, MATERIAL_RATES, REFERENCE_VINTAGE } from '@/lib/integrations/reference-rates'
+import { ENERGY_RATES, LABOR_RATES, REFERENCE_VINTAGE } from '@/lib/integrations/reference-rates'
 import type { CostBasisKind } from '@/lib/costs/cost-basis'
 
 export const SAMPLE_PROJECT = {
@@ -97,8 +97,10 @@ const welder = LABOR_RATES.welder
 const machinist = LABOR_RATES.machinist
 const worker = LABOR_RATES.generic
 const electricity = ENERGY_RATES.electricity_industrial
-const steelPrice = MATERIAL_RATES.find((m) => m.label === 'Steel, hot-rolled')!
-const resinPrice = MATERIAL_RATES.find((m) => m.label === 'Plastic resin (avg)')!
+// Material costs are typed amounts: there is no published price for steel,
+// resin or argon to look up (USGS publishes a steel index, not a price), so
+// the sample says these were entered, not looked up. Same amounts as before.
+const enteredMaterial = (amount: number, label: string): SampleCost => ({ kind: 'material', source: 'entered', amount, label })
 
 const labor = (hours: number, r: { rate: number; label: string; soc: string }): SampleCost => ({
   kind: 'labor',
@@ -119,15 +121,6 @@ const energy = (kwh: number): SampleCost => ({
   rateUnit: '$/kWh',
   rateLabel: 'Electricity, industrial',
   rateCode: 'electricity',
-})
-const material = (kg: number, price: { rate: number; label: string }): SampleCost => ({
-  kind: 'material',
-  source: 'reference',
-  driver: kg,
-  driverUnit: 'kg',
-  rate: price.rate,
-  rateUnit: '$/kg',
-  rateLabel: price.label,
 })
 
 /** The 17 steps, parents before children. */
@@ -166,7 +159,7 @@ export const SAMPLE_STEPS: SampleStep[] = [
     costs: [
       labor(0.015, welder),
       energy(0.12),
-      material(0.02, MATERIAL_DEFAULT),
+      enteredMaterial(0.03, 'Argon, entered for the sample'),
       { kind: 'overhead', source: 'entered', amount: 0.12, label: 'Shop overhead, a sample figure' },
     ],
   },
@@ -197,7 +190,7 @@ export const SAMPLE_STEPS: SampleStep[] = [
     stage: 'materials',
     quantity: 12,
     unit: 's',
-    costs: [material(0.8, steelPrice), labor(0.0033, welder)],
+    costs: [enteredMaterial(0.76, 'Steel blank, entered for the sample'), labor(0.0033, welder)],
   },
   {
     name: 'Deburr edges',
@@ -215,7 +208,7 @@ export const SAMPLE_STEPS: SampleStep[] = [
     tier: 'elemental_task',
     parent: '30. Powder coat and cure',
     stage: 'production',
-    costs: [material(0.03, resinPrice), labor(0.0042, worker)],
+    costs: [enteredMaterial(0.0435, 'Powder resin, entered for the sample'), labor(0.0042, worker)],
   },
   {
     name: 'Cure 20 min',

@@ -653,7 +653,7 @@ flows:
         api:
           - {method: POST, path: /api/integrations/bls/fetch-wage, body: {occupation: '51-4121', state: US}, matrix: R60}
           - {method: POST, path: /api/integrations/eia/fetch-energy-price, body: {fuel: electricity, state: US}, matrix: R61}
-          - {method: POST, path: /api/integrations/metals/fetch-price, body: {symbol: STL}, matrix: R62}
+          - {method: POST, path: /api/integrations/metals/fetch-price, body: {symbol: ALU}, matrix: R62}
         expects: {ui: 'fields filled (form only)', now: 'POST /components ignores ABC cost keys, costs lost'}
         known_bugs: [COST-6, D6]
       - id: F8.8
@@ -1331,7 +1331,7 @@ permissions:
   - {id: R59, method: POST, path: /api/integrations/pubchem/enrich, rule: platform_admin, body: {only_missing: true, limit: 1}, expect: *PA200, note: '429 on the 6th call per admin per hour'}
   - {id: R60, method: POST, path: /api/integrations/bls/fetch-wage, rule: authenticated, body: {occupation: '51-4121', state: US}, expect: *A200, decision: D6, note: '429 on the 61st lookup per user per hour (shared by R60-R62)'}
   - {id: R61, method: POST, path: /api/integrations/eia/fetch-energy-price, rule: authenticated, body: {fuel: electricity, state: NC}, expect: *A200, decision: D6}
-  - {id: R62, method: POST, path: /api/integrations/metals/fetch-price, rule: authenticated, body: {symbol: STL}, expect: *A200, decision: D6}
+  - {id: R62, method: POST, path: /api/integrations/metals/fetch-price, rule: authenticated, body: {symbol: ALU}, expect: *A200, decision: D6}
 
 
   # --- education build: own factor (migrate-034) and step costs (migrate-035) ---

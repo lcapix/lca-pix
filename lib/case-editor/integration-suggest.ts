@@ -114,30 +114,20 @@ export async function fetchIntegrationSuggestion(
         }
       }
     } else {
-      // Non-metal (plastic, glass, wood, …): curated USGS/market rate.
+      // Not a metal Metals-API prices: the published USGS price when there is
+      // one; otherwise nothing is suggested (no generic price).
       const mr = pickMaterialRate(nodeName)
-      payload.material = Math.round(mr.rate * q * 100) / 100
-      sources.push(`${mr.label} $${mr.rate.toFixed(2)}/kg × ${q}`)
+      if (mr) {
+        payload.material = Math.round(mr.rate * q * 100) / 100
+        sources.push(`${mr.label} $${mr.rate.toFixed(2)}/kg × ${q}`)
+      } else {
+        sources.push(`No published price for ${nodeName || 'this material'}: enter it from the purchase price`)
+      }
     }
   }
 
-  // If all three returned nothing (offline / no API keys), surface a
-  // sensible offline fallback so the UX still demonstrates the feature.
-  if (payload.labor == null && payload.energy == null && payload.material == null) {
-    if (wants.labor) {
-      payload.labor = Math.round(24 * 0.5 * q * 100) / 100
-      sources.push(`BLS fallback $24.00/hr × 0.5h × ${q}`)
-    }
-    if (wants.energy) {
-      payload.energy = Math.round(0.13 * 2 * q * 100) / 100
-      sources.push(`EIA fallback $0.130/kWh × 2 kWh × ${q}`)
-    }
-    if (wants.material) {
-      const mr = pickMaterialRate(nodeName)
-      payload.material = Math.round(mr.rate * q * 100) / 100
-      sources.push(`${mr.label} (offline) $${mr.rate.toFixed(2)}/kg × ${q}`)
-    }
-  }
+  // Nothing answered (offline, no API keys): nothing is suggested. The old
+  // fallback here invented hours (0.5 h) and energy (2 kWh) per unit.
 
   return { sources, payload }
 }

@@ -14,6 +14,13 @@ const VALID_SYMBOLS = Object.keys(METAL_SYMBOL_TO_SUBSTANCE) as [string, ...stri
 // caller); see lib/integrations/rate-lookup.ts.
 const Body = z.object({ symbol: z.enum(VALID_SYMBOLS) }).strict();
 
+/** Neither a live answer nor a published price for this metal. */
+class NoPublishedPrice extends Error {
+  constructor(symbol: string) {
+    super(`No live price and no published reference price for ${symbol}`)
+  }
+}
+
 export async function POST(request: NextRequest) {
   const guard = await guardRateLookup(request);
   if (guard.response) return guard.response;
@@ -39,11 +46,12 @@ export async function POST(request: NextRequest) {
           effectiveDate: new Date().toISOString().slice(0,10),
         };
       },
-      // When no live key / the API fails, use the curated USGS-derived reference
-      // $/kg for this metal instead of erroring — LCA costing wants a
-      // representative average anyway, and the provenance says which it is.
+      // When no live key / the API fails: the USGS published annual price for
+      // this metal, when USGS publishes one; otherwise the lookup fails and
+      // says so (no generic price).
       staticFallback: () => {
         const ref = pickMaterialRate(METAL_SYMBOL_TO_SUBSTANCE[symbol] ?? symbol);
+        if (!ref) throw new NoPublishedPrice(symbol);
         return {
           rateValue: ref.rate,
           unit: '$/kg',
@@ -59,6 +67,13 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json({ success: true, rate });
   } catch (err) {
+    // No live answer and no published price is an answer, not a fault: say so.
+    if (err instanceof NoPublishedPrice) {
+      return NextResponse.json(
+        { error: `No price for ${symbol}: Metals-API did not answer (it needs a key) and no published price is on file. Enter the price from your purchase.` },
+        { status: 404 },
+      );
+    }
     await logFailure(
       { source: 'metals', action: 'fetch_price', executedBy: userId, details: { symbol } },
       err, 'Metals fetch-price failed',

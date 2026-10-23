@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, FlowStatusPill, SavedLine, SourceTag } from '@/components/lcapix/ds'
 import { FLOW_STATUS_WORD, type FlowStatus } from '@/lib/ui/words'
-import { amount, amountBox, fixed } from '@/lib/ui/format'
+import { amount, amountBox, fixed, money } from '@/lib/ui/format'
 import { compatibleUnits, convertQuantity } from '@/lib/units'
 import { calculatorFits, machineKwh, type InventoryRow } from '@/lib/workspace/inventory'
 import { TIER_COLOURS } from '@/lib/workspace/tier-layout'
@@ -162,6 +162,7 @@ export function InventoryTab({
                 </th>
                 <th scope="col">Unit</th>
                 <th scope="col">Factor · source</th>
+                <th scope="col">Cost · source</th>
                 <th scope="col">Status</th>
               </tr>
             </thead>
@@ -180,7 +181,7 @@ export function InventoryTab({
               ))}
               {!shown.length && (
                 <tr>
-                  <td colSpan={5} style={{ color: 'var(--ds-text-3)' }}>
+                  <td colSpan={6} style={{ color: 'var(--ds-text-3)' }}>
                     {rows.length ? 'No flow here has that status.' : 'No flows yet. Add one to a step.'}
                   </td>
                 </tr>
@@ -360,6 +361,9 @@ function InventoryRowView({
           )}
         </td>
         <td>
+          <CostCell cost={row.cost} direction={row.direction} />
+        </td>
+        <td>
           <FlowStatusPill status={row.status} />
           {error && (
             <span role="alert" style={{ display: 'block', fontSize: 12, color: 'var(--ds-error)', marginTop: 4 }}>
@@ -370,14 +374,14 @@ function InventoryRowView({
       </tr>
       {showCalc && (
         <tr className="ws-row-warn">
-          <td colSpan={5}>
+          <td colSpan={6}>
             <MachineCalculator row={row} onUse={(v) => (setValue(amountBox(v)), saveAmountValue(row, v, stepName, onSaved, setError))} />
           </td>
         </tr>
       )}
       {showChoice && (
         <tr>
-          <td colSpan={5}>
+          <td colSpan={6}>
             <div className="ws-choice">
               <span>
                 No {region} factor for {row.substance.split(',')[0].toLowerCase()}. This uses the Global average from {sourceText(row.climate!.source)}.
@@ -450,3 +454,42 @@ function MachineCalculator({ row, onUse }: { row: InventoryRow; onUse: (v: numbe
     </div>
   )
 }
+
+/** A cost in dollars; under half a cent reads "< $0.01", never "$0.00" (RUN-2). */
+const dollars = (x: number) => (x > 0 && x < 0.005 ? '< $0.01' : money(x))
+
+/**
+ * The flow's cost at a published price, `quantity × rate`, with its source; or
+ * why it has none, so a person knows to enter it (2026-10-22).
+ */
+function CostCell({ cost, direction }: { cost: InventoryRow['cost']; direction: InventoryRow['direction'] }) {
+  if (!cost) {
+    return (
+      <span style={{ fontSize: 12, color: 'var(--ds-text-3)' }}>
+        {direction === 'output' ? 'An output, not a cost' : '–'}
+      </span>
+    )
+  }
+  if ('reason' in cost) {
+    return (
+      <>
+        <span className="ds-mono">–</span>
+        <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>{cost.reason}</span>
+      </>
+    )
+  }
+  return (
+    <>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <span className="ds-mono">{dollars(cost.amount)}</span>
+        <a className="ds-tag ds-tag--reference" href={cost.url} target="_blank" rel="noreferrer" title={cost.source}>
+          {cost.short}
+        </a>
+      </span>
+      <span style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>
+        {amount(cost.quantity)} {cost.unit} × ${fixed(cost.rate, cost.rate < 1 ? 4 : 2)}/{cost.unit}
+      </span>
+    </>
+  )
+}
+

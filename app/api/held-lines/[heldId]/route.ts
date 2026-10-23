@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { execOn, refreshFlowCosts } from '@/lib/costs/flow-costs';
 import { readJson } from '@/lib/http';
 import { queryOne, transaction } from '@/lib/db-helpers';
 import { requireAuth } from '@/lib/auth';
@@ -97,6 +98,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
                   resolved_by = ?, resolved_at = CURRENT_TIMESTAMP WHERE held_id = ?`,
           [ins.insertId, act.component_id, userId, heldId]
         );
+        // The step's flow-built costs follow its flows (lib/costs/flow-costs).
+        await refreshFlowCosts(execOn(conn), Number(act.component_id), userId);
         return Number(ins.insertId);
       });
       if (flowId == null) return NextResponse.json({ error: 'This line was just acted on.' }, { status: 409 });

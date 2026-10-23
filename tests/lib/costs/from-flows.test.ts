@@ -4,24 +4,35 @@ import { costsFromFlows, differsFromStored, type FlowForCost } from '@/lib/costs
 const f = (substance: string, quantity: number | null, unit: string, direction: 'input' | 'output' = 'input'): FlowForCost => ({ substance, quantity, unit, direction });
 
 describe("a step's cost from its flows", () => {
-  it('prices materials in kg by name, energy in its own unit, and leaves out outputs', () => {
+  it('prices a metal with a published price in kg, energy in its own unit, names steel, and leaves out outputs', () => {
     const { material, energy } = costsFromFlows([
       f('Steel', 0.8, 'kg'),
       f('Aluminum', 500, 'g'),
       f('Electricity', 0.05, 'kWh'),
       f('Scrap steel', 0.12, 'kg', 'output'),
     ]);
-    expect(material.lines.map((l) => [l.label, l.quantity, l.rate])).toEqual([['Steel', 0.8, 0.95], ['Aluminum', 0.5, 2.1]]);
-    expect(material.amount).toBeCloseTo(0.8 * 0.95 + 0.5 * 2.1, 6);
-    expect(material.lines[0]).toMatchObject({ unit: 'kg', rate_unit: '$/kg', source_kind: 'reference', source_name: 'Steel, hot-rolled' });
+    // USGS MCS 2026: aluminum 180 cents/lb. Steel has no published price.
+    const alPerKg = 1.8 / 0.45359237;
+    expect(material.lines.map((l) => [l.label, l.quantity])).toEqual([['Aluminum', 0.5]]);
+    expect(material.lines[0].rate).toBeCloseTo(alPerKg, 9);
+    expect(material.amount).toBeCloseTo(0.5 * alPerKg, 6);
+    expect(material.lines[0]).toMatchObject({ unit: 'kg', rate_unit: '$/kg', source_kind: 'reference' });
+    expect(material.lines[0].source_name).toContain('USGS Mineral Commodity Summaries 2026, Aluminum');
+    expect(material.noPrice).toEqual(['Steel (no published price for this material: use your purchase price)']);
     expect(energy.lines).toHaveLength(1);
-    // The same industrial reference the Cost view's lookup and the sample use, not the all-sector table.
-    expect(energy.lines[0]).toMatchObject({
-      label: 'Electricity', quantity: 0.05, unit: 'kWh', rate: 0.0862, rate_unit: '$/kWh',
-      source_name: 'Electricity, industrial US avg 2025 (EIA)',
-    });
+    // EIA industrial 2025, the same price the Cost view's lookup and the sample use.
+    expect(energy.lines[0]).toMatchObject({ label: 'Electricity', quantity: 0.05, unit: 'kWh', rate: 0.0862, rate_unit: '$/kWh' });
+    expect(energy.lines[0].source_name).toContain('EIA Electric Power Monthly, Table 5.3');
     expect(energy.amount).toBeCloseTo(0.05 * 0.0862, 6);
-    expect(material.noPrice).toEqual([]);
+  });
+
+  it('natural gas by volume exactly, and by energy through EIA heat content', () => {
+    const byVolume = costsFromFlows([f('Natural Gas', 2, 'Mcf')]).energy;
+    expect(byVolume.amount).toBeCloseTo(2 * 5.23, 6);
+    const byEnergy = costsFromFlows([f('Natural Gas', 3845, 'MMBtu')]).energy;
+    // WV0661's 3,845 MMBtu at $5.23/Mcf and 1.036 MMBtu/Mcf.
+    expect(byEnergy.amount).toBeCloseTo((3845 / 1.036) * 5.23, 4);
+    expect(byEnergy.lines[0].source_name).toContain('1036 Btu/ft3');
   });
 
   it('electricity in any unit kWh converts from gets the one reference price', () => {
@@ -30,11 +41,20 @@ describe("a step's cost from its flows", () => {
     expect(energy.amount).toBeCloseTo(0.1724, 6);
   });
 
-  it('never guesses a price: an unpriced material or a count is named, not costed', () => {
-    const { material } = costsFromFlows([f('Argon', 0.02, 'kg'), f('Argon', 0.01, 'kg'), f('Steel', 3, 'ea'), f('Powder coating', 0.03, 'kg')]);
+  it('never guesses a price: an unpriced material, a count or a compound is named, not costed', () => {
+    const { material } = costsFromFlows([
+      f('Argon', 0.02, 'kg'),
+      f('Argon', 0.01, 'kg'),
+      f('Aluminum', 3, 'ea'),
+      f('Nickel chloride', 0.5, 'kg'),
+    ]);
     expect(material.amount).toBeNull();
     expect(material.lines).toEqual([]);
-    expect(material.noPrice).toEqual(['Argon', 'Steel (in ea)', 'Powder coating']);
+    expect(material.noPrice).toEqual([
+      'Argon (no published price for this material: use your purchase price)',
+      'Aluminum (priced per kg, and ea is not a mass)',
+      'Nickel chloride (no published price for this material: use your purchase price)',
+    ]);
   });
 
   it('skips a flow with no amount yet (the step already says it needs one)', () => {

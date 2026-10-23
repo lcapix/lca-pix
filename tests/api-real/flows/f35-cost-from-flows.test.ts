@@ -1,23 +1,33 @@
 /**
- * F35. A step's material and energy cost from its own flows (E14): the costs
- * route says what the flows would cost next to the stored cost, and one PUT
- * with mode "flows" stores that number with a line per priced flow. The
- * number is worked out on the server; a material with no reference price is
- * left out and named, never guessed.
+ * F35. A step's material and energy cost from its own flows (E14, and since
+ * 2026-10-22 filled automatically): the costs route says what the flows cost
+ * at published prices next to the stored cost, a flow with a published price
+ * fills an empty cost as soon as it is added, and one PUT with mode "flows"
+ * stores that number with a line per priced flow. The number is worked out on
+ * the server; a material with no published price is left out and named,
+ * never guessed.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api } from '../support/api';
 import { sqlOne } from '../support/db';
 import { addFlow, buildWorld, substanceId, type World } from '../support/world';
 
+// USGS Mineral Commodity Summaries 2026: aluminum ingot 180 cents/lb.
+const AL_PER_KG = 1.8 / 0.45359237;
+// EIA: industrial natural gas $5.23/Mcf (2025); 1 Mcf = 28.316846592 m3.
+const GAS_PER_M3 = 5.23 / 28.316846592;
+
 let w: World;
 let argon: number;
+let aluminum: number;
 beforeAll(async () => {
   w = await buildWorld({ runs: false });
   argon = await substanceId('Argon');
-  // The operation gets steel and argon; the sub-process gets argon only.
+  aluminum = await substanceId('Aluminum, primary');
+  // The operation gets steel, argon and aluminum; the sub-process gets argon only.
   await addFlow(w.users.owner, w.P.base.op, { substance_id: w.substances.steel, flow_type: 'input', quantity: 0.8, unit: 'kg' });
   await addFlow(w.users.owner, w.P.base.op, { substance_id: argon, flow_type: 'input', quantity: 0.18, unit: 'kg' });
+  await addFlow(w.users.owner, w.P.base.op, { substance_id: aluminum, flow_type: 'input', quantity: 0.5, unit: 'kg' });
   await addFlow(w.users.owner, w.P.base.subprocess, { substance_id: argon, flow_type: 'input', quantity: 0.06, unit: 'kg' });
 });
 
@@ -26,24 +36,27 @@ const use = { kind: 'material', mode: 'flows' };
 const kind = (body: any, k: string) => body.costs.find((c: any) => c.kind === k);
 
 describe('F35 cost from flows', () => {
-  it('GET says what the flows would cost: steel priced, argon named, nothing stored yet', async () => {
+  it('GET: aluminum priced at the USGS price, steel and argon named, and the empty material cost already filled', async () => {
     const res = await api.get(url(w.P.base.op), { token: w.users.viewer.token });
     expect(res.status, res.text).toBe(200);
-    expect(kind(res.json, 'material').amount).toBeNull();
-    expect(res.json.from_flows.material).toEqual({
-      kind: 'material',
-      amount: 0.76,
-      lines: [{
-        label: 'Steel', quantity: 0.8, unit: 'kg', rate: 0.95, rate_unit: '$/kg',
-        source_kind: 'reference', source_name: 'Steel, hot-rolled', vintage: '2026-06',
-      }],
-      noPrice: ['Argon'],
-    });
-    // The world's operation also burns 1.8 m3 of natural gas: energy is offered too.
-    expect(res.json.from_flows.energy).toMatchObject({
-      kind: 'energy', amount: 0.504, noPrice: [],
-      lines: [{ label: 'Natural Gas', quantity: 1.8, unit: 'm3', rate: 0.28, rate_unit: '$/m3' }],
-    });
+    const fromFlows = res.json.from_flows.material;
+    expect(fromFlows.amount).toBeCloseTo(0.5 * AL_PER_KG, 6);
+    expect(fromFlows.lines).toHaveLength(1);
+    expect(fromFlows.lines[0]).toMatchObject({ label: 'Aluminum, primary', quantity: 0.5, unit: 'kg', rate_unit: '$/kg', source_kind: 'reference' });
+    expect(fromFlows.lines[0].rate).toBeCloseTo(AL_PER_KG, 9);
+    expect(fromFlows.lines[0].source_name).toContain('USGS Mineral Commodity Summaries 2026, Aluminum');
+    expect(fromFlows.noPrice).toEqual([
+      'Steel (no published price for this material: use your purchase price)',
+      'Argon (no published price for this material: use your purchase price)',
+    ]);
+    // Costs follow the flows: the empty material cost was filled when aluminum was added.
+    const material = kind(res.json, 'material');
+    expect(material.amount).toBeCloseTo(0.5 * AL_PER_KG, 2);
+    expect(material.basis).toMatchObject({ rate_code: 'flows', source_name: "Published prices for the step's flows" });
+    // The world's operation also burns 1.8 m3 of natural gas, priced at EIA's industrial price.
+    expect(res.json.from_flows.energy.lines).toHaveLength(1);
+    expect(res.json.from_flows.energy.lines[0]).toMatchObject({ label: 'Natural Gas', quantity: 1.8, unit: 'm3', rate_unit: '$/m3' });
+    expect(res.json.from_flows.energy.lines[0].rate).toBeCloseTo(GAS_PER_M3, 6);
   });
 
   it('access: a viewer cannot use it (403); outsiders 404; anonymous 401', async () => {
@@ -51,27 +64,29 @@ describe('F35 cost from flows', () => {
     expect((await api.put(url(w.P.base.op), { token: w.users.nonmem.token, json: use })).status).toBe(404);
     expect((await api.put(url(w.P.base.op), { token: w.users.userB.token, json: use })).status).toBe(404);
     expect((await api.put(url(w.P.base.op), { json: use })).status).toBe(401);
-    expect((await sqlOne<any>('SELECT material_cost FROM component WHERE component_id = ?', [w.P.base.op])).material_cost).toBeNull();
   });
 
   it('PUT mode "flows" stores the flows\' number and its lines; an amount in the request is ignored', async () => {
     const res = await api.put(url(w.P.base.op), { token: w.users.editor.token, json: { ...use, amount: 99 } });
     expect(res.status, res.text).toBe(200);
     const material = kind(res.json, 'material');
-    expect(material.amount).toBe(0.76);
+    expect(material.amount).toBeCloseTo(0.5 * AL_PER_KG, 2);
     expect(material.basis).toMatchObject({
-      rate_code: 'flows', source_kind: 'reference', source_name: "Reference prices for the step's flows", vintage: '2026-06',
+      rate_code: 'flows', source_kind: 'reference', source_name: "Published prices for the step's flows", vintage: '2026-10',
       driver_quantity: null, rate: null,
     });
     expect(material.basis.lines).toHaveLength(1);
-    expect(material.basis.lines[0]).toMatchObject({ label: 'Steel', quantity: 0.8, rate: 0.95 });
-    expect((await sqlOne<any>('SELECT material_cost FROM component WHERE component_id = ?', [w.P.base.op])).material_cost).toBe('0.76');
+    expect(material.basis.lines[0]).toMatchObject({ label: 'Aluminum, primary', quantity: 0.5 });
+    expect(Number((await sqlOne<any>('SELECT material_cost FROM component WHERE component_id = ?', [w.P.base.op])).material_cost)).toBeCloseTo(
+      0.5 * AL_PER_KG,
+      2,
+    );
   });
 
-  it('a step whose only material has no price: 400 naming it, nothing stored', async () => {
+  it('a step whose only material has no published price: 400 naming it, nothing stored', async () => {
     const res = await api.put(url(w.P.base.subprocess), { token: w.users.editor.token, json: use });
     expect(res.status, res.text).toBe(400);
-    expect(res.json.error).toBe('No material flow on this step has a price (Argon): add the cost by hand.');
+    expect(res.json.error).toBe('No material flow on this step has a published price (Argon): add the cost by hand.');
     expect((await sqlOne<any>('SELECT material_cost FROM component WHERE component_id = ?', [w.P.base.subprocess])).material_cost).toBeNull();
   });
 
@@ -84,7 +99,7 @@ describe('F35 cost from flows', () => {
     expect(labor.json.error).toBe('kind: material or energy, for mode "flows"');
   });
 
-  it('energy from the task\'s electricity and gas: priced line by line in its own units', async () => {
+  it("energy from the task's electricity and gas: priced line by line in its own units", async () => {
     const res = await api.put(url(w.P.base.task), { token: w.users.editor.token, json: { kind: 'energy', mode: 'flows' } });
     expect(res.status, res.text).toBe(200);
     const energy = kind(res.json, 'energy');

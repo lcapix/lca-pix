@@ -6,6 +6,7 @@
  */
 
 import { convertQuantity } from '@/lib/units'
+import { isPriced, priceFlow } from '@/lib/costs/price-flows'
 import type { FlowStatus, SourceKind } from '@/lib/ui/words'
 import type { FlowContribution, LCAResult } from '@/lib/lca-engine'
 
@@ -50,7 +51,17 @@ export interface InventoryRow {
     source: string | null
     tag: SourceKind
   } | null
+  /**
+   * The money side of the same row (2026-10-22): `quantity × rate = amount` at
+   * a published price (lib/costs/price-flows), or why the flow has none. Null
+   * when the flow is not a cost: an output, or no amount yet.
+   */
+  cost: InventoryCost | null
 }
+
+export type InventoryCost =
+  | { amount: number; quantity: number; unit: string; rate: number; rate_unit: string; source: string; short: string; url: string }
+  | { reason: string }
 
 /**
  * The source tag of a factor (look.md section 7): a number entered by hand, a
@@ -91,6 +102,13 @@ export function buildInventory(flows: CaseFlowRow[], result: Pick<LCAResult, 'co
   }
   return flows.map((f) => {
     const c = climate.get(f.flow_id)
+    const priced = priceFlow({
+      flowId: f.flow_id,
+      substance: f.substance_name,
+      direction: f.flow_type,
+      quantity: f.quantity === null || f.quantity === undefined ? null : Number(f.quantity),
+      unit: f.unit,
+    })
     const unitOf = (u: string) => u.split('/')[0].trim() || 'kg CO2 eq'
     return {
       flow_id: f.flow_id,
@@ -121,6 +139,20 @@ export function buildInventory(flows: CaseFlowRow[], result: Pick<LCAResult, 'co
             tag: sourceKindOf({ scope: c.geographic_scope, source: c.factor_source, origin: c.factor_origin }),
           }
         : null,
+      cost: !priced
+        ? null
+        : isPriced(priced)
+          ? {
+              amount: priced.amount,
+              quantity: priced.line.quantity,
+              unit: priced.line.unit,
+              rate: priced.line.rate,
+              rate_unit: priced.line.rate_unit,
+              source: priced.line.source_name ?? '',
+              short: priced.short,
+              url: priced.url,
+            }
+          : { reason: priced.reason },
     }
   })
 }

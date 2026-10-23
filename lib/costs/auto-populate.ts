@@ -149,7 +149,8 @@ export async function autoPopulateCosts(componentId: number): Promise<AutoPopula
       rate_code: null,
       region: allLive ? region : 'US',
       source_kind: allLive ? 'live' : 'reference',
-      source_name: names.join(', ') || null,
+      // The column holds 120 characters; each line keeps its own source in full.
+      source_name: names.join(', ').slice(0, 120) || null,
       vintage: one ? one.vintage : null,
       lines: one ? null : lines,
     });

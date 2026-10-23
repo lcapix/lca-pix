@@ -118,7 +118,7 @@ describe('integration suggest', () => {
     localStorage.clear()
   })
 
-  it('prices the named metal, and falls back offline when nothing answers', async () => {
+  it('prices the named metal, and suggests nothing when nothing answers (no invented hours or kWh)', async () => {
     const metals = vi.fn(async () => json({ rate: { rateValue: 2.5 } }))
     const r = await fetchIntegrationSuggestion({ wants: { labor: false, energy: false, material: true }, nodeName: 'Copper wire', quantity: 1, region: 'US' }, metals as any)
     expect(JSON.parse((metals.mock.calls[0] as any)[1].body)).toEqual({ symbol: 'XCU' })
@@ -126,8 +126,8 @@ describe('integration suggest', () => {
 
     const down = vi.fn(async () => json({}, 503))
     const off = await fetchIntegrationSuggestion({ wants: { labor: true, energy: true, material: false }, quantity: 1, region: 'US' }, down as any)
-    expect(off.payload).toEqual({ labor: 12, energy: 0.26 })
-    expect(off.sources).toEqual(['BLS fallback $24.00/hr × 0.5h × 1', 'EIA fallback $0.130/kWh × 2 kWh × 1'])
+    expect(off.payload).toEqual({})
+    expect(off.sources.join(' ')).not.toMatch(/fallback|0\.5h|2 kWh/)
   })
 
   it('the hook shows a network failure', async () => {

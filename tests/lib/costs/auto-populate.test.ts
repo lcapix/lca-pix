@@ -42,19 +42,19 @@ describe('autoPopulateCosts', () => {
     expect(r).toEqual({ laborSet: true, energySet: false, totalsSet: 1, skipped: [] });
     expect(write(calls, /SET labor_cost/)!.params).toEqual([expect.closeTo(14.075, 9), 42]);
     const basis = write(calls, /INSERT INTO component_cost_basis/)!.params;
-    expect(basis.slice(0, 12)).toEqual([42, 'labor', 0.5, 'h', 28.15, '$/h', 'Welders/cutters', '51-4121', 'NY', 'live', 'BLS OEWS 2024', '2024']);
+    expect(basis.slice(0, 12)).toEqual([42, 'labor', 0.5, 'h', 28.15, '$/h', 'Welders, cutters, solderers, and brazers', '51-4121', 'NY', 'live', 'BLS OEWS 2024', '2024']);
   });
 
-  it("labor with no live answer uses the occupation's own reference rate (welder $25.83, not the $21 average)", async () => {
+  it("labor with no live answer uses the occupation's own published wage (welders $27.29, BLS OEWS May 2025, not the $24.81 production mean)", async () => {
     vi.mocked(db.queryOne).mockResolvedValueOnce({ component_id: 42, labor_occupation: '51-4121', labor_hours: '0.015', region_code: 'US' } as any);
     vi.mocked(db.query).mockResolvedValueOnce([] as any);
     noLive();
     const calls = recordTransactions();
 
     await autoPopulateCosts(42);
-    expect(write(calls, /SET labor_cost/)!.params[0]).toBeCloseTo(0.38745, 9);
+    expect(write(calls, /SET labor_cost/)!.params[0]).toBeCloseTo(0.015 * 27.29, 9);
     const basis = write(calls, /INSERT INTO component_cost_basis/)!.params;
-    expect(basis.slice(4, 12)).toEqual([25.83, '$/h', 'Welders/cutters', '51-4121', 'US', 'reference', 'Reference', '2026-06']);
+    expect(basis.slice(4, 12)).toEqual([27.29, '$/h', 'Welders, cutters, solderers, and brazers', '51-4121', 'US', 'reference', 'BLS OEWS May 2025, national mean', '2025-05']);
   });
 
   it('energy: 18.7 kWh x a live $0.128/kWh = $2.3936; a CO2 output is not priced', async () => {
@@ -126,6 +126,6 @@ describe('a cached reference row is not live', () => {
     const calls = recordTransactions();
     await autoPopulateCosts(42);
     const basis = write(calls, /INSERT INTO component_cost_basis/)!.params;
-    expect(basis.slice(9, 12)).toEqual(['reference', 'Reference', '2026-06']);
+    expect(basis.slice(9, 12)).toEqual(['reference', 'BLS OEWS May 2025, national mean', '2025-05']);
   });
 });

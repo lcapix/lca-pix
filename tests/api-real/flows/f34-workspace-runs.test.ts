@@ -19,16 +19,16 @@ beforeAll(async () => {
 });
 
 describe('F34 workspace runs', () => {
-  it('a run carries its frozen tree with each step cost: $1.75 a bracket, Weld tab $0.55', async () => {
+  it('a run carries its frozen tree with each step cost: $1.80 a bracket, Weld tab $0.57 (BLS OEWS May 2025 wages)', async () => {
     const res = await api.get(`/api/cases/${sample.case_id}/assessments`, { token: u.token });
     expect(res.status, res.text).toBe(200);
     const run = res.json.assessments.find((a: any) => a.run_id === sample.run_id);
     expect(run.run_steps).toHaveLength(17);
     const total = run.run_steps.reduce((t: number, s: any) => t + (s.cost ?? 0), 0);
-    expect(total.toFixed(2)).toBe('1.75');
+    expect(total.toFixed(2)).toBe('1.80');
     const weld = run.run_steps.find((s: any) => s.name === '20. Weld tab');
     expect(weld).toMatchObject({ type: 'operation', currency: 'USD' });
-    expect(weld.cost.toFixed(2)).toBe('0.55');
+    expect(weld.cost.toFixed(2)).toBe('0.57'); // 0.015 h × $27.29 + 0.12 kWh × $0.0862 + $0.03 argon + $0.12 overhead
     // The tree is the run's: every parent named is a step of the run.
     const ids = new Set(run.run_steps.map((s: any) => s.component_id));
     expect(run.run_steps.every((s: any) => s.parent_id === null || ids.has(s.parent_id))).toBe(true);

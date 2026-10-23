@@ -9,6 +9,12 @@ vi.mock('@/lib/db-helpers')
 
 const USER = 42
 
+// Flow writes run in a transaction with the step's cost refresh
+// (lib/costs/flow-costs): every statement on its connection is recorded.
+let connCalls: Array<[string, any[] | undefined]> = []
+const flowInserts = () => connCalls.filter(([sql]) => /INSERT INTO flows/.test(sql))
+const flowUpdates = () => connCalls.filter(([sql]) => /UPDATE flows\s+SET substance_id/.test(sql))
+
 // Substance 1: library. 2: USER's own custom. 3: someone else's custom.
 const SUBSTANCES: Record<number, any> = {
   1: { substance_id: 1, substance_name: 'Steel', default_unit: 'kg', is_custom: 0, created_by: null },
@@ -39,6 +45,15 @@ function setup() {
   })
   vi.mocked(db.insert).mockResolvedValue(5)
   vi.mocked(db.execute).mockResolvedValue(1)
+  connCalls = []
+  vi.mocked(db.transaction).mockImplementation(async (cb: any) =>
+    cb({
+      query: vi.fn(async (sql: string, params?: any[]) => {
+        connCalls.push([sql, params])
+        return /INSERT INTO flows/.test(sql) ? [{ insertId: 5 }] : [[]]
+      }),
+    }),
+  )
 }
 
 const post = (body: unknown) =>
@@ -74,7 +89,7 @@ describe('POST /api/components/:id/flows — quantity (FLOW-4)', () => {
     setup()
     const res = await post({ ...base, quantity })
     expect(res.status).toBe(400)
-    expect(db.insert).not.toHaveBeenCalled()
+    expect(flowInserts()).toEqual([])
   })
 
   // migrate-033: a blank amount is "needs an amount", stored as NULL.
@@ -84,14 +99,14 @@ describe('POST /api/components/:id/flows — quantity (FLOW-4)', () => {
   ])('accepts %s as no amount yet (NULL)', async (_label, quantity) => {
     setup()
     expect((await post({ ...base, quantity })).status).toBe(201)
-    expect(vi.mocked(db.insert).mock.calls[0][1]![3]).toBeNull()
+    expect(flowInserts()[0][1]![3]).toBeNull()
   })
 
   it('accepts 0 and positive numbers', async () => {
     setup()
     expect((await post({ ...base, quantity: 0 })).status).toBe(201)
     expect((await post({ ...base, quantity: '2.5' })).status).toBe(201)
-    const quantities = vi.mocked(db.insert).mock.calls.map(([, p]) => p![3])
+    const quantities = flowInserts().map(([, p]) => p![3])
     expect(quantities).toEqual([0, 2.5])
   })
 })
@@ -108,7 +123,7 @@ describe('POST /api/components/:id/flows — substance visibility (L3)', () => {
     const res = await post({ ...base, quantity: 1, substance_id: 3 })
     expect(res.status).toBe(400)
     expect(JSON.stringify(await res.json())).not.toMatch(/Rival/)
-    expect(db.insert).not.toHaveBeenCalled()
+    expect(flowInserts()).toEqual([])
   })
 })
 
@@ -117,13 +132,13 @@ describe('PUT /api/flows/:id', () => {
     setup()
     expect((await put({ quantity: 'abc' })).status).toBe(400)
     expect((await put({ quantity: -1 })).status).toBe(400)
-    expect(db.execute).not.toHaveBeenCalled()
+    expect(flowUpdates()).toEqual([])
   })
 
   it('a null quantity clears the amount (migrate-033: needs an amount)', async () => {
     setup()
     expect((await put({ quantity: null })).status).toBe(200)
-    const [sql, params] = vi.mocked(db.execute).mock.calls[0]
+    const [sql, params] = flowUpdates()[0]
     expect(sql).toMatch(/quantity = CASE WHEN \? = 1 THEN NULL/)
     expect(params![2]).toBe(1) // substance_id, flow_type, then the clear flag
   })
@@ -133,7 +148,7 @@ describe('PUT /api/flows/:id', () => {
     const res = await put({ substance_id: 3 })
     expect(res.status).toBe(400)
     expect(JSON.stringify(await res.json())).not.toMatch(/Rival/)
-    expect(db.execute).not.toHaveBeenCalled()
+    expect(flowUpdates()).toEqual([])
   })
 
   it('allows swapping to the caller’s own custom substance', async () => {
@@ -163,6 +178,23 @@ describe('PUT /api/flows/:id — unit guard on a swap without a unit (FLOW-10)',
     const res = await put({ substance_id: 2 }) // kg-based; the flow is in kWh
     expect(res.status).toBe(400)
     expect((await res.json()).error).toMatch(/kWh/)
-    expect(db.execute).not.toHaveBeenCalled()
+    expect(flowUpdates()).toEqual([])
+  })
+})
+
+describe('a flow change refreshes its step\'s flow-built costs, in the same transaction (2026-10-22)', () => {
+  it('POST runs the cost refresh on the same connection as the insert', async () => {
+    setup()
+    expect((await post({ ...base, quantity: 1 })).status).toBe(201)
+    const i = connCalls.findIndex(([sql]) => /INSERT INTO flows/.test(sql))
+    const refresh = connCalls.findIndex(([sql]) => /SELECT material_cost, energy_cost FROM component/.test(sql))
+    expect(i).toBeGreaterThanOrEqual(0)
+    expect(refresh).toBeGreaterThan(i)
+  })
+
+  it('PUT does too', async () => {
+    setup()
+    expect((await put({ quantity: 3 })).status).toBe(200)
+    expect(connCalls.some(([sql]) => /SELECT material_cost, energy_cost FROM component/.test(sql))).toBe(true)
   })
 })

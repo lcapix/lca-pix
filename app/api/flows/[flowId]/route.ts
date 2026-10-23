@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { readJson } from '@/lib/http';
 import { COLUMN_LIMITS, lengthError } from '@/lib/field-limits';
-import { queryOne, execute } from '@/lib/db-helpers';
+import { queryOne, execute, transaction } from '@/lib/db-helpers';
+import { execOn, refreshFlowCosts } from '@/lib/costs/flow-costs';
 import { requireAuth } from '@/lib/auth';
 import { caseAccessDenied, isAuthError } from '@/lib/route-guard';
 import { convertQuantity, compatibleUnits } from '@/lib/units';
@@ -24,7 +25,7 @@ export async function PUT(
     const flowId = parseId(flowIdParam);
 
     const existing = await queryOne<any>(
-      `SELECT ct.project_id, c.case_id
+      `SELECT ct.project_id, c.case_id, f.component_id
        FROM flows f
        LEFT JOIN component c ON f.component_id = c.component_id
        LEFT JOIN case_table ct ON c.case_id = ct.case_id
@@ -108,22 +109,26 @@ export async function PUT(
     }
 
     try {
-      await execute(
-        `UPDATE flows
-         SET substance_id = COALESCE(?, substance_id),
-             flow_type = COALESCE(?, flow_type),
-             quantity = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(?, quantity) END,
-             unit = COALESCE(?, unit)
-         WHERE flow_id = ?`,
-        [
-          substance_id != null ? Number(substance_id) : null,
-          flow_type ?? null,
-          clearQuantity ? 1 : 0,
-          quantity,
-          unit ?? null,
-          flowId,
-        ]
-      );
+      // The flow and its step's flow-built costs change together.
+      await transaction(async (conn) => {
+        await conn.query(
+          `UPDATE flows
+           SET substance_id = COALESCE(?, substance_id),
+               flow_type = COALESCE(?, flow_type),
+               quantity = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(?, quantity) END,
+               unit = COALESCE(?, unit)
+           WHERE flow_id = ?`,
+          [
+            substance_id != null ? Number(substance_id) : null,
+            flow_type ?? null,
+            clearQuantity ? 1 : 0,
+            quantity,
+            unit ?? null,
+            flowId,
+          ]
+        );
+        await refreshFlowCosts(execOn(conn), Number(existing.component_id), userId);
+      });
     } catch (updateErr: any) {
       // A database before migration 033 refuses a flow without an amount.
       if (clearQuantity && updateErr?.code === 'ER_BAD_NULL_ERROR') {
@@ -183,7 +188,7 @@ export async function DELETE(
     const flowId = parseId(flowIdParam);
 
     const existing = await queryOne<any>(
-      `SELECT ct.project_id, c.case_id
+      `SELECT ct.project_id, c.case_id, f.component_id
        FROM flows f
        LEFT JOIN component c ON f.component_id = c.component_id
        LEFT JOIN case_table ct ON c.case_id = ct.case_id
@@ -198,7 +203,10 @@ export async function DELETE(
     const denied = await caseAccessDenied(userId, existing.case_id, 'editor', { notFound: 'Flow not found' });
     if (denied) return denied;
 
-    await execute(`DELETE FROM flows WHERE flow_id = ?`, [flowId]);
+    await transaction(async (conn) => {
+      await conn.query(`DELETE FROM flows WHERE flow_id = ?`, [flowId]);
+      await refreshFlowCosts(execOn(conn), Number(existing.component_id), userId);
+    });
 
     return NextResponse.json({ success: true, message: 'Flow deleted' });
   } catch (error: any) {

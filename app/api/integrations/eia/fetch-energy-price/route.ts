@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { guardRateLookup, parseLookupBody, stateCode } from '@/lib/integrations/rate-lookup';
 import { fetchElectricityPrice, fetchNaturalGasPrice } from '@/lib/integrations/eia/client';
 import { getOrFetchRate } from '@/lib/integrations/cost-rates';
-import { ENERGY_RATES, REFERENCE_VINTAGE } from '@/lib/integrations/reference-rates';
+import { REFERENCE_VINTAGE } from '@/lib/integrations/reference-rates';
+import { ELECTRICITY_BY_SECTOR, NATURAL_GAS_INDUSTRIAL } from '@/lib/costs/rate-book';
 import { logIntegration } from '@/lib/integrations/log';
 import { logFailure } from '@/lib/integrations/route-errors';
 
@@ -45,20 +46,17 @@ export async function POST(request: NextRequest) {
           effectiveDate: `${p.period}-01`,
         };
       },
-      // No live key / EIA unavailable → curated EIA-average reference $/kWh.
+      // No live key / EIA unavailable: EIA's own published 2025 US average for
+      // the sector (lib/costs/rate-book), in its own unit ($/kWh, gas $/Mcf).
       staticFallback: () => {
         const ref =
           fuel === 'electricity'
-            ? sector === 'IND'
-              ? ENERGY_RATES.electricity_industrial
-              : sector === 'COM'
-                ? ENERGY_RATES.electricity_commercial
-                : ENERGY_RATES.electricity
-            : ENERGY_RATES.natural_gas;
+            ? ELECTRICITY_BY_SECTOR[(sector ?? 'IND') as keyof typeof ELECTRICITY_BY_SECTOR]
+            : NATURAL_GAS_INDUSTRIAL;
         return {
           rateValue: ref.rate,
-          unit: '$/kWh',
-          source: `Reference ${REFERENCE_VINTAGE} (${ref.label})`,
+          unit: `$/${ref.per}`,
+          source: `Reference ${REFERENCE_VINTAGE} (${ref.label}, ${ref.source}, ${ref.period})`,
           effectiveDate: `${REFERENCE_VINTAGE}-01`,
         };
       },
