@@ -6,7 +6,8 @@
 // the run number, Write-up), Hide panel and Compare at the row's end. The tab
 // is in the URL (?tab=), an older run too (?run=). Run Assessment runs the
 // case with the study's method and region, counts the seconds, then opens
-// Results.
+// Results. It needs the study's functional unit (lib/workspace/run-gate), set
+// from the header's Goal & scope, which ?goal=open opens on arrival.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
@@ -22,7 +23,9 @@ import { ownClimate, runClimate, subtreeSums } from '@/lib/workspace/results-vie
 import { inventoryBadge } from '@/lib/workspace/inventory'
 import { pickRun, useCaseRuns, type CompareTarget } from '@/lib/workspace/use-runs'
 import { useCaseWorkspace } from '@/lib/workspace/use-workspace'
+import { functionalUnitSet, workspaceRunGate } from '@/lib/workspace/run-gate'
 import { CaseHeader } from './case-header'
+import { GoalScopePanel } from './goal-scope-panel'
 import { InventoryTab } from './inventory-tab'
 import { ResultsPanel } from './results-panel'
 import { TreeTab, type TreeView } from './tree-tab'
@@ -67,6 +70,10 @@ export function CaseWorkspace() {
   // 600 px and below: the read-only phone view (E16, E17).
   const phone = usePhone()
   const [insightsOpen, setInsightsOpen] = useState(false)
+  // Goal & scope under the header; the project page's "Set it" arrives with ?goal=open.
+  const [goalOpen, setGoalOpen] = useState(search.get('goal') === 'open')
+  const [goalKey, setGoalKey] = useState(0)
+  const closeGoal = useCallback(() => setGoalOpen(false), [])
 
   // Home's Continue card reads the case opened last on this device.
   const projectName = projects.find((p) => p.project_id === kase?.project_id)?.project_name ?? null
@@ -184,7 +191,11 @@ export function CaseWorkspace() {
 
   const counts = inventory?.counts ?? null
   const badge = inventoryBadge(counts)
-  const canRun = (inventory?.rows ?? []).some((r) => r.status === 'counted' || r.status === 'no_factor')
+  const gate = workspaceRunGate({
+    fuSet: functionalUnitSet(kase.project_functional_unit),
+    stepCount: steps.length,
+    countedFlows: (inventory?.rows ?? []).filter((r) => r.status === 'counted' || r.status === 'no_factor').length,
+  })
   const quietRun = (tab === 'results' || tab === 'writeup') && !!run
   const hasPanel = tab !== 'inventory'
   const compareHref = target
@@ -254,15 +265,27 @@ export function CaseWorkspace() {
         inventory={inventory}
         siblings={siblings}
         readOnly={readOnly}
-        canRun={canRun}
+        canRun={gate.canRun}
         onRun={runCase}
         running={running}
         runSeconds={seconds}
         runError={runError}
         quiet={quietRun}
-        runReason={steps.length ? 'Add a counted flow first' : 'Add a step first'}
+        runReason={gate.reason ?? undefined}
         noSteps={!steps.length}
+        fuSet={gate.blocker !== 'functional-unit'}
+        onGoalScope={readOnly ? undefined : () => setGoalOpen(true)}
       />
+      {goalOpen && !readOnly && (
+        <GoalScopePanel
+          key={goalKey}
+          projectId={kase.project_id}
+          caseId={kase.case_id}
+          onClose={closeGoal}
+          onRetry={() => setGoalKey((k) => k + 1)}
+          onSaved={reload}
+        />
+      )}
       {error && status === 'ready' && (
         <div style={{ padding: '12px 24px 0' }}>
           <ErrorCard title="The case did not refresh" cause={error} fix="What you see may be a moment old." onRetry={reload} />

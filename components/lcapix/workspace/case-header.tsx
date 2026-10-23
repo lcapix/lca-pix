@@ -18,10 +18,11 @@ export function caseFacts(k: WorkspaceCase, inv: WorkspaceInventory | null, noSt
       : k.copied_from
         ? `Copy of the ${k.copied_from.case_name}`
         : 'Comparative case'
-  // The case's reference flow; without one, the study's functional unit ("1 bike frame").
+  // The case's reference flow; without one, the study's functional unit ("1 bike
+  // frame"); without that, it says so (a run needs one).
   const unit = k.reference_flow_unit
     ? `${fmtAmount(k.reference_flow ?? 1)} ${k.reference_flow_unit}`
-    : k.project_functional_unit?.trim() || `${fmtAmount(k.reference_flow ?? 1)} unit`
+    : k.project_functional_unit?.trim() || 'no functional unit'
   const scope = inv ? `${inv.method} · ${inv.region}` : k.project_lcia_method ?? ''
   const run = inv?.latest_run ? `Run #${inv.latest_run.run_id}` : noSteps ? 'no steps yet' : 'not run yet'
   return [kind, unit, scope, run].filter(Boolean).join(' · ')
@@ -59,6 +60,8 @@ export function CaseHeader({
   quiet = false,
   runReason = 'Add a counted flow first',
   noSteps = false,
+  fuSet = true,
+  onGoalScope,
 }: {
   kase: WorkspaceCase
   inventory: WorkspaceInventory | null
@@ -74,6 +77,10 @@ export function CaseHeader({
   /** Why Run is off ("Add a step first" on an empty case). */
   runReason?: string
   noSteps?: boolean
+  /** The study names its functional unit; without one, a run cannot start. */
+  fuSet?: boolean
+  /** Opens Goal & scope (absent for a "Can read" member). */
+  onGoalScope?: () => void
 }) {
   const warn = warnLine(inventory?.counts)
 
@@ -82,7 +89,32 @@ export function CaseHeader({
       <header className="ws-header">
         <div style={{ flex: 1, minWidth: 240 }}>
           <h1 className="ds-title">{kase.case_name}</h1>
-          <div className="ws-facts">{caseFacts(kase, inventory, noSteps)}</div>
+          <div className="ws-facts">
+            {caseFacts(kase, inventory, noSteps)}
+            {onGoalScope && fuSet && (
+              <>
+                {' · '}
+                {/* Inline in the sentence (WCAG 2.5.8's inline exception), so the facts line keeps its height. */}
+                <button type="button" className="ds-link" onClick={onGoalScope} style={{ display: 'inline', minHeight: 0 }}>
+                  Goal &amp; scope
+                </button>
+              </>
+            )}
+          </div>
+          {!fuSet && (
+            <div className="ws-warnline" role="status">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                <path d="M12 4 2.5 20h19z" strokeLinejoin="round" />
+                <path d="M12 10v4.5M12 17.5v.5" strokeLinecap="round" />
+              </svg>
+              No functional unit yet: a run needs one, so the result is per something.
+              {onGoalScope && (
+                <button type="button" className="ds-link" onClick={onGoalScope} style={{ marginLeft: 6 }}>
+                  Set it
+                </button>
+              )}
+            </div>
+          )}
           {warn && (
             <div className="ws-warnline">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>

@@ -3,10 +3,13 @@
 // Compact "where is this case" block for the project view: the ISO phase
 // stepper, one status line, and the documents & data the case already has.
 // Reports whether the case can run so the page can grey out its Run button
-// with the same rule the case editor uses.
+// with the same rule the case workspace uses (lib/workspace/run-gate); a
+// missing functional unit links straight to the case's Goal & scope.
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { apiRequest } from '@/lib/api-client'
+import { FU_REASON, functionalUnitSet } from '@/lib/workspace/run-gate'
 import { LAYER_LABEL, type CaseLayer } from '@/lib/ingest/doc-types'
 import { caseReadiness, journeyPhases } from '@/lib/case-journey'
 import { PhaseStepper } from '@/components/lcapix/case/phase-stepper'
@@ -50,7 +53,7 @@ export function CaseJourney({
         )
         if (cancelled) return
         setState({
-          fuSet: 'functional_unit' in p ? !!String(p.functional_unit ?? '').trim() : null,
+          fuSet: 'functional_unit' in p ? functionalUnitSet(p.functional_unit) : null,
           present: report.present ?? [],
           missing: report.missing ?? [],
           hasAssessment: runs.length > 0,
@@ -68,7 +71,7 @@ export function CaseJourney({
   const reason = !readiness
     ? null
     : readiness.blocker === 'functional-unit'
-      ? 'Set the functional unit (Goal & scope) first.'
+      ? FU_REASON
       : readiness.blocker === 'inventory'
         ? 'Add at least one input or emission first: a run with none would be all zeros.'
         : null
@@ -85,13 +88,24 @@ export function CaseJourney({
     <div style={{ marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
       <PhaseStepper phases={phases} accent={readiness.canRun ? undefined : '#c0392b'} />
       <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-        {reason
-          ? `Can't run yet. ${reason}`
-          : impact.state === 'partial'
+        {reason ? (
+          <>
+            {`Can't run yet. ${reason}`}
+            {readiness.blocker === 'functional-unit' && (
+              <>
+                {' '}
+                <Link href={`/project/${projectId}/case/${caseId}?goal=open`} style={{ fontWeight: 600 }}>
+                  Set it
+                </Link>
+              </>
+            )}
+          </>
+        ) : impact.state === 'partial'
             ? 'Assessed on partial data. Add the missing data and run it again.'
             : impact.state === 'done'
               ? 'Assessed. Next: read the results.'
-              : 'Ready to run.'}
+              : 'Ready to run.'
+        }
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 11 }}>
         <span className="mono" style={{ fontSize: 9.5, letterSpacing: '0.1em', color: 'var(--text-tertiary)' }}>

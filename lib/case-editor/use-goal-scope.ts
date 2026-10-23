@@ -34,6 +34,9 @@ export function useGoalScope({
   const [form, setForm] = useState<GoalScopeForm | null>(null)
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  // Why goal & scope could not be read. A failed read is not "this database
+  // has no goal & scope": it is said, and the editor does not open on nothing.
+  const [loadError, setLoadError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   // Latest callback without re-running the load effect on every render.
   const onChangeRef = useRef(onChange)
@@ -47,9 +50,15 @@ export function useGoalScope({
           apiRequest(`/api/projects/${projectId}`),
           apiRequest(`/api/cases/${caseId}`),
         ])
-        const p = (await pr.json())?.project ?? {}
-        const c = (await cr.json())?.case ?? {}
+        const pj = await pr.json().catch(() => null)
+        const cj = await cr.json().catch(() => null)
         if (cancelled) return
+        if (!pr.ok || !cr.ok) {
+          setLoadError((!pr.ok ? pj : cj)?.error || `the server answered ${!pr.ok ? pr.status : cr.status}`)
+          return
+        }
+        const p = pj?.project ?? {}
+        const c = cj?.case ?? {}
         // No migrate-014 on this database: hide the card and block nothing.
         const s = goalScopeFromApi(p, c)
         if (!s) {
@@ -59,8 +68,8 @@ export function useGoalScope({
         setSaved(s)
         setForm(s)
         onChangeRef.current?.(toGoalScopeSummary(s))
-      } catch {
-        // advisory: without it the page still works and nothing is blocked
+      } catch (e: any) {
+        if (!cancelled) setLoadError(e?.message || 'the request failed')
       }
     })()
     return () => {
@@ -144,5 +153,5 @@ export function useGoalScope({
     }
   }
 
-  return { saved, form, open, saving, rootRef, set, toggle, cancel, save }
+  return { saved, form, open, saving, loadError, rootRef, set, toggle, cancel, save }
 }

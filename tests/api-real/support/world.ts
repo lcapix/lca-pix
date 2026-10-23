@@ -52,7 +52,10 @@ export async function createProject(user: TestUser, name: string, put?: Record<s
     `create project ${name}`,
   );
   const id = Number(res.json.project.project_id);
-  if (put) expectStatus(await api.put(`/api/projects/${id}`, { token: user.token, json: put }), 200, `PUT project ${name}`);
+  // A run needs the study's functional unit (lib/workspace/run-gate), so every
+  // test study names one, as a real study does; `put` may set its own.
+  const body = { functional_unit: '1 product', ...put };
+  expectStatus(await api.put(`/api/projects/${id}`, { token: user.token, json: body }), 200, `PUT project ${name}`);
   return id;
 }
 

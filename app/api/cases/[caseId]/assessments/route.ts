@@ -4,6 +4,7 @@ import { query, insert, queryOne, transaction } from '@/lib/db-helpers';
 import { requireAuth } from '@/lib/auth';
 import { caseAccessDenied, isAuthError } from '@/lib/route-guard';
 import { isSchemaGap } from '@/lib/db-errors';
+import { FU_REASON, functionalUnitSet } from '@/lib/workspace/run-gate';
 import { type LCAResult } from '@/lib/lca-engine';
 import { canonicalizeRegion } from '@/lib/factor-selection';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
@@ -396,6 +397,12 @@ export async function POST(
       queryOne<any>(`SELECT * FROM case_table WHERE case_id = ?`, [caseId]),
     ]);
     const goalScope: GoalScope | null = buildGoalScope(projectRow, caseRow);
+    // A run needs the study's functional unit (lib/workspace/run-gate): the
+    // Run buttons refuse without one, and so does the route behind them. A
+    // database without the column runs as before.
+    if (projectRow && 'functional_unit' in projectRow && !functionalUnitSet(projectRow.functional_unit)) {
+      return NextResponse.json({ error: FU_REASON }, { status: 400 });
+    }
 
     let result: { runId: number; lcaResult: LCAResult; snapshot: RunSnapshot };
     try {
