@@ -1,0 +1,96 @@
+// The starting chart of accounts for a plating shop (V2 Phase 2c). A plant
+// edits it: renames, adds and deactivates accounts, or maps its own chart onto
+// it (Phase 2d). Nothing here is invented as data; each account says where it
+// comes from:
+//
+//  - Reporting line: the US GAAP Financial Reporting Taxonomy element the
+//    account rolls up into, so a balance sheet and a profit and loss built
+//    from it (Phase 2f) use the standard's lines. Each element and its label
+//    were read from SEC's XBRL frames API (data.sec.gov/api/xbrl/frames) on
+//    2026-10-23, where filers use it.
+//  - Cost of goods sold: the line of IRS Form 1125-A (Rev. November 2024) a
+//    production cost feeds: 2 purchases, 3 cost of labor, 5 other costs. The
+//    accountant files the form; the books keep the split it needs.
+//  - The plating-specific accounts follow the documents a plating shop
+//    receives (DISCOVERY.md): the electricity bill's three parts (energy,
+//    demand, fees) as ITAC records them for WV0661, a real plating plant
+//    (62%, 27% and 11% of its electricity cost); natural gas; water and sewer;
+//    hazardous-waste pickup, where electroplating wastewater treatment sludge
+//    is EPA hazardous waste F006 (40 CFR 261.31); wastewater permits and lab
+//    tests.
+//
+// The numbering (1 assets, 2 liabilities, 3 equity, 4 income, 5 cost of
+// goods, 6 operating expenses, 7 other, 8 tax) is the common convention, not
+// a standard; a plant's own numbers replace it through the mapping.
+
+export type AccountType = 'asset' | 'liability' | 'equity' | 'income' | 'expense'
+
+export interface StartingAccount {
+  number: string
+  name: string
+  type: AccountType
+  /** Contra accounts (accumulated depreciation) keep the other side. */
+  normal: 'debit' | 'credit'
+  /** US GAAP taxonomy element (us-gaap namespace). */
+  gaap: string
+  /** IRS Form 1125-A line, for cost of goods sold accounts. */
+  form1125a?: 2 | 3 | 5
+}
+
+const debit = (type: AccountType) => type === 'asset' || type === 'expense'
+
+const a = (number: string, name: string, type: AccountType, gaap: string, form1125a?: 2 | 3 | 5, contra = false): StartingAccount => ({
+  number,
+  name,
+  type,
+  normal: debit(type) !== contra ? 'debit' : 'credit',
+  gaap,
+  ...(form1125a ? { form1125a } : {}),
+})
+
+export const STARTING_CHART: readonly StartingAccount[] = [
+  a('1000', 'Cash at bank', 'asset', 'CashAndCashEquivalentsAtCarryingValue'),
+  a('1100', 'Accounts receivable', 'asset', 'AccountsReceivableNetCurrent'),
+  a('1200', 'Plating chemicals, anodes and supplies', 'asset', 'InventoryRawMaterials'),
+  a('1210', 'Work in process', 'asset', 'InventoryWorkInProcess'),
+  a('1220', 'Finished goods', 'asset', 'InventoryFinishedGoods'),
+  a('1300', 'Prepaid expenses', 'asset', 'PrepaidExpenseCurrent'),
+  a('1500', 'Plant and equipment', 'asset', 'PropertyPlantAndEquipmentGross'),
+  a('1510', 'Accumulated depreciation', 'asset', 'AccumulatedDepreciationDepletionAndAmortizationPropertyPlantAndEquipment', undefined, true),
+
+  a('2000', 'Accounts payable', 'liability', 'AccountsPayableCurrent'),
+  a('2100', 'Accrued liabilities', 'liability', 'AccruedLiabilitiesCurrent'),
+  a('2200', 'Wages and payroll taxes payable', 'liability', 'EmployeeRelatedLiabilitiesCurrent'),
+  a('2300', 'Sales tax payable', 'liability', 'SalesAndExciseTaxPayableCurrent'),
+  a('2400', 'Long-term debt, due within a year', 'liability', 'LongTermDebtCurrent'),
+  a('2500', 'Long-term debt', 'liability', 'LongTermDebtNoncurrent'),
+
+  a('3000', "Owners' equity", 'equity', 'StockholdersEquity'),
+  a('3100', 'Retained earnings', 'equity', 'RetainedEarningsAccumulatedDeficit'),
+
+  a('4000', 'Plating and finishing sales', 'income', 'RevenueFromContractWithCustomerExcludingAssessedTax'),
+
+  a('5000', 'Chemicals, anodes and supplies used', 'expense', 'CostOfGoodsAndServicesSold', 2),
+  a('5100', 'Production labor', 'expense', 'CostOfGoodsAndServicesSold', 3),
+  a('5200', 'Electricity, energy', 'expense', 'CostOfGoodsAndServicesSold', 5),
+  a('5210', 'Electricity, demand', 'expense', 'CostOfGoodsAndServicesSold', 5),
+  a('5220', 'Electricity, fees', 'expense', 'CostOfGoodsAndServicesSold', 5),
+  a('5300', 'Natural gas', 'expense', 'CostOfGoodsAndServicesSold', 5),
+  a('5400', 'Water and sewer', 'expense', 'CostOfGoodsAndServicesSold', 5),
+  a('5500', 'Hazardous waste disposal (F006 sludge)', 'expense', 'CostOfGoodsAndServicesSold', 5),
+  a('5600', 'Wastewater permits and lab tests', 'expense', 'CostOfGoodsAndServicesSold', 5),
+  a('5700', 'Production maintenance and repairs', 'expense', 'CostOfGoodsAndServicesSold', 5),
+  a('5800', 'Depreciation, production equipment', 'expense', 'CostOfGoodsAndServicesSold', 5),
+
+  a('6000', 'Office wages', 'expense', 'SellingGeneralAndAdministrativeExpense'),
+  a('6100', 'Rent', 'expense', 'SellingGeneralAndAdministrativeExpense'),
+  a('6200', 'Insurance', 'expense', 'SellingGeneralAndAdministrativeExpense'),
+  a('6300', 'Professional fees', 'expense', 'SellingGeneralAndAdministrativeExpense'),
+  a('6400', 'Office and other expenses', 'expense', 'SellingGeneralAndAdministrativeExpense'),
+  a('6500', 'Depreciation, other', 'expense', 'Depreciation'),
+
+  a('7000', 'Interest expense', 'expense', 'InterestExpense'),
+  a('7100', 'Other income and expense', 'expense', 'OtherNonoperatingIncomeExpense'),
+
+  a('8000', 'Income tax', 'expense', 'IncomeTaxExpenseBenefit'),
+]

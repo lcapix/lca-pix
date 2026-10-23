@@ -1246,6 +1246,12 @@ x_expect:
   admin_200: &AD200 {anon: 401, nonmem: 404, viewer: 403, editor: 403, adminm: 200, owner: 200, padmin: 404}
   owner_200: &O200 {anon: 401, nonmem: 404, viewer: 403, editor: 403, adminm: 403, owner: 200, padmin: 404}
   padmin_200: &PA200 {anon: 401, nonmem: 403, viewer: 403, editor: 403, adminm: 403, owner: 403, padmin: 200}
+  # The books (migrate-202) are the caller's current organisation's, and only
+  # its owner or an admin opens them. Each test user owns their own
+  # organisation, so a books route without an id answers every signed-in
+  # caller from their own books; P's ids are in P's owner's books alone.
+  org_owner_200: &OW200 {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 200, padmin: 404}
+  org_owner_201: &OW201 {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 201, padmin: 404}
   auth_failures: {deactivated: 401, revoked: 401, tampered: 401}
 
 permissions:
@@ -1355,6 +1361,21 @@ permissions:
   # --- V2 (2026-10-22): step-level changes for Magic Insights ---
   - {id: R79, method: GET, path: '/api/cases/{caseId}/changes', params: {caseId: $P.base}, rule: member, expect: *M200, not_found: 'Case not found', note: 'reads only: each change is worked out by the engine in a transaction that is rolled back; 30 per user per hour'}
   # --- V2 Phase 2a (2026-10-22): organisations. The switch row comes last: it changes the caller's current organisation. ---
+  # --- the books (V2 Phase 2c, migrate-202). Before the organisation rows:
+  # R84 moves viewer, editor and adminm into P's organisation as members, and
+  # a member does not open the books (403). Here each caller is in their own.
+  - {id: R85, method: GET, path: /api/books, rule: authenticated, expect: *A200, note: 'whether the caller current organisation books are set up; a member who is not owner or admin gets 403'}
+  - {id: R86, method: POST, path: /api/books, rule: authenticated, expect: *A200, note: 'sets up the books: the starting chart and this fiscal year periods; twice changes nothing'}
+  - {id: R87, method: GET, path: /api/books/accounts, rule: authenticated, expect: *A200, note: 'the chart of accounts, filtered by organisation in SQL and by row-level security'}
+  - {id: R88, method: POST, path: /api/books/accounts, rule: authenticated, body: {account_number: '9900', account_name: 'Matrix probe {role}', account_type: expense}, expect: *A201, note: '409 for a number the chart has'}
+  - {id: R89, method: PUT, path: '/api/books/accounts/{accountId}', params: {accountId: $P.books.account}, rule: 'org owner or admin', body: {account_name: 'Electricity, energy'}, expect: *OW200, not_found: 'Account not found', note: 'an account in another organisation is not found'}
+  - {id: R90, method: GET, path: /api/books/entries, rule: authenticated, expect: *A200, note: 'the journal, newest first, at most 500 entries'}
+  - {id: R91, method: POST, path: /api/books/entries, rule: 'org owner or admin', body: {posting_date: $P.books.date, memo: 'Matrix probe {role}', lines: [{account_id: $P.books.account, debit: '1.00'}, {account_id: $P.books.payable, credit: '1.00'}]}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'the lines name P accounts: any other caller books refuse them (400: no period covers the date, or the account is not in these books)'}
+  - {id: R92, method: POST, path: '/api/books/entries/{entryId}/reverse', params: {entryId: $P.books.entry}, rule: 'org owner or admin', body: {posting_date: $P.books.date}, expect: *OW201, not_found: 'Entry not found', note: 'a second reversal is 400; a reversal of a reversal is 400'}
+  - {id: R93, method: GET, path: /api/books/periods, rule: authenticated, expect: *A200}
+  - {id: R94, method: POST, path: /api/books/periods, rule: authenticated, body: {year: 2027}, expect: *A200, note: 'opens the fiscal year twelve months; existing ones stay'}
+  - {id: R95, method: PUT, path: '/api/books/periods/{periodId}', params: {periodId: $P.books.period}, rule: 'org owner or admin', body: {closed: false}, expect: *OW200, not_found: 'Period not found'}
+  - {id: R96, method: GET, path: /api/books/trial-balance, rule: authenticated, expect: *A200, note: 'every account balance by currency and what they net to'}
   - {id: R81, method: GET, path: /api/orgs, rule: authenticated, expect: *A200, note: 'the caller own organisations and the current one'}
   - {id: R82, method: PUT, path: /api/orgs/current/settings, rule: authenticated, body: {currency: USD}, expect: *A200, note: 'each caller owns their own organisation, the current one until they switch; a member who is not owner or admin gets 403'}
   - {id: R83, method: GET, path: /api/orgs/current/settings, rule: authenticated, expect: *A200, note: 'read under row-level security (withOrg)'}

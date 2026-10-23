@@ -124,6 +124,34 @@ export async function buildTree(user: TestUser, caseId: number, names: string[])
   return ids;
 }
 
+/** One organisation's books as the world sets them up (POST /api/books, then one entry). */
+export interface Books {
+  account: number;
+  payable: number;
+  entry: number;
+  /** The entry's posting date (today), inside an open period. */
+  date: string;
+  period: number;
+}
+
+/** Set up `u`'s books and post one entry; `memo` is a secret of that tenant. */
+async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
+  expectStatus(await api.post('/api/books', { token: u.token }), 200, 'set up books');
+  const accounts = expectStatus(await api.get('/api/books/accounts', { token: u.token }), 200, 'chart').json.accounts;
+  const acc = (n: string) => Number(accounts.find((a: any) => a.account_number === n).account_id);
+  const date = new Date().toISOString().slice(0, 10);
+  const entry = expectStatus(
+    await api.post('/api/books/entries', {
+      token: u.token,
+      json: { posting_date: date, memo, lines: [{ account_id: acc('5200'), debit: '120.40' }, { account_id: acc('2000'), credit: '120.40' }] },
+    }),
+    201,
+    'post an entry',
+  ).json.entry.entry_id;
+  const periods = expectStatus(await api.get('/api/books/periods', { token: u.token }), 200, 'periods').json.periods;
+  return { account: acc('5200'), payable: acc('2000'), entry: Number(entry), date, period: Number(periods[0].period_id) };
+}
+
 export interface World {
   tag: string;
   users: Record<
@@ -138,11 +166,13 @@ export interface World {
     id: number;
     /** P's organisation (migrate-200): its owner's. */
     org: number;
+    /** The owner's books (migrate-202): an expense and a payable account, one posted entry, the year's first period. */
+    books: Books;
     name: string;
     base: { id: number; name: string; product: number; machine: number; subprocess: number; op: number; task: number; flow: number; gasFlow: number; run: number };
     comp: { id: number; name: string; run: number };
   };
-  Q: { id: number; name: string; caseId: number; caseName: string; component: number; componentName: string; flow: number; run: number; substance: number; substanceName: string };
+  Q: { books: Books; id: number; name: string; caseId: number; caseName: string; component: number; componentName: string; flow: number; run: number; substance: number; substanceName: string };
   legacyComparison: number;
   /** Names of P's and Q's resources, for "no data in the body" checks. */
   secretsOfP: string[];
@@ -246,6 +276,10 @@ export async function buildWorld(opts: { runs?: boolean } = {}): Promise<World> 
   const qFlow = await addFlow(userB, qComponent, { substance_id: qSubstance, flow_type: 'input', quantity: 3, unit: 'kg' });
   const qRun = opts.runs === false ? 0 : Number((await runAssessment(userB, qCase)).run_id);
 
+  // Each tenant's books (migrate-202), with a memo only that tenant may see.
+  const pBooks = await setUpBooks(owner, `P books ${tag}`);
+  const qBooks = await setUpBooks(userB, `Q books ${tag}`);
+
   // Tokens that must be refused: minted while valid, then invalidated.
   const deactivatedToken = deactivated.token;
   await deactivate(deactivated);
@@ -290,11 +324,13 @@ export async function buildWorld(opts: { runs?: boolean } = {}): Promise<World> 
     P: {
       id: pId,
       org: Number((await sqlOne('SELECT org_id FROM project WHERE project_id = ?', [pId])).org_id),
+      books: pBooks,
       name: pName,
       base: { id: baseId, name: baseName, product, machine, subprocess, op, task, flow, gasFlow, run: baseRun },
       comp: { id: compId, name: compName, run: compRun },
     },
     Q: {
+      books: qBooks,
       id: qId,
       name: qName,
       caseId: qCase,
@@ -307,8 +343,8 @@ export async function buildWorld(opts: { runs?: boolean } = {}): Promise<World> 
       substanceName: qSubstanceName,
     },
     legacyComparison,
-    secretsOfP: [pName, baseName, compName, `Mold Cleaning ${tag}`, `Ceramic Coffee Mug (350ml) ${tag}`],
-    secretsOfQ: [qName, qCaseName, qComponentName, qSubstanceName],
+    secretsOfP: [pName, baseName, compName, `Mold Cleaning ${tag}`, `Ceramic Coffee Mug (350ml) ${tag}`, `P books ${tag}`],
+    secretsOfQ: [qName, qCaseName, qComponentName, qSubstanceName, `Q books ${tag}`],
     fresh: {
       project: async () => {
         const id = await createProject(owner, `Fresh project ${next()}`);

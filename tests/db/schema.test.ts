@@ -77,6 +77,15 @@ const EXPECTED_INDEXES: [string, string, string[]][] = [
 
 /** [table, column, referenced table, ON DELETE rule]. */
 const EXPECTED_FKS: [string, string, string, string][] = [
+  // migrate-202 (the ledger): deleting an organisation removes its books; the
+  // composite keys (entry and account, both with org_id) keep a line inside
+  // its own organisation.
+  ['gl_accounts', 'org_id', 'organizations', 'CASCADE'],
+  ['journal_entries', 'org_id', 'organizations', 'CASCADE'],
+  ['journal_lines', 'org_id', 'organizations', 'CASCADE'],
+  ['journal_lines', 'entry_id', 'journal_entries', 'CASCADE'],
+  ['journal_lines', 'account_id', 'gl_accounts', 'NO ACTION'],
+  ['journal_entries', 'period_id', 'fiscal_periods', 'NO ACTION'],
   ['assessment_results', 'component_id', 'component', 'SET NULL'], // RUN-1, migrate-027
   ['assessment_results', 'run_id', 'assessment_runs', 'CASCADE'],
   ['assessment_results', 'category_id', 'impact_categories', 'RESTRICT'],
@@ -165,7 +174,7 @@ describe('schema after the baseline and every migration', () => {
   it('has the foreign keys and delete rules the app depends on', async () => {
     const fks = await rows<any>(
       conn,
-      `SELECT rel.relname AS t, a.attname AS c, ref.relname AS r,
+      `SELECT rel.relname AS t, a.attname AS c, ref.relname AS r, cardinality(con.conkey) AS cols,
               CASE con.confdeltype WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' WHEN 'r' THEN 'RESTRICT' WHEN 'a' THEN 'NO ACTION' ELSE 'SET DEFAULT' END AS rule
          FROM pg_constraint con JOIN pg_class rel ON rel.oid = con.conrelid JOIN pg_class ref ON ref.oid = con.confrelid
          JOIN pg_namespace n ON n.oid = rel.relnamespace
@@ -176,10 +185,11 @@ describe('schema after the baseline and every migration', () => {
     for (const [t, c, r, rule] of EXPECTED_FKS) {
       expect(found).toContain(`${t}.${c} -> ${r} ON DELETE ${rule}`);
     }
-    // One key per column: a leftover cascading key next to the SET NULL one
-    // would still delete results.
+    // One single-column key per column: a leftover cascading key next to the
+    // SET NULL one would still delete results. (A composite key, such as the
+    // ledger's (account_id, org_id), shares its columns by design.)
     const perColumn = new Map<string, number>();
-    for (const f of fks) perColumn.set(`${f.t}.${f.c}`, (perColumn.get(`${f.t}.${f.c}`) ?? 0) + 1);
+    for (const f of fks.filter((k) => Number(k.cols) === 1)) perColumn.set(`${f.t}.${f.c}`, (perColumn.get(`${f.t}.${f.c}`) ?? 0) + 1);
     expect([...perColumn].filter(([, n]) => n > 1)).toEqual([]);
   });
 
@@ -223,7 +233,7 @@ describe('schema after the baseline and every migration', () => {
     }
   });
 
-  it("keeps MySQL's ON UPDATE CURRENT_TIMESTAMP: an updated_at trigger on every table that has one; the only other triggers and functions are tenancy's", async () => {
+  it("keeps MySQL's ON UPDATE CURRENT_TIMESTAMP: an updated_at trigger on every table that has one; the only other triggers and functions are tenancy's and the ledger's", async () => {
     const withColumn = await rows<any>(conn, `SELECT table_name AS t FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'updated_at' ORDER BY 1`);
     const triggers = await rows<any>(
       conn,
@@ -231,8 +241,17 @@ describe('schema after the baseline and every migration', () => {
     );
     expect(triggers.filter((r) => r.fn === 'set_updated_at').map((r) => r.t)).toEqual(withColumn.map((r) => r.t));
     // migrate-200 (tenancy): a new account's organisation, a new project's, a new member's.
+    // migrate-202 (the ledger): periods never overlap; posting, the closed-period
+    // log, append-only entries and lines, and the balance at commit.
     expect(triggers.filter((r) => r.fn !== 'set_updated_at').map((r) => `${r.t}: ${r.fn}`)).toEqual([
       'account: lcapix_account_org',
+      'fiscal_periods: lcapix_period_no_overlap',
+      'journal_entries: lcapix_entry_append_only',
+      'journal_entries: lcapix_entry_balanced',
+      'journal_entries: lcapix_entry_log_override',
+      'journal_entries: lcapix_entry_post',
+      'journal_lines: lcapix_entry_balanced',
+      'journal_lines: lcapix_line_append_only',
       'project: lcapix_project_org',
       'project_members: lcapix_member_joins_org',
     ]);
@@ -240,9 +259,17 @@ describe('schema after the baseline and every migration', () => {
     expect(fns.map((f) => f.proname)).toEqual([
       'lcapix_account_org',
       'lcapix_backfill_orgs',
+      'lcapix_books_user',
+      'lcapix_check_balanced',
+      'lcapix_entry_append_only',
+      'lcapix_entry_balanced',
+      'lcapix_entry_log_override',
+      'lcapix_entry_post',
+      'lcapix_line_append_only',
       'lcapix_member_joins_org',
       'lcapix_org_name',
       'lcapix_own_org',
+      'lcapix_period_no_overlap',
       'lcapix_project_org',
       'set_updated_at',
     ]);

@@ -67,6 +67,11 @@ beforeAll(async () => {
     // Q's organisation (userB's own): P's owner is not a member of it.
     '$P.org': Number((await sqlOne('SELECT org_id FROM project WHERE project_id = ?', [w.Q.id])).org_id),
     '$P.base': w.Q.caseId,
+    // userB's books: P's owner reaches none of them.
+    '$P.books.account': w.Q.books.account,
+    '$P.books.payable': w.Q.books.payable,
+    '$P.books.entry': w.Q.books.entry,
+    '$P.books.period': w.Q.books.period,
     '$P.comp': qCopy,
     '$P.base.product': w.Q.component,
     '$P.base.machine': qLeaf,
