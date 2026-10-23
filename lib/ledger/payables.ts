@@ -191,8 +191,24 @@ export class DuplicateDocument extends BooksError {
   }
 }
 
+/** A utility bill's own fields (migrate-206), set when it is entered: a posted bill changes only by a void. */
+export interface UtilityFields {
+  meter_id: number
+  service_start: string | null
+  service_end: string | null
+  estimated_read: boolean
+  /** One per line, in order. */
+  charge_types: string[]
+}
+
 /** Enter and post a bill or a credit memo. Returns its id. */
-export async function enterBill(conn: Conn, orgId: number, userId: number, b: z.infer<typeof BillBody>): Promise<number> {
+export async function enterBill(
+  conn: Conn,
+  orgId: number,
+  userId: number,
+  b: z.infer<typeof BillBody>,
+  utility?: UtilityFields,
+): Promise<number> {
   const kind = b.kind ?? 'bill'
   const currency = b.currency ?? 'USD'
   const { lines, total } = totalOf(b.lines)
@@ -208,18 +224,20 @@ export async function enterBill(conn: Conn, orgId: number, userId: number, b: z.
       b.lines.map((l, i) => ({ ...l, money: lines[i].money })), total),
   })
   const [r] = await conn.query(
-    `INSERT INTO bills (org_id, vendor_id, kind, bill_number, bill_date, due_date, currency, total, applies_to_bill_id, document_id, entry_id, memo, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO bills (org_id, vendor_id, kind, bill_number, bill_date, due_date, currency, total, applies_to_bill_id, document_id, entry_id, memo, created_by,
+                        meter_id, service_start, service_end, estimated_read)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [orgId, b.vendor_id, kind, b.bill_number, b.bill_date, b.due_date ?? null, currency, toDb(total, 2), b.applies_to_bill_id ?? null,
-      b.document_id ?? null, entryId, b.memo ?? null, userId],
+      b.document_id ?? null, entryId, b.memo ?? null, userId,
+      utility?.meter_id ?? null, utility?.service_start ?? null, utility?.service_end ?? null, utility?.estimated_read ?? false],
   )
   const billId = Number((r as any).insertId)
   for (const [i, l] of b.lines.entries()) {
     await conn.query(
-      `INSERT INTO bill_lines (bill_id, org_id, line_no, account_id, cost_center_id, description, amount, quantity, unit, kg_co2e)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO bill_lines (bill_id, org_id, line_no, account_id, cost_center_id, description, amount, quantity, unit, kg_co2e, charge_type)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [billId, orgId, i + 1, l.account_id, l.cost_center_id ?? null, l.description ?? null, toDb(lines[i].money, 2),
-        l.quantity ?? null, l.quantity == null ? null : l.unit ?? null, l.kg_co2e ?? null],
+        l.quantity ?? null, l.quantity == null ? null : l.unit ?? null, l.kg_co2e ?? null, utility?.charge_types[i] ?? null],
     )
   }
   return billId

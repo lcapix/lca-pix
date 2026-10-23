@@ -11,6 +11,7 @@ import { ROOT, pathParams } from './routes';
 import type { Caller, World } from './world';
 
 const OFX_EXAMPLE = readFileSync(path.join(ROOT, 'tests', 'fixtures', 'standards', 'ofx-2.0.1-stmtrs-example.xml'));
+const GREEN_BUTTON_EXAMPLE = readFileSync(path.join(ROOT, 'tests', 'fixtures', 'standards', 'green-button-usage-summary-example.xml'));
 
 export interface PermissionRow {
   id: string;
@@ -19,7 +20,7 @@ export interface PermissionRow {
   rule: string;
   params?: Record<string, string>;
   body?: unknown;
-  multipart?: 'notes_txt' | 'bom_csv' | 'equipment_csv' | 'ofx_statement' | 'payroll_rfc4180';
+  multipart?: 'notes_txt' | 'bom_csv' | 'equipment_csv' | 'ofx_statement' | 'payroll_rfc4180' | 'green_button';
   expect: Record<string, number>;
   callers?: Record<string, number>;
   fresh?: keyof World['fresh'];
@@ -100,6 +101,8 @@ function resolveHandle(ref: string, ctx: BuildContext): string | number {
     '$P.books.payment': () => w.P.books.payment,
     '$P.books.chequePayment': () => w.P.books.chequePayment,
     '$P.books.bankLine': () => w.P.books.bankLine,
+    '$P.books.utilityVendor': () => w.P.books.utilityVendor,
+    '$P.books.utilityBill': () => w.P.books.utilityBill,
     '$P.base': () => w.P.base.id,
     '$P.base.product': () => w.P.base.product,
     '$P.base.machine': () => w.P.base.machine,
@@ -147,6 +150,13 @@ function multipart(name: NonNullable<PermissionRow['multipart']>, ctx: BuildCont
   } else if (name === 'bom_csv') {
     fd.append('file', new File(['Part,Material,Mass (kg)\nBody,Steel,0.35\nHandle,Steel,0.05\n'], 'bom.csv', { type: 'text/csv' }));
     fd.append('connector', 'bom');
+  } else if (name === 'green_button') {
+    // The Green Button Alliance's example UsageSummary (tests/fixtures/standards), on P's meter.
+    fd.append('file', new File([GREEN_BUTTON_EXAMPLE], 'usage-summary.xml', { type: 'application/xml' }));
+    fd.append('vendor_id', String(resolveHandle('$P.books.utilityVendor', ctx)));
+    fd.append('meter_id', String(resolveHandle('$P.books.meter', ctx)));
+    fd.append('bill_number', `GB-${ctx.caller}`);
+    fd.append('bill_date', '2024-12-10');
   } else if (name === 'payroll_rfc4180') {
     // RFC 4180's own example CSV, which has no amounts: the importer refuses it
     // (400) for anyone who reaches it. No payroll journal is made up.

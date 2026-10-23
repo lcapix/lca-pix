@@ -1,0 +1,86 @@
+<UsageSummary xmlns="http://naesb.org/espi">
+  <billingPeriod>
+    <duration>2764799</duration>
+    <start>1731128400</start>
+  </billingPeriod>
+  <billLastPeriod>6827000</billLastPeriod>
+  <costAdditionalLastPeriod>6827000</costAdditionalLastPeriod>
+  <costAdditionalDetailLastPeriod>
+    <amount>7251000</amount>
+    <rounding>2</rounding>
+    <dateTime>1731128399</dateTime>
+    <note>Previous Bill Amount</note>
+    <itemKind>3</itemKind>
+    <itemPeriod>
+      <duration>2681999</duration>
+      <start>1728360000</start>
+    </itemPeriod>
+  </costAdditionalDetailLastPeriod>
+  <costAdditionalDetailLastPeriod>
+    <amount>7251000</amount>
+    <rounding>2</rounding>
+    <dateTime>1733374799</dateTime>
+    <note>Payment Received On 12/04/24     Thank You!</note>
+    <itemKind>9</itemKind>
+    <itemPeriod>
+      <duration>2681999</duration>
+      <start>1728360000</start>
+    </itemPeriod>
+  </costAdditionalDetailLastPeriod>
+  <costAdditionalDetailLastPeriod>
+    <amount>5651936</amount>
+    <rounding>2</rounding>
+    <dateTime>1733893199</dateTime>
+    <note>Current Service</note>
+    <itemKind>1</itemKind>
+    <unitCost>16288</unitCost>
+    <itemPeriod>
+      <duration>2764799</duration>
+      <start>1731128400</start>
+    </itemPeriod>
+  </costAdditionalDetailLastPeriod>
+  <costAdditionalDetailLastPeriod>
+    <amount>482116</amount>
+    <rounding>2</rounding>
+    <dateTime>1733893199</dateTime>
+    <note>Environmental Compliance Cost</note>
+    <itemKind>4</itemKind>
+    <unitCost>8530</unitCost>
+    <itemPeriod>
+      <duration>2764799</duration>
+      <start>1731128400</start>
+    </itemPeriod>
+  </costAdditionalDetailLastPeriod>
+  <costAdditionalDetailLastPeriod>
+    <amount>187986</amount>
+    <rounding>2</rounding>
+    <dateTime>1733893199</dateTime>
+    <note>Municipal Franchise Fee</note>
+    <itemKind>4</itemKind>
+    <unitCost>3326</unitCost>
+    <itemPeriod>
+      <duration>2764799</duration>
+      <start>1731128400</start>
+    </itemPeriod>
+  </costAdditionalDetailLastPeriod>
+  <costAdditionalDetailLastPeriod>
+    <amount>505000</amount>
+    <rounding>2</rounding>
+    <dateTime>1733893199</dateTime>
+    <note>Sales Tax</note>
+    <itemKind>5</itemKind>
+    <unitCost>8000</unitCost>
+    <itemPeriod>
+      <duration>2764799</duration>
+      <start>1731128400</start>
+    </itemPeriod>
+  </costAdditionalDetailLastPeriod>
+  <currency>840</currency>
+  <overallConsumptionLastPeriod>
+    <powerOfTenMultiplier>3</powerOfTenMultiplier>
+    <uom>72</uom>
+    <value>347</value>
+  </overallConsumptionLastPeriod>
+  <qualityOfReading>19</qualityOfReading>
+  <statusTimeStamp>1733893199</statusTimeStamp>
+</UsageSummary>

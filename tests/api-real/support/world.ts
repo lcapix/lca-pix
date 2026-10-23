@@ -158,6 +158,9 @@ export interface Books {
   /** Cheque 1000 for 200.00, recorded and unmatched; the OFX statement's line for it. */
   chequePayment: number;
   bankLine: number;
+  /** migrate-206: the Green Button guide's example utility, and its bill on the world's electricity meter. */
+  utilityVendor: number;
+  utilityBill: number;
 }
 
 /** Set up `u`'s books and post one entry; `memo` is a secret of that tenant. */
@@ -190,7 +193,7 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
     'plant accounts',
   ).json.plant_accounts[0].plant_account_id;
   // Payables and the bank on the standards' examples (migrate-204): their own years.
-  for (const year of [2017, 1999]) expectStatus(await api.post('/api/books/periods', { token: u.token, json: { year } }), 200, `year ${year}`);
+  for (const year of [2017, 1999, 2024]) expectStatus(await api.post('/api/books/periods', { token: u.token, json: { year } }), 200, `year ${year}`);
   const created = async (url: string, json: unknown, key: string) =>
     expectStatus(await api.post(url, { token: u.token, json }), 201, url).json[key];
   const vendor = (await created('/api/books/vendors', { name: BASE_EXAMPLE.supplier }, 'vendor')).id;
@@ -219,7 +222,21 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
   expectStatus(await api.post(`/api/books/bank-accounts/${usdBank}/statements`, { token: u.token, form: fd }), 201, 'statement');
   const lines = expectStatus(await api.get(`/api/books/bank-accounts/${usdBank}/lines`, { token: u.token }), 200, 'bank lines').json.lines;
   const bankLine = lines.find((l: any) => l.check_number === '1000').statement_line_id;
+  // The Green Button Alliance's example bill (migrate-206), entered by hand with its own figures.
+  const utilityVendor = (await created('/api/books/vendors', { name: 'Imaginary Power & Light' }, 'vendor')).id;
+  const utilityBill = (await created('/api/books/utility-bills', {
+    vendor_id: utilityVendor, meter_id: Number(meter), bill_number: 'GBA example', bill_date: '2024-12-10',
+    service_start: '2024-11-09', service_end: '2024-12-10',
+    lines: [
+      { charge_type: 'energy', amount: '56.52', quantity: 347, unit: 'kWh', description: 'Current Service' },
+      { charge_type: 'fee', amount: '4.82', description: 'Environmental Compliance Cost' },
+      { charge_type: 'fee', amount: '1.88', description: 'Municipal Franchise Fee' },
+      { charge_type: 'tax', amount: '5.05', description: 'Sales Tax' },
+    ],
+  }, 'utility_bill')).bill_id;
   return {
+    utilityVendor: Number(utilityVendor),
+    utilityBill: Number(utilityBill),
     cash: acc('1000'),
     revenue: acc('4000'),
     salesTax: acc('2300'),

@@ -35,6 +35,8 @@ export const IDENTITY: Readonly<Record<string, string>> = {
   driver_impact_factors: 'factor_id',
   flow_factor_overrides: 'override_id',
   flows: 'flow_id',
+  waste_manifests: 'manifest_id',
+  waste_manifest_lines: 'manifest_line_id',
   tax_codes: 'tax_code_id',
   tax_lines: 'tax_line_id',
   payroll_runs: 'payroll_run_id',

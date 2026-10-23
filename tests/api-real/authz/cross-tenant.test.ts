@@ -89,6 +89,8 @@ beforeAll(async () => {
     '$P.books.payment': w.Q.books.payment,
     '$P.books.chequePayment': w.Q.books.chequePayment,
     '$P.books.bankLine': w.Q.books.bankLine,
+    '$P.books.utilityVendor': w.Q.books.utilityVendor,
+    '$P.books.utilityBill': w.Q.books.utilityBill,
     '$P.comp': qCopy,
     '$P.base.product': w.Q.component,
     '$P.base.machine': qLeaf,
