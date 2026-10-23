@@ -28,6 +28,9 @@ import {
   wrongSecretToken,
   type TestUser,
 } from './users';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { BASE_EXAMPLE, billLines, VAT_CATEGORY_S } from '../../fixtures/standards/peppol-examples';
 
 export const ROLES = ['anon', 'nonmem', 'viewer', 'editor', 'adminm', 'owner', 'padmin'] as const;
 export type Role = (typeof ROLES)[number];
@@ -137,6 +140,23 @@ export interface Books {
   costCenter: number;
   meter: number;
   plantAccount: number;
+  /** migrate-204, on the standards' examples: accounts, parties, bank accounts, documents, payments, a bank line. */
+  cash: number;
+  revenue: number;
+  vendor: number;
+  customer: number;
+  eurBank: number;
+  usdBank: number;
+  /** Peppol base-example (1,656.25 EUR), open. */
+  bill: number;
+  /** Peppol Vat-category-S (8,550 EUR), open, for the void probe. */
+  voidBill: number;
+  invoice: number;
+  /** A euro prepayment of 1,656.25, unallocated. */
+  payment: number;
+  /** Cheque 1000 for 200.00, recorded and unmatched; the OFX statement's line for it. */
+  chequePayment: number;
+  bankLine: number;
 }
 
 /** Set up `u`'s books and post one entry; `memo` is a secret of that tenant. */
@@ -168,7 +188,49 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
     201,
     'plant accounts',
   ).json.plant_accounts[0].plant_account_id;
+  // Payables and the bank on the standards' examples (migrate-204): their own years.
+  for (const year of [2017, 1999]) expectStatus(await api.post('/api/books/periods', { token: u.token, json: { year } }), 200, `year ${year}`);
+  const created = async (url: string, json: unknown, key: string) =>
+    expectStatus(await api.post(url, { token: u.token, json }), 201, url).json[key];
+  const vendor = (await created('/api/books/vendors', { name: BASE_EXAMPLE.supplier }, 'vendor')).id;
+  const customer = (await created('/api/books/customers', { name: BASE_EXAMPLE.customer }, 'customer')).id;
+  const eurBank = (await created('/api/books/bank-accounts', { account_name: 'Euro account', gl_account_id: acc('1000'), currency: 'EUR' }, 'bank_account')).bank_account_id;
+  const usdBank = (await created('/api/books/bank-accounts', { account_name: 'Checking', gl_account_id: acc('1000') }, 'bank_account')).bank_account_id;
+  const asBill = (doc: typeof BASE_EXAMPLE) => ({
+    vendor_id: vendor, bill_number: doc.id, bill_date: doc.issueDate, due_date: doc.dueDate, currency: doc.currency,
+    lines: billLines(doc, { goods: acc('5000'), charges: acc('6200'), tax: acc('5000') }),
+  });
+  const bill = (await created('/api/books/bills', asBill(BASE_EXAMPLE), 'bill')).bill_id;
+  const voidBill = (await created('/api/books/bills', asBill(VAT_CATEGORY_S), 'bill')).bill_id;
+  const invoice = (await created('/api/books/invoices', {
+    customer_id: customer, invoice_number: BASE_EXAMPLE.id, invoice_date: BASE_EXAMPLE.issueDate, currency: BASE_EXAMPLE.currency,
+    lines: billLines(BASE_EXAMPLE, { goods: acc('4000'), charges: acc('4000'), tax: acc('2300') }).map(({ account_id, amount, description }) => ({ account_id, amount, description })),
+  }, 'invoice')).invoice_id;
+  const payment = (await created('/api/books/payments', {
+    direction: 'out', vendor_id: vendor, bank_account_id: eurBank, payment_date: '2017-11-20', amount: BASE_EXAMPLE.payableAmount,
+  }, 'payment')).payment_id;
+  const chequePayment = (await created('/api/books/payments', {
+    direction: 'out', vendor_id: vendor, bank_account_id: usdBank, payment_date: '1999-10-04', amount: '200.00', reference: '1000',
+  }, 'payment')).payment_id;
+  const fd = new FormData();
+  fd.append('file', new File([readFileSync(path.join(process.cwd(), 'tests', 'fixtures', 'standards', 'ofx-2.0.1-stmtrs-example.xml'))], 'statement.ofx'));
+  fd.append('format', 'ofx');
+  expectStatus(await api.post(`/api/books/bank-accounts/${usdBank}/statements`, { token: u.token, form: fd }), 201, 'statement');
+  const lines = expectStatus(await api.get(`/api/books/bank-accounts/${usdBank}/lines`, { token: u.token }), 200, 'bank lines').json.lines;
+  const bankLine = lines.find((l: any) => l.check_number === '1000').statement_line_id;
   return {
+    cash: acc('1000'),
+    revenue: acc('4000'),
+    vendor: Number(vendor),
+    customer: Number(customer),
+    eurBank: Number(eurBank),
+    usdBank: Number(usdBank),
+    bill: Number(bill),
+    voidBill: Number(voidBill),
+    invoice: Number(invoice),
+    payment: Number(payment),
+    chequePayment: Number(chequePayment),
+    bankLine: Number(bankLine),
     account: acc('5200'),
     payable: acc('2000'),
     entry: Number(entry),

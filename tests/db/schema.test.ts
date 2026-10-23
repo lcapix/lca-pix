@@ -248,35 +248,50 @@ describe('schema after the baseline and every migration', () => {
     // migrate-200 (tenancy): a new account's organisation, a new project's, a new member's.
     // migrate-202 (the ledger): periods never overlap; posting, the closed-period
     // log, append-only entries and lines, and the balance at commit.
+    // migrate-204 (payables and the bank): credits within what is open, bills and
+    // invoices changed only by a void, allocations and bank matches within their sums.
     expect(triggers.filter((r) => r.fn !== 'set_updated_at').map((r) => `${r.t}: ${r.fn}`)).toEqual([
       'account: lcapix_account_org',
+      'bank_matches: lcapix_match_check',
+      'bills: lcapix_credit_applies',
+      'bills: lcapix_void_only',
       'fiscal_periods: lcapix_period_no_overlap',
+      'invoices: lcapix_credit_note_applies',
+      'invoices: lcapix_void_only',
       'journal_entries: lcapix_entry_append_only',
       'journal_entries: lcapix_entry_balanced',
       'journal_entries: lcapix_entry_log_override',
       'journal_entries: lcapix_entry_post',
       'journal_lines: lcapix_entry_balanced',
       'journal_lines: lcapix_line_append_only',
+      'payment_allocations: lcapix_allocation_check',
       'project: lcapix_project_org',
       'project_members: lcapix_member_joins_org',
     ]);
     const fns = await rows<any>(conn, `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' ORDER BY 1`);
     expect(fns.map((f) => f.proname)).toEqual([
       'lcapix_account_org',
+      'lcapix_allocation_check',
       'lcapix_backfill_orgs',
       'lcapix_backfill_sites',
+      'lcapix_bill_open',
       'lcapix_books_user',
       'lcapix_check_balanced',
+      'lcapix_credit_applies',
+      'lcapix_credit_note_applies',
       'lcapix_entry_append_only',
       'lcapix_entry_balanced',
       'lcapix_entry_log_override',
       'lcapix_entry_post',
+      'lcapix_invoice_open',
       'lcapix_line_append_only',
+      'lcapix_match_check',
       'lcapix_member_joins_org',
       'lcapix_org_name',
       'lcapix_own_org',
       'lcapix_period_no_overlap',
       'lcapix_project_org',
+      'lcapix_void_only',
       'set_updated_at',
     ]);
   });

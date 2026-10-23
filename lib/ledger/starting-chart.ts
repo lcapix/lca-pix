@@ -88,6 +88,8 @@ export const STARTING_CHART: readonly StartingAccount[] = [
   a('6300', 'Professional fees', 'expense', 'SellingGeneralAndAdministrativeExpense'),
   a('6400', 'Office and other expenses', 'expense', 'SellingGeneralAndAdministrativeExpense'),
   a('6500', 'Depreciation, other', 'expense', 'Depreciation'),
+  // Fees a bank takes inside a payment or on its own (Phase 2e's statements).
+  a('6600', 'Bank charges', 'expense', 'SellingGeneralAndAdministrativeExpense'),
 
   a('7000', 'Interest expense', 'expense', 'InterestExpense'),
   a('7100', 'Other income and expense', 'expense', 'OtherNonoperatingIncomeExpense'),

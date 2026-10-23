@@ -10,6 +10,8 @@ import { newPassword } from './users';
 import { ROOT, pathParams } from './routes';
 import type { Caller, World } from './world';
 
+const OFX_EXAMPLE = readFileSync(path.join(ROOT, 'tests', 'fixtures', 'standards', 'ofx-2.0.1-stmtrs-example.xml'));
+
 export interface PermissionRow {
   id: string;
   method: string;
@@ -17,7 +19,7 @@ export interface PermissionRow {
   rule: string;
   params?: Record<string, string>;
   body?: unknown;
-  multipart?: 'notes_txt' | 'bom_csv' | 'equipment_csv';
+  multipart?: 'notes_txt' | 'bom_csv' | 'equipment_csv' | 'ofx_statement';
   expect: Record<string, number>;
   callers?: Record<string, number>;
   fresh?: keyof World['fresh'];
@@ -85,6 +87,18 @@ function resolveHandle(ref: string, ctx: BuildContext): string | number {
     '$P.books.costCenter': () => w.P.books.costCenter,
     '$P.books.meter': () => w.P.books.meter,
     '$P.books.plantAccount': () => w.P.books.plantAccount,
+    '$P.books.cash': () => w.P.books.cash,
+    '$P.books.revenue': () => w.P.books.revenue,
+    '$P.books.vendor': () => w.P.books.vendor,
+    '$P.books.customer': () => w.P.books.customer,
+    '$P.books.eurBank': () => w.P.books.eurBank,
+    '$P.books.usdBank': () => w.P.books.usdBank,
+    '$P.books.bill': () => w.P.books.bill,
+    '$P.books.voidBill': () => w.P.books.voidBill,
+    '$P.books.invoice': () => w.P.books.invoice,
+    '$P.books.payment': () => w.P.books.payment,
+    '$P.books.chequePayment': () => w.P.books.chequePayment,
+    '$P.books.bankLine': () => w.P.books.bankLine,
     '$P.base': () => w.P.base.id,
     '$P.base.product': () => w.P.base.product,
     '$P.base.machine': () => w.P.base.machine,
@@ -132,6 +146,10 @@ function multipart(name: NonNullable<PermissionRow['multipart']>, ctx: BuildCont
   } else if (name === 'bom_csv') {
     fd.append('file', new File(['Part,Material,Mass (kg)\nBody,Steel,0.35\nHandle,Steel,0.05\n'], 'bom.csv', { type: 'text/csv' }));
     fd.append('connector', 'bom');
+  } else if (name === 'ofx_statement') {
+    // The OFX 2.0.1 specification's statement example (tests/fixtures/standards).
+    fd.append('file', new File([OFX_EXAMPLE], 'statement.ofx', { type: 'application/x-ofx' }));
+    fd.append('format', 'ofx');
   } else {
     fd.append('file', new File(['Work center,Machine,kW\nWC1,Kiln,5\n'], 'equipment.csv', { type: 'text/csv' }));
     fd.append('connector', 'equipment');
