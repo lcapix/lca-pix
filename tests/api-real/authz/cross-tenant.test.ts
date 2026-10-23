@@ -77,6 +77,7 @@ beforeAll(async () => {
     '$P.books.meter': w.Q.books.meter,
     '$P.books.plantAccount': w.Q.books.plantAccount,
     '$P.books.cash': w.Q.books.cash,
+    '$P.books.salesTax': w.Q.books.salesTax,
     '$P.books.revenue': w.Q.books.revenue,
     '$P.books.vendor': w.Q.books.vendor,
     '$P.books.customer': w.Q.books.customer,

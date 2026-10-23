@@ -9,6 +9,7 @@
 import { z } from 'zod'
 import { money, sum, toDb, type Money } from '@/lib/exact-money'
 import { BooksError, cents, postEntry, reverseEntry, type Conn, type LineInput } from './books'
+import { taxDue } from './tax'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -99,7 +100,10 @@ export const InvoiceBody = z
     document_id: z.number().int().positive().nullable().optional(),
     memo: z.string().max(500).nullable().optional(),
     override_reason: z.string().trim().min(1).max(500).optional(),
-    lines: z.array(DocLine.omit({ kg_co2e: true })).min(1).max(500),
+    lines: z
+      .array(DocLine.omit({ kg_co2e: true }).extend({ tax_code_id: z.number().int().positive().nullable().optional() }).strict())
+      .min(1)
+      .max(500),
   })
   .strict()
 
@@ -225,15 +229,31 @@ export async function enterBill(conn: Conn, orgId: number, userId: number, b: z.
 export async function enterInvoice(conn: Conn, orgId: number, userId: number, v: z.infer<typeof InvoiceBody>): Promise<number> {
   const kind = v.kind ?? 'invoice'
   const currency = v.currency ?? 'USD'
-  const { lines, total } = totalOf(v.lines)
+  const { lines, total: net } = totalOf(v.lines)
+  // Sales tax per code named on the lines (migrate-205): a liability, credited
+  // on an invoice and debited on a credit note.
+  const taxes = await taxDue(conn, orgId, v.invoice_date, v.lines.map((l, i) => ({ tax_code_id: l.tax_code_id, money: lines[i].money })))
+  const total = sum([net, ...taxes.map((t) => t.amount)])!
   const control = await controlAccount(conn, orgId, 'receivable')
   const ref = `${kind === 'invoice' ? 'Invoice' : 'Credit note'} ${v.invoice_number}`
+  const taxLines: LineInput[] = taxes
+    .filter((t) => !t.amount.isZero())
+    .map((t) => ({
+      accountId: t.account_id,
+      currency,
+      memo: `${ref} tax at ${t.rate.times(100).toString()}% on ${toDb(t.base, 2)}`,
+      sourceLineKey: `${ref} tax ${t.tax_code_id}`,
+      ...(kind === 'invoice' ? { credit: toDb(t.amount.abs(), 2)! } : { debit: toDb(t.amount.abs(), 2)! }),
+    }))
   const entryId = await postEntry(conn, orgId, {
     postingDate: v.invoice_date,
     memo: `${ref}${v.memo ? `: ${v.memo}` : ''}`.slice(0, 500),
     documentId: v.document_id ?? null,
-    lines: documentEntryLines('receivable', kind === 'credit_note', control, currency, ref,
-      v.lines.map((l, i) => ({ ...l, money: lines[i].money })), total),
+    lines: [
+      ...documentEntryLines('receivable', kind === 'credit_note', control, currency, ref,
+        v.lines.map((l, i) => ({ ...l, money: lines[i].money })), total),
+      ...taxLines,
+    ],
   })
   const [r] = await conn.query(
     `INSERT INTO invoices (org_id, customer_id, kind, invoice_number, invoice_date, due_date, currency, total, applies_to_invoice_id, document_id, entry_id, memo, created_by)
@@ -242,6 +262,11 @@ export async function enterInvoice(conn: Conn, orgId: number, userId: number, v:
       v.document_id ?? null, entryId, v.memo ?? null, userId],
   )
   const invoiceId = Number((r as any).insertId)
+  for (const t of taxes) {
+    await conn.query(`INSERT INTO tax_lines (org_id, invoice_id, tax_code_id, base, rate, amount) VALUES (?, ?, ?, ?, ?, ?)`, [
+      orgId, invoiceId, t.tax_code_id, toDb(t.base, 2), toDb(t.rate, 6), toDb(t.amount, 2),
+    ])
+  }
   for (const [i, l] of v.lines.entries()) {
     await conn.query(
       `INSERT INTO invoice_lines (invoice_id, org_id, line_no, account_id, cost_center_id, description, amount, quantity, unit)

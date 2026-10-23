@@ -267,6 +267,7 @@ describe('schema after the baseline and every migration', () => {
       'payment_allocations: lcapix_allocation_check',
       'project: lcapix_project_org',
       'project_members: lcapix_member_joins_org',
+      'tax_codes: lcapix_tax_window',
     ]);
     const fns = await rows<any>(conn, `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' ORDER BY 1`);
     expect(fns.map((f) => f.proname)).toEqual([
@@ -291,6 +292,7 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_own_org',
       'lcapix_period_no_overlap',
       'lcapix_project_org',
+      'lcapix_tax_window',
       'lcapix_void_only',
       'set_updated_at',
     ]);

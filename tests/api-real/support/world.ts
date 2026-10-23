@@ -143,6 +143,7 @@ export interface Books {
   /** migrate-204, on the standards' examples: accounts, parties, bank accounts, documents, payments, a bank line. */
   cash: number;
   revenue: number;
+  salesTax: number;
   vendor: number;
   customer: number;
   eurBank: number;
@@ -221,6 +222,7 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
   return {
     cash: acc('1000'),
     revenue: acc('4000'),
+    salesTax: acc('2300'),
     vendor: Number(vendor),
     customer: Number(customer),
     eurBank: Number(eurBank),

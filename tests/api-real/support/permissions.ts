@@ -19,7 +19,7 @@ export interface PermissionRow {
   rule: string;
   params?: Record<string, string>;
   body?: unknown;
-  multipart?: 'notes_txt' | 'bom_csv' | 'equipment_csv' | 'ofx_statement';
+  multipart?: 'notes_txt' | 'bom_csv' | 'equipment_csv' | 'ofx_statement' | 'payroll_rfc4180';
   expect: Record<string, number>;
   callers?: Record<string, number>;
   fresh?: keyof World['fresh'];
@@ -88,6 +88,7 @@ function resolveHandle(ref: string, ctx: BuildContext): string | number {
     '$P.books.meter': () => w.P.books.meter,
     '$P.books.plantAccount': () => w.P.books.plantAccount,
     '$P.books.cash': () => w.P.books.cash,
+    '$P.books.salesTax': () => w.P.books.salesTax,
     '$P.books.revenue': () => w.P.books.revenue,
     '$P.books.vendor': () => w.P.books.vendor,
     '$P.books.customer': () => w.P.books.customer,
@@ -146,6 +147,12 @@ function multipart(name: NonNullable<PermissionRow['multipart']>, ctx: BuildCont
   } else if (name === 'bom_csv') {
     fd.append('file', new File(['Part,Material,Mass (kg)\nBody,Steel,0.35\nHandle,Steel,0.05\n'], 'bom.csv', { type: 'text/csv' }));
     fd.append('connector', 'bom');
+  } else if (name === 'payroll_rfc4180') {
+    // RFC 4180's own example CSV, which has no amounts: the importer refuses it
+    // (400) for anyone who reaches it. No payroll journal is made up.
+    fd.append('file', new File(['field_name,field_name,field_name\r\naaa,bbb,ccc\r\nzzz,yyy,xxx\r\n'], 'journal.csv', { type: 'text/csv' }));
+    fd.append('map', JSON.stringify({ account: 'field_name', debit: 'field_name', credit: 'field_name' }));
+    fd.append('pay_date', '2017-11-30');
   } else if (name === 'ofx_statement') {
     // The OFX 2.0.1 specification's statement example (tests/fixtures/standards).
     fd.append('file', new File([OFX_EXAMPLE], 'statement.ofx', { type: 'application/x-ofx' }));
