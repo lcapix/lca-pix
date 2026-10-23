@@ -168,6 +168,9 @@ export interface Books {
   location: number;
   /** migrate-210: IRS Pub 946's office furniture, $10,000, 7-year property, placed in service 2025-08-11, nothing posted. */
   asset: number;
+  /** migrate-211: a job opened 2024-03-01 with nothing on it; a cost run over 2024 (no capacities, so no activity rates). */
+  job: number;
+  run: number;
 }
 
 /** Set up `u`'s books and post one entry; `memo` is a secret of that tenant. */
@@ -260,7 +263,11 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
   const asset = (await created('/api/books/assets', {
     asset_name: 'Office furniture (IRS Pub 946 example)', acquired_on: '2025-08-11', cost: '10000.00', method: 'straight_line', life_months: 84, macrs_class: '7-year',
   }, 'asset')).asset_id;
+  const job = (await created('/api/books/jobs', { job_number: 'J-1', opened_on: '2024-03-01' }, 'job')).job_id;
+  const run = (await created('/api/books/allocation-runs', { period_from: '2024-01-01', period_to: '2024-12-31' }, 'run')).run_id;
   return {
+    job: Number(job),
+    run: Number(run),
     asset: Number(asset),
     item: Number(item),
     location: Number(location),

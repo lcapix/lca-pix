@@ -64,6 +64,8 @@ const DocLine = z
   .object({
     account_id: z.number().int().positive(),
     cost_center_id: z.number().int().positive().nullable().optional(),
+    // The job the line is for (migrate-211): a direct cost on a bill, revenue on an invoice.
+    job_id: z.number().int().positive().nullable().optional(),
     description: z.string().trim().max(500).nullable().optional(),
     amount,
     quantity: z.number().finite().nullable().optional(),
@@ -143,6 +145,7 @@ function documentEntryLines(
     return {
       accountId: l.account_id,
       costCenterId: l.cost_center_id ?? null,
+      jobId: l.job_id ?? null,
       debit: debit ? abs : undefined,
       credit: debit ? undefined : abs,
       currency,
@@ -234,9 +237,9 @@ export async function enterBill(
   const billId = Number((r as any).insertId)
   for (const [i, l] of b.lines.entries()) {
     await conn.query(
-      `INSERT INTO bill_lines (bill_id, org_id, line_no, account_id, cost_center_id, description, amount, quantity, unit, kg_co2e, charge_type)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [billId, orgId, i + 1, l.account_id, l.cost_center_id ?? null, l.description ?? null, toDb(lines[i].money, 2),
+      `INSERT INTO bill_lines (bill_id, org_id, line_no, account_id, cost_center_id, job_id, description, amount, quantity, unit, kg_co2e, charge_type)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [billId, orgId, i + 1, l.account_id, l.cost_center_id ?? null, l.job_id ?? null, l.description ?? null, toDb(lines[i].money, 2),
         l.quantity ?? null, l.quantity == null ? null : l.unit ?? null, l.kg_co2e ?? null, utility?.charge_types[i] ?? null],
     )
   }
@@ -287,9 +290,9 @@ export async function enterInvoice(conn: Conn, orgId: number, userId: number, v:
   }
   for (const [i, l] of v.lines.entries()) {
     await conn.query(
-      `INSERT INTO invoice_lines (invoice_id, org_id, line_no, account_id, cost_center_id, description, amount, quantity, unit)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [invoiceId, orgId, i + 1, l.account_id, l.cost_center_id ?? null, l.description ?? null, toDb(lines[i].money, 2),
+      `INSERT INTO invoice_lines (invoice_id, org_id, line_no, account_id, cost_center_id, job_id, description, amount, quantity, unit)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [invoiceId, orgId, i + 1, l.account_id, l.cost_center_id ?? null, l.job_id ?? null, l.description ?? null, toDb(lines[i].money, 2),
         l.quantity ?? null, l.quantity == null ? null : l.unit ?? null],
     )
   }

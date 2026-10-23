@@ -1454,6 +1454,16 @@ permissions:
   - {id: R165, method: POST, path: '/api/books/assets/{assetId}/dispose', params: {assetId: $P.books.asset}, rule: 'org owner or admin', body: {disposed_on: '2025-10-15', proceeds: '0.00'}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 400, padmin: 404}, not_found: 'Asset not found', note: 'refused until depreciation is posted through 2025-09-30 (400); others do not find it'}
   - {id: R166, method: GET, path: /api/books/depreciation-runs, rule: authenticated, expect: *A200}
   - {id: R167, method: POST, path: /api/books/depreciation-runs, rule: authenticated, body: {through: '2024-12-31'}, expect: *A201, note: 'each caller runs their own books; a second run posts nothing twice'}
+  # Job costing (migrate-211, V2 Phase 3f): hours charged at activity rates, jobs closed and reopened, margins, the gate's identity.
+  - {id: R168, method: GET, path: '/api/books/jobs/{jobId}', params: {jobId: $P.books.job}, rule: 'org owner or admin', expect: *OW200, not_found: 'Job not found'}
+  - {id: R169, method: POST, path: '/api/books/jobs/{jobId}/close', params: {jobId: $P.books.job}, rule: 'org owner or admin', body: {date: '2024-12-31'}, expect: *OW200, not_found: 'Job not found', note: 'P owner job has no hours waiting to be charged, so it closes; a closed job closing again is 400'}
+  - {id: R170, method: POST, path: '/api/books/jobs/{jobId}/reopen', params: {jobId: $P.books.job}, rule: 'org owner or admin', body: {date: '2024-12-31'}, expect: *OW200, not_found: 'Job not found'}
+  - {id: R171, method: GET, path: /api/books/job-hours, rule: authenticated, expect: *A200}
+  - {id: R172, method: POST, path: /api/books/job-hours, rule: 'org owner or admin', body: {job_id: $P.books.job, cost_center_id: $P.books.costCenter, work_date: '2024-03-04', quantity: 1, source: 'matrix probe'}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'P owner job and centre: other callers books refuse them (400)'}
+  - {id: R173, method: GET, path: /api/books/job-charges, rule: authenticated, expect: *A200}
+  - {id: R174, method: POST, path: /api/books/job-charges, rule: 'org owner or admin', body: {run_id: $P.books.run}, primary: body.run_id, expect: *OW201, not_found: 'Allocation run not found', note: 'P owner run has no activity rates, so nothing is charged; hours past a centre practical capacity are 400'}
+  - {id: R175, method: GET, path: /api/books/margins, rule: authenticated, expect: *A200}
+  - {id: R176, method: GET, path: '/api/books/cost-reconciliation?run_id={runId}', params: {runId: $P.books.run}, primary: query.runId, rule: 'org owner or admin', expect: *OW200, not_found: 'Allocation run not found', note: 'ledger = job costs + unused capacity + overhead, or the difference shown'}
   - {id: R81, method: GET, path: /api/orgs, rule: authenticated, expect: *A200, note: 'the caller own organisations and the current one'}
   - {id: R82, method: PUT, path: /api/orgs/current/settings, rule: authenticated, body: {currency: USD}, expect: *A200, note: 'each caller owns their own organisation, the current one until they switch; a member who is not owner or admin gets 403'}
   - {id: R83, method: GET, path: /api/orgs/current/settings, rule: authenticated, expect: *A200, note: 'read under row-level security (withOrg)'}

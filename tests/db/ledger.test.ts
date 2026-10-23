@@ -81,10 +81,12 @@ describe('the starting chart and the fiscal year', () => {
     expect(chart).toHaveLength(STARTING_CHART.length);
     expect(chart.every((a: any) => a.gaap_element)).toBe(true);
     expect(chart.find((a: any) => a.account_number === '1510')).toMatchObject({ account_type: 'asset', normal_balance: 'credit' });
-    // Every cost of goods account has its line, except 5010: a loss of stock (scrap, a count) reaches
-    // the form through year-end inventory, so a line of its own would count it twice.
+    // Every cost of goods account has its line, except those that move through inventory: 5010 (a loss
+    // of stock), 5050 (jobs delivered out of work in process) and 5900 (cost applied to jobs). They reach
+    // the form through year-end inventory, so a line of their own would count them twice.
+    const throughInventory = ['5010', '5050', '5900'];
     expect(chart.filter((a: any) => a.form_1125a_line !== null).map((a: any) => a.account_number)).toEqual(
-      chart.filter((a: any) => a.account_number.startsWith('5') && a.account_number !== '5010').map((a: any) => a.account_number),
+      chart.filter((a: any) => a.account_number.startsWith('5') && !throughInventory.includes(a.account_number)).map((a: any) => a.account_number),
     );
     expect(await as('ana', () => seedChart(conn as any, ana()))).toBe(0);
   });

@@ -1,6 +1,7 @@
 // Allocation runs on the books (V2 Phase 3b and 3c, migrate-208): the
 // period's pool read from the ledger (expense lines by cost centre and
-// account; kg CO2e for a carbon run), the organisation's active rules for the
+// account, less lines a job carries directly and the accounts that move cost
+// to jobs; kg CO2e for a carbon run), the organisation's active rules for the
 // basis in their order, the allocation (lib/costing/allocate.ts), and each
 // centre's activity rate where it has a practical capacity in force: its
 // pool over the capacity for the months of the period, with the capacity it
@@ -101,6 +102,16 @@ export function monthsIn(from: string, to: string): number {
   return (ty - fy) * 12 + (tm - fm) + 1
 }
 
+/**
+ * Accounts that only move cost between a centre and its jobs (cost applied to
+ * jobs, jobs delivered): never part of a centre's pool, or a run after the
+ * charges would count them against it.
+ */
+export async function transferAccounts(conn: Conn, orgId: number): Promise<number[]> {
+  const [s] = await rowsOf(conn, `SELECT applied_cost_account_id, jobs_delivered_account_id FROM org_settings WHERE org_id = ?`, [orgId])
+  return [s?.applied_cost_account_id, s?.jobs_delivered_account_id].filter((v) => v !== null && v !== undefined).map(Number)
+}
+
 /** Run the allocation for a period and keep it. Returns the stored run. */
 export async function runAllocation(conn: Conn, orgId: number, userId: number, body: z.infer<typeof RunBody>) {
   const basis = body.basis ?? 'cost'
@@ -112,13 +123,15 @@ export async function runAllocation(conn: Conn, orgId: number, userId: number, b
         ? `SELECT l.cost_center_id, l.account_id, l.currency, SUM(l.debit) - SUM(l.credit) AS amount
              FROM journal_lines l JOIN journal_entries e ON e.entry_id = l.entry_id JOIN gl_accounts a ON a.account_id = l.account_id
             WHERE l.org_id = ? AND a.account_type = 'expense' AND e.posting_date BETWEEN ?::date AND ?::date
+              AND l.job_id IS NULL AND l.account_id <> ALL(?::integer[])
             GROUP BY l.cost_center_id, l.account_id, l.currency`
         : // Expense lines only, as for cost: carbon still in stock or in a job's work in process is not the period's to allocate.
           `SELECT l.cost_center_id, l.account_id, 'kg CO2e' AS currency, SUM(l.kg_co2e) AS amount
              FROM journal_lines l JOIN journal_entries e ON e.entry_id = l.entry_id JOIN gl_accounts a ON a.account_id = l.account_id
             WHERE l.org_id = ? AND a.account_type = 'expense' AND l.kg_co2e IS NOT NULL AND e.posting_date BETWEEN ?::date AND ?::date
+              AND l.job_id IS NULL AND l.account_id <> ALL(?::integer[])
             GROUP BY l.cost_center_id, l.account_id`,
-      [orgId, body.period_from, body.period_to],
+      [orgId, body.period_from, body.period_to, await transferAccounts(conn, orgId)],
     )
   )
     .map((r) => ({ cost_center_id: Number(r.cost_center_id), account_id: Number(r.account_id), currency: String(r.currency), amount: toDb(money(String(r.amount)), basis === 'cost' ? 2 : 3)! }))

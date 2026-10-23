@@ -1,14 +1,14 @@
-// GET, POST /api/books/jobs: customer orders (D6, minimal: a customer, a
-// quantity, its facility) with what is on each so far: work in process from
-// the ledger and the stock issued to it, uncounted carbon flagged (V2
-// Phase 3d; Phase 3f adds revenue, hours and margin).
+// GET, POST /api/books/jobs: customer orders (D6: a customer, a quantity,
+// its facility) with what is on each: work in process, cost, revenue and
+// margin by currency, hours charged and not, rework, the stock issued (its
+// uncounted carbon flagged) and a customer's material (V2 Phases 3d, 3f).
 
 import { NextRequest, NextResponse } from 'next/server';
 import { readJson } from '@/lib/http';
 import { parseBody } from '@/lib/ledger/requests';
 import { withBooks } from '@/lib/ledger/books';
 import { bad, booksCaller, booksError, isDate } from '@/lib/ledger/http';
-import { addJob, JobBody, listJobs } from '@/lib/costing/inventory';
+import { addJob, JobBody, listJobs } from '@/lib/costing/jobs';
 
 export async function GET(request: NextRequest) {
   try {

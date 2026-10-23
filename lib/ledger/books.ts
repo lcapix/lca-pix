@@ -252,11 +252,14 @@ export async function reverseEntry(conn: Conn, orgId: number, entryId: number, p
     `SELECT 'stock' AS by FROM stock_moves WHERE org_id = ? AND entry_id = ?
      UNION ALL SELECT 'stock' FROM stock_revaluations WHERE org_id = ? AND entry_id = ?
      UNION ALL SELECT 'asset' FROM asset_depreciation WHERE org_id = ? AND entry_id = ?
-     UNION ALL SELECT 'asset' FROM assets WHERE org_id = ? AND disposal_entry_id = ? LIMIT 1`,
-    [orgId, entryId, orgId, entryId, orgId, entryId, orgId, entryId],
+     UNION ALL SELECT 'asset' FROM assets WHERE org_id = ? AND disposal_entry_id = ?
+     UNION ALL SELECT 'job' FROM job_charges WHERE org_id = ? AND entry_id = ?
+     UNION ALL SELECT 'job' FROM job_closings WHERE org_id = ? AND (entry_id = ? OR reopen_entry_id = ?) LIMIT 1`,
+    [orgId, entryId, orgId, entryId, orgId, entryId, orgId, entryId, orgId, entryId, orgId, entryId, entryId],
   )
   if (owned?.by === 'stock') throw new BooksError('A stock move posted this entry: record a return, a count or scrap instead, so the stock and the ledger stay equal.')
-  if (owned) throw new BooksError('The asset register posted this entry (depreciation or a disposal): it is not reversed by hand, so the register and the ledger stay equal.')
+  if (owned?.by === 'asset') throw new BooksError('The asset register posted this entry (depreciation or a disposal): it is not reversed by hand, so the register and the ledger stay equal.')
+  if (owned) throw new BooksError("Job costing posted this entry (hours charged, a job closed or reopened): it is not reversed by hand; reopen the job instead.")
   const lines = await rowsOf(
     conn,
     `SELECT account_id, cost_center_id, job_id, debit, credit, currency, quantity, unit, kg_co2e, memo FROM journal_lines WHERE entry_id = ? AND org_id = ? ORDER BY line_id`,

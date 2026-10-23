@@ -61,7 +61,7 @@ async function accounts(conn: Conn, orgId: number) {
   }
 }
 
-// ── items, locations, jobs ────────────────────────────────────────────────
+// ── items and locations (jobs: lib/costing/jobs.ts) ──────────────────────
 
 export const ItemBody = z
   .object({
@@ -150,93 +150,6 @@ export async function listLocations(conn: Conn, orgId: number) {
     [orgId],
   )
   return rows.map((r) => ({ location_id: Number(r.location_id), location_name: String(r.location_name), cost_center_id: Number(r.cost_center_id), facility_id: Number(r.facility_id), is_active: flag(r.is_active) }))
-}
-
-export const JobBody = z
-  .object({
-    job_number: z.string().trim().min(1).max(40),
-    facility_id: id.optional(),
-    customer_id: id.nullable().optional(),
-    description: z.string().trim().min(1).max(255).nullable().optional(),
-    quantity: z.number().positive().nullable().optional(),
-    unit: z.string().trim().min(1).max(20).nullable().optional(),
-    opened_on: date,
-  })
-  .strict()
-
-export async function addJob(conn: Conn, orgId: number, b: z.infer<typeof JobBody>): Promise<number> {
-  if ((b.quantity == null) !== (b.unit == null)) throw new BooksError("A job's quantity comes with its unit.")
-  let facility = b.facility_id ?? null
-  if (facility === null) {
-    const [f] = await rowsOf(
-      conn,
-      `SELECT c.facility_id FROM org_settings s JOIN cost_centers c ON c.cost_center_id = s.default_cost_center_id AND c.org_id = s.org_id WHERE s.org_id = ?`,
-      [orgId],
-    )
-    if (!f) throw new BooksError('Name the facility that runs this job.')
-    facility = Number(f.facility_id)
-  }
-  const [r] = await conn.query(
-    `INSERT INTO jobs (org_id, facility_id, customer_id, job_number, description, quantity, unit, opened_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, facility, b.customer_id ?? null, b.job_number, b.description ?? null, b.quantity ?? null, b.unit ?? null, b.opened_on],
-  )
-  return Number((r as any).insertId)
-}
-
-/** Jobs with what is on them so far: work in process from the ledger, and the stock issued (counted and uncounted carbon). */
-export async function listJobs(conn: Conn, orgId: number, jobId?: number) {
-  const jobs = await rowsOf(
-    conn,
-    `SELECT job_id, facility_id, customer_id, job_number, description, quantity, unit, status, opened_on::text AS opened_on, closed_on::text AS closed_on
-       FROM jobs WHERE org_id = ? AND (?::integer IS NULL OR job_id = ?::integer) ORDER BY opened_on DESC, job_id DESC`,
-    [orgId, jobId ?? null, jobId ?? null],
-  )
-  if (!jobs.length) return []
-  const ids = jobs.map((j) => Number(j.job_id))
-  const ledger = await rowsOf(
-    conn,
-    `SELECT job_id, currency, SUM(debit) - SUM(credit) AS cost, SUM(kg_co2e) AS kg FROM journal_lines
-      WHERE org_id = ? AND job_id = ANY(?::integer[]) GROUP BY job_id, currency`,
-    [orgId, ids],
-  )
-  const material = await rowsOf(
-    conn,
-    `SELECT m.job_id, m.item_id, i.item_name, i.stock_unit, i.owner,
-            -SUM(m.quantity) AS quantity, -SUM(m.value) AS value, -SUM(m.kg_co2e) AS kg, -SUM(m.uncounted_quantity) AS uncounted
-       FROM stock_moves m JOIN stock_items i ON i.item_id = m.item_id AND i.org_id = m.org_id
-      WHERE m.org_id = ? AND m.job_id = ANY(?::integer[]) GROUP BY m.job_id, m.item_id, i.item_name, i.stock_unit, i.owner ORDER BY i.item_name`,
-    [orgId, ids],
-  )
-  const text = (v: unknown, places: number) => (v === null || v === undefined ? null : toDb(money(String(v)), places))
-  return jobs.map((j) => {
-    const jid = Number(j.job_id)
-    const mat = material.filter((m) => Number(m.job_id) === jid)
-    return {
-      job_id: jid,
-      job_number: String(j.job_number),
-      facility_id: Number(j.facility_id),
-      customer_id: j.customer_id === null ? null : Number(j.customer_id),
-      description: j.description ?? null,
-      quantity: j.quantity === null ? null : String(j.quantity),
-      unit: j.unit ?? null,
-      status: String(j.status),
-      opened_on: String(j.opened_on),
-      closed_on: j.closed_on ?? null,
-      work_in_process: ledger.filter((l) => Number(l.job_id) === jid).map((l) => ({ currency: String(l.currency), cost: text(l.cost, 2)!, kg_co2e: text(l.kg, 3) })),
-      material: mat.map((m) => ({
-        item_id: Number(m.item_id),
-        item_name: String(m.item_name),
-        unit: String(m.stock_unit),
-        customer_owned: String(m.owner) === 'customer',
-        quantity: text(m.quantity, 6)!,
-        value: text(m.value, 2),
-        kg_co2e: text(m.kg, 3),
-        // Issued with no carbon behind it: flagged, never counted as zero.
-        uncounted_quantity: text(m.uncounted, 6)!,
-      })),
-      carbon_uncounted: mat.some((m) => !money(String(m.uncounted))!.isZero()),
-    }
-  })
 }
 
 // ── the chain ─────────────────────────────────────────────────────────────

@@ -76,6 +76,9 @@ export const STARTING_CHART: readonly StartingAccount[] = [
   // Scrap, counts and the reset of an average after stock below zero (Phase 3d). No line of its own
   // on Form 1125-A: a loss of stock reaches it through the year-end inventory (line 7) (inferred).
   a('5010', 'Inventory adjustments and scrap', 'expense', 'CostOfGoodsAndServicesSold'),
+  // Job costing (Phase 3f): a closed job's work in process, delivered. No Form 1125-A line: work in
+  // process is inventory, so it reaches the form through the year's inventory (inferred).
+  a('5050', 'Jobs delivered (closed out of work in process)', 'expense', 'CostOfGoodsAndServicesSold'),
   a('5100', 'Production labor', 'expense', 'CostOfGoodsAndServicesSold', 3),
   a('5200', 'Electricity, energy', 'expense', 'CostOfGoodsAndServicesSold', 5),
   a('5210', 'Electricity, demand', 'expense', 'CostOfGoodsAndServicesSold', 5),
@@ -86,6 +89,9 @@ export const STARTING_CHART: readonly StartingAccount[] = [
   a('5600', 'Wastewater permits and lab tests', 'expense', 'CostOfGoodsAndServicesSold', 5),
   a('5700', 'Production maintenance and repairs', 'expense', 'CostOfGoodsAndServicesSold', 5),
   a('5800', 'Depreciation, production equipment', 'expense', 'CostOfGoodsAndServicesSold', 5),
+  // Hours charged to jobs at activity rates (Phase 3f), against the centre's cost: a contra account,
+  // so a centre keeps what it did not charge (unused capacity). No Form 1125-A line, as for 5050.
+  a('5900', 'Production cost applied to jobs', 'expense', 'CostOfGoodsAndServicesSold', undefined, true),
 
   a('6000', 'Office wages', 'expense', 'SellingGeneralAndAdministrativeExpense'),
   a('6100', 'Rent', 'expense', 'SellingGeneralAndAdministrativeExpense'),
@@ -95,6 +101,9 @@ export const STARTING_CHART: readonly StartingAccount[] = [
   a('6500', 'Depreciation, other', 'expense', 'Depreciation'),
   // Fees a bank takes inside a payment or on its own (Phase 2e's statements).
   a('6600', 'Bank charges', 'expense', 'SellingGeneralAndAdministrativeExpense'),
+  // A customer's invoice written off (a credit note to it; Phase 3f). "Accounts Receivable, Credit Loss
+  // Expense (Reversal)", read from SEC's XBRL frames API on 2026-10-23 (1,998 filers in CY2024).
+  a('6700', 'Bad debts written off', 'expense', 'ProvisionForDoubtfulAccounts'),
 
   a('7000', 'Interest expense', 'expense', 'InterestExpense'),
   a('7100', 'Other income and expense', 'expense', 'OtherNonoperatingIncomeExpense'),

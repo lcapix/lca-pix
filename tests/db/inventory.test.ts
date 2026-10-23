@@ -19,7 +19,8 @@ import { createAccount } from './support/world';
 import { openFiscalYear, postEntry, reverseEntry, seedChart } from '@/lib/ledger/books';
 import { seedSite } from '@/lib/ledger/sites';
 import { addParty, ensureControlAccounts } from '@/lib/ledger/payables';
-import { addItem, addJob, addLocation, ensureStockAccounts, listJobs, onHand, receiveStock, recordMove } from '@/lib/costing/inventory';
+import { addItem, addLocation, ensureStockAccounts, onHand, receiveStock, recordMove } from '@/lib/costing/inventory';
+import { addJob, listJobs } from '@/lib/costing/jobs';
 import { setBooksSettings } from '@/lib/ledger/settings';
 import { runAllocation } from '@/lib/costing/runs';
 
