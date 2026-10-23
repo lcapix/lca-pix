@@ -1,0 +1,76 @@
+{
+  "standard": "GHG Protocol Corporate Accounting and Reporting Standard (revised edition), chapter 9",
+  "organization": "the test organisation",
+  "consolidation_approach": "operational control",
+  "facilities": [
+    {
+      "facility_id": 1,
+      "name": "Main site",
+      "naics": "332813",
+      "grid_region": "RFCW"
+    }
+  ],
+  "reporting_period": {
+    "from": "2024-01-01",
+    "to": "2024-12-31"
+  },
+  "scope_1": {
+    "t_co2e": "204.224484",
+    "by_gas_t": {
+      "CO2": "204.015700",
+      "CH4": "0.003845",
+      "N2O": "0.000385",
+      "HFCs": null,
+      "PFCs": null,
+      "SF6": null,
+      "NF3": null
+    },
+    "not_split_by_gas_t": null,
+    "by_activity": [
+      {
+        "activity": "naturalGas",
+        "t_co2e": "204.224484"
+      }
+    ]
+  },
+  "scope_2": {
+    "location_based": {
+      "t_co2e": "193.969293",
+      "by_gas_t": {
+        "CO2": "192.985202",
+        "CH4": "0.015036",
+        "N2O": "0.002118",
+        "HFCs": null,
+        "PFCs": null,
+        "SF6": null,
+        "NF3": null
+      },
+      "not_split_by_gas_t": null,
+      "by_activity": [
+        {
+          "activity": "electricity",
+          "t_co2e": "193.969293"
+        }
+      ]
+    },
+    "market_based": null,
+    "market_based_note": "Not computed: it needs the utility's own emission rate or the plant's contractual instruments (GHG Protocol Scope 2 Guidance)."
+  },
+  "scope_3": {
+    "category_1_purchased_goods_t_co2e": "0.000000",
+    "note": "Optional under the Standard; stock received with its carbon only."
+  },
+  "biogenic_co2_t": null,
+  "biogenic_note": "No biologically sequestered carbon among the activities counted.",
+  "base_year": null,
+  "base_year_note": "No base year chosen yet.",
+  "methodologies": {
+    "gwp": "IPCC AR6 100-year GWPs, GHG Protocol \"Global Warming Potential Values\" v2.0 (2024-08-07); combustion methane at the non-fossil value per its guidance",
+    "calculation": "Activity data from the plant's bills times published emission factors, gas by gas, combined at the GWPs above.",
+    "emission_factor_sources": [
+      "EPA GHG Emission Factors Hub, last modified January 15, 2025, Table 1: Natural Gas",
+      "EPA eGRID2023 (January 2025), subregion total output emission rates, from EPA GHG Emission Factors Hub, last modified January 15, 2025, Table 6: RFC West"
+    ]
+  },
+  "exclusions": []
+}

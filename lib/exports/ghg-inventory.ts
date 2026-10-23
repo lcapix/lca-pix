@@ -1,0 +1,82 @@
+// A facility inventory as the GHG Protocol Corporate Standard asks it to be
+// reported (revised edition, chapter 9, "Reporting GHG emissions": the
+// required information), for one organisation and period (V2 Phase 7):
+// scopes 1 and 2 apart, each in tonnes CO2e and gas by gas (CO2, CH4, N2O;
+// HFCs, PFCs, SF6 and NF3 where the activities emit them, none here), the
+// consolidation approach, the period, the methods and factor sources, what
+// is left out and why, the base year if one is chosen. Scope 2 is location-
+// based; the market-based figure the Scope 2 Guidance also asks for needs the
+// utility's own rate or the plant's contracts and is said not computed.
+//
+// The GHG Protocol publishes no machine-readable schema; the shape here is
+// checked against its required-information list as written down in
+// tests/fixtures/standards/ghg-protocol-ch9.schema.json (ours, citing it).
+
+import { money, toDb, type Money } from '@/lib/exact-money'
+import { type Conn } from '@/lib/ledger/books'
+import { GWP_AR6 } from '@/lib/carbon/factors'
+import { facilityInventory } from '@/lib/carbon/emissions'
+
+const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
+  const [rows] = await conn.query(sql, params)
+  return rows as any[]
+}
+const zero = () => money(0)!
+const t = (kg: Money) => toDb(kg.div(1000), 6)!
+
+export async function ghgInventory(conn: Conn, orgId: number, q: { from: string; to: string; consolidation: 'operational control' | 'financial control' | 'equity share'; base_year?: number | null }) {
+  const [org] = await rowsOf(conn, `SELECT org_name FROM organizations WHERE org_id = ?`, [orgId])
+  const facilities = await rowsOf(conn, `SELECT facility_id, facility_name, naics_code, region_code FROM facilities WHERE org_id = ? ORDER BY facility_id`, [orgId])
+  // Each posting's gases: its quantity in the factor's unit times the factor's kg of each gas.
+  const postings = await rowsOf(
+    conn,
+    `SELECT p.scope, p.activity, p.quantity, p.kg_co2e, f.co2_kg, f.ch4_kg, f.n2o_kg, f.co2e_kg, f.source
+       FROM emission_postings p JOIN ghg_factors f ON f.factor_id = p.factor_id AND f.org_id = p.org_id
+       JOIN journal_lines jl ON jl.line_id = p.source_line_id AND jl.org_id = p.org_id
+       JOIN journal_entries e ON e.entry_id = jl.entry_id AND e.org_id = jl.org_id
+      WHERE p.org_id = ? AND p.reversed_by_run_id IS NULL AND e.posting_date BETWEEN ?::date AND ?::date`,
+    [orgId, q.from, q.to],
+  )
+  const scope = (n: number) => {
+    const mine = postings.filter((p) => Number(p.scope) === n)
+    const gas = (k: 'co2_kg' | 'ch4_kg' | 'n2o_kg') => mine.reduce((s, p) => (p[k] === null ? s : s.plus(money(String(p.quantity))!.times(money(String(p[k]))!))), zero())
+    const unsplit = mine.filter((p) => p.co2e_kg !== null).reduce((s, p) => s.plus(money(String(p.kg_co2e))!), zero())
+    const total = mine.reduce((s, p) => s.plus(money(String(p.kg_co2e))!), zero())
+    const byActivity = [...new Set(mine.map((p) => String(p.activity)))].map((a) => ({
+      activity: a,
+      t_co2e: t(mine.filter((p) => String(p.activity) === a).reduce((s, p) => s.plus(money(String(p.kg_co2e))!), zero())),
+    }))
+    return {
+      t_co2e: t(total),
+      by_gas_t: { CO2: t(gas('co2_kg')), CH4: t(gas('ch4_kg')), N2O: t(gas('n2o_kg')), HFCs: null, PFCs: null, SF6: null, NF3: null },
+      not_split_by_gas_t: unsplit.isZero() ? null : t(unsplit),
+      by_activity: byActivity,
+    }
+  }
+  const inv = await facilityInventory(conn, orgId, { from: q.from, to: q.to })
+  const sources = [...new Set(postings.map((p) => String(p.source)))].sort()
+  return {
+    standard: 'GHG Protocol Corporate Accounting and Reporting Standard (revised edition), chapter 9',
+    organization: org?.org_name ?? null,
+    consolidation_approach: q.consolidation,
+    facilities: facilities.map((f) => ({ facility_id: Number(f.facility_id), name: String(f.facility_name), naics: f.naics_code ?? null, grid_region: f.region_code ?? null })),
+    reporting_period: { from: q.from, to: q.to },
+    scope_1: scope(1),
+    scope_2: {
+      location_based: scope(2),
+      market_based: null,
+      market_based_note: "Not computed: it needs the utility's own emission rate or the plant's contractual instruments (GHG Protocol Scope 2 Guidance).",
+    },
+    scope_3: { category_1_purchased_goods_t_co2e: t(money(inv.scope_3.category_1_purchased_goods.kg_co2e)!), note: 'Optional under the Standard; stock received with its carbon only.' },
+    biogenic_co2_t: null,
+    biogenic_note: 'No biologically sequestered carbon among the activities counted.',
+    base_year: q.base_year ? { year: q.base_year } : null,
+    base_year_note: q.base_year ? null : 'No base year chosen yet.',
+    methodologies: {
+      gwp: GWP_AR6.source,
+      calculation: 'Activity data from the plant\'s bills times published emission factors, gas by gas, combined at the GWPs above.',
+      emission_factor_sources: sources,
+    },
+    exclusions: inv.uncounted.map((u) => ({ what: u.what, reason: u.reason })),
+  }
+}

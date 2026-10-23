@@ -1,0 +1,19 @@
+{
+  "jsonschema": "4.25.1",
+  "results": [
+    {
+      "file": "ghg-wv0661.json",
+      "sha256": "5f65083ef0259ffb512b8d04e138288343e28385b917e7f6cbde7edd819e6804",
+      "schema": "GHG Protocol chapter 9 required information (as written down by LCAPIX)",
+      "valid": true,
+      "errors": []
+    },
+    {
+      "file": "pact-wv0661.json",
+      "sha256": "d169881f8baa8e9608e2abc551a9a9a50ef944913838b25d5bc54fc870eda5fc",
+      "schema": "WBCSD PACT 3.0.3 ProductFootprint (published)",
+      "valid": true,
+      "errors": []
+    }
+  ]
+}
