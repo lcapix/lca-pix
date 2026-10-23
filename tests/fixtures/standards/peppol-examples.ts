@@ -105,3 +105,26 @@ export function billLines(doc: PeppolDocument, accounts: { goods: number; charge
     { account_id: accounts.tax, amount: doc.taxAmount, description: 'VAT' },
   ]
 }
+
+/**
+ * Peppol BIS Ordering 3.0, Order use case 1 (UC1_Order.xml, OpenPEPPOL
+ * poacc-upgrade-3, rules/examples/Order use cases; read 2026-10-23, kept in
+ * peppol-order-uc1.xml): order 1 of 2013-07-01 from City Hospital to The
+ * Supplier AB, three numbered articles, 115 EUR before 28.75 of tax.
+ */
+export const ORDER_UC1 = {
+  file: 'peppol-order-uc1.xml',
+  id: '1',
+  issueDate: '2013-07-01',
+  currency: 'EUR',
+  buyer: 'City Hospital',
+  seller: 'The Supplier AB',
+  lines: [
+    { id: '1', quantity: 10, unitCode: 'NAR', amount: '40', itemName: 'Brown sauce' },
+    { id: '2', quantity: 5, unitCode: 'NAR', amount: '30', itemName: 'White sauce' },
+    { id: '3', quantity: 15, unitCode: 'NAR', amount: '45', itemName: 'Pepper sauce' },
+  ],
+  lineExtensionAmount: '115',
+  taxAmount: '28.75',
+  payableAmount: '143.75',
+} as const

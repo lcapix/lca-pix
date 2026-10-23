@@ -31,11 +31,13 @@ export async function POST(request: NextRequest) {
     const parsed = parseBody(BillBody, json.body);
     if (!parsed.ok) return bad(parsed.error);
     const orgId = caller.org.org_id;
-    const id = await withBooks(caller.userId, orgId, (conn) => enterBill(conn, orgId, caller.userId, parsed.data), {
+    const out = { findings: [] as unknown[] };
+    const id = await withBooks(caller.userId, orgId, (conn) => enterBill(conn, orgId, caller.userId, parsed.data, undefined, out as any), {
       overrideReason: parsed.data.override_reason,
     });
     const [bill] = await withBooks(caller.userId, orgId, (conn) => listDocuments(conn, orgId, 'bill', id));
-    return NextResponse.json({ success: true, bill }, { status: 201 });
+    // Budget findings that warn: the bill is in, and the person hears what it did to the budget.
+    return NextResponse.json({ success: true, bill, budget_findings: out.findings }, { status: 201 });
   } catch (error: any) {
     if (error instanceof DuplicateDocument) return NextResponse.json({ error: error.message, duplicate_of: error.first }, { status: 409 });
     return booksError(error, 'enter the bill');

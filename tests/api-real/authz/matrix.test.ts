@@ -118,9 +118,9 @@ async function runCell(row: PermissionRow, caller: Caller, expected: number) {
 }
 
 describe('permissions matrix (docs/flows/flows.yaml)', () => {
-  it('has 187 rows covering 184 route x method pairs', () => {
-    expect(rows).toHaveLength(187);
-    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(184);
+  it('has 201 rows covering 198 route x method pairs', () => {
+    expect(rows).toHaveLength(201);
+    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(198);
   });
 
   for (const row of rows) {

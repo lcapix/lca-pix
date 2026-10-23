@@ -30,7 +30,7 @@ import {
 } from './users';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { BASE_EXAMPLE, billLines, VAT_CATEGORY_S } from '../../fixtures/standards/peppol-examples';
+import { ORDER_UC1, BASE_EXAMPLE, billLines, VAT_CATEGORY_S } from '../../fixtures/standards/peppol-examples';
 
 export const ROLES = ['anon', 'nonmem', 'viewer', 'editor', 'adminm', 'owner', 'padmin'] as const;
 export type Role = (typeof ROLES)[number];
@@ -173,6 +173,11 @@ export interface Books {
   run: number;
   /** migrate-212: a should-cost sheet pricing one kWh at EIA's US industrial average. */
   sheet: number;
+  /** migrate-214: DOE ITAC WV0661 recommendation 5 as a candidate; Peppol order UC1 (The Supplier AB) on its own; WVDEP's top annual permit fee. */
+  initiative: number;
+  orderVendor: number;
+  po: number;
+  obligation: number;
 }
 
 /** Set up `u`'s books and post one entry; `memo` is a secret of that tenant. */
@@ -271,7 +276,25 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
     name: 'One kWh at the US industrial average', unit: '1 kWh', as_of: '2024-12-31',
     lines: [{ section: 'energy', name: 'Electricity', quantity: 1, unit: 'kWh', price_from: { kind: 'market', what: 'electricity' } }],
   }, 'sheet')).sheet_id;
+  const [initiative] = (await created('/api/books/initiatives/itac', {
+    assessment: 'WV0661',
+    recommendations: [{ superId: 'WV066105', arc: 2.4236, implemented: true, costCents: 47300, capitalCents: 35000, otherCents: 12300, resources: [{ code: 'EC', conserved: 7138, savedCents: 73700 }, { code: 'ED', conserved: 41, savedCents: 44700 }] }],
+  }, 'loaded')).map((l: any) => l.initiative_id);
+  const orderVendor = (await created('/api/books/vendors', { name: ORDER_UC1.seller }, 'vendor')).id;
+  const po = (await created('/api/books/purchase-orders', {
+    vendor_id: orderVendor, po_number: ORDER_UC1.id, po_date: ORDER_UC1.issueDate, currency: ORDER_UC1.currency,
+    lines: ORDER_UC1.lines.map((l) => ({ description: l.itemName, account_id: acc('5000'), kind: 'other', quantity: l.quantity, unit: l.unitCode, amount: l.amount })),
+  }, 'purchase_order')).po_id;
+  const obligation = (await created('/api/books/obligations', {
+    obligation_name: 'WV/NPDES individual permit, annual fee', kind: 'permit', authority: 'WVDEP', amount: '5000.00', every_months: 12,
+    starts_on: '2024-07-01', ends_on: '2029-06-30', end_basis: 'NPDES permit term, at most five years (40 CFR 122.46(a))',
+    source: 'WVDEP: annual permit fees $50 to $5,000 (the top of the range)',
+  }, 'obligation')).obligation_id;
   return {
+    initiative: Number(initiative),
+    orderVendor: Number(orderVendor),
+    po: Number(po),
+    obligation: Number(obligation),
     sheet: Number(sheet),
     job: Number(job),
     run: Number(run),

@@ -253,6 +253,7 @@ describe('schema after the baseline and every migration', () => {
     // migrate-209 (stock): a move's own facts are never edited and a move is never deleted.
     // migrate-210 (assets): an asset's usage spans never overlap.
     // migrate-213 (carbon): two factors for one activity, region and unit are never in force on one day.
+    // migrate-214 (initiatives): a budget revision is never edited, and an approved one never deleted.
     expect(triggers.filter((r) => r.fn !== 'set_updated_at').map((r) => `${r.t}: ${r.fn}`)).toEqual([
       'account: lcapix_account_org',
       'asset_usage: lcapix_usage_window',
@@ -262,6 +263,7 @@ describe('schema after the baseline and every migration', () => {
       'center_capacity: lcapix_capacity_window',
       'fiscal_periods: lcapix_period_no_overlap',
       'ghg_factors: lcapix_factor_window',
+      'initiative_budgets: lcapix_budget_revision',
       'invoices: lcapix_credit_note_applies',
       'invoices: lcapix_void_only',
       'journal_entries: lcapix_entry_append_only',
@@ -285,6 +287,7 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_backfill_sites',
       'lcapix_bill_open',
       'lcapix_books_user',
+      'lcapix_budget_revision',
       'lcapix_capacity_window',
       'lcapix_check_balanced',
       'lcapix_credit_applies',

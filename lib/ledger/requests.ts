@@ -57,6 +57,7 @@ export const EntryBody = z
             /** None: the organisation's default cost centre. */
             cost_center_id: z.number().int().positive().nullable().optional(),
             job_id: z.number().int().positive().nullable().optional(),
+            initiative_id: z.number().int().positive().nullable().optional(),
             debit: amount.optional(),
             credit: amount.optional(),
             currency: z.string().regex(/^[A-Z]{3}$/, 'a three-letter currency code').optional(),

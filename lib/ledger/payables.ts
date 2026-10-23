@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { money, sum, toDb, type Money } from '@/lib/exact-money'
 import { BooksError, cents, postEntry, reverseEntry, type Conn, type LineInput } from './books'
 import { taxDue } from './tax'
+import { budgetCheck, type BudgetFinding } from '@/lib/projects/initiatives'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -66,6 +67,9 @@ const DocLine = z
     cost_center_id: z.number().int().positive().nullable().optional(),
     // The job the line is for (migrate-211): a direct cost on a bill, revenue on an invoice.
     job_id: z.number().int().positive().nullable().optional(),
+    // A bill's line against a purchase order line, and the initiative it is for (migrate-214).
+    po_line_id: z.number().int().positive().nullable().optional(),
+    initiative_id: z.number().int().positive().nullable().optional(),
     description: z.string().trim().max(500).nullable().optional(),
     amount,
     quantity: z.number().finite().nullable().optional(),
@@ -146,6 +150,7 @@ function documentEntryLines(
       accountId: l.account_id,
       costCenterId: l.cost_center_id ?? null,
       jobId: l.job_id ?? null,
+      initiativeId: (l as any).initiative_id ?? null,
       debit: debit ? abs : undefined,
       credit: debit ? undefined : abs,
       currency,
@@ -211,6 +216,8 @@ export async function enterBill(
   userId: number,
   b: z.infer<typeof BillBody>,
   utility?: UtilityFields,
+  /** Budget findings that warn (a stop refuses the bill), for the caller to show. */
+  out?: { findings: BudgetFinding[] },
 ): Promise<number> {
   const kind = b.kind ?? 'bill'
   const currency = b.currency ?? 'USD'
@@ -219,6 +226,30 @@ export async function enterBill(
   if (dup) throw new DuplicateDocument({ bill_id: Number(dup.bill_id), bill_date: dup.bill_date, total: toDb(money(dup.total), 2)! })
   const control = await controlAccount(conn, orgId, 'payable')
   const ref = `${kind === 'bill' ? 'Bill' : 'Credit memo'} ${b.bill_number}`
+  // A line against a purchase order takes the order's initiative; the order is the vendor's, open, in this currency.
+  const poLines = b.lines.filter((l) => l.po_line_id != null).map((l) => Number(l.po_line_id))
+  const orders = poLines.length
+    ? await rowsOf(
+        conn,
+        `SELECT pl.po_line_id, po.vendor_id, po.status, po.currency, po.initiative_id, po.po_number FROM po_lines pl
+           JOIN purchase_orders po ON po.po_id = pl.po_id AND po.org_id = pl.org_id WHERE pl.org_id = ? AND pl.po_line_id = ANY(?::integer[])`,
+        [orgId, poLines],
+      )
+    : []
+  for (const id of poLines) {
+    const o = orders.find((x) => Number(x.po_line_id) === id)
+    if (!o) throw new BooksError(`Purchase order line ${id} is not in these books.`)
+    if (Number(o.vendor_id) !== b.vendor_id) throw new BooksError(`Purchase order ${o.po_number} is another vendor's.`)
+    if (String(o.status) !== 'open') throw new BooksError(`Purchase order ${o.po_number} is closed.`)
+    if (String(o.currency) !== currency) throw new BooksError(`Purchase order ${o.po_number} is in ${o.currency}; this bill is in ${currency}.`)
+  }
+  b = {
+    ...b,
+    lines: b.lines.map((l) => {
+      const o = l.po_line_id != null ? orders.find((x) => Number(x.po_line_id) === Number(l.po_line_id)) : null
+      return { ...l, initiative_id: l.initiative_id ?? (o && o.initiative_id !== null ? Number(o.initiative_id) : null) }
+    }),
+  }
   const entryId = await postEntry(conn, orgId, {
     postingDate: b.bill_date,
     memo: `${ref}${b.memo ? `: ${b.memo}` : ''}`.slice(0, 500),
@@ -237,11 +268,20 @@ export async function enterBill(
   const billId = Number((r as any).insertId)
   for (const [i, l] of b.lines.entries()) {
     await conn.query(
-      `INSERT INTO bill_lines (bill_id, org_id, line_no, account_id, cost_center_id, job_id, description, amount, quantity, unit, kg_co2e, charge_type)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [billId, orgId, i + 1, l.account_id, l.cost_center_id ?? null, l.job_id ?? null, l.description ?? null, toDb(lines[i].money, 2),
+      `INSERT INTO bill_lines (bill_id, org_id, line_no, account_id, cost_center_id, job_id, po_line_id, initiative_id, description, amount, quantity, unit, kg_co2e, charge_type)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [billId, orgId, i + 1, l.account_id, l.cost_center_id ?? null, l.job_id ?? null, l.po_line_id ?? null, l.initiative_id ?? null, l.description ?? null, toDb(lines[i].money, 2),
         l.quantity ?? null, l.quantity == null ? null : l.unit ?? null, l.kg_co2e ?? null, utility?.charge_types[i] ?? null],
     )
+  }
+  // Budget checks at the actual and cumulatively, for each initiative the bill touches (a credit memo only lowers them).
+  if (kind === 'bill') {
+    for (const initiativeId of new Set(b.lines.map((l) => l.initiative_id).filter((v): v is number => v != null))) {
+      for (const which of ['actual', 'cumulative'] as const) {
+        const f = await budgetCheck(conn, orgId, initiativeId, which, money(0)!, b.bill_date)
+        if (f && out) out.findings.push(f)
+      }
+    }
   }
   return billId
 }

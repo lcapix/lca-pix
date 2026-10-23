@@ -158,6 +158,8 @@ export interface LineInput {
   costCenterId?: number | null
   /** The job the line is for (work in process; migrate-209). */
   jobId?: number | null
+  /** The initiative (an improvement or capital project) the line is for (migrate-214). */
+  initiativeId?: number | null
   debit?: string | number
   credit?: string | number
   currency?: string
@@ -221,10 +223,10 @@ export async function postEntry(conn: Conn, orgId: number, input: EntryInput): P
   const entryId = Number((r as any).insertId)
   for (const l of lines) {
     await conn.query(
-      `INSERT INTO journal_lines (entry_id, org_id, account_id, cost_center_id, job_id, debit, credit, currency, quantity, unit, kg_co2e, memo, source_line_key)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO journal_lines (entry_id, org_id, account_id, cost_center_id, job_id, initiative_id, debit, credit, currency, quantity, unit, kg_co2e, memo, source_line_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        entryId, orgId, l.accountId, l.costCenterId ?? null, l.jobId ?? null, toDb(l.debit, 2), toDb(l.credit, 2), (l.currency ?? 'USD').toUpperCase(),
+        entryId, orgId, l.accountId, l.costCenterId ?? null, l.jobId ?? null, l.initiativeId ?? null, toDb(l.debit, 2), toDb(l.credit, 2), (l.currency ?? 'USD').toUpperCase(),
         l.quantity ?? null, l.quantity == null ? null : l.unit ?? null, l.kgCo2e ?? null, l.memo ?? null, l.sourceLineKey ?? null,
       ],
     )
@@ -262,7 +264,7 @@ export async function reverseEntry(conn: Conn, orgId: number, entryId: number, p
   if (owned) throw new BooksError("Job costing posted this entry (hours charged, a job closed or reopened): it is not reversed by hand; reopen the job instead.")
   const lines = await rowsOf(
     conn,
-    `SELECT account_id, cost_center_id, job_id, debit, credit, currency, quantity, unit, kg_co2e, memo FROM journal_lines WHERE entry_id = ? AND org_id = ? ORDER BY line_id`,
+    `SELECT account_id, cost_center_id, job_id, initiative_id, debit, credit, currency, quantity, unit, kg_co2e, memo FROM journal_lines WHERE entry_id = ? AND org_id = ? ORDER BY line_id`,
     [entryId, orgId],
   )
   const [r] = await conn.query(
@@ -273,10 +275,10 @@ export async function reverseEntry(conn: Conn, orgId: number, entryId: number, p
   const reversalId = Number((r as any).insertId)
   for (const l of lines) {
     await conn.query(
-      `INSERT INTO journal_lines (entry_id, org_id, account_id, cost_center_id, job_id, debit, credit, currency, quantity, unit, kg_co2e, memo)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO journal_lines (entry_id, org_id, account_id, cost_center_id, job_id, initiative_id, debit, credit, currency, quantity, unit, kg_co2e, memo)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        reversalId, orgId, l.account_id, l.cost_center_id, l.job_id, l.credit, l.debit, l.currency,
+        reversalId, orgId, l.account_id, l.cost_center_id, l.job_id, l.initiative_id, l.credit, l.debit, l.currency,
         l.quantity === null ? null : -Number(l.quantity), l.unit, l.kg_co2e === null ? null : -Number(l.kg_co2e), l.memo,
       ],
     )

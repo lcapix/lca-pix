@@ -1,4 +1,4 @@
-// The books' settings (V2 Phases 3d and 3e), on org_settings: whether stock
+// The books' settings (V2 Phases 3d, 3e and 5), on org_settings: budget checks (stop, warn or ignore); whether stock
 // may go below zero (off unless the organisation turns it on; RIGOUR.md 3),
 // the accounts stock posts to, and the capitalisation threshold (by default
 // $2,500, the IRS de minimis safe harbor per invoice or item for a taxpayer
@@ -21,13 +21,18 @@ export const SettingsBody = z
     stock_adjustment_account_id: id.optional(),
     wip_account_id: id.optional(),
     capitalization_threshold: z.union([z.string(), z.number()]).optional(),
+    // Budget checks at a purchase order, at an actual and cumulatively (Phase 5): stop, warn or ignore.
+    budget_check_po: z.enum(['stop', 'warn', 'ignore']).optional(),
+    budget_check_actual: z.enum(['stop', 'warn', 'ignore']).optional(),
+    budget_check_cumulative: z.enum(['stop', 'warn', 'ignore']).optional(),
   })
   .strict()
 
 export async function booksSettings(conn: Conn, orgId: number) {
   const [s] = await rowsOf(
     conn,
-    `SELECT allow_negative_stock, grni_account_id, stock_adjustment_account_id, wip_account_id, default_cost_center_id, capitalization_threshold, fiscal_year_start_month
+    `SELECT allow_negative_stock, grni_account_id, stock_adjustment_account_id, wip_account_id, default_cost_center_id, capitalization_threshold, fiscal_year_start_month,
+            budget_check_po, budget_check_actual, budget_check_cumulative
        FROM org_settings WHERE org_id = ?`,
     [orgId],
   )
@@ -40,6 +45,7 @@ export async function booksSettings(conn: Conn, orgId: number) {
     default_cost_center_id: n(s?.default_cost_center_id),
     capitalization_threshold: toDb(money(s ? String(s.capitalization_threshold) : '2500'), 2)!,
     fiscal_year_start_month: Number(s?.fiscal_year_start_month ?? 1),
+    budget_checks: { po: String(s?.budget_check_po ?? 'warn'), actual: String(s?.budget_check_actual ?? 'warn'), cumulative: String(s?.budget_check_cumulative ?? 'warn') },
   }
 }
 
@@ -61,8 +67,14 @@ export async function setBooksSettings(conn: Conn, orgId: number, b: z.infer<typ
        grni_account_id = coalesce(?::integer, grni_account_id),
        stock_adjustment_account_id = coalesce(?::integer, stock_adjustment_account_id),
        wip_account_id = coalesce(?::integer, wip_account_id),
-       capitalization_threshold = coalesce(?::numeric, capitalization_threshold)
+       capitalization_threshold = coalesce(?::numeric, capitalization_threshold),
+       budget_check_po = coalesce(?::text, budget_check_po),
+       budget_check_actual = coalesce(?::text, budget_check_actual),
+       budget_check_cumulative = coalesce(?::text, budget_check_cumulative)
      WHERE org_id = ?`,
-    [b.allow_negative_stock ?? null, b.grni_account_id ?? null, b.stock_adjustment_account_id ?? null, b.wip_account_id ?? null, threshold, orgId],
+    [
+      b.allow_negative_stock ?? null, b.grni_account_id ?? null, b.stock_adjustment_account_id ?? null, b.wip_account_id ?? null, threshold,
+      b.budget_check_po ?? null, b.budget_check_actual ?? null, b.budget_check_cumulative ?? null, orgId,
+    ],
   )
 }
