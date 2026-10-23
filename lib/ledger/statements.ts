@@ -18,6 +18,7 @@
 
 import { createHash } from 'node:crypto'
 import { money, toDb } from '@/lib/exact-money'
+import { csvRows } from '@/lib/books/csv'
 import { BooksError, type Conn } from './books'
 
 export interface StatementTransaction {
@@ -117,36 +118,7 @@ export interface CsvMap {
   date_format: 'YYYY-MM-DD' | 'MM/DD/YYYY' | 'DD/MM/YYYY'
 }
 
-/** RFC 4180 rows: quoted fields may hold commas, quotes ("") and line breaks. */
-export function csvRows(text: string): string[][] {
-  const rows: string[][] = []
-  let row: string[] = []
-  let field = ''
-  let quoted = false
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') {
-        field += '"'
-        i++
-      } else if (c === '"') quoted = false
-      else field += c
-    } else if (c === '"') quoted = true
-    else if (c === ',') {
-      row.push(field)
-      field = ''
-    } else if (c === '\n' || c === '\r') {
-      if (c === '\r' && text[i + 1] === '\n') i++
-      row.push(field)
-      if (row.some((f) => f.trim() !== '')) rows.push(row)
-      row = []
-      field = ''
-    } else field += c
-  }
-  row.push(field)
-  if (row.some((f) => f.trim() !== '')) rows.push(row)
-  return rows
-}
+export { csvRows }
 
 function csvDate(v: string, f: CsvMap['date_format']): string | null {
   const s = v.trim()

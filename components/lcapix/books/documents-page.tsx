@@ -10,6 +10,7 @@ import { CountPill, SectionLabel, Tabs } from '@/components/lcapix/ds'
 import { apiRequest } from '@/lib/api-client'
 import { booksDate, booksMoney, isZeroText } from '@/lib/books/format'
 import { BooksFrame } from './books-frame'
+import { BooksTable } from './books-table'
 import { useBooksApi } from './use-books-api'
 
 type Bill = { bill_id: number; kind: string; number: string; date: string; due_date: string | null; currency: string; total: string; open: string; vendor_name: string; is_void: boolean }
@@ -49,7 +50,7 @@ export function DocumentsPage() {
       <Tabs tabs={tabs} selected={tab} onSelect={setTab} label="Documents" />
       <div id="docs-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         {tab === 'bills' && (
-          <Table
+          <BooksTable
             empty="No bills yet."
             head={['Date', 'Vendor', 'Number', 'Total', 'Open']}
             rows={(bills.data?.bills ?? []).map((b) => [
@@ -63,7 +64,7 @@ export function DocumentsPage() {
           />
         )}
         {tab === 'utility' && (
-          <Table
+          <BooksTable
             empty="No utility bills yet. A Green Button file from the utility, or a bill typed in, lands here."
             head={['Meter', 'Bill', 'Service period', 'Charges', 'Total']}
             rows={(utility.data?.utility_bills ?? []).map((u) => [
@@ -86,7 +87,7 @@ export function DocumentsPage() {
                   {b.account_name}
                   {b.account_last4 ? ` ····${b.account_last4}` : ''} · {b.currency}
                 </SectionLabel>
-                <Table
+                <BooksTable
                   empty="No statement imported yet."
                   head={['Posted', 'Transaction', 'Amount', 'Not matched']}
                   rows={(lines[b.bank_account_id] ?? []).map((l) => [
@@ -101,7 +102,7 @@ export function DocumentsPage() {
             ))
           ))}
         {tab === 'payroll' && (
-          <Table
+          <BooksTable
             empty="No payroll journals yet. The journal your payroll provider exports posts here."
             head={['Pay date', 'Provider', 'Hours', 'Hours split']}
             rows={(payroll.data?.payroll_runs ?? []).map((p) => [
@@ -115,35 +116,5 @@ export function DocumentsPage() {
         )}
       </div>
     </BooksFrame>
-  )
-}
-
-function Table({ head, rows, numeric = [], empty }: { head: string[]; rows: string[][]; numeric?: number[]; empty: string }) {
-  if (!rows.length) return <div className="ds-card ds-card-pad" style={{ marginTop: 8 }}>{empty}</div>
-  return (
-    <div className="ds-table-wrap" style={{ marginTop: 8, overflowX: 'auto' }}>
-      <table className="ds-table">
-        <thead>
-          <tr>
-            {head.map((h, i) => (
-              <th key={h} scope="col" className={numeric.includes(i) ? 'ds-num' : undefined} style={numeric.includes(i) ? { textAlign: 'right' } : undefined}>
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
-              {r.map((c, j) => (
-                <td key={j} className={numeric.includes(j) ? 'ds-num' : undefined}>
-                  {c}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   )
 }

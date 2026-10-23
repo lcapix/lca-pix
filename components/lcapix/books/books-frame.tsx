@@ -1,20 +1,58 @@
 'use client'
 
 // The frame every Books page shares (V2 Phase 2h): its header with the Books
-// pages as tabs, and the states a read can end in (loading, refused, error).
+// pages as tabs, grouped as a plant works through them (Phase 8: costing,
+// carbon and plans, setting up), and the states a read can end in (loading,
+// refused, error).
 
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { ErrorCard, PageHeader } from '@/components/lcapix/ds'
 
-export const BOOKS_PAGES = [
-  { href: '/books', label: 'Overview' },
-  { href: '/books/ledger', label: 'Ledger' },
-  { href: '/books/documents', label: 'Documents' },
-  { href: '/books/statements', label: 'Statements' },
-  { href: '/books/accounts', label: 'Chart of accounts' },
+/** The Books pages, in the order a plant works through them (Phases 2 to 8). */
+export const BOOKS_GROUPS = [
+  {
+    label: 'Books',
+    pages: [
+      { href: '/books', label: 'Overview' },
+      { href: '/books/ledger', label: 'Ledger' },
+      { href: '/books/documents', label: 'Documents' },
+      { href: '/books/statements', label: 'Statements' },
+      { href: '/books/accounts', label: 'Chart of accounts' },
+    ],
+  },
+  {
+    label: 'Costing',
+    pages: [
+      { href: '/books/costing', label: 'Rates and allocation' },
+      { href: '/books/stock', label: 'Stock' },
+      { href: '/books/assets', label: 'Fixed assets' },
+      { href: '/books/jobs', label: 'Jobs' },
+      { href: '/books/should-cost', label: 'Should-cost' },
+    ],
+  },
+  {
+    label: 'Carbon and plans',
+    pages: [
+      { href: '/books/carbon', label: 'Carbon' },
+      { href: '/books/projects', label: 'Projects' },
+      { href: '/books/forecast', label: 'Forecast' },
+      { href: '/books/outputs', label: 'Checks and exports' },
+    ],
+  },
+  {
+    label: 'Setting up',
+    pages: [
+      { href: '/books/onboarding', label: 'Getting started' },
+      { href: '/books/opening', label: 'Opening balances' },
+      { href: '/books/readiness', label: 'Readiness' },
+      { href: '/books/people', label: 'People' },
+    ],
+  },
 ] as const
+
+export const BOOKS_PAGES: ReadonlyArray<{ href: string; label: string }> = BOOKS_GROUPS.flatMap((g) => [...g.pages])
 
 export function BooksFrame({
   title,
@@ -39,17 +77,26 @@ export function BooksFrame({
   return (
     <>
       <PageHeader title={title} meta={meta} actions={actions} breadcrumb={<Link href="/books">Books</Link>} />
-      <nav aria-label="Books pages" className="ds-content" style={{ paddingBottom: 0, flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-        {BOOKS_PAGES.map((p) => (
-          <Link
-            key={p.href}
-            href={p.href}
-            className="ds-btn ds-btn--small"
-            aria-current={pathname === p.href ? 'page' : undefined}
-            style={pathname === p.href ? { background: 'var(--ds-row-selected)', borderColor: 'var(--ds-green)', fontWeight: 600 } : undefined}
-          >
-            {p.label}
-          </Link>
+      <nav aria-label="Books pages" className="ds-content" style={{ paddingBottom: 0, gap: 6 }}>
+        {BOOKS_GROUPS.map((g) => (
+          <div key={g.label} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <span className="ds-section-label" style={{ flex: '0 0 150px' }}>
+              {g.label}
+            </span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, flex: '1 1 300px' }}>
+              {g.pages.map((p) => (
+                <Link
+                  key={p.href}
+                  href={p.href}
+                  className="ds-btn ds-btn--small"
+                  aria-current={pathname === p.href ? 'page' : undefined}
+                  style={pathname === p.href ? { background: 'var(--ds-row-selected)', borderColor: 'var(--ds-green)', fontWeight: 600 } : undefined}
+                >
+                  {p.label}
+                </Link>
+              ))}
+            </div>
+          </div>
         ))}
       </nav>
       <div className="ds-content">

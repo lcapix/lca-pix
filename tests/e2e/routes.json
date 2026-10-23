@@ -348,6 +348,84 @@
       "brief": "V2 Chart of accounts (2h)"
     },
     {
+      "slug": "books-costing",
+      "path": "/books/costing",
+      "ready": "Nothing left out.",
+      "brief": "V2 Rates and allocation (3a to 3c)"
+    },
+    {
+      "slug": "books-stock",
+      "path": "/books/stock",
+      "ready": "Stock agrees with the ledger.",
+      "brief": "V2 Stock (3d)"
+    },
+    {
+      "slug": "books-assets",
+      "path": "/books/assets",
+      "ready": "The register agrees with the ledger.",
+      "brief": "V2 Fixed assets (3e)"
+    },
+    {
+      "slug": "books-jobs",
+      "path": "/books/jobs",
+      "ready": "The costing holds.",
+      "brief": "V2 Jobs and margins (3f)"
+    },
+    {
+      "slug": "books-should-cost",
+      "path": "/books/should-cost",
+      "ready": "Against the should-cost",
+      "brief": "V2 Should-cost (3g)"
+    },
+    {
+      "slug": "books-carbon",
+      "path": "/books/carbon",
+      "ready": "Scope 2, location-based",
+      "brief": "V2 Facility carbon (4)"
+    },
+    {
+      "slug": "books-projects",
+      "path": "/books/projects",
+      "ready": "ITAC WV066101 (ARC 2.7142)",
+      "brief": "V2 Projects: initiatives and obligations (5)"
+    },
+    {
+      "slug": "books-forecast",
+      "path": "/books/forecast",
+      "ready": "A projection, not a forecast.",
+      "brief": "V2 Forecast (6)"
+    },
+    {
+      "slug": "books-outputs",
+      "path": "/books/outputs",
+      "ready": "Download the year-end ZIP",
+      "brief": "V2 Checks and exports (7)"
+    },
+    {
+      "slug": "books-onboarding",
+      "path": "/books/onboarding",
+      "ready": "Bring in the opening balances",
+      "brief": "V2 Getting started (8)"
+    },
+    {
+      "slug": "books-opening",
+      "path": "/books/opening",
+      "ready": "Check the opening",
+      "brief": "V2 Opening balances (8)"
+    },
+    {
+      "slug": "books-readiness",
+      "path": "/books/readiness",
+      "ready": "What the records support",
+      "brief": "V2 Readiness (8)"
+    },
+    {
+      "slug": "books-people",
+      "path": "/books/people",
+      "ready": "Victor Viewer",
+      "brief": "V2 People and the organisation's data (8)"
+    },
+    {
       "slug": "project-analytics",
       "path": "/project/{exampleProject}/analytics?caseId={baseCase}",
       "ready": "Where the climate result comes from",

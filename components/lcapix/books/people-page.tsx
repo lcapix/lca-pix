@@ -1,0 +1,289 @@
+'use client'
+
+// People (V2 Phase 8, D8): who is in the organisation and in which role,
+// added by their account's email; the owner's two wage choices (which roles
+// see wages, and whether payroll is kept line by line or as totals); and the
+// organisation's data: everything as an export, or deleted with its name
+// typed back.
+
+import { useRouter } from 'next/navigation'
+import { useState } from 'react'
+import { Button, Callout, Card, ConfirmDialog, ErrorCard, SavedLine } from '@/components/lcapix/ds'
+import { booksDate } from '@/lib/books/format'
+import { BooksFrame } from './books-frame'
+import { BooksSection, Field, FormRow } from './books-shared'
+import { BooksTable } from './books-table'
+import { downloadFromBooks, useBooksAction } from './use-books-action'
+import { useBooksApi } from './use-books-api'
+
+type Role = 'owner' | 'admin' | 'accountant' | 'member'
+type Member = { user_id: number; name: string | null; email: string; org_role: Role; added_at: string }
+type Settings = { wage_roles: string[]; payroll_detail: 'lines' | 'totals' }
+type Orgs = { current: { org_id: number; org_name: string; org_role: Role } }
+
+const ROLES: Array<{ id: Exclude<Role, 'owner'>; label: string; what: string }> = [
+  { id: 'admin', label: 'Admin', what: 'runs the books and manages people' },
+  { id: 'accountant', label: 'Accountant', what: 'works in the books and takes the year-end set' },
+  { id: 'member', label: 'Member', what: 'works on the LCA projects; no books' },
+]
+
+export function PeoplePage() {
+  const router = useRouter()
+  const orgs = useBooksApi<Orgs>('/api/orgs')
+  const me = orgs.data?.current
+  const manages = me?.org_role === 'owner' || me?.org_role === 'admin'
+  const members = useBooksApi<{ members: Member[] }>(manages ? '/api/orgs/members' : null)
+  const settings = useBooksApi<{ settings: Settings }>('/api/books/settings')
+  const write = useBooksAction()
+  const [saved, setSaved] = useState<string | null>(null)
+
+  const [email, setEmail] = useState('')
+  const [role, setRole] = useState<Exclude<Role, 'owner'>>('accountant')
+  const add = async () => {
+    setSaved(null)
+    const r = await write.run('/api/orgs/members', 'POST', { email, org_role: role })
+    if (r.ok) {
+      setSaved(`${email} added as ${role}.`)
+      setEmail('')
+      await members.reload()
+    }
+  }
+  const change = async (m: Member, to: Exclude<Role, 'owner'>) => {
+    setSaved(null)
+    const r = await write.run(`/api/orgs/members/${m.user_id}`, 'PATCH', { org_role: to })
+    if (r.ok) {
+      setSaved(`${m.name ?? m.email} is now ${to}.`)
+      await members.reload()
+    }
+  }
+  const [removing, setRemoving] = useState<Member | null>(null)
+  const remove = async () => {
+    if (!removing) return
+    const r = await write.run(`/api/orgs/members/${removing.user_id}`, 'DELETE')
+    if (r.ok) {
+      setSaved(`${removing.name ?? removing.email} removed.`)
+      setRemoving(null)
+      await members.reload()
+    }
+  }
+
+  const s = settings.data?.settings
+  const [wageRoles, setWageRoles] = useState<string[] | null>(null)
+  const [detail, setDetail] = useState<'lines' | 'totals' | null>(null)
+  const roles = wageRoles ?? s?.wage_roles ?? ['owner', 'admin']
+  const kept = detail ?? s?.payroll_detail ?? 'lines'
+  const saveWages = async () => {
+    setSaved(null)
+    const r = await write.run('/api/books/settings', 'PUT', { wage_roles: roles, payroll_detail: kept })
+    if (r.ok) {
+      setSaved('Wage settings saved.')
+      setWageRoles(null)
+      setDetail(null)
+      await settings.reload()
+    }
+  }
+
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
+  const exportAll = async () => {
+    setExporting(true)
+    setExportError(null)
+    try {
+      await downloadFromBooks('/api/orgs/current/export', 'organisation-export.zip')
+    } catch (e: any) {
+      setExportError(String(e?.message ?? e))
+    } finally {
+      setExporting(false)
+    }
+  }
+  const [deleting, setDeleting] = useState(false)
+  const [typed, setTyped] = useState('')
+  const [acknowledged, setAcknowledged] = useState(false)
+  const del = async () => {
+    const r = await write.run('/api/orgs/current', 'DELETE', { confirm_name: typed, acknowledge_retention: acknowledged })
+    if (r.ok) router.push('/home')
+  }
+
+  return (
+    <BooksFrame
+      title="People"
+      meta={me ? `${me.org_name} · you are its ${me.org_role}` : undefined}
+      refused={settings.refused}
+      error={orgs.error ?? settings.error}
+      onRetry={settings.reload}
+      loading={(orgs.loading && !orgs.data) || (settings.loading && !settings.data)}
+    >
+      {write.error && !removing && !deleting && <ErrorCard title="That did not go through" cause={write.error} />}
+      {exportError && <ErrorCard title="The export did not download" cause={exportError} />}
+      {saved && <SavedLine>{saved}</SavedLine>}
+
+      <BooksSection title="Who is in the organisation">
+        {!manages ? (
+          <div className="ds-card ds-card-pad" style={{ marginTop: 8 }}>
+            Only the owner or an admin manages people.
+          </div>
+        ) : (
+          <>
+            <BooksTable
+              empty="Nobody yet."
+              head={['Name', 'Email', 'Role', 'Added', '']}
+              rows={(members.data?.members ?? []).map((m) => [
+                m.name ?? '–',
+                m.email,
+                m.org_role === 'owner' ? (
+                  'owner'
+                ) : (
+                  <select
+                    key="r"
+                    className="ds-input"
+                    aria-label={`Role of ${m.name ?? m.email}`}
+                    value={m.org_role}
+                    disabled={write.busy}
+                    onChange={(e) => change(m, e.target.value as Exclude<Role, 'owner'>)}
+                  >
+                    {ROLES.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                ),
+                booksDate(m.added_at),
+                m.org_role === 'owner' ? (
+                  ''
+                ) : (
+                  <Button key="x" size="small" variant="danger-quiet" onClick={() => setRemoving(m)}>
+                    Remove
+                  </Button>
+                ),
+              ])}
+            />
+            <FormRow>
+              <Field label="Their account's email" hint="They sign up first; then they are added here.">
+                {(id) => <input id={id} type="email" className="ds-input" value={email} onChange={(e) => setEmail(e.target.value)} />}
+              </Field>
+              <Field label="As">
+                {(id) => (
+                  <select id={id} className="ds-input" value={role} onChange={(e) => setRole(e.target.value as Exclude<Role, 'owner'>)}>
+                    {ROLES.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.label}: {r.what}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+              <Button variant="primary" onClick={add} busy={write.busy} disabled={!email.trim()} disabledReason={!email.trim() ? 'Type their email first' : undefined}>
+                Add
+              </Button>
+            </FormRow>
+          </>
+        )}
+      </BooksSection>
+
+      {s && (
+        <BooksSection title="Wages">
+          {me?.org_role !== 'owner' ? (
+            <Card>
+              {s.wage_roles.join(', ')} see wages; payroll is kept {s.payroll_detail === 'lines' ? 'line by line' : 'as totals'}. Only the owner changes this.
+            </Card>
+          ) : (
+            <Card>
+              <fieldset style={{ border: 0, margin: 0, padding: 0 }}>
+                <legend className="ds-label">Who sees wages</legend>
+                {(['owner', 'admin', 'accountant'] as const).map((r) => (
+                  <label key={r} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                    <input
+                      type="checkbox"
+                      checked={roles.includes(r)}
+                      disabled={r === 'owner'}
+                      onChange={(e) => setWageRoles(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r))}
+                    />
+                    {r === 'owner' ? 'Owner (always)' : r === 'admin' ? 'Admins' : 'The accountant'}
+                  </label>
+                ))}
+              </fieldset>
+              <fieldset style={{ border: 0, margin: '12px 0 0', padding: 0 }}>
+                <legend className="ds-label">Payroll is kept</legend>
+                {(
+                  [
+                    ['lines', 'Line by line: each person’s pay, from a role that sees wages'],
+                    ['totals', 'As totals by account and cost centre, with their hours: no line’s words are kept, and any books role brings the journal in'],
+                  ] as const
+                ).map(([v, label]) => (
+                  <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                    <input type="radio" name="payroll-detail" checked={kept === v} onChange={() => setDetail(v)} />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+              <div style={{ marginTop: 12 }}>
+                <Button onClick={saveWages} busy={write.busy} disabled={wageRoles === null && detail === null}>
+                  Save wage settings
+                </Button>
+              </div>
+            </Card>
+          )}
+        </BooksSection>
+      )}
+
+      {me?.org_role === 'owner' && (
+        <BooksSection title="The organisation's data">
+          <Card>
+            <p style={{ margin: '0 0 12px', maxWidth: 680 }}>
+              Everything the organisation holds, a file per table as JSON Lines in one ZIP with a manifest of counts; passwords and tokens are
+              left out. Deleting removes it all and cannot be undone: export first, and keep the records the law asks you to keep.
+            </p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <Button onClick={exportAll} busy={exporting}>
+                Export everything
+              </Button>
+              <Button
+                variant="danger-quiet"
+                onClick={() => {
+                  write.clearError()
+                  setTyped('')
+                  setAcknowledged(false)
+                  setDeleting(true)
+                }}
+              >
+                Delete the organisation
+              </Button>
+            </div>
+          </Card>
+        </BooksSection>
+      )}
+
+      <ConfirmDialog
+        open={!!removing}
+        title={removing ? `Remove ${removing.name ?? removing.email}` : 'Remove'}
+        consequence={write.error ?? 'They lose access to the organisation and its books at once. Their own account stays.'}
+        confirmLabel="Remove"
+        busy={write.busy}
+        onConfirm={remove}
+        onCancel={() => setRemoving(null)}
+      />
+      <ConfirmDialog
+        open={deleting}
+        title={me ? `Delete ${me.org_name}` : 'Delete the organisation'}
+        consequence={write.error ?? 'Its books, its projects and everyone’s place in it go, for good; people’s own accounts stay. Type its name to confirm.'}
+        confirmLabel="Delete for good"
+        busy={write.busy}
+        onConfirm={del}
+        onCancel={() => setDeleting(false)}
+      >
+        <label className="ds-label" htmlFor="org-delete-name" style={{ marginBottom: 0 }}>
+          The organisation&apos;s name
+        </label>
+        <input id="org-delete-name" className="ds-input" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+          <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
+          The records the law asks me to keep are kept elsewhere.
+        </label>
+      </ConfirmDialog>
+      {!manages && me && (
+        <Callout tone="info">Ask the owner, or an admin, to change who is in the organisation.</Callout>
+      )}
+    </BooksFrame>
+  )
+}
