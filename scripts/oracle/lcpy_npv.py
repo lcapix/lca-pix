@@ -1,46 +1,66 @@
-"""Independent check of V2's money maths, using lcpy (BSD-3, arXiv 2506.13744).
-
-Not part of the app or CI. Run with lcpy's own environment:
-    ~/lca/lcpy-master/.venv/bin/python -I scripts/oracle/lcpy_npv.py
-Each case: an upfront cost in year 0, then equal annual savings for `years` years,
-discounted at `rate`. lcpy takes discount FACTORS (1/(1+r)^t), discounts construction-year
-costs by their own year, and gives operating flows one more factor for the construction period,
-so this layout reproduces NPV = -C0 + sum_{t=1..N} S/(1+r)^t exactly.
 """
-import json, sys
+The lcpy oracle for NPV (V2 Phase 6 gate; decision D3).
+
+Runs lcpy's compiled npv_calculation on WV0661's recommendations 1 to 5 (DOE
+ITAC, FY2024: implementation cost as one construction year's capital, the
+assessors' annual savings as the yearly inflow) over lcpy's LCC example's ten
+operating years at its 5% rate, with annual and with continuous discount
+factors; and npv_calculation_depreciation on a loan that should leave NPV
+unchanged (half of $1,000 borrowed at the discount rate over five years, no
+tax), to record what lcpy returns. Writes tests/fixtures/lcpy/npv.json. Build
+lcpy's calc as scripts/oracle/lcpy_annualised.py says, then:
+
+  python -I scripts/oracle/lcpy_npv.py <folder with calc.so> <path to itac.json>
+"""
+import json
+import sys
+
 import numpy as np
-from lcpy.calculators.econ_calc import FastTeaCalculator
+
+sys.path.insert(0, sys.argv[1])
+import calc  # noqa: E402  lcpy's compiled module
+
+itac = json.load(open(sys.argv[2]))
+YEARS, RATE = 10, 0.05
 
 
-def npv_lcpy(upfront, saving, years, rate):
-    d = np.array([1.0 / (1.0 + rate) ** t for t in range(years + 2)], dtype=np.float64)
-    calc = FastTeaCalculator(number_of_infrastructure_processes=1, construction_years=1, scenarios=1, discount_rate=rate)
-    # operating cost processes first, then the infrastructure (upfront) process last
-    calc.cost_calculation({'running cost': [np.zeros((1, years))]}, d, num=-1, infrastructure=False)
-    calc.cost_calculation({'upfront': [np.full((1, 1), float(upfront))]}, d, num=-1, infrastructure=True)
-    calc.revenue_calculation({'saving': [np.full((1, years), float(saving))]}, d, num=1)
-    calc.npv_calculation(d, 'case')
-    return float(calc.npv['case'][0])
+def factors(kind, n):
+    t = np.arange(n, dtype=np.float64)
+    return np.exp(-RATE * t) if kind == "continuous" else (1.0 + RATE) ** (-t)
 
 
-def npv_hand(upfront, saving, years, rate):
-    return -upfront + sum(saving / (1.0 + rate) ** t for t in range(1, years + 1))
+def lcpy_npv(capex, inflow, kind):
+    d = factors(kind, YEARS)
+    _, costs = calc.cost_calculation_time_series([np.zeros((1, YEARS))], d, -1.0, False)
+    _, revenue = calc.cost_calculation_time_series([np.full((1, YEARS), inflow)], d, 1.0, False)
+    _, infra = calc.cost_calculation_time_series([np.array([[capex]])], np.ones(1), -1.0, True)
+    return float(calc.npv_calculation([costs], [revenue], [infra], 1, d)[0][0])
 
 
-CASES = [
-    # WV0661 FY2024, recommendation 1 (ITAC verified): $15,969 to implement, saves $4,127 energy + $2,485 demand a year.
-    # Life and rate are ASSUMPTIONS for the check, not plant facts.
-    {'name': 'WV0661 rec 1', 'upfront': 15969, 'saving': 4127 + 2485, 'years': 10, 'rate': 0.07},
-    {'name': 'WV0661 rec 4 (implemented)', 'upfront': 12165, 'saving': 2626, 'years': 10, 'rate': 0.07},
-    {'name': 'edge: zero rate', 'upfront': 1000, 'saving': 200, 'years': 5, 'rate': 0.0},
-]
+cases = []
+for rec in itac["recommendations"][:5]:
+    capex = rec["costCents"] / 100
+    inflow = sum(r["savedCents"] or 0 for r in rec["resources"]) / 100
+    for kind in ("annual", "continuous"):
+        cases.append({
+            "name": f"{rec['superId']}: ${capex:,.2f} once, ${inflow:,.2f} a year for {YEARS} years at {RATE:.0%}, {kind}",
+            "capex": [f"{capex:.2f}"], "flows": [f"{inflow:.2f}"] * YEARS, "rate": str(RATE), "discount": kind,
+            "lcpy_npv": lcpy_npv(capex, inflow, kind),
+        })
 
-if __name__ == '__main__':
-    worst = 0.0
-    for c in CASES:
-        a = npv_lcpy(c['upfront'], c['saving'], c['years'], c['rate'])
-        b = npv_hand(c['upfront'], c['saving'], c['years'], c['rate'])
-        rel = abs(a - b) / max(1.0, abs(b))
-        worst = max(worst, rel)
-        print(json.dumps({'case': c['name'], 'lcpy_npv': round(a, 6), 'hand_npv': round(b, 6), 'rel_diff': rel}))
-    sys.exit(0 if worst <= 1e-4 else 1)
+# A loan at the discount rate should not change NPV; lcpy's answer is kept as it comes.
+d = factors("annual", 5)
+_, oc = calc.cost_calculation_time_series([np.zeros((1, 5))], d, -1.0, False)
+_, rv = calc.cost_calculation_time_series([np.zeros((1, 5))], d, 1.0, False)
+_, ic = calc.cost_calculation_time_series([np.array([[1000.0]])], np.ones(1), -1.0, True)
+plain = float(calc.npv_calculation([oc], [rv], [ic], 1, d)[0][0])
+loaned = float(calc.npv_calculation_depreciation([oc], [rv], [ic], 1, d, 0.0, 0.5, 5, 0.05, 5)[0][0])
+
+out = {
+    "source": "lcpy (BSD-3) calc.pyx npv_calculation and npv_calculation_depreciation, built per scripts/oracle/lcpy_annualised.py",
+    "numpy": np.__version__,
+    "cases": cases,
+    "loan_probe": {"capex": "1000", "loan_share": "0.5", "loan_rate": "0.05", "loan_years": 5, "rate": "0.05", "tax_rate": "0", "lcpy_npv_without_loan": plain, "lcpy_npv_with_loan": loaned},
+}
+json.dump(out, sys.stdout, indent=2)
+print()

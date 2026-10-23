@@ -114,6 +114,7 @@ function resolveHandle(ref: string, ctx: BuildContext): string | number {
     '$P.books.orderVendor': () => w.P.books.orderVendor,
     '$P.books.po': () => w.P.books.po,
     '$P.books.obligation': () => w.P.books.obligation,
+    '$P.books.opBudget': () => w.P.books.opBudget,
     '$P.base': () => w.P.base.id,
     '$P.base.product': () => w.P.base.product,
     '$P.base.machine': () => w.P.base.machine,

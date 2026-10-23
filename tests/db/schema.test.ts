@@ -254,6 +254,7 @@ describe('schema after the baseline and every migration', () => {
     // migrate-210 (assets): an asset's usage spans never overlap.
     // migrate-213 (carbon): two factors for one activity, region and unit are never in force on one day.
     // migrate-214 (initiatives): a budget revision is never edited, and an approved one never deleted.
+    // migrate-215 (forecast): an approved operating budget revision and its lines never change.
     expect(triggers.filter((r) => r.fn !== 'set_updated_at').map((r) => `${r.t}: ${r.fn}`)).toEqual([
       'account: lcapix_account_org',
       'asset_usage: lcapix_usage_window',
@@ -272,6 +273,8 @@ describe('schema after the baseline and every migration', () => {
       'journal_entries: lcapix_entry_post',
       'journal_lines: lcapix_entry_balanced',
       'journal_lines: lcapix_line_append_only',
+      'operating_budget_lines: lcapix_operating_budget_frozen',
+      'operating_budgets: lcapix_operating_budget_frozen',
       'payment_allocations: lcapix_allocation_check',
       'project: lcapix_project_org',
       'project_members: lcapix_member_joins_org',
@@ -301,6 +304,7 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_line_append_only',
       'lcapix_match_check',
       'lcapix_member_joins_org',
+      'lcapix_operating_budget_frozen',
       'lcapix_org_name',
       'lcapix_own_org',
       'lcapix_period_no_overlap',

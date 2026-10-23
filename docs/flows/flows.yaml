@@ -1489,6 +1489,18 @@ permissions:
   - {id: R196, method: GET, path: /api/books/obligations, rule: authenticated, expect: *A200}
   - {id: R197, method: POST, path: /api/books/obligations, rule: authenticated, body: {obligation_name: 'Matrix {role}', kind: permit, authority: WVDEP, amount: '5000.00', every_months: 12, starts_on: '2024-07-01', ends_on: '2029-06-30', end_basis: 'NPDES permit term, at most five years (40 CFR 122.46(a))', source: 'WVDEP: annual permit fees $50 to $5,000 (the top of the range)'}, expect: *A201}
   - {id: R198, method: GET, path: '/api/books/obligations/{obligationId}?as_of=2024-07-01&rate=0.05', params: {obligationId: $P.books.obligation}, rule: 'org owner or admin', expect: *OW200, not_found: 'Obligation not found'}
+  # Forecast and decisions (migrate-215, V2 Phase 6).
+  - {id: R199, method: GET, path: '/api/books/forecast?as_of=2024-12-31', rule: authenticated, expect: *A200, note: 'every figure a projection with its reason; the budget beside it approved strictly before the date'}
+  - {id: R200, method: GET, path: /api/books/operating-budgets, rule: authenticated, expect: *A200}
+  - {id: R201, method: POST, path: /api/books/operating-budgets, rule: 'org owner or admin', body: {budget_name: 'Matrix {role}', source: 'matrix probe', lines: [{month: '2025-01', account_id: $P.books.account, amount: '1.00'}]}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'the account is P owner one: other callers books refuse it (400)'}
+  - {id: R202, method: POST, path: '/api/books/operating-budgets/{budgetId}/approve', params: {budgetId: $P.books.opBudget}, rule: 'org owner or admin', body: {approved_on: '2024-12-01'}, expect: *OW200, not_found: 'Budget not found', note: 'approving an approved revision is 400; its lines never change after'}
+  - {id: R203, method: GET, path: /api/books/volume-plans, rule: authenticated, expect: *A200}
+  - {id: R204, method: POST, path: /api/books/volume-plans, rule: authenticated, body: {month: '2025-01', factor: 1, source: 'matrix probe'}, expect: *A201, note: 'a second plan for the same month and centre is 409'}
+  - {id: R205, method: GET, path: /api/books/scenarios, rule: authenticated, expect: *A200}
+  - {id: R206, method: POST, path: /api/books/scenarios, rule: authenticated, body: {scenario_name: 'Matrix {role}'}, expect: *A201}
+  - {id: R207, method: POST, path: /api/books/scenarios/from-initiative, rule: 'org owner or admin', body: {initiative_id: $P.books.initiative, scenario_name: 'Matrix {role}, from the initiative'}, primary: body.initiative_id, expect: *OW201, not_found: 'Initiative not found'}
+  - {id: R208, method: GET, path: '/api/books/initiatives/{initiativeId}/economics?rate=0.05&years=10', params: {initiativeId: $P.books.initiative}, rule: 'org owner or admin', expect: *OW200, not_found: 'Initiative not found'}
+  - {id: R209, method: POST, path: /api/books/initiatives/choose, rule: authenticated, body: {budget: '473.00'}, expect: *A200, note: 'each caller chooses among their own books initiatives'}
   - {id: R81, method: GET, path: /api/orgs, rule: authenticated, expect: *A200, note: 'the caller own organisations and the current one'}
   - {id: R82, method: PUT, path: /api/orgs/current/settings, rule: authenticated, body: {currency: USD}, expect: *A200, note: 'each caller owns their own organisation, the current one until they switch; a member who is not owner or admin gets 403'}
   - {id: R83, method: GET, path: /api/orgs/current/settings, rule: authenticated, expect: *A200, note: 'read under row-level security (withOrg)'}

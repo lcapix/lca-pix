@@ -178,6 +178,8 @@ export interface Books {
   orderVendor: number;
   po: number;
   obligation: number;
+  /** migrate-215: an operating budget revision, not yet approved (a probe line). */
+  opBudget: number;
 }
 
 /** Set up `u`'s books and post one entry; `memo` is a secret of that tenant. */
@@ -290,7 +292,11 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
     starts_on: '2024-07-01', ends_on: '2029-06-30', end_basis: 'NPDES permit term, at most five years (40 CFR 122.46(a))',
     source: 'WVDEP: annual permit fees $50 to $5,000 (the top of the range)',
   }, 'obligation')).obligation_id;
+  const opBudget = (await created('/api/books/operating-budgets', {
+    budget_name: 'World budget', source: 'world probe (not approved)', lines: [{ month: '2025-01', account_id: acc('5200'), amount: '1.00' }],
+  }, 'budgets'))[0].budget_id;
   return {
+    opBudget: Number(opBudget),
     initiative: Number(initiative),
     orderVendor: Number(orderVendor),
     po: Number(po),

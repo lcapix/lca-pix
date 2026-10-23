@@ -101,7 +101,7 @@ export async function addFactor(conn: Conn, orgId: number, b: z.infer<typeof Fac
   return Number((r as any).insertId)
 }
 
-interface Factor {
+export interface Factor {
   factor_id: number
   activity: string
   scope: 1 | 2 | 3
@@ -118,7 +118,8 @@ export async function listFactors(conn: Conn, orgId: number): Promise<Array<Omit
   return (await factors(conn, orgId)).map((f) => ({ ...f, per_unit: undefined, kg_co2e_per_unit: toDb(f.per_unit, 12)!, gases: (f as any).gases })) as any
 }
 
-async function factors(conn: Conn, orgId: number): Promise<Factor[]> {
+/** The organisation's factors, each with its kg CO2e per unit at AR6. */
+export async function factors(conn: Conn, orgId: number): Promise<Factor[]> {
   const rows = await rowsOf(
     conn,
     `SELECT factor_id, activity, scope, scope3_category, region_code, unit, co2_kg, ch4_kg, n2o_kg, co2e_kg, valid_from::text AS valid_from, valid_to::text AS valid_to, source
@@ -153,7 +154,7 @@ function inFactorUnit(qty: Money, unit: string, f: Factor): Money | null {
 }
 
 /** The factor for a line, or why there is none. */
-function pick(all: Factor[], line: { activity: string; region: string | null; unit: string; day: string }): { factor: Factor; qtyFactor: (q: Money) => Money } | { reason: string } {
+export function pick(all: Factor[], line: { activity: string; region: string | null; unit: string; day: string }): { factor: Factor; qtyFactor: (q: Money) => Money } | { reason: string } {
   const scoped = SERVICE_SCOPE[line.activity]
   if (!scoped) return { reason: `${line.activity} has no scope in these books` }
   const inForce = all.filter((f) => f.activity === line.activity && f.valid_from <= line.day && (f.valid_to === null || f.valid_to >= line.day))
