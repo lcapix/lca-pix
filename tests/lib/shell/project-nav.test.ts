@@ -73,7 +73,7 @@ describe('project nav', () => {
   })
 
   it('places: Home, Findings and Reports for everyone, no Analytics', () => {
-    expect(placesFor()).toEqual(['home', 'findings', 'reports'])
+    expect(placesFor()).toEqual(['home', 'books', 'findings', 'reports'])
   })
 
   it('nested pages: People for owner and admins; other members get Overview, Cases, Compare', () => {

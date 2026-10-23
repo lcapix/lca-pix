@@ -7,6 +7,8 @@ export function placeHref(place: Place, openId: number | null): string {
   switch (place) {
     case 'home':
       return '/home'
+    case 'books':
+      return '/books'
     case 'findings':
       return '/findings'
     case 'reports':
@@ -41,6 +43,7 @@ export function projectPageOf(pathname: string, projectId: number): ProjectPage 
 
 export function placeOf(pathname: string): Place | null {
   if (pathname === '/home' || pathname.startsWith('/home/')) return 'home'
+  if (pathname === '/books' || pathname.startsWith('/books/')) return 'books'
   if (pathname.startsWith('/findings')) return 'findings'
   if (pathname.startsWith('/reports')) return 'reports'
   return null
@@ -48,8 +51,9 @@ export function placeOf(pathname: string): Place | null {
 
 export const PLACE_LABEL: Record<Place, string> = {
   home: 'Home',
+  books: 'Books',
   findings: 'Findings',
   reports: 'Reports',
 }
-export const PLACE_ICON: Record<Place, string> = { home: 'home', findings: 'pin', reports: 'report' }
+export const PLACE_ICON: Record<Place, string> = { home: 'home', books: 'books', findings: 'pin', reports: 'report' }
 export const PAGE_LABEL: Record<ProjectPage, string> = { overview: 'Overview', cases: 'Cases', compare: 'Compare', people: 'People' }

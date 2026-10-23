@@ -17,6 +17,12 @@ const paths: Record<string, ReactElement> = {
     </>
   ),
   analytics: <path d="M4 20h16M7 20v-6M12 20V8M17 20v-9" />,
+  books: (
+    <>
+      <path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z" />
+      <path d="M5 17a3 3 0 0 1 3-3h11M9 8h6" />
+    </>
+  ),
   grid: (
     <>
       <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />

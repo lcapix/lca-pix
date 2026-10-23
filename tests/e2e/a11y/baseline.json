@@ -34,6 +34,11 @@
       }
     },
     "admin-integrations": {},
+    "books": {},
+    "books-accounts": {},
+    "books-documents": {},
+    "books-ledger": {},
+    "books-statements": {},
     "case-copy": {},
     "case-cost-labor": {},
     "case-delete-confirm": {},
@@ -226,6 +231,7 @@
       }
     },
     "profile": {},
+    "project-analytics": {},
     "project-new": {},
     "project-not-found": {},
     "project-start": {},

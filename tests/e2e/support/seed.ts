@@ -12,6 +12,7 @@
  *             the Steel input cut from 0.8 to 0.6 kg              run R2
  *     P2  "Five-tier bicycle frame" (CML 2001 / Global)
  *         C5  base "Frame build": Product → Machine/Line → Subprocess → Operation → Elemental task
+ *     Books  set up, with real records only (support/books.ts)
  *   viewer   Victor Viewer, onboarded, viewer on P1, not a member of P2
  *   empty    Emma Empty, onboarded, no projects (the empty dashboard)
  *   newcomer Nico Newcomer, signed up but not onboarded (the onboarding page)
@@ -19,6 +20,7 @@
 import type { APIRequestContext } from '@playwright/test';
 import { Api, type ApiUser } from './api';
 import { buildBracket } from './bracket';
+import { buildBooks } from './books';
 
 export type Seed = {
   baseURL: string;
@@ -128,6 +130,9 @@ export async function buildSeed(request: APIRequestContext, baseURL: string): Pr
   const t5 = await add('Saw cut', 'elemental_task', t4);
   const electricity = await substanceId(api, 'Electricity');
   await api.post(`/api/components/${t5}/flows`, { substance_id: electricity, flow_type: 'input', quantity: 0.25, unit: 'kWh' });
+
+  // ── The owner's books (V2 Phase 2h), from real records ─────────────────────
+  await buildBooks(api);
 
   // ── Membership: the viewer can read P1 only ───────────────────────────────
   await api.post(`/api/projects/${ex.project_id}/members`, { email: viewer.email, role: 'viewer' });

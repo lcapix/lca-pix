@@ -1,0 +1,186 @@
+'use client'
+
+// The statements (V2 Phase 2h): profit and loss for a period and the balance
+// sheet at its last day, grouped by each account's US GAAP reporting line,
+// one per currency. The balance sheet's difference is zero, or the books are
+// broken, and the page says so.
+
+import { useEffect, useMemo, useState } from 'react'
+import { Callout, SectionLabel } from '@/components/lcapix/ds'
+import { booksMoney, isZeroText } from '@/lib/books/format'
+import { BooksFrame } from './books-frame'
+import { useBooksApi } from './use-books-api'
+
+type Group = { gaap_element: string | null; amount: string; accounts: Array<{ account_number: string; account_name: string; amount: string }> }
+type Pnl = { currency: string; income: Group[]; expense: Group[]; total_income: string; total_expense: string; net_income: string }
+type Bs = { currency: string; assets: Group[]; liabilities: Group[]; equity: Group[]; earnings: string; total_assets: string; total_liabilities_and_equity: string; difference: string }
+
+/** "CostOfGoodsAndServicesSold" -> "Cost of goods and services sold". */
+export function elementLabel(el: string | null): string {
+  if (!el) return 'Not mapped to a reporting line'
+  const words = el.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+export function StatementsPage() {
+  const entries = useBooksApi<{ entries: Array<{ posting_date: string }> }>('/api/books/entries')
+  const years = useMemo(
+    () => [...new Set((entries.data?.entries ?? []).map((e) => e.posting_date.slice(0, 4)))].sort().reverse(),
+    [entries.data],
+  )
+  const [year, setYear] = useState<string | null>(null)
+  useEffect(() => {
+    if (!year && years.length) setYear(years[0])
+  }, [years, year])
+  const pnl = useBooksApi<{ statements: Pnl[] }>(year ? `/api/books/reports/profit-and-loss?from=${year}-01-01&to=${year}-12-31` : null)
+  const bs = useBooksApi<{ statements: Bs[] }>(year ? `/api/books/reports/balance-sheet?as_of=${year}-12-31` : null)
+
+  return (
+    <BooksFrame
+      title="Statements"
+      meta={year ? `Calendar year ${year}` : undefined}
+      refused={entries.refused}
+      error={entries.error ?? pnl.error ?? bs.error}
+      onRetry={entries.reload}
+      loading={entries.loading && !entries.data}
+      actions={
+        years.length > 0 ? (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="ds-label" style={{ margin: 0 }}>
+              Year
+            </span>
+            <select className="ds-input" value={year ?? ''} onChange={(e) => setYear(e.target.value)}>
+              {years.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : undefined
+      }
+    >
+      {years.length === 0 ? (
+        <div className="ds-card ds-card-pad">Nothing posted yet: the statements build from what the books hold.</div>
+      ) : (
+        <>
+          {(pnl.data?.statements ?? []).map((s) => (
+            <section key={`pnl-${s.currency}`} aria-label={`Profit and loss, ${s.currency}`}>
+              <SectionLabel as="h2">Profit and loss · {s.currency}</SectionLabel>
+              <StatementTable
+                currency={s.currency}
+                sections={[
+                  { title: 'Income', groups: s.income, total: s.total_income },
+                  { title: 'Expense', groups: s.expense, total: s.total_expense },
+                ]}
+                bottom={['Net income', s.net_income]}
+              />
+            </section>
+          ))}
+          {(bs.data?.statements ?? []).map((s) => (
+            <section key={`bs-${s.currency}`} aria-label={`Balance sheet, ${s.currency}`}>
+              <SectionLabel as="h2">Balance sheet at 31 Dec {year} · {s.currency}</SectionLabel>
+              {!isZeroText(s.difference) && (
+                <Callout lead="The balance sheet does not balance.">
+                  Assets differ from liabilities and equity by {booksMoney(s.difference, s.currency)}. The books are broken: tell us.
+                </Callout>
+              )}
+              <StatementTable
+                currency={s.currency}
+                sections={[
+                  { title: 'Assets', groups: s.assets, total: s.total_assets },
+                  { title: 'Liabilities', groups: s.liabilities },
+                  { title: 'Equity', groups: s.equity },
+                ]}
+                extra={['Earnings not yet closed', s.earnings]}
+                bottom={['Liabilities and equity', s.total_liabilities_and_equity]}
+              />
+            </section>
+          ))}
+        </>
+      )}
+    </BooksFrame>
+  )
+}
+
+function StatementTable({
+  currency,
+  sections,
+  extra,
+  bottom,
+}: {
+  currency: string
+  sections: Array<{ title: string; groups: Group[]; total?: string }>
+  extra?: [string, string]
+  bottom: [string, string]
+}) {
+  return (
+    <div className="ds-table-wrap" style={{ marginTop: 8, marginBottom: 16, overflowX: 'auto' }}>
+      <table className="ds-table">
+        <thead>
+          <tr>
+            <th scope="col">Line</th>
+            <th scope="col" className="ds-num" style={{ textAlign: 'right' }}>
+              Amount
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {sections.flatMap((sec) => [
+            <tr key={`h-${sec.title}`}>
+              <td colSpan={2}>
+                <strong>{sec.title}</strong>
+              </td>
+            </tr>,
+            ...(sec.groups.length
+              ? sec.groups.flatMap((g) => [
+                  <tr key={`${sec.title}-${g.gaap_element}`}>
+                    <td style={{ paddingLeft: 28 }}>{elementLabel(g.gaap_element)}</td>
+                    <td className="ds-num">{booksMoney(g.amount, currency)}</td>
+                  </tr>,
+                  ...g.accounts.map((a) => (
+                    <tr key={`${sec.title}-${g.gaap_element}-${a.account_number}`}>
+                      <td style={{ paddingLeft: 48, color: 'var(--ds-text-2)' }}>
+                        {a.account_number} {a.account_name}
+                      </td>
+                      <td className="ds-num" style={{ color: 'var(--ds-text-2)' }}>
+                        {booksMoney(a.amount, currency)}
+                      </td>
+                    </tr>
+                  )),
+                ])
+              : [
+                  <tr key={`${sec.title}-none`}>
+                    <td style={{ paddingLeft: 28, color: 'var(--ds-text-3)' }} colSpan={2}>
+                      None
+                    </td>
+                  </tr>,
+                ]),
+            ...(sec.total !== undefined
+              ? [
+                  <tr key={`${sec.title}-total`}>
+                    <td>Total {sec.title.toLowerCase()}</td>
+                    <td className="ds-num">{booksMoney(sec.total, currency)}</td>
+                  </tr>,
+                ]
+              : []),
+          ])}
+          {extra && (
+            <tr>
+              <td>{extra[0]}</td>
+              <td className="ds-num">{booksMoney(extra[1], currency)}</td>
+            </tr>
+          )}
+          <tr>
+            <td>
+              <strong>{bottom[0]}</strong>
+            </td>
+            <td className="ds-num">
+              <strong>{booksMoney(bottom[1], currency)}</strong>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  )
+}

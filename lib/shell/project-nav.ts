@@ -134,11 +134,11 @@ export function pushRecent(ids: number[], id: number): number[] {
   return [id, ...ids.filter((x) => x !== id)].slice(0, 10)
 }
 
-export type Place = 'home' | 'findings' | 'reports'
+export type Place = 'home' | 'books' | 'findings' | 'reports'
 
 /** Places (sidebar.md 2): Home, Findings, Reports, the same for everyone. */
 export function placesFor(): Place[] {
-  return ['home', 'findings', 'reports']
+  return ['home', 'books', 'findings', 'reports']
 }
 
 export type ProjectPage = 'overview' | 'cases' | 'compare' | 'people'

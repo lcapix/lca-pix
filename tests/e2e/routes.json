@@ -3,7 +3,7 @@
     "Every screen of the app, as a route on the seeded world (tests/e2e/support/seed.ts).",
     "One list feeds the visual and accessibility baselines, the global-setup warm-up and scripts/capture-review.mjs.",
     "slug: snapshot + a11y baseline key. path: {placeholders} come from the seed ids (support/routes.ts idsFromSeed).",
-    "as: who is signed in (owner by default; viewer, empty, newcomer, anon). ready: text that must be visible before the page counts as loaded. brief: the §4 item.",
+    "as: who is signed in (owner by default; viewer, empty, newcomer, anon). ready: text that must be visible before the page counts as loaded. brief: the \u00a74 item.",
     "landsOn: the path the page redirects to by itself (the check waits for it)."
   ],
   "viewports": [
@@ -316,6 +316,42 @@
       "path": "/project/{exampleProject}/case/{compCase}?tab=writeup",
       "ready": "Interpretation",
       "brief": "22 Write-up tab (E06)"
+    },
+    {
+      "slug": "books",
+      "path": "/books",
+      "ready": "Balanced.",
+      "brief": "V2 Books overview (2h)"
+    },
+    {
+      "slug": "books-ledger",
+      "path": "/books/ledger",
+      "ready": "Nets to",
+      "brief": "V2 Ledger and trial balance (2h)"
+    },
+    {
+      "slug": "books-documents",
+      "path": "/books/documents",
+      "ready": "SupplierTradingName Ltd.",
+      "brief": "V2 Documents inbox (2h)"
+    },
+    {
+      "slug": "books-statements",
+      "path": "/books/statements",
+      "ready": "Net income",
+      "brief": "V2 Statements (2h)"
+    },
+    {
+      "slug": "books-accounts",
+      "path": "/books/accounts",
+      "ready": "Hazardous waste disposal (F006 sludge)",
+      "brief": "V2 Chart of accounts (2h)"
+    },
+    {
+      "slug": "project-analytics",
+      "path": "/project/{exampleProject}/analytics?caseId={baseCase}",
+      "ready": "Where the climate result comes from",
+      "brief": "V2 Per-case analytics (2h)"
     }
   ]
 }
