@@ -34,10 +34,7 @@ type YearEnd = {
   files: string[]
   control: {
     lines: number
-    debits: string
-    credits: string
-    trial_balance_accounts: number
-    trial_balance_ending_total: string
+    by_currency: Array<{ currency: string; lines: number; debits: string; credits: string; trial_balance_accounts: number; trial_balance_ending_total: string }>
     nonbalancing_entries: unknown[]
     roll_forward_differences: unknown[]
   }
@@ -190,9 +187,14 @@ export function OutputsPage() {
             <KeyValue
               rows={[
                 ['Journal lines', c.lines.toLocaleString('en-US')],
-                ['Debits', booksMoney(c.debits)],
-                ['Credits', booksMoney(c.credits)],
-                ['Trial balance', `${c.trial_balance_accounts} accounts, ending total ${booksMoney(c.trial_balance_ending_total)}`],
+                ...c.by_currency.flatMap((k): Array<[string, string]> => {
+                  const of = c.by_currency.length > 1 ? ` in ${k.currency}` : ''
+                  return [
+                    [`Debits${of}`, booksMoney(k.debits, k.currency)],
+                    [`Credits${of}`, booksMoney(k.credits, k.currency)],
+                    [`Trial balance${of}`, `${k.trial_balance_accounts} accounts, ending total ${booksMoney(k.trial_balance_ending_total, k.currency)}`],
+                  ]
+                }),
                 ['Files', yearEnd.data!.files.join(', ')],
               ]}
             />

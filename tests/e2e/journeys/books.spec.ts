@@ -5,6 +5,8 @@
  *  B1  the owner adds the plant's accountant on People
  *  B2  an opening a cent off on payables is refused, then the tied one posts
  *  B3  the accountant's year-end set downloads as a ZIP
+ *  B4  the owner closes a month, reopens it with a reason (Phase 9a), and the
+ *      books' history keeps both
  *
  * The opening is the published example F51 uses through the routes (the
  * Green Button example bill open at the cut-over, IRS Publication 946's
@@ -131,5 +133,29 @@ test.describe('Books, Phases 3 to 8', () => {
     // Eleven files, as F51 reads them through the route.
     const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
     expect(zip.readUInt16LE(end + 10)).toBe(11);
+  });
+
+  test('B4 the owner closes a month, reopens it with a reason, and the history keeps both', async ({ api, newUser, signIn }) => {
+    const owner = await newUser('books-months');
+    await books(api, owner);
+    const { page } = await signIn(owner);
+    await open(page, '/books/history', { ready: 'Months' });
+
+    // The month's own row (a history row starts with its time).
+    const january = page.getByRole('row').filter({ hasText: /^January 2025/ });
+    await january.getByRole('button', { name: 'Close' }).click();
+    await expect(january).toContainText('Closed', NAV);
+    await january.getByRole('button', { name: 'Reopen' }).click();
+    const reopen = page.getByRole('button', { name: 'Reopen', exact: true }).last();
+    await expect(reopen).toBeDisabled();
+    await page.getByLabel('Why reopen January 2025?').fill('utility re-bill for January');
+    await reopen.click();
+    await expect(january).toContainText('Open', NAV);
+
+    const history = page.getByRole('row').filter({ hasText: 'Reopened January 2025' });
+    await expect(history).toContainText('utility re-bill for January', NAV);
+    await expect(page.getByRole('row').filter({ hasText: 'Closed January 2025' })).toBeVisible();
+    const events = (await api.as(owner.token).get<{ events: Array<{ action: string; reason: string | null }> }>('/api/books/events?action=period.reopened')).events;
+    expect(events).toEqual([expect.objectContaining({ reason: 'utility re-bill for January' })]);
   });
 });

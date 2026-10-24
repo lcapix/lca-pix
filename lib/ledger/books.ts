@@ -120,18 +120,20 @@ export interface Period {
   starts_on: string
   ends_on: string
   is_closed: boolean
+  /** When it was last closed, and by whom: kept when it is reopened (the books' history has every close and reopen). */
   closed_at: string | null
+  closed_by: number | null
 }
 
 /** The organisation's periods, oldest first (or one, by id). */
 export async function listPeriods(conn: Conn, orgId: number, periodId?: number): Promise<Period[]> {
   const rows = await rowsOf(
     conn,
-    `SELECT period_id, starts_on::text AS starts_on, ends_on::text AS ends_on, is_closed, closed_at
+    `SELECT period_id, starts_on::text AS starts_on, ends_on::text AS ends_on, is_closed, closed_at, closed_by
        FROM fiscal_periods WHERE org_id = ? AND (?::integer IS NULL OR period_id = ?::integer) ORDER BY starts_on`,
     [orgId, periodId ?? null, periodId ?? null],
   )
-  return rows.map((r) => ({ ...r, period_id: Number(r.period_id), is_closed: flag(r.is_closed) }))
+  return rows.map((r) => ({ ...r, period_id: Number(r.period_id), is_closed: flag(r.is_closed), closed_by: r.closed_by === null ? null : Number(r.closed_by) }))
 }
 
 /** Open the fiscal year's monthly periods that do not exist yet. Returns how many were added. */

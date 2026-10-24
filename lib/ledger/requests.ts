@@ -82,5 +82,6 @@ export const ReverseBody = z
   })
   .strict()
 
-export const PeriodPatch = z.object({ closed: z.boolean() }).strict()
+/** Reopening a closed month takes a reason (migrate-217); closing may give one. */
+export const PeriodPatch = z.object({ closed: z.boolean(), reason: z.string().trim().min(1).max(500).optional() }).strict()
 export const YearBody = z.object({ year: z.number().int().min(1990).max(2100) }).strict()

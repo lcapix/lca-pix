@@ -1,7 +1,9 @@
 // GET, PUT /api/orgs/current/settings: the current organisation's currency,
 // discount rate and fiscal-year start (V2 Phase 2a). Read and written inside
 // withOrg, so Postgres row-level security checks the organisation a second
-// time. Any member reads them; an owner or admin changes them.
+// time. Any member reads them; an owner or admin changes them. A change is
+// kept in the books' history under who made it, and once the books hold an
+// entry the currency and fiscal-year start no longer change (migrate-217).
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -9,6 +11,7 @@ import { requireAuth } from '@/lib/auth';
 import { isAuthError } from '@/lib/route-guard';
 import { internalError, readJson } from '@/lib/http';
 import { ensureOrg, withOrg } from '@/lib/org';
+import { withBooks } from '@/lib/ledger/books';
 
 const Body = z
   .object({
@@ -59,7 +62,7 @@ export async function PUT(request: NextRequest) {
     }
     const set = Object.entries(parsed.data).filter(([, v]) => v !== undefined);
     if (set.length) {
-      await withOrg(org.org_id, (conn) =>
+      await withBooks(userId, org.org_id, (conn) =>
         conn.query(`UPDATE org_settings SET ${set.map(([k]) => `${k} = ?`).join(', ')} WHERE org_id = ?`, [
           ...set.map(([, v]) => v),
           org.org_id,
@@ -69,6 +72,8 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ success: true, org, settings: await read(org.org_id) });
   } catch (error: any) {
     if (isAuthError(error)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    // The settings lock (migrate-217): its sentence says why.
+    if (error?.sqlState === '23514' && !error.constraint) return NextResponse.json({ error: String(error.message) }, { status: 409 });
     return internalError('org settings', 'Could not change the organisation settings', error);
   }
 }

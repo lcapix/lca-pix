@@ -152,9 +152,20 @@ export async function yearEnd(conn: Conn, orgId: number, role: string, fiscalYea
   )
   const tb = tbRows.map((r) => ({ account: String(r.account_number), currency: String(r.currency), beginning: money(String(r.beginning))!, ending: money(String(r.ending))! }))
 
-  // The standard's profiling tests (section 1.5).
-  const debits = sum(detail.filter((d) => d.signed.greaterThan(0)).map((d) => d.signed)) ?? zero()
-  const credits = sum(detail.filter((d) => d.signed.isNegative()).map((d) => d.signed.negated())) ?? zero()
+  // The standard's profiling tests (section 1.5), each currency on its own:
+  // V2 never translates, so dollars and euros are never added together.
+  const currencies = [...new Set([...detail.map((d) => d.currency), ...tb.map((t) => t.currency)])].sort()
+  const byCurrency = currencies.map((currency) => {
+    const of = detail.filter((d) => d.currency === currency)
+    return {
+      currency,
+      lines: of.length,
+      debits: toDb(sum(of.filter((d) => d.signed.greaterThan(0)).map((d) => d.signed)) ?? zero(), 2)!,
+      credits: toDb(sum(of.filter((d) => d.signed.isNegative()).map((d) => d.signed.negated())) ?? zero(), 2)!,
+      trial_balance_accounts: tb.filter((t) => t.currency === currency).length,
+      trial_balance_ending_total: toDb(sum(tb.filter((t) => t.currency === currency).map((t) => t.ending)) ?? zero(), 2)!,
+    }
+  })
   const byEntry = new Map<string, Money>()
   for (const d of detail) byEntry.set(`${d.entry_id}|${d.currency}`, (byEntry.get(`${d.entry_id}|${d.currency}`) ?? zero()).plus(d.signed))
   const nonbalancing = [...byEntry.entries()].filter(([, v]) => !v.isZero()).map(([k]) => Number(k.split('|')[0]))
@@ -166,21 +177,18 @@ export async function yearEnd(conn: Conn, orgId: number, role: string, fiscalYea
       return { account: t.account, currency: t.currency, difference: toDb(t.beginning.plus(activity).minus(t.ending), 2)! }
     })
     .filter((r) => r.difference !== '0.00')
-  const bySource = Object.entries(
-    detail.reduce<Record<string, { lines: number; net: Money }>>((acc, d) => {
-      const s = (acc[d.source] ??= { lines: 0, net: zero() })
+  const bySource = Object.values(
+    detail.reduce<Record<string, { source: string; currency: string; lines: number; net: Money }>>((acc, d) => {
+      const s = (acc[`${d.source}|${d.currency}`] ??= { source: d.source, currency: d.currency, lines: 0, net: zero() })
       s.lines++
       s.net = s.net.plus(d.signed)
       return acc
     }, {}),
-  ).map(([source, v]) => ({ source, lines: v.lines, net: toDb(v.net, 2)! }))
+  ).map((v) => ({ source: v.source, currency: v.currency, lines: v.lines, net: toDb(v.net, 2)! }))
   const control = {
     date_range: { effective: detail.length ? [detail[0].row[6], detail.reduce((m, d) => (String(d.row[6]) > m ? String(d.row[6]) : m), String(detail[0].row[6]))] : null },
     lines: detail.length,
-    debits: toDb(debits, 2)!,
-    credits: toDb(credits, 2)!,
-    trial_balance_accounts: tb.length,
-    trial_balance_ending_total: toDb(sum(tb.map((t) => t.ending)) ?? zero(), 2)!,
+    by_currency: byCurrency,
     nonbalancing_entries: nonbalancing,
     by_source: bySource,
     accounts_missing_from_trial_balance: missing,

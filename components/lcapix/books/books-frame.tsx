@@ -20,6 +20,7 @@ export const BOOKS_GROUPS = [
       { href: '/books/documents', label: 'Documents' },
       { href: '/books/statements', label: 'Statements' },
       { href: '/books/accounts', label: 'Chart of accounts' },
+      { href: '/books/history', label: 'Months and history' },
     ],
   },
   {

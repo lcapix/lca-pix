@@ -1520,6 +1520,8 @@ permissions:
   - {id: R224, method: DELETE, path: '/api/orgs/members/{userId}', params: {userId: $missing}, rule: authenticated, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, note: 'not a member of the caller organisation; the owner is never removed (403)'}
   - {id: R225, method: GET, path: /api/orgs/current/export, rule: authenticated, expect: *A200, note: 'the owner only (a ZIP of JSON Lines); every caller owns their current organisation'}
   - {id: R226, method: DELETE, path: /api/orgs/current, rule: authenticated, body: {confirm_name: 'Not the name {role}', acknowledge_retention: true}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 400, padmin: 400}, note: 'the owner only, with the organisation name typed back; a wrong name deletes nothing'}
+  # The books' controls (migrate-217, V2 Phase 9a): the history the database keeps.
+  - {id: R227, method: GET, path: '/api/books/events?limit=5', rule: authenticated, expect: *A200, note: 'every caller reads their own organisation history; another organisation never appears (row-level security)'}
   - {id: R81, method: GET, path: /api/orgs, rule: authenticated, expect: *A200, note: 'the caller own organisations and the current one'}
   - {id: R82, method: PUT, path: /api/orgs/current/settings, rule: authenticated, body: {currency: USD}, expect: *A200, note: 'each caller owns their own organisation, the current one until they switch; a member who is not owner or admin gets 403'}
   - {id: R83, method: GET, path: /api/orgs/current/settings, rule: authenticated, expect: *A200, note: 'read under row-level security (withOrg)'}

@@ -76,7 +76,12 @@ describe('F51 moving a plant over', () => {
     expect(r.capabilities.map((c: any) => c.capability)).toEqual(['forecast_model', 'benchmarks', 'scope_2', 'labour_allocation', 'product_footprint', 'cash']);
     expect(r.gaps.length).toBeGreaterThan(0);
     const json = expectStatus(await get('/api/books/year-end?fiscal_year=2025&format=json'), 200, 'year-end').json;
-    expect(json.control).toMatchObject({ lines: 24, debits: '300.00', credits: '300.00', nonbalancing_entries: [], roll_forward_differences: [] });
+    expect(json.control).toMatchObject({
+      lines: 24,
+      by_currency: [expect.objectContaining({ currency: 'USD', lines: 24, debits: '300.00', credits: '300.00' })],
+      nonbalancing_entries: [],
+      roll_forward_differences: [],
+    });
     const zip = await api.get('/api/books/year-end?fiscal_year=2025', { token: u.token });
     expect(zip.status).toBe(200);
     expect(zip.headers.get('content-type')).toBe('application/zip');
