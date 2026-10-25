@@ -297,8 +297,15 @@ describe('an open invoice, in euros', () => {
 describe("the accountant's year-end set, from the opening on", () => {
   it('FY2024 holds the opening alone: every line from source OPENING, its trial balance ending at the opening', async () => {
     const y = await inBooks(() => yearEnd(c(), orgId, 'owner', 2024));
-    expect(y.control).toMatchObject({ lines: 5, debits: '5136.00', credits: '5136.00', nonbalancing_entries: [], accounts_missing_from_trial_balance: [], roll_forward_differences: [] });
-    expect(y.control.by_source).toEqual([{ source: 'OPENING', lines: 5, net: '0.00' }]);
+    // Control totals are per currency (Phase 9a): this organisation keeps dollars only.
+    expect(y.control).toMatchObject({
+      lines: 5,
+      by_currency: [{ currency: 'USD', lines: 5, debits: '5136.00', credits: '5136.00' }],
+      nonbalancing_entries: [],
+      accounts_missing_from_trial_balance: [],
+      roll_forward_differences: [],
+    });
+    expect(y.control.by_source).toEqual([{ source: 'OPENING', currency: 'USD', lines: 5, net: '0.00' }]);
     const gl = y.files.find((f) => f.name === 'GL_Detail_20240101_20241231.txt')!.text.split('\r\n');
     expect(gl[0]).toBe(GL_DETAIL_FIELDS.join('|'));
     expect(gl[1].split('|').slice(4, 13)).toEqual(['OPENING', `ORG${orgId}`, '20241231', '2024', 'M12', '1200', '36.00', 'D', 'USD']);

@@ -6,6 +6,8 @@
  * person's account or shared reference data, and the delete must leave the
  * other untouched.
  */
+import { readdirSync } from 'node:fs';
+import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connect, rows } from './support/db';
@@ -100,7 +102,8 @@ describe('the walk', () => {
     }
     const manifest = JSON.parse(files.get('manifest.json')!);
     expect(manifest.organisation.org_id).toBe(orgA);
-    expect(manifest.schema).toBe('migrate-216-ready-for-a-customer.sql');
+    // The schema the export was taken under: the last migration applied.
+    expect(manifest.schema).toBe(readdirSync(path.join(process.cwd(), 'db', 'pg', 'migrations')).filter((f) => /^migrate-\d+-.*\.sql$/.test(f)).sort().pop());
     for (const [t, n] of Object.entries(manifest.tables) as Array<[string, number]>) {
       const text = files.get(`tables/${t}.jsonl`)!;
       expect([t, text === '' ? 0 : text.trimEnd().split('\n').length]).toEqual([t, n]);

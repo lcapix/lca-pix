@@ -150,7 +150,8 @@ describe('the rules hold', () => {
     await expect(inBooks(() => runDepreciation(c(), orgId, { through: '2025-01-31' }))).rejects.toThrow(/is closed/);
     const run = await inBooks(() => runDepreciation(c(), orgId, { through: '2025-01-31' }), () => orgId, 'depreciation for January found after close');
     expect(run.entries.map((e) => e.posting_date)).toEqual(['2025-01-31']);
-    await conn.query(`UPDATE fiscal_periods SET is_closed = false, closed_at = NULL WHERE org_id = ? AND starts_on = '2025-01-01'`, [orgId]);
+    // Reopening takes the owner and a reason (migrate-217); the owner reopens it here.
+    await inBooks(() => conn.query(`UPDATE fiscal_periods SET is_closed = false WHERE org_id = ? AND starts_on = '2025-01-01'`, [orgId]), () => orgId, 'reopened after the closed-period probe');
   });
 
   it("another organisation's asset is not found, and its records cannot be named", async () => {

@@ -37,10 +37,11 @@ let customer: number;
 
 const MIRROR = 'mirrors the example lot\'s dollars: a test of the arithmetic, not a factor';
 
-async function inBooks<T>(fn: () => Promise<T>, org = () => orgId): Promise<T> {
+async function inBooks<T>(fn: () => Promise<T>, org = () => orgId, reason?: string): Promise<T> {
   await conn.beginTransaction();
   try {
     await conn.query(`SELECT set_config('app.org_id', ?, true), set_config('app.user_id', ?, true)`, [String(org()), String(userId)]);
+    if (reason) await conn.query(`SELECT set_config('app.override_reason', ?, true)`, [reason]);
     const out = await fn();
     await conn.commit();
     return out;
@@ -178,7 +179,8 @@ describe('back-dated moves', () => {
     await expect(receive('2024-07-01', [{ item_id: p, quantity: 1, amount: '1.00' }])).resolves.toBeTruthy();
     // Dated in June, it would revalue the closed June issue (and post into June itself).
     await expect(receive('2024-06-10', [{ item_id: p, quantity: 2, amount: '40.00' }])).rejects.toThrow(/is closed/);
-    await conn.query(`UPDATE fiscal_periods SET is_closed = false, closed_at = NULL WHERE org_id = ? AND starts_on = '2024-06-01'`, [orgId]);
+    // Reopening takes the owner and a reason (migrate-217); the owner reopens it here.
+    await inBooks(() => conn.query(`UPDATE fiscal_periods SET is_closed = false WHERE org_id = ? AND starts_on = '2024-06-01'`, [orgId]), () => orgId, 'reopened after the closed-period probe');
   });
 });
 
