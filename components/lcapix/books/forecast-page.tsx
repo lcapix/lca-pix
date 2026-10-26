@@ -3,10 +3,14 @@
 // Forecast (V2 Phase 6): the next twelve months from a year's end, every
 // figure a projection (arithmetic on the records) until a model has passed
 // its gates on 24 months of the plant's own history; what that model still
-// waits on; a scenario set beside it; the operating budgets.
+// waits on; a scenario set beside it; the operating budgets. Phase 10a
+// (interim, redesigned under D7): a budget revision entered by month and
+// approved; how busy each month will be (volume plans); a scenario as a layer
+// of overrides, or made from an initiative's planned savings.
 
 import { useState } from 'react'
-import { BigValue, Callout, Card, SectionLabel } from '@/components/lcapix/ds'
+import { BigValue, Button, Callout, Card, SectionLabel } from '@/components/lcapix/ds'
+import { ActionForm, useOptions } from './action-form'
 import { booksDate, booksMoney, booksNumber, booksTonnes } from '@/lib/books/format'
 import { BooksFrame } from './books-frame'
 import { BooksSection, Field, plain, useBooksYears, words, YearSelect } from './books-shared'
@@ -45,6 +49,19 @@ export function ForecastPage() {
   const { years, year, setYear, entries } = useBooksYears()
   const scenarios = useBooksApi<{ scenarios: Scenario[] }>('/api/books/scenarios')
   const budgets = useBooksApi<{ budgets: Budget[] }>('/api/books/operating-budgets')
+  const [approving, setApproving] = useState<Budget | null>(null)
+  const accountOpts = useOptions<{ account_id: number; account_number: string; account_name: string }>('/api/books/accounts', 'accounts', (a) => ({
+    value: String(a.account_id),
+    label: `${a.account_number} ${a.account_name}`,
+  }))
+  const centreOpts = useOptions<{ cost_center_id: number; code: string; center_name: string }>('/api/books/cost-centers', 'cost_centers', (c) => ({
+    value: String(c.cost_center_id),
+    label: `${c.code} ${c.center_name}`,
+  }))
+  const initiativeOpts = useOptions<{ initiative_id: number; initiative_name: string }>('/api/books/initiatives', 'initiatives', (i) => ({
+    value: String(i.initiative_id),
+    label: i.initiative_name,
+  }))
   const [scenario, setScenario] = useState('')
   const asOf = year ? `${year}-12-31` : null
   const base = useBooksApi<{ forecast: Forecast }>(asOf ? `/api/books/forecast?as_of=${asOf}` : null)
@@ -146,8 +163,135 @@ export function ForecastPage() {
           empty={f ? `No operating budget yet (${f.budget_basis}).` : 'No operating budget yet.'}
           head={['Budget', 'Revision', 'Approved', 'Lines', 'Total', 'Source']}
           numeric={[1, 3, 4]}
-          rows={(budgets.data?.budgets ?? []).map((b) => [b.budget_name, b.revision, b.approved_on ? booksDate(b.approved_on) : 'not yet', b.lines, booksMoney(b.total), b.source])}
+          rows={(budgets.data?.budgets ?? []).map((b) => [
+            b.budget_name,
+            b.revision,
+            b.approved_on ? (
+              booksDate(b.approved_on)
+            ) : (
+              <Button key="a" size="small" onClick={() => setApproving(b)} aria-label={`Approve ${b.budget_name} revision ${b.revision}`}>
+                Approve
+              </Button>
+            ),
+            b.lines,
+            booksMoney(b.total),
+            b.source,
+          ])}
         />
+        {approving && (
+          <ActionForm
+            title={`Approve ${approving.budget_name}, revision ${approving.revision}`}
+            note="Once approved its lines never change; a forecast dated after this day sets itself beside it."
+            url={`/api/books/operating-budgets/${approving.budget_id}/approve`}
+            submitLabel="Approve it"
+            fields={[{ name: 'approved_on', label: 'Approved on', kind: 'date', required: true }]}
+            onCancel={() => setApproving(null)}
+            onDone={async () => {
+              setApproving(null)
+              await budgets.reload()
+              return 'Budget approved.'
+            }}
+          />
+        )}
+        <ActionForm
+          title="Enter a budget revision"
+          note="The plant's own budget, month by month, account by account; a new revision of a budget with the same name takes the next number."
+          url="/api/books/operating-budgets"
+          submitLabel="Add the revision"
+          fields={[
+            { name: 'budget_name', label: 'Budget', required: true },
+            { name: 'source', label: 'Source', required: true, width: 260 },
+            { name: 'approved_on', label: 'Approve on', kind: 'date' },
+          ]}
+          lines={{
+            name: 'lines',
+            label: 'Lines',
+            fields: [
+              { name: 'month', label: 'Month (YYYY-MM)', required: true, width: 110, placeholder: '2025-01' },
+              { name: 'account_id', label: 'Account', kind: 'id', options: accountOpts.options, required: true, width: 240 },
+              { name: 'cost_center_id', label: 'Cost centre', kind: 'id', options: centreOpts.options },
+              { name: 'amount', label: 'Amount', kind: 'money', required: true },
+            ],
+          }}
+          onDone={async () => {
+            await budgets.reload()
+            return 'Budget revision added.'
+          }}
+        />
+      </BooksSection>
+
+      <BooksSection title="Volume plans">
+        <ActionForm
+          note="How busy a month will be against the same month last year (1 is as busy), for the plant or one cost centre, and where the figure comes from."
+          url="/api/books/volume-plans"
+          submitLabel="Add the plan"
+          fields={[
+            { name: 'month', label: 'Month (YYYY-MM)', required: true, width: 110, placeholder: '2025-01' },
+            { name: 'cost_center_id', label: 'Cost centre', kind: 'id', options: centreOpts.options },
+            { name: 'factor', label: 'As busy as (factor)', kind: 'number', required: true, width: 120 },
+            { name: 'source', label: 'Source', required: true, width: 260 },
+          ]}
+          onDone={() => 'Volume plan added.'}
+        />
+      </BooksSection>
+
+      <BooksSection title="Scenarios">
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 12 }}>
+          <ActionForm
+            title="Make a scenario from an initiative"
+            note="Its planned savings, driver by driver, as overrides on the forecast."
+            url="/api/books/scenarios/from-initiative"
+            submitLabel="Make the scenario"
+            fields={[
+              { name: 'initiative_id', label: 'Initiative', kind: 'id', options: initiativeOpts.options, required: true, width: 260 },
+              { name: 'scenario_name', label: 'Name' },
+            ]}
+            onDone={async () => {
+              await scenarios.reload()
+              return 'Scenario made.'
+            }}
+          />
+          <ActionForm
+            title="Add a scenario"
+            note="A layer of overrides on the forecast, never a copy: a driver's quantity changed by so much a year or a month, a rate set, a volume factor."
+            url="/api/books/scenarios"
+            submitLabel="Add the scenario"
+            fields={[
+              { name: 'scenario_name', label: 'Name', required: true },
+              { name: 'description', label: 'Description', width: 260 },
+            ]}
+            lines={{
+              name: 'overrides',
+              label: 'Overrides',
+              min: 0,
+              fields: [
+                {
+                  name: 'kind',
+                  label: 'Kind',
+                  kind: 'select',
+                  required: true,
+                  options: [
+                    { value: 'driver_per_year', label: 'driver, a year' },
+                    { value: 'driver_per_month', label: 'driver, a month' },
+                    { value: 'rate', label: 'rate' },
+                    { value: 'volume', label: 'volume' },
+                  ],
+                },
+                { name: 'account_id', label: 'Account', kind: 'id', options: accountOpts.options, width: 220 },
+                { name: 'cost_center_id', label: 'Cost centre', kind: 'id', options: centreOpts.options },
+                { name: 'unit', label: 'Unit', width: 80 },
+                { name: 'value', label: 'Value', required: true, width: 110 },
+                { name: 'from_month', label: 'From (YYYY-MM)', width: 110 },
+                { name: 'to_month', label: 'To (YYYY-MM)', width: 110 },
+                { name: 'source', label: 'Source', required: true, width: 220 },
+              ],
+            }}
+            onDone={async () => {
+              await scenarios.reload()
+              return 'Scenario added.'
+            }}
+          />
+        </div>
       </BooksSection>
     </BooksFrame>
   )

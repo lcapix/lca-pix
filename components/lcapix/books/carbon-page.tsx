@@ -3,11 +3,14 @@
 // Carbon (V2 Phase 4): the facility's inventory for a year by scope, from the
 // bills' energy lines at published factors; what was left uncounted and why;
 // the emission runs that posted it; the factors for the facility's grid
-// subregion and fuels. A run for a period posts each line once.
+// subregion and fuels. A run for a period posts each line once. Phase 10a
+// (interim, redesigned under D7): a factor added with its source (gas by gas,
+// or one CO2e figure).
 
 import { useMemo, useState } from 'react'
 import { BigValue, Button, Callout, Card, ErrorCard, SavedLine, SectionLabel } from '@/components/lcapix/ds'
 import { booksDate, booksNumber, booksTonnes } from '@/lib/books/format'
+import { ActionForm } from './action-form'
 import { BooksFrame } from './books-frame'
 import { BooksSection, Field, FormRow, useBooksYears, withFacilityNames, YearSelect } from './books-shared'
 import { BooksTable } from './books-table'
@@ -155,6 +158,39 @@ export function CarbonPage() {
           head={['Activity', 'Region', 'Per', 'kg CO2e', 'Source']}
           numeric={[3]}
           rows={used.map((f) => [activity(f.activity), f.region_code ?? 'all', f.unit, booksNumber(f.kg_co2e_per_unit, 6), f.source])}
+        />
+        <ActionForm
+          title="Add a factor"
+          note="Gas by gas (kg CO2, CH4 and N2O per unit; CO2e then follows from the AR6 potentials) or one kg CO2e figure, never both; always with where it is published. A new factor applies from its date and does not overlap another for the same activity, region and unit."
+          url="/api/books/ghg-factors"
+          submitLabel="Add the factor"
+          fields={[
+            { name: 'activity', label: 'Activity', required: true, width: 140, placeholder: 'naturalGas' },
+            {
+              name: 'scope',
+              label: 'Scope',
+              kind: 'id',
+              required: true,
+              options: [
+                { value: '1', label: 'scope 1' },
+                { value: '2', label: 'scope 2' },
+                { value: '3', label: 'scope 3' },
+              ],
+              width: 110,
+            },
+            { name: 'scope3_category', label: 'Scope 3 category', kind: 'number', width: 120 },
+            { name: 'region_code', label: 'Region', width: 100 },
+            { name: 'unit', label: 'Per', required: true, width: 90, placeholder: 'MMBtu' },
+            { name: 'co2_kg', label: 'kg CO2', width: 120 },
+            { name: 'ch4_kg', label: 'kg CH4', width: 120 },
+            { name: 'n2o_kg', label: 'kg N2O', width: 120 },
+            { name: 'co2e_kg', label: 'Or kg CO2e', width: 120 },
+            { name: 'valid_from', label: 'Valid from', kind: 'date', required: true },
+            { name: 'valid_to', label: 'Valid to', kind: 'date' },
+            { name: 'source', label: 'Source', required: true, width: 300 },
+            { name: 'source_url', label: 'Its address', width: 260 },
+          ]}
+          onDone={() => 'Factor added.'}
         />
       </BooksSection>
     </BooksFrame>

@@ -10,7 +10,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { ErrorCard, PageHeader } from '@/components/lcapix/ds'
 
-/** The Books pages, in the order a plant works through them (Phases 2 to 8). */
+/** The Books pages, in the order a plant works through them (Phases 2 to 8; Phase 10a's interim entry screens). */
 export const BOOKS_GROUPS = [
   {
     label: 'Books',
@@ -18,6 +18,9 @@ export const BOOKS_GROUPS = [
       { href: '/books', label: 'Overview' },
       { href: '/books/ledger', label: 'Ledger' },
       { href: '/books/documents', label: 'Documents' },
+      { href: '/books/payables', label: 'Bills and payments' },
+      { href: '/books/bank', label: 'Bank' },
+      { href: '/books/intake', label: 'Utilities, waste, payroll' },
       { href: '/books/statements', label: 'Statements' },
       { href: '/books/accounts', label: 'Chart of accounts' },
       { href: '/books/history', label: 'Months and history' },

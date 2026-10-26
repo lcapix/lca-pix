@@ -35,6 +35,18 @@ export function useBooksAction<T = any>() {
   return { run, busy, error, clearError: () => setError(null) }
 }
 
+/** Save text the screen already holds (an export a route answered with) as a file. */
+export function saveText(name: string, text: string, type = 'application/json'): void {
+  const href = URL.createObjectURL(new Blob([text], { type }))
+  const a = document.createElement('a')
+  a.href = href
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(href), 1000)
+}
+
 /** Fetch a file from a books route with the signed-in token, and save it under the name the route gives. */
 export async function downloadFromBooks(url: string, fallbackName: string): Promise<void> {
   const res = await apiRequest(url)

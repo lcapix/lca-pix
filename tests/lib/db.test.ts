@@ -29,8 +29,9 @@ const saved: Record<string, string | undefined> = {};
 function fakePool() {
   return {
     query: vi.fn(async () => ({ command: 'SELECT', rows: [{ ok: 1 }], fields: [{ name: 'ok' }], rowCount: 1 })),
-    connect: vi.fn(async () => ({ query: vi.fn(), release: vi.fn() })),
+    connect: vi.fn(async () => ({ query: vi.fn(), release: vi.fn(), on: vi.fn(), off: vi.fn() })),
     end: vi.fn(async () => undefined),
+    on: vi.fn(),
   };
 }
 

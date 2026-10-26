@@ -7,10 +7,11 @@
 import { useState } from 'react'
 import { Button, Callout, ErrorCard, KeyValue, Card } from '@/components/lcapix/ds'
 import { booksMoney, booksNumber, booksShare } from '@/lib/books/format'
+import { ActionForm, useOptions } from './action-form'
 import { BooksFrame } from './books-frame'
 import { BooksSection, Field, useBooksYears, withFacilityNames, YearSelect } from './books-shared'
 import { BooksTable } from './books-table'
-import { downloadFromBooks } from './use-books-action'
+import { downloadFromBooks, saveText } from './use-books-action'
 import { useBooksApi } from './use-books-api'
 
 type Finding = { check: string; what: string; why: string; fix: string }
@@ -201,6 +202,53 @@ export function OutputsPage() {
           </Card>
         </BooksSection>
       )}
+      <PcfExport />
     </BooksFrame>
+  )
+}
+
+/** A job's product footprint in PACT's format (Technical Specifications 3.0.3), saved as JSON (V2 Phase 10a, interim). */
+function PcfExport() {
+  const jobs = useOptions<{ job_id: number; job_number: string; quantity: string | null; unit: string | null }>('/api/books/jobs', 'jobs', (j) => ({
+    value: String(j.job_id),
+    label: `${j.job_number}${j.quantity ? ` (${j.quantity} ${j.unit ?? ''})` : ''}`,
+  }))
+  return (
+    <BooksSection title="Product footprint (PACT)">
+      <ActionForm
+        note="A job's carbon per declared unit, in the format customers exchange footprints in. The books give the carbon, the quantity, the period and the factors' sources; the product's mass and fossil carbon content are asked for with their sources, never filled in."
+        url="/api/books/exports/pcf"
+        submitLabel="Make the footprint"
+        fields={[
+          { name: 'job_id', label: 'Job', kind: 'id', options: jobs.options, required: true },
+          { name: 'created_on', label: 'Dated', kind: 'date', required: true },
+          { name: 'reference_period.from', label: 'Period from', kind: 'date', required: true },
+          { name: 'reference_period.to', label: 'Period to', kind: 'date', required: true },
+          { name: 'company.name', label: 'Company', required: true },
+          { name: 'company.ids', label: 'Company ids (URNs, comma between)', kind: 'list', required: true, width: 280, placeholder: 'urn:...' },
+          { name: 'product.name', label: 'Product', required: true },
+          { name: 'product.description', label: 'Description', required: true, width: 280 },
+          { name: 'product.ids', label: 'Product ids (URNs)', kind: 'list', required: true, width: 280 },
+          {
+            name: 'declared.unit',
+            label: 'Declared unit',
+            kind: 'select',
+            required: true,
+            options: ['piece', 'kilogram', 'liter', 'cubic meter', 'kilowatt hour', 'megajoule', 'ton kilometer', 'square meter', 'hour', 'megabit second'].map((u) => ({ value: u, label: u })),
+          },
+          { name: 'declared.per_job_unit', label: 'Declared units per job unit', required: true, width: 120, initial: '1' },
+          { name: 'declared.mass_kg', label: 'Mass per declared unit (kg)', required: true, width: 120 },
+          { name: 'declared.mass_source', label: 'Where the mass comes from', required: true, width: 260 },
+          { name: 'declared.fossil_carbon_kg', label: 'Fossil carbon content (kg)', required: true, width: 120 },
+          { name: 'declared.fossil_carbon_source', label: 'Where that comes from', required: true, width: 260 },
+          { name: 'exempted.percent', label: 'Exempted (%)', required: true, width: 100, initial: '0' },
+          { name: 'exempted.description', label: 'What is exempted, and why', required: true, width: 300 },
+        ]}
+        onDone={(answer) => {
+          saveText(`pcf-${answer.id ?? 'footprint'}.json`, JSON.stringify(answer, null, 2))
+          return 'Footprint made and saved as JSON.'
+        }}
+      />
+    </BooksSection>
   )
 }

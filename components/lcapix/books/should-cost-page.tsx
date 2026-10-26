@@ -2,11 +2,16 @@
 
 // Should-cost (V2 Phase 3g): what a unit should cost line by line at the
 // prices named on each line, beside what the job it is tied to was charged
-// per unit; each sheet downloads as CSV (RFC 4180).
+// per unit; each sheet downloads as CSV (RFC 4180). Phase 10a (interim,
+// redesigned under D7): a sheet made line by line, each line's price from
+// one source: entered with its source, a rate card, an occupation's BLS
+// wage, an allocation run's activity rate, an asset's machine-hour rate,
+// stock's average cost, or a market price.
 
 import { useState } from 'react'
 import { Button, Callout, Card, ErrorCard, KeyValue } from '@/components/lcapix/ds'
 import { booksDate, booksMoney, booksNumber, booksRate, isZeroText } from '@/lib/books/format'
+import { ActionForm, useOptions } from './action-form'
 import { BooksFrame } from './books-frame'
 import { BooksSection, words } from './books-shared'
 import { BooksTable } from './books-table'
@@ -31,6 +36,18 @@ type Sheet = {
 export function ShouldCostPage() {
   const sheets = useBooksApi<{ sheets: Sheet[] }>('/api/books/should-cost')
   const [failed, setFailed] = useState<string | null>(null)
+  const cards = useOptions<{ rate_card_id: number; card_name: string }>('/api/books/rate-cards', 'rate_cards', (c) => ({ value: String(c.rate_card_id), label: c.card_name }))
+  const runs = useOptions<{ run_id: number; basis: string; period_from: string; period_to: string }>('/api/books/allocation-runs', 'runs', (r) => ({
+    value: String(r.run_id),
+    label: `run ${r.run_id} (${r.basis}, ${r.period_from} to ${r.period_to})`,
+  }))
+  const centres = useOptions<{ cost_center_id: number; code: string; center_name: string }>('/api/books/cost-centers', 'cost_centers', (c) => ({
+    value: String(c.cost_center_id),
+    label: `${c.code} ${c.center_name}`,
+  }))
+  const assets = useOptions<{ asset_id: number; asset_name: string }>('/api/books/assets', 'assets', (a) => ({ value: String(a.asset_id), label: a.asset_name }))
+  const items = useOptions<{ item_id: number; item_name: string }>('/api/books/stock-items', 'items', (i) => ({ value: String(i.item_id), label: i.item_name }))
+  const jobs = useOptions<{ job_id: number; job_number: string }>('/api/books/jobs', 'jobs', (j) => ({ value: String(j.job_id), label: j.job_number }))
   const csv = async (s: Sheet) => {
     setFailed(null)
     try {
@@ -86,6 +103,104 @@ export function ShouldCostPage() {
           )}
         </BooksSection>
       ))}
+      <BooksSection title="Make a sheet">
+        <ActionForm
+          note="What one unit should cost, line by line. Each line takes its price from one source; choose the kind and fill that source (a price you enter needs where it comes from)."
+          url="/api/books/should-cost"
+          submitLabel="Make the sheet"
+          fields={[
+            { name: 'name', label: 'Name', required: true, width: 260 },
+            { name: 'unit', label: 'Per', required: true, width: 120, placeholder: '1 part' },
+            { name: 'as_of', label: 'Prices as of', kind: 'date', required: true },
+            { name: 'quantity', label: 'Quantity', width: 100 },
+            { name: 'job_id', label: 'Beside job', kind: 'id', options: jobs.options },
+            { name: 'overhead.fraction', label: 'Overhead (fraction)', width: 120 },
+            {
+              name: 'overhead.base',
+              label: 'Overhead on',
+              kind: 'select',
+              options: [
+                { value: 'conversion', label: 'conversion' },
+                { value: 'cost', label: 'all cost' },
+              ],
+            },
+            { name: 'overhead.source', label: "Overhead's source", width: 220 },
+            { name: 'margin.fraction', label: 'Margin (fraction)', width: 120 },
+            { name: 'margin.source', label: "Margin's source", width: 220 },
+          ]}
+          lines={{
+            name: 'lines',
+            label: 'Lines',
+            fields: [
+              {
+                name: 'section',
+                label: 'Section',
+                kind: 'select',
+                required: true,
+                options: ['materials', 'labour', 'machine', 'energy', 'logistics'].map((k) => ({ value: k, label: k })),
+              },
+              { name: 'name', label: 'Line', required: true, width: 200 },
+              { name: 'quantity', label: 'Quantity', required: true, width: 110 },
+              { name: 'unit', label: 'Unit', required: true, width: 80 },
+              {
+                name: 'price_kind',
+                label: 'Price from',
+                kind: 'select',
+                required: true,
+                options: [
+                  { value: 'entered', label: 'entered' },
+                  { value: 'rate_card', label: 'a rate card' },
+                  { value: 'occupation', label: "an occupation's wage" },
+                  { value: 'activity', label: 'an activity rate' },
+                  { value: 'asset', label: "an asset's machine-hour rate" },
+                  { value: 'stock', label: "stock's average cost" },
+                  { value: 'market', label: 'a market price' },
+                ],
+              },
+              { name: 'price', label: 'Entered price', width: 110 },
+              { name: 'source', label: "Entered price's source", width: 200 },
+              { name: 'rate_card_id', label: 'Rate card', kind: 'id', options: cards.options },
+              { name: 'occupation_code', label: 'SOC code', width: 100 },
+              { name: 'run_id', label: 'Allocation run', kind: 'id', options: runs.options },
+              { name: 'cost_center_id', label: 'Centre', kind: 'id', options: centres.options },
+              { name: 'asset_id', label: 'Asset', kind: 'id', options: assets.options },
+              { name: 'item_id', label: 'Stock item', kind: 'id', options: items.options },
+              {
+                name: 'what',
+                label: 'Market',
+                kind: 'select',
+                options: [
+                  { value: 'electricity', label: 'electricity' },
+                  { value: 'natural_gas', label: 'natural gas' },
+                  { value: 'material', label: 'a material' },
+                ],
+              },
+              { name: 'substance', label: 'Material', width: 140 },
+              { name: 'kg_co2e_per_unit', label: 'kg CO2e per unit', width: 110 },
+              { name: 'carbon_source', label: 'Carbon source', width: 180 },
+            ],
+          }}
+          shape={(b) => {
+            const pick = (l: Record<string, unknown>) => {
+              const { price_kind, price, source, rate_card_id, occupation_code, run_id, cost_center_id, asset_id, item_id, what, substance, ...rest } = l
+              const price_from =
+                price_kind === 'entered' ? { kind: 'entered', price, source }
+                : price_kind === 'rate_card' ? { kind: 'rate_card', rate_card_id }
+                : price_kind === 'occupation' ? { kind: 'occupation', occupation_code }
+                : price_kind === 'activity' ? { kind: 'activity', run_id, cost_center_id }
+                : price_kind === 'asset' ? { kind: 'asset', asset_id }
+                : price_kind === 'stock' ? { kind: 'stock', item_id }
+                : { kind: 'market', what, ...(substance ? { substance } : {}) }
+              return { ...rest, price_from }
+            }
+            return { ...b, lines: ((b.lines as Array<Record<string, unknown>>) ?? []).map(pick) }
+          }}
+          onDone={async () => {
+            await sheets.reload()
+            return 'Sheet made.'
+          }}
+        />
+      </BooksSection>
     </BooksFrame>
   )
 }

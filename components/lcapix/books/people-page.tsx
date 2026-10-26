@@ -4,7 +4,9 @@
 // added by their account's email; the owner's two wage choices (which roles
 // see wages, and whether payroll is kept line by line or as totals); and the
 // organisation's data: everything as an export, or deleted with its name
-// typed back.
+// typed back. Phase 10a (interim, redesigned under D7): a person in more than
+// one organisation (an accountant with clients) switches which one they act
+// for; the organisation's own settings.
 
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
@@ -12,6 +14,7 @@ import { Button, Callout, Card, ConfirmDialog, ErrorCard, SavedLine } from '@/co
 import { booksDate } from '@/lib/books/format'
 import { BooksFrame } from './books-frame'
 import { BooksSection, Field, FormRow } from './books-shared'
+import { ActionForm } from './action-form'
 import { BooksTable } from './books-table'
 import { downloadFromBooks, useBooksAction } from './use-books-action'
 import { useBooksApi } from './use-books-api'
@@ -19,7 +22,7 @@ import { useBooksApi } from './use-books-api'
 type Role = 'owner' | 'admin' | 'accountant' | 'member'
 type Member = { user_id: number; name: string | null; email: string; org_role: Role; added_at: string }
 type Settings = { wage_roles: string[]; payroll_detail: 'lines' | 'totals' }
-type Orgs = { current: { org_id: number; org_name: string; org_role: Role } }
+type Orgs = { current: { org_id: number; org_name: string; org_role: Role }; orgs: Array<{ org_id: number; org_name: string; org_role: Role }> }
 
 const ROLES: Array<{ id: Exclude<Role, 'owner'>; label: string; what: string }> = [
   { id: 'admin', label: 'Admin', what: 'runs the books and manages people' },
@@ -117,6 +120,35 @@ export function PeoplePage() {
       {exportError && <ErrorCard title="The export did not download" cause={exportError} />}
       {saved && <SavedLine>{saved}</SavedLine>}
 
+      {(orgs.data?.orgs.length ?? 0) > 1 && (
+        <BooksSection title="Your organisations">
+          <BooksTable
+            empty="–"
+            head={['Organisation', 'Your role', '']}
+            rows={(orgs.data?.orgs ?? []).map((o) => [
+              o.org_name,
+              o.org_role,
+              o.org_id === me?.org_id ? (
+                'acting for it now'
+              ) : (
+                <Button
+                  key="s"
+                  size="small"
+                  busy={write.busy}
+                  aria-label={`Act for ${o.org_name}`}
+                  onClick={async () => {
+                    const r = await write.run('/api/orgs/current', 'POST', { org_id: o.org_id })
+                    if (r.ok) window.location.reload()
+                  }}
+                >
+                  Act for it
+                </Button>
+              ),
+            ])}
+          />
+        </BooksSection>
+      )}
+
       <BooksSection title="Who is in the organisation">
         {!manages ? (
           <div className="ds-card ds-card-pad" style={{ marginTop: 8 }}>
@@ -182,6 +214,30 @@ export function PeoplePage() {
       </BooksSection>
 
       {s && (
+        <>
+        <BooksSection title="Organisation settings">
+          <ActionForm
+            note="The discount rate present values use (a fraction: 0.07 for 7%), the books' currency and the first month of their fiscal year. Currency and the fiscal year's start no longer change once the books hold an entry."
+            url="/api/orgs/current/settings"
+            method="PUT"
+            submitLabel="Save the settings"
+            fields={[
+              { name: 'discount_rate', label: 'Discount rate', kind: 'number', width: 120, placeholder: '0.07' },
+              { name: 'currency', label: 'Currency', width: 90, placeholder: 'USD' },
+              {
+                name: 'fiscal_year_start_month',
+                label: 'Fiscal year starts',
+                kind: 'id',
+                options: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map((m, i) => ({
+                  value: String(i + 1),
+                  label: m,
+                })),
+              },
+            ]}
+            onDone={() => 'Settings saved.'}
+          />
+        </BooksSection>
+
         <BooksSection title="Wages">
           {me?.org_role !== 'owner' ? (
             <Card>
@@ -225,6 +281,7 @@ export function PeoplePage() {
             </Card>
           )}
         </BooksSection>
+        </>
       )}
 
       {me?.org_role === 'owner' && (

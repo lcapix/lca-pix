@@ -3,11 +3,13 @@
 // Rates and allocation (V2 Phase 3a to 3c): the latest allocation run, which
 // must leave nothing out of the ledger, with each production centre's
 // activity rate; the rules and capacities it ran on; the rate cards. A run
-// for a period is one button.
+// for a period is one button. Phase 10a (interim, redesigned under D7): rules,
+// capacities, rate cards and their new versions added here.
 
 import { useState } from 'react'
 import { Button, Callout, ErrorCard, SavedLine } from '@/components/lcapix/ds'
 import { booksDate, booksMoney, booksNumber, booksRate, booksShare, isZeroText } from '@/lib/books/format'
+import { ActionForm, useOptions, type FieldDef } from './action-form'
 import { BooksFrame } from './books-frame'
 import { BooksSection, Field, FormRow, useBooksNames, words } from './books-shared'
 import { BooksTable } from './books-table'
@@ -51,6 +53,28 @@ type Run = {
   }
 }
 
+const VERSION_FIELDS: FieldDef[] = [
+  { name: 'valid_from', label: 'Valid from', kind: 'date', required: true },
+  { name: 'valid_to', label: 'Valid to', kind: 'date' },
+  { name: 'currency', label: 'Currency', width: 80, placeholder: 'USD' },
+  { name: 'source', label: 'Where the prices are published', required: true, width: 300 },
+  { name: 'source_url', label: 'Its address', width: 260 },
+]
+const PART_FIELDS: FieldDef[] = [
+  {
+    name: 'part_kind',
+    label: 'Part',
+    kind: 'select',
+    required: true,
+    options: ['energy', 'demand', 'fixed', 'fee', 'tax', 'wage', 'burden', 'other'].map((k) => ({ value: k, label: k })),
+    width: 120,
+  },
+  { name: 'band', label: 'Time-of-use band', width: 140 },
+  { name: 'price', label: 'Price', kind: 'money', required: true },
+  { name: 'per_unit', label: 'Per', required: true, width: 100, placeholder: 'kWh' },
+  { name: 'note', label: 'Note', width: 200 },
+]
+
 const partText = (p: Part, currency: string) =>
   p.per_unit === 'fraction' ? `${words(p.part_kind)} ${booksShare(p.price, 1)}` : `${words(p.part_kind)} ${booksMoney(p.price, currency)} per ${p.per_unit}`
 
@@ -60,6 +84,16 @@ export function CostingPage() {
   const capacity = useBooksApi<{ capacity: Capacity[] }>('/api/books/capacity')
   const cards = useBooksApi<{ rate_cards: RateCard[] }>('/api/books/rate-cards')
   const names = useBooksNames()
+  const centreOpts = useOptions<{ cost_center_id: number; code: string; center_name: string }>('/api/books/cost-centers', 'cost_centers', (c) => ({
+    value: String(c.cost_center_id),
+    label: `${c.code} ${c.center_name}`,
+  }))
+  const accountOpts = names.accounts.map((a) => ({ value: String(a.account_id), label: `${a.account_number} ${a.account_name}` }))
+  const meterOpts = useOptions<{ meter_id: number; service_kind: string; meter_number: string | null }>('/api/books/meters', 'meters', (m) => ({
+    value: String(m.meter_id),
+    label: `${m.service_kind}${m.meter_number ? ` ${m.meter_number}` : ''}`,
+  }))
+  const [versioning, setVersioning] = useState<RateCard | null>(null)
   const latest = runs.data?.runs[0]
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -162,6 +196,40 @@ export function CostingPage() {
             r.key_source,
           ])}
         />
+        <ActionForm
+          title="Add an allocation rule"
+          note="Moves a centre's cost (or carbon) to others in proportion to a key, with where the key's quantities come from. Name an account to move only it; none moves the centre's whole pool."
+          url="/api/books/allocation-rules"
+          submitLabel="Add the rule"
+          fields={[
+            { name: 'basis', label: 'Moves', kind: 'select', options: [{ value: 'cost', label: 'cost' }, { value: 'carbon', label: 'carbon' }], required: true, initial: 'cost' },
+            { name: 'run_order', label: 'Order', kind: 'number', required: true, width: 90 },
+            { name: 'rule_name', label: 'Name', required: true },
+            { name: 'from_center_id', label: 'From centre', kind: 'id', options: centreOpts.options, required: true },
+            { name: 'account', label: 'Only this account', kind: 'id', options: accountOpts, width: 240 },
+            {
+              name: 'key_kind',
+              label: 'Key',
+              kind: 'select',
+              required: true,
+              options: ['area', 'headcount', 'kWh', 'peak_share', 'labor_h', 'machine_h', 'fixed_share', 'other'].map((k) => ({ value: k, label: words(k) })),
+            },
+            { name: 'key_source', label: "Where the key's quantities come from", required: true, width: 300 },
+          ]}
+          lines={{
+            name: 'shares',
+            label: 'Shares',
+            fields: [
+              { name: 'to_center_id', label: 'To centre', kind: 'id', options: centreOpts.options, required: true },
+              { name: 'key_quantity', label: 'Key quantity', kind: 'number', required: true },
+            ],
+          }}
+          shape={({ account, ...b }) => ({ ...b, account_ids: account === undefined ? null : [account] })}
+          onDone={async () => {
+            await rules.reload()
+            return 'Rule added.'
+          }}
+        />
       </BooksSection>
 
       <BooksSection title="Practical capacity">
@@ -175,6 +243,25 @@ export function CostingPage() {
             `${booksNumber(c.practical_capacity, 0)} ${c.driver} per ${c.per_months} months`,
             c.source,
           ])}
+        />
+        <ActionForm
+          title="Add a centre's practical capacity"
+          note="What the centre can do in normal running (hours, machine hours, kWh) over a span of months, and where that figure comes from."
+          url="/api/books/capacity"
+          submitLabel="Add the capacity"
+          fields={[
+            { name: 'cost_center_id', label: 'Centre', kind: 'id', options: centreOpts.options, required: true },
+            { name: 'driver', label: 'Driver', required: true, width: 100, placeholder: 'h' },
+            { name: 'practical_capacity', label: 'Practical capacity', kind: 'number', required: true },
+            { name: 'per_months', label: 'Over months', kind: 'number', width: 100, initial: '12' },
+            { name: 'valid_from', label: 'Valid from', kind: 'date', required: true },
+            { name: 'valid_to', label: 'Valid to', kind: 'date' },
+            { name: 'source', label: 'Source', required: true, width: 280 },
+          ]}
+          onDone={async () => {
+            await capacity.reload()
+            return 'Capacity added.'
+          }}
         />
       </BooksSection>
 
@@ -190,6 +277,56 @@ export function CostingPage() {
               v.source,
             ]),
           )}
+        />
+        {(cards.data?.rate_cards ?? []).length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+            {(cards.data?.rate_cards ?? []).map((c) => (
+              <Button key={c.rate_card_id} size="small" onClick={() => setVersioning(c)}>
+                New version of {c.card_name}
+              </Button>
+            ))}
+          </div>
+        )}
+        {versioning && (
+          <ActionForm
+            title={`A new version of ${versioning.card_name}`}
+            note="From the date the new prices hold; the books refuse a version that overlaps another."
+            url={`/api/books/rate-cards/${versioning.rate_card_id}/versions`}
+            submitLabel="Add the version"
+            fields={VERSION_FIELDS}
+            lines={{ name: 'parts', label: 'Parts', fields: PART_FIELDS }}
+            onCancel={() => setVersioning(null)}
+            onDone={async () => {
+              setVersioning(null)
+              await cards.reload()
+              return 'Version added.'
+            }}
+          />
+        )}
+        <ActionForm
+          title="Add a rate card"
+          note="A labour card (its wage and burden, for an occupation's SOC code) or a utility tariff (its parts, for a meter), with where the prices are published."
+          url="/api/books/rate-cards"
+          submitLabel="Add the card"
+          fields={[
+            {
+              name: 'card_kind',
+              label: 'Kind',
+              kind: 'select',
+              required: true,
+              options: ['electricity', 'naturalGas', 'water', 'sewerage', 'refuse', 'labor', 'machine', 'other'].map((k) => ({ value: k, label: k })),
+            },
+            { name: 'card_name', label: 'Name', required: true },
+            { name: 'meter_id', label: 'Meter', kind: 'id', options: meterOpts.options },
+            { name: 'occupation_code', label: 'SOC code', width: 110, placeholder: '51-4121' },
+            ...VERSION_FIELDS.map((f) => ({ ...f, name: `version.${f.name}` })),
+          ]}
+          lines={{ name: 'parts', label: 'Parts', fields: PART_FIELDS }}
+          shape={({ parts, ...b }) => ({ ...b, version: { ...((b.version as object) ?? {}), parts } })}
+          onDone={async () => {
+            await cards.reload()
+            return 'Rate card added.'
+          }}
         />
       </BooksSection>
     </BooksFrame>

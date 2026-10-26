@@ -426,6 +426,30 @@
       "brief": "V2 People and the organisation's data (8)"
     },
     {
+      "slug": "books-payables",
+      "path": "/books/payables",
+      "ready": "Imaginary Power & Light",
+      "brief": "V2 Bills and payments (10a, interim)"
+    },
+    {
+      "slug": "books-bank",
+      "path": "/books/bank",
+      "ready": "Bring in a statement for Checking",
+      "brief": "V2 Bank (10a, interim)"
+    },
+    {
+      "slug": "books-intake",
+      "path": "/books/intake",
+      "ready": "MMBtu",
+      "brief": "V2 Utility bills, waste and payroll (10a, interim)"
+    },
+    {
+      "slug": "books-history",
+      "path": "/books/history",
+      "ready": "Months",
+      "brief": "V2 Months and history (9a)"
+    },
+    {
       "slug": "project-analytics",
       "path": "/project/{exampleProject}/analytics?caseId={baseCase}",
       "ready": "Where the climate result comes from",

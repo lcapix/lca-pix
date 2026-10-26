@@ -7,6 +7,11 @@
  *  B3  the accountant's year-end set downloads as a ZIP
  *  B4  the owner closes a month, reopens it with a reason (Phase 9a), and the
  *      books' history keeps both
+ *  B5  Phase 10a: a vendor and the Green Button Alliance's example bill
+ *      ($68.27, four charges) entered on Bills and payments, then paid from
+ *      the bank and allocated, so nothing is left open
+ *  B6  Phase 10a: the OFX 2.0.1 specification's example statement brought in
+ *      on Bank, and its cheque 1000 ($200.00) matched to the payment it is
  *
  * The opening is the published example F51 uses through the routes (the
  * Green Button example bill open at the cut-over, IRS Publication 946's
@@ -157,5 +162,95 @@ test.describe('Books, Phases 3 to 8', () => {
     await expect(page.getByRole('row').filter({ hasText: 'Closed January 2025' })).toBeVisible();
     const events = (await api.as(owner.token).get<{ events: Array<{ action: string; reason: string | null }> }>('/api/books/events?action=period.reopened')).events;
     expect(events).toEqual([expect.objectContaining({ reason: 'utility re-bill for January' })]);
+  });
+
+  test('B5 a bill entered on Bills and payments, paid from the bank and allocated', async ({ api, newUser, signIn }) => {
+    const owner = await newUser('books-bills');
+    await books(api, owner);
+    const as = api.as(owner.token);
+    await as.post('/api/books/periods', { year: 2024 });
+    const cash = (await as.get<{ accounts: Array<{ account_id: number; account_number: string }> }>('/api/books/accounts')).accounts.find((a) => a.account_number === '1000')!;
+    await as.post('/api/books/bank-accounts', { account_name: 'Checking', gl_account_id: cash.account_id });
+    const { page } = await signIn(owner);
+    await open(page, '/books/payables', { ready: 'Add a vendor' });
+
+    const vendor = page.getByRole('form', { name: 'Add a vendor' });
+    await vendor.getByLabel('Name', { exact: true }).fill('Imaginary Power & Light');
+    await vendor.getByRole('button', { name: 'Add the vendor' }).click();
+    await expect(vendor.getByText('Imaginary Power & Light added.')).toBeVisible(NAV);
+
+    // The Green Button Alliance's example bill, charge by charge as it prints them.
+    const bill = page.getByRole('form', { name: 'Enter a bill' });
+    await bill.getByLabel('Vendor', { exact: true }).selectOption({ label: 'Imaginary Power & Light' });
+    await bill.getByLabel('Number', { exact: true }).fill('Green Button bill-mapping example');
+    await bill.getByLabel('Date', { exact: true }).fill('2024-12-10');
+    const charges: Array<[string, string, string]> = [
+      ['5200', 'Current Service', '56.52'],
+      ['5220', 'Environmental Compliance Cost', '4.82'],
+      ['5220', 'Municipal Franchise Fee', '1.88'],
+      ['5220', 'Sales Tax', '5.05'],
+    ];
+    for (let i = 1; i < charges.length; i++) await bill.getByRole('button', { name: 'Add a row' }).click();
+    for (const [i, [account, description, amount]] of charges.entries()) {
+      const row = `Lines, row ${i + 1}: `;
+      const select = bill.getByLabel(`${row}Account`);
+      const value = await select.locator('option', { hasText: new RegExp(`^${account} `) }).getAttribute('value');
+      await select.selectOption(value!);
+      await bill.getByLabel(`${row}Description`).fill(description);
+      await bill.getByLabel(`${row}Amount`).fill(amount);
+    }
+    await bill.getByRole('button', { name: 'Post the bill' }).click();
+    await expect(bill.getByText('Bill posted.')).toBeVisible(NAV);
+    const billRow = page.getByRole('row').filter({ hasText: 'Green Button bill-mapping example' });
+    await expect(billRow).toContainText('$68.27', NAV);
+
+    const pay = page.getByRole('form', { name: 'Record a payment or a receipt' });
+    await pay.getByLabel('Vendor (paid out) (optional)').selectOption({ label: 'Imaginary Power & Light' });
+    await pay.getByLabel('Bank account', { exact: true }).selectOption({ label: 'Checking (USD)' });
+    await pay.getByLabel('Date', { exact: true }).fill('2024-12-20');
+    await pay.getByLabel('Amount', { exact: true }).fill('68.27');
+    const target = pay.getByLabel('What it settles, row 1: Bill');
+    const open68 = await target.locator('option', { hasText: 'Green Button bill-mapping example' }).getAttribute('value');
+    await target.selectOption(open68!);
+    await pay.getByLabel('What it settles, row 1: Amount').fill('68.27');
+    await pay.getByRole('button', { name: 'Record it' }).click();
+    await expect(pay.getByText('Recorded.')).toBeVisible(NAV);
+    await expect(billRow.getByRole('cell').nth(4)).toHaveText('$0.00', NAV);
+
+    const bills = (await as.get<{ bills: Array<{ number: string; total: string; open: string }> }>('/api/books/bills')).bills;
+    expect(bills.find((b) => b.number === 'Green Button bill-mapping example')).toMatchObject({ total: '68.27', open: '0.00' });
+  });
+
+  test('B6 the OFX example statement brought in on Bank, its cheque matched to the payment', async ({ api, newUser, signIn }) => {
+    const owner = await newUser('books-bank');
+    await books(api, owner);
+    const as = api.as(owner.token);
+    await as.post('/api/books/periods', { year: 1999 });
+    const cash = (await as.get<{ accounts: Array<{ account_id: number; account_number: string }> }>('/api/books/accounts')).accounts.find((a) => a.account_number === '1000')!;
+    const bank = (await as.post<{ bank_account: { bank_account_id: number } }>('/api/books/bank-accounts', { account_name: 'Checking', gl_account_id: cash.account_id })).bank_account
+      .bank_account_id;
+    // The cheque the statement shows, recorded as a payment (the example names no payee: the Peppol example's supplier stands in, as F40 does).
+    const vendor = (await as.post<{ vendor: { id: number } }>('/api/books/vendors', { name: 'SupplierTradingName Ltd.' })).vendor.id;
+    await as.post('/api/books/payments', { direction: 'out', vendor_id: vendor, bank_account_id: bank, payment_date: '1999-10-04', amount: '200.00', reference: '1000' });
+    const { page } = await signIn(owner);
+    await open(page, '/books/bank', { ready: 'Bring in a statement for Checking' });
+
+    const upload = page.getByRole('form', { name: 'Bring in a statement for Checking' });
+    await upload.getByLabel('File').setInputFiles({
+      name: 'ofx-2.0.1-stmtrs-example.xml',
+      mimeType: 'application/xml',
+      buffer: readFileSync('tests/fixtures/standards/ofx-2.0.1-stmtrs-example.xml'),
+    });
+    await upload.getByRole('button', { name: 'Bring it in' }).click();
+    await expect(upload.getByText(/lines? brought in/)).toBeVisible(NAV);
+
+    const cheque = page.getByRole('row').filter({ hasText: 'cheque 1000' });
+    await cheque.getByRole('button', { name: 'Match' }).click();
+    const match = page.getByRole('form', { name: /^Match/ });
+    const payment = match.getByLabel('Payment (optional)');
+    const value = await payment.locator('option', { hasText: '$200.00' }).getAttribute('value');
+    await payment.selectOption(value!);
+    await match.getByRole('button', { name: 'Match', exact: true }).click();
+    await expect(cheque).toContainText('matched', NAV);
   });
 });

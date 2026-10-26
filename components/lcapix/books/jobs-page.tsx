@@ -3,11 +3,14 @@
 // Jobs (V2 Phase 3f): each job's cost, revenue and margin, final once it is
 // closed; the identity the costing stands on for the latest allocation run
 // (ledger = job costs + unused capacity + overhead, to the cent); margins by
-// customer. An open job closes on a date.
+// customer. An open job closes on a date. Phase 10a (interim, redesigned
+// under D7): a job opened; hours recorded on it; an allocation run's activity
+// rates charged to the hours; a closed job reopened.
 
 import { useState } from 'react'
 import { Button, Callout, ConfirmDialog, SavedLine } from '@/components/lcapix/ds'
 import { booksDate, booksMoney, booksNumber, isZeroText } from '@/lib/books/format'
+import { ActionForm, useOptions } from './action-form'
 import { BooksFrame } from './books-frame'
 import { BooksSection } from './books-shared'
 import { BooksTable } from './books-table'
@@ -50,6 +53,16 @@ export function JobsPage() {
   const latestCost = runs.data?.runs.find((r) => r.basis === 'cost')
   const recon = useBooksApi<Recon>(latestCost ? `/api/books/cost-reconciliation?run_id=${latestCost.run_id}` : null)
   const [closing, setClosing] = useState<Job | null>(null)
+  const [reopening, setReopening] = useState<Job | null>(null)
+  const centreOpts = useOptions<{ cost_center_id: number; code: string; center_name: string }>('/api/books/cost-centers', 'cost_centers', (c) => ({
+    value: String(c.cost_center_id),
+    label: `${c.code} ${c.center_name}`,
+  }))
+  const customerOpts = useOptions<{ id: number; name: string }>('/api/books/customers', 'customers', (c) => ({ value: String(c.id), label: c.name }))
+  const facilityOpts = useOptions<{ facility_id: number; facility_name: string }>('/api/books/facilities', 'facilities', (f) => ({ value: String(f.facility_id), label: f.facility_name }))
+  const openJobOpts = (jobs.data?.jobs ?? []).filter((j) => j.status !== 'closed').map((j) => ({ value: String(j.job_id), label: j.job_number }))
+  const runOpts = (runs.data?.runs ?? []).map((r) => ({ value: String(r.run_id), label: `run ${r.run_id} (${r.basis})` }))
+  const reloadJobs = () => Promise.all([jobs.reload(), margins.reload(), recon.reload()])
   const [date, setDate] = useState('')
   const action = useBooksAction()
   const [done, setDone] = useState<string | null>(null)
@@ -118,12 +131,94 @@ export function JobsPage() {
                 >
                   Close
                 </Button>
+              ) : i === 0 && j.status === 'closed' ? (
+                <Button key="r" size="small" onClick={() => setReopening(j)} aria-label={`Reopen ${j.job_number}`}>
+                  Reopen
+                </Button>
               ) : (
                 ''
               ),
             ]),
           )}
         />
+      </BooksSection>
+
+      {reopening && (
+        <ActionForm
+          title={`Reopen ${reopening.job_number}`}
+          note="Its close is reversed on the date you give; the job takes hours and material again."
+          url={`/api/books/jobs/${reopening.job_id}/reopen`}
+          submitLabel="Reopen the job"
+          fields={[
+            { name: 'date', label: 'Reopen on', kind: 'date', required: true },
+            { name: 'override_reason', label: 'Reason, for a closed month' },
+          ]}
+          onCancel={() => setReopening(null)}
+          onDone={async () => {
+            setReopening(null)
+            await reloadJobs()
+            return `${reopening.job_number} reopened.`
+          }}
+        />
+      )}
+
+      <BooksSection title="Open a job">
+        <ActionForm
+          note="An order's job carries its hours, material and revenue. A quantity (with its unit) gives cost and carbon per unit."
+          url="/api/books/jobs"
+          submitLabel="Open the job"
+          fields={[
+            { name: 'job_number', label: 'Job number', required: true },
+            { name: 'opened_on', label: 'Opened on', kind: 'date', required: true },
+            { name: 'customer_id', label: 'Customer', kind: 'id', options: customerOpts.options },
+            { name: 'facility_id', label: 'Facility', kind: 'id', options: facilityOpts.options },
+            { name: 'description', label: 'Description', width: 260 },
+            { name: 'quantity', label: 'Quantity', kind: 'number' },
+            { name: 'unit', label: 'Unit', width: 90 },
+          ]}
+          onDone={async () => {
+            await reloadJobs()
+            return 'Job opened.'
+          }}
+        />
+      </BooksSection>
+
+      <BooksSection title="Hours and charges">
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 12 }}>
+          <ActionForm
+            title="Record hours on a job"
+            note="Each centre's hours (or machine hours) on the job, with where they come from: a job ticket, a timesheet."
+            url="/api/books/job-hours"
+            submitLabel="Record the hours"
+            fields={[
+              { name: 'job_id', label: 'Job', kind: 'id', options: openJobOpts, required: true },
+              { name: 'cost_center_id', label: 'Centre', kind: 'id', options: centreOpts.options, required: true },
+              { name: 'work_date', label: 'Worked on', kind: 'date', required: true },
+              { name: 'quantity', label: 'Hours', kind: 'number', required: true },
+              { name: 'driver', label: 'Driver', width: 90, placeholder: 'h' },
+              { name: 'is_rework', label: 'Rework', kind: 'checkbox' },
+              { name: 'source', label: 'Source', required: true, width: 240 },
+            ]}
+            onDone={async () => {
+              await reloadJobs()
+              return 'Hours recorded.'
+            }}
+          />
+          <ActionForm
+            title="Charge a run's rates to jobs"
+            note="The allocation run's activity rates times the hours not yet charged in its period, posted to each job's work in process."
+            url="/api/books/job-charges"
+            submitLabel="Charge the jobs"
+            fields={[
+              { name: 'run_id', label: 'Allocation run', kind: 'id', options: runOpts, required: true },
+              { name: 'override_reason', label: 'Reason, for a closed month' },
+            ]}
+            onDone={async () => {
+              await reloadJobs()
+              return 'Hours charged.'
+            }}
+          />
+        </div>
       </BooksSection>
 
       <BooksSection title="Margins by customer">

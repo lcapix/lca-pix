@@ -29,6 +29,7 @@
 import fs from 'node:fs';
 import pg from 'pg';
 import { asMysqlError, toPgParams, toPgSql } from './db-dialect';
+import { log } from './observability/log';
 
 const REQUIRED_ENV = ['DATABASE_HOST', 'DATABASE_USER', 'DATABASE_PASSWORD', 'DATABASE_NAME'] as const;
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
@@ -169,19 +170,36 @@ export function runner(client: pg.Pool | pg.PoolClient | pg.Client): Runner {
   };
 }
 
+// The server can close a pooled connection at any time: Neon does when its
+// compute suspends, and a network drop does the same (57P01, "terminating
+// connection due to administrator command"). pg reports it as an 'error'
+// event, on the pool for an idle connection and on the client for a
+// checked-out one; with no listener Node would end the process. A query in
+// flight already fails on its own, and pg-pool discards a broken connection
+// when it is given back, so the event is only logged.
+function connectionDropped(err: Error): void {
+  log('warn', 'db_connection_dropped', { err });
+}
+
 function wrapPool(p: pg.Pool): Pool {
+  p.on('error', connectionDropped);
   return {
     execute: (sql, params) => run(p, sql, params),
     query: (sql, params) => run(p, sql, params),
     async getConnection() {
       const client = await p.connect();
+      // pg-pool listens only while the connection is idle; this covers the checkout.
+      client.on('error', connectionDropped);
       return {
         execute: (sql, params) => run(client, sql, params),
         query: (sql, params) => run(client, sql, params),
         beginTransaction: async () => void (await run(client, 'BEGIN')),
         commit: async () => void (await run(client, 'COMMIT')),
         rollback: async () => void (await run(client, 'ROLLBACK')),
-        release: () => client.release(),
+        release: () => {
+          client.off('error', connectionDropped);
+          client.release();
+        },
       };
     },
     end: () => p.end(),
