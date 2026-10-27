@@ -12,6 +12,8 @@
  *      the bank and allocated, so nothing is left open
  *  B6  Phase 10a: the OFX 2.0.1 specification's example statement brought in
  *      on Bank, and its cheque 1000 ($200.00) matched to the payment it is
+ *  B7  the owner closes 2024 on the seeded books and reopens it with a reason
+ *      (Phase 9b). The profit that moves is the one the books already show.
  *
  * The opening is the published example F51 uses through the routes (the
  * Green Button example bill open at the cut-over, IRS Publication 946's
@@ -20,6 +22,7 @@
  */
 import { readFileSync } from 'node:fs';
 import type { Api, ApiUser } from '../support/api';
+import { buildBooks } from '../support/books';
 import { expect, test } from '../support/fixtures';
 import { open } from '../support/ui';
 
@@ -252,5 +255,38 @@ test.describe('Books, Phases 3 to 8', () => {
     await payment.selectOption(value!);
     await match.getByRole('button', { name: 'Match', exact: true }).click();
     await expect(cheque).toContainText('matched', NAV);
+  });
+
+  test('B7 the owner closes the seeded year and reopens it', async ({ api, newUser, signIn }) => {
+    test.setTimeout(360_000);
+    const owner = await newUser('books-close');
+    const as = api.as(owner.token);
+    await buildBooks(as);
+    const closeMonths = async (year: number) => {
+      const periods = (await as.get<{ periods: Array<{ period_id: number; starts_on: string }> }>('/api/books/periods')).periods.filter((p) => p.starts_on.startsWith(String(year)));
+      for (const p of periods) await as.put(`/api/books/periods/${p.period_id}`, { closed: true });
+    };
+    for (;;) {
+      const preview = await as.get<{ blockers: string[] }>('/api/books/year-close?fiscal_year=2024');
+      const earlier = preview.blockers.map((b) => /^Close (\d{4}) first/.exec(b)?.[1]).find((y) => y);
+      if (!earlier) break;
+      await closeMonths(Number(earlier));
+      await as.post('/api/books/year-close', { fiscal_year: Number(earlier) });
+    }
+    await closeMonths(2024);
+    const pnl = (await as.get<{ statements: Array<{ currency: string; net_income: string }> }>('/api/books/reports/profit-and-loss?from=2024-01-01&to=2024-12-31')).statements.find(
+      (s) => s.currency === 'USD',
+    )!;
+    const { page } = await signIn(owner);
+    await open(page, '/books/statements', { ready: 'Profit and loss' });
+    await page.getByLabel('Year').selectOption('2024');
+    const closing = await as.get<{ entries: Array<{ currency: string; net_income: string }> }>('/api/books/year-close?fiscal_year=2024');
+    expect(closing.entries.find((e) => e.currency === 'USD')?.net_income).toBe(pnl.net_income);
+    await expect(page.getByRole('button', { name: 'Close 2024' })).toBeEnabled(NAV);
+    await page.getByRole('button', { name: 'Close 2024' }).click();
+    await expect(page.getByLabel('Reason for reopening')).toBeVisible(NAV);
+    await page.getByLabel('Reason for reopening').fill('a late utility bill for 2024');
+    await page.getByRole('button', { name: 'Reopen 2024' }).click();
+    await expect(page.getByRole('button', { name: 'Close 2024' })).toBeVisible(NAV);
   });
 });

@@ -279,6 +279,7 @@ describe('schema after the baseline and every migration', () => {
       'journal_entries: lcapix_entry_event',
       'journal_entries: lcapix_entry_log_override',
       'journal_entries: lcapix_entry_post',
+      'journal_lines: lcapix_closing_complete',
       'journal_lines: lcapix_entry_balanced',
       'journal_lines: lcapix_line_append_only',
       'opening_balances: lcapix_opening_frozen',
@@ -293,6 +294,8 @@ describe('schema after the baseline and every migration', () => {
       'rate_card_versions: lcapix_rate_window',
       'stock_moves: lcapix_stock_move_guard',
       'tax_codes: lcapix_tax_window',
+      'year_closes: lcapix_year_close_append_only',
+      'year_closes: lcapix_year_close_event',
     ]);
     const fns = await rows<any>(conn, `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' ORDER BY 1`);
     expect(fns.map((f) => f.proname)).toEqual([
@@ -309,6 +312,7 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_budget_revision',
       'lcapix_capacity_window',
       'lcapix_check_balanced',
+      'lcapix_closing_complete',
       'lcapix_credit_applies',
       'lcapix_credit_note_applies',
       'lcapix_entry_append_only',
@@ -337,6 +341,8 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_usage_window',
       'lcapix_void_event',
       'lcapix_void_only',
+      'lcapix_year_close_append_only',
+      'lcapix_year_close_event',
       'set_updated_at',
     ]);
   });

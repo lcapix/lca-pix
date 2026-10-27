@@ -177,6 +177,8 @@ export interface EntryInput {
   memo?: string | null
   documentId?: number | null
   isOpening?: boolean
+  /** A year-end closing entry (migrate-218). The generic entry route never sets this. */
+  isClosing?: boolean
   lines: LineInput[]
 }
 
@@ -218,9 +220,9 @@ export async function postEntry(conn: Conn, orgId: number, input: EntryInput): P
     if (!d.equals(c)) throw new BooksError(`The entry does not balance in ${cur}: debits ${toDb(d, 2)}, credits ${toDb(c, 2)}.`)
   }
   const [r] = await conn.query(
-    `INSERT INTO journal_entries (org_id, posting_date, period_id, memo, document_id, is_opening)
-     VALUES (?, ?, 0, ?, ?, ?)`,
-    [orgId, input.postingDate, input.memo ?? null, input.documentId ?? null, !!input.isOpening],
+    `INSERT INTO journal_entries (org_id, posting_date, period_id, memo, document_id, is_opening, is_closing)
+     VALUES (?, ?, 0, ?, ?, ?, ?)`,
+    [orgId, input.postingDate, input.memo ?? null, input.documentId ?? null, !!input.isOpening, !!input.isClosing],
   )
   const entryId = Number((r as any).insertId)
   for (const l of lines) {
@@ -242,14 +244,22 @@ export async function postEntry(conn: Conn, orgId: number, input: EntryInput): P
  * and its lines are marked cancelled, which frees their source lines for a
  * corrected posting. Returns the reversal's id.
  */
-export async function reverseEntry(conn: Conn, orgId: number, entryId: number, postingDate: string, memo?: string): Promise<number | null> {
-  const [entry] = await rowsOf(conn, `SELECT entry_id, is_cancelled, reverses_entry_id, memo FROM journal_entries WHERE entry_id = ? AND org_id = ?`, [
+export async function reverseEntry(
+  conn: Conn,
+  orgId: number,
+  entryId: number,
+  postingDate: string,
+  memo?: string,
+  opts: { closing?: boolean } = {},
+): Promise<number | null> {
+  const [entry] = await rowsOf(conn, `SELECT entry_id, is_cancelled, reverses_entry_id, is_closing, memo FROM journal_entries WHERE entry_id = ? AND org_id = ?`, [
     entryId,
     orgId,
   ])
   if (!entry) return null
   if (flag(entry.is_cancelled)) throw new BooksError('This entry is already reversed.')
   if (entry.reverses_entry_id !== null) throw new BooksError('This entry is a reversal; post a new entry instead.')
+  if (flag(entry.is_closing) && !opts.closing) throw new BooksError('This entry closed a year: reopen the year, which reverses it.')
   // Stock and the asset register stay equal to the ledger: their entries are answered by their own records.
   const [owned] = await rowsOf(
     conn,
@@ -273,9 +283,9 @@ export async function reverseEntry(conn: Conn, orgId: number, entryId: number, p
     [entryId, orgId],
   )
   const [r] = await conn.query(
-    `INSERT INTO journal_entries (org_id, posting_date, period_id, memo, reverses_entry_id)
-     VALUES (?, ?, 0, ?, ?)`,
-    [orgId, postingDate, memo ?? `Reversal of entry ${entryId}${entry.memo ? `: ${entry.memo}` : ''}`.slice(0, 500), entryId],
+    `INSERT INTO journal_entries (org_id, posting_date, period_id, memo, reverses_entry_id, is_closing)
+     VALUES (?, ?, 0, ?, ?, ?)`,
+    [orgId, postingDate, memo ?? `Reversal of entry ${entryId}${entry.memo ? `: ${entry.memo}` : ''}`.slice(0, 500), entryId, !!opts.closing],
   )
   const reversalId = Number((r as any).insertId)
   for (const l of lines) {

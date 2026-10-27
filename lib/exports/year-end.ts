@@ -69,12 +69,14 @@ export const SOURCES: Readonly<Record<string, [string, string, 'S' | 'M']>> = {
   ASSETS: ['Depreciation runs and disposals', 'Fixed assets', 'S'],
   JOBS: ['Hours charged to jobs; jobs closed and reopened', 'Job costing', 'S'],
   CARBON: ['Emission runs (kg CO2e only; no amounts)', 'Carbon', 'S'],
+  CLOSE: ['Year-end closing entries into retained earnings', 'General ledger', 'S'],
   REVERSAL: ['Reversals of posted entries', 'General ledger', 'M'],
   MANUAL: ['Journal entries made by hand', 'General ledger', 'M'],
 }
 
 const SOURCE_SQL = `CASE
   WHEN e.reverses_entry_id IS NOT NULL THEN 'REVERSAL'
+  WHEN e.is_closing THEN 'CLOSE'
   WHEN EXISTS (SELECT 1 FROM opening_balances x WHERE x.org_id = e.org_id AND x.entry_id = e.entry_id) THEN 'OPENING'
   WHEN EXISTS (SELECT 1 FROM bills x WHERE x.org_id = e.org_id AND (x.entry_id = e.entry_id OR x.void_entry_id = e.entry_id)) THEN 'AP'
   WHEN EXISTS (SELECT 1 FROM invoices x WHERE x.org_id = e.org_id AND (x.entry_id = e.entry_id OR x.void_entry_id = e.entry_id)) THEN 'AR'
@@ -245,6 +247,7 @@ export async function yearEnd(conn: Conn, orgId: number, role: string, fiscalYea
     `- Fiscal_Year names the fiscal year by the calendar year it starts in; Period is M1 to M12 from its first month (month ${settings.fiscal_year_start_month}).`,
     '- GL_Detail: Amount is positive with Amount_Credit_Debit_Indicator D or C. Journal_ID_Line_Number counts from 1 within each entry. Lines that carry only kg CO2e (no amount) are left out: they are not financial.',
     '- Trial_Balance: Amount_Beginning and Amount_Ending are debit positive, credit negative, before and at the year end. Amount_Beginning plus the year\'s GL_Detail equals Amount_Ending for every account (see the control totals).',
+    '- Source CLOSE is a year-end closing entry (income and expense into retained earnings, dated the last day, no kg CO2e). The profit and loss leaves it out; the trial balance includes it, so the roll-forward still ties.',
     '- Reversal_Indicator: 1 for an entry that was reversed (Reversal_Journal_ID names its reversal), 2 for a reversal. A posted entry is never edited in V2: a correction is a reversal.',
     '- Entered_By is the V2 user id (User_Listing); Entered_Date and Entered_Time are when V2 posted the entry, in UTC.',
     wages ? '- Payroll line descriptions are included.' : `- Payroll line descriptions read "${WAGE_DETAIL_HIDDEN}": the role that made this export does not see wage-level detail.`,

@@ -19,17 +19,23 @@ const Body = z
     /** A 0 to 1 fraction (RIGOUR.md rule 8), e.g. 0.07 for 7%. */
     discount_rate: z.number().min(0).lt(1).nullable().optional(),
     fiscal_year_start_month: z.number().int().min(1).max(12).optional(),
+    /** Equity account a year closes into. Absent: account 3100. */
+    retained_earnings_account_id: z.number().int().positive().optional(),
   })
   .strict();
 
 const read = (orgId: number) =>
   withOrg(orgId, async (conn) => {
     const [[row]]: any = await conn.query(
-      `SELECT org_id, currency, discount_rate, fiscal_year_start_month FROM org_settings WHERE org_id = ?`,
+      `SELECT org_id, currency, discount_rate, fiscal_year_start_month, retained_earnings_account_id FROM org_settings WHERE org_id = ?`,
       [orgId],
     );
     return row
-      ? { ...row, discount_rate: row.discount_rate === null ? null : Number(row.discount_rate) }
+      ? {
+          ...row,
+          discount_rate: row.discount_rate === null ? null : Number(row.discount_rate),
+          retained_earnings_account_id: row.retained_earnings_account_id === null ? null : Number(row.retained_earnings_account_id),
+        }
       : null;
   });
 
@@ -59,6 +65,31 @@ export async function PUT(request: NextRequest) {
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       return NextResponse.json({ error: `${issue?.path.join('.') || 'body'}: ${issue?.message ?? 'invalid'}` }, { status: 400 });
+    }
+    const nextRe = parsed.data.retained_earnings_account_id;
+    if (nextRe !== undefined) {
+      const refused = await withBooks(userId, org.org_id, async (conn) => {
+        const [[account]]: any = await conn.query(
+          `SELECT account_type FROM gl_accounts WHERE org_id = ? AND account_id = ?`,
+          [org.org_id, nextRe],
+        );
+        if (!account || account.account_type !== 'equity') return 'The retained-earnings account must be an equity account in these books.';
+        const [[held]]: any = await conn.query(
+          `SELECT coalesce(s.retained_earnings_account_id, a.account_id) AS account_id,
+                  EXISTS (
+                    SELECT 1 FROM year_closes c
+                      JOIN journal_lines l ON l.entry_id = c.entry_id AND l.org_id = c.org_id
+                     WHERE c.org_id = s.org_id AND c.kind = 'close' AND l.account_id = coalesce(s.retained_earnings_account_id, a.account_id)
+                  ) AS closed
+             FROM org_settings s
+             LEFT JOIN gl_accounts a ON a.org_id = s.org_id AND a.account_number = '3100'
+            WHERE s.org_id = ?`,
+          [org.org_id],
+        );
+        if (held?.closed && Number(held.account_id) !== nextRe) return 'A year has already closed into the retained-earnings account, so it no longer changes.';
+        return null;
+      });
+      if (refused) return NextResponse.json({ error: refused }, { status: refused.startsWith('A year') ? 409 : 400 });
     }
     const set = Object.entries(parsed.data).filter(([, v]) => v !== undefined);
     if (set.length) {

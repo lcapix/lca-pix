@@ -9,11 +9,31 @@ import { useEffect, useMemo, useState } from 'react'
 import { Callout, SectionLabel } from '@/components/lcapix/ds'
 import { booksMoney, isZeroText } from '@/lib/books/format'
 import { BooksFrame } from './books-frame'
+import { useBooksAction } from './use-books-action'
 import { useBooksApi } from './use-books-api'
 
 type Group = { gaap_element: string | null; amount: string; accounts: Array<{ account_number: string; account_name: string; amount: string }> }
 type Pnl = { currency: string; income: Group[]; expense: Group[]; total_income: string; total_expense: string; net_income: string }
-type Bs = { currency: string; assets: Group[]; liabilities: Group[]; equity: Group[]; earnings: string; total_assets: string; total_liabilities_and_equity: string; difference: string }
+type Bs = {
+  currency: string
+  assets: Group[]
+  liabilities: Group[]
+  equity: Group[]
+  retained_earnings: string
+  current_year_earnings: string
+  earnings: string
+  total_assets: string
+  total_liabilities_and_equity: string
+  difference: string
+}
+type CloseLine = { account_number: string; account_name: string; debit: string; credit: string }
+type YearClose = {
+  fiscal_year: number
+  closed: boolean
+  blockers: string[]
+  warnings: string[]
+  entries: Array<{ currency: string; net_income: string; lines: CloseLine[] }>
+}
 
 /** "CostOfGoodsAndServicesSold" -> "Cost of goods and services sold". */
 export function elementLabel(el: string | null): string {
@@ -34,13 +54,17 @@ export function StatementsPage() {
   }, [years, year])
   const pnl = useBooksApi<{ statements: Pnl[] }>(year ? `/api/books/reports/profit-and-loss?from=${year}-01-01&to=${year}-12-31` : null)
   const bs = useBooksApi<{ statements: Bs[] }>(year ? `/api/books/reports/balance-sheet?as_of=${year}-12-31` : null)
+  const close = useBooksApi<YearClose>(year ? `/api/books/year-close?fiscal_year=${year}` : null)
+  const who = useBooksApi<{ org: { org_role: string } }>('/api/books')
+  const action = useBooksAction()
+  const role = who.data?.org.org_role
 
   return (
     <BooksFrame
       title="Statements"
       meta={year ? `Calendar year ${year}` : undefined}
       refused={entries.refused}
-      error={entries.error ?? pnl.error ?? bs.error}
+      error={entries.error ?? pnl.error ?? bs.error ?? close.error}
       onRetry={entries.reload}
       loading={entries.loading && !entries.data}
       actions={
@@ -92,11 +116,40 @@ export function StatementsPage() {
                   { title: 'Liabilities', groups: s.liabilities },
                   { title: 'Equity', groups: s.equity },
                 ]}
-                extra={['Earnings not yet closed', s.earnings]}
+                extra={[
+                  ['Retained earnings (prior years)', s.retained_earnings],
+                  ['Current-year earnings', s.current_year_earnings],
+                ]}
                 bottom={['Liabilities and equity', s.total_liabilities_and_equity]}
               />
             </section>
           ))}
+          {year && close.data && (
+            <YearClosePanel
+              year={year}
+              preview={close.data}
+              canClose={role === 'owner' || role === 'admin'}
+              canReopen={role === 'owner'}
+              busy={action.busy}
+              error={action.error}
+              onClose={async () => {
+                const res = await action.run('/api/books/year-close', 'POST', { fiscal_year: Number(year) })
+                if (res.ok) {
+                  close.reload()
+                  pnl.reload()
+                  bs.reload()
+                }
+              }}
+              onReopen={async (reason) => {
+                const res = await action.run('/api/books/year-close/reopen', 'POST', { fiscal_year: Number(year), reason })
+                if (res.ok) {
+                  close.reload()
+                  pnl.reload()
+                  bs.reload()
+                }
+              }}
+            />
+          )}
         </>
       )}
     </BooksFrame>
@@ -111,7 +164,7 @@ function StatementTable({
 }: {
   currency: string
   sections: Array<{ title: string; groups: Group[]; total?: string }>
-  extra?: [string, string]
+  extra?: Array<[string, string]>
   bottom: [string, string]
 }) {
   return (
@@ -165,12 +218,12 @@ function StatementTable({
                 ]
               : []),
           ])}
-          {extra && (
-            <tr>
-              <td>{extra[0]}</td>
-              <td className="ds-num">{booksMoney(extra[1], currency)}</td>
+          {(extra ?? []).map(([label, amount]) => (
+            <tr key={label}>
+              <td>{label}</td>
+              <td className="ds-num">{booksMoney(amount, currency)}</td>
             </tr>
-          )}
+          ))}
           <tr>
             <td>
               <strong>{bottom[0]}</strong>
@@ -182,5 +235,80 @@ function StatementTable({
         </tbody>
       </table>
     </div>
+  )
+}
+
+/** Close the year (V2 Phase 9b; interim, redesigned under D7). */
+function YearClosePanel({
+  year,
+  preview,
+  canClose,
+  canReopen,
+  busy,
+  error,
+  onClose,
+  onReopen,
+}: {
+  year: string
+  preview: YearClose
+  canClose: boolean
+  canReopen: boolean
+  busy: boolean
+  error: string | null
+  onClose: () => void
+  onReopen: (reason: string) => void
+}) {
+  const [reason, setReason] = useState('')
+  return (
+    <section aria-label={`Close ${year}`}>
+      <SectionLabel as="h2">Close {year}</SectionLabel>
+      {preview.blockers.length > 0 && (
+        <Callout lead="This year cannot be closed yet.">
+          <ul>
+            {preview.blockers.map((b) => (
+              <li key={b}>{b}</li>
+            ))}
+          </ul>
+        </Callout>
+      )}
+      {preview.warnings.map((w) => (
+        <Callout key={w}>{w}</Callout>
+      ))}
+      {preview.entries.map((e) => (
+        <div key={e.currency} className="ds-card ds-card-pad" style={{ marginBottom: 12 }}>
+          <p>
+            Closing entry, {e.currency}. Net income {booksMoney(e.net_income, e.currency)} goes to retained earnings.
+          </p>
+          <ul>
+            {e.lines.map((l) => (
+              <li key={`${e.currency}-${l.account_number}`}>
+                {l.account_number} {l.account_name}: {l.debit !== '0.00' ? `debit ${booksMoney(l.debit, e.currency)}` : `credit ${booksMoney(l.credit, e.currency)}`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {error && <Callout lead="The books did not take it.">{error}</Callout>}
+      {preview.closed && canReopen ? (
+        <form
+          onSubmit={(ev) => {
+            ev.preventDefault()
+            onReopen(reason)
+          }}
+        >
+          <label className="ds-label" htmlFor="reopen-reason">
+            Reason for reopening
+          </label>
+          <input id="reopen-reason" className="ds-input" value={reason} onChange={(ev) => setReason(ev.target.value)} />
+          <button className="ds-btn" type="submit" disabled={busy || reason.trim() === ''}>
+            Reopen {year}
+          </button>
+        </form>
+      ) : !preview.closed && canClose ? (
+        <button className="ds-btn" type="button" disabled={busy || preview.blockers.length > 0} onClick={onClose}>
+          Close {year}
+        </button>
+      ) : null}
+    </section>
   )
 }
