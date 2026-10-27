@@ -35,13 +35,28 @@ export async function pauseAuthHero(page: Page): Promise<void> {
   if (await hero.isVisible()) await hero.hover();
 }
 
+/** The seed's own day, in the form Books dates use ("26 Oct 2026"), and the day after. */
+let seedDayLabels: string[] = [];
+
+const BOOK_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "2026-10-26T…" plus `extra` days, as `booksDate` writes it. */
+function bookDay(iso: string, extra: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!m) return '';
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + extra));
+  return `${d.getUTCDate()} ${BOOK_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
 /**
  * Relative times ("Updated 4m ago") are worked out in the browser from
  * Date.now(). Pinning Date to when the seed was built makes them the same on
  * every run (they are masked too, but a mask is as wide as its text).
- * Timers keep running.
+ * Timers keep running. The seed's own calendar day is remembered so a
+ * screenshot can rewrite just that date (and the next one) before capture.
  */
 export async function pinClock(page: Page, seededAt: string): Promise<void> {
+  seedDayLabels = [bookDay(seededAt, 0), bookDay(seededAt, 1)].filter(Boolean);
   await page.clock.setFixedTime(new Date(seededAt));
 }
 
@@ -67,7 +82,8 @@ export async function refitCanvas(page: Page): Promise<void> {
  * boxes of the same size on every run.
  */
 async function normalizeVolatileText(page: Page): Promise<void> {
-  await page.evaluate(() => {
+  const seedDays = seedDayLabels;
+  await page.evaluate((days: string[]) => {
     const rules: Array<[RegExp, string]> = [
       [/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)([a-z]*\.?) \d{1,2}\b/g, 'Jan$2 1'],
       [/\b\d{1,2}\/\d{1,2}\/\d{4}\b/g, '1/1/2026'],
@@ -79,10 +95,11 @@ async function normalizeVolatileText(page: Page): Promise<void> {
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const before = n.nodeValue ?? '';
       let after = before;
+      for (const day of days) after = after.split(day).join('1 Jan 2026');
       for (const [re, to] of rules) after = after.replace(re, to);
       if (after !== before) n.nodeValue = after;
     }
-  });
+  }, seedDays);
 }
 
 export async function snap(page: Page, name: string, target?: Locator): Promise<void> {
