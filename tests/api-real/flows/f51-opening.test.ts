@@ -87,7 +87,7 @@ describe('F51 moving a plant over', () => {
     expect(zip.headers.get('content-type')).toBe('application/zip');
     const buf = Buffer.from(zip.bytes);
     const end = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-    expect(buf.readUInt16LE(end + 10)).toBe(11);
+    expect(buf.readUInt16LE(end + 10)).toBe(12);
     const tb = await api.get('/api/books/year-end?fiscal_year=2025&file=Trial_Balance_20250101_20251231.txt', { token: u.token });
     expect(tb.text.split('\r\n')[0]).toBe('GL_Account_Number|Business_Unit_Code|Balance_AsOf_Date|Fiscal_Year|Period|Amount_Beginning|Amount_Currency|Amount_Ending');
     expect(tb.text).toMatch(/^1510\|ORG\d+\|20251231\|2025\|M12\|-300\.00\|USD\|-600\.00$/m);

@@ -5,9 +5,9 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import yaml from 'js-yaml';
-import { freshIp, type CallOptions } from './http';
+import { call, freshIp, type CallOptions } from './http';
 import { newPassword } from './users';
-import { ROOT, pathParams } from './routes';
+import { ROOT, loadHandler, pathParams } from './routes';
 import type { Caller, World } from './world';
 
 const OFX_EXAMPLE = readFileSync(path.join(ROOT, 'tests', 'fixtures', 'standards', 'ofx-2.0.1-stmtrs-example.xml'));
@@ -33,6 +33,11 @@ export interface PermissionRow {
   mode?: string;
   assert?: string;
   note?: string;
+  /**
+   * `fresh`: sign in again for this row and send that token, never the shared
+   * world token. Anon still sends none. Used when the row ends the session.
+   */
+  session?: 'fresh';
 }
 
 export const FLOWS_YAML = path.join(ROOT, 'docs', 'flows', 'flows.yaml');
@@ -68,6 +73,8 @@ export interface BuildContext {
   missing?: boolean;
   /** Handle -> id overrides (e.g. P's handles pointed at Q's resources). */
   overrides?: Record<string, string | number>;
+  /** Token from a sign-in made for this row (`session: fresh`). Null sends none. */
+  sessionToken?: string | null;
 }
 
 let runSeq = 0;
@@ -203,7 +210,8 @@ export function buildRowRequest(row: PermissionRow, ctx: BuildContext): BuiltReq
   const params: Record<string, string> = {};
   for (const n of pathParams(template)) params[n] = values[n];
 
-  const opts: CallOptions = { params, token: ctx.w.token(ctx.caller), ip: freshIp() };
+  const token = row.session === 'fresh' ? (ctx.sessionToken ?? null) : ctx.w.token(ctx.caller);
+  const opts: CallOptions = { params, token, ip: freshIp() };
   if (row.multipart) opts.form = multipart(row.multipart, ctx);
   else if (row.body !== undefined) {
     const body = fill(row.body, ctx, run) as Record<string, unknown>;
@@ -211,4 +219,24 @@ export function buildRowRequest(row: PermissionRow, ctx: BuildContext): BuiltReq
     opts.json = body;
   }
   return { url, template, opts };
+}
+
+/**
+ * A sign-in that exists only for this row. The world's tokens are not used,
+ * so a row that ends its session cannot sign the rest of the suite out.
+ * Anon has no account: returns null and the request carries no token.
+ */
+export async function freshSessionToken(row: PermissionRow, ctx: BuildContext): Promise<string | null> {
+  if (row.session !== 'fresh') return ctx.w.token(ctx.caller);
+  const user = ctx.w.user(ctx.caller);
+  if (!user) return null;
+  const handler = await loadHandler('/api/auth/login', 'POST');
+  const res = await call(handler, 'POST', '/api/auth/login', {
+    json: { email: user.email, password: user.password },
+    ip: freshIp(),
+  });
+  if (res.status !== 200 || typeof res.json?.token !== 'string') {
+    throw new Error(`${row.id}: fresh sign-in for ${ctx.caller} answered ${res.status}`);
+  }
+  return res.json.token;
 }

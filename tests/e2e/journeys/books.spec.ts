@@ -138,9 +138,9 @@ test.describe('Books, Phases 3 to 8', () => {
     expect(file.suggestedFilename()).toMatch(/\.zip$/);
     const zip = readFileSync((await file.path())!);
     expect(zip.subarray(0, 4).toString('hex')).toBe('504b0304');
-    // Eleven files, as F51 reads them through the route.
+    // Twelve files, as F51 reads them through the route. Cash_Flow.csv is the one past the ADS set.
     const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-    expect(zip.readUInt16LE(end + 10)).toBe(11);
+    expect(zip.readUInt16LE(end + 10)).toBe(12);
   });
 
   test('B4 the owner closes a month, reopens it with a reason, and the history keeps both', async ({ api, newUser, signIn }) => {
