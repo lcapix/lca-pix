@@ -7,6 +7,7 @@ import bcrypt from 'bcrypt';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import jwt from 'jsonwebtoken';
 import { exists, queryOne } from './db-helpers';
+import { revokeAllSessions, sessionIsLive } from './auth/sessions';
 import { isOrgMember } from './org';
 
 // A guessable signing secret turns every account into a forgeable token; the
@@ -23,6 +24,8 @@ export interface UserPayload {
   account_type?: 'user' | 'admin';
   /** Fingerprint of the password hash the token was issued against. */
   pv?: string;
+  /** Raw session id. Present on tokens issued after server-side sessions. */
+  sid?: string;
 }
 
 export type ProjectPermission = 'owner' | 'admin' | 'editor' | 'viewer';
@@ -217,11 +220,16 @@ export async function requireAuth(request: Request): Promise<number> {
   );
 
   if (!user || !user.is_active) {
+    if (typeof payload.sid === 'string') await revokeAllSessions(payload.id, 'account-disabled').catch(() => {})
     throw new AuthError('User account not found or inactive');
   }
 
   // Revoked: issued against another password hash, or before pv existed.
   if (!tokenMatchesPassword(payload, user.password_hash)) {
+    throw new AuthError('Invalid or expired token');
+  }
+
+  if (typeof payload.sid === 'string' && !(await sessionIsLive(payload.sid))) {
     throw new AuthError('Invalid or expired token');
   }
 

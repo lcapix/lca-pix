@@ -30,9 +30,9 @@ export default function SecurityPage() {
         <li>Passwords are hashed with bcrypt and are never stored as written.</li>
         <li>Optional Google sign-in, with state and PKCE checks and a verified email address.</li>
         <li>
-          A session is a signed token that lasts up to 7 days. It stops working when the password changes.
-          Signing out drops the token from this browser and expires the auth cookies. The token is not
-          revoked on the server, so a copy kept elsewhere works until it expires.
+          A session lasts 1 hour without use and 24 hours at most. It stops working when the password
+          changes. Signing out ends that session on the server and expires the auth cookies. A copy of
+          the token kept elsewhere stops working too.
         </li>
         <li>Sign-in attempts are limited to 5 a minute, and new accounts to 3 an hour from one address.</li>
       </ul>

@@ -1,18 +1,32 @@
 /**
- * POST /api/auth/logout — expire the auth cookies with Set-Cookie.
+ * POST /api/auth/logout — expire the auth cookies, and end the session.
  *
- * The bearer JWT itself lives in the client's localStorage and is dropped
- * there; this clears what the browser would otherwise keep: the Google
- * hand-off `auth_token` (httpOnly, so JS cannot delete it) and the legacy
- * JS-readable `auth_token` / `user_data` cookies older builds set for 7 days.
- * No authentication needed: clearing cookies is harmless.
- *
- * JWTs stay valid until they expire (no server-side revocation yet).
+ * A bearer token with a session id ends that session. `{ "scope": "others" }`
+ * ends every other session and keeps this one: a password change does that.
+ * Cookies are always expired. No authentication is required to clear them.
  */
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { verifyToken } from '@/lib/auth';
+import { revokeOtherSessions, revokeSession } from '@/lib/auth/sessions';
 import { clearAuthCookies } from '../cookies';
 
-export async function POST() {
+export async function POST(request: NextRequest) {
+  let others = false
+  const text = await request.text()
+  if (text.trim()) {
+    try {
+      others = JSON.parse(text)?.scope === 'others'
+    } catch {
+      others = false
+    }
+  }
+  const header = request.headers.get('authorization') ?? ''
+  const token = header.startsWith('Bearer ') ? header.slice(7) : ''
+  const payload = token ? verifyToken(token) : null
+  if (payload?.sid && payload.id) {
+    if (others) await revokeOtherSessions(payload.id, payload.sid)
+    else await revokeSession(payload.sid, 'sign-out')
+  }
   const res = NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
   clearAuthCookies(res);
   return res;

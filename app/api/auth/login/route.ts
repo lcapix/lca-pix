@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { readJson } from '@/lib/http';
 import { queryOne } from '@/lib/db-helpers';
 import { verifyPassword, dummyPasswordCheck, createToken } from '@/lib/auth';
+import { openSession } from '@/lib/auth/sessions';
 import { RATE_LIMITS, clientIp, enforceRateLimit } from '@/lib/rate-limit';
 
 const INVALID = 'Invalid email or password';
@@ -67,8 +68,9 @@ export async function POST(request: NextRequest) {
     }
 
     // Create JWT token (bound to this password hash: a change revokes it)
+    const sid = await openSession(user.id, request.headers.get('user-agent'))
     const token = createToken(
-      { id: user.id, email: user.email, account_type: user.account_type },
+      { id: user.id, email: user.email, account_type: user.account_type, sid },
       user.password_hash
     );
 

@@ -215,8 +215,10 @@ export async function GET(request: NextRequest) {
     // everyone else to /home. /auth/callback does the actual redirect.
     const nextPath = needsOnboarding(user) ? '/auth/onboarding' : '/home';
 
+    const { openSession } = await import('@/lib/auth/sessions')
+    const sid = await openSession(user.id, request.headers.get('user-agent'))
     const token = createToken(
-      { id: user.id, email: user.email, account_type: user.account_type },
+      { id: user.id, email: user.email, account_type: user.account_type, sid },
       user.password_hash
     );
 

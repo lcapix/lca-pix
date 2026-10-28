@@ -17,6 +17,7 @@ import {
   generateUniqueUsername,
   isDuplicateKeyError,
 } from '@/lib/auth';
+import { openSession } from '@/lib/auth/sessions';
 import { RATE_LIMITS, clientIp, enforceRateLimit } from '@/lib/rate-limit';
 
 // Same shape the account table's chk_email_format constraint enforces.
@@ -89,7 +90,8 @@ export async function POST(request: NextRequest) {
     if (!userId) throw new Error('could not allocate a unique username');
 
     // Create JWT token (bound to this password hash: a change revokes it)
-    const token = createToken({ id: userId, email: normalizedEmail, account_type: 'user' }, password_hash);
+    const sid = await openSession(userId, request.headers.get('user-agent'))
+    const token = createToken({ id: userId, email: normalizedEmail, account_type: 'user', sid }, password_hash);
 
     return NextResponse.json({
       success: true,

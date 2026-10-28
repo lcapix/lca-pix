@@ -4,7 +4,9 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import jwt from 'jsonwebtoken';
+import { hashSessionId } from '@/lib/auth/sessions';
 import { api } from '../support/api';
+import { sql } from '../support/db';
 import { freshIp, setCookies } from '../support/http';
 import { changePasswordHash, createUser, deactivate, type TestUser } from '../support/users';
 
@@ -41,8 +43,8 @@ describe('F2 log in and log out', () => {
       expect(cookie.attrs).toContain('httponly');
       expect(cookie.attrs).toContain('samesite=lax');
     }
-    // Documented: the bearer JWT is not revoked by logout (no per-session revocation).
-    expect((await api.get('/api/auth/me', { token: res.json.token })).status).toBe(200);
+    // Signing out ends that server session. A copy of the token is refused.
+    expect((await api.get('/api/auth/me', { token: res.json.token })).status).toBe(401);
   });
 
   it('answers a wrong password and an unknown email identically', async () => {
@@ -92,5 +94,33 @@ describe('F2 log in and log out', () => {
     const fresh = await login(r.email, r.password);
     expect(fresh.status).toBe(200);
     expect((await api.get('/api/projects', { token: fresh.json.token })).status).toBe(200);
+  });
+
+  it('an idle session and a session past 24 hours are refused, and ending the others keeps this one', async () => {
+    const idle = await login(u.email, u.password);
+    const idleSid = (jwt.decode(idle.json.token) as { sid: string }).sid;
+    await sql(`UPDATE auth_sessions SET idle_expires_at = now() - interval '1 minute' WHERE token_hash = ?`, [hashSessionId(idleSid)]);
+    expect((await api.get('/api/auth/me', { token: idle.json.token })).status).toBe(401);
+
+    const old = await login(u.email, u.password);
+    const oldSid = (jwt.decode(old.json.token) as { sid: string }).sid;
+    await sql(`UPDATE auth_sessions SET absolute_expires_at = now() - interval '1 minute' WHERE token_hash = ?`, [hashSessionId(oldSid)]);
+    expect((await api.get('/api/auth/me', { token: old.json.token })).status).toBe(401);
+
+    const kept = await login(u.email, u.password);
+    const other = await login(u.email, u.password);
+    const ended = await api.post('/api/auth/logout', { token: kept.json.token, json: { scope: 'others' } });
+    expect(ended.status).toBe(200);
+    expect((await api.get('/api/auth/me', { token: other.json.token })).status).toBe(401);
+    expect((await api.get('/api/auth/me', { token: kept.json.token })).status).toBe(200);
+  });
+
+  it('a disabled account revokes the session, so turning the account back on does not revive it', async () => {
+    const d = await createUser('f2off');
+    const live = await login(d.email, d.password);
+    await sql('UPDATE account SET is_active = 0 WHERE id = ?', [d.id]);
+    expect((await api.get('/api/auth/me', { token: live.json.token })).status).toBe(401);
+    await sql('UPDATE account SET is_active = 1 WHERE id = ?', [d.id]);
+    expect((await api.get('/api/auth/me', { token: live.json.token })).status).toBe(401);
   });
 });
