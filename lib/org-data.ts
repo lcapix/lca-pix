@@ -115,9 +115,20 @@ export async function exportOrg(conn: Conn, orgId: number) {
     tables: Object.fromEntries(names.map((t) => [t, tables.get(t)!.length])),
     left_out: { columns: secrets, why: 'secrets (tokens, passwords) are never exported' },
   }
+  // Originals are bytes. JSON cannot hold them unchanged, so each file is its
+  // own entry in the archive and the table row names that entry.
+  const originals: Array<{ name: string; data: Buffer }> = []
+  for (const row of tables.get('document_files') ?? []) {
+    const raw = Buffer.isBuffer(row.bytes) ? row.bytes : row.bytes instanceof Uint8Array ? Buffer.from(row.bytes) : null
+    if (!raw) continue
+    const name = `originals/${row.document_id}`
+    originals.push({ name, data: raw })
+    row.bytes = name
+  }
   const files = [
     { name: 'manifest.json', data: JSON.stringify(manifest, null, 2) + '\n' },
     ...names.map((t) => ({ name: `tables/${t}.jsonl`, data: tables.get(t)!.map((r) => JSON.stringify(r)).join('\n') + (tables.get(t)!.length ? '\n' : '') })),
+    ...originals,
   ]
   return { manifest, zip: zip(files) }
 }

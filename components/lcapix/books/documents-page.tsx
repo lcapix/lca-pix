@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react'
 import { CountPill, SectionLabel, Tabs } from '@/components/lcapix/ds'
 import { apiRequest } from '@/lib/api-client'
+import { DOCUMENT_MAX_BYTES, DOCUMENT_TOO_LARGE } from '@/lib/books/document-limits'
 import { booksDate, booksMoney, isZeroText } from '@/lib/books/format'
 import { BooksFrame } from './books-frame'
 import { BooksTable } from './books-table'
@@ -37,6 +38,25 @@ export function DocumentsPage() {
     }
   }, [banks.data])
 
+  const [kept, setKept] = useState<string | null>(null)
+  const [uploadProblem, setUploadProblem] = useState<string | null>(null)
+  async function keepFile(file: File) {
+    setKept(null)
+    if (file.size > DOCUMENT_MAX_BYTES) {
+      setUploadProblem(DOCUMENT_TOO_LARGE)
+      return
+    }
+    setUploadProblem(null)
+    const body = new FormData()
+    body.append('file', file)
+    const res = await apiRequest('/api/books/documents', { method: 'POST', body })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      setUploadProblem(typeof json.error === 'string' ? json.error : 'The file was not kept.')
+      return
+    }
+    setKept(json.duplicate ? `${file.name} is already kept.` : `${file.name} is kept. Nothing is posted until someone approves it.`)
+  }
   const openBills = (bills.data?.bills ?? []).filter((b) => !b.is_void && !isZeroText(b.open))
   const unmatched = Object.values(lines).flat().filter((l) => !isZeroText(l.unallocated))
   const tabs = [
@@ -47,6 +67,21 @@ export function DocumentsPage() {
   ]
   return (
     <BooksFrame title="Documents" refused={bills.refused} error={bills.error} onRetry={bills.reload} loading={bills.loading && !bills.data}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          const file = (e.currentTarget.elements.namedItem('original') as HTMLInputElement).files?.[0]
+          if (file) void keepFile(file)
+        }}
+      >
+        <SectionLabel>Keep a file</SectionLabel>
+        <p style={{ margin: '0 0 8px', maxWidth: 720 }}>
+          The original is kept as it arrived. A file over 4.5 MB is not sent. Nothing is posted to the books from this page yet.
+        </p>
+        <input name="original" type="file" aria-label="File to keep" onChange={(e) => { const file = e.target.files?.[0]; if (file) void keepFile(file) }} />
+        {uploadProblem && <p role="alert">{uploadProblem}</p>}
+        {kept && <p>{kept}</p>}
+      </form>
       <Tabs tabs={tabs} selected={tab} onSelect={setTab} label="Documents" />
       <div id="docs-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         {tab === 'bills' && (

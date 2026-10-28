@@ -1415,6 +1415,10 @@ permissions:
   - {id: R130, method: POST, path: /api/books/payroll-runs, rule: authenticated, multipart: payroll_rfc4180, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 400, padmin: 400}, note: 'RFC 4180 example CSV has no amounts: refused (400) for anyone who reaches the importer; 201 for a real journal, 200 for the same file again'}
   - {id: R131, method: GET, path: '/api/books/reports/profit-and-loss?from=2017-01-01&to=2017-12-31', rule: authenticated, expect: *A200}
   - {id: R232, method: GET, path: '/api/books/reports/cash-flow?from=2017-01-01&to=2017-12-31', rule: authenticated, expect: *A200}
+  # originals kept, not posted (V2 Phase 11.1, migrate-222)
+  - {id: R233, method: GET, path: /api/books/documents, rule: authenticated, expect: *A200, note: 'the caller''s own originals; lines held and posted are 0 until a draft is approved'}
+  - {id: R234, method: POST, path: /api/books/documents, rule: authenticated, multipart: notes_txt, expect: *A201, note: 'the same file again is 200 with the document already there; a file over 4.5 MB is 413'}
+  - {id: R235, method: GET, path: '/api/books/documents/{documentId}/file', params: {documentId: $P.books.original}, rule: 'org owner, admin or accountant', expect: *OW200, not_found: 'Document not found'}
   - {id: R132, method: GET, path: '/api/books/reports/balance-sheet?as_of=2017-12-31', rule: authenticated, expect: *A200, note: 'difference is 0.00 or the books are broken'}
   # utility bills, water, waste and manifests (V2 Phase 2g, migrate-206)
   - {id: R133, method: GET, path: /api/books/utility-bills, rule: authenticated, expect: *A200}

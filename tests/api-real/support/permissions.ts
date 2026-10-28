@@ -122,6 +122,7 @@ function resolveHandle(ref: string, ctx: BuildContext): string | number {
     '$P.books.po': () => w.P.books.po,
     '$P.books.obligation': () => w.P.books.obligation,
     '$P.books.opBudget': () => w.P.books.opBudget,
+    '$P.books.original': () => w.P.books.original,
     '$P.base': () => w.P.base.id,
     $missing: () => MISSING_ID,
     '$P.base.product': () => w.P.base.product,
