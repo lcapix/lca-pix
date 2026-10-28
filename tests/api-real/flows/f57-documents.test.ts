@@ -6,6 +6,8 @@
  * file is the same answer as a missing id. The organisation export holds the
  * bytes, and deleting the organisation removes them.
  */
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { api, expectStatus } from '../support/api'
@@ -103,6 +105,13 @@ describe('F57 originals', () => {
     expect(foreign.status).toBe(404)
     expect(foreign.text).toBe(missing.text)
     expect(foreign.json).toEqual({ error: 'Document not found' })
+  })
+
+  it('a Peppol invoice is kept and held as a draft whose total ties', async () => {
+    const xml = readFileSync(path.join(process.cwd(), '../corpus/peppol/base-example.xml'))
+    const res = expectStatus(await api.post('/api/books/documents', { token: owner.token, form: file('base-example.xml', xml, 'application/xml') }), 201, 'peppol')
+    expect(res.json.document.recognised).toBe('peppol_invoice')
+    expect(res.json.draft).toMatchObject({ becomes: 'bill', bill_number: 'Snippet1', status: 'held', reader: 'peppol-bis-billing-3.0' })
   })
 
   it('the export holds the file byte for byte, and deleting the organisation removes it', async () => {

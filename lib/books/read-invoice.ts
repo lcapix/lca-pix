@@ -249,6 +249,14 @@ export function readGreenButton(xml: string): InvoiceRead {
   }
 }
 
+/** The draft a recognised file reads as, or null when this kind is not one of these readers. */
+export function draftFrom(kind: string, bytes: Buffer): InvoiceRead | null {
+  if (kind === 'green_button') return readGreenButton(bytes.toString('utf8'))
+  if (kind === 'peppol_invoice' || kind === 'peppol_credit_note' || kind === 'ubl_invoice' || kind === 'ubl_credit_note') return readUbl(bytes.toString('utf8'))
+  if (kind === 'factur_x') return readFactur(embeddedInvoiceXml(bytes))
+  return null
+}
+
 export function chooseVendor(
   vendors: Array<{ vendor_id: number; vendor_name: string; tax_id: string | null }>,
   supplier: { name: string | null; tax_id: string | null },
