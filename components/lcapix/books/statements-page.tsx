@@ -54,7 +54,7 @@ export function StatementsPage() {
     if (!year && years.length) setYear(years[0])
   }, [years, year])
   const pnl = useBooksApi<{ statements: Pnl[]; coverage: CoverageRow[] }>(year ? `/api/books/reports/profit-and-loss?from=${year}-01-01&to=${year}-12-31` : null)
-  const flow = useBooksApi<{ statements: Array<{ currency: string; net_income: string; operating: string; investing: string; financing: string; net_increase: string; beginning_cash: string; ending_cash: string; difference: string; methods_differ_by: string }> }>(
+  const flow = useBooksApi<{ statements: Array<{ currency: string; net_income: string; operating: string; investing: string; financing: string; net_increase: string; beginning_cash: string; ending_cash: string; difference: string; methods_differ_by: string; working_capital: string }> }>(
     year ? `/api/books/reports/cash-flow?from=${year}-01-01&to=${year}-12-31` : null,
   )
   const bs = useBooksApi<{ statements: Bs[] }>(year ? `/api/books/reports/balance-sheet?as_of=${year}-12-31` : null)
@@ -115,6 +115,7 @@ export function StatementsPage() {
               <SectionLabel as="h2">Cash flow · {s.currency}</SectionLabel>
               <p style={{ margin: '0 0 8px', maxWidth: 720 }}>
                 Operating {booksMoney(s.operating, s.currency)}, investing {booksMoney(s.investing, s.currency)}, financing {booksMoney(s.financing, s.currency)}. Net increase {booksMoney(s.net_increase, s.currency)}, cash from {booksMoney(s.beginning_cash, s.currency)} to {booksMoney(s.ending_cash, s.currency)}.
+                {!isZeroText(s.working_capital) && <> Working capital changed by {booksMoney(s.working_capital, s.currency)}.</>}
               </p>
               {!isZeroText(s.difference) && (
                 <Callout lead="The statement does not tie to the change in cash.">

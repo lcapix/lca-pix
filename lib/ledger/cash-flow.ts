@@ -33,8 +33,10 @@ export interface CashFlowStatement {
   change_in_cash: string
   /** Indirect net increase less the change in cash. Zero, or the statement says so. */
   difference: string
-  /** Direct operating less indirect operating. */
+  /** Indirect operating less the direct operating total. Zero, or the statement says so. */
   methods_differ_by: string
+  /** Operating working-capital change. Unpaid bills and an unpaid sale land here, not in cash. */
+  working_capital: string
   unclassified: Array<{ account_number: string; account_name: string; amount: string }>
   non_cash: Array<{ entry_id: number; memo: string | null; amount: string }>
 }
@@ -84,6 +86,94 @@ function classifyCash(lines: Line[]): { cash: Money; byClass: Map<string, Money>
   return { cash, byClass, unclassified }
 }
 
+type CashSplit = {
+  operating: Money
+  investing: Money
+  financing: Money
+  unclassified: CashFlowStatement['unclassified']
+}
+
+/**
+ * A payment's cash, split by the bills and invoices it is allocated to.
+ * The payable or receivable line is only the control account; the class
+ * comes from the document's own lines. What is not allocated stays operating
+ * (a prepayment, or a customer's deposit). Absent when this entry is not a
+ * payment, or the payment settles nothing yet.
+ */
+async function paymentSplits(conn: Conn, orgId: number, entryIds: number[]): Promise<Map<number, CashSplit>> {
+  const out = new Map<number, CashSplit>()
+  if (!entryIds.length) return out
+  const rows = await rowsOf(
+    conn,
+    `SELECT p.entry_id, p.direction, p.amount::text AS payment_amount,
+            a.allocation_id, a.amount::text AS alloc_amount,
+            l.amount::text AS line_amount, g.account_number, g.account_name, g.cash_flow_class
+       FROM payments p
+       JOIN payment_allocations a ON a.payment_id = p.payment_id AND a.org_id = p.org_id
+       JOIN bill_lines l ON l.bill_id = a.bill_id AND l.org_id = a.org_id
+       JOIN gl_accounts g ON g.account_id = l.account_id AND g.org_id = l.org_id
+      WHERE p.org_id = ? AND p.entry_id = ANY(?::integer[])
+     UNION ALL
+     SELECT p.entry_id, p.direction, p.amount::text AS payment_amount,
+            a.allocation_id, a.amount::text AS alloc_amount,
+            l.amount::text AS line_amount, g.account_number, g.account_name, g.cash_flow_class
+       FROM payments p
+       JOIN payment_allocations a ON a.payment_id = p.payment_id AND a.org_id = p.org_id
+       JOIN invoice_lines l ON l.invoice_id = a.invoice_id AND l.org_id = a.org_id
+       JOIN gl_accounts g ON g.account_id = l.account_id AND g.org_id = l.org_id
+      WHERE p.org_id = ? AND p.entry_id = ANY(?::integer[])`,
+    [orgId, entryIds, orgId, entryIds],
+  )
+  const byEntry = new Map<number, any[]>()
+  for (const row of rows) {
+    const id = Number(row.entry_id)
+    const list = byEntry.get(id) ?? []
+    list.push(row)
+    byEntry.set(id, list)
+  }
+  for (const [entryId, list] of byEntry) {
+    const direction = String(list[0].direction)
+    const sign = (amount: Money) => (direction === 'out' ? amount.neg() : amount)
+    const split: CashSplit = { operating: zero(), investing: zero(), financing: zero(), unclassified: [] }
+    const byAlloc = new Map<number, any[]>()
+    for (const row of list) {
+      const id = Number(row.allocation_id)
+      const lines = byAlloc.get(id) ?? []
+      lines.push(row)
+      byAlloc.set(id, lines)
+    }
+    let allocated = zero()
+    for (const lines of byAlloc.values()) {
+      const alloc = money(lines[0].alloc_amount)!
+      allocated = allocated.plus(alloc)
+      const weights = lines.map((l) => ({ line: l, weight: money(l.line_amount)!.abs() })).filter((w) => !w.weight.isZero())
+      const total = weights.reduce((t, w) => t.plus(w.weight), zero())
+      let used = zero()
+      weights.forEach((w, i) => {
+        const share = i === weights.length - 1 ? alloc.minus(used) : alloc.times(w.weight).div(total)
+        used = used.plus(share)
+        const signed = sign(share)
+        const cls = w.line.cash_flow_class as string | null
+        if (cls === 'operating' || cls === 'operating_working_capital') split.operating = split.operating.plus(signed)
+        else if (cls === 'investing') split.investing = split.investing.plus(signed)
+        else if (cls === 'financing') split.financing = split.financing.plus(signed)
+        else split.unclassified.push({ account_number: String(w.line.account_number), account_name: String(w.line.account_name), amount: text(signed) })
+      })
+    }
+    const leftover = money(list[0].payment_amount)!.minus(allocated)
+    if (!leftover.isZero()) split.operating = split.operating.plus(sign(leftover))
+    out.set(entryId, split)
+  }
+  return out
+}
+
+function applySplit(split: CashSplit, direct: { operating: Money; investing: Money; financing: Money }, unclassified: CashFlowStatement['unclassified']) {
+  direct.operating = direct.operating.plus(split.operating)
+  direct.investing = direct.investing.plus(split.investing)
+  direct.financing = direct.financing.plus(split.financing)
+  unclassified.push(...split.unclassified)
+}
+
 /** Indirect cash-flow statement for `from`..`to`, one per currency, with the direct cross-check. */
 export async function cashFlow(conn: Conn, orgId: number, from: string, to: string): Promise<CashFlowStatement[]> {
   const period = await rowsOf(
@@ -112,6 +202,7 @@ export async function cashFlow(conn: Conn, orgId: number, from: string, to: stri
     [orgId, from],
   )
   const begin = new Map(before.map((r) => [String(r.currency), money(String(r.cash))!]))
+  const splits = await paymentSplits(conn, orgId, [...new Set((period as Line[]).map((l) => Number(l.entry_id)))])
 
   const byEntry = new Map<string, Line[]>()
   for (const row of period as Line[]) {
@@ -139,13 +230,20 @@ export async function cashFlow(conn: Conn, orgId: number, from: string, to: stri
         if (l.cash_flow_class === 'gain_or_loss') addBack = addBack.plus(amount)
         if (l.cash_flow_class === 'operating_working_capital') wc = wc.minus(amount)
       }
-      const classified = classifyCash(lines)
-      cashChange = cashChange.plus(classified.cash)
-      for (const [cls, amount] of classified.byClass) {
-        if (cls === 'operating' || cls === 'investing' || cls === 'financing') direct[cls] = direct[cls].plus(amount)
-      }
-      for (const l of classified.unclassified) {
-        unclassified.push({ account_number: l.account_number, account_name: l.account_name, amount: text(net(l)) })
+      const split = splits.get(Number(lines[0].entry_id))
+      if (split) {
+        const cash = lines.filter((l) => l.cash_flow_class === 'cash').reduce((t, l) => t.plus(net(l)), zero())
+        cashChange = cashChange.plus(cash)
+        applySplit(split, direct, unclassified)
+      } else {
+        const classified = classifyCash(lines)
+        cashChange = cashChange.plus(classified.cash)
+        for (const [cls, amount] of classified.byClass) {
+          if (cls === 'operating' || cls === 'investing' || cls === 'financing') direct[cls] = direct[cls].plus(amount)
+        }
+        for (const l of classified.unclassified) {
+          unclassified.push({ account_number: l.account_number, account_name: l.account_name, amount: text(net(l)) })
+        }
       }
       const touchesCash = lines.some((l) => l.cash_flow_class === 'cash' && !net(l).isZero())
       const nonCashLines = lines.filter((l) => l.cash_flow_class === 'investing' || l.cash_flow_class === 'financing')
@@ -174,6 +272,7 @@ export async function cashFlow(conn: Conn, orgId: number, from: string, to: stri
       change_in_cash: text(cashChange),
       difference: text(netIncrease.minus(cashChange)),
       methods_differ_by: text(operating.minus(direct.operating)),
+      working_capital: text(wc),
       unclassified,
       non_cash: nonCash,
     }

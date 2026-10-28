@@ -304,8 +304,8 @@ export async function yearEnd(conn: Conn, orgId: number, role: string, fiscalYea
     {
       name: 'Cash_Flow.csv',
       text: csv(
-        ['currency', 'net_income', 'operating', 'investing', 'financing', 'net_increase', 'beginning_cash', 'ending_cash', 'difference'],
-        (await cashFlow(conn, orgId, from, to)).map((s) => [s.currency, s.net_income, s.operating, s.investing, s.financing, s.net_increase, s.beginning_cash, s.ending_cash, s.difference]),
+        ['currency', 'net_income', 'operating', 'investing', 'financing', 'net_increase', 'beginning_cash', 'ending_cash', 'difference', 'working_capital'],
+        (await cashFlow(conn, orgId, from, to)).map((s) => [s.currency, s.net_income, s.operating, s.investing, s.financing, s.net_increase, s.beginning_cash, s.ending_cash, s.difference, s.working_capital]),
       ),
     },
   ]

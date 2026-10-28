@@ -6,9 +6,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { connect } from './support/db'
 import { createAccount } from './support/world'
+import { money, toDb } from '@/lib/exact-money'
 import { cashFlow } from '@/lib/ledger/cash-flow'
 import { openFiscalYear, postEntry, seedChart, type LineInput } from '@/lib/ledger/books'
+import { addBankAccount, addParty, ensureControlAccounts, enterBill, recordPayment } from '@/lib/ledger/payables'
 import { seedSite } from '@/lib/ledger/sites'
+import { figures, streamCents, WV0661 } from '../fixtures/wv0661'
 
 type Conn = Awaited<ReturnType<typeof connect>>
 let conn: Conn
@@ -180,6 +183,137 @@ describe('cash flow', () => {
       difference: '0.00',
       methods_differ_by: '0.00',
     })
+    })
+  })
+
+  it("WV0661's unpaid utility bills and unpaid sale move working capital, and cash does not move", async () => {
+    await tx(async () => {
+      const { userId, orgId } = await world('wv0661')
+      await openFiscalYear(conn as any, orgId, 2024)
+      await ensureControlAccounts(conn as any, orgId)
+      const vendor = (await addParty(conn as any, orgId, 'vendor', { name: 'Imaginary Power & Light' })).id
+      const dollars = (cents: number) => (cents / 100).toFixed(2)
+      const sales = WV0661.plant.salesCents.value!
+      const electricity = figures(WV0661).electricityCents
+      const gas = figures(WV0661).gasCents
+      await enterBill(conn as any, orgId, userId, {
+        vendor_id: vendor, bill_number: 'WV0661 FY2024 electricity', bill_date: '2024-12-31', memo: 'Annual totals from DOE ITAC WV0661',
+        lines: [
+          { account_id: await idOf(orgId, '5200'), amount: dollars(streamCents(WV0661, 'EC')!) },
+          { account_id: await idOf(orgId, '5210'), amount: dollars(streamCents(WV0661, 'ED')!) },
+          { account_id: await idOf(orgId, '5220'), amount: dollars(streamCents(WV0661, 'EF')!) },
+        ],
+      })
+      await enterBill(conn as any, orgId, userId, {
+        vendor_id: vendor, bill_number: 'WV0661 FY2024 gas', bill_date: '2024-12-31',
+        lines: [{ account_id: await idOf(orgId, '5300'), amount: dollars(gas) }],
+      })
+      await post(orgId, '2024-12-31', 'WV0661 annual sales (DOE ITAC, FY2024)', [
+        [await idOf(orgId, '1100'), dollars(sales), '0.00'],
+        [await idOf(orgId, '4000'), '0.00', dollars(sales)],
+      ])
+      const [s] = await cashFlow(conn as any, orgId, '2024-01-01', '2024-12-31')
+      const netIncome = toDb(money(dollars(sales))!.minus(money(dollars(electricity))!).minus(money(dollars(gas))!), 2)!
+      expect(s).toMatchObject({
+        net_income: netIncome,
+        operating: '0.00',
+        investing: '0.00',
+        financing: '0.00',
+        direct_operating: '0.00',
+        direct_investing: '0.00',
+        direct_financing: '0.00',
+        change_in_cash: '0.00',
+        difference: '0.00',
+        methods_differ_by: '0.00',
+        working_capital: toDb(money(netIncome)!.neg(), 2),
+        unclassified: [],
+      })
+    })
+  })
+
+  it('an expense paid in cash but classed as investing makes the direct and indirect methods disagree', async () => {
+    await tx(async () => {
+      const { orgId } = await world('wrong-class')
+      await openFiscalYear(conn as any, orgId, 2024)
+      const rent = await idOf(orgId, '6100')
+      await conn.query(`UPDATE gl_accounts SET cash_flow_class = 'investing' WHERE org_id = ? AND account_id = ?`, [orgId, rent])
+      await post(orgId, '2024-06-30', 'Rent paid, classed as investing', [
+        [rent, '100.00', '0.00'],
+        [await idOf(orgId, '1000'), '0.00', '100.00'],
+      ])
+      const [s] = await cashFlow(conn as any, orgId, '2024-01-01', '2024-12-31')
+      expect(s).toMatchObject({
+        net_income: '-100.00',
+        operating: '-100.00',
+        investing: '-100.00',
+        direct_operating: '0.00',
+        change_in_cash: '-100.00',
+        methods_differ_by: '-100.00',
+        difference: '-100.00',
+      })
+    })
+  })
+
+  it('a payment allocated to the expense bill, while the equipment bill stays unpaid, makes the methods disagree', async () => {
+    await tx(async () => {
+      const { userId, orgId } = await world('wrong-bill')
+      await openFiscalYear(conn as any, orgId, 2024)
+      await ensureControlAccounts(conn as any, orgId)
+      const vendor = (await addParty(conn as any, orgId, 'vendor', { name: 'Plant supplier' })).id
+      const bank = (await addBankAccount(conn as any, orgId, { account_name: 'Checking', gl_account_id: await idOf(orgId, '1000') })).bank_account_id
+      await enterBill(conn as any, orgId, userId, {
+        vendor_id: vendor, bill_number: 'EQ-1', bill_date: '2024-06-01',
+        lines: [{ account_id: await idOf(orgId, '1500'), amount: '80.00', description: 'Equipment' }],
+      })
+      const rent = await enterBill(conn as any, orgId, userId, {
+        vendor_id: vendor, bill_number: 'RENT-1', bill_date: '2024-06-01',
+        lines: [{ account_id: await idOf(orgId, '6100'), amount: '80.00', description: 'Rent' }],
+      })
+      await recordPayment(conn as any, orgId, userId, {
+        direction: 'out', vendor_id: vendor, bank_account_id: bank, payment_date: '2024-06-30', amount: '80.00',
+        allocations: [{ bill_id: rent, amount: '80.00' }],
+      })
+      const [s] = await cashFlow(conn as any, orgId, '2024-01-01', '2024-12-31')
+      expect(s).toMatchObject({
+        operating: '0.00',
+        direct_operating: '-80.00',
+        investing: '0.00',
+        change_in_cash: '-80.00',
+        methods_differ_by: '80.00',
+        difference: '80.00',
+      })
+    })
+  })
+
+  it('the same payment allocated to the equipment bill is an investing outflow, and the methods agree', async () => {
+    await tx(async () => {
+      const { userId, orgId } = await world('right-bill')
+      await openFiscalYear(conn as any, orgId, 2024)
+      await ensureControlAccounts(conn as any, orgId)
+      const vendor = (await addParty(conn as any, orgId, 'vendor', { name: 'Plant supplier' })).id
+      const bank = (await addBankAccount(conn as any, orgId, { account_name: 'Checking', gl_account_id: await idOf(orgId, '1000') })).bank_account_id
+      const equipment = await enterBill(conn as any, orgId, userId, {
+        vendor_id: vendor, bill_number: 'EQ-1', bill_date: '2024-06-01',
+        lines: [{ account_id: await idOf(orgId, '1500'), amount: '80.00', description: 'Equipment' }],
+      })
+      await enterBill(conn as any, orgId, userId, {
+        vendor_id: vendor, bill_number: 'RENT-1', bill_date: '2024-06-01',
+        lines: [{ account_id: await idOf(orgId, '6100'), amount: '80.00', description: 'Rent' }],
+      })
+      await recordPayment(conn as any, orgId, userId, {
+        direction: 'out', vendor_id: vendor, bank_account_id: bank, payment_date: '2024-06-30', amount: '80.00',
+        allocations: [{ bill_id: equipment, amount: '80.00' }],
+      })
+      const [s] = await cashFlow(conn as any, orgId, '2024-01-01', '2024-12-31')
+      expect(s).toMatchObject({
+        operating: '0.00',
+        direct_operating: '0.00',
+        investing: '-80.00',
+        direct_investing: '-80.00',
+        change_in_cash: '-80.00',
+        methods_differ_by: '0.00',
+        difference: '0.00',
+      })
     })
   })
 })
