@@ -29,6 +29,7 @@ export type ChargeType = (typeof CHARGE_TYPES)[number]
 
 /** ISO 4217 numeric codes for the currencies the books take. */
 const ISO_4217: Record<string, string> = { '840': 'USD', '978': 'EUR', '124': 'CAD', '826': 'GBP', '036': 'AUD' }
+export const BOOK_CURRENCIES = new Set(Object.values(ISO_4217))
 
 export interface GreenButtonLine {
   note: string | null

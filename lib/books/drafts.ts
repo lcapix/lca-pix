@@ -40,6 +40,8 @@ export interface HoldDraftInput {
   currency?: string | null
   memo?: string | null
   header_from?: Record<string, { page: number | null; text: string | null }>
+  /** Failed checks. A draft with any cannot be approved. */
+  checks?: string[]
   lines: DraftLineInput[]
 }
 
@@ -70,10 +72,11 @@ export async function holdDraft(conn: Conn, orgId: number, input: HoldDraftInput
   const [doc] = await rowsOf(conn, `SELECT document_id FROM documents WHERE org_id = ? AND document_id = ?`, [orgId, input.documentId])
   if (!doc) throw new BooksError('That document is not in these books.')
   const [inserted] = await conn.query(
-    `INSERT INTO document_drafts (org_id, document_id, becomes, reader, vendor_id, bill_number, bill_date, due_date, currency, memo, header_from)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)`,
+    `INSERT INTO document_drafts (org_id, document_id, becomes, reader, vendor_id, bill_number, bill_date, due_date, currency, memo, header_from, checks)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)`,
     [orgId, input.documentId, input.becomes, input.reader.slice(0, 40), input.vendor_id ?? null, input.bill_number ?? null,
-      input.bill_date ?? null, input.due_date ?? null, input.currency ?? null, input.memo ?? null, JSON.stringify(input.header_from ?? {})],
+      input.bill_date ?? null, input.due_date ?? null, input.currency ?? null, input.memo ?? null, JSON.stringify(input.header_from ?? {}),
+      JSON.stringify(input.checks ?? [])],
   )
   const draftId = Number((inserted as any).insertId)
   for (const [i, line] of input.lines.entries()) {
@@ -121,6 +124,10 @@ export async function approveDraft(conn: Conn, orgId: number, userId: number, dr
   if (row.becomes !== 'bill' && row.becomes !== 'credit_memo') {
     throw new BooksError('This draft is not a bill yet. Its reader has not filled one in.')
   }
+  const failed = await rowsOf(conn, `SELECT checks FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, draftId])
+  const checks = failed[0]?.checks
+  const list = typeof checks === 'string' ? JSON.parse(checks) : (checks ?? [])
+  if (Array.isArray(list) && list.length) throw new BooksError('This draft has a check that has not been cleared.')
   if (!row.vendor_id || !row.bill_number || !row.bill_date) throw new BooksError('This draft is missing the vendor, the number or the date.')
   const lines = await rowsOf(
     conn,
