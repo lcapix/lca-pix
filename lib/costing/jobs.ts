@@ -19,6 +19,7 @@
 // activity rate), to the cent, or it says by how much it does not.
 
 import { z } from 'zod'
+import { coverage, type MarginBasis } from '@/lib/books/coverage'
 import { money, toDb, type Money } from '@/lib/exact-money'
 import { BooksError, postEntry, type Conn, type LineInput } from '@/lib/ledger/books'
 import { transferAccounts } from './runs'
@@ -32,6 +33,14 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'a date as YYYY-MM-DD')
 const zero = () => money(0)!
 const text = (v: unknown, places: number) => (v === null || v === undefined ? null : toDb(money(String(v)), places))
 const flag = (v: unknown) => v === true || Number(v) === 1
+const utcToday = () => new Date().toISOString().slice(0, 10)
+
+/** The coverage label for one currency in a period. No counted cost is still energy-only: materials and labour are absent. */
+async function basisIn(conn: Conn, orgId: number, from: string, to: string, currency: string, cache: Map<string, Awaited<ReturnType<typeof coverage>>>): Promise<MarginBasis> {
+  const key = `${from}|${to}`
+  if (!cache.has(key)) cache.set(key, await coverage(conn, orgId, from, to))
+  return cache.get(key)!.find((r) => r.currency === currency)?.margin_basis ?? 'energy_only'
+}
 
 /** Point the job accounts at the starting chart's (5900 applied, 5050 delivered) where they are not set. */
 export async function ensureJobAccounts(conn: Conn, orgId: number): Promise<void> {
@@ -133,7 +142,7 @@ export async function listJobs(conn: Conn, orgId: number, jobId?: number) {
       .filter((c) => String(c.basis) === basis)
       .flatMap((c) => ((typeof c.result === 'string' ? JSON.parse(c.result) : c.result).jobs ?? []) as any[])
       .filter((x) => Number(x.job_id) === jid)
-  return jobs.map((j) => {
+  const built = jobs.map((j) => {
     const jid = Number(j.job_id)
     const mine = ledger.filter((l) => Number(l.job_id) === jid)
     const currencies = [...new Set(mine.map((l) => String(l.currency)))]
@@ -200,6 +209,19 @@ export async function listJobs(conn: Conn, orgId: number, jobId?: number) {
       margin_final: String(j.status) === 'closed',
     }
   })
+  const cache = new Map<string, Awaited<ReturnType<typeof coverage>>>()
+  for (const job of built) {
+    const to = job.closed_on ?? utcToday()
+    job.totals = await Promise.all(
+      job.totals.map(async (t) => ({
+        ...t,
+        margin_basis: await basisIn(conn, orgId, job.opened_on, to, t.currency, cache),
+        coverage_from: job.opened_on,
+        coverage_to: to,
+      })),
+    )
+  }
+  return built
 }
 
 // ── hours and charges ─────────────────────────────────────────────────────
@@ -445,25 +467,42 @@ export async function margins(conn: Conn, orgId: number) {
     [orgId],
   )
   const groups = [...customers.map((c) => ({ customer_id: Number(c.customer_id) as number | null, name: String(c.customer_name) })), { customer_id: null, name: 'No customer named' }]
-  return groups
-    .map((g) => {
-      const mine = jobs.filter((j) => j.customer_id === g.customer_id)
-      const currencies = [...new Set([...mine.flatMap((j) => j.totals.map((t) => t.currency)), ...unassigned.filter((u) => (u.customer_id === null ? null : Number(u.customer_id)) === g.customer_id).map((u) => String(u.currency))])]
-      return {
+  const cache = new Map<string, Awaited<ReturnType<typeof coverage>>>()
+  const out = []
+  for (const g of groups) {
+    const mine = jobs.filter((j) => j.customer_id === g.customer_id)
+    const currencies = [...new Set([...mine.flatMap((j) => j.totals.map((t) => t.currency)), ...unassigned.filter((u) => (u.customer_id === null ? null : Number(u.customer_id)) === g.customer_id).map((u) => String(u.currency))])]
+    const from = mine.length ? [...mine.map((j) => j.opened_on)].sort()[0] : null
+    const to = mine.length ? [...mine.map((j) => j.closed_on ?? utcToday())].sort().at(-1)! : null
+    const by_currency = await Promise.all(
+      currencies.map(async (cur) => {
+        const t = mine.flatMap((j) => j.totals.filter((x) => x.currency === cur))
+        const cost = t.reduce((s, x) => s.plus(money(x.cost)!), zero())
+        const revenue = t.reduce((s, x) => s.plus(money(x.revenue)!), zero())
+        const off = unassigned.filter((u) => (u.customer_id === null ? null : Number(u.customer_id)) === g.customer_id && String(u.currency) === cur).reduce((s, u) => s.plus(money(String(u.revenue))!), zero())
+        return {
+          currency: cur,
+          revenue: toDb(revenue, 2)!,
+          cost: toDb(cost, 2)!,
+          margin: toDb(revenue.minus(cost), 2)!,
+          revenue_on_no_job: toDb(off, 2)!,
+          margin_basis: from && to ? await basisIn(conn, orgId, from, to, cur, cache) : 'energy_only',
+          coverage_from: from,
+          coverage_to: to,
+        }
+      }),
+    )
+    if (mine.length || by_currency.length) {
+      out.push({
         customer_id: g.customer_id,
         customer_name: g.name,
         jobs: mine.length,
         open_jobs: mine.filter((j) => j.status === 'open').length,
-        by_currency: currencies.map((cur) => {
-          const t = mine.flatMap((j) => j.totals.filter((x) => x.currency === cur))
-          const cost = t.reduce((s, x) => s.plus(money(x.cost)!), zero())
-          const revenue = t.reduce((s, x) => s.plus(money(x.revenue)!), zero())
-          const off = unassigned.filter((u) => (u.customer_id === null ? null : Number(u.customer_id)) === g.customer_id && String(u.currency) === cur).reduce((s, u) => s.plus(money(String(u.revenue))!), zero())
-          return { currency: cur, revenue: toDb(revenue, 2)!, cost: toDb(cost, 2)!, margin: toDb(revenue.minus(cost), 2)!, revenue_on_no_job: toDb(off, 2)! }
-        }),
-      }
-    })
-    .filter((g) => g.jobs > 0 || g.by_currency.length > 0)
+        by_currency,
+      })
+    }
+  }
+  return out
 }
 
 /**

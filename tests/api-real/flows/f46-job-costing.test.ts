@@ -83,10 +83,12 @@ describe('F46 job costing', () => {
     }), 201, 'sales');
     const closed = expectStatus(await post(`/api/books/jobs/${job}/close`, { date: '2024-12-31' }), 200, 'close').json.job;
     expect(closed).toMatchObject({ status: 'closed', margin_final: true });
-    expect(closed.totals).toEqual([{ currency: 'USD', cost: '56223.63', revenue: '2000000.00', margin: '1943776.37', kg_co2e: '0.000', work_in_process: '0.00' }]);
+    expect(closed.totals).toEqual([{ currency: 'USD', cost: '56223.63', revenue: '2000000.00', margin: '1943776.37', kg_co2e: '0.000', work_in_process: '0.00', margin_basis: 'energy_only', coverage_from: '2024-01-01', coverage_to: '2024-12-31' }]);
     expect((await get(`/api/books/cost-reconciliation?run_id=${runId}`)).json.by_currency[0].difference).toBe('0.00');
     const margins = expectStatus(await get('/api/books/margins'), 200, 'margins').json.customers;
-    expect(margins).toEqual([{ customer_id: null, customer_name: 'No customer named', jobs: 1, open_jobs: 0, by_currency: [{ currency: 'USD', revenue: '2000000.00', cost: '56223.63', margin: '1943776.37', revenue_on_no_job: '0.00' }] }]);
+    expect(margins).toEqual([{ customer_id: null, customer_name: 'No customer named', jobs: 1, open_jobs: 0, by_currency: [{ currency: 'USD', revenue: '2000000.00', cost: '56223.63', margin: '1943776.37', revenue_on_no_job: '0.00', margin_basis: 'energy_only', coverage_from: '2024-01-01', coverage_to: '2024-12-31' }] }]);
+    const pnl = expectStatus(await get('/api/books/reports/profit-and-loss?from=2024-01-01&to=2024-12-31'), 200, 'pnl').json.statements.find((s: { currency: string }) => s.currency === 'USD');
+    expect(pnl).toMatchObject({ margin_basis: 'energy_only', coverage_from: '2024-01-01', coverage_to: '2024-12-31' });
   });
 
   it("the should-cost sheet: WV0661's energy per unit at EIA's US industrial averages, $11.47208649, against $10.81223654 charged to the job per unit", async () => {

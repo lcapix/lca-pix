@@ -131,10 +131,11 @@ describe("the Phase 3 gate's identity on WV0661", () => {
       }),
     );
     const [j] = await inBooks(() => listJobs(c(), orgId, job));
-    expect(j.totals).toEqual([{ currency: 'USD', cost: '56223.63', revenue: '2000000.00', margin: '1943776.37', kg_co2e: '0.000', work_in_process: '56223.63' }]);
+    const today = new Date().toISOString().slice(0, 10);
+    expect(j.totals).toEqual([{ currency: 'USD', cost: '56223.63', revenue: '2000000.00', margin: '1943776.37', kg_co2e: '0.000', work_in_process: '56223.63', margin_basis: 'energy_only', coverage_from: '2024-01-01', coverage_to: today }]);
     expect(j.hours).toMatchObject({ charged: '2080.0000', not_charged: '0.0000', charged_cost: '56223.63' });
     const m = await inBooks(() => margins(c(), orgId));
-    expect(m.find((x) => x.customer_id === null)).toMatchObject({ jobs: 1, open_jobs: 1, by_currency: [{ currency: 'USD', revenue: '2000000.00', cost: '56223.63', margin: '1943776.37', revenue_on_no_job: '0.00' }] });
+    expect(m.find((x) => x.customer_id === null)).toMatchObject({ jobs: 1, open_jobs: 1, by_currency: [{ currency: 'USD', revenue: '2000000.00', cost: '56223.63', margin: '1943776.37', revenue_on_no_job: '0.00', margin_basis: 'energy_only', coverage_from: '2024-01-01', coverage_to: today }] });
   });
 
   it('a second run after the charges sees the same pools: applied cost is not part of a centre', async () => {
@@ -178,7 +179,8 @@ describe("revenue on Peppol BIS Billing 3.0's examples", () => {
     const second = await inBooks(() => enterInvoice(c(), orgId, userId, asInvoice(VAT_CATEGORY_S, 'Snippet1 (Vat-category-S)')));
     let [j] = await inBooks(() => listJobs(c(), orgId, peppolJob));
     // Net of VAT: 1,325.00 (base example) + 7,000.00 (Vat-category-S).
-    expect(j.totals).toEqual([{ currency: 'EUR', cost: '0.00', revenue: '8325.00', margin: '8325.00', kg_co2e: '0.000', work_in_process: '0.00' }]);
+    const today = new Date().toISOString().slice(0, 10);
+    expect(j.totals).toEqual([{ currency: 'EUR', cost: '0.00', revenue: '8325.00', margin: '8325.00', kg_co2e: '0.000', work_in_process: '0.00', margin_basis: 'energy_only', coverage_from: '2017-01-01', coverage_to: today }]);
     await inBooks(() => enterInvoice(c(), orgId, userId, asInvoice(BASE_CREDIT_NOTE, 'Snippet1 (credit note)', 'credit_note', first)));
     [j] = await inBooks(() => listJobs(c(), orgId, peppolJob));
     expect(j.totals[0].revenue).toBe('7000.00');
@@ -192,7 +194,7 @@ describe("revenue on Peppol BIS Billing 3.0's examples", () => {
     const [bad] = await rows(conn, `SELECT (SUM(debit) - SUM(credit))::text AS b FROM journal_lines WHERE org_id = ? AND account_id = ? AND currency = 'EUR'`, [orgId, acct['6700']]);
     expect(bad.b).toBe('8550.00');
     const m = await inBooks(() => margins(c(), orgId));
-    expect(m.find((x) => x.customer_id === customer)!.by_currency).toEqual([{ currency: 'EUR', revenue: '7000.00', cost: '0.00', margin: '7000.00', revenue_on_no_job: '0.00' }]);
+    expect(m.find((x) => x.customer_id === customer)!.by_currency).toEqual([{ currency: 'EUR', revenue: '7000.00', cost: '0.00', margin: '7000.00', revenue_on_no_job: '0.00', margin_basis: 'energy_only', coverage_from: '2017-01-01', coverage_to: new Date().toISOString().slice(0, 10) }]);
   });
 });
 

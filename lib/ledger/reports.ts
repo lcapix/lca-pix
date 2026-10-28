@@ -6,6 +6,7 @@
 // retained earnings show on the balance sheet as the period's earnings, so
 // assets equal liabilities plus equity to the cent, or the books are broken.
 
+import { coverage, type MarginBasis } from '@/lib/books/coverage'
 import { money, sum, toDb, type Money } from '@/lib/exact-money'
 import { fiscalYearMonths, fiscalYearOf, type Conn } from './books'
 
@@ -24,6 +25,10 @@ export interface ProfitAndLoss {
   total_income: string
   total_expense: string
   net_income: string
+  /** Which costs this period holds. The margin is not a full margin until this is complete. */
+  margin_basis: MarginBasis
+  coverage_from: string
+  coverage_to: string
 }
 
 export interface BalanceSheet {
@@ -81,6 +86,7 @@ function group(rows: Row[], creditSide: boolean): { lines: StatementLine[]; tota
 /** Profit and loss for `from`..`to` (inclusive), one per currency. Closing entries are left out, so a closed year reads as it did. */
 export async function profitAndLoss(conn: Conn, orgId: number, from: string, to: string): Promise<ProfitAndLoss[]> {
   const rows = await balances(conn, orgId, from, to, true)
+  const held = await coverage(conn, orgId, from, to)
   return [...new Set(rows.map((r) => r.currency))].map((currency) => {
     const of = rows.filter((r) => r.currency === currency)
     const income = group(of.filter((r) => r.account_type === 'income'), true)
@@ -91,6 +97,9 @@ export async function profitAndLoss(conn: Conn, orgId: number, from: string, to:
       total_income: toDb(income.total, 2)!,
       total_expense: toDb(expense.total, 2)!,
       net_income: toDb(income.total.minus(expense.total), 2)!,
+      margin_basis: held.find((r) => r.currency === currency)?.margin_basis ?? 'energy_only',
+      coverage_from: from,
+      coverage_to: to,
     }
   })
 }
