@@ -38,6 +38,7 @@ export function CoveragePanel({ row }: { row: CoverageRow }) {
     <section aria-label={`What the books hold, ${row.currency}`} style={{ margin: '8px 0 20px' }}>
       <p style={{ margin: '0 0 8px', maxWidth: 720 }}>{row.summary}</p>
       <BooksTable
+        empty="No categories in this period."
         head={['Category', 'Amount', 'Share', 'What would fill it']}
         numeric={[1, 2]}
         rows={row.categories.map((c) => [
