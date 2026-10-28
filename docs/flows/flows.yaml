@@ -1419,6 +1419,10 @@ permissions:
   - {id: R233, method: GET, path: /api/books/documents, rule: authenticated, expect: *A200, note: 'the caller''s own originals; lines held and posted are 0 until a draft is approved'}
   - {id: R234, method: POST, path: /api/books/documents, rule: authenticated, multipart: notes_txt, expect: *A201, note: 'the same file again is 200 with the document already there; a file over 4.5 MB is 413'}
   - {id: R235, method: GET, path: '/api/books/documents/{documentId}/file', params: {documentId: $P.books.original}, rule: 'org owner, admin or accountant', expect: *OW200, not_found: 'Document not found'}
+  # held until a person approves (V2 Phase 11.3, migrate-224)
+  - {id: R236, method: GET, path: /api/books/drafts, rule: authenticated, expect: *A200}
+  - {id: R237, method: POST, path: '/api/books/drafts/{draftId}/approve', params: {draftId: $missing}, rule: 'org owner, admin or accountant', expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, not_found: 'Draft not found'}
+  - {id: R238, method: POST, path: '/api/books/drafts/{draftId}/reject', params: {draftId: $missing}, rule: 'org owner, admin or accountant', body: {reason: 'not this bill'}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, not_found: 'Draft not found'}
   - {id: R132, method: GET, path: '/api/books/reports/balance-sheet?as_of=2017-12-31', rule: authenticated, expect: *A200, note: 'difference is 0.00 or the books are broken'}
   # utility bills, water, waste and manifests (V2 Phase 2g, migrate-206)
   - {id: R133, method: GET, path: /api/books/utility-bills, rule: authenticated, expect: *A200}

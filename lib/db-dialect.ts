@@ -97,6 +97,8 @@ export const IDENTITY: Readonly<Record<string, string>> = {
   fiscal_periods: 'period_id',
   gl_accounts: 'account_id',
   documents: 'document_id',
+  document_drafts: 'draft_id',
+  document_draft_lines: 'line_id',
   journal_entries: 'entry_id',
   journal_lines: 'line_id',
   ledger_overrides: 'override_id',
