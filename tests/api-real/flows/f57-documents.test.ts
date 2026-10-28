@@ -61,7 +61,7 @@ function zipEntry(buf: Buffer, name: string): Buffer {
 describe('F57 originals', () => {
   it('pdf, xml, csv, ofx and text are kept, and named from their bytes', async () => {
     const samples: Array<[string, Buffer | string, string, string]> = [
-      ['note.pdf', '%PDF-1.4\n', 'application/pdf', 'pdf'],
+      ['note.pdf', Buffer.from('JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9Db3VudCAxIC9LaWRzIFszIDAgUl0gPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAyMDAgMjAwXSA+PgplbmRvYmoKeHJlZgowIDQKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDQgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjE4NgolJUVPRgo=', 'base64'), 'application/pdf', 'scan'],
       ['note.xml', '<?xml version="1.0"?><note/>', 'application/xml', 'xml'],
       ['note.csv', 'field_name,field_name\r\naaa,bbb\r\n', 'text/csv', 'csv'],
       ['note.ofx', 'OFXHEADER:100\r\n<OFX>\r\n</OFX>\r\n', 'application/x-ofx', 'ofx'],
@@ -73,7 +73,7 @@ describe('F57 originals', () => {
       if (name === 'note.txt') textId = res.json.document.document_id
     }
     const list = expectStatus(await api.get('/api/books/documents', { token: owner.token }), 200, 'list').json.documents
-    expect(list.map((d: any) => d.recognised).sort()).toEqual(['csv', 'ofx', 'pdf', 'text', 'xml'])
+    expect(list.map((d: any) => d.recognised).sort()).toEqual(['csv', 'ofx', 'scan', 'text', 'xml'])
   })
 
   it('the same file again is the document already there', async () => {

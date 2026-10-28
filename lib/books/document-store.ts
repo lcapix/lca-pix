@@ -13,6 +13,7 @@ export interface OriginalKey {
 export interface OriginalBody {
   mediaType: string
   bytes: Buffer
+  recognised: string
 }
 
 /** The bytes of one kept file. A blob store implements the same two calls. */
@@ -30,19 +31,19 @@ export function postgresDocumentStore(conn: Conn): DocumentStore {
   return {
     async save(key, file) {
       await conn.query(
-        `INSERT INTO document_files (document_id, org_id, media_type, size_bytes, bytes) VALUES (?, ?, ?, ?, ?)`,
-        [key.documentId, key.orgId, file.mediaType, file.bytes.length, file.bytes],
+        `INSERT INTO document_files (document_id, org_id, media_type, size_bytes, bytes, recognised) VALUES (?, ?, ?, ?, ?, ?)`,
+        [key.documentId, key.orgId, file.mediaType, file.bytes.length, file.bytes, file.recognised],
       )
     },
     async read(key) {
       const [row] = await rowsOf(
         conn,
-        `SELECT media_type, bytes FROM document_files WHERE org_id = ? AND document_id = ?`,
+        `SELECT media_type, bytes, recognised FROM document_files WHERE org_id = ? AND document_id = ?`,
         [key.orgId, key.documentId],
       )
       if (!row) return null
       const bytes = Buffer.isBuffer(row.bytes) ? row.bytes : Buffer.from(row.bytes)
-      return { mediaType: String(row.media_type), bytes }
+      return { mediaType: String(row.media_type), bytes, recognised: String(row.recognised) }
     },
   }
 }
@@ -79,7 +80,7 @@ function present(row: any): KeptDocument {
 }
 
 const LIST_SQL = `SELECT d.document_id, d.file_name, d.content_hash, d.doc_kind, d.received_at::text AS received_at,
-            f.media_type, f.size_bytes
+            f.media_type, f.size_bytes, f.recognised
        FROM documents d
        JOIN document_files f ON f.document_id = d.document_id AND f.org_id = d.org_id`
 
@@ -94,11 +95,11 @@ export async function keepOriginal(
   file: { name: string | null; bytes: Buffer },
 ): Promise<{ document: KeptDocument; duplicate: boolean }> {
   const hash = createHash('sha256').update(file.bytes).digest('hex')
-  const seen = recognise(file.bytes)
+  const seen = await recognise(file.bytes)
   const name = file.name ? file.name.slice(0, 255) : null
   const load = async (id: number) => {
     const [row] = await rowsOf(conn, `${LIST_SQL} WHERE d.org_id = ? AND d.document_id = ?`, [orgId, id])
-    return present({ ...row, recognised: seen.kind })
+    return present(row)
   }
   const [existing] = await rowsOf(conn, `SELECT document_id FROM documents WHERE org_id = ? AND content_hash = ?`, [orgId, hash])
   if (existing) return { document: await load(Number(existing.document_id)), duplicate: true }
@@ -107,23 +108,13 @@ export async function keepOriginal(
     [orgId, hash, name, userId],
   )
   const documentId = Number((inserted as any).insertId)
-  await postgresDocumentStore(conn).save({ orgId, documentId }, { mediaType: seen.mediaType, bytes: file.bytes })
+  await postgresDocumentStore(conn).save({ orgId, documentId }, { mediaType: seen.mediaType, bytes: file.bytes, recognised: seen.kind })
   return { document: await load(documentId), duplicate: false }
 }
 
 export async function listOriginals(conn: Conn, orgId: number): Promise<KeptDocument[]> {
   const rows = await rowsOf(conn, `${LIST_SQL} WHERE d.org_id = ? ORDER BY d.document_id`, [orgId])
-  return rows.map((row) => present({ ...row, recognised: rowKind(row) }))
-}
-
-function rowKind(row: any): RecognisedKind {
-  const media = String(row.media_type)
-  if (media === 'application/pdf') return 'pdf'
-  if (media === 'application/x-ofx') return 'ofx'
-  if (media === 'application/xml' || media === 'text/xml') return 'xml'
-  if (media === 'text/csv') return 'csv'
-  if (media === 'text/plain') return 'text'
-  return 'other'
+  return rows.map((row) => present(row))
 }
 
 export async function readOriginal(conn: Conn, orgId: number, documentId: number): Promise<(OriginalBody & { fileName: string | null }) | null> {
