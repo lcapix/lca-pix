@@ -325,7 +325,7 @@ describe("the accountant's year-end set, from the opening on", () => {
     expect(y.files.find((f) => f.name === 'Vendor_Totals.csv')!.text).toContain('Imaginary Power & Light,,0.00,68.27');
     expect(y.files.map((f) => f.name)).toEqual([
       'README.txt', 'GL_Detail_20250101_20251231.txt', 'Trial_Balance_20250101_20251231.txt', 'Chart_Of_Accounts.txt', 'Source_Listing.txt', 'User_Listing.txt',
-      'Business_Unit_Listing.txt', 'Segment01_Listing.txt', 'Segment02_Listing.txt', 'Fixed_Asset_Schedule.csv', 'Vendor_Totals.csv',
+      'Business_Unit_Listing.txt', 'Segment01_Listing.txt', 'Segment02_Listing.txt', 'Fixed_Asset_Schedule.csv', 'Vendor_Totals.csv', 'Cash_Flow.csv',
     ]);
   });
 });

@@ -54,6 +54,9 @@ export function StatementsPage() {
     if (!year && years.length) setYear(years[0])
   }, [years, year])
   const pnl = useBooksApi<{ statements: Pnl[]; coverage: CoverageRow[] }>(year ? `/api/books/reports/profit-and-loss?from=${year}-01-01&to=${year}-12-31` : null)
+  const flow = useBooksApi<{ statements: Array<{ currency: string; net_income: string; operating: string; investing: string; financing: string; net_increase: string; beginning_cash: string; ending_cash: string; difference: string; methods_differ_by: string }> }>(
+    year ? `/api/books/reports/cash-flow?from=${year}-01-01&to=${year}-12-31` : null,
+  )
   const bs = useBooksApi<{ statements: Bs[] }>(year ? `/api/books/reports/balance-sheet?as_of=${year}-12-31` : null)
   const close = useBooksApi<YearClose>(year ? `/api/books/year-close?fiscal_year=${year}` : null)
   const who = useBooksApi<{ org: { org_role: string } }>('/api/books')
@@ -105,6 +108,24 @@ export function StatementsPage() {
                 .map((c) => (
                   <CoveragePanel key={c.currency} row={c} />
                 ))}
+            </section>
+          ))}
+          {(flow.data?.statements ?? []).map((s) => (
+            <section key={`cf-${s.currency}`} aria-label={`Cash flow, ${s.currency}`}>
+              <SectionLabel as="h2">Cash flow · {s.currency}</SectionLabel>
+              <p style={{ margin: '0 0 8px', maxWidth: 720 }}>
+                Operating {booksMoney(s.operating, s.currency)}, investing {booksMoney(s.investing, s.currency)}, financing {booksMoney(s.financing, s.currency)}. Net increase {booksMoney(s.net_increase, s.currency)}, cash from {booksMoney(s.beginning_cash, s.currency)} to {booksMoney(s.ending_cash, s.currency)}.
+              </p>
+              {!isZeroText(s.difference) && (
+                <Callout lead="The statement does not tie to the change in cash.">
+                  The indirect total differs from cash by {booksMoney(s.difference, s.currency)}.
+                </Callout>
+              )}
+              {!isZeroText(s.methods_differ_by) && (
+                <Callout lead="The direct and indirect methods disagree.">
+                  Operating differs by {booksMoney(s.methods_differ_by, s.currency)}.
+                </Callout>
+              )}
             </section>
           ))}
           {(bs.data?.statements ?? []).map((s) => (

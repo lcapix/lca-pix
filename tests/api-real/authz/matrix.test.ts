@@ -19,7 +19,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { call, setCookies } from '../support/http';
 import { loadHandler } from '../support/routes';
 import { sql, sqlOne, tableChecksums } from '../support/db';
-import { buildRowRequest, isPublic, loadPermissions, type PermissionRow } from '../support/permissions';
+import { buildRowRequest, freshSessionToken, isPublic, loadPermissions, type PermissionRow } from '../support/permissions';
 import { buildWorld, ROLES, type Caller, type World } from '../support/world';
 
 const { rows, authFailures } = loadPermissions();
@@ -53,7 +53,8 @@ async function withEnv<T>(env: Record<string, string> | undefined, fn: () => Pro
 async function runCell(row: PermissionRow, caller: Caller, expected: number) {
   const fresh: Record<string, number> = {};
   if (row.fresh) fresh[row.fresh] = await w.fresh[row.fresh]();
-  const { url, template, opts } = buildRowRequest(row, { w, caller, fresh });
+  const sessionToken = row.session === 'fresh' ? await freshSessionToken(row, { w, caller, fresh }) : undefined;
+  const { url, template, opts } = buildRowRequest(row, { w, caller, fresh, sessionToken });
   const handler = await loadHandler(template, row.method);
   const isWrite = row.method !== 'GET';
   const before = isWrite && expected >= 400 ? await tableChecksums() : null;
@@ -114,13 +115,17 @@ async function runCell(row: PermissionRow, caller: Caller, expected: number) {
       expect(c[name]?.attrs).toMatch(/httponly/);
       expect(c[name]?.attrs).toMatch(/samesite=lax/);
     }
+    if (res.status === 200 && sessionToken) {
+      const me = await call(await loadHandler('/api/auth/me', 'GET'), 'GET', '/api/auth/me', { token: sessionToken });
+      expect(me.status, `${row.id}: the signed-out token is refused`).toBe(401);
+    }
   }
 }
 
 describe('permissions matrix (docs/flows/flows.yaml)', () => {
-  it('has 233 rows covering 230 route x method pairs', () => {
-    expect(rows).toHaveLength(233);
-    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(230);
+  it('has 234 rows covering 231 route x method pairs', () => {
+    expect(rows).toHaveLength(234);
+    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(231);
   });
 
   for (const row of rows) {

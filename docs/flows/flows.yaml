@@ -1263,7 +1263,7 @@ permissions:
   - {id: R04, method: GET, path: /api/auth/me, rule: authenticated, expect: *A200}
   - {id: R05, method: GET, path: /api/auth/profile, rule: authenticated, expect: *A200}
   - {id: R06, method: PUT, path: /api/auth/profile, rule: authenticated, body: {fullName: 'Test User {role}', company: 'LCAPIX Test'}, expect: *A200}
-  - {id: R63, method: POST, path: /api/auth/logout, rule: public, expect: *PUB200, assert: 'Set-Cookie expires auth_token and user_data (Max-Age=0, httpOnly, SameSite=Lax, Path=/)'}
+  - {id: R63, method: POST, path: /api/auth/logout, rule: public, session: fresh, expect: *PUB200, assert: 'Set-Cookie expires auth_token and user_data (Max-Age=0, httpOnly, SameSite=Lax, Path=/). The token this row signed in with is then refused by GET /api/auth/me (401). Anon sends no token.'}
   - {id: R64, method: POST, path: /api/auth/google/session, rule: 'hand-off cookie', expect: *H401, note: '200 {token, user} once with a valid hand-off cookie; 401 on the second call; 403 for Sec-Fetch-Site: cross-site'}
 
   # --- projects, members, progress ---
@@ -1414,6 +1414,7 @@ permissions:
   - {id: R129, method: GET, path: /api/books/payroll-runs, rule: authenticated, expect: *A200}
   - {id: R130, method: POST, path: /api/books/payroll-runs, rule: authenticated, multipart: payroll_rfc4180, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 400, padmin: 400}, note: 'RFC 4180 example CSV has no amounts: refused (400) for anyone who reaches the importer; 201 for a real journal, 200 for the same file again'}
   - {id: R131, method: GET, path: '/api/books/reports/profit-and-loss?from=2017-01-01&to=2017-12-31', rule: authenticated, expect: *A200}
+  - {id: R232, method: GET, path: '/api/books/reports/cash-flow?from=2017-01-01&to=2017-12-31', rule: authenticated, expect: *A200}
   - {id: R132, method: GET, path: '/api/books/reports/balance-sheet?as_of=2017-12-31', rule: authenticated, expect: *A200, note: 'difference is 0.00 or the books are broken'}
   # utility bills, water, waste and manifests (V2 Phase 2g, migrate-206)
   - {id: R133, method: GET, path: /api/books/utility-bills, rule: authenticated, expect: *A200}

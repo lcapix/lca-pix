@@ -99,6 +99,39 @@ export interface StartingAccount {
   form1125a?: 2 | 3 | 5
   /** Phase 10b. Absent on the transfers and on accounts that are not a cost. */
   category?: CostCategory
+  /** ASC 230 class for the cash-flow statement (Phase 9c). */
+  cashFlow?: CashFlowClass
+}
+
+export type CashFlowClass =
+  | 'cash'
+  | 'operating'
+  | 'operating_working_capital'
+  | 'non_cash_expense'
+  | 'gain_or_loss'
+  | 'investing'
+  | 'financing'
+
+const CASH_FLOW_BY_NUMBER: Readonly<Record<string, CashFlowClass>> = {
+  '1000': 'cash',
+  '1100': 'operating_working_capital',
+  '1200': 'operating_working_capital',
+  '1210': 'operating_working_capital',
+  '1220': 'operating_working_capital',
+  '1300': 'operating_working_capital',
+  '1500': 'investing',
+  '1510': 'investing',
+  '2000': 'operating_working_capital',
+  '2100': 'operating_working_capital',
+  '2110': 'operating_working_capital',
+  '2200': 'operating_working_capital',
+  '2300': 'operating_working_capital',
+  '2400': 'financing',
+  '2500': 'financing',
+  '3000': 'financing',
+  '3100': 'financing',
+  '5800': 'non_cash_expense',
+  '6500': 'non_cash_expense',
 }
 
 const debit = (type: AccountType) => type === 'asset' || type === 'expense'
@@ -111,6 +144,9 @@ const a = (number: string, name: string, type: AccountType, gaap: string, form11
   gaap,
   ...(form1125a ? { form1125a } : {}),
   ...(CATEGORY_BY_NUMBER[number] ? { category: CATEGORY_BY_NUMBER[number] } : {}),
+  ...((CASH_FLOW_BY_NUMBER[number] ?? (type === 'income' || type === 'expense' ? 'operating' : undefined))
+    ? { cashFlow: CASH_FLOW_BY_NUMBER[number] ?? 'operating' }
+    : {}),
 })
 
 export const STARTING_CHART: readonly StartingAccount[] = [

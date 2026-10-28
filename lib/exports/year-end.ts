@@ -26,6 +26,7 @@
 // standard asks.
 
 import { money, sum, toDb, type Money } from '@/lib/exact-money'
+import { cashFlow } from '@/lib/ledger/cash-flow'
 import { fiscalYearMonths, type Conn } from '@/lib/ledger/books'
 import { booksSettings, seesWages, WAGE_DETAIL_HIDDEN } from '@/lib/ledger/settings'
 import { assetDetail } from '@/lib/costing/assets'
@@ -254,7 +255,7 @@ export async function yearEnd(conn: Conn, orgId: number, role: string, fiscalYea
     '',
     'Fields of the standard not given (V2 has no such record): Approved_By, Approved_Date, Last_Modified_By, Last_Modified_Date (entries are never modified), Reporting_Amount and Local_Amount with their currencies (no translation), Parent_GL_Account_Number (a flat chart), Title and Department (User_Listing).',
     '',
-    'Outside the standard: Fixed_Asset_Schedule.csv (the management book posted in V2, the tax book by IRS Publication 946 Table A-1 beside it) and Vendor_Totals.csv (bills less credit memos dated in the year, payments out in the year). Tax treatment stays with the accountant.',
+    'Outside the standard: Fixed_Asset_Schedule.csv (the management book posted in V2, the tax book by IRS Publication 946 Table A-1 beside it), Vendor_Totals.csv (bills less credit memos dated in the year, payments out in the year), and Cash_Flow.csv (the indirect statement, ASC 230, which is not part of the ADS journal). Tax treatment stays with the accountant.',
     '',
   ].join('\r\n')
 
@@ -299,6 +300,13 @@ export async function yearEnd(conn: Conn, orgId: number, role: string, fiscalYea
     {
       name: 'Vendor_Totals.csv',
       text: csv(['vendor_id', 'vendor', 'tax_id', 'billed_in_year', 'paid_in_year'], vendors.map((v) => [v.vendor_id, v.vendor_name, v.tax_id ?? '', toDb(money(String(v.billed)), 2), toDb(money(String(v.paid)), 2)])),
+    },
+    {
+      name: 'Cash_Flow.csv',
+      text: csv(
+        ['currency', 'net_income', 'operating', 'investing', 'financing', 'net_increase', 'beginning_cash', 'ending_cash', 'difference'],
+        (await cashFlow(conn, orgId, from, to)).map((s) => [s.currency, s.net_income, s.operating, s.investing, s.financing, s.net_increase, s.beginning_cash, s.ending_cash, s.difference]),
+      ),
     },
   ]
   return { fiscal_year: fiscalYear, from, to, files, control }

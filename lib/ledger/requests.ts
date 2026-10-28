@@ -2,7 +2,12 @@
 // of the route files (a Next.js route file exports only its handlers).
 
 import { z } from 'zod'
-import { COST_CATEGORY_IDS } from './starting-chart'
+import { COST_CATEGORY_IDS, type CashFlowClass } from './starting-chart'
+
+const CASH_FLOW_CLASSES = ['cash', 'operating', 'operating_working_capital', 'non_cash_expense', 'gain_or_loss', 'investing', 'financing'] as [
+  CashFlowClass,
+  ...CashFlowClass[],
+]
 
 const zodMessage = (e: z.ZodError) => {
   const issue = e.issues[0]
@@ -36,6 +41,8 @@ export const AccountPatch = z
     gaap_element: z.string().regex(/^[A-Z][A-Za-z0-9]{1,149}$/, 'a US GAAP taxonomy element name, such as AccountsPayableCurrent').nullable().optional(),
     form_1125a_line: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).nullable().optional(),
     cost_category: z.enum(COST_CATEGORY_IDS).nullable().optional(),
+    /** ASC 230 class. Empty clears it, and the cash-flow statement then lists the account. */
+    cash_flow_class: z.enum(CASH_FLOW_CLASSES).nullable().optional(),
     /** Retire an account (false) or bring it back; its number and history stay. */
     is_active: z.boolean().optional(),
   })
