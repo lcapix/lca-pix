@@ -10,7 +10,7 @@ export default function SecurityPage() {
     <LegalShell
       eyebrow="SECURITY"
       title="Security"
-      effective="October 20, 2026"
+      effective="October 28, 2026"
     >
       <p>
         This page says what LCAPIX does today to protect your data. It lists only what is in place now.
@@ -18,7 +18,7 @@ export default function SecurityPage() {
 
       <h2>1. Hosting</h2>
       <ul>
-        <li>The application runs on Vercel. Its database runs on Amazon RDS (MySQL) in AWS us-east-1.</li>
+        <li>The application runs on Vercel. Its database is Neon Postgres.</li>
         <li>
           Every connection to the application uses HTTPS, and browsers are told to use HTTPS only (HSTS, two
           years, subdomains included).
@@ -30,8 +30,9 @@ export default function SecurityPage() {
         <li>Passwords are hashed with bcrypt and are never stored as written.</li>
         <li>Optional Google sign-in, with state and PKCE checks and a verified email address.</li>
         <li>
-          A session is a signed token that lasts up to 7 days. It stops working when the password changes, and
-          signing out clears it.
+          A session is a signed token that lasts up to 7 days. It stops working when the password changes.
+          Signing out drops the token from this browser and expires the auth cookies. The token is not
+          revoked on the server, so a copy kept elsewhere works until it expires.
         </li>
         <li>Sign-in attempts are limited to 5 a minute, and new accounts to 3 an hour from one address.</li>
       </ul>
@@ -52,8 +53,8 @@ export default function SecurityPage() {
         <li>Uploads are limited to known file types, checked by their content as well as their name, and by size.</li>
         <li>Costly actions (runs, file reads, AI narration, rate look-ups) are limited per person.</li>
         <li>
-          Pages are sent with security headers, including a content security policy, which currently reports
-          rather than blocks.
+          Pages are sent with security headers, including a content security policy that blocks what it does
+          not allow. Scripts may still be inline; a per-request nonce is not in place yet.
         </li>
       </ul>
 
