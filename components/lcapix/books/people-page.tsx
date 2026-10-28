@@ -37,6 +37,10 @@ export function PeoplePage() {
   const manages = me?.org_role === 'owner' || me?.org_role === 'admin'
   const members = useBooksApi<{ members: Member[] }>(manages ? '/api/orgs/members' : null)
   const settings = useBooksApi<{ settings: Settings }>('/api/books/settings')
+  const orgSettings = useBooksApi<{ settings: { retained_earnings_account_id: number | null } }>('/api/orgs/current/settings')
+  const chart = useBooksApi<{ accounts: Array<{ account_id: number; account_number: string; account_name: string; account_type: string }> }>('/api/books/accounts')
+  const equity = (chart.data?.accounts ?? []).filter((a) => a.account_type === 'equity')
+  const retained = orgSettings.data?.settings.retained_earnings_account_id
   const write = useBooksAction()
   const [saved, setSaved] = useState<string | null>(null)
 
@@ -217,6 +221,7 @@ export function PeoplePage() {
         <>
         <BooksSection title="Organisation settings">
           <ActionForm
+            key={retained ?? (equity.length ? 'chart' : 'wait')}
             note="The discount rate present values use (a fraction: 0.07 for 7%), the books' currency and the first month of their fiscal year. Currency and the fiscal year's start no longer change once the books hold an entry."
             url="/api/orgs/current/settings"
             method="PUT"
@@ -233,6 +238,18 @@ export function PeoplePage() {
                   label: m,
                 })),
               },
+              ...(me?.org_role === 'owner' && equity.length
+                ? [
+                    {
+                      name: 'retained_earnings_account_id',
+                      label: 'Retained earnings',
+                      kind: 'id' as const,
+                      hint: 'A year closes into this equity account. It stays once a year is closed into it; reopen the year to change it.',
+                      initial: String(retained ?? equity.find((a) => a.account_number === '3100')?.account_id ?? equity[0].account_id),
+                      options: equity.map((a) => ({ value: String(a.account_id), label: `${a.account_number} ${a.account_name}` })),
+                    },
+                  ]
+                : []),
             ]}
             onDone={() => 'Settings saved.'}
           />

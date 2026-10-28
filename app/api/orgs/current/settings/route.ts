@@ -80,6 +80,7 @@ export async function PUT(request: NextRequest) {
                     SELECT 1 FROM year_closes c
                       JOIN journal_lines l ON l.entry_id = c.entry_id AND l.org_id = c.org_id
                      WHERE c.org_id = s.org_id AND c.kind = 'close' AND l.account_id = coalesce(s.retained_earnings_account_id, a.account_id)
+                       AND NOT EXISTS (SELECT 1 FROM year_closes r WHERE r.org_id = c.org_id AND r.reverses_close_id = c.year_close_id)
                   ) AS closed
              FROM org_settings s
              LEFT JOIN gl_accounts a ON a.org_id = s.org_id AND a.account_number = '3100'

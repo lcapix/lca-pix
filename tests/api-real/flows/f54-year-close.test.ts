@@ -46,7 +46,12 @@ async function ready(year: number) {
     const earlier = preview.blockers.map((b) => /^Close (\d{4}) first/.exec(b)?.[1]).find(Boolean);
     if (!earlier) break;
     await closeMonths(Number(earlier));
-    await call('post', '/api/books/year-close', { fiscal_year: Number(earlier) });
+    const closed = await call('post', '/api/books/year-close', { fiscal_year: Number(earlier) });
+    if (Number(earlier) === 2017) {
+      const eur = closed.entries.find((e: { currency: string }) => e.currency === 'EUR');
+      expect(eur.net_income).toBe('-1656.25');
+      expect(eur.lines).toEqual(expect.arrayContaining([expect.objectContaining({ account_number: '3100', debit: '1656.25', credit: '0.00' })]));
+    }
   }
   await closeMonths(year);
 }
@@ -169,6 +174,7 @@ describe('F54 closing a year', () => {
     expect(usd.net_income).not.toBe('0.00');
     const closed = expectStatus(await as(admin).post('/api/books/year-close', { fiscal_year: 2024 }), 200, 'close 2024').json;
     expect(closed.entries.find((e: { currency: string }) => e.currency === 'USD').net_income).toBe(usd.net_income);
+    expect(closed.entries.find((e: { currency: string }) => e.currency === 'USD').net_income).toBe('1898481.73');
     const pnlAfter = expectStatus(await as(owner).get('/api/books/reports/profit-and-loss?from=2024-01-01&to=2024-12-31'), 200, 'pnl after').json;
     expect(pnlAfter.statements).toEqual(pnl.statements);
     const bsClosed = expectStatus(await as(owner).get('/api/books/reports/balance-sheet?as_of=2024-12-31'), 200, 'bs closed').json;
@@ -206,5 +212,11 @@ describe('F54 closing a year', () => {
     expectStatus(await as(owner).post('/api/books/year-close/reopen', { fiscal_year: 2024, reason: 'a late utility bill for 2024' }), 200, 'reopen');
     const restored = expectStatus(await as(owner).get('/api/books/reports/balance-sheet?as_of=2024-12-31'), 200, 'bs restored').json;
     expect(restored.statements).toEqual(before.statements);
+    for (const year of [2017, 1999]) {
+      const again = await as(owner).post('/api/books/year-close/reopen', { fiscal_year: year, reason: 'so the retained-earnings account can change' });
+      expect([200, 400]).toContain(again.status);
+    }
+    expectStatus(await as(owner).put('/api/orgs/current/settings', { retained_earnings_account_id: acc['3000'] }), 200, 'unlocked');
+    expectStatus(await as(owner).put('/api/orgs/current/settings', { retained_earnings_account_id: acc['3100'] }), 200, 'back to 3100');
   });
 });
