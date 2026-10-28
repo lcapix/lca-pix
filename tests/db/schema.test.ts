@@ -346,4 +346,21 @@ describe('schema after the baseline and every migration', () => {
       'set_updated_at',
     ]);
   });
+
+  it('categorises only an income or expense account, from a fixed list (Phase 10b, migrate-219)', async () => {
+    const c = await column('gl_accounts', 'cost_category');
+    expect(c?.data_type).toBe('character varying');
+    expect(c?.is_nullable).toBe('YES');
+    expect(c?.collation_name).toBe('ci');
+    const [con] = await rows<any>(
+      conn,
+      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+        WHERE conname = 'gl_accounts__cost_category' AND conrelid = 'public.gl_accounts'::regclass`,
+    );
+    expect(con.def).toContain('income');
+    expect(con.def).toContain('expense');
+    for (const id of ['materials', 'electricity', 'fuels', 'depreciation', 'income_tax', 'production_labour']) {
+      expect(con.def).toContain(`'${id}'`);
+    }
+  });
 });

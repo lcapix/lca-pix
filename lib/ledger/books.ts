@@ -58,7 +58,7 @@ export async function booksStatus(conn: Conn, orgId: number) {
   return { set_up: c.accounts > 0, accounts: c.accounts, periods: c.periods, open_periods: c.open_periods, entries: c.entries }
 }
 
-const ACCOUNT_COLUMNS = `account_id, account_number, account_name, account_type, normal_balance, gaap_element, form_1125a_line, is_active`
+const ACCOUNT_COLUMNS = `account_id, account_number, account_name, account_type, normal_balance, gaap_element, form_1125a_line, cost_category, is_active`
 
 /** The chart of accounts in number order (or one account, by id). */
 export async function listAccounts(conn: Conn, orgId: number, accountId?: number) {
@@ -82,9 +82,9 @@ export async function seedChart(conn: Conn, orgId: number): Promise<number> {
   if (await hasChart(conn, orgId)) return 0
   for (const acc of STARTING_CHART) {
     await conn.query(
-      `INSERT INTO gl_accounts (org_id, account_number, account_name, account_type, normal_balance, gaap_element, form_1125a_line)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [orgId, acc.number, acc.name, acc.type, acc.normal, acc.gaap, acc.form1125a ?? null],
+      `INSERT INTO gl_accounts (org_id, account_number, account_name, account_type, normal_balance, gaap_element, form_1125a_line, cost_category)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [orgId, acc.number, acc.name, acc.type, acc.normal, acc.gaap, acc.form1125a ?? null, acc.category ?? null],
     )
   }
   return STARTING_CHART.length

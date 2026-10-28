@@ -32,9 +32,9 @@ export async function POST(request: NextRequest) {
     const normal = a.normal_balance ?? (a.account_type === 'asset' || a.account_type === 'expense' ? 'debit' : 'credit');
     const account = await withBooks(caller.userId, caller.org.org_id, async (conn) => {
       const [r]: any = await conn.query(
-        `INSERT INTO gl_accounts (org_id, account_number, account_name, account_type, normal_balance, gaap_element, form_1125a_line)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [caller.org.org_id, a.account_number, a.account_name, a.account_type, normal, a.gaap_element ?? null, a.form_1125a_line ?? null],
+        `INSERT INTO gl_accounts (org_id, account_number, account_name, account_type, normal_balance, gaap_element, form_1125a_line, cost_category)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [caller.org.org_id, a.account_number, a.account_name, a.account_type, normal, a.gaap_element ?? null, a.form_1125a_line ?? null, a.cost_category ?? null],
       );
       return (await listAccounts(conn, caller.org.org_id, r.insertId))[0];
     });

@@ -2,6 +2,7 @@
 // of the route files (a Next.js route file exports only its handlers).
 
 import { z } from 'zod'
+import { COST_CATEGORY_IDS } from './starting-chart'
 
 const zodMessage = (e: z.ZodError) => {
   const issue = e.issues[0]
@@ -23,6 +24,8 @@ export const AccountBody = z
     normal_balance: z.enum(['debit', 'credit']).optional(),
     gaap_element: z.string().regex(/^[A-Z][A-Za-z0-9]{1,149}$/, 'a US GAAP taxonomy element name, such as AccountsPayableCurrent').nullable().optional(),
     form_1125a_line: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).nullable().optional(),
+    /** What kind of cost this is. Only an income or expense account may carry one. */
+    cost_category: z.enum(COST_CATEGORY_IDS).nullable().optional(),
   })
   .strict()
 
@@ -32,6 +35,7 @@ export const AccountPatch = z
     account_name: z.string().trim().min(1).max(120).optional(),
     gaap_element: z.string().regex(/^[A-Z][A-Za-z0-9]{1,149}$/, 'a US GAAP taxonomy element name, such as AccountsPayableCurrent').nullable().optional(),
     form_1125a_line: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).nullable().optional(),
+    cost_category: z.enum(COST_CATEGORY_IDS).nullable().optional(),
     /** Retire an account (false) or bring it back; its number and history stay. */
     is_active: z.boolean().optional(),
   })

@@ -10,6 +10,7 @@
 import { useState } from 'react'
 import { Button, SavedLine } from '@/components/lcapix/ds'
 import { csvRows } from '@/lib/books/csv'
+import { COST_CATEGORIES } from '@/lib/ledger/starting-chart'
 import { ActionForm, useOptions } from './action-form'
 import { BooksFrame } from './books-frame'
 import { BooksSection, Field, FormRow } from './books-shared'
@@ -18,12 +19,14 @@ import { elementLabel } from './statements-page'
 import { useBooksAction } from './use-books-action'
 import { useBooksApi } from './use-books-api'
 
-type Account = { account_id: number; account_number: string; account_name: string; account_type: string; normal_balance: string; gaap_element: string | null; form_1125a_line: number | null; is_active: boolean }
+type Account = { account_id: number; account_number: string; account_name: string; account_type: string; normal_balance: string; gaap_element: string | null; form_1125a_line: number | null; cost_category: string | null; is_active: boolean }
 type PlantAccount = { plant_account_id: number; source_system: string; source_code: string; source_name: string; source_type: string | null; account_id: number | null; account_number: string | null; account_name: string | null }
 type Facility = { facility_id: number; facility_name: string; naics_code: string | null; region_code: string | null; is_active: boolean }
 type Centre = { cost_center_id: number; facility_id: number; facility_name: string; code: string; center_name: string; center_kind: string; is_active: boolean; is_default: boolean }
 
 const TYPES = ['asset', 'liability', 'equity', 'income', 'expense'].map((t) => ({ value: t, label: t }))
+const CATEGORIES = COST_CATEGORIES.map(([value, label]) => ({ value, label }))
+const categoryLabel = (id: string | null) => CATEGORIES.find((c) => c.value === id)?.label ?? '–'
 const KINDS = ['production', 'service', 'administration'].map((t) => ({ value: t, label: t }))
 const SYSTEMS = [
   { value: 'quickbooks', label: 'QuickBooks' },
@@ -66,7 +69,7 @@ export function AccountsPage() {
       <BooksSection title="Accounts">
         <BooksTable
           empty="No accounts yet: set up the books from the overview."
-          head={['Number', 'Account', 'Type', 'Reports under (US GAAP)', 'Form 1125-A', '']}
+          head={['Number', 'Account', 'Type', 'Cost category', 'Reports under (US GAAP)', 'Form 1125-A', '']}
           rows={list.map((a) => [
             a.account_number,
             <span key="n">
@@ -78,6 +81,7 @@ export function AccountsPage() {
               )}
             </span>,
             `${a.account_type}${a.normal_balance !== (a.account_type === 'asset' || a.account_type === 'expense' ? 'debit' : 'credit') ? ' (contra)' : ''}`,
+            categoryLabel(a.cost_category),
             elementLabel(a.gaap_element),
             a.form_1125a_line ? `line ${a.form_1125a_line}` : '–',
             <Button key="e" size="small" onClick={() => setEditing(a)} aria-label={`Edit ${a.account_number} ${a.account_name}`}>
@@ -103,7 +107,22 @@ export function AccountsPage() {
                 initial: editing.form_1125a_line ? String(editing.form_1125a_line) : '',
               },
               { name: 'is_active', label: 'Active', kind: 'checkbox', initial: editing.is_active ? 'true' : 'false' },
+              ...(editing.account_type === 'expense' || editing.account_type === 'income'
+                ? [
+                    {
+                      name: 'cost_category',
+                      label: 'Cost category',
+                      kind: 'select' as const,
+                      options: CATEGORIES,
+                      initial: editing.cost_category ?? '',
+                      hint: 'What this cost is. Left blank, the coverage panel lists the account as not in a category.',
+                    },
+                  ]
+                : []),
             ]}
+            shape={(b) =>
+              editing.account_type === 'expense' || editing.account_type === 'income' ? { ...b, cost_category: b.cost_category ?? null } : b
+            }
             onCancel={() => setEditing(null)}
             onDone={async () => {
               setEditing(null)
@@ -131,6 +150,13 @@ export function AccountsPage() {
               hint: "Left empty: the type's own side; a contra account names the other.",
             },
             { name: 'gaap_element', label: 'US GAAP element', width: 260 },
+            {
+              name: 'cost_category',
+              label: 'Cost category',
+              kind: 'select',
+              options: CATEGORIES,
+              hint: 'Only an income or expense account carries one. A new account stays uncategorised until you pick one.',
+            },
           ]}
           onDone={async () => {
             await read.reload()

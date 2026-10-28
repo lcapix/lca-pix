@@ -89,6 +89,10 @@ describe('the starting chart and the fiscal year', () => {
       chart.filter((a: any) => a.account_number.startsWith('5') && !throughInventory.includes(a.account_number)).map((a: any) => a.account_number),
     );
     expect(await as('ana', () => seedChart(conn as any, ana()))).toBe(0);
+    const costs = await rows(conn, `SELECT account_number, cost_category FROM gl_accounts WHERE org_id = ? AND account_type = 'expense' ORDER BY account_number`, [ana()]);
+    expect(costs.filter((a: any) => a.cost_category === null).map((a: any) => a.account_number)).toEqual(['5050', '5900']);
+    expect(costs.find((a: any) => a.account_number === '5200').cost_category).toBe('electricity');
+    await expect(as('ana', () => conn.query(`UPDATE gl_accounts SET cost_category = 'electricity' WHERE org_id = ? AND account_number = '1000'`, [ana()]))).rejects.toThrow(/cost_category|check/i);
   });
 
   it('a fiscal year is twelve months from the start month, and periods never overlap', async () => {

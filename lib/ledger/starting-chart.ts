@@ -25,6 +25,68 @@
 
 export type AccountType = 'asset' | 'liability' | 'equity' | 'income' | 'expense'
 
+/**
+ * What a cost is, for the coverage panel (Phase 10b). A plant's own accounts
+ * stay uncategorised until someone picks one. The two transfers, 5050 and
+ * 5900, never get one: they move cost onto jobs and are not a cost themselves.
+ */
+export const COST_CATEGORIES = [
+  ['materials', 'Materials'],
+  ['outside_processing', 'Outside processing'],
+  ['freight', 'Freight'],
+  ['production_labour', 'Production labour'],
+  ['indirect_labour', 'Indirect labour'],
+  ['electricity', 'Electricity'],
+  ['fuels', 'Fuels'],
+  ['water_and_sewer', 'Water and sewer'],
+  ['waste', 'Waste'],
+  ['permits_and_lab_tests', 'Permits and lab tests'],
+  ['maintenance', 'Maintenance'],
+  ['depreciation', 'Depreciation'],
+  ['rent_and_property', 'Rent and property'],
+  ['insurance', 'Insurance'],
+  ['professional_fees', 'Professional fees'],
+  ['office_and_other', 'Office and other'],
+  ['bank_charges', 'Bank charges'],
+  ['bad_debts', 'Bad debts'],
+  ['interest', 'Interest'],
+  ['other', 'Other'],
+  ['income_tax', 'Income tax'],
+] as const
+
+export type CostCategory = (typeof COST_CATEGORIES)[number][0]
+
+export const COST_CATEGORY_IDS = COST_CATEGORIES.map(([id]) => id) as [CostCategory, ...CostCategory[]]
+
+/** Starting-chart numbers that carry no category, because they are not a cost. */
+export const UNCATEGORISED_TRANSFERS = ['5050', '5900'] as const
+
+const CATEGORY_BY_NUMBER: Readonly<Record<string, CostCategory>> = {
+  '5000': 'materials',
+  '5010': 'materials',
+  '5100': 'production_labour',
+  '5200': 'electricity',
+  '5210': 'electricity',
+  '5220': 'electricity',
+  '5300': 'fuels',
+  '5400': 'water_and_sewer',
+  '5500': 'waste',
+  '5600': 'permits_and_lab_tests',
+  '5700': 'maintenance',
+  '5800': 'depreciation',
+  '6000': 'indirect_labour',
+  '6100': 'rent_and_property',
+  '6200': 'insurance',
+  '6300': 'professional_fees',
+  '6400': 'office_and_other',
+  '6500': 'depreciation',
+  '6600': 'bank_charges',
+  '6700': 'bad_debts',
+  '7000': 'interest',
+  '7100': 'other',
+  '8000': 'income_tax',
+}
+
 export interface StartingAccount {
   number: string
   name: string
@@ -35,6 +97,8 @@ export interface StartingAccount {
   gaap: string
   /** IRS Form 1125-A line, for cost of goods sold accounts. */
   form1125a?: 2 | 3 | 5
+  /** Phase 10b. Absent on the transfers and on accounts that are not a cost. */
+  category?: CostCategory
 }
 
 const debit = (type: AccountType) => type === 'asset' || type === 'expense'
@@ -46,6 +110,7 @@ const a = (number: string, name: string, type: AccountType, gaap: string, form11
   normal: debit(type) !== contra ? 'debit' : 'credit',
   gaap,
   ...(form1125a ? { form1125a } : {}),
+  ...(CATEGORY_BY_NUMBER[number] ? { category: CATEGORY_BY_NUMBER[number] } : {}),
 })
 
 export const STARTING_CHART: readonly StartingAccount[] = [

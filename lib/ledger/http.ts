@@ -49,6 +49,9 @@ export function booksError(error: any, what: string): NextResponse {
   if (state === '23503') return bad('An account, period or document in the request is not in these books.')
   if (state === '23001' || state === '23P01') return bad(String(error.message), 409)
   if (state === '23514') {
+    if (error.constraint === 'gl_accounts__cost_category') {
+      return bad('A cost category belongs on an income or expense account, and it is one of the books\' categories.')
+    }
     return bad(
       error.constraint
         ? 'A line is a debit or a credit, not both, and a line with no amount carries kg CO2e; a quantity needs its unit.'

@@ -45,6 +45,7 @@ describe('F38 the books', () => {
       account_name: 'Hazardous waste disposal (F006 sludge)',
       gaap_element: 'CostOfGoodsAndServicesSold',
       form_1125a_line: 5,
+      cost_category: 'waste',
       is_active: true,
     });
   });
