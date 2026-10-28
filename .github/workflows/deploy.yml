@@ -1,14 +1,15 @@
 name: CI and production deploy
 
-# Pull requests (into main or v1-hardening) run checks only. A production deploy happens only on a push
-# to main, and only after the checks pass. Third-party actions are pinned to
-# commit SHAs (the tag is in the trailing comment); bump both together.
+# Pull requests into main, v1-hardening or v2-commercial run checks only.
+# A push to v2-commercial runs the same checks and never deploys.
+# A production deploy happens only on a push to main, and only after the checks pass.
+# Third-party actions are pinned to commit SHAs (the tag is in the trailing comment); bump both together.
 
 on:
   push:
-    branches: [main]
+    branches: [main, v2-commercial]
   pull_request:
-    branches: [main, v1-hardening]
+    branches: [main, v1-hardening, v2-commercial]
 
 permissions:
   contents: read
@@ -38,6 +39,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Dependency audit
+        run: node scripts/security/audit-deps.mjs
 
       - name: Typecheck (ratchet against scripts/tsc-baseline.txt)
         run: node scripts/tsc-ratchet.mjs
