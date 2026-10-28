@@ -63,6 +63,56 @@ export interface Coverage {
   uncategorised: Array<{ account_number: string; account_name: string; amount: string }>
   total: string
   margin_basis: MarginBasis
+  /** The panel's sentence, computed from which categories are present. */
+  summary: string
+}
+
+const SPOKEN: Partial<Record<CostCategory, string>> = {
+  electricity: 'electricity',
+  fuels: 'natural gas',
+  depreciation: 'depreciation',
+  materials: 'materials',
+  water_and_sewer: 'water',
+  waste: 'waste',
+  rent_and_property: 'rent',
+  insurance: 'insurance',
+  freight: 'freight',
+  outside_processing: 'outside processing',
+}
+
+const joinList = (names: string[]): string =>
+  names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+
+const BASIS_WORDS: Record<MarginBasis, string> = {
+  energy_only: 'energy-only margins',
+  without_labour: 'margins without labour',
+  without_materials: 'margins without materials',
+  complete: 'complete margins',
+}
+
+/** What the panel says. The words come from the categories present, not from a stored sentence. */
+export function coverageSummary(present: ReadonlySet<CostCategory>, basis: MarginBasis): string {
+  const held = (['electricity', 'fuels', 'depreciation', 'materials', 'insurance'] as const)
+    .filter((id) => present.has(id))
+    .map((id) => SPOKEN[id]!)
+  for (const [id, word] of Object.entries(SPOKEN) as Array<[CostCategory, string]>) {
+    if (present.has(id) && !held.includes(word)) held.push(word)
+  }
+  const labour = present.has('production_labour') || present.has('indirect_labour')
+  const missing = [
+    !present.has('materials') ? 'materials' : '',
+    !labour ? 'labour' : '',
+    !present.has('water_and_sewer') ? 'water' : '',
+    !present.has('waste') ? 'waste' : '',
+    !present.has('rent_and_property') ? 'rent' : '',
+    !present.has('insurance') ? 'insurance' : '',
+    !present.has('freight') ? 'freight' : '',
+    !present.has('outside_processing') ? 'outside processing' : '',
+  ].filter(Boolean)
+  const hold = held.length ? `These books hold ${joinList(held)}.` : 'These books hold none of these costs.'
+  if (!missing.length) return `${hold} The margins below are ${BASIS_WORDS[basis]}.`
+  const gap = `${missing[0][0].toUpperCase()}${missing[0].slice(1)}${missing.length > 1 ? `, ${joinList(missing.slice(1))}` : ''} are not entered, so the margins below are ${BASIS_WORDS[basis]}.`
+  return `${hold} ${gap}`
 }
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
@@ -117,6 +167,7 @@ export async function coverage(conn: Conn, orgId: number, from: string, to: stri
       }
     }
     const present = new Set<CostCategory>([...amounts.keys()])
+    const basis = marginBasis(present)
     const categories: CoverageCategory[] = COST_CATEGORIES.map(([category, label]) => {
       const amount = amounts.get(category) ?? money(0)!
       const fill = FILLS[category]
@@ -131,6 +182,6 @@ export async function coverage(conn: Conn, orgId: number, from: string, to: stri
         screen_path: fill.screen_path,
       }
     })
-    return { currency, from, to, categories, uncategorised, total: toDb(total, 2)!, margin_basis: marginBasis(present) }
+    return { currency, from, to, categories, uncategorised, total: toDb(total, 2)!, margin_basis: basis, summary: coverageSummary(present, basis) }
   })
 }

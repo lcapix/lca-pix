@@ -55,6 +55,9 @@ describe('F55 what the books hold', () => {
     expect(share('depreciation')).toMatchObject({ share: '0.30', present: true })
     expect(usd!.categories.filter((c) => c.present).map((c) => c.category).sort()).toEqual(['depreciation', 'electricity', 'fuels'])
     expect(usd!.margin_basis).toBe('energy_only')
+    expect(usd!.summary).toBe(
+      'These books hold electricity, natural gas and depreciation. Materials, labour, water, waste, rent, insurance, freight and outside processing are not entered, so the margins below are energy-only margins.',
+    )
     expect(share('materials')!.documents).toBe('Supplier invoice')
     expect(share('materials')!.screen_path).toBe('/books/payables')
   })

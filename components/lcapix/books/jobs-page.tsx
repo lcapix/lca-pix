@@ -7,17 +7,18 @@
 // under D7): a job opened; hours recorded on it; an allocation run's activity
 // rates charged to the hours; a closed job reopened.
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Button, Callout, ConfirmDialog, SavedLine } from '@/components/lcapix/ds'
 import { booksDate, booksMoney, booksNumber, isZeroText } from '@/lib/books/format'
 import { ActionForm, useOptions } from './action-form'
 import { BooksFrame } from './books-frame'
 import { BooksSection } from './books-shared'
 import { BooksTable } from './books-table'
+import { CoveragePanel, marginHeading, type CoverageRow } from './coverage-panel'
 import { useBooksAction } from './use-books-action'
 import { useBooksApi } from './use-books-api'
 
-type Totals = { currency: string; cost: string; revenue: string; margin: string; kg_co2e: string; work_in_process: string }
+type Totals = { currency: string; cost: string; revenue: string; margin: string; kg_co2e: string; work_in_process: string; margin_basis?: string }
 type Job = {
   job_id: number
   job_number: string
@@ -37,7 +38,7 @@ type Margin = {
   customer_name: string
   jobs: number
   open_jobs: number
-  by_currency: Array<{ currency: string; revenue: string; cost: string; margin: string; revenue_on_no_job: string }>
+  by_currency: Array<{ currency: string; revenue: string; cost: string; margin: string; revenue_on_no_job: string; margin_basis?: string }>
 }
 type Recon = {
   run_id: number
@@ -48,7 +49,16 @@ type Recon = {
 
 export function JobsPage() {
   const jobs = useBooksApi<{ jobs: Job[] }>('/api/books/jobs')
+  const year = useMemo(() => {
+    const years = (jobs.data?.jobs ?? []).map((j) => Number(j.opened_on.slice(0, 4))).filter((n) => Number.isFinite(n))
+    return years.length ? String(Math.max(...years)) : null
+  }, [jobs.data])
+  const held = useBooksApi<{ coverage: CoverageRow[] }>(year ? `/api/books/reports/profit-and-loss?from=${year}-01-01&to=${year}-12-31` : null)
+  const jobBases = [...new Set((jobs.data?.jobs ?? []).flatMap((j) => j.totals.map((t) => t.margin_basis)).filter(Boolean) as string[])]
+  const jobMarginHead = jobBases.length === 1 ? marginHeading(jobBases[0]) : 'Margin'
   const margins = useBooksApi<{ customers: Margin[] }>('/api/books/margins')
+  const customerBases = [...new Set((margins.data?.customers ?? []).flatMap((c) => c.by_currency.map((m) => m.margin_basis)).filter(Boolean) as string[])]
+  const customerMarginHead = customerBases.length === 1 ? marginHeading(customerBases[0]) : 'Margin'
   const runs = useBooksApi<{ runs: Array<{ run_id: number; basis: string }> }>('/api/books/allocation-runs')
   const latestCost = runs.data?.runs.find((r) => r.basis === 'cost')
   const recon = useBooksApi<Recon>(latestCost ? `/api/books/cost-reconciliation?run_id=${latestCost.run_id}` : null)
@@ -96,9 +106,12 @@ export function JobsPage() {
       {done && <SavedLine>{done}</SavedLine>}
 
       <BooksSection title="Jobs">
+        {(held.data?.coverage ?? []).map((row) => (
+          <CoveragePanel key={row.currency} row={row} />
+        ))}
         <BooksTable
           empty="No jobs yet. A job carries the hours, material and revenue of an order."
-          head={['Job', 'Opened', 'Status', 'Quantity', 'Hours', 'Cost', 'Revenue', 'Margin', 'In process', 'Carbon', '']}
+          head={['Job', 'Opened', 'Status', 'Quantity', 'Hours', 'Cost', 'Revenue', jobMarginHead, 'In process', 'Carbon', '']}
           numeric={[3, 4, 5, 6, 7, 8]}
           rows={(jobs.data?.jobs ?? []).flatMap((j) =>
             (j.totals.length ? j.totals : [null]).map((t, i) => [
@@ -224,7 +237,7 @@ export function JobsPage() {
       <BooksSection title="Margins by customer">
         <BooksTable
           empty="No margins yet: they come from jobs with revenue on them."
-          head={['Customer', 'Jobs', 'Open', 'Revenue', 'Cost', 'Margin', 'Revenue on no job']}
+          head={['Customer', 'Jobs', 'Open', 'Revenue', 'Cost', customerMarginHead, 'Revenue on no job']}
           numeric={[1, 2, 3, 4, 5, 6]}
           rows={(margins.data?.customers ?? []).flatMap((c) =>
             c.by_currency.map((m) => [

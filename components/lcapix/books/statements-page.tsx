@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Callout, SectionLabel } from '@/components/lcapix/ds'
 import { booksMoney, isZeroText } from '@/lib/books/format'
 import { BooksFrame } from './books-frame'
+import { CoveragePanel, type CoverageRow } from './coverage-panel'
 import { useBooksAction } from './use-books-action'
 import { useBooksApi } from './use-books-api'
 
@@ -52,7 +53,7 @@ export function StatementsPage() {
   useEffect(() => {
     if (!year && years.length) setYear(years[0])
   }, [years, year])
-  const pnl = useBooksApi<{ statements: Pnl[] }>(year ? `/api/books/reports/profit-and-loss?from=${year}-01-01&to=${year}-12-31` : null)
+  const pnl = useBooksApi<{ statements: Pnl[]; coverage: CoverageRow[] }>(year ? `/api/books/reports/profit-and-loss?from=${year}-01-01&to=${year}-12-31` : null)
   const bs = useBooksApi<{ statements: Bs[] }>(year ? `/api/books/reports/balance-sheet?as_of=${year}-12-31` : null)
   const close = useBooksApi<YearClose>(year ? `/api/books/year-close?fiscal_year=${year}` : null)
   const who = useBooksApi<{ org: { org_role: string } }>('/api/books')
@@ -99,6 +100,11 @@ export function StatementsPage() {
                 ]}
                 bottom={['Net income', s.net_income]}
               />
+              {(pnl.data?.coverage ?? [])
+                .filter((c) => c.currency === s.currency)
+                .map((c) => (
+                  <CoveragePanel key={c.currency} row={c} />
+                ))}
             </section>
           ))}
           {(bs.data?.statements ?? []).map((s) => (
