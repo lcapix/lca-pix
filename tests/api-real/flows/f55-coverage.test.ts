@@ -8,6 +8,7 @@ import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { buildBooks } from '../../e2e/support/books'
 import { coverage } from '@/lib/books/coverage'
+import { publishedContext } from '@/lib/books/published-context'
 import { withBooks } from '@/lib/ledger/books'
 import { api } from '../support/api'
 import { createUser, type TestUser } from '../support/users'
@@ -58,6 +59,10 @@ describe('F55 what the books hold', () => {
     expect(usd!.summary).toBe(
       'These books hold electricity, natural gas and depreciation. Materials, labour, water, waste, rent, insurance, freight and outside processing are not entered, so the margins below are energy-only margins.',
     )
+    const beside = publishedContext(usd!, '332813')
+    expect(beside.itac).toBe("Plating plants in DOE's ITAC records (50 plants, fiscal 2015 on) spend a median 4.0% of sales on energy; these books show 5.1%.")
+    expect(beside.census).toBe("In Census's 2024 survey, U.S. plating and finishing firms spent 41% of operating costs on payroll, 32% on materials and 5% on energy. These books show energy as nearly all of their costs.")
+    expect(beside.citation).toBe('U.S. Census Bureau, 2024 AIES, table AIES31BASIC01, accessed 2026-10-27.')
     expect(share('materials')!.documents).toBe('Supplier invoice')
     expect(share('materials')!.screen_path).toBe('/books/payables')
   })

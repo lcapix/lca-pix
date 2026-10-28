@@ -23,6 +23,7 @@ export type CoverageRow = {
     screen_path: string
   }>
   uncategorised: Array<{ account_number: string; account_name: string; amount: string }>
+  context?: { itac: string | null; census: string | null; citation: string | null; caveat: string }
 }
 
 export function marginHeading(basis: string): string {
@@ -52,6 +53,10 @@ export function CoveragePanel({ row }: { row: CoverageRow }) {
           ),
         ])}
       />
+      {row.context?.itac && <p style={{ margin: '8px 0 0', maxWidth: 720 }}>{row.context.itac}</p>}
+      {row.context?.census && <p style={{ margin: '8px 0 0', maxWidth: 720 }}>{row.context.census}</p>}
+      {row.context?.citation && <p style={{ margin: '4px 0 0', maxWidth: 720, fontSize: 12, color: 'var(--ds-text-3)' }}>{row.context.citation}</p>}
+      {row.context?.caveat && <p style={{ margin: '4px 0 0', maxWidth: 720, fontSize: 12, color: 'var(--ds-text-3)' }}>{row.context.caveat}</p>}
       {row.uncategorised.length > 0 && (
         <p style={{ margin: '8px 0 0', maxWidth: 720 }}>
           Not in a category:{' '}

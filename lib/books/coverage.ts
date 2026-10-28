@@ -62,6 +62,8 @@ export interface Coverage {
   categories: CoverageCategory[]
   uncategorised: Array<{ account_number: string; account_name: string; amount: string }>
   total: string
+  /** Income in the same period, credit less debit. Energy over this is the plant's energy share of sales. */
+  sales: string
   margin_basis: MarginBasis
   /** The panel's sentence, computed from which categories are present. */
   summary: string
@@ -144,6 +146,23 @@ export async function coverage(conn: Conn, orgId: number, from: string, to: stri
     [orgId, from, to]
   )
 
+  const salesRows = await rowsOf(
+    conn,
+    `SELECT l.currency, SUM(l.credit) - SUM(l.debit) AS sales
+       FROM journal_lines l
+       JOIN journal_entries e ON e.entry_id = l.entry_id AND e.org_id = l.org_id
+       JOIN gl_accounts a ON a.account_id = l.account_id AND a.org_id = l.org_id
+      WHERE l.org_id = ?
+        AND e.posting_date BETWEEN ?::date AND ?::date
+        AND NOT e.is_opening AND NOT e.is_closing AND NOT e.is_cancelled
+        AND e.reverses_entry_id IS NULL
+        AND a.account_type = 'income'
+        AND NOT (l.debit = 0 AND l.credit = 0)
+      GROUP BY l.currency`,
+    [orgId, from, to],
+  )
+  const salesOf = new Map(salesRows.map((r) => [String(r.currency), money(String(r.sales))!]))
+
   const byCurrency = new Map<string, typeof rows>()
   for (const r of rows) {
     const list = byCurrency.get(r.currency) ?? []
@@ -182,6 +201,16 @@ export async function coverage(conn: Conn, orgId: number, from: string, to: stri
         screen_path: fill.screen_path,
       }
     })
-    return { currency, from, to, categories, uncategorised, total: toDb(total, 2)!, margin_basis: basis, summary: coverageSummary(present, basis) }
+    return {
+      currency,
+      from,
+      to,
+      categories,
+      uncategorised,
+      total: toDb(total, 2)!,
+      sales: toDb(salesOf.get(currency) ?? money(0)!, 2)!,
+      margin_basis: basis,
+      summary: coverageSummary(present, basis),
+    }
   })
 }
