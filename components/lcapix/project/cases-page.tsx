@@ -10,6 +10,7 @@ import { useParams } from 'next/navigation'
 import { ErrorCard } from '@/components/lcapix/ds'
 import { useShellData } from '@/lib/shell/use-shell'
 import { useProjectCases } from '@/lib/project/use-project-cases'
+import { FU_REASON } from '@/lib/workspace/run-gate'
 import { answerOf, casesHeader, changeVsBase, matchesSearch, splitCases, type CaseSummary } from '@/lib/project/cases-view'
 
 export function CasesPage() {
@@ -66,6 +67,16 @@ export function CasesPage() {
           + New case
         </Link>
       </header>
+
+      {!data.project.functional_unit?.trim() && base && (
+        // The project's functional unit is what a result is per: without one nothing runs. It is set in the base case's Goal & scope.
+        <p role="status" style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--ds-text-2)' }}>
+          {`Can't run yet. ${FU_REASON}`}{' '}
+          <Link href={`/project/${projectId}/case/${base.case_id}?goal=open`} style={{ fontWeight: 600 }}>
+            Set it
+          </Link>
+        </p>
+      )}
 
       <section aria-labelledby="mine-h">
         <h2 id="mine-h" className="ds-section-label">

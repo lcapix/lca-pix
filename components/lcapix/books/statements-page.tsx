@@ -88,6 +88,12 @@ export function StatementsPage() {
         <div className="ds-card ds-card-pad">No fiscal year is open yet: the statements build from what the books hold in each year.</div>
       ) : (
         <>
+          {pnl.data && pnl.data.statements.length === 0 && (
+            <section aria-label="Profit and loss">
+              <SectionLabel as="h2">Profit and loss</SectionLabel>
+              <div className="ds-card ds-card-pad">Nothing posted in fiscal year {year} yet.</div>
+            </section>
+          )}
           {(pnl.data?.statements ?? []).map((s) => (
             <section key={`pnl-${s.currency}`} aria-label={`Profit and loss, ${s.currency}`}>
               <SectionLabel as="h2">Profit and loss · {s.currency}</SectionLabel>

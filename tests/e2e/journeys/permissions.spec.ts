@@ -31,8 +31,11 @@ test.describe('viewer member', () => {
 
   test('can open the project, the case and its Results', async ({ page, seed }) => {
     const { projectId, baseCaseId, projectName } = seed.example;
+    // A project opens on its Cases (the classic overview is gone, 2026-11-03).
     await open(page, `/project/${projectId}`);
-    await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${projectName}`) })).toBeVisible(NAV);
+    await expect(page).toHaveURL(new RegExp(`/project/${projectId}/cases$`), NAV);
+    await expect(page.getByRole('heading', { level: 1, name: /^Cases/ })).toBeVisible(NAV);
+    await expect(page.getByText(projectName).first()).toBeVisible(NAV);
 
     await openCase(page, projectId, baseCaseId);
     await expect(page.getByRole('treeitem', { name: /^10\. Cut blank, / })).toBeVisible();

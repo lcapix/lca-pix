@@ -1,7 +1,7 @@
 /**
  * One run rule, in the browser (2026-10-22). A study with no functional unit
- * cannot run from the project page or from the case, both say why, and the
- * project page's "Set it" opens the case's Goal & scope, where setting the
+ * cannot run from the case, the project's Cases says why, and its "Set it"
+ * (2026-11-03: Cases, since a project opens there) opens the case's Goal & scope, where setting the
  * functional unit lets the run go. Before this, the only Goal & scope card was
  * in the retired case editor: once a project was made without a functional
  * unit, there was nowhere to set it.
@@ -25,8 +25,8 @@ test('no functional unit: both Run buttons refuse, "Set it" opens Goal & scope, 
 
   const { page } = await signIn(user);
   await open(page, `/project/${projectId}`);
+  await expect(page).toHaveURL(new RegExp(`/project/${projectId}/cases$`), NAV);
   await expect(page.getByText(`Can't run yet. ${REASON}`)).toBeVisible(NAV);
-  await expect(page.getByRole('button', { name: 'Run Assessment', exact: true })).toBeDisabled();
 
   await page.getByRole('link', { name: 'Set it' }).click();
   await expect(page).toHaveURL(new RegExp(`/case/${baseCaseId}\\?goal=open`), NAV);
