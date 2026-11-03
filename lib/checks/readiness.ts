@@ -269,7 +269,7 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
         C1: "The facility's eGRID subregion (EPA's Power Profiler, by ZIP code).",
         C2: `${present.length - usable} not an eGRID2023 subregion code.`,
         C3: 'A code, no range.',
-        C4: `${facilities.length - present.length} with none: scope 2 falls back to the US average.`,
+        C4: `${facilities.length - present.length} with none: their electricity is not counted in scope 2 until it is set.`,
         C5: 'None known.',
         C6: NOT_ACROSS,
         C7: 'Not dated.',
@@ -460,7 +460,7 @@ const GAP_WORDS: Record<FieldName, (f: FieldReport) => { what: string; why: stri
   }),
   'facility.region_code': (f) => ({
     what: f.records ? `${f.usable} of ${f.records} facilities name their eGRID subregion.` : 'No facility is set up.',
-    why: "Scope 2 electricity carbon depends on the grid that serves the plant; without the subregion it falls back to the US average.",
+    why: "Scope 2 electricity carbon depends on the grid that serves the plant; without the subregion its electricity is listed as uncounted, never guessed.",
     fix: "Look up the plant's ZIP code in EPA's Power Profiler and set the subregion it gives.",
   }),
   'income.by_facility': (f) => ({

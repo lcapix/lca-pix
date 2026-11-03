@@ -50,7 +50,8 @@ describe('F50 outputs and checks', () => {
 
   it('the inventory as the GHG Protocol asks, and a should-cost sheet as CSV', async () => {
     const inv = expectStatus(await get('/api/books/exports/facility-inventory?from=2024-01-01&to=2024-12-31'), 200, 'inventory').json;
-    expect([inv.scope_1.t_co2e, inv.scope_2.location_based.t_co2e, inv.scope_2.market_based]).toEqual(['204.224484', '193.969293', null]);
+    // Market-based since pilot step 4: WV0661's 466,871 kWh at Green-e's RFCW residual mix (917.7836884 lb CO2/MWh).
+    expect([inv.scope_1.t_co2e, inv.scope_2.location_based.t_co2e, inv.scope_2.market_based.t_co2e]).toEqual(['204.224484', '193.969293', '194.358247']);
     const sheet = expectStatus(await post('/api/books/should-cost', {
       name: 'WV0661 energy per unit', unit: '1 unit', as_of: '2024-12-31',
       lines: [{ section: 'energy', name: 'Electricity, US industrial average', quantity: (usage('EC') / WV0661.plant.productionLevel.value!).toFixed(8), unit: 'kWh', price_from: { kind: 'market', what: 'electricity' } }],

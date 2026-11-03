@@ -55,6 +55,13 @@ export async function ghgInventory(conn: Conn, orgId: number, q: { from: string;
   }
   const inv = await facilityInventory(conn, orgId, { from: q.from, to: q.to })
   const sources = [...new Set(postings.map((p) => String(p.source)))].sort()
+  let marketCo2 = zero()
+  let marketUnsplit = zero()
+  for (const f of inv.scope_2_market_based.by_facility) {
+    for (const i of f.instruments) marketUnsplit = marketUnsplit.plus(money(i.kg_co2e)!)
+    if (f.rest?.basis === 'residual mix') marketCo2 = marketCo2.plus(money(f.rest.kg_co2e)!)
+    else if (f.rest) marketUnsplit = marketUnsplit.plus(money(f.rest.kg_co2e)!)
+  }
   return {
     standard: 'GHG Protocol Corporate Accounting and Reporting Standard (revised edition), chapter 9',
     organization: org?.org_name ?? null,
@@ -64,10 +71,21 @@ export async function ghgInventory(conn: Conn, orgId: number, q: { from: string;
     scope_1: scope(1),
     scope_2: {
       location_based: scope(2),
-      market_based: null,
-      market_based_note: "Not computed: it needs the utility's own emission rate or the plant's contractual instruments (GHG Protocol Scope 2 Guidance).",
+      market_based: {
+        t_co2e: t(money(inv.scope_2_market_based.kg_co2e)!),
+        // The residual mix is CO2 only; certificates, contracts, a utility's rate and the eGRID fallback come as CO2e.
+        by_gas_t: { CO2: t(marketCo2), CH4: null, N2O: null, HFCs: null, PFCs: null, SF6: null, NF3: null },
+        not_split_by_gas_t: marketUnsplit.isZero() ? null : t(marketUnsplit),
+        by_facility: inv.scope_2_market_based.by_facility,
+        note: 'GHG Protocol Scope 2 Guidance, Table 6.3: certificates and contracts that pass the quality criteria the records show, then the utility\'s own rate, then the Green-e 2025 residual mix (2023 data, CO2 only), else eGRID (flagged).',
+      },
     },
-    scope_3: { category_1_purchased_goods_t_co2e: t(money(inv.scope_3.category_1_purchased_goods.kg_co2e)!), note: 'Optional under the Standard; stock received with its carbon only.' },
+    scope_3: {
+      category_1_purchased_goods_t_co2e: t(money(inv.scope_3.category_1_purchased_goods.kg_co2e)!),
+      category_1_share_from_supplier_data: inv.scope_3.category_1_purchased_goods.share_from_supplier_data,
+      category_5_waste_t_co2e: t(money(inv.scope_3.category_5_waste.kg_co2e)!),
+      note: 'Optional under the Standard. Category 1: stock received with its carbon, purchased water, and spend by NAICS code at EPA Supply Chain GHG Emission Factors v1.3 (AR5, per 2022 USD by the CPI-U). Category 5: sewer and refuse bills at a factor in these books.',
+    },
     biogenic_co2_t: null,
     biogenic_note: 'No biologically sequestered carbon among the activities counted.',
     base_year: q.base_year ? { year: q.base_year } : null,

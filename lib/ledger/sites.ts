@@ -97,7 +97,7 @@ export async function listCostCenters(conn: Conn, orgId: number, costCenterId?: 
 // ── meters ────────────────────────────────────────────────────────────────
 
 /** IEC CIM ServiceKind names (TC57), as Green Button's ESPI uses them. */
-export const SERVICE_KINDS = ['electricity', 'naturalGas', 'propane', 'water', 'sewerage', 'refuse', 'steam', 'heat', 'air', 'other'] as const
+export const SERVICE_KINDS = ['electricity', 'naturalGas', 'propane', 'fuelOil2', 'lpg', 'water', 'sewerage', 'refuse', 'steam', 'heat', 'air', 'other'] as const
 
 export const MeterBody = z
   .object({

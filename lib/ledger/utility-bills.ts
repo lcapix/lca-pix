@@ -223,6 +223,8 @@ export function defaultAccountNumber(serviceKind: string, charge: ChargeType): s
       return charge === 'energy' ? '5200' : charge === 'demand' ? '5210' : '5220'
     case 'naturalGas':
     case 'propane':
+    case 'fuelOil2':
+    case 'lpg':
       return '5300'
     case 'water':
     case 'sewerage':

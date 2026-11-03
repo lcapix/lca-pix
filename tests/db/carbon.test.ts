@@ -130,7 +130,8 @@ describe("the Phase 4 gate on WV0661", () => {
     expect(inv.scope_1.kg_co2e).toBe('204224.484');
     expect(inv.scope_2_location_based.kg_co2e).toBe('193969.293');
     expect(inv.uncounted).toEqual([{ what: 'electricity, bill GBA example line 1', quantity: '347', unit: 'kWh', reason: 'the facility has no grid region (an eGRID subregion such as RFCW): set it to count its electricity' }]);
-    expect(inv.method.scope2).toMatch(/market-based .* not computed/);
+    // Market-based beside it since pilot step 4 (tests/db/carbon-minimum.test.ts has its arithmetic).
+    expect(inv.method.scope2).toMatch(/market-based \(Table 6\.3\)/);
   });
 
   it("production's carbon by the record's kWh bound, charged to the year's job over 2,080 hours; carbon reconciles to zero", async () => {

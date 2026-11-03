@@ -9,7 +9,7 @@
 
 import { useMemo, useState } from 'react'
 import { BigValue, Button, Callout, Card, ErrorCard, SavedLine, SectionLabel } from '@/components/lcapix/ds'
-import { booksDate, booksNumber, booksTonnes } from '@/lib/books/format'
+import { booksDate, booksMoney, booksNumber, booksTonnes } from '@/lib/books/format'
 import { ActionForm } from './action-form'
 import { BooksFrame } from './books-frame'
 import { BooksSection, Field, FormRow, useBooksYears, withFacilityNames, YearSelect } from './books-shared'
@@ -17,16 +17,31 @@ import { BooksTable } from './books-table'
 import { useBooksAction } from './use-books-action'
 import { useBooksApi } from './use-books-api'
 
+type MarketFacility = {
+  facility_id: number
+  region: string | null
+  kwh: string
+  instruments: Array<{ instrument_id: number; kind: string; certificate_id: string | null; kwh_used: string; kg_co2e: string; problems: string[] }>
+  rest: { kwh: string; basis: string; rate_kg_per_kwh: string; source: string; kg_co2e: string } | null
+  flags: string[]
+  kg_co2e: string
+}
 type Inventory = {
-  method: { gwp: string; scope2: string }
+  method: { gwp: string; scope2: string; scope3_category1?: string }
   scope_1: { kg_co2e: string }
   scope_2_location_based: { kg_co2e: string }
-  scope_3: { category_1_purchased_goods: { kg_co2e: string; from: string } }
+  scope_2_market_based: { kg_co2e: string; by_facility: MarketFacility[] }
+  scope_3: {
+    category_1_purchased_goods: { kg_co2e: string; from: string; spend_based: string; share_from_supplier_data: string | null }
+    category_5_waste: { kg_co2e: string }
+  }
   by_activity: Array<{ facility_id: number; scope: number; activity: string; quantity: string; unit: string; kg_co2e: string }>
   uncounted: Array<{ what: string; quantity: string | null; unit: string | null; reason: string }>
 }
 type Run = { run_id: number; period_from: string; period_to: string; posted: Array<{ kg_co2e: string }>; by_scope: Record<string, string>; uncounted: unknown[] }
-type Factor = { factor_id: number; activity: string; scope: number; region_code: string | null; unit: string; valid_from: string; source: string; kg_co2e_per_unit: string }
+type Factor = { factor_id: number; activity: string; scope: number; region_code: string | null; unit: string; valid_from: string; valid_to: string | null; source: string; basis: 'location' | 'market'; gwp_set: string; kg_co2e_per_unit: string }
+type Instrument = { instrument_id: number; facility_id: number; kind: string; registry: string | null; certificate_id: string | null; mwh: string | null; co2e_kg_per_mwh: string; generation_year: number | null; period_from: string; period_to: string; source: string }
+type SpendAccount = { account_id: number; account_number: string; account_name: string; naics_code: string | null; naics_title: string | null; kg_co2e_per_usd_2022: string | null; bill_spend: string }
 type Facility = { facility_id: number; facility_name: string; naics_code: string | null; region_code: string | null }
 
 const ACTIVITY: Record<string, string> = {
@@ -49,9 +64,13 @@ export function CarbonPage() {
   const { years, year, setYear } = useBooksYears(runYears)
   const inv = useBooksApi<{ inventory: Inventory }>(year ? `/api/books/facility-inventory?from=${year}-01-01&to=${year}-12-31` : null)
   const factors = useBooksApi<{ factors: Factor[] }>('/api/books/ghg-factors')
+  const instruments = useBooksApi<{ instruments: Instrument[] }>('/api/books/scope2-instruments')
+  const spend = useBooksApi<{ accounts: SpendAccount[]; source: string }>(year ? `/api/books/spend-map?from=${year}-01-01&to=${year}-12-31` : null)
+  const [mapping, setMapping] = useState<SpendAccount | null>(null)
+  const [ending, setEnding] = useState<Factor | null>(null)
   const facilities = useBooksApi<{ facilities: Facility[] }>('/api/books/facilities')
   const regions = new Set((facilities.data?.facilities ?? []).map((f) => f.region_code).filter(Boolean))
-  const used = (factors.data?.factors ?? []).filter((f) => f.region_code === null || regions.has(f.region_code))
+  const used = (factors.data?.factors ?? []).filter((f) => (f.region_code === null || regions.has(f.region_code)) && !f.activity.startsWith('spend:'))
   const subregions = [...new Set((factors.data?.factors ?? []).filter((f) => f.activity === 'electricity' && f.region_code).map((f) => f.region_code!))].sort()
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -91,10 +110,27 @@ export function CarbonPage() {
               <BigValue value={booksTonnes(i.scope_2_location_based.kg_co2e)} unit="t CO2e" />
             </Card>
             <Card>
+              <SectionLabel>Scope 2, market-based</SectionLabel>
+              <BigValue value={booksTonnes(i.scope_2_market_based.kg_co2e)} unit="t CO2e" />
+            </Card>
+            <Card>
               <SectionLabel>Scope 3, purchased goods</SectionLabel>
               <BigValue value={booksTonnes(i.scope_3.category_1_purchased_goods.kg_co2e)} unit="t CO2e" />
             </Card>
+            <Card>
+              <SectionLabel>Scope 3, waste</SectionLabel>
+              <BigValue value={booksTonnes(i.scope_3.category_5_waste.kg_co2e)} unit="t CO2e" />
+            </Card>
           </div>
+          {i.scope_2_market_based.by_facility.map((f) => (
+            <p key={f.facility_id} style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '8px 0 0' }}>
+              Market-based, {withFacilityNames(`facility ${f.facility_id}`, facilities.data?.facilities)}: {booksNumber(f.kwh, 0)} kWh
+              {f.instruments.filter((x) => !x.problems.length).length ? `, ${f.instruments.filter((x) => !x.problems.length).length} instrument(s) counted` : ''}
+              {f.rest ? `; ${booksNumber(f.rest.kwh, 0)} kWh at the ${f.rest.basis} (${f.rest.source})` : ''}
+              {f.instruments.filter((x) => x.problems.length).map((x) => `; ${x.kind} ${x.certificate_id ?? x.instrument_id} not counted: ${x.problems.join(', ')}`).join('')}
+              {f.flags.length ? `; ${f.flags.join('; ')}` : ''}.
+            </p>
+          ))}
           {i.uncounted.length > 0 && (
             <Callout lead="Left uncounted.">
               {i.uncounted
@@ -119,6 +155,86 @@ export function CarbonPage() {
           </BooksSection>
         </>
       )}
+
+      <BooksSection title="Purchases counted from spend">
+        <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 8px', maxWidth: 760 }}>
+          Map an expense account to what it buys (a 2017 NAICS code). Its bill lines in US dollars are then counted in scope 3, category 1, in 2022 dollars by the CPI-U,
+          at {spend.data?.source ?? "EPA's supply chain factors"}, at the next emission run. Energy bills are scope 1 and 2 and never counted twice; an unmapped account is left out, never guessed.
+        </p>
+        <BooksTable
+          empty="No expense accounts yet."
+          head={['Account', `Bills ${year ?? ''}`, 'Buys (NAICS)', 'kg CO2e per 2022 USD', '']}
+          numeric={[1, 3]}
+          rows={(spend.data?.accounts ?? [])
+            .filter((a) => a.naics_code || Number(a.bill_spend) !== 0)
+            .map((a) => [
+              `${a.account_number} ${a.account_name}`,
+              booksMoney(a.bill_spend),
+              a.naics_code ? `${a.naics_code} ${a.naics_title}` : 'not mapped',
+              a.kg_co2e_per_usd_2022 ? booksNumber(a.kg_co2e_per_usd_2022, 3) : '–',
+              <Button key="m" size="small" onClick={() => setMapping(a)} aria-label={`Map ${a.account_number} ${a.account_name}`}>
+                {a.naics_code ? 'Change' : 'Map'}
+              </Button>,
+            ])}
+        />
+        {mapping && (
+          <SpendMapForm
+            key={mapping.account_id}
+            account={mapping}
+            onCancel={() => setMapping(null)}
+            onSaved={async () => {
+              setMapping(null)
+              await spend.reload()
+            }}
+          />
+        )}
+      </BooksSection>
+
+      <BooksSection title="Certificates, contracts and the utility's rate (market-based scope 2)">
+        <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 8px', maxWidth: 760 }}>
+          Counted in the Scope 2 Guidance's order: certificates and contracts retired for the plant, generated in the reporting year in the US or Canada; then the
+          utility's own delivered rate; then the Green-e residual mix for the facility's subregion. A certificate is claimed once.
+        </p>
+        <BooksTable
+          empty="None recorded: market-based scope 2 uses the residual mix."
+          head={['Kind', 'Certificate', 'MWh', 'kg CO2e per MWh', 'Generated', 'Claims', 'Source']}
+          numeric={[2, 3]}
+          rows={(instruments.data?.instruments ?? []).map((x) => [
+            x.kind.replace('_', ' '),
+            x.certificate_id ? `${x.registry} ${x.certificate_id}` : '–',
+            x.mwh === null ? '–' : booksNumber(x.mwh, 3),
+            booksNumber(x.co2e_kg_per_mwh, 3),
+            x.generation_year ?? '–',
+            `${booksDate(x.period_from)} to ${booksDate(x.period_to)}`,
+            x.source,
+          ])}
+        />
+        <ActionForm
+          title="Record a certificate, contract or rate"
+          note="A certificate names its registry and id, its MWh, the year and country it was generated in, and when it was retired for the plant. The utility's rate has no MWh: it covers what the instruments do not."
+          url="/api/books/scope2-instruments"
+          submitLabel="Record it"
+          fields={[
+            { name: 'facility_id', label: 'Facility', kind: 'id', required: true, options: (facilities.data?.facilities ?? []).map((f) => ({ value: String(f.facility_id), label: f.facility_name })) },
+            { name: 'kind', label: 'Kind', kind: 'select', required: true, options: [{ value: 'certificate', label: 'Certificate' }, { value: 'contract', label: 'Contract' }, { value: 'utility_rate', label: "Utility's own rate" }] },
+            { name: 'registry', label: 'Registry', width: 120, placeholder: 'PJM-GATS' },
+            { name: 'certificate_id', label: 'Certificate id', width: 160 },
+            { name: 'mwh', label: 'MWh', kind: 'money', width: 110 },
+            { name: 'co2e_kg_per_mwh', label: 'kg CO2e per MWh', kind: 'money', required: true, width: 130 },
+            { name: 'generation_year', label: 'Generated in (year)', kind: 'number', width: 130 },
+            { name: 'generation_country', label: 'Country', width: 80, placeholder: 'US' },
+            { name: 'retired_on', label: 'Retired on', kind: 'date' },
+            { name: 'retired_for_plant', label: 'Retired for this plant', kind: 'checkbox' },
+            { name: 'period_from', label: 'Claims from', kind: 'date', required: true },
+            { name: 'period_to', label: 'Claims to', kind: 'date', required: true },
+            { name: 'source', label: 'Source (the document)', required: true, width: 280 },
+          ]}
+          onDone={async () => {
+            await Promise.all([instruments.reload(), inv.reload()])
+            return 'Recorded.'
+          }}
+        />
+      </BooksSection>
 
       <BooksSection title="Run the emissions">
         <FormRow>
@@ -155,10 +271,42 @@ export function CarbonPage() {
       <BooksSection title="Factors used here">
         <BooksTable
           empty="No factor for this facility's grid subregion. Set the facility's subregion so its electricity is counted."
-          head={['Activity', 'Region', 'Per', 'kg CO2e', 'Source']}
-          numeric={[3]}
-          rows={used.map((f) => [activity(f.activity), f.region_code ?? 'all', f.unit, booksNumber(f.kg_co2e_per_unit, 6), f.source])}
+          head={['Activity', 'Basis', 'Region', 'Per', 'kg CO2e', 'In force', 'Source', '']}
+          numeric={[4]}
+          rows={used.map((f) => [
+            activity(f.activity),
+            f.basis,
+            f.region_code ?? 'all',
+            f.unit,
+            booksNumber(f.kg_co2e_per_unit, 6),
+            `${booksDate(f.valid_from)}${f.valid_to ? ` to ${booksDate(f.valid_to)}` : ' on'}`,
+            `${f.source} (${f.gwp_set})`,
+            f.valid_to ? '' : (
+              <Button key="e" size="small" onClick={() => setEnding(f)} aria-label={`End ${activity(f.activity)} ${f.region_code ?? ''} ${f.basis}`}>
+                End
+              </Button>
+            ),
+          ])}
         />
+        {ending && (
+          <ActionForm
+            title={`End the ${ending.basis} ${activity(ending.activity)} factor${ending.region_code ? ` for ${ending.region_code}` : ''}`}
+            note="Only its end date changes, so a newer factor can start the next day. The books' history keeps the reason."
+            url={`/api/books/ghg-factors/${ending.factor_id}`}
+            method="PUT"
+            submitLabel="End the factor"
+            fields={[
+              { name: 'valid_to', label: 'Last day in force', kind: 'date', required: true },
+              { name: 'reason', label: 'Why', required: true, width: 300 },
+            ]}
+            onCancel={() => setEnding(null)}
+            onDone={async () => {
+              setEnding(null)
+              await factors.reload()
+              return 'Factor ended.'
+            }}
+          />
+        )}
         <ActionForm
           title="Add a factor"
           note="Gas by gas (kg CO2, CH4 and N2O per unit; CO2e then follows from the AR6 potentials) or one kg CO2e figure, never both; always with where it is published. A new factor applies from its date and does not overlap another for the same activity, region and unit."
@@ -194,6 +342,58 @@ export function CarbonPage() {
         />
       </BooksSection>
     </BooksFrame>
+  )
+}
+
+function SpendMapForm({ account, onCancel, onSaved }: { account: SpendAccount; onCancel: () => void; onSaved: () => Promise<unknown> }) {
+  const [q, setQ] = useState(account.naics_title ?? '')
+  const [asked, setAsked] = useState<string | null>(null)
+  const found = useBooksApi<{ matches: Array<{ naics_code: string; naics_title: string; kg_co2e_per_usd_2022: string }> }>(asked ? `/api/books/spend-map?q=${encodeURIComponent(asked)}` : null)
+  const [code, setCode] = useState(account.naics_code ?? '')
+  const save = useBooksAction()
+  return (
+    <div className="ds-card ds-card-pad" style={{ marginTop: 8 }} role="group" aria-label={`What ${account.account_number} buys`}>
+      <h3 style={{ margin: '0 0 4px', fontSize: 15 }}>
+        What {account.account_number} {account.account_name} buys
+      </h3>
+      <FormRow>
+        <Field label="Search NAICS (words or digits)">
+          {(id) => <input id={id} className="ds-input" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} />}
+        </Field>
+        <Button onClick={() => setAsked(q.trim())} disabled={q.trim().length < 2}>
+          Search
+        </Button>
+        <Field label="NAICS code">
+          {(id) => (
+            <select id={id} className="ds-input" value={code} onChange={(e) => setCode(e.target.value)}>
+              <option value="">–</option>
+              {account.naics_code && !found.data?.matches.some((m) => m.naics_code === account.naics_code) && (
+                <option value={account.naics_code}>
+                  {account.naics_code} {account.naics_title}
+                </option>
+              )}
+              {(found.data?.matches ?? []).map((m) => (
+                <option key={m.naics_code} value={m.naics_code}>
+                  {m.naics_code} {m.naics_title} ({booksNumber(m.kg_co2e_per_usd_2022, 3)} kg/USD)
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Button
+          variant="primary"
+          busy={save.busy}
+          onClick={async () => {
+            const r = await save.run('/api/books/spend-map', 'PUT', { account_id: account.account_id, naics_code: code || null })
+            if (r.ok) await onSaved()
+          }}
+        >
+          Save
+        </Button>
+        <Button onClick={onCancel}>Cancel</Button>
+      </FormRow>
+      {save.error && <p role="alert" style={{ color: 'var(--ds-error)' }}>{save.error}</p>}
+    </div>
   )
 }
 

@@ -193,7 +193,9 @@ describe('exports, pinned and checked against their schemas', () => {
     const d = JSON.parse(JSON.stringify(doc));
     if (typeof d.id === 'string') d.id = '00000000-0000-5000-8000-000000000000';
     if (typeof d.organization === 'string') d.organization = 'the test organisation';
+    const ids = new Map<number, number>((Array.isArray(d.facilities) ? d.facilities : []).map((f: any, i: number) => [f.facility_id, i + 1]));
     if (Array.isArray(d.facilities)) d.facilities = d.facilities.map((f: any, i: number) => ({ ...f, facility_id: i + 1 }));
+    for (const f of d.scope_2?.market_based?.by_facility ?? []) f.facility_id = ids.get(f.facility_id) ?? f.facility_id;
     return d;
   };
   const pinned = (name: string, doc: unknown) => {
