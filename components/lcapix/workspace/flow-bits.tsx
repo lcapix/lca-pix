@@ -16,7 +16,7 @@ import type { InventoryRow } from '@/lib/workspace/inventory'
  * number of 0 or more. Nothing is sent when it did not change.
  */
 export async function saveFlowAmount(
-  row: Pick<InventoryRow, 'flow_id' | 'amount'>,
+  row: Pick<InventoryRow, 'flow_id' | 'amount'> & { unit?: string | null },
   typed: string,
 ): Promise<{ saved: boolean; amount: number | null; error: string | null }> {
   const trimmed = typed.trim()
@@ -25,23 +25,44 @@ export async function saveFlowAmount(
     return { saved: false, amount: row.amount, error: 'Enter an amount of 0 or more, or leave it empty for now.' }
   }
   if (next === row.amount) return { saved: false, amount: next, error: null }
-  const res = await apiRequest(`/api/flows/${row.flow_id}`, { method: 'PUT', body: JSON.stringify({ quantity: next }) })
+  // The box shows a rounded amount (at most 4 decimals): text left as shown is
+  // no change, never a save of the rounded number (0.00015 would become 0.0002).
+  // V1's fix 32f5f75.
+  if (trimmed === amountBox(row.amount)) return { saved: false, amount: row.amount, error: null }
+  // The amount and unit this tab loaded go with it: a save over someone else's change is refused.
+  const res = await apiRequest(`/api/flows/${row.flow_id}`, {
+    method: 'PUT',
+    body: JSON.stringify({ quantity: next, expected_quantity: row.amount, ...(row.unit ? { expected_unit: row.unit } : {}) }),
+  })
   if (!res.ok) {
     const d = await res.json().catch(() => ({}))
+    if (res.status === 409 && d?.current) return { saved: false, amount: row.amount, error: staleLine(d.current) }
     return { saved: false, amount: row.amount, error: d?.error ?? `The amount was not saved (${res.status}).` }
   }
   announceComponentsChanged()
   return { saved: true, amount: next, error: null }
 }
 
+/** What a refused save says: the flow as it is now, and what to do. */
+function staleLine(current: { quantity: number | null; unit: string | null }): string {
+  const now = current.quantity == null ? 'no amount' : `${current.quantity} ${current.unit ?? ''}`.trim()
+  return `This flow changed in another tab or by someone else: it is now ${now}. Reload to see it, then change it again.`
+}
+
 /** Save a flow's unit (the left-out fix: "Pick kg or g"). */
-export async function saveFlowUnit(row: Pick<InventoryRow, 'flow_id'>, unit: string): Promise<string | null> {
-  const res = await apiRequest(`/api/flows/${row.flow_id}`, { method: 'PUT', body: JSON.stringify({ unit }) })
+export async function saveFlowUnit(row: Pick<InventoryRow, 'flow_id' | 'amount' | 'unit'>, unit: string): Promise<string | null> {
+  // The amount and unit this tab loaded go with it: a unit picked in a stale tab
+  // must not relabel an amount someone else changed.
+  const res = await apiRequest(`/api/flows/${row.flow_id}`, {
+    method: 'PUT',
+    body: JSON.stringify({ unit, expected_quantity: row.amount, ...(row.unit ? { expected_unit: row.unit } : {}) }),
+  })
   if (res.ok) {
     announceComponentsChanged()
     return null
   }
   const d = await res.json().catch(() => ({}))
+  if (res.status === 409 && d?.current) return staleLine(d.current)
   return d?.error ?? `The unit was not saved (${res.status}).`
 }
 

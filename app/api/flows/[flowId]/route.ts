@@ -108,16 +108,27 @@ export async function PUT(
       }
     }
 
+    // A tab that sends the amount (and unit) it loaded saves only if nobody changed the
+    // flow since; otherwise 409 with the flow as it is now (V1's fixes 02499d3 and 32f5f75).
+    const guarded = Object.prototype.hasOwnProperty.call(body, 'expected_quantity');
+    const expectedParsed = guarded ? parseOptionalFlowQuantity(body.expected_quantity) : null;
+    if (expectedParsed && !expectedParsed.ok) {
+      return NextResponse.json({ error: QUANTITY_ERROR }, { status: 400 });
+    }
+    const expected = expectedParsed?.ok ? expectedParsed.value : null;
+    const expectedUnit = guarded && typeof body.expected_unit === 'string' && body.expected_unit.trim() ? body.expected_unit.trim() : null;
+    let stale = false;
+
     try {
       // The flow and its step's flow-built costs change together.
       await transaction(async (conn) => {
-        await conn.query(
+        const [result] = await conn.query(
           `UPDATE flows
            SET substance_id = COALESCE(?, substance_id),
                flow_type = COALESCE(?, flow_type),
                quantity = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(?, quantity) END,
                unit = COALESCE(?, unit)
-           WHERE flow_id = ?`,
+           WHERE flow_id = ?${guarded ? ' AND quantity IS NOT DISTINCT FROM ?::float8' : ''}${expectedUnit ? ' AND unit = ?' : ''}`,
           [
             substance_id != null ? Number(substance_id) : null,
             flow_type ?? null,
@@ -125,10 +136,26 @@ export async function PUT(
             quantity,
             unit ?? null,
             flowId,
+            ...(guarded ? [expected] : []),
+            ...(expectedUnit ? [expectedUnit] : []),
           ]
         );
+        if (guarded && Number((result as any)?.affectedRows ?? 0) === 0) {
+          stale = true;
+          return;
+        }
         await refreshFlowCosts(execOn(conn), Number(existing.component_id), userId);
       });
+      if (stale) {
+        const now = await queryOne<any>(`SELECT quantity, unit FROM flows WHERE flow_id = ?`, [flowId]);
+        return NextResponse.json(
+          {
+            error: 'This flow changed in another tab or by someone else.',
+            current: { quantity: now?.quantity == null ? null : Number(now.quantity), unit: now?.unit ?? null },
+          },
+          { status: 409 }
+        );
+      }
     } catch (updateErr: any) {
       // A database before migration 033 refuses a flow without an amount.
       if (clearQuantity && updateErr?.code === 'ER_BAD_NULL_ERROR') {

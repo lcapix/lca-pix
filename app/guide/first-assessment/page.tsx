@@ -52,8 +52,8 @@ export default function FirstAssessmentPage() {
               </Li>
               <Li>
                 <strong>Methodology + region</strong>: defaults you can
-                override per run (CML 2001 / ReCiPe / TRACI · Global / US-CA
-                / EU).
+                override per run (CML 2001 / ReCiPe Midpoint (H) / TRACI 2.1 · Global /
+                United States / Europe).
               </Li>
             </Ul>
           </>
@@ -80,9 +80,9 @@ export default function FirstAssessmentPage() {
          └─ Task  : Welding Energy & Materials`}
             </CodeBlock>
             <p style={{ marginTop: 12 }}>
-              Drag nodes to restructure. Right-click for clone / remove /
-              import-from-library. The case auto-saves on every change: no
-              explicit Save button.
+              To change a step, right-click it for its menu: Rename, Move to…, Add a step of the next tier
+              below it, or Delete step. Deleting a step deletes its flows and every step below it, after you
+              confirm.
             </p>
           </>
         }

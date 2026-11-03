@@ -17,6 +17,14 @@ export const TIER_LABEL: Record<Tier, string> = {
   elemental_task: 'Elemental task',
 }
 
+/** The step menu's add item: the next tier down ("Add an operation below"); none on the lowest tier (V1's fix 02499d3). */
+export function addBelowLabel(tier: Tier): string | null {
+  const next = TIERS[TIERS.indexOf(tier) + 1]
+  if (!next) return null
+  const name = TIER_LABEL[next].toLowerCase()
+  return `Add ${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name} below`
+}
+
 /** canvas.md "Tier fill / border / ink". */
 export const TIER_COLOURS: Record<Tier, { fill: string; border: string; ink: string }> = {
   product: { fill: '#A7D3B8', border: '#3D7256', ink: '#16331F' },

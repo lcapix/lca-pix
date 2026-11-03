@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Segmented, TextDialog, ConfirmDialog } from '@/components/lcapix/ds'
 import { caseTotal, fixed, money, share } from '@/lib/ui/format'
-import { NODE_H, NODE_W, TIER_COLOURS, TIER_LABEL, TIERS, fitScale, moveFrom, ZOOM_CEIL, ZOOM_FLOOR, type Tier } from '@/lib/workspace/tier-layout'
+import { NODE_H, NODE_W, TIER_COLOURS, TIER_LABEL, TIERS, addBelowLabel, fitScale, moveFrom, ZOOM_CEIL, ZOOM_FLOOR, type Tier } from '@/lib/workspace/tier-layout'
 import { stepKicker, stepSubLine } from '@/lib/workspace/step-text'
 import type { WorkspaceCase, WorkspaceInventory, WorkspaceStep } from '@/lib/workspace/use-workspace'
 import type { TierLayout } from '@/lib/workspace/tier-layout'
@@ -503,7 +503,7 @@ function Legend() {
   )
 }
 
-/** The step menu (E03c): Rename, Move to…, Add a task below, Delete step. */
+/** The step menu (E03c): Rename, Move to…, Add a <next tier> below, Delete step. */
 function StepMenu({
   step,
   steps,
@@ -538,6 +538,8 @@ function StepMenu({
   }
   mark(step.id)
   const targets = parent ? steps.filter((s) => s.tier === parent.tier && !below.has(s.id)) : []
+  // The menu names the tier it adds (the next one down); the lowest tier adds none (V1's fix 02499d3, 1.4).
+  const addLabel = addBelowLabel(step.tier)
 
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('[role=menuitem],[role=menuitemradio]')?.focus()
@@ -581,10 +583,11 @@ function StepMenu({
             onRename()
           })}
           {parent && targets.length > 1 && item('Move to…', () => setMoving(true), { sub: true })}
-          {item('Add a task below', () => {
-            onClose()
-            onAddTask()
-          })}
+          {addLabel &&
+            item(addLabel, () => {
+              onClose()
+              onAddTask()
+            })}
           {step.parentId != null &&
             item(
               'Delete step',
