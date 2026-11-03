@@ -17,7 +17,7 @@
 
 import { z } from 'zod'
 import { money, toDb, type Money } from '@/lib/exact-money'
-import { BooksError, type Conn } from '@/lib/ledger/books'
+import { BooksError, orgCurrency, type Conn } from '@/lib/ledger/books'
 
 export interface CardPart {
   part_kind: 'energy' | 'demand' | 'fixed' | 'fee' | 'tax' | 'wage' | 'burden' | 'other'
@@ -142,7 +142,7 @@ export async function addVersion(conn: Conn, orgId: number, cardId: number, v: z
   if (v.parts.filter((p) => p.part_kind === 'wage').length > 1) throw new BooksError('A labour card has one wage part.')
   const [r] = await conn.query(
     `INSERT INTO rate_card_versions (org_id, rate_card_id, valid_from, valid_to, currency, source, source_url) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, cardId, v.valid_from, v.valid_to ?? null, v.currency ?? 'USD', v.source, v.source_url ?? null],
+    [orgId, cardId, v.valid_from, v.valid_to ?? null, v.currency ?? (await orgCurrency(conn, orgId)), v.source, v.source_url ?? null],
   )
   const versionId = Number((r as any).insertId)
   for (const p of v.parts) {

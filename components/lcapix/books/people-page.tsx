@@ -21,7 +21,7 @@ import { useBooksApi } from './use-books-api'
 
 type Role = 'owner' | 'admin' | 'accountant' | 'member'
 type Member = { user_id: number; name: string | null; email: string; org_role: Role; added_at: string }
-type Settings = { wage_roles: string[]; payroll_detail: 'lines' | 'totals' }
+type Settings = { wage_roles: string[]; payroll_detail: 'lines' | 'totals'; budget_checks: { po: string; actual: string; cumulative: string } }
 type Orgs = { current: { org_id: number; org_name: string; org_role: Role }; orgs: Array<{ org_id: number; org_name: string; org_role: Role }> }
 
 const ROLES: Array<{ id: Exclude<Role, 'owner'>; label: string; what: string }> = [
@@ -253,6 +253,45 @@ export function PeoplePage() {
             ]}
             onDone={() => 'Settings saved.'}
           />
+        </BooksSection>
+
+        <BooksSection title="Budget checks">
+          {me?.org_role !== 'owner' && me?.org_role !== 'admin' ? (
+            <Card>
+              A purchase order over its project's budget: {s.budget_checks.po}; a bill over it: {s.budget_checks.actual}; spending over it
+              in total: {s.budget_checks.cumulative}. The owner or an admin changes this.
+            </Card>
+          ) : (
+            <ActionForm
+              key={JSON.stringify(s.budget_checks)}
+              note="What happens when spending on a project goes over its approved budget. Stop refuses the order or bill; warn takes it and says by how much; ignore takes it quietly."
+              url="/api/books/settings"
+              method="PUT"
+              submitLabel="Save the budget checks"
+              fields={(
+                [
+                  ['budget_check_po', 'A purchase order over budget', s.budget_checks.po],
+                  ['budget_check_actual', 'A bill over budget', s.budget_checks.actual],
+                  ['budget_check_cumulative', 'Spending over budget in total', s.budget_checks.cumulative],
+                ] as const
+              ).map(([name, label, initial]) => ({
+                name,
+                label,
+                kind: 'select' as const,
+                required: true,
+                initial,
+                options: [
+                  { value: 'stop', label: 'Stop it' },
+                  { value: 'warn', label: 'Warn and take it' },
+                  { value: 'ignore', label: 'Take it quietly' },
+                ],
+              }))}
+              onDone={async () => {
+                await settings.reload()
+                return 'Budget checks saved.'
+              }}
+            />
+          )}
         </BooksSection>
 
         <BooksSection title="Wages">

@@ -56,7 +56,7 @@ type Run = {
 const VERSION_FIELDS: FieldDef[] = [
   { name: 'valid_from', label: 'Valid from', kind: 'date', required: true },
   { name: 'valid_to', label: 'Valid to', kind: 'date' },
-  { name: 'currency', label: 'Currency', width: 80, placeholder: 'USD' },
+  { name: 'currency', label: 'Currency', width: 80, placeholder: 'the books\' own' },
   { name: 'source', label: 'Where the prices are published', required: true, width: 300 },
   { name: 'source_url', label: 'Its address', width: 260 },
 ]

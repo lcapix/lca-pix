@@ -134,6 +134,37 @@ export function CommercialLanding() {
           </ul>
         </section>
 
+        <section className="lp-section" aria-labelledby="lp-books">
+          <p className="lp-eyebrow">The plant’s books</p>
+          <h2 id="lp-books">Your books, read for cost and carbon.</h2>
+          <ul className="lp-cards">
+            <Feature title="Bills in, with little typing" line="Keep a Peppol, UBL or Factur-X invoice or a Green Button bill. It is read into a draft you check beside the original and approve; a vendor’s last bill fills in the next one’s accounts.">
+              <div className="lp-mini-whatif">
+                <span className="lp-row">Invoice Snippet1 · 4 lines</span>
+                <span className="lp-row" style={{ color: 'var(--ds-text-2)' }}>Waiting for review</span>
+              </div>
+            </Feature>
+            <Feature title="Close the month" line="Bank statements, payroll journals and utility bills post to accounts and cost centres. A closed month refuses postings, and reopening one keeps a reason.">
+              <div className="lp-mini-whatif">
+                <span className="lp-row">Bank, payroll, utilities</span>
+                <span className="lp-row" style={{ color: 'var(--ds-text-2)' }}>Month closed</span>
+              </div>
+            </Feature>
+            <Feature title="Statements by fiscal year" line="Profit and loss, balance sheet and cash flow, each saying which costs its period holds.">
+              <div className="lp-mini-whatif">
+                <span className="lp-row">Profit and loss</span>
+                <span className="lp-row">Balance sheet · Cash flow</span>
+              </div>
+            </Feature>
+            <Feature title="Carbon and the fixes to fund" line="The kWh and fuel on the bills become scope 1 and 2 carbon at EPA factors. An energy assessment’s recommendations are weighed by net present value, payback and cost per tonne avoided.">
+              <div className="lp-mini-whatif">
+                <span className="lp-row">Scope 1 and 2 · EPA factors</span>
+                <span className="lp-row" style={{ color: 'var(--ds-text-2)' }}>Payback · cost per tonne</span>
+              </div>
+            </Feature>
+          </ul>
+        </section>
+
         <section id="methods" className="lp-section" aria-labelledby="lp-methods">
           <p className="lp-eyebrow">Methods and data</p>
           <h2 id="lp-methods">Three methods, side by side.</h2>

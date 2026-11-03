@@ -12,7 +12,7 @@ import { apiRequest } from '@/lib/api-client'
 import { booksDate, booksMoney, isZeroText } from '@/lib/books/format'
 import { ActionForm, UploadForm, useOptions } from './action-form'
 import { BooksFrame } from './books-frame'
-import { BooksSection } from './books-shared'
+import { BooksSection, useBooksCurrency } from './books-shared'
 import { BooksTable } from './books-table'
 import { useBooksApi } from './use-books-api'
 
@@ -21,6 +21,7 @@ type Line = { statement_line_id: number; posted_on: string; amount: string; trn_
 type Payment = { payment_id: number; direction: string; bank_account_id: number; payment_date: string; amount: string; currency: string; reference: string | null }
 
 export function BankPage() {
+  const home = useBooksCurrency()
   const banks = useBooksApi<{ bank_accounts: BankAccount[] }>('/api/books/bank-accounts')
   const payments = useBooksApi<{ payments: Payment[] }>('/api/books/payments')
   const assetAccounts = useOptions<{ account_id: number; account_number: string; account_name: string; account_type: string }>('/api/books/accounts', 'accounts', (a) => ({
@@ -58,7 +59,7 @@ export function BankPage() {
           fields={[
             { name: 'account_name', label: 'Name', required: true },
             { name: 'gl_account_id', label: 'Asset account', kind: 'id', options: assetAccounts.options, required: true, width: 260 },
-            { name: 'currency', label: 'Currency', placeholder: 'USD', width: 90 },
+            { name: 'currency', label: 'Currency', placeholder: home, width: 90 },
           ]}
           onDone={async () => {
             await banks.reload()

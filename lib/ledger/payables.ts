@@ -8,7 +8,7 @@
 
 import { z } from 'zod'
 import { money, sum, toDb, type Money } from '@/lib/exact-money'
-import { BooksError, cents, postEntry, reverseEntry, type Conn, type LineInput } from './books'
+import { BooksError, cents, orgCurrency, postEntry, reverseEntry, type Conn, type LineInput } from './books'
 import { taxDue } from './tax'
 import { budgetCheck, type BudgetFinding } from '@/lib/projects/initiatives'
 
@@ -220,7 +220,7 @@ export async function enterBill(
   out?: { findings: BudgetFinding[] },
 ): Promise<number> {
   const kind = b.kind ?? 'bill'
-  const currency = b.currency ?? 'USD'
+  const currency = b.currency ?? (await orgCurrency(conn, orgId))
   const { lines, total } = totalOf(b.lines)
   const dup = await duplicateBill(conn, orgId, { ...b, kind }, total)
   if (dup) throw new DuplicateDocument({ bill_id: Number(dup.bill_id), bill_date: dup.bill_date, total: toDb(money(dup.total), 2)! })
@@ -289,7 +289,7 @@ export async function enterBill(
 /** Enter and post an invoice or a credit note. Returns its id. */
 export async function enterInvoice(conn: Conn, orgId: number, userId: number, v: z.infer<typeof InvoiceBody>): Promise<number> {
   const kind = v.kind ?? 'invoice'
-  const currency = v.currency ?? 'USD'
+  const currency = v.currency ?? (await orgCurrency(conn, orgId))
   const { lines, total: net } = totalOf(v.lines)
   // Sales tax per code named on the lines (migrate-205): a liability, credited
   // on an invoice and debited on a credit note.
@@ -528,7 +528,7 @@ export async function addBankAccount(conn: Conn, orgId: number, b: z.infer<typeo
   if (!gl) throw new BooksError('The account is not in these books.')
   if (gl.account_type !== 'asset') throw new BooksError('A bank account is an asset account (such as 1000 Cash at bank).')
   const [r] = await conn.query(`INSERT INTO bank_accounts (org_id, account_name, gl_account_id, currency) VALUES (?, ?, ?, ?)`, [
-    orgId, b.account_name, b.gl_account_id, b.currency ?? 'USD',
+    orgId, b.account_name, b.gl_account_id, b.currency ?? (await orgCurrency(conn, orgId)),
   ])
   return (await listBankAccounts(conn, orgId, Number((r as any).insertId)))[0]
 }

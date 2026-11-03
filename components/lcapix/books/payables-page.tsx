@@ -11,7 +11,7 @@ import { Button } from '@/components/lcapix/ds'
 import { booksDate, booksMoney, isZeroText } from '@/lib/books/format'
 import { ActionForm, useOptions, type FieldDef, type Opt } from './action-form'
 import { BooksFrame } from './books-frame'
-import { BooksSection } from './books-shared'
+import { BooksSection, useBooksCurrency } from './books-shared'
 import { BooksTable } from './books-table'
 import { useBooksApi } from './use-books-api'
 
@@ -54,6 +54,7 @@ type Acting =
   | null
 
 export function PayablesPage() {
+  const home = useBooksCurrency()
   const vendors = useBooksApi<{ vendors: Party[] }>('/api/books/vendors')
   const customers = useBooksApi<{ customers: Party[] }>('/api/books/customers')
   const bills = useBooksApi<{ bills: Doc[] }>('/api/books/bills')
@@ -68,6 +69,14 @@ export function PayablesPage() {
   const centres = useOptions<{ cost_center_id: number; code: string; center_name: string }>('/api/books/cost-centers', 'cost_centers', (c) => ({
     value: String(c.cost_center_id),
     label: `${c.code} ${c.center_name}`,
+  }))
+  const jobs = useOptions<{ job_id: number; job_number: string; description: string | null }>('/api/books/jobs', 'jobs', (j) => ({
+    value: String(j.job_id),
+    label: `${j.job_number}${j.description ? ` ${j.description}` : ''}`,
+  }))
+  const initiatives = useOptions<{ initiative_id: number; initiative_name: string }>('/api/books/initiatives', 'initiatives', (i) => ({
+    value: String(i.initiative_id),
+    label: i.initiative_name,
   }))
   const banks = useOptions<{ bank_account_id: number; account_name: string; currency: string }>('/api/books/bank-accounts', 'bank_accounts', (b) => ({
     value: String(b.bank_account_id),
@@ -84,9 +93,18 @@ export function PayablesPage() {
   const openInvoices = (invoices.data?.invoices ?? []).filter((i) => !i.is_void && !isZeroText(i.open) && i.kind === 'invoice')
   const docOpt = (d: Doc): Opt => ({ value: String(d.bill_id ?? d.invoice_id), label: `${d.number}, ${d.vendor_name ?? d.customer_name}, open ${booksMoney(d.open, d.currency)}` })
 
+  // A bill's line can name the job it is for, the project (initiative) it is spent on, and its own kg CO2e when
+  // the supplier states one; an invoice's line names the job it is revenue for.
   const docLine = (withTax: boolean): FieldDef[] => [
     { name: 'account_id', label: 'Account', kind: 'id', options: accounts.options, required: true, width: 240 },
     { name: 'cost_center_id', label: 'Cost centre', kind: 'id', options: centres.options },
+    { name: 'job_id', label: 'Job', kind: 'id', options: jobs.options, width: 160 },
+    ...(withTax
+      ? []
+      : ([
+          { name: 'initiative_id', label: 'Project', kind: 'id', options: initiatives.options, width: 200 },
+          { name: 'kg_co2e', label: 'kg CO2e', kind: 'number', hint: 'Only when the supplier states it for this line.' },
+        ] as FieldDef[])),
     { name: 'description', label: 'Description', width: 220 },
     { name: 'amount', label: 'Amount', kind: 'money', required: true },
     { name: 'quantity', label: 'Quantity', kind: 'number' },
@@ -189,7 +207,7 @@ export function PayablesPage() {
             { name: 'bill_number', label: 'Number', required: true },
             { name: 'bill_date', label: 'Date', kind: 'date', required: true },
             { name: 'due_date', label: 'Due', kind: 'date' },
-            { name: 'currency', label: 'Currency', placeholder: 'USD', width: 90 },
+            { name: 'currency', label: 'Currency', placeholder: home, width: 90 },
             { name: 'memo', label: 'Memo', width: 260 },
           ]}
           lines={{ name: 'lines', label: 'Lines', fields: docLine(false) }}
@@ -249,7 +267,7 @@ export function PayablesPage() {
             { name: 'invoice_number', label: 'Number', required: true },
             { name: 'invoice_date', label: 'Date', kind: 'date', required: true },
             { name: 'due_date', label: 'Due', kind: 'date' },
-            { name: 'currency', label: 'Currency', placeholder: 'USD', width: 90 },
+            { name: 'currency', label: 'Currency', placeholder: home, width: 90 },
             { name: 'memo', label: 'Memo', width: 260 },
           ]}
           lines={{ name: 'lines', label: 'Lines', fields: docLine(true) }}

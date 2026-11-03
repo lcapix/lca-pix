@@ -19,6 +19,9 @@
  *      vendor, each line given an account, saved and approved; then the
  *      same supplier's Allowance-example invoice opens with every account
  *      already filled from that bill, and is approved with nothing picked
+ *  B9  pilot fix: WV0661's first ITAC recommendation (DOE ITAC) weighed on
+ *      Projects at 7% over 10 years; the screen shows the route's own net
+ *      present value, payback and cost per tonne avoided
  *
  * The opening is the published example F51 uses through the routes (the
  * Green Button example bill open at the cut-over, IRS Publication 946's
@@ -30,6 +33,8 @@ import type { Api, ApiUser } from '../support/api';
 import { buildBooks } from '../support/books';
 import { expect, test } from '../support/fixtures';
 import { open } from '../support/ui';
+import { WV0661 } from '../../fixtures/wv0661';
+import { booksMoney, booksNumber } from '../../../lib/books/format';
 
 const NAV = { timeout: 60_000 };
 
@@ -339,5 +344,27 @@ test.describe('Books, Phases 3 to 8', () => {
       ['SupplierTradingName Ltd.', '1656.25'],
       ['SupplierTradingName Ltd.', '6125.00'],
     ]);
+  });
+
+  test('B9 an ITAC recommendation weighed on Projects: net present value, payback and cost per tonne', async ({ api, newUser, signIn }) => {
+    const owner = await newUser('books-weigh');
+    await books(api, owner);
+    const as = api.as(owner.token);
+    const loaded = (await as.post<{ loaded: Array<{ itac_ref: string; initiative_id: number }> }>('/api/books/initiatives/itac', { assessment: 'WV0661', recommendations: WV0661.recommendations })).loaded;
+    const id = loaded.find((l) => l.itac_ref === 'WV066101')!.initiative_id;
+    const name = (await as.get<{ initiatives: Array<{ initiative_id: number; initiative_name: string }> }>('/api/books/initiatives')).initiatives.find((i) => i.initiative_id === id)!.initiative_name;
+    const expected = (await as.get<{ economics: { npv: string; payback_years: string | null; cost_per_tonne_avoided: string | null } }>(`/api/books/initiatives/${id}/economics?rate=0.07&years=10`)).economics;
+
+    const { page } = await signIn(owner);
+    await open(page, '/books/projects', { ready: 'Initiatives' });
+    await page.getByRole('button', { name: `Weigh ${name}` }).click();
+    const panel = page.getByRole('region', { name: 'Weigh the initiative' });
+    await panel.getByLabel('Discount rate', { exact: true }).fill('0.07');
+    await panel.getByLabel('Years', { exact: true }).fill('10');
+    await panel.getByRole('button', { name: 'Weigh it' }).click();
+    await expect(panel.getByText(booksMoney(expected.npv), { exact: true })).toBeVisible(NAV);
+    if (expected.payback_years !== null) await expect(panel).toContainText(`${booksNumber(expected.payback_years, 2)} years`);
+    if (expected.cost_per_tonne_avoided !== null) await expect(panel).toContainText(booksMoney(expected.cost_per_tonne_avoided));
+    await expect(panel.getByRole('table')).toContainText('discount rate');
   });
 });

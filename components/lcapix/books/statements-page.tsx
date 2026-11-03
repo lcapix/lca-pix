@@ -5,10 +5,11 @@
 // one per currency. The balance sheet's difference is zero, or the books are
 // broken, and the page says so.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Callout, SectionLabel } from '@/components/lcapix/ds'
-import { booksMoney, isZeroText } from '@/lib/books/format'
+import { booksDate, booksMoney, isZeroText } from '@/lib/books/format'
 import { BooksFrame } from './books-frame'
+import { useFiscalYears } from './books-shared'
 import { CoveragePanel, type CoverageRow } from './coverage-panel'
 import { useBooksAction } from './use-books-action'
 import { useBooksApi } from './use-books-api'
@@ -44,20 +45,15 @@ export function elementLabel(el: string | null): string {
 }
 
 export function StatementsPage() {
-  const entries = useBooksApi<{ entries: Array<{ posting_date: string }> }>('/api/books/entries')
-  const years = useMemo(
-    () => [...new Set((entries.data?.entries ?? []).map((e) => e.posting_date.slice(0, 4)))].sort().reverse(),
-    [entries.data],
-  )
-  const [year, setYear] = useState<string | null>(null)
-  useEffect(() => {
-    if (!year && years.length) setYear(years[0])
-  }, [years, year])
-  const pnl = useBooksApi<{ statements: Pnl[]; coverage: CoverageRow[] }>(year ? `/api/books/reports/profit-and-loss?from=${year}-01-01&to=${year}-12-31` : null)
+  // Fiscal years, by the organisation's first month (a July year runs July to June), as the year close names them.
+  const fy = useFiscalYears()
+  const span = fy.picked
+  const year = span ? String(span.year) : null
+  const pnl = useBooksApi<{ statements: Pnl[]; coverage: CoverageRow[] }>(span ? `/api/books/reports/profit-and-loss?from=${span.from}&to=${span.to}` : null)
   const flow = useBooksApi<{ statements: Array<{ currency: string; net_income: string; operating: string; investing: string; financing: string; net_increase: string; beginning_cash: string; ending_cash: string; difference: string; methods_differ_by: string; working_capital: string }> }>(
-    year ? `/api/books/reports/cash-flow?from=${year}-01-01&to=${year}-12-31` : null,
+    span ? `/api/books/reports/cash-flow?from=${span.from}&to=${span.to}` : null,
   )
-  const bs = useBooksApi<{ statements: Bs[] }>(year ? `/api/books/reports/balance-sheet?as_of=${year}-12-31` : null)
+  const bs = useBooksApi<{ statements: Bs[] }>(span ? `/api/books/reports/balance-sheet?as_of=${span.to}` : null)
   const close = useBooksApi<YearClose>(year ? `/api/books/year-close?fiscal_year=${year}` : null)
   const who = useBooksApi<{ org: { org_role: string } }>('/api/books')
   const action = useBooksAction()
@@ -66,21 +62,21 @@ export function StatementsPage() {
   return (
     <BooksFrame
       title="Statements"
-      meta={year ? `Calendar year ${year}` : undefined}
-      refused={entries.refused}
-      error={entries.error ?? pnl.error ?? bs.error ?? close.error}
-      onRetry={entries.reload}
-      loading={entries.loading && !entries.data}
+      meta={span ? `Fiscal year ${span.year}: ${booksDate(span.from)} to ${booksDate(span.to)}` : undefined}
+      refused={fy.periods.refused}
+      error={fy.periods.error ?? pnl.error ?? bs.error ?? close.error}
+      onRetry={fy.periods.reload}
+      loading={fy.periods.loading && !fy.periods.data}
       actions={
-        years.length > 0 ? (
+        fy.years.length > 0 ? (
           <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="ds-label" style={{ margin: 0 }}>
               Year
             </span>
-            <select className="ds-input" value={year ?? ''} onChange={(e) => setYear(e.target.value)}>
-              {years.map((y) => (
-                <option key={y} value={y}>
-                  {y}
+            <select className="ds-input" value={year ?? ''} onChange={(e) => fy.setYear(Number(e.target.value))}>
+              {fy.years.map((y) => (
+                <option key={y.year} value={y.year}>
+                  {y.label}
                 </option>
               ))}
             </select>
@@ -88,8 +84,8 @@ export function StatementsPage() {
         ) : undefined
       }
     >
-      {years.length === 0 ? (
-        <div className="ds-card ds-card-pad">Nothing posted yet: the statements build from what the books hold.</div>
+      {fy.years.length === 0 ? (
+        <div className="ds-card ds-card-pad">No fiscal year is open yet: the statements build from what the books hold in each year.</div>
       ) : (
         <>
           {(pnl.data?.statements ?? []).map((s) => (
@@ -131,7 +127,7 @@ export function StatementsPage() {
           ))}
           {(bs.data?.statements ?? []).map((s) => (
             <section key={`bs-${s.currency}`} aria-label={`Balance sheet, ${s.currency}`}>
-              <SectionLabel as="h2">Balance sheet at 31 Dec {year} · {s.currency}</SectionLabel>
+              <SectionLabel as="h2">Balance sheet at {span ? booksDate(span.to) : ''} · {s.currency}</SectionLabel>
               {!isZeroText(s.difference) && (
                 <Callout lead="The balance sheet does not balance.">
                   Assets differ from liabilities and equity by {booksMoney(s.difference, s.currency)}. The books are broken: tell us.

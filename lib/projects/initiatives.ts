@@ -19,7 +19,7 @@
 
 import { z } from 'zod'
 import { money, toDb, type Money } from '@/lib/exact-money'
-import { BooksError, postEntry, type Conn } from '@/lib/ledger/books'
+import { BooksError, orgCurrency, postEntry, type Conn } from '@/lib/ledger/books'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -74,7 +74,7 @@ export async function addInitiative(conn: Conn, orgId: number, userId: number, b
   const facility = b.facility_id ?? (await defaultFacility(conn, orgId))
   const [r] = await conn.query(
     `INSERT INTO initiatives (org_id, facility_id, initiative_name, kind, currency, source, itac_ref, arc_code, description, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, facility, b.initiative_name, b.kind ?? 'improvement', b.currency ?? 'USD', b.source, b.itac_ref ?? null, b.arc_code ?? null, b.description ?? null, userId],
+    [orgId, facility, b.initiative_name, b.kind ?? 'improvement', b.currency ?? (await orgCurrency(conn, orgId)), b.source, b.itac_ref ?? null, b.arc_code ?? null, b.description ?? null, userId],
   )
   return Number((r as any).insertId)
 }
@@ -263,16 +263,17 @@ export async function addPurchaseOrder(conn: Conn, orgId: number, userId: number
     return { ...l, money: a }
   })
   const total = lines.reduce((t, l) => t.plus(l.money), zero())
+  const currency = b.currency ?? (await orgCurrency(conn, orgId))
   let findings: BudgetFinding[] = []
   if (b.initiative_id != null) {
     const [i] = await rowsOf(conn, `SELECT currency FROM initiatives WHERE initiative_id = ? AND org_id = ?`, [b.initiative_id, orgId])
     if (!i) throw new BooksError(`Initiative ${b.initiative_id} is not in these books.`)
-    if (String(i.currency) !== (b.currency ?? 'USD')) throw new BooksError(`The initiative is budgeted in ${i.currency}; this order is in ${b.currency ?? 'USD'}.`)
+    if (String(i.currency) !== currency) throw new BooksError(`The initiative is budgeted in ${i.currency}; this order is in ${currency}.`)
     findings = [await budgetCheck(conn, orgId, b.initiative_id, 'po', total, b.po_date)].filter((f): f is BudgetFinding => f !== null)
   }
   const [r] = await conn.query(
     `INSERT INTO purchase_orders (org_id, vendor_id, initiative_id, po_number, po_date, currency, document_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, b.vendor_id, b.initiative_id ?? null, b.po_number, b.po_date, b.currency ?? 'USD', b.document_id ?? null, userId],
+    [orgId, b.vendor_id, b.initiative_id ?? null, b.po_number, b.po_date, currency, b.document_id ?? null, userId],
   )
   const poId = Number((r as any).insertId)
   for (const [i, l] of lines.entries()) {

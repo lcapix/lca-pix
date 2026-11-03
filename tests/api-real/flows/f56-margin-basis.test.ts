@@ -1,6 +1,7 @@
 /**
  * Phase 10b gate: no books margin leaves the API without its basis.
- * Every route that returns listJobs or margins is named here. The seeded
+ * Every route that returns listJobs or margins is named here, and the profit
+ * and loss, whose statements say which costs their period holds. The seeded
  * world's jobs and customer margins are walked; an object that carries a
  * margin beside revenue or cost must carry margin_basis.
  *
@@ -107,5 +108,15 @@ describe('every books margin carries its basis', () => {
     expect(problems).toEqual([])
     const saw = JSON.stringify(jobs).includes('"margin"') && JSON.stringify(margins).includes('"margin"')
     expect(saw).toBe(true)
+  })
+
+  it("the profit and loss carries its basis in every currency, the coverage panel's own", async () => {
+    const pnl = await call('get', '/api/books/reports/profit-and-loss?from=2024-01-01&to=2024-12-31')
+    expect(pnl.statements.length, 'the seeded world has a 2024 profit and loss').toBeGreaterThan(0)
+    for (const s of pnl.statements) {
+      expect(BASES.has(String(s.margin_basis)), `${s.currency}: ${s.margin_basis}`).toBe(true)
+      const held = pnl.coverage.find((c: { currency: string }) => c.currency === s.currency)
+      if (held) expect(s.margin_basis).toBe(held.margin_basis)
+    }
   })
 })

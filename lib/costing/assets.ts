@@ -544,8 +544,9 @@ export async function disposeAsset(conn: Conn, orgId: number, assetId: number, b
   if (b.disposed_on < a.placed_in_service) throw new BooksError('An asset is disposed of on or after it is placed in service.')
   const proceeds = amount(b.proceeds, 'proceeds')
   if (proceeds.greaterThan(0) && b.proceeds_account_id == null) throw new BooksError('Name the account the proceeds went to (cash at bank, a receivable).')
-  const gainLoss = b.gain_loss_account_id ?? (await accountByNumber(conn, orgId, '7100'))
-  if (gainLoss === null) throw new BooksError('Name the account for the gain or loss (the starting chart\'s 7100 is not in these books).')
+  // 7150 keeps the gain or loss out of operating cash (cash_flow_class gain_or_loss); a chart without it falls back to 7100.
+  const gainLoss = b.gain_loss_account_id ?? (await accountByNumber(conn, orgId, '7150')) ?? (await accountByNumber(conn, orgId, '7100'))
+  if (gainLoss === null) throw new BooksError('Name the account for the gain or loss (the starting chart\'s 7150 is not in these books).')
   const posted = await postedOf(conn, orgId, [assetId])
   let last: Due | null = null
   // The disposal month depreciated in full already (a run through its end): the days after the disposal come back.

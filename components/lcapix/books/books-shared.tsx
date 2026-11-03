@@ -5,6 +5,7 @@
 // entries in, a year picker for the header, and a labelled date field.
 
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
+import { fiscalYearOfDate, fiscalYearSpan } from '@/lib/books/fiscal-year'
 import { useBooksApi } from './use-books-api'
 
 type Account = { account_id: number; account_number: string; account_name: string }
@@ -30,13 +31,26 @@ export function useBooksNames() {
   }, [accounts.data, centres.data])
 }
 
-/** The calendar years the books hold entries in, latest first, and the one picked (the latest until another is). */
+/**
+ * The calendar years the books' periods cover, latest first, and the one
+ * picked (the latest until another is). From the periods, not the entries:
+ * the entries list stops at its newest 500, which dropped older years.
+ */
 export function useBooksYears(extra: string[] = []) {
   const entries = useBooksApi<{ entries: Array<{ posting_date: string }> }>('/api/books/entries')
+  const periods = useBooksApi<{ periods: Array<{ starts_on: string; ends_on: string }> }>('/api/books/periods')
   const key = extra.join(',')
   const years = useMemo(
-    () => [...new Set([...(entries.data?.entries ?? []).map((e) => e.posting_date.slice(0, 4)), ...key.split(',').filter(Boolean)])].sort().reverse(),
-    [entries.data, key],
+    () =>
+      [
+        ...new Set([
+          ...(periods.data?.periods ?? []).flatMap((p) => [p.starts_on.slice(0, 4), p.ends_on.slice(0, 4)]),
+          ...key.split(',').filter(Boolean),
+        ]),
+      ]
+        .sort()
+        .reverse(),
+    [periods.data, key],
   )
   const [year, setYear] = useState<string | null>(null)
   useEffect(() => {
@@ -106,3 +120,26 @@ export const withFacilityNames = (s: string, facilities: ReadonlyArray<{ facilit
 
 /** A route's guidance names API calls and design notes for integrators; a page links to the screen instead. */
 export const plain = (s: string) => s.replace(/\s*\((?:(?:GET|POST|PUT|PATCH|DELETE) |[A-Z_]+\.md\b)[^)]*\)/g, '')
+
+/** The fiscal years the books have periods in, latest first, by the organisation's first month; and the one picked. */
+export function useFiscalYears() {
+  const periods = useBooksApi<{ periods: Array<{ starts_on: string }> }>('/api/books/periods')
+  const settings = useBooksApi<{ settings: { fiscal_year_start_month: number } }>('/api/books/settings')
+  const start = settings.data?.settings.fiscal_year_start_month ?? null
+  const years = useMemo(() => {
+    if (start === null) return []
+    const named = new Set((periods.data?.periods ?? []).map((p) => fiscalYearOfDate(p.starts_on, start)))
+    return [...named].sort((a, b) => b - a).map((y) => fiscalYearSpan(y, start))
+  }, [periods.data, start])
+  const [year, setYear] = useState<number | null>(null)
+  useEffect(() => {
+    if (year === null && years.length) setYear(years[0].year)
+  }, [years, year])
+  return { periods, years, picked: years.find((y) => y.year === year) ?? null, setYear }
+}
+
+/** The books' own currency (org_settings), what a form takes when its currency is left empty. */
+export function useBooksCurrency(): string {
+  const settings = useBooksApi<{ settings: { currency: string } }>('/api/orgs/current/settings')
+  return settings.data?.settings.currency?.trim().toUpperCase() || 'USD'
+}

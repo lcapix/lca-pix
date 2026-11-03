@@ -59,6 +59,9 @@ describe('F49 forecast and decisions', () => {
   it("its economics, and the plant's $16,677 spent best", async () => {
     const e = expectStatus(await get(`/api/books/initiatives/${byRef.WV066101}/economics?rate=0.05&years=10&as_of=2024-12-31`), 200, 'economics').json.economics;
     expect([e.npv, e.cost_per_tonne_avoided]).toEqual(['35087.11', '-273.51']);
+    // The screen's own read carries the client's cache buster (lib/api-client.ts) and gets the same answer.
+    const fromScreen = expectStatus(await get(`/api/books/initiatives/${byRef.WV066101}/economics?rate=0.05&years=10&as_of=2024-12-31&_t=1793700000000`), 200, 'economics, _t').json.economics;
+    expect(fromScreen.npv).toBe(e.npv);
     const choice = expectStatus(await post('/api/books/initiatives/choose', { budget: '16677.00', initiative_ids: Object.values(byRef) }), 200, 'choose').json.choice;
     expect([choice.value, choice.cost]).toEqual(['8529.00', '15384.00']);
   });

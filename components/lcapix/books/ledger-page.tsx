@@ -12,6 +12,7 @@ import { Button, SectionLabel } from '@/components/lcapix/ds'
 import { ActionForm, useOptions } from './action-form'
 import { booksDate, booksMoney } from '@/lib/books/format'
 import { BooksFrame } from './books-frame'
+import { useBooksCurrency } from './books-shared'
 import { useBooksApi } from './use-books-api'
 
 type Line = { line_id: number; account_number: string; account_name: string; cost_center_code: string; debit: string; credit: string; currency: string; quantity: number | null; unit: string | null; memo: string | null }
@@ -19,6 +20,7 @@ type Entry = { entry_id: number; posting_date: string; memo: string | null; is_c
 type TbRow = { account_number: string; account_name: string; currency: string; debit: string; credit: string; balance: string }
 
 export function LedgerPage() {
+  const home = useBooksCurrency()
   const entries = useBooksApi<{ entries: Entry[] }>('/api/books/entries')
   const tb = useBooksApi<{ rows: TbRow[]; nets: Record<string, string> }>('/api/books/trial-balance')
   const list = entries.data?.entries ?? []
@@ -134,7 +136,7 @@ export function LedgerPage() {
               { name: 'cost_center_id', label: 'Cost centre', kind: 'id', options: centres.options },
               { name: 'debit', label: 'Debit', kind: 'money' },
               { name: 'credit', label: 'Credit', kind: 'money' },
-              { name: 'currency', label: 'Currency', width: 80, placeholder: 'USD' },
+              { name: 'currency', label: 'Currency', width: 80, placeholder: home },
               { name: 'quantity', label: 'Quantity', kind: 'number' },
               { name: 'unit', label: 'Unit', width: 80 },
               { name: 'memo', label: 'Line memo', width: 200 },

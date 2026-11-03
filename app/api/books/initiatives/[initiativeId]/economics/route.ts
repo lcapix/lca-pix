@@ -21,7 +21,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const id = parseId((await params).initiativeId);
     if (!Number.isFinite(id)) return bad(NOT_FOUND, 404);
     const raw: Record<string, unknown> = {};
-    for (const [k, v] of request.nextUrl.searchParams.entries()) raw[k] = INTS.has(k) ? (/^\d{1,2}$/.test(v) ? Number(v) : v) : v;
+    for (const [k, v] of request.nextUrl.searchParams.entries()) {
+      // The screen's client adds _t to every read so no cache answers it (lib/api-client.ts); it is not an input.
+      if (k === '_t') continue;
+      raw[k] = INTS.has(k) ? (/^\d{1,2}$/.test(v) ? Number(v) : v) : v;
+    }
     const parsed = parseBody(EconomicsQuery, raw);
     if (!parsed.ok) return bad(parsed.error);
     const economics = await withBooks(caller.userId, caller.org.org_id, (conn) => initiativeEconomics(conn, caller.org.org_id, id, parsed.data));

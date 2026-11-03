@@ -12,9 +12,10 @@
 import { useState } from 'react'
 import { BigValue, Button, Card, SectionLabel } from '@/components/lcapix/ds'
 import { ActionForm, useOptions } from './action-form'
+import { EconomicsPanel } from './economics-panel'
 import { booksDate, booksMoney, booksNumber, sumText } from '@/lib/books/format'
 import { BooksFrame } from './books-frame'
-import { BooksSection, words } from './books-shared'
+import { BooksSection, useBooksCurrency, words } from './books-shared'
 import { BooksTable } from './books-table'
 import { useBooksApi } from './use-books-api'
 
@@ -63,8 +64,9 @@ export function ProjectsPage() {
   const pos = useBooksApi<{ purchase_orders: PurchaseOrder[] }>('/api/books/purchase-orders')
   const obligations = useBooksApi<{ obligations: Obligation[] }>('/api/books/obligations')
   const all = list.data?.initiatives ?? []
-  const usd = all.filter((i) => i.currency === 'USD')
-  const [acting, setActing] = useState<{ kind: 'budget' | 'approve' | 'estimate' | 'saving'; initiative: Initiative } | { kind: 'close-po'; po: PurchaseOrder } | null>(null)
+  const home = useBooksCurrency()
+  const usd = all.filter((i) => i.currency === home)
+  const [acting, setActing] = useState<{ kind: 'budget' | 'approve' | 'estimate' | 'saving' | 'weigh'; initiative: Initiative } | { kind: 'close-po'; po: PurchaseOrder } | null>(null)
   const [choice, setChoice] = useState<{ budget: string; value_by: string; chosen: number[]; cost: string; value: string } | null>(null)
   const accountOpts = useOptions<{ account_id: number; account_number: string; account_name: string }>('/api/books/accounts', 'accounts', (a) => ({
     value: String(a.account_id),
@@ -85,11 +87,11 @@ export function ProjectsPage() {
           </Card>
           <Card>
             <SectionLabel>Their cost</SectionLabel>
-            <BigValue value={booksMoney(sumText(usd.map((i) => i.latest_revision?.total)))} />
+            <BigValue value={booksMoney(sumText(usd.map((i) => i.latest_revision?.total)), home)} />
           </Card>
           <Card>
             <SectionLabel>Savings planned a year</SectionLabel>
-            <BigValue value={booksMoney(sumText(usd.map((i) => i.savings.planned_per_year)))} />
+            <BigValue value={booksMoney(sumText(usd.map((i) => i.savings.planned_per_year)), home)} />
           </Card>
         </div>
       )}
@@ -130,9 +132,15 @@ export function ProjectsPage() {
               <Button size="small" onClick={() => setActing({ kind: 'saving', initiative: i })} aria-label={`Savings of ${i.initiative_name}`}>
                 Savings
               </Button>
+              <Button size="small" onClick={() => setActing({ kind: 'weigh', initiative: i })} aria-label={`Weigh ${i.initiative_name}`}>
+                Weigh
+              </Button>
             </div>,
           ])}
         />
+        {acting?.kind === 'weigh' && (
+          <EconomicsPanel key={acting.initiative.initiative_id} initiativeId={acting.initiative.initiative_id} currency={acting.initiative.currency} onClose={() => setActing(null)} />
+        )}
         {acting?.kind === 'budget' && (
           <ActionForm
             title={`A budget revision for ${acting.initiative.initiative_name}`}
@@ -241,7 +249,7 @@ export function ProjectsPage() {
                 options: ['improvement', 'capital', 'compliance', 'other'].map((k) => ({ value: k, label: k })),
               },
               { name: 'facility_id', label: 'Facility', kind: 'id', options: facilityOpts.options },
-              { name: 'currency', label: 'Currency', width: 80, placeholder: 'USD' },
+              { name: 'currency', label: 'Currency', width: 80, placeholder: home },
               { name: 'source', label: 'Source', required: true, width: 260 },
               { name: 'description', label: 'Description', width: 300 },
             ]}
@@ -337,7 +345,7 @@ export function ProjectsPage() {
             { name: 'initiative_id', label: 'Initiative', kind: 'id', options: initiativeOpts },
             { name: 'po_number', label: 'Order number', required: true },
             { name: 'po_date', label: 'Date', kind: 'date', required: true },
-            { name: 'currency', label: 'Currency', width: 80, placeholder: 'USD' },
+            { name: 'currency', label: 'Currency', width: 80, placeholder: home },
           ]}
           lines={{
             name: 'lines',
@@ -399,7 +407,7 @@ export function ProjectsPage() {
             { name: 'facility_id', label: 'Facility', kind: 'id', options: facilityOpts.options },
             { name: 'authority', label: 'Authority' },
             { name: 'amount', label: 'Amount', kind: 'money', required: true },
-            { name: 'currency', label: 'Currency', width: 80, placeholder: 'USD' },
+            { name: 'currency', label: 'Currency', width: 80, placeholder: home },
             { name: 'every_months', label: 'Every (months)', kind: 'number', width: 110 },
             { name: 'starts_on', label: 'From', kind: 'date', required: true },
             { name: 'ends_on', label: 'To', kind: 'date' },

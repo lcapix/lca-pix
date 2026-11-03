@@ -84,6 +84,7 @@ const CATEGORY_BY_NUMBER: Readonly<Record<string, CostCategory>> = {
   '6700': 'bad_debts',
   '7000': 'interest',
   '7100': 'other',
+  '7150': 'other',
   '8000': 'income_tax',
 }
 
@@ -132,6 +133,8 @@ const CASH_FLOW_BY_NUMBER: Readonly<Record<string, CashFlowClass>> = {
   '3100': 'financing',
   '5800': 'non_cash_expense',
   '6500': 'non_cash_expense',
+  // A disposal's gain or loss is not operating cash: the indirect method takes it out, and the proceeds are investing.
+  '7150': 'gain_or_loss',
 }
 
 const debit = (type: AccountType) => type === 'asset' || type === 'expense'
@@ -208,6 +211,8 @@ export const STARTING_CHART: readonly StartingAccount[] = [
 
   a('7000', 'Interest expense', 'expense', 'InterestExpense'),
   a('7100', 'Other income and expense', 'expense', 'OtherNonoperatingIncomeExpense'),
+  // The asset register's disposals (a gain is a credit here); reported on 7100's line.
+  a('7150', 'Gain or loss on disposal of assets', 'expense', 'OtherNonoperatingIncomeExpense'),
 
   a('8000', 'Income tax', 'expense', 'IncomeTaxExpenseBenefit'),
 ]

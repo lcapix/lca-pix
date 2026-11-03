@@ -15,7 +15,7 @@
 
 import { z } from 'zod'
 import { money, toDb, type Money } from '@/lib/exact-money'
-import { BooksError, type Conn } from '@/lib/ledger/books'
+import { BooksError, orgCurrency, type Conn } from '@/lib/ledger/books'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -75,7 +75,7 @@ export async function addObligation(conn: Conn, orgId: number, userId: number, b
     `INSERT INTO obligations (org_id, facility_id, obligation_name, kind, authority, amount, currency, every_months, starts_on, ends_on, end_basis, recovered, recovered_basis, account_id, source, created_by)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      orgId, facility, b.obligation_name, b.kind, b.authority ?? null, toDb(amount, 2), b.currency ?? 'USD', b.every_months ?? null, b.starts_on,
+      orgId, facility, b.obligation_name, b.kind, b.authority ?? null, toDb(amount, 2), b.currency ?? (await orgCurrency(conn, orgId)), b.every_months ?? null, b.starts_on,
       b.ends_on ?? null, b.end_basis ?? null, toDb(recovered, 2), b.recovered_basis ?? null, b.account_id ?? null, b.source, userId,
     ],
   )

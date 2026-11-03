@@ -104,7 +104,9 @@ describe("Pub 946's straight line: $5,100 over 17 years", () => {
     // December's $25.00 was posted; 15 of 31 days is $12.10, so $12.90 comes back: 300.00 - 12.90 = 287.10.
     expect(out).toMatchObject({ accumulated: '287.10', proceeds: '0.00', loss: '4812.90' });
     expect([await balance('1500'), await balance('1510')]).toEqual(['0.00', '0.00']);
-    expect(await balance('7100')).toBe('4812.90');
+    // On 7150, the disposal account the cash-flow statement takes out of operating cash (migrate-227).
+    expect(await balance('7150')).toBe('4812.90');
+    expect(await balance('7100')).toBe('0');
     await expect(inBooks(() => disposeAsset(c(), orgId, asset, { disposed_on: '2024-12-20', proceeds: '0.00' }))).rejects.toThrow(/already disposed/);
   });
 });

@@ -2,6 +2,8 @@
  * Cash-flow statement (Phase 9c). Two published examples, entered as entries.
  * Dells Company is CC BY 4.0 (Edwards and Hermanson, via Lumen). Chase General's
  * figures are its FY2014 Form 10-K on EDGAR (the statement and the reconciliation).
+ * A disposal through the asset register (pilot fix, 2026-11-03) uses IRS
+ * Publication 946's $5,100 asset, sold in its first month for $6,000.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { connect } from './support/db'
@@ -11,6 +13,7 @@ import { cashFlow } from '@/lib/ledger/cash-flow'
 import { openFiscalYear, postEntry, seedChart, type LineInput } from '@/lib/ledger/books'
 import { addBankAccount, addParty, ensureControlAccounts, enterBill, recordPayment } from '@/lib/ledger/payables'
 import { seedSite } from '@/lib/ledger/sites'
+import { addAsset, disposeAsset } from '@/lib/costing/assets'
 import { figures, streamCents, WV0661 } from '../fixtures/wv0661'
 
 type Conn = Awaited<ReturnType<typeof connect>>
@@ -316,4 +319,22 @@ describe('cash flow', () => {
       })
     })
   })
+
+  it("an asset sold at a gain through the register: the gain leaves operating cash, the proceeds are investing, and the methods agree", async () => {
+    await tx(async () => {
+      const { orgId, userId } = await world('disposal-gain')
+      await openFiscalYear(conn as any, orgId, 2024)
+      const cash = await idOf(orgId, '1000')
+      const equipment = await idOf(orgId, '1500')
+      await post(orgId, '2024-01-01', 'Bought the asset (IRS Publication 946, $5,100)', [[equipment, '5100.00', '0.00'], [cash, '0.00', '5100.00']])
+      const assetId = await addAsset(conn as any, orgId, userId, {
+        asset_name: 'IRS Publication 946 asset', acquired_on: '2024-01-01', cost: '5100.00', method: 'straight_line', life_months: 204,
+      })
+      const out = await disposeAsset(conn as any, orgId, assetId, { disposed_on: '2024-01-15', proceeds: '6000.00', proceeds_account_id: cash })
+      expect(out).toHaveProperty('gain')
+      const [s] = await cashFlow(conn as any, orgId, '2024-01-01', '2024-12-31')
+      expect(s).toMatchObject({ operating: '0.00', investing: '900.00', financing: '0.00', change_in_cash: '900.00', methods_differ_by: '0.00', difference: '0.00' })
+    })
+  })
 })
+

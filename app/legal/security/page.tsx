@@ -30,9 +30,10 @@ export default function SecurityPage() {
         <li>Passwords are hashed with bcrypt and are never stored as written.</li>
         <li>Optional Google sign-in, with state and PKCE checks and a verified email address.</li>
         <li>
-          A session lasts 1 hour without use and 24 hours at most. It stops working when the password
-          changes. Signing out ends that session on the server and expires the auth cookies. A copy of
-          the token kept elsewhere stops working too.
+          A session lasts 1 hour without use and 24 hours at most. Signing out ends that session on the
+          server and expires the auth cookies; a copy of the token kept elsewhere stops working too. A
+          password cannot be changed from the application yet; when one is changed, every session issued
+          before the change stops working.
         </li>
         <li>Sign-in attempts are limited to 5 a minute, and new accounts to 3 an hour from one address.</li>
       </ul>
@@ -49,7 +50,7 @@ export default function SecurityPage() {
 
       <h2>4. How the application is built and checked</h2>
       <ul>
-        <li>Every change is type-checked and tested, and checked for leaked secrets, before it is released.</li>
+        <li>Every change is tested, checked for new type errors and scanned for leaked secrets before it is released.</li>
         <li>Uploads are limited to known file types, checked by their content as well as their name, and by size.</li>
         <li>Costly actions (runs, file reads, AI narration, rate look-ups) are limited per person.</li>
         <li>

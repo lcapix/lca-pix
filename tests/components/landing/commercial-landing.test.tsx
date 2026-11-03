@@ -30,9 +30,16 @@ describe('landing', () => {
   it('makes no claim the code does not back (D10)', () => {
     const { container } = render(<CommercialLanding />)
     const text = (container.textContent ?? '').toLowerCase()
-    for (const claim of ['Book a demo', 'templates', 'approval', 'Published v', 'Portfolio', 'organisation library', 'ledger', 'forecast', 'utility bill', 'invoice']) {
+    // The ledger, forecast, utility bills, invoices and their approval are built (V2 Books; the landing
+    // names them since 2026-11-03), so they left this list.
+    for (const claim of ['Book a demo', 'templates', 'Published v', 'Portfolio', 'organisation library']) {
       expect(text.includes(claim.toLowerCase()), claim).toBe(false)
     }
+  })
+
+  it("names the plant's books", () => {
+    render(<CommercialLanding />)
+    expect(screen.getByRole('heading', { level: 2, name: 'Your books, read for cost and carbon.' })).toBeTruthy()
   })
 
   it('says nothing of the classroom or the sample study', () => {

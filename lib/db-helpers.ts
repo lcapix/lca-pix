@@ -54,9 +54,26 @@ export async function execute(
   }
 }
 
+// Refusals the route answers itself with a 4xx: a rule the books keep, a
+// stock or membership rule, a database constraint (duplicate, missing
+// reference, check) or a value it cannot read. Named, not instanceof, so
+// this file needs none of the modules that throw them.
+const REFUSALS = new Set(['BooksError', 'DuplicateDocument', 'OpeningError', 'StockError', 'MemberError', 'AuthError'])
+const REFUSED_STATES = new Set(['22P02', '22007', '22008'])
+
+/** True for a refusal: rolled back like any error, but not raised as an alert. */
+export function isRefusal(error: unknown): boolean {
+  const e = error as { name?: unknown; sqlState?: unknown } | null
+  if (!e || typeof e !== 'object') return false
+  if (typeof e.name === 'string' && REFUSALS.has(e.name)) return true
+  return typeof e.sqlState === 'string' && (e.sqlState.startsWith('23') || REFUSED_STATES.has(e.sqlState))
+}
+
 /**
  * Execute multiple queries in a transaction
- * Automatically commits on success, rolls back on error
+ * Automatically commits on success, rolls back on error. A refusal (above)
+ * rolls back quietly; anything else is logged, and in production every
+ * console.error is an alert (lib/observability/console-json.ts).
  */
 export async function transaction<T>(
   callback: (connection: PoolConnection) => Promise<T>
@@ -70,7 +87,7 @@ export async function transaction<T>(
     return result;
   } catch (error) {
     await connection.rollback();
-    console.error('Transaction error:', error);
+    if (!isRefusal(error)) console.error('Transaction error:', error);
     throw error;
   } finally {
     connection.release();

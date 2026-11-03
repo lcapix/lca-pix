@@ -204,6 +204,12 @@ export function cents(v: unknown, what: string): Money {
   return m
 }
 
+/** The organisation's books currency (org_settings.currency); what a document or entry takes when it names none. */
+export async function orgCurrency(conn: Conn, orgId: number): Promise<string> {
+  const [s] = await rowsOf(conn, `SELECT currency FROM org_settings WHERE org_id = ?`, [orgId])
+  return String(s?.currency ?? 'USD').trim().toUpperCase()
+}
+
 /**
  * Post one balanced entry; returns its id. The database dates it into its
  * period, refuses a closed one (unless the named role gives a reason), and
@@ -211,7 +217,9 @@ export function cents(v: unknown, what: string): Money {
  */
 export async function postEntry(conn: Conn, orgId: number, input: EntryInput): Promise<number> {
   if (!input.lines.length) throw new BooksError('An entry needs at least two lines.')
-  const lines = input.lines.map((l, i) => ({ ...l, debit: cents(l.debit, `line ${i + 1} debit`), credit: cents(l.credit, `line ${i + 1} credit`) }))
+  // A line that names no currency is in the books' own (not always USD).
+  const home = input.lines.some((l) => !l.currency) ? await orgCurrency(conn, orgId) : 'USD'
+  const lines = input.lines.map((l, i) => ({ ...l, currency: l.currency ?? home, debit: cents(l.debit, `line ${i + 1} debit`), credit: cents(l.credit, `line ${i + 1} credit`) }))
   // Checked here too, so the person hears which currency is off before the database refuses at commit.
   for (const cur of new Set(lines.map((l) => (l.currency ?? 'USD').toUpperCase()))) {
     const of = lines.filter((l) => (l.currency ?? 'USD').toUpperCase() === cur)
