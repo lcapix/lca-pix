@@ -73,27 +73,16 @@ export function buildApplyFlows(args: {
 }
 
 /**
- * Notes the reviewer kept (item 4), plus their unmapped-column role
- * decisions (item 3), so nothing is silently dropped and choices persist.
- * A column left on 'ignore' (or with no role) adds no note.
+ * The notes the reviewer kept (item 4). A column's role is no longer a note:
+ * the file is read again with it (lib/ingest/column-roles.ts).
  */
-export function buildOutNotes(
-  notes: string[],
-  dismissedNotes: Set<number>,
-  columnRoles: Record<string, string>,
-): string[] {
-  const keptNotes = notes.filter((_, i) => !dismissedNotes.has(i))
-  const roleNotes = Object.entries(columnRoles)
-    .filter(([, role]) => role && role !== 'ignore')
-    .map(
-      ([col, role]) =>
-        `Column "${col}": marked as ${role} at review, kept until a reader maps it.`,
-    )
-  return [...keptNotes, ...roleNotes]
+export function buildOutNotes(notes: string[], dismissedNotes: Set<number>): string[] {
+  return notes.filter((_, i) => !dismissedNotes.has(i))
 }
 
 /**
- * The apply body. Appending (a target case is set): the target case, the
+ * The apply body, with the reader's held lines (a BOM count with no weight)
+ * either way. Appending (a target case is set): the target case, the
  * default step, the flows and every cost with its own placed step (null when
  * it has none; the server falls back to the document step, then the default). Creating: the project, the case name (blank falls back to the plan's),
  * the plan's nodes, the flows and the plan's costs as they are.
@@ -140,6 +129,7 @@ export function buildApplyBody(args: {
           attach_component_id: placement[costKey(c, i)] ?? null,
         })),
         notes,
+        held: plan.held ?? [],
       }
     : {
         project_id: Number(projectId),
@@ -148,6 +138,7 @@ export function buildApplyBody(args: {
         flows,
         costs,
         notes,
+        held: plan.held ?? [],
       }
 }
 

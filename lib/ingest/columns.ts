@@ -1,7 +1,7 @@
 // Surface spreadsheet columns a connector did NOT map, so no data is silently
 // lost. A structured connector recognises a handful of columns by header; every
 // other column becomes a review note (with a sample value) telling the user
-// exactly what was left on the table, so they can ask us to map it.
+// exactly what was left on the table; the review's Columns card gives it a role.
 
 export function unmappedColumnNotes(
   rows: Array<Record<string, unknown>>,
@@ -23,8 +23,14 @@ export function unmappedColumnNotes(
     }
     notes.push(
       `Column "${h}" was read but not mapped${sample ? ` (e.g. "${sample.slice(0, 40)}")` : ''}` +
-        `. If it holds material, quantity, unit, cost or sub-assembly data, give it a role below; nothing in it is lost.`,
+        `. Give it a role under Columns and read the file again, or keep it as data; nothing in it is lost.`,
     );
   }
   return notes;
+}
+
+/** One note naming the columns a person set aside (Ignore), or null when none were. */
+export function ignoredColumnsNote(roles: Record<string, string>): string | null {
+  const ignored = Object.entries(roles).filter(([, r]) => r === 'ignore').map(([h]) => `"${h}"`)
+  return ignored.length ? `Not read, by your column roles: ${ignored.join(', ')}.` : null
 }

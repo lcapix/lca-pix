@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest'
 
 import type { IngestPlan, MappedFlow } from '@/lib/ingest/maplca'
 import {
-  COLUMN_ROLES,
   costKey,
   countUnplaced,
   flowKey,
@@ -11,7 +10,6 @@ import {
   parseNotes,
   remainingNoteCount,
   remainingReviewCount,
-  rolesFor,
   type FlowEdit,
 } from '@/lib/import/review'
 
@@ -39,23 +37,6 @@ const plan = (over: Partial<IngestPlan> = {}): IngestPlan => ({
   review: [],
   notes: [],
   ...over,
-})
-
-describe('rolesFor', () => {
-  it('offers every role for a BOM', () => {
-    expect(rolesFor('bom')).toBe(COLUMN_ROLES)
-    expect(rolesFor('bom').map(([v]) => v)).toEqual([
-      'ignore', 'note', 'material', 'quantity', 'unit', 'cost', 'subassembly',
-    ])
-  })
-
-  it('offers only ignore / keep as a note for any other connector', () => {
-    expect(rolesFor('routing')).toEqual([
-      ['ignore', 'Ignore'],
-      ['note', 'Keep as a note'],
-    ])
-    expect(rolesFor('equipment')).toEqual(rolesFor('routing'))
-  })
 })
 
 describe('parseNote / parseNotes', () => {

@@ -210,7 +210,7 @@ describe('apply body with review edits', () => {
       notes: [],
       steps: { nodes: out, finalName, nodeActions },
     })
-    expect(Object.keys(body)).toEqual(['target_case_id', 'attach_component_id', 'nodes', 'node_actions', 'flows', 'costs', 'notes'])
+    expect(Object.keys(body)).toEqual(['target_case_id', 'attach_component_id', 'nodes', 'node_actions', 'flows', 'costs', 'notes', 'held'])
     const withModes: any = buildApplyBody({
       plan, projectId: '4', caseName: '', targetCaseId: 12, attachComponentId: null, placement: {}, flows: [], notes: [],
       steps: { nodes: out, finalName, nodeActions }, costModes: { '3|labor_cost': 'keep' },

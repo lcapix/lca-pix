@@ -17,7 +17,8 @@
 
 import type { IngestCost, IngestFlow, IngestNode, ProcessModel } from './schema';
 import { ENERGY_RATES } from '@/lib/integrations/reference-rates';
-import { unmappedColumnNotes } from './columns';
+import { ignoredColumnsNote, unmappedColumnNotes } from './columns';
+import { describeColumns, keptHeaders, keptValues, namedFields, type ColumnRoles } from './column-roles';
 import { parseQuantity } from './parse-values';
 
 export interface EquipmentColumnMap {
@@ -46,12 +47,12 @@ export function isEquipmentHeader(h: string): boolean {
   return ORDER.some((f) => HEADER_PATTERNS[f].test(s));
 }
 
-/** Detect which spreadsheet columns hold which equipment field, by header text. */
-export function detectEquipmentColumns(headers: string[]): EquipmentColumnMap {
-  const map: EquipmentColumnMap = {};
+/** Detect which spreadsheet columns hold which equipment field: a person's roles first, then by header text. */
+export function detectEquipmentColumns(headers: string[], roles: ColumnRoles = {}): EquipmentColumnMap {
+  const map: EquipmentColumnMap = namedFields(roles) as EquipmentColumnMap;
   for (const h of headers) {
     const key = String(h ?? '').trim();
-    if (!key || key.startsWith('__')) continue;
+    if (!key || key.startsWith('__') || roles[h]) continue;
     const field = ORDER.find((f) => !map[f] && HEADER_PATTERNS[f].test(key));
     if (field) map[field] = h;
   }
@@ -74,6 +75,9 @@ export interface EquipmentOptions {
   /** Power unit named in a header ("Rated power (hp)"), from the sheet reader. */
   powerHints?: Record<string, string>;
   decimalComma?: boolean;
+  /** Roles a person gave the columns, at review or in a saved map. */
+  roles?: ColumnRoles;
+  rolesFrom?: 'saved' | 'review';
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -89,7 +93,9 @@ export function structureEquipment(
   opts: EquipmentOptions,
 ): ProcessModel {
   const headers = rows.length ? Object.keys(rows[0]).filter((h) => !h.startsWith('__')) : [];
-  const cols = detectEquipmentColumns(headers);
+  const roles = opts.roles ?? {};
+  const cols = detectEquipmentColumns(headers, roles);
+  const kept = keptHeaders(roles);
   const dc = !!opts.decimalComma;
   const loc = `Equipment list ${docName}`;
   const rate = ENERGY_RATES.electricity_industrial;
@@ -120,6 +126,7 @@ export function structureEquipment(
   let noLoad = 0;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
+    const values = keptValues(r, kept);
     const rowNo = Number(r.__row) || i + 2;
     const cell = (c?: string) => (c ? String(r[c] ?? '').trim() : '');
     const wc = cell(cols.workCenter);
@@ -173,6 +180,7 @@ export function structureEquipment(
         unit: 'kWh',
         provenance: prov,
         label: `${name}: ${basis}`,
+        ...(values ? { kept: values } : {}),
         attach_component_id: s.id,
       });
       const amount = round(kwh * rate.rate, 2);
@@ -206,7 +214,9 @@ export function structureEquipment(
   if (idle.length && flows.length) {
     notes.push(`No machine on the list for: ${idle.map((s) => s.name).join(', ')}. These steps get no machine energy (manual work, or a machine missing from the list).`);
   }
-  notes.push(...unmappedColumnNotes(rows, Object.values(cols)));
+  notes.push(...unmappedColumnNotes(rows, [...Object.values(cols), ...Object.keys(roles)]));
+  const ignored = ignoredColumnsNote(roles);
+  if (ignored) notes.push(ignored);
 
   return {
     product_name: product,
@@ -216,5 +226,6 @@ export function structureEquipment(
     costs,
     source_docs: [docName],
     notes,
+    columns: describeColumns(rows, headers, { ...cols }, roles, opts.rolesFrom ?? 'review'),
   };
 }

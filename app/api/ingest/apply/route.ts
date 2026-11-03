@@ -53,6 +53,13 @@ const provenance = z
   .object({ doc: z.string().max(1000), locator: z.string().max(1000).optional(), snippet: z.string().max(5000).optional() })
   .passthrough();
 
+// Columns a person kept as data at review: header → value, on the line it was read with.
+const keptSchema = z
+  .record(z.string().max(255), z.string().max(500))
+  .refine((r) => Object.keys(r).length <= 100, { message: 'At most 100 kept columns' })
+  .optional();
+const sourceValues = (k?: Record<string, string>) => (k && Object.keys(k).length ? JSON.stringify(k) : null);
+
 const nodeSchema = z
   .object({
     name: text(K.component_name.max).min(1),
@@ -62,6 +69,7 @@ const nodeSchema = z
     quantity: bounded(QTY_MAX).nullable().optional(),
     unit: text(K.unit.max).nullable().optional(),
     provenance: provenance.optional(),
+    kept: keptSchema,
   })
   .passthrough();
 
@@ -75,8 +83,24 @@ const flowSchema = z
     unit: text(COLUMN_LIMITS.flows.unit.max),
     provenance: z.string().max(1000).nullable().optional(),
     attach_component_id: optionalId,
+    kept: keptSchema,
   })
   .passthrough();
+
+// A line the reader held for a person to finish (a BOM count with no weight):
+// kept on the case's Held lines, never dropped.
+const heldSchema = z
+  .object({
+    node: text(255).optional().default(''),
+    substance_text: text(500),
+    reason: z.literal('no_mass'),
+    quantity: z.number().finite().nullable(),
+    unit: text(COLUMN_LIMITS.flows.unit.max),
+    provenance: provenance.optional(),
+    label: text(500).optional(),
+    kept: keptSchema,
+  })
+  .strict();
 
 const costSchema = z
   .object({
@@ -97,6 +121,7 @@ const bodySchema = z.object({
   flows: z.array(flowSchema).max(20000).optional().default([]),
   costs: z.array(costSchema).max(20000).optional().default([]),
   notes: z.array(z.string().max(5000)).max(1000).optional().default([]),
+  held: z.array(heldSchema).max(20000).optional().default([]),
   target_case_id: optionalId,
   attach_component_id: optionalId,
   // Append mode: the reviewer's decision for each step the document describes,
@@ -182,6 +207,21 @@ export async function POST(request: NextRequest) {
     const flows = body.flows as unknown as MappedFlow[];
     const costs = body.costs as unknown as IngestCost[];
     const notes: string[] = body.notes;
+    // The reader's held lines (a BOM count with no weight), as the case keeps them.
+    const heldByReader = (appending: boolean): HeldLine[] =>
+      body.held.map((h) => ({
+        kind: 'flow',
+        reason: 'no_mass',
+        // Appended, the reader's step is only its placeholder: the step is
+        // picked when the line is finished.
+        step_name: appending ? null : h.node || null,
+        substance_text: h.substance_text,
+        direction: 'input',
+        quantity: h.quantity,
+        unit: h.unit || null,
+        provenance: h.provenance ? [h.provenance.doc, h.provenance.locator].filter(Boolean).join(' · ') : null,
+        source_values: h.kept ?? null,
+      }));
 
     const targetCaseId = body.target_case_id;
     // Append mode: what the reviewer decided to do with each step the document
@@ -244,6 +284,7 @@ export async function POST(request: NextRequest) {
         heldLines.push({
           kind: 'flow', reason, step_name: f.node || null, substance_text: f.substance_text, substance_id: f.substance_id ?? null,
           direction: f.direction, quantity: f.quantity, unit: f.unit, provenance: f.provenance ?? null,
+          source_values: f.kept ?? null,
         });
       const appendResult = await transaction(async (conn) => {
         let applied = 0;
@@ -286,8 +327,8 @@ export async function POST(request: NextRequest) {
           const [res] = await conn.query<any>(
             `INSERT INTO component
                (case_id, parent_component_id, component_name, component_type, hierarchy_level,
-                quantity, unit, description)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                quantity, unit, description, source_values)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)`,
             [
               targetCaseId,
               parentId ?? attachComponentId ?? null,
@@ -297,6 +338,7 @@ export async function POST(request: NextRequest) {
               n.quantity ?? 1,
               n.unit ?? 'unit',
               n.description ?? null,
+              sourceValues(n.kept),
             ]
           );
           const newId = Number(res.insertId);
@@ -358,8 +400,8 @@ export async function POST(request: NextRequest) {
           }
           await conn.query(
             `INSERT INTO flows
-               (component_id, substance_id, flow_type, quantity, unit, is_driver, driver_description)
-             VALUES (?, ?, ?, ?, ?, 1, ?)`,
+               (component_id, substance_id, flow_type, quantity, unit, is_driver, driver_description, source_values)
+             VALUES (?, ?, ?, ?, ?, 1, ?, ?::jsonb)`,
             [
               target,
               f.substance_id,
@@ -367,6 +409,7 @@ export async function POST(request: NextRequest) {
               f.quantity,
               f.unit,
               f.provenance ? `ingested: ${f.provenance}`.slice(0, 255) : null,
+              sourceValues((f as any).kept),
             ]
           );
           applied++;
@@ -454,6 +497,7 @@ export async function POST(request: NextRequest) {
           ]
         );
 
+        heldLines.push(...heldByReader(true));
         const heldKept = await recordHeldLines(conn, targetCaseId, userId, heldLines);
 
         return {
@@ -533,6 +577,7 @@ export async function POST(request: NextRequest) {
       heldLines.push({
         kind: 'flow', reason, step_name: f.node || null, substance_text: f.substance_text, substance_id: f.substance_id ?? null,
         direction: f.direction, quantity: f.quantity, unit: f.unit, provenance: f.provenance ?? null,
+        source_values: f.kept ?? null,
       });
 
     const result = await transaction(async (conn) => {
@@ -580,8 +625,8 @@ export async function POST(request: NextRequest) {
         const [compIns]: any = await conn.query(
           `INSERT INTO component
              (case_id, parent_component_id, component_name, component_type,
-              hierarchy_level, description, quantity, unit)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              hierarchy_level, description, quantity, unit, source_values)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)`,
           [
             caseId,
             n.parent ? (idByName.get(n.parent) ?? null) : null,
@@ -593,6 +638,7 @@ export async function POST(request: NextRequest) {
             }`.trim() || null,
             n.quantity ?? 1.0,
             n.unit ?? 'unit',
+            sourceValues(n.kept),
           ]
         );
         idByName.set(n.name, compIns.insertId);
@@ -659,8 +705,8 @@ export async function POST(request: NextRequest) {
         }
         await conn.query(
           `INSERT INTO flows
-             (component_id, substance_id, flow_type, quantity, unit, is_driver, driver_description)
-           VALUES (?, ?, ?, ?, ?, 1, ?)`,
+             (component_id, substance_id, flow_type, quantity, unit, is_driver, driver_description, source_values)
+           VALUES (?, ?, ?, ?, ?, 1, ?, ?::jsonb)`,
           [
             componentId,
             f.substance_id,
@@ -668,6 +714,7 @@ export async function POST(request: NextRequest) {
             f.quantity,
             f.unit,
             f.provenance ? `ingested: ${f.provenance}`.slice(0, 255) : null,
+            sourceValues((f as any).kept),
           ]
         );
         applied++;
@@ -703,6 +750,7 @@ export async function POST(request: NextRequest) {
         ]);
       }
 
+      heldLines.push(...heldByReader(false));
       const heldKept = await recordHeldLines(conn, caseId, userId, heldLines);
 
       return { caseId, caseName: uniqueName, components: idByName.size, applied, held, heldKept, costNodes: costByNode.size };

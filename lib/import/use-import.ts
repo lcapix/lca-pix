@@ -11,6 +11,7 @@ import { toast } from 'sonner'
 import { useShellStore } from '@/lib/shell/use-shell'
 
 import type { IngestPlan } from '@/lib/ingest/maplca'
+import { isStructuredConnector, type ColumnRoles } from '@/lib/ingest/column-roles'
 import { getDocType } from '@/lib/ingest/doc-types'
 import { authHeaders } from '@/lib/import/auth-headers'
 import {
@@ -165,11 +166,18 @@ export function useImport(projectId: string, router: ImportRouter) {
   // with two "70. Final assembly" and double the hours.
   const [stepActions, setStepActions] = useState<Record<string, StepAction>>({})
 
-  // Review interactivity (items 3, 4): dismiss individual notes / review lines,
-  // and assign a role to an unmapped column so it is acknowledged not dropped.
+  // Review interactivity (item 4): dismiss individual notes / review lines.
   const [dismissedNotes, setDismissedNotes] = useState<Set<number>>(new Set())
   const [dismissedReview, setDismissedReview] = useState<Set<number>>(new Set())
-  const [columnRoles, setColumnRoles] = useState<Record<string, string>>({})
+  // Column roles (step 2d): the roles a person gives the file's columns, the
+  // ones the plan on screen was read with, which saved map (if any) read it,
+  // and whether Apply also saves the roles for the next file with these columns.
+  const [columnRoles, setColumnRoles] = useState<ColumnRoles>({})
+  const [readRoles, setReadRoles] = useState<ColumnRoles>({})
+  const [columnMap, setColumnMap] = useState<ColumnMapUsed | null>(null)
+  const [rememberMap, setRememberMap] = useState(true)
+  // Reading again from the review keeps the review on screen while it reads.
+  const [rereading, setRereading] = useState(false)
 
   // Project-level intake status (item 10): which layers this project already has
   // across ALL its cases, and which are still missing anywhere — a running
@@ -384,7 +392,7 @@ export function useImport(projectId: string, router: ImportRouter) {
   const doc = getDocType(connector)
   const isLLM = isLLMImport(doc, connector, file)
 
-  const preview = async () => {
+  const preview = async (roles: ColumnRoles | null = null, again = false) => {
     const invalid = previewValidationError({ hasFile: !!file, connector, plantId, targetCaseId })
     if (invalid !== null || !file) {
       setError(invalid)
@@ -397,14 +405,15 @@ export function useImport(projectId: string, router: ImportRouter) {
       setError(tooLarge)
       return
     }
-    setPhase('previewing')
+    if (again) setRereading(true)
+    else setPhase('previewing')
     setError(null)
     setReadFailure(null)
     setIdHints([])
     try {
       const fd = new FormData()
       fd.append('file', file)
-      for (const [name, value] of previewFields({ connector, plantId, lotSize, targetCaseId })) {
+      for (const [name, value] of previewFields({ connector, plantId, lotSize, targetCaseId, projectId, columnRoles: roles })) {
         fd.append(name, value)
       }
       const r = await fetch('/api/ingest/preview', {
@@ -427,7 +436,8 @@ export function useImport(projectId: string, router: ImportRouter) {
               : `The file could not be read (the server answered ${r.status}). Try again.`),
         )
         if (Array.isArray(d?.matching_ids)) setIdHints(d.matching_ids)
-        setPhase('pick')
+        setRereading(false)
+        if (!again) setPhase('pick')
         return
       }
       setReadsTick((t) => t + 1)
@@ -441,12 +451,20 @@ export function useImport(projectId: string, router: ImportRouter) {
       setFlowModes({})
       setDismissedNotes(new Set())
       setDismissedReview(new Set())
-      setColumnRoles({})
+      // The roles the file was read with (a saved map's, or the ones just sent).
+      const given: ColumnRoles = {}
+      for (const c of p.columns ?? []) if (c.how === 'saved' || c.how === 'review') given[c.header] = c.role
+      setColumnRoles(given)
+      setReadRoles(given)
+      setColumnMap(d.column_map ?? null)
+      setRememberMap(true)
       setDroppedSteps(new Set())
+      setRereading(false)
       setPhase('review')
     } catch (e: any) {
       setError(e?.message || 'Preview failed')
-      setPhase('pick')
+      setRereading(false)
+      if (!again) setPhase('pick')
     }
   }
 
@@ -478,7 +496,7 @@ export function useImport(projectId: string, router: ImportRouter) {
     setError(null)
     try {
       const flows = buildApplyFlows({ plan, edits, appending, placement: lineSteps.placement, attachComponentId, finalName })
-      const outNotes = buildOutNotes(plan.notes, dismissedNotes, columnRoles)
+      const outNotes = buildOutNotes(plan.notes, dismissedNotes)
       const built = buildApplyBody({
         plan,
         projectId,
@@ -525,6 +543,27 @@ export function useImport(projectId: string, router: ImportRouter) {
       }
       setPhase('done')
       toast.success(appliedMessage(appending, d.case_name))
+      // Remember the roles the file was read with, for the next file with these columns.
+      if (rememberMap && columnMap?.source === 'review' && isStructuredConnector(connector)) {
+        try {
+          const mr = await fetch(`/api/projects/${projectId}/column-maps`, {
+            method: 'PUT',
+            headers: authHeaders(),
+            // Every column as it was read: a column read by its own name keeps
+            // that role, one left unread is saved as Ignore (the card says so).
+            body: JSON.stringify({
+              connector,
+              headers: columnMap.headers,
+              roles: Object.fromEntries((plan.columns ?? []).map((c) => [c.header, c.role || 'ignore'])),
+              source_file: file?.name ?? null,
+            }),
+          })
+          if (mr.ok) toast.success('Column roles saved for the next file with these columns')
+          else toast.error(`The column roles were not saved: ${(await mr.json().catch(() => ({})))?.error ?? mr.status}`)
+        } catch {
+          toast.error('The column roles were not saved (network error)')
+        }
+      }
       // A new case changes the project's counts in the sidebar.
       if (!appending) void useShellStore.getState().refresh()
 
@@ -586,7 +625,36 @@ export function useImport(projectId: string, router: ImportRouter) {
   const dismissReview = (i: number) => setDismissedReview((s) => new Set(s).add(i))
   const dismissNote = (noteIndex: number) => setDismissedNotes((s) => new Set(s).add(noteIndex))
   const setColumnRole = (column: string, role: string) =>
-    setColumnRoles((r) => ({ ...r, [column]: role }))
+    setColumnRoles((r) => {
+      const next = { ...r }
+      if (role) next[column] = role
+      else delete next[column]
+      return next
+    })
+  // Whether the roles on screen differ from the ones the plan was read with.
+  const rolesChanged = JSON.stringify(sortedRoles(columnRoles)) !== JSON.stringify(sortedRoles(readRoles))
+  /** Read the file again with the roles on screen (an explicit button, never on change). */
+  const readAgain = () => preview(columnRoles, true)
+  /** Forget the saved map this file was read with, then read it again without it. */
+  const forgetMap = async () => {
+    if (!columnMap || !isStructuredConnector(connector)) return
+    try {
+      const r = await fetch(`/api/projects/${projectId}/column-maps`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+        body: JSON.stringify({ connector, headers: columnMap.headers }),
+      })
+      if (!r.ok) {
+        toast.error(`The map was not forgotten: ${(await r.json().catch(() => ({})))?.error ?? r.status}`)
+        return
+      }
+    } catch {
+      toast.error('The map was not forgotten (network error)')
+      return
+    }
+    toast.success('Map forgotten. Reading the file again without it.')
+    await preview(null, true)
+  }
 
   const startOver = () => {
     setPlan(null)
@@ -628,14 +696,16 @@ export function useImport(projectId: string, router: ImportRouter) {
     attachComponentId, setAttachComponentId, placeSteps, projectStatus,
     downloadTemplate,
     // Phase and plan.
-    phase, plan, error, idHints, preview, readFailure, readsLeft, droppedSteps, toggleDropStep,
+    // A click handler passes its event: the pick step reads with no roles.
+    phase, plan, error, idHints, preview: () => preview(null), readFailure, readsLeft, droppedSteps, toggleDropStep,
     // Review.
     caseName, setCaseName, edits, setFlowEdit, chooseStep, unplacedCount, appendWaiting,
     placement: lineSteps.placement, placementWhy: lineSteps.why, newStep: lineSteps.newStep,
     nodeEdits, setNodeEdit, stepActions, chooseStepAction, targetComponents,
     costClashes, costModeOf, setCostMode, flowClashes, flowModeOf, setFlowMode, existingFlowsError,
     unmappedColumns, plainNotes, dismissedNotes, dismissNote, dismissedReview, dismissReview,
-    columnRoles, setColumnRole, apply, startOver,
+    columnRoles, setColumnRole, rolesChanged, readAgain, rereading, columnMap, rememberMap, setRememberMap, forgetMap,
+    apply, startOver,
     // Done, and navigation.
     applied, completeness, addAnotherDocument, startNewCase, openCase, goBack,
   }
@@ -643,3 +713,17 @@ export function useImport(projectId: string, router: ImportRouter) {
 
 /** What useImport returns. */
 export type ImportController = ReturnType<typeof useImport>
+
+/** The column map a read used, as POST /api/ingest/preview returns it. */
+export interface ColumnMapUsed {
+  connector: string
+  headers: string[]
+  header_key: string
+  recognised: number
+  source: 'review' | 'saved' | null
+  saved_at?: string
+  saved_by?: string | null
+  saved_from?: string | null
+}
+
+const sortedRoles = (r: ColumnRoles) => Object.keys(r).sort().map((k) => [k, r[k]])

@@ -23,6 +23,8 @@ export interface SheetRead {
   headerRow: number // 1-based
   decimalComma: boolean
   notes: string[]
+  /** How many headers on the chosen row the connector recognised (0 or 1 when the row was taken as the first one). */
+  recognised: number
 }
 
 const MASS_WORDS = /^(g|kg|lb|lbs|oz|t|tonne|mg)$/i
@@ -130,16 +132,21 @@ export function readWorkbook(
 /**
  * Locate the table. `isKnownHeader` says whether a cleaned header name is one
  * the connector understands; the sheet + row with the most known headers (at
- * least 2) wins. Returns null when no sheet looks like the document type.
+ * least 2) wins. Returns null when no sheet looks like the document type,
+ * unless `firstRowIfUnknown`: then the first sheet's first non-blank row is
+ * taken as the header row, so a person can name what each column holds.
  */
 export function readSheet(
   buf: Buffer,
   filename: string,
   isKnownHeader: (cleaned: string) => boolean,
   limits: SheetLimits = SHEET_LIMITS,
+  opts: { firstRowIfUnknown?: boolean } = {},
 ): SheetRead | null {
   const { wb, decimalComma } = readWorkbook(buf, filename, limits)
-  let best: { sheet: string; row: number; score: number; aoa: unknown[][]; truncated: boolean } | null = null
+  type Candidate = { sheet: string; row: number; score: number; aoa: unknown[][]; truncated: boolean }
+  let best: Candidate | null = null
+  let first: Candidate | null = null
   for (const sheet of wb.SheetNames.slice(0, limits.maxSheets)) {
     const ws = wb.Sheets[sheet]
     const { range, truncated } = limitedRange(ws, limits)
@@ -151,13 +158,16 @@ export function readSheet(
       ...(range ? { range } : {}),
     })
     for (let r = 0; r < Math.min(aoa.length, 30); r++) {
-      const score = (aoa[r] ?? []).filter((c) => {
+      const cells = aoa[r] ?? []
+      const score = cells.filter((c) => {
         const h = cleanHeader(c).name
         return h && isKnownHeader(h)
       }).length
       if (score >= 2 && (!best || score > best.score)) best = { sheet, row: r, score, aoa, truncated }
+      if (!first && cells.some((c) => String(c ?? '').trim() !== '')) first = { sheet, row: r, score, aoa, truncated }
     }
   }
+  if (!best && opts.firstRowIfUnknown) best = first
   if (!best) return null
 
   const notes: string[] = []
@@ -225,6 +235,7 @@ export function readSheet(
     headerRow: best.row + 1,
     decimalComma,
     notes,
+    recognised: best.score,
   }
 }
 

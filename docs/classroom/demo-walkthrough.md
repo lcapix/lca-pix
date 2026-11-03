@@ -23,7 +23,7 @@ Say: this is ISO 14044 phase one. The functional unit is what every alternative 
 
 Document type is already Process routing. Click Load a sample, then Preview extraction.
 
-What appears: 19 nodes in four tiers (product, department, work center, operation), 8 labor costs, a note that setup time is per lot and stays out of per-unit labor, a note that the oven's time was divided by its base quantity, and the unmapped Tooling column offered as Ignore or Keep as a note.
+What appears: 19 nodes in four tiers (product, department, work center, operation), 8 labor costs, a note that setup time is per lot and stays out of per-unit labor, a note that the oven's time was divided by its base quantity, and the Tooling column listed under Columns as not read, where it can be given a routing field, kept as data or ignored.
 
 Apply. Result: `19 steps created · costs on 8 steps`.
 

@@ -103,6 +103,7 @@ export const IDENTITY: Readonly<Record<string, string>> = {
   journal_lines: 'line_id',
   ledger_overrides: 'override_id',
   impact_categories: 'category_id',
+  import_column_maps: 'map_id',
   import_held_lines: 'held_id',
   integration_log: 'log_id',
   permissions: 'permission_id',

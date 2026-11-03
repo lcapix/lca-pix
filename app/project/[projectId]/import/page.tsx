@@ -15,11 +15,13 @@ import { useRouter } from 'next/navigation'
 
 import { AuthGuard } from '@/components/auth-guard'
 import { useImport } from '@/lib/import/use-import'
-import { remainingNoteCount, remainingReviewCount, rolesFor } from '@/lib/import/review'
+import { remainingNoteCount, remainingReviewCount } from '@/lib/import/review'
+import { isStructuredConnector } from '@/lib/ingest/column-roles'
 import { droppedWithChildren, stepsAndHours } from '@/lib/import/steps-hours'
 import { startEmptyCase } from '@/lib/project/start-empty'
 import { useShellData } from '@/lib/shell/use-shell'
 
+import { ColumnsCard } from './_components/columns-card'
 import { CostConflictsCard } from './_components/cost-conflicts-card'
 import { CostsCard } from './_components/costs-card'
 import { FlowConflictsCard } from './_components/flow-conflicts-card'
@@ -27,6 +29,7 @@ import { DoneCard } from './_components/done-card'
 import { ErrorCard } from './_components/error-card'
 import { FirstDocBanner } from './_components/first-doc-banner'
 import { FlowsTable } from './_components/flows-table'
+import { HeldCard } from './_components/held-card'
 import { HierarchyCard } from './_components/hierarchy-card'
 import { ImportHeader } from './_components/import-header'
 import { NeedsReviewCard } from './_components/needs-review-card'
@@ -36,7 +39,6 @@ import { ProjectStatusCard } from './_components/project-status-card'
 import { ReviewActions } from './_components/review-actions'
 import { StepsHoursCard } from './_components/steps-hours-card'
 import type { StepPicker } from './_components/step-cell'
-import { UnmappedColumnsCard } from './_components/unmapped-columns-card'
 
 export default function ImportPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = use(params)
@@ -197,16 +199,22 @@ export default function ImportPage({ params }: { params: Promise<{ projectId: st
                 {remainingReviewCount(plan.review, imp.dismissedReview) > 0 && (
                   <NeedsReviewCard review={plan.review} dismissedReview={imp.dismissedReview} onDismiss={imp.dismissReview} />
                 )}
-                {remainingNoteCount(imp.unmappedColumns, imp.dismissedNotes) > 0 && (
-                  <UnmappedColumnsCard
-                    unmappedColumns={imp.unmappedColumns}
-                    dismissedNotes={imp.dismissedNotes}
-                    onDismiss={imp.dismissNote}
-                    columnRoles={imp.columnRoles}
-                    onRoleChange={imp.setColumnRole}
-                    roles={rolesFor(imp.connector)}
+                {plan.columns && isStructuredConnector(imp.connector) && (
+                  <ColumnsCard
+                    columns={plan.columns}
+                    connector={imp.connector}
+                    roles={imp.columnRoles}
+                    onRole={imp.setColumnRole}
+                    changed={imp.rolesChanged}
+                    reading={imp.rereading}
+                    onReadAgain={imp.readAgain}
+                    columnMap={imp.columnMap}
+                    remember={imp.rememberMap}
+                    onRemember={imp.setRememberMap}
+                    onForget={imp.forgetMap}
                   />
                 )}
+                {(plan.held?.length ?? 0) > 0 && <HeldCard held={plan.held!} />}
                 {remainingNoteCount(imp.plainNotes, imp.dismissedNotes) > 0 && (
                   <NotesList plainNotes={imp.plainNotes} dismissedNotes={imp.dismissedNotes} onDismiss={imp.dismissNote} />
                 )}

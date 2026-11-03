@@ -43,21 +43,27 @@ export function previewValidationError(args: {
 
 /**
  * The preview form's fields after the file, in order: connector, trimmed
- * plant_id, lot_size (routing only, when a positive number) and
- * target_case_id (when appending).
+ * plant_id, lot_size (routing only, when a positive number),
+ * target_case_id (when appending), project_id (whose organisation's saved
+ * column map applies) and column_roles (the roles a person gave, as JSON,
+ * when reading again with them).
  */
 export function previewFields(args: {
   connector: string
   plantId: string
   lotSize: string
   targetCaseId: number | null
+  projectId?: string
+  columnRoles?: Record<string, string> | null
 }): Array<[string, string]> {
-  const { connector, plantId, lotSize, targetCaseId } = args
+  const { connector, plantId, lotSize, targetCaseId, projectId, columnRoles } = args
   const fields: Array<[string, string]> = []
   fields.push(['connector', connector])
   fields.push(['plant_id', plantId.trim()])
   if (connector === 'routing' && Number(lotSize) > 0) fields.push(['lot_size', String(Number(lotSize))])
   if (targetCaseId !== null) fields.push(['target_case_id', String(targetCaseId)])
+  if (projectId) fields.push(['project_id', projectId])
+  if (columnRoles) fields.push(['column_roles', JSON.stringify(columnRoles)])
   return fields
 }
 

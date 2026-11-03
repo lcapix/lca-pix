@@ -21,7 +21,8 @@
 
 import type { IngestCost, IngestNode, ProcessModel } from './schema';
 import { getLaborRate } from '@/lib/integrations/reference-rates';
-import { unmappedColumnNotes } from './columns';
+import { ignoredColumnsNote, unmappedColumnNotes } from './columns';
+import { describeColumns, keptHeaders, keptValues, namedFields, type ColumnRoles } from './column-roles';
 import { parseDurationHours, parseQuantity, timeUnit, type TimeUnit } from './parse-values';
 
 export interface RoutingColumnMap {
@@ -91,11 +92,13 @@ export function detectRoutingColumns(
   headers: string[],
   rows: Array<Record<string, unknown>> = [],
   timeHints: Record<string, TimeUnit> = {},
+  roles: ColumnRoles = {},
 ): RoutingColumnMap {
   const cands: Partial<Record<Field, string[]>> = {};
   for (const raw of headers) {
     const h = String(raw ?? '').trim();
-    if (!h || h.startsWith('__')) continue;
+    // A column a person gave a role (or set aside) is never guessed at.
+    if (!h || h.startsWith('__') || roles[raw]) continue;
     let field: Field | null;
     if (/^(operation|op)$/i.test(h)) field = rows.length && numericShare(rows, raw) >= 0.7 ? 'seq' : 'description';
     else if (/^machine$/i.test(h)) field = rows.length && numericShare(rows, raw) < 0.5 ? 'workCenter' : 'machineHrs';
@@ -107,8 +110,9 @@ export function detectRoutingColumns(
     const list = cands[f] ?? [];
     return (prefer ? list.find(prefer) : undefined) ?? list[0];
   };
-  const hasStdFormat = !!cands.stdFormat?.length;
-  return {
+  const hasStdFormat = !!cands.stdFormat?.length || Object.values(roles).includes('stdFormat');
+  const named = namedFields(roles) as RoutingColumnMap;
+  const guessed: RoutingColumnMap = {
     seq: pick('seq'),
     description: pick('description', (h) => /desc|name|text/i.test(h)),
     line: pick('line'),
@@ -123,6 +127,8 @@ export function detectRoutingColumns(
     rowType: pick('rowType'),
     timeUnit: pick('timeUnit'),
   };
+  // A field a person named takes its column; a guess is kept only for a field nobody named.
+  return { ...guessed, ...named };
 }
 
 export interface RoutingOptions {
@@ -131,6 +137,9 @@ export interface RoutingOptions {
   /** Time units named in headers ("Time (min)"), from the sheet reader. */
   timeHints?: Record<string, TimeUnit>;
   decimalComma?: boolean;
+  /** Roles a person gave the columns, at review or in a saved map. */
+  roles?: ColumnRoles;
+  rolesFrom?: 'saved' | 'review';
 }
 
 const fmtH = (x: number) => String(Number(x.toPrecision(4)));
@@ -144,7 +153,9 @@ export function structureRouting(
 ): ProcessModel {
   const headers = rows.length ? Object.keys(rows[0]).filter((h) => !h.startsWith('__')) : [];
   const hints = opts.timeHints ?? {};
-  const cols = detectRoutingColumns(headers, rows, hints);
+  const roles = opts.roles ?? {};
+  const cols = detectRoutingColumns(headers, rows, hints, roles);
+  const kept = keptHeaders(roles);
   const dc = !!opts.decimalComma;
   const loc = `Routing ${docName}`;
   const product =
@@ -256,12 +267,14 @@ export function structureRouting(
     ]
       .filter(Boolean)
       .join('; ');
+    const values = keptValues(r, kept);
     nodes.push({
       name: opName,
       tier: 'operation',
       parent,
       description: description || undefined,
       provenance: { doc: docName, locator: `${loc}, row ${rowNo}`, snippet: opLabel },
+      ...(values ? { kept: values } : {}),
     });
     // The operation IS the unit process — the terminating node (ISO 14044 /
     // ecoinvent). Its inputs and outputs are EXCHANGES on the operation, its
@@ -323,7 +336,9 @@ export function structureRouting(
     );
   }
   if (baseDivided) notes.push(`Times were divided by the base quantity on ${baseDivided} operation(s) to get hours per unit.`);
-  notes.push(...unmappedColumnNotes(rows, Object.values(cols)));
+  notes.push(...unmappedColumnNotes(rows, [...Object.values(cols), ...Object.keys(roles)]));
+  const ignored = ignoredColumnsNote(roles);
+  if (ignored) notes.push(ignored);
 
   return {
     product_name: product,
@@ -333,5 +348,6 @@ export function structureRouting(
     costs,
     source_docs: [docName],
     notes,
+    columns: describeColumns(rows, headers, { ...cols }, roles, opts.rolesFrom ?? 'review'),
   };
 }

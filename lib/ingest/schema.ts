@@ -5,6 +5,8 @@
 // literal snippet) and downstream consumers must surface it: nothing enters
 // LCAPIX without a traceable source, and nothing uncertain enters silently.
 
+import type { ColumnRead } from './column-roles';
+
 export type Tier = 'product' | 'machine_line' | 'subprocess' | 'operation' | 'elemental_task';
 export type Direction = 'input' | 'output';
 export type CostCategory = 'labor' | 'energy' | 'material' | 'transportation' | 'opex' | 'capex';
@@ -23,6 +25,8 @@ export interface IngestNode {
   quantity?: number | null;
   unit?: string | null;
   provenance?: Provenance;
+  /** Columns a person kept as data, header → value as the row wrote it (a routing step). */
+  kept?: Record<string, string>;
 }
 
 export interface IngestFlow {
@@ -39,6 +43,20 @@ export interface IngestFlow {
   op_hint?: string;
   /** Append mode: the existing step this line is placed on (chosen at review). */
   attach_component_id?: number | null;
+  /** Columns a person kept as data, header → value as the row wrote it. */
+  kept?: Record<string, string>;
+}
+
+/** A line the reader could not make a flow of, held on the case for a person to finish (a BOM count with no weight). */
+export interface IngestHeld {
+  node: string;
+  substance_text: string;
+  reason: 'no_mass';
+  quantity: number | null;
+  unit: string;
+  provenance?: Provenance;
+  label?: string;
+  kept?: Record<string, string>;
 }
 
 export interface IngestCost {
@@ -65,6 +83,10 @@ export interface ProcessModel {
   costs: IngestCost[];
   source_docs: string[];
   notes: string[]; // anything the extractor could NOT map
+  /** Lines held for a person to finish, kept on the case at apply. */
+  held?: IngestHeld[];
+  /** Structured readers: every column of the file and how it was read (lib/ingest/column-roles.ts). */
+  columns?: ColumnRead[];
 }
 
 /**

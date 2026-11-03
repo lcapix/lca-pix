@@ -24,24 +24,6 @@ export function correctedQuantity(f: MappedFlow, e: FlowEdit | undefined): numbe
   return Number.isFinite(q) && q !== Number(f.quantity) ? q : null
 }
 
-// Roles a reviewer can assign to an unmapped column (item 3). 'ignore' drops it;
-// any other role is recorded on the case so the column is acknowledged, not lost.
-/** [value, label] pairs for the unmapped-column role picker. */
-export const COLUMN_ROLES: Array<[string, string]> = [
-  ['ignore', 'Ignore'],
-  ['note', 'Keep as a note'],
-  ['material', 'Material'],
-  ['quantity', 'Quantity'],
-  ['unit', 'Unit'],
-  ['cost', 'Cost'],
-  ['subassembly', 'Sub-assembly'],
-]
-// A routing or equipment column is never a BOM field (Tooling is not a
-// material): only ignore it or keep it as a note.
-/** The roles offered for a connector: all of them for a BOM, else ignore / note only. */
-export const rolesFor = (connector: string): Array<[string, string]> =>
-  connector === 'bom' ? COLUMN_ROLES : COLUMN_ROLES.filter(([v]) => v === 'ignore' || v === 'note')
-
 /** A plan note that names a column the connector read but did not map. */
 export interface UnmappedColumnNote {
   kind: 'column'

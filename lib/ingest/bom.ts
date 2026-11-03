@@ -16,11 +16,17 @@
 // review, never silently turned into zero. The BOM does not say which process
 // step uses each part: an operation column is kept as a placement hint, and
 // the review screen asks for the step.
+//
+// Headers the reader does not know ("# req in assy", "cost pp") are given a
+// role by a person at review, or by the organisation's saved map for that
+// header row (lib/ingest/column-roles.ts): their roles come before the
+// reader's own guesses.
 
-import type { IngestCost, IngestFlow, IngestNode, ProcessModel, Provenance } from './schema';
+import type { IngestCost, IngestFlow, IngestHeld, IngestNode, ProcessModel, Provenance } from './schema';
 import { convertQuantity } from '@/lib/units';
-import { unmappedColumnNotes } from './columns';
+import { ignoredColumnsNote, unmappedColumnNotes } from './columns';
 import { parseQuantity } from './parse-values';
+import { describeColumns, keptHeaders, keptValues, namedFields, type ColumnRoles } from './column-roles';
 
 export interface BomColumnMap {
   level?: string;
@@ -28,6 +34,8 @@ export interface BomColumnMap {
   description?: string;
   material?: string;
   quantity?: string;
+  /** How many of the assembly the line belongs to are needed (a wheel's parts, times six wheels). */
+  multiplier?: string;
   weight?: string;
   unit?: string;
   weightUnit?: string;
@@ -43,6 +51,8 @@ const HEADER_PATTERNS: Record<Field, RegExp> = {
   description: /^(description|name|part\s*name|item\s*name|component\s*name|part\s*description|item\s*description|title)$/i,
   material: /^(material|matl|material\s*(type|grade|spec|name)|substance|composition|raw\s*material)$/i,
   quantity: /^(qty|quantity|qty\s*per|quantity\s*per|count|pcs|qty\s*req(uired)?|required\s*qty|qnty|no\s*req)$/i,
+  // Read from a person's role only: one published file naming it is not enough to guess it by name.
+  multiplier: /(?!)/,
   weightUnit: /^(weight\s*unit|mass\s*unit|wt\s*unit|weight\s*uom|mass\s*uom)$/i,
   weight: /^(mass|weight|net\s*weight|net\s*wt|gross\s*weight|unit\s*weight|unit\s*mass|weight\s*(each|per\s*unit|per\s*part)|mass\s*(each|per\s*unit)|wt)$/i,
   unit: /^(unit|uom|u\/?m|units|unit\s*of\s*measure|qty\s*unit|quantity\s*unit)$/i,
@@ -60,12 +70,16 @@ export function isBomHeader(h: string): boolean {
   return ORDER.some((f) => HEADER_PATTERNS[f].test(s));
 }
 
-/** Detect which spreadsheet columns hold which BOM field, by header text. */
-export function detectBomColumns(headers: string[]): BomColumnMap {
-  const map: BomColumnMap = {};
+/**
+ * Detect which spreadsheet columns hold which BOM field: a person's roles
+ * first (a column they named or set aside is never guessed at), then by
+ * header text for the rest.
+ */
+export function detectBomColumns(headers: string[], roles: ColumnRoles = {}): BomColumnMap {
+  const map: BomColumnMap = namedFields(roles) as BomColumnMap;
   for (const h of headers) {
     const key = String(h ?? '').trim();
-    if (!key || key.startsWith('__')) continue;
+    if (!key || key.startsWith('__') || roles[h]) continue;
     const field = ORDER.find((f) => !map[f] && HEADER_PATTERNS[f].test(key));
     if (field) map[field] = h;
   }
@@ -79,6 +93,9 @@ export interface BomOptions {
   /** Mass units named in headers ("Weight (kg)"), from the sheet reader. */
   massHints?: Record<string, string>;
   decimalComma?: boolean;
+  /** Roles a person gave the columns, at review or in a saved map. */
+  roles?: ColumnRoles;
+  rolesFrom?: 'saved' | 'review';
 }
 
 /**
@@ -92,7 +109,9 @@ export function structureBom(
   opts: BomOptions = {},
 ): ProcessModel {
   const headers = rows.length ? Object.keys(rows[0]).filter((h) => !h.startsWith('__')) : [];
-  const cols = detectBomColumns(headers);
+  const roles = opts.roles ?? {};
+  const cols = detectBomColumns(headers, roles);
+  const kept = keptHeaders(roles);
   const dc = !!opts.decimalComma;
   const loc = `BOM ${docName}`;
   const product = (productName || docName.replace(/\.(csv|xlsx?|tsv)$/i, '')).trim() || 'Assembled product';
@@ -100,6 +119,7 @@ export function structureBom(
   const nodes: IngestNode[] = [];
   const flows: IngestFlow[] = [];
   const costs: IngestCost[] = [];
+  const held: IngestHeld[] = [];
   const notes: string[] = [];
 
   nodes.push({
@@ -136,7 +156,6 @@ export function structureBom(
     return false;
   };
 
-  let held = 0;
   let assemblies = 0;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
@@ -153,6 +172,11 @@ export function structureBom(
     const opHint = cell(cols.opHint);
 
     const q = cols.quantity ? parseQuantity(r[cols.quantity], { decimalComma: dc }) : null;
+    // "# req in assy" x "assembly multiplier": a blank or unreadable multiplier is one.
+    const multRead = cols.multiplier ? parseQuantity(r[cols.multiplier], { decimalComma: dc }) : null;
+    const mult = multRead && multRead.value > 0 ? multRead.value : 1;
+    const count = q ? q.value * mult : null;
+    const values = keptValues(r, kept);
     const unit = cell(cols.unit) || q?.unit || '';
     const w = cols.weight ? parseQuantity(r[cols.weight], { decimalComma: dc }) : null;
     const wUnit =
@@ -166,13 +190,13 @@ export function structureBom(
     let massUnit = '';
     let how = '';
     if (w && w.value > 0 && isMassUnit(wUnit)) {
-      const count = q?.value ?? 1;
-      massQty = count * w.value;
+      massQty = (count ?? mult) * w.value;
       massUnit = wUnit;
-      how = q ? ` (${q.value} × ${w.value} ${wUnit})` : '';
+      how = q ? ` (${q.value}${mult !== 1 ? ` × ${mult}` : ''} × ${w.value} ${wUnit})` : '';
     } else if (q && isMassUnit(unit)) {
-      massQty = q.value;
+      massQty = count;
       massUnit = unit;
+      how = mult !== 1 ? ` (${q.value} × ${mult})` : '';
     }
     if (q?.estimate || w?.estimate) {
       notes.push(`Line "${label || material}": a range was given, so the midpoint was used. Check it.`);
@@ -181,7 +205,7 @@ export function structureBom(
     const prov: Provenance = {
       doc: docName,
       locator: `${loc}, row ${rowNo}`,
-      snippet: `${label || material}${q ? ` qty=${q.value} ${unit}` : ''}${how}`,
+      snippet: `${label || material}${q ? ` qty=${q.value} ${unit}` : ''}${mult !== 1 ? ` x${mult}` : ''}${how}`,
     };
 
     if (massQty !== null && massQty > 0) {
@@ -194,12 +218,23 @@ export function structureBom(
         provenance: prov,
         label: label || undefined,
         op_hint: opHint || undefined,
+        ...(values ? { kept: values } : {}),
       });
     } else {
-      held++;
+      // Held, not dropped: the case keeps the line until a mass is given.
+      held.push({
+        node: leaf,
+        substance_text: substanceText,
+        reason: 'no_mass',
+        quantity: count,
+        unit: unit || (count !== null ? 'ea' : ''),
+        provenance: prov,
+        label: label || undefined,
+        ...(values ? { kept: values } : {}),
+      });
       notes.push(
         `Line "${label || material}" has no mass (` +
-          `${q ? `${q.value} ${unit || '?'}` : 'no quantity'}). It needs a mass per part to ` +
+          `${count !== null ? `${count} ${unit || '?'}` : 'no quantity'}). It needs a mass per part to ` +
           `count as material, so it is not counted yet.`,
       );
     }
@@ -208,15 +243,16 @@ export function structureBom(
     // cost is per unit of the quantity, so it is multiplied by it.
     const ext = cols.extCost ? parseQuantity(r[cols.extCost], { decimalComma: dc }) : null;
     const uc = cols.unitCost ? parseQuantity(r[cols.unitCost], { decimalComma: dc }) : null;
-    const qtyForCost = q?.value ?? 1;
-    const amount = ext ? ext.value : uc ? uc.value * qtyForCost : null;
+    // A line cost is for one assembly's worth: it is multiplied too.
+    const qtyForCost = count ?? mult;
+    const amount = ext ? ext.value * mult : uc ? uc.value * qtyForCost : null;
     if (amount !== null && amount !== 0) {
       costs.push({
         node: leaf,
         category: 'material',
         amount: round(amount, 2),
         basis: ext
-          ? `line cost from BOM${label ? ` (${label})` : ''}`
+          ? `line cost from BOM${mult !== 1 ? ` × ${mult} assemblies` : ''}${label ? ` (${label})` : ''}`
           : `${qtyForCost} ${unit || 'ea'} × $${uc!.value} from BOM${label ? ` (${label})` : ''}`,
         provenance: prov,
         label: label || undefined,
@@ -228,14 +264,31 @@ export function structureBom(
   if (!cols.material && !cols.part && !cols.description) {
     notes.push('No part or material column was found: check the headers of the bill of materials.');
   }
-  if (held) {
-    notes.push(`${held} ${held === 1 ? 'line has' : 'lines have'} no mass, so ${held === 1 ? 'it is' : 'they are'} left out of the impact. Add a mass or weight column to count ${held === 1 ? 'it' : 'them'}.`);
+  if (held.length) {
+    const n = held.length;
+    notes.push(
+      `${n} ${n === 1 ? 'line has' : 'lines have'} no mass, so ${n === 1 ? 'it is' : 'they are'} left out of the impact. ` +
+        `Applied, ${n === 1 ? 'it waits' : 'they wait'} in Held lines on the case for a mass per part; or add a mass or weight column to count ${n === 1 ? 'it' : 'them'}.`,
+    );
   }
   if (assemblies) {
     notes.push(`${assemblies} assembly row(s) were not counted again: their parts are listed under them.`);
   }
-  // Nothing silently lost: report every column we did NOT map.
-  notes.push(...unmappedColumnNotes(rows, Object.values(cols)));
+  // Nothing silently lost: report every column we did NOT map, and the ones a
+  // person set aside.
+  notes.push(...unmappedColumnNotes(rows, [...Object.values(cols), ...Object.keys(roles)]));
+  const ignored = ignoredColumnsNote(roles);
+  if (ignored) notes.push(ignored);
 
-  return { product_name: product, case_name: product.slice(0, 100), nodes, flows, costs, source_docs: [docName], notes };
+  return {
+    product_name: product,
+    case_name: product.slice(0, 100),
+    nodes,
+    flows,
+    costs,
+    source_docs: [docName],
+    notes,
+    held,
+    columns: describeColumns(rows, headers, { ...cols }, roles, opts.rolesFrom ?? 'review'),
+  };
 }

@@ -89,17 +89,12 @@ describe('buildApplyFlows', () => {
 })
 
 describe('buildOutNotes', () => {
-  it('keeps undismissed notes, then one note per column given a role other than ignore', () => {
-    expect(buildOutNotes(['a', 'b', 'c'], new Set([1]), { Tooling: 'note', Vendor: 'ignore', Qty: '', Part: 'material' })).toEqual([
-      'a',
-      'c',
-      'Column "Tooling": marked as note at review, kept until a reader maps it.',
-      'Column "Part": marked as material at review, kept until a reader maps it.',
-    ])
+  it('keeps the notes not dismissed', () => {
+    expect(buildOutNotes(['a', 'b', 'c'], new Set([1]))).toEqual(['a', 'c'])
   })
 
-  it('is empty when everything is dismissed and no roles are set', () => {
-    expect(buildOutNotes(['a'], new Set([0]), {})).toEqual([])
+  it('is empty when everything is dismissed', () => {
+    expect(buildOutNotes(['a'], new Set([0]))).toEqual([])
   })
 })
 
@@ -118,8 +113,9 @@ describe('buildApplyBody', () => {
       flows,
       costs: plan.costs,
       notes: ['n'],
+      held: [],
     })
-    expect(Object.keys(body)).toEqual(['project_id', 'case_name', 'nodes', 'flows', 'costs', 'notes'])
+    expect(Object.keys(body)).toEqual(['project_id', 'case_name', 'nodes', 'flows', 'costs', 'notes', 'held'])
   })
 
   it('falls back to the plan’s case name when the name is blank', () => {
@@ -134,7 +130,7 @@ describe('buildApplyBody', () => {
       plan, projectId: '12', caseName: 'ignored', targetCaseId: 7, attachComponentId: 4,
       placement: { 'bom.csv · row 2': 3 }, flows, notes: ['n'],
     })
-    expect(Object.keys(body)).toEqual(['target_case_id', 'attach_component_id', 'flows', 'costs', 'notes'])
+    expect(Object.keys(body)).toEqual(['target_case_id', 'attach_component_id', 'flows', 'costs', 'notes', 'held'])
     expect(body).toMatchObject({ target_case_id: 7, attach_component_id: 4, flows, notes: ['n'] })
     expect((body as any).costs).toEqual([
       { ...plan.costs[0], attach_component_id: 3 },

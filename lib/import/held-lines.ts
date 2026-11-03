@@ -6,7 +6,7 @@
 
 import { z } from 'zod'
 
-export type HeldReason = 'no_substance' | 'no_step' | 'unit'
+export type HeldReason = 'no_substance' | 'no_step' | 'unit' | 'no_mass'
 
 export interface HeldLine {
   kind: 'flow' | 'cost'
@@ -22,6 +22,8 @@ export interface HeldLine {
   hours?: number | null
   occupation?: string | null
   provenance?: string | null
+  /** Columns a person kept as data at review (migrate-229). */
+  source_values?: Record<string, string> | null
 }
 
 /** Plain words for a reason, as the response's held_details and the screens say it. */
@@ -29,6 +31,7 @@ export const HELD_REASON_TEXT: Record<HeldReason, string> = {
   no_substance: 'no confirmed substance match',
   no_step: 'no step chosen',
   unit: "the unit can't convert",
+  no_mass: 'no mass per part (a count only)',
 }
 
 const cut = (v: unknown, max: number): string | null => (v == null || v === '' ? null : String(v).slice(0, max))
@@ -48,8 +51,8 @@ export async function recordHeldLines(conn: Conn, caseId: number, userId: number
       await conn.query(
         `INSERT INTO import_held_lines
            (case_id, line_kind, reason, step_name, substance_text, substance_id, direction, quantity, unit,
-            cost_category, amount, hours, occupation, provenance, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            cost_category, amount, hours, occupation, provenance, created_by, source_values)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)`,
         [
           caseId,
           l.kind,
@@ -66,6 +69,7 @@ export async function recordHeldLines(conn: Conn, caseId: number, userId: number
           cut(l.occupation, 10),
           cut(l.provenance, 1000),
           userId,
+          l.source_values && Object.keys(l.source_values).length ? JSON.stringify(l.source_values) : null,
         ],
       )
     }

@@ -7,7 +7,8 @@
 // a flow that quietly contributes zero is the worst failure mode this
 // product has).
 
-import type { IngestCost, IngestNode, ProcessModel } from './schema';
+import type { IngestCost, IngestHeld, IngestNode, ProcessModel } from './schema';
+import type { ColumnRead } from './column-roles';
 import { processModelWarnings, validateProcessModel } from './schema';
 
 /** How a unit-conversion note starts when the unit could not be converted (the review keys on it). */
@@ -72,6 +73,8 @@ export interface MappedFlow {
   op_hint?: string;
   /** Append mode: the existing step chosen for this line at review. */
   attach_component_id?: number | null;
+  /** Columns a person kept as data, header → value. */
+  kept?: Record<string, string>;
 }
 
 export interface IngestPlan {
@@ -81,6 +84,10 @@ export interface IngestPlan {
   costs: IngestCost[];
   review: string[]; // human-attention items
   notes: string[];
+  /** Lines held for a person to finish (a BOM count with no weight): kept on the case at apply. */
+  held?: IngestHeld[];
+  /** Structured readers: every column and how it was read; the route adds which saved map, if any. */
+  columns?: ColumnRead[];
 }
 
 // difflib.SequenceMatcher.ratio() — Ratcliff-Obershelp: 2*M/T where M is the
@@ -196,6 +203,8 @@ export function mapModel(pm: ProcessModel, substances: CatalogSubstance[]): Inge
     costs: [],
     review: [],
     notes: [...pm.notes],
+    ...(pm.held ? { held: [...pm.held] } : {}),
+    ...(pm.columns ? { columns: [...pm.columns] } : {}),
   };
   if (errors.length) {
     plan.review.push(...errors.map((e) => `STRUCTURE: ${e}`));
@@ -267,6 +276,7 @@ export function mapModel(pm: ProcessModel, substances: CatalogSubstance[]): Inge
       op_hint: f.op_hint,
       // A connector that already knows the step (equipment → its work center).
       attach_component_id: f.attach_component_id ?? undefined,
+      ...(f.kept ? { kept: f.kept } : {}),
     });
   }
   return plan;
