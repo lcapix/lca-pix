@@ -178,14 +178,18 @@ describe('GET /api/auth/google', () => {
 
     /**
      * One account row shared by the Google route, requireAuth and the login
-     * route: SELECTs read it, the takeover UPDATE writes it.
+     * route: SELECTs read it, the takeover UPDATE writes it. Sign-in also opens
+     * a server-side session (lib/auth/sessions.ts), so auth_sessions is faked
+     * beside it: the INSERT stores the row, requireAuth's lookup reads it.
      */
     function fakeAccountTable(row: Record<string, any>) {
       vi.spyOn(console, 'info').mockImplementation(() => {});
+      const sessions = new Map<string, Record<string, any>>();
       vi.mocked(db.queryOne).mockImplementation(async (sql: string, p?: any[]) => {
         if (/FROM account WHERE (email|id) = \?/.test(sql) && (p?.[0] === row.email || p?.[0] === row.id)) {
           return { ...row } as any;
         }
+        if (/FROM auth_sessions\s+WHERE token_hash = \?/.test(sql)) return (sessions.get(p?.[0]) ?? null) as any;
         return null;
       });
       vi.mocked(db.execute).mockImplementation(async (sql: string, p?: any[]) => {
@@ -193,10 +197,16 @@ describe('GET /api/auth/google', () => {
           row.password_hash = p[0];
           return 1;
         }
+        if (p && /INSERT INTO auth_sessions/.test(sql)) {
+          sessions.set(p[1], { user_id: p[0], last_seen_at: new Date(), idle_expires_at: p[2], absolute_expires_at: p[3], revoked_at: null });
+          return 1;
+        }
         return 0;
       });
       return row;
     }
+
+    const rewroteAccount = () => vi.mocked(db.execute).mock.calls.some(([sql]) => /UPDATE account/.test(String(sql)));
 
     function bearer(token: string) {
       return new Request('http://t/api/projects', { headers: { Authorization: `Bearer ${token}` } });
@@ -287,7 +297,7 @@ describe('GET /api/auth/google', () => {
       const earlier = createToken({ id: 3, email: 'jo@corp.com' }, OAUTH_ONLY_PASSWORD_HASH);
       const { state, cookie } = await beginFlow();
       await callback({ code: 'c', state }, cookie);
-      expect(db.execute).not.toHaveBeenCalled();
+      expect(rewroteAccount()).toBe(false);
       await expect(requireAuth(bearer(earlier))).resolves.toBe(3);
     });
 
