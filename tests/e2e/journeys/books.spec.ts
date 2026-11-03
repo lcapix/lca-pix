@@ -14,6 +14,11 @@
  *      on Bank, and its cheque 1000 ($200.00) matched to the payment it is
  *  B7  the owner closes 2024 on the seeded books and reopens it with a reason
  *      (Phase 9b). The profit that moves is the one the books already show.
+ *  B8  Phase 11: Peppol BIS Billing 3.0's base-example invoice kept on
+ *      Documents, reviewed beside its original, its supplier added as a
+ *      vendor, each line given an account, saved and approved; then the
+ *      same supplier's Allowance-example invoice opens with every account
+ *      already filled from that bill, and is approved with nothing picked
  *
  * The opening is the published example F51 uses through the routes (the
  * Green Button example bill open at the cut-over, IRS Publication 946's
@@ -288,5 +293,51 @@ test.describe('Books, Phases 3 to 8', () => {
     await page.getByLabel('Reason for reopening').fill('a late utility bill for 2024');
     await page.getByRole('button', { name: 'Reopen 2024' }).click();
     await expect(page.getByRole('button', { name: 'Close 2024' })).toBeVisible(NAV);
+  });
+
+  test("B8 a Peppol invoice reviewed beside its original and approved; the supplier's next invoice needs no account picked", async ({ api, newUser, signIn }) => {
+    const owner = await newUser('books-inbox');
+    const acct = await books(api, owner);
+    const as = api.as(owner.token);
+    await as.post('/api/books/periods', { year: 2017 });
+    const peppol = (name: string) => ({ name, mimeType: 'application/xml', buffer: readFileSync(`tests/fixtures/standards/peppol/${name}`) });
+    const goods = String(acct['5000']);
+    const { page } = await signIn(owner);
+    await open(page, '/books/documents', { ready: 'Keep a file' });
+
+    await page.getByLabel('File to keep').setInputFiles(peppol('base-example.xml'));
+    await expect(page.getByText('base-example.xml is kept and read as a bill.', { exact: false })).toBeVisible(NAV);
+    const first = page.getByRole('region', { name: 'Review base-example.xml' });
+    await expect(first.getByLabel('The text of base-example.xml')).toContainText('<cbc:ID>Snippet1</cbc:ID>', NAV);
+    await expect(first.getByLabel('Number', { exact: true })).toHaveValue('Snippet1');
+    await first.getByRole('button', { name: 'Add them as a vendor' }).click();
+    await expect(first.getByLabel('Vendor', { exact: true })).not.toHaveValue('', NAV);
+    const lines = await first.getByLabel(/^Line \d+, Account$/).count();
+    expect(lines).toBe(4);
+    for (let i = 1; i <= lines; i++) await first.getByLabel(`Line ${i}, Account`).selectOption(goods);
+    await expect(first.getByRole('button', { name: 'Approve and post' })).toBeDisabled();
+    await first.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(first.getByText('Saved.', { exact: true })).toBeVisible(NAV);
+    await first.getByRole('button', { name: 'Approve and post' }).click();
+    await expect(page.getByText('Approved: bill Snippet1 posted.')).toBeVisible(NAV);
+    await expect(page.getByRole('row').filter({ hasText: 'base-example.xml' })).toContainText('Approved: bill posted, 4 lines', NAV);
+
+    // The same supplier (tax id GB1232434): the vendor and every account come from the first bill.
+    await page.getByLabel('File to keep').setInputFiles(peppol('Allowance-example.xml'));
+    const second = page.getByRole('region', { name: 'Review Allowance-example.xml' });
+    const vendor = (await as.get<{ vendors: Array<{ id: number; name: string }> }>('/api/books/vendors')).vendors.find((v) => v.name === 'SupplierTradingName Ltd.')!;
+    await expect(second.getByLabel('Vendor', { exact: true })).toHaveValue(String(vendor.id), NAV);
+    const more = await second.getByLabel(/^Line \d+, Account$/).count();
+    expect(more).toBeGreaterThan(0);
+    for (let i = 1; i <= more; i++) await expect(second.getByLabel(`Line ${i}, Account`)).toHaveValue(goods);
+    await expect(second.getByText('account and cost centre from this vendor\u2019s last bill', { exact: false }).first()).toBeVisible();
+    await second.getByRole('button', { name: 'Approve and post' }).click();
+    await expect(page.getByText('Approved: bill Snippet1 posted.')).toBeVisible(NAV);
+
+    const bills = (await as.get<{ bills: Array<{ number: string; total: string; vendor_name: string }> }>('/api/books/bills')).bills;
+    expect(bills.map((b) => [b.vendor_name, b.total]).sort()).toEqual([
+      ['SupplierTradingName Ltd.', '1656.25'],
+      ['SupplierTradingName Ltd.', '6125.00'],
+    ]);
   });
 });

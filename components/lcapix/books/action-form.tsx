@@ -5,7 +5,8 @@
 // ids and numbers as numbers, money, dates and text as text, empty fields
 // left out, nested by a dotted name ("financing.amount"). Repeating lines (a
 // bill's lines, a payment's allocations) add and remove rows. The route's own
-// answer is shown: its refusal in its words, or what was done.
+// answer is shown: its refusal in its words, or what was done. Only the button
+// sends the form; Enter in a field does not.
 
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { Button, SavedLine } from '@/components/lcapix/ds'
@@ -153,6 +154,10 @@ export function ActionForm({
         e.preventDefault()
         void submit()
       }}
+      // Enter in a field does not send the form: only its button does (Shreya, 2026-11-01).
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault()
+      }}
     >
       {title && (
         <h3 id={`${formId}-title`} style={{ margin: '0 0 4px', fontSize: 15 }}>
@@ -162,7 +167,7 @@ export function ActionForm({
       {note && <p style={{ margin: '0 0 8px', color: 'var(--ds-text-2)', fontSize: 13, maxWidth: 720 }}>{note}</p>}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 12 }}>
         {fields.map((f) => (
-          <Input key={f.name} f={f} value={values[f.name] ?? ''} onChange={(v) => setValues((cur) => ({ ...cur, [f.name]: v }))} />
+          <FieldInput key={f.name} f={f} value={values[f.name] ?? ''} onChange={(v) => setValues((cur) => ({ ...cur, [f.name]: v }))} />
         ))}
       </div>
       {lines && (
@@ -173,7 +178,7 @@ export function ActionForm({
           {rows.map((r, i) => (
             <div key={i} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 12, padding: '8px 0', borderTop: i ? '1px solid var(--ds-line-soft)' : undefined }}>
               {lines.fields.map((f) => (
-                <Input
+                <FieldInput
                   key={f.name}
                   f={{ ...f, label: f.label }}
                   prefix={`${lines.label}, row ${i + 1}: `}
@@ -214,7 +219,8 @@ export function ActionForm({
   )
 }
 
-function Input({ f, value, onChange, prefix = '' }: { f: FieldDef; value: string; onChange: (v: string) => void; prefix?: string }) {
+/** One labelled field, as the forms here draw it; `prefix` names it within a repeated row for screen readers. */
+export function FieldInput({ f, value, onChange, prefix = '' }: { f: FieldDef; value: string; onChange: (v: string) => void; prefix?: string }) {
   const id = useId()
   const kind = f.kind ?? 'text'
   const label = `${f.label}${f.required ? '' : ' (optional)'}`
@@ -329,6 +335,9 @@ export function UploadForm({
         e.preventDefault()
         void submit()
       }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault()
+      }}
     >
       <h3 style={{ margin: '0 0 4px', fontSize: 15 }}>{title}</h3>
       {note && <p style={{ margin: '0 0 8px', color: 'var(--ds-text-2)', fontSize: 13, maxWidth: 720 }}>{note}</p>}
@@ -340,7 +349,7 @@ export function UploadForm({
           <input id={fileId} type="file" accept={accept} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </div>
         {fields.map((f) => (
-          <Input key={f.name} f={f} value={values[f.name] ?? ''} onChange={(v) => setValues((cur) => ({ ...cur, [f.name]: v }))} />
+          <FieldInput key={f.name} f={f} value={values[f.name] ?? ''} onChange={(v) => setValues((cur) => ({ ...cur, [f.name]: v }))} />
         ))}
       </div>
       {problem && (
