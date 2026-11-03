@@ -13,3 +13,8 @@ come from the standards' own examples or from real records).
 | `green-button-usage-summary-example.xml` | The Green Button Alliance's bill-mapping guide (`greenbuttonalliance.org/utility-bill-data`), Step 3: the UsageSummary for its example monthly electricity bill ("Imaginary Power & Light", service from 2024-11-09 for 32 days, 347 kWh, $68.27). Every element and value as the guide gives them, in its order; the namespace is ESPI's. | 2026-10-23 |
 | `pact-openapi-3.0.3.yaml` | WBCSD PACT Technical Specifications 3.0.3 (OpenAPI 3.1), `github.com/wbcsd/data-exchange-protocol/spec/v3/openapi.yaml`, as published; `components.schemas.ProductFootprint` is what V2's footprint export is checked against (`scripts/oracle/validate_exports.py`). | 2026-10-23 |
 | `ghg-protocol-ch9.schema.json` | Written by LCAPIX, not published by the GHG Protocol (which has no machine-readable schema): the required information of the Corporate Standard's chapter 9 as a JSON Schema, citing it, for the facility inventory export. | 2026-10-23 |
+| `peppol/*.xml` | The eight Peppol BIS Billing 3.0 examples, `github.com/OpenPEPPOL/peppol-bis-invoice-3/rules/examples`, as published. OpenPeppol copyright; the BIS 3.0.21 page publishes them under the EC-CEN agreement "allowing derivate works to be developed and distributed with no additional licensing requirements". SHA-256 as in `~/lca/corpus/SOURCES.md`. | 2026-11-03 |
+| `ubl/*.xml` | The OASIS UBL 2.1 invoice and credit note examples, `docs.oasis-open.org/ubl/os-UBL-2.1/xml/`, as published; the OASIS notice permits copying and distribution. | 2026-11-03 |
+
+The Factur-X and ZUGFeRD PDFs and the SDS stay in `~/lca/corpus` (each file's own licence is not confirmed); the
+tests that read them skip where that folder is absent.

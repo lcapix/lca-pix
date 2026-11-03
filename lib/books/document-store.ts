@@ -57,10 +57,16 @@ export interface KeptDocument {
   size_bytes: number
   recognised: RecognisedKind
   received_at: string
-  /** No draft yet: the file is only kept. */
-  status: 'kept'
+  /** kept: no reader filled a draft in; held: a draft waits for a person; approved: posted; rejected: not posted. */
+  status: 'kept' | 'held' | 'approved' | 'rejected'
+  draft_id: number | null
+  /** What the draft becomes (bill, credit memo, utility bill), when there is one. */
+  becomes: string | null
+  /** The draft's failed checks, while it is held. */
+  checks: number
   lines_held: number
   lines_posted: number
+  reject_reason: string | null
 }
 
 function present(row: any): KeptDocument {
@@ -73,16 +79,23 @@ function present(row: any): KeptDocument {
     size_bytes: Number(row.size_bytes),
     recognised: row.recognised as RecognisedKind,
     received_at: String(row.received_at),
-    status: 'kept',
-    lines_held: 0,
-    lines_posted: 0,
+    status: row.draft_status ?? 'kept',
+    draft_id: row.draft_id == null ? null : Number(row.draft_id),
+    becomes: row.becomes ?? null,
+    checks: row.draft_status === 'held' ? Number(row.check_count ?? 0) : 0,
+    lines_held: row.draft_status === 'held' ? Number(row.line_count ?? 0) : 0,
+    lines_posted: row.draft_status === 'approved' ? Number(row.line_count ?? 0) : 0,
+    reject_reason: row.reject_reason ?? null,
   }
 }
 
 const LIST_SQL = `SELECT d.document_id, d.file_name, d.content_hash, d.doc_kind, d.received_at::text AS received_at,
-            f.media_type, f.size_bytes, f.recognised
+            f.media_type, f.size_bytes, f.recognised,
+            dr.draft_id, dr.status AS draft_status, dr.becomes, dr.reject_reason, jsonb_array_length(dr.checks) AS check_count,
+            (SELECT count(*) FROM document_draft_lines l WHERE l.draft_id = dr.draft_id AND l.org_id = dr.org_id) AS line_count
        FROM documents d
-       JOIN document_files f ON f.document_id = d.document_id AND f.org_id = d.org_id`
+       JOIN document_files f ON f.document_id = d.document_id AND f.org_id = d.org_id
+       LEFT JOIN document_drafts dr ON dr.document_id = d.document_id AND dr.org_id = d.org_id`
 
 /**
  * Keep these bytes, or return the document already kept for the same bytes.
@@ -110,6 +123,12 @@ export async function keepOriginal(
   const documentId = Number((inserted as any).insertId)
   await postgresDocumentStore(conn).save({ orgId, documentId }, { mediaType: seen.mediaType, bytes: file.bytes, recognised: seen.kind })
   return { document: await load(documentId), duplicate: false }
+}
+
+/** One kept document with its draft's status; null when it is not in these books. */
+export async function getOriginal(conn: Conn, orgId: number, documentId: number): Promise<KeptDocument | null> {
+  const [row] = await rowsOf(conn, `${LIST_SQL} WHERE d.org_id = ? AND d.document_id = ?`, [orgId, documentId])
+  return row ? present(row) : null
 }
 
 export async function listOriginals(conn: Conn, orgId: number): Promise<KeptDocument[]> {

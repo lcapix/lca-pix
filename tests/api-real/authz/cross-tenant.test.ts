@@ -104,6 +104,7 @@ beforeAll(async () => {
     '$P.books.obligation': w.Q.books.obligation,
     '$P.books.opBudget': w.Q.books.opBudget,
     '$P.books.original': w.Q.books.original,
+    '$P.books.draft': w.Q.books.draft,
     '$P.comp': qCopy,
     '$P.base.product': w.Q.component,
     '$P.base.machine': qLeaf,

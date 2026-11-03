@@ -69,6 +69,12 @@ export function describeEvent(e: Pick<Event, 'action' | 'subject_id' | 'details'
       return `Changed account ${d.account_number}: ${changes(d.changed)}`
     case 'settings.changed':
       return `Changed settings: ${changes(d.changed)}`
+    case 'draft.edited':
+      return `Edited the draft of document ${d.document_id}${Array.isArray(d.changed) && d.changed.length ? `: ${d.changed.map((c: string) => c.replace(/_/g, ' ')).join(', ')}` : ''}`
+    case 'draft.approved':
+      return `Approved the draft of document ${d.document_id}${d.number ? ` as ${d.becomes === 'credit_memo' ? 'credit memo' : d.becomes === 'utility_bill' ? 'utility bill' : 'bill'} ${d.number}` : ''}`
+    case 'draft.rejected':
+      return `Rejected the draft of document ${d.document_id}`
     default:
       return words(e.action)
   }

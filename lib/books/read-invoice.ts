@@ -26,6 +26,9 @@ export interface InvoiceRead {
   payable: string
   lines: DraftLineInput[]
   checks: string[]
+  /** A utility bill's service period, when the file states one. */
+  service_start?: string | null
+  service_end?: string | null
 }
 
 const tag = (name: string) => `<(?:[\\w.-]+:)?${name}(?=[\\s>/])([^>]*)>`
@@ -241,11 +244,16 @@ export function readGreenButton(xml: string): InvoiceRead {
     lines: bill.lines.map((l) => ({
       description: l.note,
       amount: l.amount,
-      quantity: l.charge_type === 'energy' ? null : null,
+      // The consumption belongs to the energy line it priced, as the Green Button import has it.
+      ...(l.charge_type === 'energy' && bill.consumption && bill.lines.filter((x) => x.charge_type === 'energy').length === 1
+        ? { quantity: bill.consumption.value, unit: bill.consumption.unit }
+        : {}),
       charge_type: l.charge_type,
       source_text: l.note,
     })),
     checks: [],
+    service_start: bill.service_start,
+    service_end: bill.service_end,
   }
 }
 

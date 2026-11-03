@@ -108,10 +108,44 @@ describe('F57 originals', () => {
   })
 
   it('a Peppol invoice is kept and held as a draft whose total ties', async () => {
-    const xml = readFileSync(path.join(process.cwd(), '../corpus/peppol/base-example.xml'))
+    const xml = readFileSync(path.join(process.cwd(), 'tests/fixtures/standards/peppol/base-example.xml'))
     const res = expectStatus(await api.post('/api/books/documents', { token: owner.token, form: file('base-example.xml', xml, 'application/xml') }), 201, 'peppol')
     expect(res.json.document.recognised).toBe('peppol_invoice')
     expect(res.json.draft).toMatchObject({ becomes: 'bill', bill_number: 'Snippet1', status: 'held', reader: 'peppol-bis-billing-3.0' })
+  })
+
+  it('a held draft is read, edited and approved through the routes, and the list says so; a member cannot edit it; another organisation gets the missing-id answer', async () => {
+    expectStatus(await api.post('/api/books/periods', { token: owner.token, json: { year: 2017 } }), 200, 'year')
+    const held = expectStatus(await api.get('/api/books/documents', { token: owner.token }), 200, 'list').json.documents.find((d: any) => d.file_name === 'base-example.xml')
+    expect(held).toMatchObject({ status: 'held', becomes: 'bill', checks: 0, lines_held: 4, lines_posted: 0 })
+    const url = `/api/books/drafts/${held.draft_id}`
+    const draft = expectStatus(await api.get(url, { token: accountant.token }), 200, 'read').json.draft
+    expect(draft).toMatchObject({ status: 'held', vendor_id: null, stated_total: '1656.25', lines_total: '1656.25', checks: [] })
+    expect(draft.header_from).toMatchObject({ supplier: { text: 'SupplierTradingName Ltd.' }, supplier_tax_id: { text: 'GB1232434' } })
+    const vendor = expectStatus(
+      await api.post('/api/books/vendors', { token: owner.token, json: { name: draft.header_from.supplier.text, tax_id: draft.header_from.supplier_tax_id.text } }),
+      201,
+      'vendor',
+    ).json.vendor
+    const accounts = expectStatus(await api.get('/api/books/accounts', { token: owner.token }), 200, 'accounts').json.accounts
+    const goods = accounts.find((a: any) => a.account_number === '5000').account_id
+    const edit = { vendor_id: vendor.id, lines: draft.lines.map((l: any) => ({ line_id: l.line_id, description: l.description, amount: l.amount, account_id: goods })) }
+    expect((await api.patch(url, { token: member.token, json: edit })).status).toBe(403)
+    const foreign = await api.patch(url, { token: other.token, json: edit })
+    const missing = await api.patch('/api/books/drafts/999999999', { token: other.token, json: edit })
+    expect(foreign.status).toBe(404)
+    expect(foreign.text).toBe(missing.text)
+    const saved = expectStatus(await api.patch(url, { token: accountant.token, json: edit }), 200, 'save').json.draft
+    expect(saved).toMatchObject({ vendor_id: vendor.id, checks: [] })
+    expect(saved.lines.map((l: any) => l.line_id)).toEqual(draft.lines.map((l: any) => l.line_id))
+    const approved = expectStatus(await api.post(`${url}/approve`, { token: accountant.token }), 200, 'approve').json
+    const bill = expectStatus(await api.get('/api/books/bills', { token: owner.token }), 200, 'bills').json.bills.find((b: any) => b.bill_id === approved.posted_id)
+    expect(bill).toMatchObject({ number: 'Snippet1', total: '1656.25', currency: 'EUR' })
+    const after = expectStatus(await api.get('/api/books/documents', { token: owner.token }), 200, 'list').json.documents.find((d: any) => d.draft_id === held.draft_id)
+    expect(after).toMatchObject({ status: 'approved', lines_held: 0, lines_posted: 4 })
+    const again = await api.patch(url, { token: owner.token, json: { memo: 'too late' } })
+    expect(again.status).toBe(400)
+    expect(again.json.error).toBe('This draft was already approved.')
   })
 
   it('the export holds the file byte for byte, and deleting the organisation removes it', async () => {

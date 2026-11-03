@@ -1423,6 +1423,9 @@ permissions:
   - {id: R236, method: GET, path: /api/books/drafts, rule: authenticated, expect: *A200}
   - {id: R237, method: POST, path: '/api/books/drafts/{draftId}/approve', params: {draftId: $missing}, rule: 'org owner, admin or accountant', expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, not_found: 'Draft not found'}
   - {id: R238, method: POST, path: '/api/books/drafts/{draftId}/reject', params: {draftId: $missing}, rule: 'org owner, admin or accountant', body: {reason: 'not this bill'}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, not_found: 'Draft not found'}
+  # reviewed and edited before approval (V2 Phase 11.7, migrate-226)
+  - {id: R239, method: GET, path: '/api/books/drafts/{draftId}', params: {draftId: $P.books.draft}, rule: 'org owner, admin or accountant', expect: *OW200, not_found: 'Draft not found', note: 'the draft with its lines, the stated total and where each line was read from'}
+  - {id: R240, method: PATCH, path: '/api/books/drafts/{draftId}', params: {draftId: $P.books.draft}, rule: 'org owner, admin or accountant', body: {memo: 'checked against the delivery note'}, expect: *OW200, not_found: 'Draft not found', note: 'an approved or rejected draft is 400; lines that no longer come to the stated total are saved with a check that blocks approval'}
   - {id: R132, method: GET, path: '/api/books/reports/balance-sheet?as_of=2017-12-31', rule: authenticated, expect: *A200, note: 'difference is 0.00 or the books are broken'}
   # utility bills, water, waste and manifests (V2 Phase 2g, migrate-206)
   - {id: R133, method: GET, path: /api/books/utility-bills, rule: authenticated, expect: *A200}

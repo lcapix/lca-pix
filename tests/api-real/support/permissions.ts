@@ -123,6 +123,7 @@ function resolveHandle(ref: string, ctx: BuildContext): string | number {
     '$P.books.obligation': () => w.P.books.obligation,
     '$P.books.opBudget': () => w.P.books.opBudget,
     '$P.books.original': () => w.P.books.original,
+    '$P.books.draft': () => w.P.books.draft,
     '$P.base': () => w.P.base.id,
     $missing: () => MISSING_ID,
     '$P.base.product': () => w.P.base.product,

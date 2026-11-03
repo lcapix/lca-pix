@@ -19,6 +19,7 @@ export const EVENT_ACTIONS = [
   'year.reopened',
   'draft.approved',
   'draft.rejected',
+  'draft.edited',
 ] as const
 export type EventAction = (typeof EVENT_ACTIONS)[number]
 

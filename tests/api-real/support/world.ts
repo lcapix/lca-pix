@@ -182,6 +182,8 @@ export interface Books {
   opBudget: number;
   /** migrate-222: one kept original, not posted. */
   original: number;
+  /** migrate-226: one held draft (Peppol base-example), not approved. */
+  draft: number;
 }
 
 /** Set up `u`'s books and post one entry; `memo` is a secret of that tenant. */
@@ -297,12 +299,17 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
   const originalFd = new FormData();
   originalFd.append('file', new File(['world original\n'], 'world.txt', { type: 'text/plain' }));
   const original = expectStatus(await api.post('/api/books/documents', { token: u.token, form: originalFd }), 201, 'original').json.document.document_id;
+  // Peppol BIS Billing 3.0's base-example, kept and held as a draft (Phase 11.7): not approved, so nothing posts twice.
+  const draftFd = new FormData();
+  draftFd.append('file', new File([readFileSync(path.join(process.cwd(), 'tests', 'fixtures', 'standards', 'peppol', 'base-example.xml'))], 'base-example.xml', { type: 'application/xml' }));
+  const draft = expectStatus(await api.post('/api/books/documents', { token: u.token, form: draftFd }), 201, 'draft').json.draft.draft_id;
   const opBudget = (await created('/api/books/operating-budgets', {
     budget_name: 'World budget', source: 'world probe (not approved)', lines: [{ month: '2025-01', account_id: acc('5200'), amount: '1.00' }],
   }, 'budgets'))[0].budget_id;
   return {
     opBudget: Number(opBudget),
     original: Number(original),
+    draft: Number(draft),
     initiative: Number(initiative),
     orderVendor: Number(orderVendor),
     po: Number(po),
