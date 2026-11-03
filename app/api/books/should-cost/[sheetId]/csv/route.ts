@@ -3,6 +3,7 @@
 // sheet is not found.
 
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { parseId } from '@/lib/ids';
 import { withBooks } from '@/lib/ledger/books';
 import { bad, booksCaller, booksError } from '@/lib/ledger/http';
@@ -15,6 +16,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const caller = await booksCaller(request);
     if ('response' in caller) return caller.response;
+    // Per person, a limit on exports (SECURITY_PLAN.md S7).
+    const limited = await enforceRateLimit(RATE_LIMITS.exports, [caller.userId]);
+    if (limited) return limited;
     const id = parseId((await params).sheetId);
     if (!Number.isFinite(id)) return bad(NOT_FOUND, 404);
     const [sheet] = await withBooks(caller.userId, caller.org.org_id, (conn) => listSheets(conn, caller.org.org_id, id));

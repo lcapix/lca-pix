@@ -4,6 +4,7 @@
 // sources and exclusions (V2 Phase 7).
 
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { withBooks } from '@/lib/ledger/books';
 import { bad, booksCaller, booksError, isDate } from '@/lib/ledger/http';
 import { ghgInventory } from '@/lib/exports/ghg-inventory';
@@ -14,6 +15,9 @@ export async function GET(request: NextRequest) {
   try {
     const caller = await booksCaller(request);
     if ('response' in caller) return caller.response;
+    // Per person, a limit on exports (SECURITY_PLAN.md S7).
+    const limited = await enforceRateLimit(RATE_LIMITS.exports, [caller.userId]);
+    if (limited) return limited;
     const q = request.nextUrl.searchParams;
     const from = q.get('from');
     const to = q.get('to');

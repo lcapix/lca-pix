@@ -9,6 +9,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { query, queryOne } from '@/lib/db-helpers';
 import { requireAuth } from '@/lib/auth';
 import { caseAccessDenied, isAuthError } from '@/lib/route-guard';
@@ -48,6 +49,9 @@ export async function GET(
 ) {
   try {
     const userId = await requireAuth(request);
+    // Per person, a limit on exports (SECURITY_PLAN.md S7).
+    const limited = await enforceRateLimit(RATE_LIMITS.exports, [userId]);
+    if (limited) return limited;
     const { runId: runIdParam } = await params;
     const runId = parseId(runIdParam);
 

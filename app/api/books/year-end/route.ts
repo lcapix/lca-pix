@@ -8,6 +8,7 @@
 // that see wages (D8).
 
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { withBooks } from '@/lib/ledger/books';
 import { bad, booksCaller, booksError } from '@/lib/ledger/http';
 import { yearEnd } from '@/lib/exports/year-end';
@@ -17,6 +18,9 @@ export async function GET(request: NextRequest) {
   try {
     const caller = await booksCaller(request);
     if ('response' in caller) return caller.response;
+    // Per person, a limit on exports (SECURITY_PLAN.md S7).
+    const limited = await enforceRateLimit(RATE_LIMITS.exports, [caller.userId]);
+    if (limited) return limited;
     const q = request.nextUrl.searchParams;
     const raw = q.get('fiscal_year') ?? '';
     if (!/^\d{4}$/.test(raw)) return bad('fiscal_year: a year such as 2025 (the calendar year the fiscal year starts in)');

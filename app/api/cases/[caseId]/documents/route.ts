@@ -10,7 +10,7 @@ import {
   UPLOAD_TOO_LARGE_MESSAGE,
 } from '@/lib/ingest/extract-text';
 import { readSheet } from '@/lib/ingest/sheet-reader';
-import { PayloadTooLargeError } from '@/lib/rate-limit';
+import { PayloadTooLargeError, RATE_LIMITS, enforceRateLimit } from '@/lib/rate-limit';
 import { parseId } from '@/lib/ids';
 
 /**
@@ -96,6 +96,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const { caseId: caseIdParam } = await params;
     const access = await caseAccess(request, caseIdParam, 'editor');
     if (access.error) return access.error;
+    // Per person, a limit on uploads (SECURITY_PLAN.md S7).
+    const limited = await enforceRateLimit(RATE_LIMITS.uploads, [access.userId!]);
+    if (limited) return limited;
 
     // Size is checked before the body is buffered (Content-Length, then a
     // capped read), not after request.formData() has read all of it.

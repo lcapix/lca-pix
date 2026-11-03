@@ -82,6 +82,15 @@ export const RATE_LIMITS = {
   costRates: { id: 'cost-rates', limit: 60, windowMs: HOUR },
   /** Per user, per email looked up when adding people (a list of emails is one request). */
   memberLookups: { id: 'member-lookups', limit: 200, windowMs: HOUR },
+  /**
+   * Per user, every file upload but the study import (ingestPreview): kept
+   * originals, bank statements, payroll journals, Green Button bills, a case's
+   * documents. 300 an hour is above a person's own pace through a month of
+   * paper, one file a request (SECURITY_PLAN.md S7).
+   */
+  uploads: { id: 'uploads', limit: 300, windowMs: HOUR },
+  /** Per user, every file built for download: reports, the year-end set, the inventory and footprint exports, the organisation's export. */
+  exports: { id: 'exports', limit: 60, windowMs: HOUR },
 } satisfies Record<string, RateLimitPolicy>;
 
 // ── In-memory store ──────────────────────────────────────────────────────────

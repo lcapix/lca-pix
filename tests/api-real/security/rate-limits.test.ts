@@ -122,4 +122,23 @@ describe('rate limits', () => {
     for (const [url, json] of calls) expect429(await api.post(url, { token: u.token, json }), 60);
     expect((await api.post(calls[0][0], { token: other.token, json: calls[0][1] })).status).toBe(200);
   });
+
+  it('uploads: 300 an hour per person across the books uploads; the 301st is 429, another person is not limited', async () => {
+    // A request with no file is refused (400) after the limit has counted it, so this needs no 300 files.
+    for (let i = 0; i < 300; i++) {
+      const r = await api.post('/api/books/documents', { token: u.token, form: new FormData() });
+      expect(r.status, r.text).toBe(400);
+    }
+    expect429(await api.post('/api/books/payroll-runs', { token: u.token, form: new FormData() }), 300);
+    expect((await api.post('/api/books/documents', { token: other.token, form: new FormData() })).status).toBe(400);
+  });
+
+  it('exports: 60 an hour per person; the 61st is 429, another person is not limited', async () => {
+    for (let i = 0; i < 60; i++) {
+      const r = await api.get('/api/books/exports/facility-inventory', { token: u.token });
+      expect(r.status, r.text).toBe(400);
+    }
+    expect429(await api.get('/api/books/exports/facility-inventory', { token: u.token }), 60);
+    expect((await api.get('/api/books/exports/facility-inventory', { token: other.token })).status).toBe(400);
+  });
 });

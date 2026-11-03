@@ -6,7 +6,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { readUploadForm } from '@/lib/ingest/extract-text'
-import { PayloadTooLargeError } from '@/lib/rate-limit'
+import { PayloadTooLargeError, RATE_LIMITS, enforceRateLimit } from '@/lib/rate-limit'
 import { withBooks } from '@/lib/ledger/books'
 import { bad, booksCaller, booksError } from '@/lib/ledger/http'
 import { DOCUMENT_MAX_BYTES, DOCUMENT_TOO_LARGE } from '@/lib/books/document-limits'
@@ -28,6 +28,9 @@ export async function POST(request: NextRequest) {
   try {
     const caller = await booksCaller(request)
     if ('response' in caller) return caller.response
+    // Per person, a limit on uploads (SECURITY_PLAN.md S7).
+    const limited = await enforceRateLimit(RATE_LIMITS.uploads, [caller.userId])
+    if (limited) return limited
     let form: FormData
     try {
       form = await readUploadForm(request)

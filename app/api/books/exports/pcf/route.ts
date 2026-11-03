@@ -5,6 +5,7 @@
 // sources, never filled in (V2 Phase 7).
 
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readJson } from '@/lib/http';
 import { parseBody } from '@/lib/ledger/requests';
 import { withBooks } from '@/lib/ledger/books';
@@ -15,6 +16,9 @@ export async function POST(request: NextRequest) {
   try {
     const caller = await booksCaller(request);
     if ('response' in caller) return caller.response;
+    // Per person, a limit on exports (SECURITY_PLAN.md S7).
+    const limited = await enforceRateLimit(RATE_LIMITS.exports, [caller.userId]);
+    if (limited) return limited;
     const json = await readJson(request);
     if (!json.ok) return json.response;
     const parsed = parseBody(PcfBody, json.body);

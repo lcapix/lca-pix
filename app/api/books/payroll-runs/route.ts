@@ -10,7 +10,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { readUploadForm, MAX_UPLOAD_BYTES, UPLOAD_TOO_LARGE_MESSAGE } from '@/lib/ingest/extract-text';
-import { PayloadTooLargeError } from '@/lib/rate-limit';
+import { PayloadTooLargeError, RATE_LIMITS, enforceRateLimit } from '@/lib/rate-limit';
 import { parseBody } from '@/lib/ledger/requests';
 import { withBooks } from '@/lib/ledger/books';
 import { bad, booksCaller, booksError } from '@/lib/ledger/http';
@@ -32,6 +32,9 @@ export async function POST(request: NextRequest) {
   try {
     const caller = await booksCaller(request);
     if ('response' in caller) return caller.response;
+    // Per person, a limit on uploads (SECURITY_PLAN.md S7).
+    const limited = await enforceRateLimit(RATE_LIMITS.uploads, [caller.userId]);
+    if (limited) return limited;
     // A journal kept line by line carries wage-level detail: the roles that see wages bring it (D8). Kept as totals, any books role may.
     const settings = await withBooks(caller.userId, caller.org.org_id, (conn) => booksSettings(conn, caller.org.org_id));
     if (settings.payroll_detail !== 'totals' && !settings.wage_roles.includes(caller.org.org_role)) {
