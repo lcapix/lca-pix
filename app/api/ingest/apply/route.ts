@@ -1,7 +1,8 @@
 /**
  * POST /api/ingest/apply — reviewed ingestion plan → real case, atomically.
  *
- * Body: { project_id, case_name, nodes, flows, costs, notes } — the plan a
+ * Body: { project_id, case_name, nodes, flows, costs, notes, connector,
+ * source_file } — the plan a
  * user confirmed (and possibly edited: substituted matches, deselected
  * flows) on the review screen. Creates the case, the component tree exactly as
  * extracted, however deep (parent names remapped to new ids in order;
@@ -28,6 +29,7 @@ import { nodeDepths, validateProcessModel } from '@/lib/ingest/schema';
 import { costColumn } from '@/lib/ingest/cost-columns';
 import { money, toDb, type Money } from '@/lib/exact-money';
 import { recordHeldLines, type HeldLine } from '@/lib/import/held-lines';
+import { recordImportRun } from '@/lib/import/import-runs';
 
 // ── Body validation ──────────────────────────────────────────────────────────
 // Every value that reaches SQL is checked for type here. mysql2's .query()
@@ -120,7 +122,11 @@ const bodySchema = z.object({
   nodes: z.array(nodeSchema).max(5000).optional().default([]),
   flows: z.array(flowSchema).max(20000).optional().default([]),
   costs: z.array(costSchema).max(20000).optional().default([]),
+  // The notes the reviewer kept, with the file and the kind it was read as:
+  // kept on the case as one import record (migrate-230).
   notes: z.array(z.string().max(5000)).max(1000).optional().default([]),
+  connector: z.string().regex(/^[a-z0-9_-]{1,64}$/).nullable().optional().default(null),
+  source_file: z.string().max(255).nullable().optional().default(null),
   held: z.array(heldSchema).max(20000).optional().default([]),
   target_case_id: optionalId,
   attach_component_id: optionalId,
@@ -206,7 +212,9 @@ export async function POST(request: NextRequest) {
     const nodes = body.nodes as unknown as IngestNode[];
     const flows = body.flows as unknown as MappedFlow[];
     const costs = body.costs as unknown as IngestCost[];
-    const notes: string[] = body.notes;
+    const run = (caseId: number, appended: boolean) => ({
+      caseId, userId, appended, notes: body.notes, connector: body.connector, sourceFile: body.source_file?.trim() || null,
+    });
     // The reader's held lines (a BOM count with no weight), as the case keeps them.
     const heldByReader = (appending: boolean): HeldLine[] =>
       body.held.map((h) => ({
@@ -499,9 +507,11 @@ export async function POST(request: NextRequest) {
 
         heldLines.push(...heldByReader(true));
         const heldKept = await recordHeldLines(conn, targetCaseId, userId, heldLines);
+        const notesKept = await recordImportRun(conn, run(targetCaseId, true));
 
         return {
           applied,
+          notesKept,
           held,
           heldKept,
           costCols: totals.size - costsKept,
@@ -528,6 +538,7 @@ export async function POST(request: NextRequest) {
           flows_held_for_review: appendResult.held,
           held_details: skippedFlows,
           held_lines_kept: appendResult.heldKept,
+          notes_kept: appendResult.notesKept,
           cost_columns_updated: appendResult.costCols,
           costs_kept: appendResult.costsKept,
           costs_replaced: appendResult.costsReplaced,
@@ -583,8 +594,8 @@ export async function POST(request: NextRequest) {
     const result = await transaction(async (conn) => {
       const sourceDoc =
         costs[0]?.provenance?.doc || String(flows[0]?.provenance ?? '').split(' · ')[0] || 'uploaded document';
-      // A short, readable description; the import notes were shown at review
-      // and each step keeps its own [source: …] provenance.
+      // A short, readable description; the kept review notes go on the import
+      // record (import_runs) and each step keeps its own [source: …] provenance.
       // Two cases with the same name cannot be told apart later. The user did
       // not type this name (it comes from the document), so number it instead
       // of failing the import.
@@ -752,8 +763,9 @@ export async function POST(request: NextRequest) {
 
       heldLines.push(...heldByReader(false));
       const heldKept = await recordHeldLines(conn, caseId, userId, heldLines);
+      const notesKept = await recordImportRun(conn, run(caseId, false));
 
-      return { caseId, caseName: uniqueName, components: idByName.size, applied, held, heldKept, costNodes: costByNode.size };
+      return { caseId, caseName: uniqueName, components: idByName.size, applied, held, heldKept, notesKept, costNodes: costByNode.size };
     });
 
     return NextResponse.json(
@@ -766,6 +778,7 @@ export async function POST(request: NextRequest) {
         flows_held_for_review: result.held,
         held_details: skippedFlows,
         held_lines_kept: result.heldKept,
+        notes_kept: result.notesKept,
         cost_nodes: result.costNodes,
       },
       { status: 201 }

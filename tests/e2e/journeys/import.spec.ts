@@ -52,6 +52,7 @@ test('F13 add a routing → check what we read → save 3 steps → open the tre
 // the BOM reader mostly does not know. A person names the columns' roles,
 // reads it again, saves with Remember; the next upload of the same layout
 // reads with the saved map, and the Digi-Key export (another layout) does not.
+// The review notes kept on Save show on the case's Inventory tab (2f).
 const OSR = path.join(E2E_DIR, '..', 'fixtures', 'import', 'nasa-jpl-osr');
 const ROLES: Array<[string, string]> = [
   ['long name', 'description'],
@@ -101,7 +102,9 @@ test('F13d name the columns of a parts list once → its next upload reads with 
   await page.getByRole('button', { name: 'Save 1 step to a new case' }).click();
   const applied = await apply;
   expect(applied.status()).toBe(201);
-  expect(((await applied.json()) as { held_lines_kept: number }).held_lines_kept).toBe(60);
+  const saved = (await applied.json()) as { held_lines_kept: number; notes_kept: number; case_id: number };
+  expect(saved.held_lines_kept).toBe(60);
+  expect(saved.notes_kept).toBeGreaterThan(0);
   expect((await saveMap).status()).toBe(200);
   await expect(page.getByText(/^Saved\./)).toBeVisible(NAV);
 
@@ -117,4 +120,10 @@ test('F13d name the columns of a parts list once → its next upload reads with 
   await read('digikey_bom.csv');
   await expect(page.getByText('COLUMNS · 10 IN THE FILE · 6 NOT READ')).toBeVisible();
   await expect(page.getByText(/Read with the column map saved/)).toHaveCount(0);
+
+  // 2f: the notes kept at review stay on the case the first file made; its Inventory lists the file with them.
+  await open(page, `/project/${projectId}/case/${saved.case_id}?tab=inventory`, { ready: 'From the files' });
+  const files = page.getByRole('region', { name: /^From the files/ });
+  await expect(files.getByText('parts_list.csv')).toBeVisible();
+  await expect(files.getByText('Not read, by your column roles: "short name".')).toBeVisible();
 });

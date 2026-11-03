@@ -82,7 +82,7 @@ export function buildOutNotes(notes: string[], dismissedNotes: Set<number>): str
 
 /**
  * The apply body, with the reader's held lines (a BOM count with no weight)
- * either way. Appending (a target case is set): the target case, the
+ * and the kept notes with their file (source) either way. Appending (a target case is set): the target case, the
  * default step, the flows and every cost with its own placed step (null when
  * it has none; the server falls back to the document step, then the default). Creating: the project, the case name (blank falls back to the plan's),
  * the plan's nodes, the flows and the plan's costs as they are.
@@ -110,8 +110,11 @@ export function buildApplyBody(args: {
   costModes?: Record<string, CostMode>
   /** Appending: the same for each step that already has a flow of the document's substance. */
   flowModes?: Record<string, CostMode>
+  /** The file and the kind it was read as, kept with the notes as the case's import record (migrate-230). */
+  source?: { connector: string; file: string | null }
 }) {
-  const { plan, projectId, caseName, targetCaseId, attachComponentId, placement, flows, notes, steps, costModes, flowModes } = args
+  const { plan, projectId, caseName, targetCaseId, attachComponentId, placement, flows, notes, steps, costModes, flowModes, source } = args
+  const record = source ? { connector: source.connector, source_file: source.file } : {}
   const appending = targetCaseId !== null
   const costs = steps
     ? plan.costs.map((c) => ({ ...c, node: steps.finalName(c.node) ?? c.node }))
@@ -129,6 +132,7 @@ export function buildApplyBody(args: {
           attach_component_id: placement[costKey(c, i)] ?? null,
         })),
         notes,
+        ...record,
         held: plan.held ?? [],
       }
     : {
@@ -138,6 +142,7 @@ export function buildApplyBody(args: {
         flows,
         costs,
         notes,
+        ...record,
         held: plan.held ?? [],
       }
 }

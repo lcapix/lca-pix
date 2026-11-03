@@ -105,9 +105,12 @@ describe('F13 document import', () => {
       },
     });
     expect(res.status, res.text).toBe(200);
-    expect(res.json).toMatchObject({ appended: true, flows_applied: 1, cost_columns_updated: 1 });
+    expect(res.json).toMatchObject({ appended: true, flows_applied: 1, cost_columns_updated: 1, notes_kept: 0 });
     const flow = await sqlOne('SELECT quantity, unit FROM flows WHERE component_id = ? AND substance_id = ?', [w.P.base.op, w.substances.steel]);
     expect(flow).toEqual({ quantity: 0.2, unit: 'kg' });
+    // The case keeps a record of the import even with no notes and no file named (migrate-230).
+    const runs = await api.get(`/api/cases/${w.P.base.id}/imports`, { token: w.users.viewer.token });
+    expect(runs.json.imports.at(-1)).toMatchObject({ appended: true, connector: null, source_file: null, notes: [] });
   });
 
   it('equipment list (append mode) needs the target case, and editor on it', async () => {

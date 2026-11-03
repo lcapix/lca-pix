@@ -9,7 +9,8 @@
  *   2. Read again with the roles a person gives: quantity x multiplier, the
  *      price per part ($1,330.38 for 172 parts), kept columns on each line.
  *   3. Apply: the 60 lines wait in Held lines with their kept values; the
- *      roles are saved for the project's organisation.
+ *      review notes stay on the case with the file (migrate-230); the roles
+ *      are saved for the project's organisation.
  *   4. The same header row reads with the saved map, with no roles sent; the
  *      Digi-Key layout does not; another organisation's project does not.
  *   5. Forget: the next read has no map.
@@ -95,11 +96,23 @@ describe('F58 saved column maps', () => {
     const plan = r.json.plan;
     const apply = await api.post('/api/ingest/apply', {
       token: w.users.editor.token,
-      json: { project_id: w.P.id, case_name: `Rover ${w.tag}`, nodes: plan.nodes, flows: plan.flows, costs: plan.costs, notes: plan.notes, held: plan.held },
+      json: {
+        project_id: w.P.id, case_name: `Rover ${w.tag}`, nodes: plan.nodes, flows: plan.flows, costs: plan.costs, notes: plan.notes, held: plan.held,
+        connector: 'bom', source_file: 'parts_list.csv',
+      },
     });
     expect(apply.status, apply.text).toBe(201);
     expect(apply.json.held_lines_kept).toBe(60);
     const caseId = Number(apply.json.case_id);
+    // The review notes the reader wrote stay on the case, with the file; any member reads them.
+    expect(plan.notes).toContain('Not read, by your column roles: "short name".');
+    expect(apply.json.notes_kept).toBe(plan.notes.length);
+    const imports = await api.get(`/api/cases/${caseId}/imports`, { token: w.users.viewer.token });
+    expect(imports.status, imports.text).toBe(200);
+    expect(imports.json.imports).toHaveLength(1);
+    expect(imports.json.imports[0]).toMatchObject({ connector: 'bom', source_file: 'parts_list.csv', appended: false, notes: plan.notes });
+    expect(imports.json.imports[0].created_by_name).toBeTruthy();
+    expect((await api.get(`/api/cases/${caseId}/imports`, { token: w.users.userB.token })).status).toBe(404);
     const held = await sql<any>(
       `SELECT reason, step_name, substance_text, quantity, unit, source_values FROM import_held_lines WHERE case_id = ? ORDER BY held_id`,
       [caseId],

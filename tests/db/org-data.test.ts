@@ -66,6 +66,12 @@ beforeAll(async () => {
   orgB = (await rows(conn, `SELECT org_id FROM project WHERE project_id = ?`, [b.projectId]))[0].org_id;
   await books(orgA);
   await books(orgB);
+  // An import saved onto one of A's cases, with a note the reader wrote (migrate-230).
+  await rows(conn, `INSERT INTO import_runs (case_id, connector, source_file, notes, created_by) VALUES (?, 'bom', 'parts_list.csv', ?::jsonb, ?)`, [
+    a.cases[0].caseId,
+    JSON.stringify(['Not read, by your column roles: "short name".']),
+    a.ownerId,
+  ]);
 });
 
 afterAll(async () => {
@@ -82,6 +88,7 @@ describe('the walk', () => {
     expect(tables.get('flows')!.map((f) => f.flow_id).sort()).toEqual(a.cases.map((x) => x.flowId).sort());
     expect(tables.get('project_members')!.map((m) => m.user_id).sort()).toEqual([a.ownerId, a.memberId].sort());
     expect(tables.get('journal_entries')!.length).toBe(1);
+    expect(tables.get('import_runs')!.map((r) => [r.case_id, r.source_file])).toEqual([[a.cases[0].caseId, 'parts_list.csv']]);
     for (const t of ['account', 'substances', 'org_deletions']) expect(tables.has(t)).toBe(false);
     for (const [t, list] of tables) for (const r of list) if ('org_id' in r) expect([t, r.org_id]).toEqual([t, orgA]);
   });
@@ -116,7 +123,7 @@ describe('delete', () => {
   it("removes every row of the organisation and its projects, keeps the other's and both people's accounts, and records the counts", async () => {
     const before = await census(orgB);
     const gone = await asOrg(orgA, () => deleteOrg(c(), orgA, a.ownerId));
-    expect(gone!.rows_deleted).toMatchObject({ project: 1, case_table: 2, component: 10, journal_entries: 1, organizations: 1 });
+    expect(gone!.rows_deleted).toMatchObject({ project: 1, case_table: 2, component: 10, import_runs: 1, journal_entries: 1, organizations: 1 });
     expect(Object.values(await census(orgA)).every((n) => n === 0)).toBe(true);
     for (const t of ['case_table', 'component', 'flows']) {
       const ids = t === 'case_table' ? a.cases.map((x) => x.caseId) : t === 'flows' ? a.cases.map((x) => x.flowId) : a.cases.flatMap((x) => x.componentIds);

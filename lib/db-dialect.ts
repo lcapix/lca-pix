@@ -105,6 +105,7 @@ export const IDENTITY: Readonly<Record<string, string>> = {
   impact_categories: 'category_id',
   import_column_maps: 'map_id',
   import_held_lines: 'held_id',
+  import_runs: 'run_id',
   integration_log: 'log_id',
   permissions: 'permission_id',
   process_template_flows: 'template_flow_id',

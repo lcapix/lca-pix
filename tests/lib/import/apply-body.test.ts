@@ -144,6 +144,18 @@ describe('buildApplyBody', () => {
     })
     expect(body).toMatchObject({ target_case_id: 0 })
   })
+
+  it('carries the file and its kind with the kept notes, for the case’s import record, either way', () => {
+    const source = { connector: 'bom', file: 'parts_list.csv' }
+    const made = buildApplyBody({
+      plan, projectId: '12', caseName: 'Rover', targetCaseId: null, attachComponentId: null, placement: {}, flows, notes: ['n'], source,
+    })
+    expect(made).toMatchObject({ notes: ['n'], connector: 'bom', source_file: 'parts_list.csv' })
+    const added = buildApplyBody({
+      plan, projectId: '12', caseName: '', targetCaseId: 7, attachComponentId: null, placement: {}, flows, notes: [], source: { connector: 'bom', file: null },
+    })
+    expect(added).toMatchObject({ notes: [], connector: 'bom', source_file: null })
+  })
 })
 
 describe('createdCaseName / withCreatedCase', () => {

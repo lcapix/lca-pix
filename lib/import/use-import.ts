@@ -513,6 +513,7 @@ export function useImport(projectId: string, router: ImportRouter) {
         },
         costModes: appending ? Object.fromEntries(costClashes.map((c) => [c.key, costModeOf(c.key)])) : undefined,
         flowModes: appending ? Object.fromEntries(flowClashes.map((c) => [c.key, flowModeOf(c.key)])) : undefined,
+        source: { connector, file: file?.name ?? null },
       })
       // A new case leaves out the steps the reviewer unticked, with what hangs off them.
       const body = appending

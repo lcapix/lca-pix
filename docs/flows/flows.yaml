@@ -1351,6 +1351,8 @@ permissions:
   # --- education build: import lines held for review (migrate-040) ---
   - {id: R71, method: GET, path: '/api/cases/{caseId}/held-lines', params: {caseId: $P.base}, rule: member, expect: *M200, not_found: 'Case not found'}
   - {id: R72, method: PUT, path: '/api/held-lines/{heldId}', params: {heldId: $fresh.heldLine}, fresh: heldLine, rule: editor, body: {action: dismiss}, expect: *E200, not_found: 'Held line not found', note: 'resolve: a step of the same case, the substance and unit checked as a new flow; a line acts once (409)'}
+  # --- V2 pilot step 2f: the imports saved onto a case, with their kept notes (migrate-230) ---
+  - {id: R248, method: GET, path: '/api/cases/{caseId}/imports', params: {caseId: $P.base}, rule: member, expect: *M200, not_found: 'Case not found'}
   # --- education build: reads left this hour (F2.2) ---
   - {id: R73, method: GET, path: /api/ingest/reads-left, rule: authenticated, expect: *A200, note: 'the caller own allowance only; reading it uses none'}
   # --- education build: pinned projects (migrate-041) ---

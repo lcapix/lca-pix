@@ -20,6 +20,7 @@ import type { WorkspaceInventory, WorkspaceStep } from '@/lib/workspace/use-work
 import { AddFlowInPanel } from './add-flow-in-panel'
 import { OwnFactorForm, saveFlowAmount, saveFlowUnit, sourceText } from './flow-bits'
 import { HeldLines } from './held-lines'
+import { ImportNotes } from './import-notes'
 
 type Filter = 'all' | FlowStatus
 const FILTERS: Filter[] = ['all', 'needs_amount', 'left_out', 'counted', 'no_factor']
@@ -195,6 +196,7 @@ export function InventoryTab({
           </div>
         )}
         <HeldLines caseId={caseId} steps={steps} readOnly={readOnly} />
+        <ImportNotes caseId={caseId} />
         {!readOnly && (
           <div style={{ padding: '14px 18px', borderTop: '1px solid var(--ds-line-soft)' }}>
             {adding && (stepId ?? addTo) != null ? (
