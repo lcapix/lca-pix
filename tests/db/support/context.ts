@@ -13,5 +13,7 @@ declare module 'vitest' {
     testDb: TestDbConfig;
     /** true when tests/e2e-local runs in this suite too (pnpm test:db:e2e-local). */
     e2eLocal: boolean;
+    /** TEST_AS_APP_ROLE=1: the app's own connections (lib/db) log in as lcapix_app, as production does; the tests' helpers stay the owner. */
+    appRole: { user: string; password: string } | null;
   }
 }

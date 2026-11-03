@@ -12,12 +12,15 @@
  *    inspection (drop it later with fresh.mjs --drop NAME or --drop-all).
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import pg from 'pg';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { TestProject } from 'vitest/node';
 import type { TestDbConfig } from './context';
+
+/** The app role's login on the local test container only; a deployed database sets its own (DEPLOY_RUNBOOK part B.3). */
+export const APP_ROLE_LOCAL_PASSWORD = 'lcapix-app-local-tests-only';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const FRESH = path.join(ROOT, 'scripts', 'db', 'fresh.mjs');
@@ -78,10 +81,27 @@ export default async function setup(project: TestProject) {
     }
   }
 
+  // TEST_AS_APP_ROLE=1 (DEPLOY_RUNBOOK part A.2): the app connects as the least-privilege role, so row-level
+  // security holds as it does in production (the superuser skips it). The role is the cluster's, made by app-role.sql.
+  let appRole: { user: string; password: string } | null = null;
+  if (process.env.TEST_AS_APP_ROLE === '1') {
+    const c = new pg.Client({ host: server.host, port: Number(server.port), user: server.user, password: server.password || undefined, database });
+    await c.connect();
+    try {
+      await c.query(readFileSync(path.join(ROOT, 'db', 'pg', 'roles', 'app-role.sql'), 'utf8'));
+      await c.query(`ALTER ROLE lcapix_app WITH LOGIN PASSWORD '${APP_ROLE_LOCAL_PASSWORD}'`);
+    } finally {
+      await c.end();
+    }
+    appRole = { user: 'lcapix_app', password: APP_ROLE_LOCAL_PASSWORD };
+    process.stderr.write(`TEST_AS_APP_ROLE=1: the app connects as lcapix_app on ${database}\n`);
+  }
+
   const config: TestDbConfig = { ...server, database };
   process.env.DATABASE_NAME = database;
   project.provide('testDb', config);
   project.provide('e2eLocal', e2eLocal);
+  project.provide('appRole', appRole);
 
   return () => {
     if (process.env.DB_TESTS_KEEP === '1') {

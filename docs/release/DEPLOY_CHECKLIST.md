@@ -16,7 +16,7 @@ This branch changes authentication, the database schema and the deploy pipeline.
 - [ ] `NEXT_PUBLIC_APP_URL`
 - [ ] Recommended: `DATABASE_SSL=true` and `DATABASE_SSL_CA` (the RDS CA bundle, inline PEM is fine)
 - [ ] Optional: `DATABASE_PORT` (default 3306); `UPSTASH_REDIS_REST_URL`/`_TOKEN` or `KV_REST_API_URL`/`_TOKEN` for shared rate limits (without them limits are per server instance)
-- [ ] Existing: `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `HF_TOKEN`, integration API keys
+- [ ] Existing: `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (the code reads this name, not `GOOGLE_CLIENT_ID`) and `GOOGLE_CLIENT_SECRET`, `HF_TOKEN`, integration API keys
 
 ## 2. Database migrations (before the new code serves traffic)
 The new code reads columns that only exist after these migrations; deploying code first makes case routes fail.

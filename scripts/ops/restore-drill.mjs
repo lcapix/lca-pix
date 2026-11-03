@@ -26,12 +26,22 @@
  * local copy of a pg_dump made with a client of Neon's version, and Neon's
  * own point-in-time restore (a branch from a past moment) is checked the same
  * way: measure the branch, measure production at that moment, compare.
+ *
+ *   node --env-file=<drill env> scripts/ops/restore-drill.mjs --compare
+ *
+ * --compare measures two databases named by connection URLs and compares them
+ * by the same rules, backing up nothing: DATABASE_URL (the Neon branch made
+ * from a past moment) and COMPARE_URL (a local restore of the dump taken at
+ * that moment). The URLs come from the environment, never the command line;
+ * TLS as the URL says (Neon's ?sslmode=require), with the server's
+ * certificate verified (DEPLOY_RUNBOOK.md part A.7, B.11).
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, statSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
 import { dropDatabase, newName, serverFromEnv } from '../db/fresh.mjs';
+import { pgConfigFromUrl } from '../db/migrate.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
@@ -40,16 +50,28 @@ const via = opt('pg') ?? 'docker:lcapix-pg';
 const out = opt('out') ?? path.join(process.env.TMPDIR ?? '/tmp', 'lcapix-restore-drill');
 const keep = args.includes('--keep');
 const plant = args.includes('--plant');
-if (!from) {
+const compare = args.includes('--compare');
+if (!from && !compare) {
   console.error('usage: restore-drill.mjs --from=<database> [--pg=docker:<container>|--pg=local] [--out=<dir>] [--keep]');
   process.exit(2);
 }
 const server = serverFromEnv();
 const log = (s) => console.log(s);
+/** A database on the local server by name, or any database by its postgres:// URL (TLS as the URL asks). */
 const open = async (database) => {
-  const c = new pg.Client({ host: server.host, port: Number(server.port), user: server.user, password: server.password || undefined, database });
+  const c = new pg.Client(
+    /^postgres(ql)?:\/\//.test(database)
+      ? pgConfigFromUrl(database)
+      : { host: server.host, port: Number(server.port), user: server.user, password: server.password || undefined, database },
+  );
   await c.connect();
   return c;
+};
+/** A URL's host and database, for the log; never its password. */
+const label = (database) => {
+  if (!/^postgres(ql)?:\/\//.test(database)) return database;
+  const u = new URL(database);
+  return `${decodeURIComponent(u.pathname.slice(1))}@${u.hostname}`;
 };
 
 /** The measure of a database: tables (count, fingerprint), schema lines, migrations, policies, unbalanced entries. */
@@ -98,6 +120,48 @@ const fail = (s) => {
   failed++;
   log(`FAIL  ${s}`);
 };
+
+/** Every check the drill makes, between two measures. */
+function compareMeasures(before, after) {
+  for (const [name, b] of Object.entries(before.tables)) {
+    const a = after.tables[name];
+    if (!a) fail(`${name}: missing in the second`);
+    else if (a.n !== b.n) fail(`${name}: ${b.n} rows in the first, ${a.n} in the second`);
+    else if (a.h !== b.h) fail(`${name}: same count, different rows`);
+  }
+  for (const name of Object.keys(after.tables)) if (!before.tables[name]) fail(`${name}: only in the second`);
+  // A CHECK constraint reads back after a restore with its casts placed
+  // differently (Postgres deparses ARRAY['a'::varchar]::text[] as
+  // ARRAY[('a'::varchar)::text]): the same rule, so casts and brackets are
+  // set aside when constraints are compared.
+  const norm = (l) => l.replace(/::(character varying|text)(\[\])?/g, '').replace(/[()\s]/g, '');
+  for (const k of ['schema', 'migrations', 'policies', 'forced']) {
+    const [b, a] = [before[k].map(norm), after[k].map(norm)];
+    const diff = [...b.filter((l) => !a.includes(l)), ...a.filter((l) => !b.includes(l))];
+    if (diff.length) fail(`${k}: ${diff.length} line(s) differ, e.g. ${diff[0]}`);
+    else log(`  ${k}: equal (${before[k].length})`);
+  }
+  if (after.unbalanced !== 0) fail(`${after.unbalanced} entries do not balance in the second`);
+  else log('  every entry balances');
+  log(`  tables: ${Object.keys(before.tables).length} compared, row for row`);
+}
+
+if (compare) {
+  const first = process.env.DATABASE_URL;
+  const second = process.env.COMPARE_URL;
+  if (!first || !second) {
+    console.error('--compare needs DATABASE_URL (the branch) and COMPARE_URL (the restore it is checked against) in the environment.');
+    process.exit(2);
+  }
+  log(`drill: compare ${label(first)} with ${label(second)}`);
+  const a = await measure(first);
+  log(`  first: ${Object.keys(a.tables).length} tables, ${Object.values(a.tables).reduce((t, x) => t + x.n, 0)} rows`);
+  const b = await measure(second);
+  log(`  second: ${Object.keys(b.tables).length} tables, ${Object.values(b.tables).reduce((t, x) => t + x.n, 0)} rows`);
+  compareMeasures(a, b);
+  log(failed ? `${failed} check(s) failed` : 'every check held');
+  process.exit(failed ? 1 : 0);
+}
 const target = `lcapix_t_restore_${newName().slice('lcapix_t_'.length)}`;
 mkdirSync(out, { recursive: true });
 const file = path.join(out, `${from}.dump`);
@@ -128,27 +192,7 @@ try {
     log(`  planted: one row of ${t.relname} deleted from the restored copy`);
   }
   const after = await measure(target);
-  for (const [name, b] of Object.entries(before.tables)) {
-    const a = after.tables[name];
-    if (!a) fail(`${name}: missing after the restore`);
-    else if (a.n !== b.n) fail(`${name}: ${b.n} rows before, ${a.n} after`);
-    else if (a.h !== b.h) fail(`${name}: same count, different rows`);
-  }
-  for (const name of Object.keys(after.tables)) if (!before.tables[name]) fail(`${name}: only after the restore`);
-  // A CHECK constraint reads back after a restore with its casts placed
-  // differently (Postgres deparses ARRAY['a'::varchar]::text[] as
-  // ARRAY[('a'::varchar)::text]): the same rule, so casts and brackets are
-  // set aside when constraints are compared.
-  const norm = (l) => l.replace(/::(character varying|text)(\[\])?/g, '').replace(/[()\s]/g, '');
-  for (const k of ['schema', 'migrations', 'policies', 'forced']) {
-    const [b, a] = [before[k].map(norm), after[k].map(norm)];
-    const diff = [...b.filter((l) => !a.includes(l)), ...a.filter((l) => !b.includes(l))];
-    if (diff.length) fail(`${k}: ${diff.length} line(s) differ, e.g. ${diff[0]}`);
-    else log(`  ${k}: equal (${before[k].length})`);
-  }
-  if (after.unbalanced !== 0) fail(`${after.unbalanced} entries do not balance after the restore`);
-  else log('  every entry balances');
-  log(`  tables: ${Object.keys(before.tables).length} compared, row for row`);
+  compareMeasures(before, after);
 } finally {
   if (keep) log(`kept ${target} and ${file}`);
   else {

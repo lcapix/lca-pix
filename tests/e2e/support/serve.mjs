@@ -20,7 +20,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -63,6 +63,22 @@ await createFreshDatabase({
   log,
   ...(process.env.E2E_FROM_DB ? { fromTemplate: process.env.E2E_FROM_DB } : {}),
 });
+// E2E_AS_APP_ROLE=1 (DEPLOY_RUNBOOK part A.2): the server logs in as the least-privilege role, as production does.
+let appLogin = null;
+if (process.env.E2E_AS_APP_ROLE === '1') {
+  const pg = (await import('pg')).default;
+  const c = new pg.Client({ host: server.host, port: Number(server.port), user: server.user, password: server.password || undefined, database });
+  await c.connect();
+  try {
+    await c.query(readFileSync(path.join(REPO_ROOT, 'db', 'pg', 'roles', 'app-role.sql'), 'utf8'));
+    // The local test container only; a deployed database sets its own (DEPLOY_RUNBOOK part B.3).
+    await c.query(`ALTER ROLE lcapix_app WITH LOGIN PASSWORD 'lcapix-app-local-tests-only'`);
+  } finally {
+    await c.end();
+  }
+  appLogin = { user: 'lcapix_app', password: 'lcapix-app-local-tests-only' };
+  log(`E2E_AS_APP_ROLE=1: next dev connects as lcapix_app`);
+}
 mkdirSync(STATE_DIR, { recursive: true });
 writeFileSync(SERVER_STATE, JSON.stringify({ database, port: PORT, pid: process.pid, startedAt: new Date().toISOString() }, null, 2));
 
@@ -97,8 +113,8 @@ Object.assign(env, {
   DATABASE_URL: '',
   DATABASE_HOST: server.host,
   DATABASE_PORT: server.port,
-  DATABASE_USER: server.user,
-  DATABASE_PASSWORD: server.password,
+  DATABASE_USER: appLogin?.user ?? server.user,
+  DATABASE_PASSWORD: appLogin?.password ?? server.password,
   DATABASE_NAME: database,
   JWT_SECRET: process.env.JWT_SECRET || `e2e-only-${randomBytes(16).toString('hex')}`,
   NEXT_PUBLIC_APP_URL: `http://localhost:${PORT}`,
