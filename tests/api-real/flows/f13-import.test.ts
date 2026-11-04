@@ -110,7 +110,9 @@ describe('F13 document import', () => {
     expect(flow).toEqual({ quantity: 0.2, unit: 'kg' });
     // The case keeps a record of the import even with no notes and no file named (migrate-230).
     const runs = await api.get(`/api/cases/${w.P.base.id}/imports`, { token: w.users.viewer.token });
-    expect(runs.json.imports.at(-1)).toMatchObject({ appended: true, connector: null, source_file: null, notes: [] });
+    expect(runs.json.imports.at(-1)).toMatchObject({ appended: true, connector: null, source_file: null, notes: [], document_id: null });
+    // Save names the record, so the file's text posted next can be tied to it (migrate-231).
+    expect(res.json.run_id).toBe(runs.json.imports.at(-1).run_id);
   });
 
   it('equipment list (append mode) needs the target case, and editor on it', async () => {

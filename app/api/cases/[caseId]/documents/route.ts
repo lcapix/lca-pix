@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { query, queryOne, insert, execute } from '@/lib/db-helpers';
+import { query, queryOne, execute, transaction } from '@/lib/db-helpers';
+import { linkImportDocument } from '@/lib/import/import-runs';
 import { requireAuth } from '@/lib/auth';
 import { caseAccessDenied, isAuthError } from '@/lib/route-guard';
 import {
@@ -50,6 +51,13 @@ async function caseAccess(request: NextRequest, caseIdParam: string, level?: 'ed
   return { userId, caseId };
 }
 
+/** The named import is not this case's, or already has its file; the upload rolls back. */
+class LinkRefused extends Error {
+  constructor(readonly status: 404 | 409) {
+    super('import link refused');
+  }
+}
+
 const tooLarge = () => NextResponse.json({ error: UPLOAD_TOO_LARGE_MESSAGE }, { status: 413 });
 
 // GET /api/cases/[caseId]/documents          -> the list (no content)
@@ -90,7 +98,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
 }
 
-// POST /api/cases/[caseId]/documents — multipart: file, doc_type
+// POST /api/cases/[caseId]/documents — multipart: file, doc_type, run_id?
+// run_id is the import (POST /api/ingest/apply) this file was read for: the
+// text is tied to that import record, so "From the files" can show it
+// (migrate-231). It must be this case's import and not already have its file.
 export async function POST(request: NextRequest, { params }: { params: Promise<{ caseId: string }> }) {
   try {
     const { caseId: caseIdParam } = await params;
@@ -112,6 +123,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const file = form.get('file');
     const docTypeRaw = form.get('doc_type');
     const docType = typeof docTypeRaw === 'string' ? docTypeRaw.trim() || null : null;
+    const runIdRaw = form.get('run_id');
+    const runId = runIdRaw == null || runIdRaw === '' ? null : parseId(runIdRaw);
+    if (Number.isNaN(runId)) {
+      return NextResponse.json({ error: 'run_id must be an import id' }, { status: 400 });
+    }
 
     if (!(file instanceof File)) {
       return NextResponse.json({ error: 'No file uploaded' }, { status: 400 });
@@ -164,11 +180,20 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const truncated = text.length > MAX_CHARS;
     if (truncated) text = text.slice(0, MAX_CHARS);
 
-    const documentId = await insert(
-      `INSERT INTO case_documents (case_id, filename, doc_type, content, uploaded_by)
-       VALUES (?, ?, ?, ?, ?)`,
-      [access.caseId, file.name.slice(0, 255), docType, text, access.userId],
-    );
+    const kept = await transaction(async (conn) => {
+      const [ins]: any = await conn.query(
+        `INSERT INTO case_documents (case_id, filename, doc_type, content, uploaded_by)
+         VALUES (?, ?, ?, ?, ?)`,
+        [access.caseId, file.name.slice(0, 255), docType, text, access.userId],
+      );
+      const id = Number(ins.insertId);
+      if (runId == null) return { id };
+      const linked = await linkImportDocument(conn, access.caseId!, runId, id);
+      if (linked === 'ok') return { id };
+      // Nothing is kept: the text belongs to an import this request cannot name.
+      throw new LinkRefused(linked === 'linked' ? 409 : 404);
+    });
+    const documentId = kept.id;
 
     return NextResponse.json({
       success: true,
@@ -176,6 +201,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       truncated,
     });
   } catch (error: any) {
+    if (error instanceof LinkRefused) {
+      return error.status === 404
+        ? NextResponse.json({ error: 'Import not found' }, { status: 404 })
+        : NextResponse.json({ error: 'That import already has its file.' }, { status: 409 });
+    }
     if (missingTable(error)) {
       return NextResponse.json(
         { error: 'Reference documents need migration 021. Run it, then attach the file again.' },

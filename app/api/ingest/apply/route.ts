@@ -8,6 +8,8 @@
  * extracted, however deep (parent names remapped to new ids in order;
  * hierarchy_level = depth from the product), the flows, and the aggregated
  * cost columns in ONE transaction — the whole case exists or none of it.
+ * The import is recorded (import_runs, with the kept notes); its run_id is
+ * returned so the file's text, posted next, can be tied to it (migrate-231).
  *
  * Flows with no substance_id are counted as held-for-review, never silently
  * dropped; flows whose unit cannot convert into the substance's factor unit
@@ -507,10 +509,11 @@ export async function POST(request: NextRequest) {
 
         heldLines.push(...heldByReader(true));
         const heldKept = await recordHeldLines(conn, targetCaseId, userId, heldLines);
-        const notesKept = await recordImportRun(conn, run(targetCaseId, true));
+        const { runId, notesKept } = await recordImportRun(conn, run(targetCaseId, true));
 
         return {
           applied,
+          runId,
           notesKept,
           held,
           heldKept,
@@ -539,6 +542,7 @@ export async function POST(request: NextRequest) {
           held_details: skippedFlows,
           held_lines_kept: appendResult.heldKept,
           notes_kept: appendResult.notesKept,
+          run_id: appendResult.runId,
           cost_columns_updated: appendResult.costCols,
           costs_kept: appendResult.costsKept,
           costs_replaced: appendResult.costsReplaced,
@@ -763,9 +767,9 @@ export async function POST(request: NextRequest) {
 
       heldLines.push(...heldByReader(false));
       const heldKept = await recordHeldLines(conn, caseId, userId, heldLines);
-      const notesKept = await recordImportRun(conn, run(caseId, false));
+      const { runId, notesKept } = await recordImportRun(conn, run(caseId, false));
 
-      return { caseId, caseName: uniqueName, components: idByName.size, applied, held, heldKept, notesKept, costNodes: costByNode.size };
+      return { caseId, caseName: uniqueName, components: idByName.size, applied, held, heldKept, runId, notesKept, costNodes: costByNode.size };
     });
 
     return NextResponse.json(
@@ -779,6 +783,7 @@ export async function POST(request: NextRequest) {
         held_details: skippedFlows,
         held_lines_kept: result.heldKept,
         notes_kept: result.notesKept,
+        run_id: result.runId,
         cost_nodes: result.costNodes,
       },
       { status: 201 }

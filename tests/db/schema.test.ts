@@ -105,6 +105,7 @@ const EXPECTED_FKS: [string, string, string, string][] = [
   ['project_members', 'user_id', 'account', 'CASCADE'],
   ['case_documents', 'case_id', 'case_table', 'CASCADE'],
   ['import_runs', 'case_id', 'case_table', 'CASCADE'], // V2 step 2f, migrate-230
+  ['import_runs', 'document_id', 'case_documents', 'SET NULL'], // Read the file, migrate-231
   ['process_template_flows', 'template_id', 'process_templates', 'CASCADE'],
   ['case_table', 'created_by', 'account', 'SET NULL'], // B-A1 student isolation, migrate-032
 ];

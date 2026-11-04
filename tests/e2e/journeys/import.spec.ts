@@ -126,4 +126,10 @@ test('F13d name the columns of a parts list once → its next upload reads with 
   const files = page.getByRole('region', { name: /^From the files/ });
   await expect(files.getByText('parts_list.csv')).toBeVisible();
   await expect(files.getByText('Not read, by your column roles: "short name".')).toBeVisible();
+  // Read the file (migrate-231): the text the import kept from parts_list.csv opens under its entry.
+  await files.getByRole('button', { name: 'Read the file' }).click();
+  const text = files.getByRole('region', { name: 'Text read from parts_list.csv' });
+  await expect(text.getByText(/Wasteland Wheel \(144mm Diameter, 52mm Width\)/).first()).toBeVisible();
+  await files.getByRole('button', { name: 'Hide the file' }).click();
+  await expect(text).toHaveCount(0);
 });

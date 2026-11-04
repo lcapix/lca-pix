@@ -113,6 +113,28 @@ describe('F58 saved column maps', () => {
     expect(imports.json.imports[0]).toMatchObject({ connector: 'bom', source_file: 'parts_list.csv', appended: false, notes: plan.notes });
     expect(imports.json.imports[0].created_by_name).toBeTruthy();
     expect((await api.get(`/api/cases/${caseId}/imports`, { token: w.users.userB.token })).status).toBe(404);
+    // The file's text is tied to its import (migrate-231), so "Read the file" shows it to any member.
+    expect(apply.json.run_id).toBe(imports.json.imports[0].run_id);
+    expect(imports.json.imports[0].document_id).toBeNull();
+    const keep = (token: string, runId: string, onCase = caseId) =>
+      api.post(`/api/cases/${onCase}/documents`, { token, form: upload(csv(PARTS, 'parts_list.csv'), { doc_type: 'bom', run_id: runId }) });
+    const kept = await keep(w.users.editor.token, String(apply.json.run_id));
+    expect(kept.status, kept.text).toBe(200);
+    const listed = (await api.get(`/api/cases/${caseId}/imports`, { token: w.users.viewer.token })).json.imports[0];
+    expect(listed.document_id).toBe(kept.json.document.document_id);
+    expect(listed.document_chars).toBe(kept.json.document.char_count);
+    const doc = await api.get(`/api/cases/${caseId}/documents?id=${listed.document_id}`, { token: w.users.viewer.token });
+    expect(doc.status, doc.text).toBe(200);
+    expect(doc.json.document.content).toContain('Wasteland Wheel (144mm Diameter, 52mm Width)');
+    // Once, and only for this case's import; a refused link keeps no text.
+    const docs = async () =>
+      (await sql<any>(`SELECT count(*)::int AS n FROM case_documents WHERE case_id IN (?, ?)`, [caseId, w.P.base.id]))[0].n;
+    const before = await docs();
+    expect((await keep(w.users.editor.token, String(apply.json.run_id))).status).toBe(409);
+    expect((await keep(w.users.editor.token, String(apply.json.run_id), w.P.base.id)).status).toBe(404);
+    expect((await keep(w.users.editor.token, 'x')).status).toBe(400);
+    expect((await keep(w.users.viewer.token, String(apply.json.run_id))).status).toBe(403);
+    expect(await docs()).toBe(before);
     const held = await sql<any>(
       `SELECT reason, step_name, substance_text, quantity, unit, source_values FROM import_held_lines WHERE case_id = ? ORDER BY held_id`,
       [caseId],

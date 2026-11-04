@@ -570,12 +570,14 @@ export function useImport(projectId: string, router: ImportRouter) {
 
       // Keep the document with the case. The importer reads it once and would
       // otherwise drop it, which leaves a person unable to look back at the
-      // routing or BOM the numbers came from (Reference pane in the editor).
+      // routing or BOM the numbers came from ("Read the file" on the Inventory tab).
       if (d.case_id && file) {
         try {
           const docForm = new FormData()
           docForm.append('file', file)
           docForm.append('doc_type', connector)
+          // Ties the text to this import's record, so "From the files" can show it.
+          if (d.run_id) docForm.append('run_id', String(d.run_id))
           await fetch(`/api/cases/${d.case_id}/documents`, {
             method: 'POST',
             headers: authHeaders(false), // let the browser set the multipart boundary
