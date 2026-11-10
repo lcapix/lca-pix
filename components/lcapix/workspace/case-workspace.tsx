@@ -1,13 +1,15 @@
 'use client'
 
 // Inside a case (behaviour spec "Inside a case", E03 to E06, E14): the header
-// (name, facts, warning line, Case switcher, one primary), then the four tabs
+// (name, facts, warning line, Case switcher, one primary), then the three tabs
 // (Tree with its step count, Inventory with "N need an amount", Results with
-// the run number, Write-up), Hide panel and Compare at the row's end. The tab
-// is in the URL (?tab=), an older run too (?run=). Run Assessment runs the
-// case with the study's method and region, counts the seconds, then opens
-// Results. It needs the study's functional unit (lib/workspace/run-gate), set
-// from the header's Goal & scope, which ?goal=open opens on arrival.
+// the run number), Hide panel and Compare at the row's end. The tab is in the
+// URL (?tab=), an older run too (?run=). V2 has no Write-up tab (Shreya,
+// 2026-11-10): an old ?tab=writeup link opens Results, where Export now lives.
+// Run Assessment runs the case with the study's method and region, counts the
+// seconds, then opens Results. It needs the study's functional unit
+// (lib/workspace/run-gate), set from the header's Goal & scope, which
+// ?goal=open opens on arrival.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
@@ -29,13 +31,12 @@ import { GoalScopePanel } from './goal-scope-panel'
 import { InventoryTab } from './inventory-tab'
 import { ResultsPanel } from './results-panel'
 import { TreeTab, type TreeView } from './tree-tab'
-import { WriteUpPanel } from './write-up-panel'
 import { usePhone } from '@/lib/shell/use-phone'
 
-type Tab = 'tree' | 'inventory' | 'results' | 'writeup'
+type Tab = 'tree' | 'inventory' | 'results'
 // The phone view loads only on a phone.
 const PhoneCase = dynamic(() => import('./phone-case').then((m) => m.PhoneCase))
-const TABS: Tab[] = ['tree', 'inventory', 'results', 'writeup']
+const TABS: Tab[] = ['tree', 'inventory', 'results']
 const HIDDEN_KEY = 'lcapix-panel-hidden'
 
 function usePanelHidden(): [boolean, (v: boolean) => void] {
@@ -62,7 +63,8 @@ export function CaseWorkspace() {
   const { kase, steps, inventory, siblings, layout, status, error, reload, readOnly } = useCaseWorkspace(caseId)
   const { projects } = useShellData()
 
-  const asked = search.get('tab')
+  // An old Write-up link (?tab=writeup) opens Results.
+  const asked = search.get('tab') === 'writeup' ? 'results' : search.get('tab')
   const tab: Tab = (TABS as string[]).includes(asked ?? '') ? (asked as Tab) : 'tree'
   const runParam = search.get('run')
   const [view, setView] = useState<TreeView>('impact')
@@ -135,7 +137,7 @@ export function CaseWorkspace() {
     }
   }
 
-  // The run's value per step on the tree (its own tree, frozen), for Results and Write-up.
+  // The run's value per step on the tree (its own tree, frozen), for Results.
   const runValues = useMemo(() => {
     if (!run) return null
     const total = runClimate(run)?.value
@@ -196,7 +198,7 @@ export function CaseWorkspace() {
     stepCount: steps.length,
     countedFlows: (inventory?.rows ?? []).filter((r) => r.status === 'counted' || r.status === 'no_factor').length,
   })
-  const quietRun = (tab === 'results' || tab === 'writeup') && !!run
+  const quietRun = tab === 'results' && !!run
   const hasPanel = tab !== 'inventory'
   const compareHref = target
     ? `/project/${kase.project_id}/comparison?cases=${target.caseId},${kase.case_id}`
@@ -246,13 +248,6 @@ export function CaseWorkspace() {
                   onOpenInsights={() => setInsightsOpen(true)}
                 />
               }
-            />
-          )}
-          {tab === 'writeup' && (
-            <TreeTab
-              {...treeProps}
-              runValues={runValues}
-              resultsPanel={<WriteUpPanel kase={kase} run={run} against={against} readOnly={readOnly} onSaved={reload} />}
             />
           )}
         </div>
@@ -313,7 +308,6 @@ export function CaseWorkspace() {
             badge: <span className="ws-tabbadge">{run ? `Run #${run.run_id}` : 'not run yet'}</span>,
             controls: 'ws-tabpanel',
           },
-          { id: 'writeup', label: 'Write-up', controls: 'ws-tabpanel' },
         ]}
         end={
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 16 }}>

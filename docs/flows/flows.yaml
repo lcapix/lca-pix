@@ -713,7 +713,7 @@ flows:
         db: {read: [case_table, component, project, assessment_runs, assessment_results, impact_categories, account]}
         expects:
           status: 200
-          ui: 'badge "LATEST RUN"; hero "TOTAL IMPACT · GLOBAL WARMING" value + unit; category cards; top contributors; "By life-cycle stage"; "Your write-up"; "Flow-level detail" (All/Inputs/Outputs); "Historical runs"'
+          ui: 'badge "LATEST RUN"; hero "TOTAL IMPACT · GLOBAL WARMING" value + unit; category cards; top contributors; "By life-cycle stage"; "Flow-level detail" (All/Inputs/Outputs); "Historical runs"'
         failures:
           - {when: 'stage total 1000', expect: 'shows 1,000', now: 'shows "1"', bug: RES-1}
           - {when: 'ozone-depletion value 4.2e-9', expect: 'non-zero display and storage', now: '0', bug: RUN-2}
@@ -1027,7 +1027,7 @@ flows:
       - id: F15.4
         actor: student
         route: /project/{id}/case/{caseId}/results
-        action: 'fill "What the result means", "What you assumed and left out"; "Save write-up"'
+        action: 'API only: V2 has no Write-up tab since 2026-11-10; the route still saves interpretation and assumptions, and a report prints them when present'
         api:
           - {method: PUT, path: '/api/cases/{caseId}', body: {interpretation: 'Kiln gas dominates.', assumptions: 'Packaging excluded.'}, matrix: R20}
         db: {write: [case_table]}

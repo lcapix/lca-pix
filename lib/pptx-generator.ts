@@ -234,10 +234,12 @@ export async function generateAssessmentPPTX(data: ReportData): Promise<Buffer> 
 
   // The steps carrying the headline category, keyed by step id (STAGE-2).
   const hot = headlineSteps(data)
+  // V2 has no Write-up tab (2026-11-10): text saved before then still shows;
+  // a case with none leads with what carries the result.
   const interpLines: string[] = []
   interpLines.push(
     data.interpretation?.trim() ||
-      'Interpretation not written yet: name what drives the result, how far the data can be trusted, and what you would change first.',
+      (hot ? `What carries ${hot.headline.category_name}` : 'The run recorded no value per step.'),
   )
   if (hot) {
     hot.steps.slice(0, 4).forEach((st) => {

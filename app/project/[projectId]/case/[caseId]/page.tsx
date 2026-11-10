@@ -1,6 +1,6 @@
 'use client'
 
-// A case: the workspace (Tree, Inventory, Results, Write-up).
+// A case: the workspace (Tree, Inventory, Results).
 
 import { CaseWorkspace } from '@/components/lcapix/workspace/case-workspace'
 

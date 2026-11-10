@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { useParams } from 'next/navigation'
-import { Button, ComingSoon, ErrorCard, SourceTag, Tabs } from '@/components/lcapix/ds'
+import { Button, ErrorCard, SourceTag, Tabs } from '@/components/lcapix/ds'
 import { useShellData } from '@/lib/shell/use-shell'
 import { useCompare } from '@/lib/compare/use-compare'
 import { comparability, COMPARE_MAX_CASES } from '@/lib/compare/comparability'
@@ -452,9 +452,6 @@ export function ComparePage() {
         </>
       )}
 
-      <div style={{ marginTop: 18 }}>
-        <ComingSoon>Pin as a finding, compare across projects</ComingSoon>
-      </div>
     </div>
   )
 }

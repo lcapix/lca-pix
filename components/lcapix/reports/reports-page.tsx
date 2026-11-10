@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { Button, ComingSoon, EmptyState, ErrorCard, SavedLine, Segmented } from '@/components/lcapix/ds'
+import { Button, EmptyState, ErrorCard, SavedLine, Segmented } from '@/components/lcapix/ds'
 import { useRecentProjects, useShellData } from '@/lib/shell/use-shell'
 import { recentProjects } from '@/lib/shell/project-nav'
 import { useProjectCases } from '@/lib/project/use-project-cases'
@@ -361,9 +361,6 @@ function ReportBuilder({
             )}
           </div>
         </section>
-      </div>
-      <div style={{ marginTop: 18 }}>
-        <ComingSoon>Choose sections, add a comparison, saved reports with versions</ComingSoon>
       </div>
     </div>
   )

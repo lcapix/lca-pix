@@ -1,6 +1,6 @@
 /**
  * What one answer is per, everywhere a case's result is read (Results, Cost,
- * Write-up, phone): the case's own reference unit ("bracket"); else the
+ * phone): the case's own reference unit ("bracket"); else the
  * project's functional unit without its leading 1 ("enclosure" from
  * "1 enclosure"); else "unit". The case header already reads the same way.
  */

@@ -134,7 +134,6 @@ export interface ContinueInput {
   leftOut: number
   latestRunId: number | null
   changedAfterRun: boolean
-  hasWriteUp: boolean
 }
 
 export interface ContinuePart {
@@ -144,7 +143,7 @@ export interface ContinuePart {
   done: boolean
 }
 
-/** The four parts: Tree · 5 steps, Inventory · 15 of 18, Results · no run, Write-up · not started. */
+/** The three parts: Tree · 5 steps, Inventory · 15 of 18, Results · no run. */
 export function continueParts(c: ContinueInput): ContinuePart[] {
   const lines = c.flowsTotal + c.held
   return [
@@ -159,16 +158,11 @@ export function continueParts(c: ContinueInput): ContinuePart[] {
       fill: c.latestRunId ? (c.changedAfterRun ? 0.5 : 1) : 0,
       done: !!c.latestRunId && !c.changedAfterRun,
     },
-    {
-      label: c.hasWriteUp ? 'Write-up · written' : 'Write-up · not started',
-      fill: c.hasWriteUp ? 1 : 0,
-      done: c.hasWriteUp,
-    },
   ]
 }
 
 /** The one next step, and where its button goes. */
-export function continueNext(c: ContinueInput): { line: string; tab: 'tree' | 'inventory' | 'results' | 'writeup'; button: string } {
+export function continueNext(c: ContinueInput): { line: string; tab: 'tree' | 'inventory' | 'results'; button: string } {
   if (!c.steps) return { line: 'Next: add the first step.', tab: 'tree', button: 'Open the tree' }
   if (c.held) {
     const n = c.held
@@ -185,6 +179,5 @@ export function continueNext(c: ContinueInput): { line: string; tab: 'tree' | 'i
   if (!c.flowsTotal) return { line: 'Next: add the flows each step uses.', tab: 'tree', button: 'Open the tree' }
   if (!c.latestRunId) return { line: 'Next: run it.', tab: 'tree', button: 'Open the tree' }
   if (c.changedAfterRun) return { line: `Next: run it again. It changed after Run #${c.latestRunId}.`, tab: 'tree', button: 'Open the tree' }
-  if (!c.hasWriteUp) return { line: 'Next: write up what the result means.', tab: 'writeup', button: 'Open the write-up' }
   return { line: 'Next: compare it with another case, or export the report.', tab: 'results', button: 'Open Results' }
 }

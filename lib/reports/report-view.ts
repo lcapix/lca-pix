@@ -23,15 +23,15 @@ export const PDF_SECTIONS = [
 export const INCLUDED = [
   { label: 'The answer', where: 'Section 5, Totals' },
   { label: 'By step', where: 'Section 6' },
-  { label: 'Write-up', where: 'Sections 7 and 8' },
+  { label: 'Interpretation and limits', where: 'Sections 7 and 8' },
   { label: 'How far to trust it', where: 'In section 7' },
 ]
 
 /** The line under Export: what the file holds and which moment it shows. */
 export function formatNote(format: ReportFormat, runId: number): string {
   if (format === 'csv') return `Every flow of Run #${runId} by impact category: amount, factor, source and result, as it was when it ran.`
-  if (format === 'pptx') return `Slides of Run #${runId} as it was when it ran. The write-up shows as it is now.`
-  return `Prints Run #${runId} as it was when it ran. The write-up prints as it is now.`
+  if (format === 'pptx') return `Slides of Run #${runId} as it was when it ran.`
+  return `Prints Run #${runId} as it was when it ran.`
 }
 
 /** "Plated housing · TRACI 2.1 · US · per 1 housing". */

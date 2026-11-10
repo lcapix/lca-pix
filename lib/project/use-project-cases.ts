@@ -10,7 +10,7 @@ import type { CaseSummary } from './cases-view'
 
 export interface ProjectCasesData {
   project: { project_id: number; project_name: string; lcia_method: string | null; region_code: string | null; functional_unit: string | null; owner_id: number; my_role: string | null }
-  cases: Array<CaseSummary & { runs: number; steps: number; flows: number; flows_missing_amount: number; has_interpretation: boolean; copied_from: number | null; updated_at: string | null }>
+  cases: Array<CaseSummary & { runs: number; steps: number; flows: number; flows_missing_amount: number; copied_from: number | null; updated_at: string | null }>
   members: Array<{ user_id: number; full_name: string | null; username: string; email: string; permission_name: string | null }>
 }
 
@@ -47,7 +47,6 @@ export function useProjectCases(projectId: number) {
           runs: Number(c.runs ?? 0),
           steps: Number(c.steps ?? 0),
           flows: Number(c.flows ?? 0),
-          has_interpretation: !!c.has_interpretation,
         })),
         members: (mj.members ?? []).map((x: any) => ({ ...x, user_id: Number(x.user_id) })),
       })

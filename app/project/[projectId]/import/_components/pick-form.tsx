@@ -1,21 +1,21 @@
 'use client'
 
 // Add a file (F2.2): what kind of file it is (chips; an equipment list is
-// locked until there is a case with steps; ITAC adds its Assessment ID; the
-// planned kinds are one Coming soon line), where it goes, the drop zone with
+// locked until there is a case with steps; ITAC adds its Assessment ID; kinds
+// not built yet are not shown), where it goes, the drop zone with
 // its size and type limits, a blank template, the chosen
 // file's line, how many reads are left this hour, and Check what we read.
 
 import { useRef, useState } from 'react'
 import type { DocType } from '@/lib/ingest/doc-types'
-import { DOC_TYPES, LIVE_DOC_TYPES } from '@/lib/ingest/doc-types'
+import { LIVE_DOC_TYPES } from '@/lib/ingest/doc-types'
 import type { PlaceableStep } from '@/lib/ingest/placement'
 import { TEMPLATE_HEADERS } from '@/lib/import/templates'
 import type { ProjectCase } from '@/lib/import/apply-body'
 import { TIER_LABEL } from '@/lib/import/display'
 import { acceptsFile, fileSizeText } from '@/lib/import/file-rules'
 import { uploadLimitMb, uploadTooLargeMessage } from '@/lib/upload-limits'
-import { Button, ComingSoon } from '@/components/lcapix/ds'
+import { Button } from '@/components/lcapix/ds'
 
 export interface PickFormProps {
   connector: string
@@ -69,7 +69,6 @@ export function PickForm(p: PickFormProps) {
   // An equipment list sizes the machines of existing steps: it needs a case with steps.
   const equipmentLocked = p.targetCaseId === null || p.placeSteps.length === 0
   const kinds = [...LIVE_DOC_TYPES].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id))
-  const planned = DOC_TYPES.filter((d) => d.status === 'planned')
   const isPdf = !!p.file && /\.pdf$/i.test(p.file.name)
 
   const take = (f: File | null) => {
@@ -129,7 +128,6 @@ export function PickForm(p: PickFormProps) {
             <InfoIcon /> ITAC assessment · Picking it adds an Assessment ID field
           </p>
         )}
-        {planned.length > 0 && <ComingSoon>Utility bills, permits, transport records, cost sheets</ComingSoon>}
       </section>
 
       {p.projectCases.length > 0 && (

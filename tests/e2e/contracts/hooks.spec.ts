@@ -42,10 +42,11 @@ test.describe('the tree', () => {
 });
 
 test.describe('accessible names', () => {
-  test('a case you can change: the four tabs and Run Assessment', async ({ page }) => {
+  test('a case you can change: the three tabs, no Write-up, and Run Assessment', async ({ page }) => {
     const { projectId, compCaseId } = seed().example;
     await openCase(page, projectId, compCaseId);
-    for (const tab of [/^Tree/, /^Inventory/, /^Results/, /^Write-up/]) await expect(page.getByRole('tab', { name: tab })).toBeVisible();
+    for (const tab of [/^Tree/, /^Inventory/, /^Results/]) await expect(page.getByRole('tab', { name: tab })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /^Write-up/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Run Assessment', exact: true })).toBeVisible();
     await expect(control(page, 'Hide panel')).toBeVisible();
   });
@@ -58,18 +59,20 @@ test.describe('accessible names', () => {
     await expect(page.getByRole('button', { name: 'Make my own copy' })).toHaveCount(0);
   });
 
-  test('Results: Magic Insights and Try a what-if', async ({ page }) => {
+  test('Results: Magic Insights, Try a what-if and Export the report', async ({ page }) => {
     const { projectId, compCaseId } = seed().example;
     await open(page, `/project/${projectId}/case/${compCaseId}?tab=results`, { ready: 'What builds this number' });
     await expect(control(page, /^Magic Insights/).first()).toBeVisible(NAV);
     await expect(page.getByRole('button', { name: 'Try a what-if' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export the report' })).toBeVisible();
   });
 
-  test('the sidebar: Home, Findings, Reports, New project; a project’s Cases with + New case', async ({ page }) => {
+  test('the sidebar: Home, Books, Reports, New project, and no Findings; a project’s Cases with + New case', async ({ page }) => {
     const { projectId } = seed().example;
     await open(page, `/project/${projectId}/cases`, { ready: 'Your cases' });
     const nav = page.getByRole('navigation').first();
-    for (const name of ['Home', 'Findings', 'Reports']) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+    for (const name of ['Home', 'Books', 'Reports']) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Findings', exact: true })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'New project' })).toBeVisible();
     await expect(page.getByRole('link', { name: '+ New case' }).first()).toBeVisible();
   });

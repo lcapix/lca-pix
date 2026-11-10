@@ -269,7 +269,7 @@ export function otherCategories(run: Pick<RunInput, 'impacts'>): Array<{ name: s
     .map(([name, v]) => ({ name, value: v.value, unit: v.unit }))
 }
 
-/** The short form on the Write-up (E06): "▼ 2.2% vs the Base case"; equal: "Same as the Base case". */
+/** The short form of a result against another: "▼ 2.2% vs the Base case"; equal: "Same as the Base case". */
 export function deltaChip(thisTotal: number, other: { label: string; total: number }): string {
   const a = Number(fixed(thisTotal, 3))
   const b = Number(fixed(other.total, 3))

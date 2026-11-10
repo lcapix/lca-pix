@@ -72,7 +72,7 @@ export function CaseHeader({
   running: boolean
   runSeconds: number
   runError: string | null
-  /** Results and Write-up hold the screen's primary: the run button steps back. */
+  /** Results holds the screen's primary: the run button steps back. */
   quiet?: boolean
   /** Why Run is off ("Add a step first" on an empty case). */
   runReason?: string

@@ -542,7 +542,7 @@
 .ws-money-input input:focus-visible { outline: none; }
 .ws-money-input:focus-within { outline: 2px solid var(--ds-green); outline-offset: 2px; }
 
-/* Results and write-up */
+/* Results */
 .ws-table { border-collapse: collapse; }
 .ws-table th { font-family: var(--ds-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ds-text-3); text-align: right; padding: 6px 0 6px 10px; border-bottom: 1px solid var(--ds-line-soft); }
 .ws-table td { padding: 8px 0 8px 10px; border-bottom: 1px solid var(--ds-line-soft); }
@@ -708,7 +708,7 @@
 .home-attention { list-style: none; margin: 12px 0 0; padding: 0; }
 .home-attention li { display: flex; gap: 12px; align-items: flex-start; padding: 14px 0; border-bottom: 1px solid var(--ds-line-soft); }
 .home-attention li:last-child { border-bottom: 0; }
-.home-parts { list-style: none; margin: 20px 0 0; padding: 0 0 18px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; border-bottom: 1px solid var(--ds-line-soft); font-size: 15px; color: var(--ds-text-2); }
+.home-parts { list-style: none; margin: 20px 0 0; padding: 0 0 18px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; border-bottom: 1px solid var(--ds-line-soft); font-size: 15px; color: var(--ds-text-2); }
 .home-parts li[data-done] { color: var(--ds-text); font-weight: 600; }
 .home-part-bar { display: block; height: 6px; border-radius: 999px; background: var(--ds-line-soft); overflow: hidden; margin-bottom: 10px; }
 .home-part-bar > span { display: block; height: 100%; background: var(--ds-green); border-radius: 999px; }
@@ -1136,7 +1136,6 @@
 .ph-sources li { display: flex; gap: 12px; padding: 14px 0; border-top: 1px solid var(--ds-line-soft); }
 .ph-sources li:first-child { border-top: 0; }
 .ph-sources .ds-tag, .ph-sources [class*='ds-source'] { margin-top: 6px; }
-.ph-text { margin: 6px 0 0; font-size: 16px; white-space: pre-wrap; }
 
 /* ── Landing (F1.1) ────────────────────────────────────────────────────── */
 .lp { background: #fbfbf9; color: var(--ds-text); font-family: var(--ds-sans, inherit); }

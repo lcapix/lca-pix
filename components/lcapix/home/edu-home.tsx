@@ -2,13 +2,13 @@
 
 // Home (E12, behaviour spec "Sequence" 6): nothing yet → the two ways in;
 // later → Continue (the case opened last on this device), Needs attention,
-// your projects with their latest result, and Recent findings as Coming soon.
-// Search finds a project or a case.
+// and your projects with their latest result. Search finds a project or a
+// case.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Button, ComingSoon, CountPill, EmptyState, ErrorCard } from '@/components/lcapix/ds'
+import { Button, CountPill, EmptyState, ErrorCard } from '@/components/lcapix/ds'
 import { apiRequest } from '@/lib/api-client'
 import { useShellData, useShellStore } from '@/lib/shell/use-shell'
 import { caseTotal, co2Unit } from '@/lib/ui/format'
@@ -166,9 +166,6 @@ function HomeLater({ projects, userId, firstName }: { projects: HomeProject[]; u
         )}
       </section>
 
-      <div style={{ marginTop: 16 }}>
-        <ComingSoon>Recent findings</ComingSoon>
-      </div>
       {phone && <ReadOnlyBar />}
     </div>
   )

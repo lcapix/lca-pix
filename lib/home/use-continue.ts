@@ -2,8 +2,8 @@
 
 // The Continue card (E12): the case opened last on this device, read fresh:
 // its steps, its inventory (with lines held from a file), its newest run and
-// whether it changed after, its write-up. A case that is gone or no longer
-// shared is forgotten, and the card does not show.
+// whether it changed after. A case that is gone or no longer shared is
+// forgotten, and the card does not show.
 
 import { useEffect, useState } from 'react'
 import { apiRequest } from '@/lib/api-client'
@@ -61,7 +61,6 @@ export function useContinueCase(): { data: ContinueCase | null; loading: boolean
           leftOut: counts.left_out,
           latestRunId: inv?.latest_run?.run_id ?? null,
           changedAfterRun: (inv?.latest_run?.changed_flows ?? 0) > 0,
-          hasWriteUp: !!String(c.case?.interpretation ?? '').trim(),
         })
       } catch {
         /* the card simply does not show */

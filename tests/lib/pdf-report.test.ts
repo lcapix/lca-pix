@@ -111,6 +111,13 @@ describe('assessment report (PDF)', () => {
     expect(pdf.length).toBeGreaterThan(8000)
   })
 
+  it('renders a case with no write-up (V2 has no Write-up tab): the same sections, no empty author blocks', async () => {
+    const pdf = await render({ ...data, interpretation: null, assumptions: null })
+    const raw = pdf.toString('latin1')
+    expect(raw.startsWith('%PDF')).toBe(true)
+    expect(Number(raw.match(/\/Type \/Pages[\s\S]*?\/Count (\d+)/)?.[1] ?? 0)).toBe(11)
+  })
+
   it('renders a flow that had no amount yet (migrate-033) without printing "null"', async () => {
     const pdf = await render({
       ...data,

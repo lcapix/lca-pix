@@ -1050,25 +1050,25 @@ function drawBullets(doc: PDFKit.PDFDocument, lines: string[], y: number): numbe
 function drawInterpretation(doc: PDFKit.PDFDocument, data: ReportData, heading: string) {
   drawSectionHeader(doc, heading, 50);
 
+  // V2 has no Write-up tab (2026-11-10): text saved before then still prints;
+  // a case with none gets only what the run itself says.
+  const reading = data.interpretation?.trim();
   let y = 130;
   y = drawParagraph(
     doc,
-    'What the result means: what drives it, how far it can be trusted, and what would change it. The reading below is the author\'s; the figures under it are computed from this run.',
+    reading
+      ? 'What the result means: what drives it, how far it can be trusted, and what would change it. The reading below is the author\'s; the figures under it are computed from this run.'
+      : 'What the result means: what drives it and how far it can be trusted, computed from this run.',
     y,
     { muted: true },
   );
 
-  doc.font('Helvetica-Bold').fontSize(12).fillColor(COLORS.primary);
-  doc.text("The author's reading", 50, y);
-  y += 20;
-  y = data.interpretation?.trim()
-    ? drawParagraph(doc, data.interpretation.trim(), y)
-    : drawParagraph(
-        doc,
-        'Not written yet. Interpretation is the part only a person can do: name what drives the result, say how far the data can be trusted, and say what you would change first.',
-        y,
-        { muted: true },
-      );
+  if (reading) {
+    doc.font('Helvetica-Bold').fontSize(12).fillColor(COLORS.primary);
+    doc.text("The author's reading", 50, y);
+    y += 20;
+    y = drawParagraph(doc, reading, y);
+  }
 
   // What the run itself says: the steps carrying the headline category.
   const hot = headlineSteps(data);
@@ -1123,17 +1123,13 @@ function drawAssumptionsAndLimits(doc: PDFKit.PDFDocument, data: ReportData, hea
     { muted: true },
   );
 
-  doc.font('Helvetica-Bold').fontSize(12).fillColor(COLORS.primary);
-  doc.text("The author's assumptions", 50, y);
-  y += 20;
-  y = data.assumptions?.trim()
-    ? drawParagraph(doc, data.assumptions.trim(), y)
-    : drawParagraph(
-        doc,
-        'Not written yet. Name the amounts you estimated, the materials you modelled with a stand-in, and anything you left out on purpose.',
-        y,
-        { muted: true },
-      );
+  const assumed = data.assumptions?.trim();
+  if (assumed) {
+    doc.font('Helvetica-Bold').fontSize(12).fillColor(COLORS.primary);
+    doc.text("The author's assumptions", 50, y);
+    y += 20;
+    y = drawParagraph(doc, assumed, y);
+  }
 
   const limits: string[] = [];
   const gs = data.goal_scope;

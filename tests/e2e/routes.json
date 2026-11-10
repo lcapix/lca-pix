@@ -312,12 +312,6 @@
       "brief": "22 Inventory tab (E04)"
     },
     {
-      "slug": "case-writeup",
-      "path": "/project/{exampleProject}/case/{compCase}?tab=writeup",
-      "ready": "Interpretation",
-      "brief": "22 Write-up tab (E06)"
-    },
-    {
       "slug": "books",
       "path": "/books",
       "ready": "Balanced.",

@@ -4,16 +4,19 @@
 // answer first, the sentence on what builds it, the note against the Base case
 // (or the previous run), What builds this number, How sure, Cost beside
 // impact, the other categories behind one button, older runs (read-only, with
-// "Back to Run #n"), Magic Insights, and one primary: Try a what-if.
+// "Back to Run #n"), Magic Insights, Export the report (PDF, PowerPoint or CSV;
+// moved here from the Write-up, which V2 dropped on 2026-11-10), and one
+// primary: Try a what-if.
 
 import { perUnit } from '@/lib/workspace/per-unit'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useShellStore } from '@/lib/shell/use-shell'
-import { Button, EmptyState, SectionLabel } from '@/components/lcapix/ds'
+import { Button, EmptyState, SavedLine, SectionLabel, Segmented } from '@/components/lcapix/ds'
 import { SOURCE_WORD } from '@/lib/ui/words'
 import { amount, answer, caseTotal, co2Unit, fixed, money, result3 } from '@/lib/ui/format'
 import { apiRequest } from '@/lib/api-client'
+import { downloadRunExport } from '@/lib/results/results-view'
 import { answerSentence, compareNote, costBeside, howSure, otherCategories, runClimate, whatBuilds } from '@/lib/workspace/results-view'
 import type { WorkspaceRun } from '@/lib/workspace/use-runs'
 import type { WorkspaceCase } from '@/lib/workspace/use-workspace'
@@ -49,6 +52,10 @@ export function ResultsPanel({
   const [showOther, setShowOther] = useState(false)
   const [whatIfBusy, setWhatIfBusy] = useState(false)
   const [whatIfError, setWhatIfError] = useState<string | null>(null)
+  const [format, setFormat] = useState<'pdf' | 'pptx' | 'csv'>('pdf')
+  const [exporting, setExporting] = useState(false)
+  const [exported, setExported] = useState<string | null>(null)
+  const [exportError, setExportError] = useState<string | null>(null)
   const router = useRouter()
   const unit = perUnit(kase)
 
@@ -101,6 +108,20 @@ export function ResultsPanel({
     } catch (e: any) {
       setWhatIfError(e?.message ?? 'the what-if was not made')
       setWhatIfBusy(false)
+    }
+  }
+
+  const exportReport = async () => {
+    setExporting(true)
+    setExportError(null)
+    setExported(null)
+    try {
+      await downloadRunExport(run.run_id, format, kase.case_name)
+      setExported(`Exported · ${format === 'pptx' ? 'PowerPoint' : format.toUpperCase()} of Run #${run.run_id}`)
+    } catch (e: any) {
+      setExportError(`The report was not exported: ${e?.message ?? 'the request failed'}`)
+    } finally {
+      setExporting(false)
     }
   }
 
@@ -291,6 +312,41 @@ export function ResultsPanel({
         {whatIfError && (
           <span role="alert" style={{ fontSize: 13, color: 'var(--ds-error)', flexBasis: '100%' }}>
             The what-if was not made: {whatIfError}
+          </span>
+        )}
+      </div>
+
+      <div className="ws-panel-section" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <Button
+          busy={exporting}
+          onClick={exportReport}
+          icon={
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
+              <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          }
+        >
+          Export the report
+        </Button>
+        <Segmented
+          label="Report format"
+          value={format}
+          onChange={setFormat}
+          options={[
+            { value: 'pdf', label: 'PDF' },
+            { value: 'pptx', label: 'PowerPoint' },
+            { value: 'csv', label: 'CSV' },
+          ]}
+        />
+        {(exported || exportError) && (
+          <span style={{ flexBasis: '100%' }}>
+            {exportError ? (
+              <span role="alert" style={{ fontSize: 13, color: 'var(--ds-error)' }}>
+                {exportError}
+              </span>
+            ) : (
+              <SavedLine>{exported}</SavedLine>
+            )}
           </span>
         )}
       </div>

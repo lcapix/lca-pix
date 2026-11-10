@@ -1,9 +1,9 @@
 'use client'
 
-// A case on a phone (E16, E17), read only for everyone: the header, the four
+// A case on a phone (E16, E17), read only for everyone: the header, the three
 // tabs, and per tab the outline of the tree with each step's share, the
-// flows by step, the answer with what builds it, how sure it is and its
-// sources, and the write-up as text. Editing happens on a larger screen.
+// flows by step, and the answer with what builds it, how sure it is and its
+// sources. Editing happens on a larger screen.
 
 import { perUnit } from '@/lib/workspace/per-unit'
 import { useEffect, useMemo, useState } from 'react'
@@ -20,7 +20,7 @@ import type { WorkspaceRun } from '@/lib/workspace/use-runs'
 import type { WorkspaceCase, WorkspaceInventory, WorkspaceStep } from '@/lib/workspace/use-workspace'
 import { ReadOnlyBar } from '../shell/read-only-bar'
 
-type Tab = 'tree' | 'inventory' | 'results' | 'writeup'
+type Tab = 'tree' | 'inventory' | 'results'
 const SURE_COLOUR: Record<string, string> = { regional: '#2F6DB5', global: '#C49A3A', supplier: '#006A44', hand: '#6B4FA0', reference: '#8A918D' }
 
 export function PhoneCase({
@@ -69,7 +69,6 @@ export function PhoneCase({
             { id: 'tree', label: 'Tree', badge: <span className="ds-mono ph-badge">{steps.length}</span>, controls: 'ph-panel' },
             { id: 'inventory', label: 'Inventory', controls: 'ph-panel' },
             { id: 'results', label: 'Results', badge: run ? <span className="ds-mono ph-badge">Run #{run.run_id}</span> : undefined, controls: 'ph-panel' },
-            { id: 'writeup', label: 'Write-up', controls: 'ph-panel' },
           ]}
         />
       </div>
@@ -84,18 +83,6 @@ export function PhoneCase({
               <EmptyState line="Not run yet. The answer shows here once the case is run on a larger screen." />
             </div>
           ))}
-        {tab === 'writeup' && (
-          <div className="ph-card">
-            <p className="ds-section-label" style={{ margin: 0 }}>
-              Interpretation
-            </p>
-            <p className="ph-text">{kase.interpretation?.trim() || 'Not written yet.'}</p>
-            <p className="ds-section-label" style={{ margin: '18px 0 0' }}>
-              Assumptions and limits
-            </p>
-            <p className="ph-text">{kase.assumptions?.trim() || 'Not written yet.'}</p>
-          </div>
-        )}
       </div>
       <ReadOnlyBar />
     </div>

@@ -130,7 +130,7 @@ export function SearchField({
   )
 }
 
-/** Tabs with arrow keys (the case's Tree, Inventory, Results, Write-up). */
+/** Tabs with arrow keys (the case's Tree, Inventory, Results). */
 export function Tabs<T extends string>({
   tabs,
   selected,

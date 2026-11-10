@@ -7,8 +7,8 @@ import { headlineOf } from '@/lib/summary/case-summary';
 
 /**
  * Every case in a project with what it holds and its latest answer: who made
- * it, its steps and flows, its runs and the newest completed run's headline,
- * and whether it has a write-up. Read by the Cases list and People.
+ * it, its steps and flows, its runs and the newest completed run's headline.
+ * Read by the Cases list and People.
  *
  * Read from the case itself, not from a separate tracker, so it cannot drift
  * from the work.
@@ -27,7 +27,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const rows = await query<any>(
       `SELECT c.case_id, c.case_name, c.case_type, c.description, c.created_at, c.updated_at, c.created_by, c.parent_case_id,
               COALESCE(NULLIF(TRIM(creator.full_name), ''), creator.username) AS author,
-              c.interpretation,
               (SELECT COUNT(*) FROM assessment_runs ar WHERE ar.case_id = c.case_id) AS run_count,
               (SELECT MAX(ar.run_date) FROM assessment_runs ar WHERE ar.case_id = c.case_id) AS last_run,
               (SELECT MAX(ar.run_id) FROM assessment_runs ar
@@ -75,8 +74,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         flows: Number(r.flow_count ?? 0),
         runs: Number(r.run_count ?? 0),
         last_run: r.last_run ?? null,
-        // Presence, not content: the case holds the text.
-        has_interpretation: !!String(r.interpretation ?? '').trim(),
         updated_at: r.updated_at ?? r.created_at ?? null,
         created_at: r.created_at ?? null,
         description: r.description ?? null,

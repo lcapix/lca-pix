@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useParams } from 'next/navigation'
-import { Button, ComingSoon, ConfirmDialog, ErrorCard, SavedLine, Segmented } from '@/components/lcapix/ds'
+import { Button, ConfirmDialog, ErrorCard, SavedLine, Segmented } from '@/components/lcapix/ds'
 import { initialsOf } from '@/lib/home/projects'
 import { useShellData } from '@/lib/shell/use-shell'
 import { usePeople } from '@/lib/project/use-people'
@@ -239,7 +239,6 @@ export function PeoplePage() {
               onAdd={addPeople}
               onAdded={(ids) => setJustAdded(new Set(ids))}
             />
-            <ComingSoon>Invite by email, requests to join, comments</ComingSoon>
           </aside>
         )}
       </div>

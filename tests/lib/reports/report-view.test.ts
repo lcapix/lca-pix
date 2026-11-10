@@ -10,7 +10,7 @@ describe('report view', () => {
   })
 
   it('says what each format holds and which moment it shows', () => {
-    expect(formatNote('pdf', 301)).toBe('Prints Run #301 as it was when it ran. The write-up prints as it is now.')
+    expect(formatNote('pdf', 301)).toBe('Prints Run #301 as it was when it ran.')
     expect(formatNote('csv', 301)).toMatch(/^Every flow of Run #301 by impact category/)
     expect(formatNote('pptx', 301)).toMatch(/^Slides of Run #301/)
   })

@@ -44,12 +44,12 @@ describe('Home (E12)', () => {
   })
 
   it('Continue: four parts and the one next step', () => {
-    const c = { steps: 5, flowsIn: 15, flowsTotal: 15, held: 3, needsAmount: 0, leftOut: 0, latestRunId: null, changedAfterRun: false, hasWriteUp: false }
-    expect(continueParts(c).map((p) => p.label)).toEqual(['Tree · 5 steps', 'Inventory · 15 of 18', 'Results · no run', 'Write-up · not started'])
+    const c = { steps: 5, flowsIn: 15, flowsTotal: 15, held: 3, needsAmount: 0, leftOut: 0, latestRunId: null, changedAfterRun: false }
+    expect(continueParts(c).map((p) => p.label)).toEqual(['Tree · 5 steps', 'Inventory · 15 of 18', 'Results · no run'])
     expect(continueNext(c)).toEqual({ line: 'Next: give the 3 held lines a value, then run it.', tab: 'inventory', button: 'Open Inventory' })
     expect(continueNext({ ...c, held: 0 }).line).toBe('Next: run it.')
     expect(continueNext({ ...c, held: 0, latestRunId: 301, changedAfterRun: true }).line).toBe('Next: run it again. It changed after Run #301.')
-    expect(continueNext({ ...c, held: 0, latestRunId: 301 })).toMatchObject({ tab: 'writeup' })
+    expect(continueNext({ ...c, held: 0, latestRunId: 301 })).toMatchObject({ tab: 'results' })
     expect(continueNext({ ...c, held: 0, needsAmount: 1 }).line).toBe('Next: give the flow an amount, then run it.')
     expect(continueNext({ ...c, held: 0, leftOut: 1 })).toEqual({
       line: 'Next: pick a unit that converts for the flow left out, then run it.',

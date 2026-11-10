@@ -15,7 +15,7 @@ beforeAll(async () => {
 });
 
 describe('F24 list summaries', () => {
-  it('a case list gives the latest run with its headline, flows needing an amount, the write-up and the copy link', async () => {
+  it('a case list gives the latest run with its headline, flows needing an amount and the copy link', async () => {
     const t = w.users.editor.token;
     await api.post(`/api/components/${w.P.base.task}/flows`, {
       token: t,
@@ -25,7 +25,8 @@ describe('F24 list summaries', () => {
     expect(res.status, res.text).toBe(200);
     const base = res.json.cases.find((c: any) => c.case_id === w.P.base.id);
     const comp = res.json.cases.find((c: any) => c.case_id === w.P.comp.id);
-    expect(base).toMatchObject({ flows_missing_amount: 1, copied_from: null, has_interpretation: false });
+    expect(base).toMatchObject({ flows_missing_amount: 1, copied_from: null });
+    expect(base).not.toHaveProperty('has_interpretation');
     expect(base).not.toHaveProperty('stage');
     expect(base.latest_run).toMatchObject({ run_id: w.P.base.run, method: expect.any(String) });
     expect(base.latest_run.headline).toMatchObject({ category: 'Global Warming', unit: expect.stringMatching(/CO2/) });
@@ -34,10 +35,6 @@ describe('F24 list summaries', () => {
     const [{ parent_case_id }] = await sql<any>('SELECT parent_case_id FROM case_table WHERE case_id = ?', [w.P.comp.id]);
     expect(comp.copied_from).toBe(parent_case_id == null ? null : Number(parent_case_id));
 
-    // Writing the interpretation shows as a write-up.
-    expect((await api.put(`/api/cases/${w.P.base.id}`, { token: t, json: { interpretation: 'Natural gas drives it.' } })).status).toBe(200);
-    const again = await api.get(`/api/projects/${w.P.id}/case-summaries`, { token: t });
-    expect(again.json.cases.find((c: any) => c.case_id === w.P.base.id).has_interpretation).toBe(true);
   });
 
   it('a case that has not run has no latest run; another tenant gets 404', async () => {
