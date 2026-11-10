@@ -22,6 +22,7 @@ import {
   changeSummary,
   checkAction,
   checkLabel,
+  costChangeChip,
   headerLine,
   LETTERS,
   perNoun,
@@ -31,7 +32,8 @@ import {
   verdict,
   whatChanged,
 } from '@/lib/compare/compare-view'
-import { caseTotal, amountBox, co2Unit, fixed } from '@/lib/ui/format'
+import { caseTotal, amountBox, co2Unit, fixed, money } from '@/lib/ui/format'
+import { costView } from '@/lib/compare/analytics'
 import { sourceKindOf } from '@/lib/workspace/inventory'
 import type { CompareCase } from './types'
 // The fuller views load only when "More ways to compare" opens: they carry the chart code.
@@ -103,6 +105,11 @@ export function ComparePage() {
   const fu = base?.run?.functionalUnit ?? data?.project.functionalUnit ?? null
   const other = compared.find((c) => c.caseId === vs) ?? compared[1]
   const diff = other ? data?.diffs.find((d) => d.caseId === other.caseId)?.inventory ?? null : null
+  // Cost at the top beside carbon, and the copies whose flows changed with no cost change beside them.
+  const baseCost = base && base.run && !(base.status === 'stale' || base.run?.stale) ? costView(base).total : null
+  const staleCost = (data?.diffs ?? [])
+    .map((d) => ({ caseId: d.caseId, name: data?.cases.find((c) => c.caseId === d.caseId)?.name ?? 'A copy', steps: d.inventory.costUnchanged ?? [] }))
+    .filter((x) => x.steps.length > 0)
   const pair = base && other ? [base, other] : []
   const showAmounts = pair.every((c) => (c.run?.perFuScale ?? 1) === 1)
   const rows = fair && pair.length === 2 ? stepRows(pair, category, diff, showAmounts) : []
@@ -233,6 +240,9 @@ export function ComparePage() {
                 const stale = c.status === 'stale' || !!c.run?.stale
                 const baseT = base.totals.find((x) => x.category === category)
                 const chip = i > 0 && fair && t && baseT ? totalChip(t.value, baseT.value) : null
+                // Cost beside carbon at the top (demo review, screen 8): each case's cost and, for B on, its change.
+                const cost = c.run && !stale ? costView(c).total : null
+                const costChip = i > 0 && cost !== null && baseCost !== null ? costChangeChip(cost, baseCost) : null
                 return (
                   <div key={c.caseId} className="cmp-total" data-grey={!fair || undefined}>
                     <span className="cmp-total-name">
@@ -256,10 +266,32 @@ export function ComparePage() {
                         {chip && <span className="cmp-delta">{chip}</span>}
                       </span>
                     )}
+                    {cost !== null && (
+                      <span className="cmp-total-row cmp-total-cost">
+                        <span className="cmp-total-num cmp-total-num--cost ds-mono">{money(cost)}</span>
+                        <span className="cmp-total-unit">cost per {perNoun(fu)}</span>
+                        {costChip && (
+                          <span className="cmp-delta" data-up={costChip.startsWith('▲') || undefined}>
+                            {costChip}
+                          </span>
+                        )}
+                      </span>
+                    )}
                   </div>
                 )
               })}
             </div>
+            {staleCost.length > 0 && (
+              <p className="pp-alert" role="status" style={{ marginTop: 12 }}>
+                {staleCost.map((x) => (
+                  <span key={x.caseId} style={{ display: 'block' }}>
+                    <strong>{x.name}:</strong> its flows changed at {x.steps.join(', ')}, but the cost there did not, so its cost may be out
+                    of step. <Link href={`/project/${params.projectId}/case/${x.caseId}`}>Open {x.name}</Link> and check the cost on{' '}
+                    {x.steps.length === 1 ? 'that step' : 'those steps'}.
+                  </span>
+                ))}
+              </p>
+            )}
             <p className="cmp-totals-foot">
               {fair
                 ? `${sentenceCase(category)}, per ${fu ?? 'functional unit'}.`

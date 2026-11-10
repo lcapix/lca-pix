@@ -4,7 +4,7 @@
  * summaries route.
  */
 
-import { caseTotal, fixed } from '@/lib/ui/format'
+import { caseTotal, fixed, money } from '@/lib/ui/format'
 
 export interface CaseSummary {
   case_id: number
@@ -14,7 +14,16 @@ export interface CaseSummary {
   created_by: number | null
   author: string | null
   created_at?: string | null
-  latest_run: { run_id: number; method?: string | null; region?: string | null; headline: { value: number; unit: string } | null } | null
+  /** What one answer is per ("bracket"), when the case names it. */
+  reference_flow_unit?: string | null
+  latest_run: {
+    run_id: number
+    method?: string | null
+    region?: string | null
+    headline: { value: number; unit: string } | null
+    /** Cost per functional unit (demo review, screen 2). */
+    cost?: { value: number; currency: string } | null
+  } | null
 }
 
 export function splitCases<C extends CaseSummary>(cases: C[], userId: number): { mine: C[]; others: C[] } {
@@ -29,7 +38,7 @@ export function casesHeader(n: { all: number; mine: number; others: number }, sc
   return parts.join(' · ')
 }
 
-/** The answer a card or row shows (2 places for a base case, 3 for a copy), or null. */
+/** The answer a card or row shows (3 places), or null. */
 export function answerOf(c: CaseSummary): string | null {
   const v = c.latest_run?.headline?.value
   return v === undefined || v === null ? null : caseTotal(v, c.case_type)
@@ -49,4 +58,24 @@ export function changeVsBase(c: CaseSummary, base: CaseSummary | undefined): str
 export function matchesSearch(c: CaseSummary, q: string): boolean {
   const t = q.trim().toLowerCase()
   return !t || (c.author ?? '').toLowerCase().includes(t) || c.case_name.toLowerCase().includes(t)
+}
+
+/** The cost a row shows beside its carbon ("$1.86"), or null when the run froze none. */
+export function costOf(c: CaseSummary): string | null {
+  const k = c.latest_run?.cost
+  return k ? money(k.value, k.currency) : null
+}
+
+/**
+ * A what-if's cost against the Base case, beside its carbon change
+ * ("▼ $0.19"), at the cents shown; "Same" under half a cent; null when either
+ * has no cost or the currencies differ.
+ */
+export function costChangeVsBase(c: CaseSummary, base: CaseSummary | undefined): string | null {
+  const a = c.latest_run?.cost
+  const b = base?.latest_run?.cost
+  if (!a || !b || c.case_id === base?.case_id || a.currency !== b.currency) return null
+  const d = a.value - b.value
+  if (Math.abs(d) < 0.005) return 'Same'
+  return `${d < 0 ? '▼' : '▲'} ${money(Math.abs(d), a.currency)}`
 }

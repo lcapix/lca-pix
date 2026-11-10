@@ -138,6 +138,13 @@ export async function buildSeed(request: APIRequestContext, baseURL: string): Pr
   await api.post(`/api/projects/${ex.project_id}/members`, { email: viewer.email, role: 'viewer' });
 
   const baseCase = await api.get<{ case: { case_name: string } }>(`/api/cases/${ex.case_id}`);
+
+  // E2E_DEMO=1 (a walkthrough demo, not a test run): the five-tier bicycle is a
+  // test fixture, not a study a company would make (demo review, screen 13,
+  // 2026-11-10). It is built and then deleted, so the ids below stay typed for
+  // the tests; no test runs against a demo seed.
+  if (process.env.E2E_DEMO === '1') await api.del(`/api/projects/${p2}`);
+
   return {
     baseURL,
     seededAt: new Date().toISOString(),

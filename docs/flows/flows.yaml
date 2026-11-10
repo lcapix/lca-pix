@@ -462,7 +462,7 @@ flows:
         db: {read: [case_table, component, flows, substances, assessment_runs, project]}
         expects: {status: 200, ui: 'canvas "No components in this case yet." + button "Create your first component"; view switch Tree / List / Plot (target label Graph)'}
       - id: F6.3
-        route: '/project/{id}/case/{caseId}/component/new (modal "New component")'
+        route: '/project/{id}/case/{caseId}/component/new (modal "New component"; removed 2026-11-10, a step is a draft in the side panel)'
         action: 'for each tier: choose radio in radiogroup "Component type", choose "Parent component", fill Name, Quantity, Unit; click "Create component"'
         api:
           - method: POST
@@ -648,7 +648,7 @@ flows:
         expects: {ui: 'L/E/M/T proposed from the step flows and hours', now: 'always empty (flows=[]), no Apply button'}
         known_bugs: [EDIT-3]
       - id: F8.7
-        route: '/project/{id}/case/{caseId}/component/new'
+        route: '/project/{id}/case/{caseId}/component/new (removed 2026-11-10)'
         action: 'Costs -> "Suggest from integrations" -> "Fetch defaults" -> "Apply to fields"'
         api:
           - {method: POST, path: /api/integrations/bls/fetch-wage, body: {occupation: '51-4121', state: US}, matrix: R60}

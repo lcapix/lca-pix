@@ -41,7 +41,7 @@ test.describe('viewer member', () => {
     await expect(page.getByRole('treeitem', { name: /^10\. Cut blank, / })).toBeVisible();
 
     await open(page, `/project/${projectId}/case/${baseCaseId}?tab=results`, { ready: 'What builds this number' });
-    await expect(page.locator('.ws-answer-num')).toHaveText('1.72');
+    await expect(page.locator('.ws-answer-num')).toHaveText('1.736');
   });
 
   test('sees no edit controls: no run, no Add step; says Can read', async ({ page, seed }) => {

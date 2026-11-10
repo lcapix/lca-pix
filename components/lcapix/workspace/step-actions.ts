@@ -1,7 +1,8 @@
 'use client'
 
 // Changing the tree from the step menu and the Add step button: rename, move
-// under another step, add a step below, delete. Each goes through the same
+// under another step, add a step below (a draft first, written on Save),
+// delete. Each goes through the same
 // routes as the rest of the app (which check access and the read-only sample)
 // and then tells the workspace to reload.
 
@@ -10,6 +11,14 @@ import { apiRequest } from '@/lib/api-client'
 import { announceComponentsChanged } from '@/lib/case-editor/use-flows'
 import { TIERS } from '@/lib/workspace/tier-layout'
 import type { WorkspaceCase, WorkspaceStep } from '@/lib/workspace/use-workspace'
+
+/** A step not written yet: where it goes, its tier, and a suggested name. */
+export interface StepDraft {
+  parentId: number | null
+  parentName: string | null
+  tier: (typeof TIERS)[number]
+  suggested: string
+}
 
 async function errorOf(res: Response): Promise<string> {
   const d = await res.json().catch(() => ({}))
@@ -80,19 +89,28 @@ export function useStepActions({
       },
     )
 
-  /** A new step one tier below `parentId` ("Add a task below", "Add step"). */
-  const addBelow = (parentId: number | null) => {
+  /**
+   * A draft of the step one tier below `parentId` ("Add step", "Add a task
+   * below"): nothing is written until its Save (demo review, screen 12,
+   * 2026-11-10). The name is a suggestion the person replaces.
+   */
+  const draftBelow = (parentId: number | null): StepDraft => {
     const parent = steps.find((s) => s.id === parentId) ?? null
     const tier = parent ? TIERS[Math.min(TIERS.indexOf(parent.tier) + 1, TIERS.length - 1)] : 'product'
     const word = tier === 'elemental_task' ? 'task' : 'step'
     const taken = new Set(steps.map((s) => s.name.toLowerCase()))
     let name = `New ${word}`
     for (let i = 2; taken.has(name.toLowerCase()); i++) name = `New ${word} ${i}`
+    return { parentId: parent ? parent.id : null, parentName: parent?.name ?? null, tier, suggested: name }
+  }
+
+  /** Save a draft: the step is written now, and selected. */
+  const addBelow = (draft: StepDraft, name: string) => {
     return run(
       () =>
         apiRequest(`/api/cases/${kase.case_id}/components`, {
           method: 'POST',
-          body: JSON.stringify({ component_name: name, component_type: tier, parent_component_id: parentId }),
+          body: JSON.stringify({ component_name: name.trim(), component_type: draft.tier, parent_component_id: draft.parentId }),
         }),
       async (res) => {
         const d = await res.clone().json().catch(() => ({}))
@@ -104,5 +122,5 @@ export function useStepActions({
 
   const remove = (id: number) => run(() => apiRequest(`/api/components/${id}`, { method: 'DELETE' }))
 
-  return { busy, error, rename, move, addBelow, addFirst, remove }
+  return { busy, error, rename, move, draftBelow, addBelow, addFirst, remove }
 }

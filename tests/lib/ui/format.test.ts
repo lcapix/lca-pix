@@ -20,7 +20,7 @@ describe('fixed: the decimal a person reads, half away from zero', () => {
     expect(fixed(NaN, 2)).toBe('–')
   })
   it('totals, shares, amounts, money, units', () => {
-    expect(caseTotal(1.7199667, 'base')).toBe('1.72')
+    expect(caseTotal(1.7199667, 'base')).toBe('1.720') // 3 places for every case since 2026-11-10
     expect(caseTotal(1.6674667, 'comparative')).toBe('1.667')
     expect(share(1.537967, 1.72)).toBe('89.4%')
     expect(share(0.14, 1.72)).toBe('8.1%')
@@ -45,7 +45,7 @@ describe('display helpers', () => {
     expect(grouped('-1234567')).toBe('-1,234,567')
     expect(grouped('0.017')).toBe('0.017')
     expect(answer(1520.157955, 'comparative')).toBe('1,520.158')
-    expect(answer(1.719955, 'base')).toBe('1.72')
+    expect(answer(1.719955, 'base')).toBe('1.720')
   })
 
   it('never shows a tiny non-zero result as nothing (RUN-2)', () => {

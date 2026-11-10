@@ -14,7 +14,8 @@ import { stepKicker, stepSubLine } from '@/lib/workspace/step-text'
 import type { WorkspaceCase, WorkspaceInventory, WorkspaceStep } from '@/lib/workspace/use-workspace'
 import type { TierLayout } from '@/lib/workspace/tier-layout'
 import { StepPanel } from './step-panel'
-import { useStepActions } from './step-actions'
+import { useStepActions, type StepDraft } from './step-actions'
+import { StepDraftPanel } from './step-draft-panel'
 import { EmptyTree } from './empty-tree'
 
 export type TreeView = 'impact' | 'cost'
@@ -198,6 +199,8 @@ export function TreeTab({
   })
   const [renameFor, setRenameFor] = useState<number | null>(null)
   const [deleteFor, setDeleteFor] = useState<number | null>(null)
+  // "+ Add step" opens a draft in the panel; it is written on Save only.
+  const [draft, setDraft] = useState<StepDraft | null>(null)
 
   if (!steps.length && !results) {
     return (
@@ -273,7 +276,7 @@ export function TreeTab({
             />
           )}
           {!readOnly && (
-            <button type="button" className="ws-add-step" onClick={() => actions.addBelow(selected ?? layout.steps[0]?.id ?? null)}>
+            <button type="button" className="ws-add-step" onClick={() => setDraft(actions.draftBelow(selected ?? layout.steps[0]?.id ?? null))}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden>
                 <path d="M12 5v14M5 12h14" strokeLinecap="round" />
               </svg>
@@ -313,15 +316,16 @@ export function TreeTab({
               const s = byId.get(p.id)!
               const live = stepSubLine(s, rows)
               const c = TIER_COLOURS[p.tier]
-              // Results: an operation reads its run value and share ("1.538 · 89.4%", "no factor · 0%").
+              // Results: an operation reads its run value and share ("1.538 · 89.4%"); one with nothing
+              // counted says so and carries no "0%" chip, which read as a measured zero (demo review, screen 5).
               const runOp = results && runValues && p.tier === 'operation' ? runValues.sums.get(p.id) ?? 0 : null
-              const sub = runOp === null ? live : { ...live, text: runOp ? fixed(runOp, 3) : 'no factor' }
+              const sub = runOp === null ? live : { ...live, text: runOp ? fixed(runOp, 3) : 'not counted: no factor' }
               const shownTotal = runValues ? Number(caseTotal(runValues.total, kase.case_type)) : 0
               const chip =
                 runOp !== null
                   ? runOp
                     ? share(Number(fixed(runOp, 3)), shownTotal)
-                    : '0%'
+                    : null
                   : results
                     ? null
                     : view === 'cost'
@@ -395,7 +399,7 @@ export function TreeTab({
           }}
           onRename={() => setRenameFor(menuFor)}
           onMove={(parentId) => actions.move(menuFor, parentId)}
-          onAddTask={() => actions.addBelow(menuFor)}
+          onAddTask={() => setDraft(actions.draftBelow(menuFor))}
           onDelete={() => setDeleteFor(menuFor)}
         />
       )}
@@ -429,7 +433,19 @@ export function TreeTab({
       )}
 
       {!panelHidden && results && resultsPanel}
-      {!panelHidden && !results && selected != null && byId.get(selected) && (
+      {!results && draft && (
+        <StepDraftPanel
+          key={`${draft.parentId}-${draft.tier}`}
+          draft={draft}
+          busy={actions.busy}
+          error={actions.error}
+          onCancel={() => setDraft(null)}
+          onSave={async (name) => {
+            if (await actions.addBelow(draft, name)) setDraft(null)
+          }}
+        />
+      )}
+      {!panelHidden && !results && !draft && selected != null && byId.get(selected) && (
         <StepPanel
           key={selected}
           kase={kase}

@@ -11,7 +11,7 @@ import { ErrorCard } from '@/components/lcapix/ds'
 import { useShellData } from '@/lib/shell/use-shell'
 import { useProjectCases } from '@/lib/project/use-project-cases'
 import { FU_REASON } from '@/lib/workspace/run-gate'
-import { answerOf, casesHeader, changeVsBase, matchesSearch, splitCases, type CaseSummary } from '@/lib/project/cases-view'
+import { answerOf, casesHeader, changeVsBase, costChangeVsBase, costOf, matchesSearch, splitCases, type CaseSummary } from '@/lib/project/cases-view'
 
 export function CasesPage() {
   const params = useParams()
@@ -120,6 +120,10 @@ export function CasesPage() {
 function CaseRow({ c, base, href, by }: { c: CaseSummary; base: CaseSummary | undefined; href: string; by?: string }) {
   const answer = answerOf(c)
   const change = c.case_type !== 'base' ? changeVsBase(c, base) : null
+  // Cost per case beside its carbon, and a what-if's cost change beside its carbon change (demo review, screen 2).
+  const cost = costOf(c)
+  const costChange = c.case_type !== 'base' ? costChangeVsBase(c, base) : null
+  const per = c.reference_flow_unit?.trim() || null
   const line = [by, c.description || (c.case_type === 'base' ? 'The base case' : 'A what-if'), c.latest_run ? `Run #${c.latest_run.run_id}` : 'not run yet']
     .filter(Boolean)
     .join(' · ')
@@ -129,9 +133,28 @@ function CaseRow({ c, base, href, by }: { c: CaseSummary; base: CaseSummary | un
         <strong style={{ display: 'block', fontSize: 18 }}>{c.case_name}</strong>
         <span style={{ fontSize: 14, color: 'var(--ds-text-2)' }}>{line}</span>
       </span>
-      {change && change !== 'Same' && <span className="pc-change">{change}</span>}
-      <span className="ds-mono" style={{ fontSize: 28, fontWeight: 600 }}>
-        {answer ?? '–'}
+      {(change || costChange) && (
+        <span style={{ display: 'grid', gap: 4, justifyItems: 'end' }}>
+          {change && change !== 'Same' && <span className="pc-change">{change} CO₂-eq</span>}
+          {costChange && costChange !== 'Same' && <span className="pc-change">{costChange}</span>}
+          {(change === 'Same' || costChange === 'Same') && (
+            <span style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>
+              {change === 'Same' && costChange === 'Same' ? 'Same carbon and cost' : change === 'Same' ? 'Same carbon' : 'Same cost'}
+            </span>
+          )}
+        </span>
+      )}
+      <span style={{ textAlign: 'right' }}>
+        <span className="ds-mono" style={{ display: 'block', fontSize: 28, fontWeight: 600 }}>
+          {answer ?? '–'}
+        </span>
+        <span style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>kg CO₂-eq{per ? ` per ${per}` : ''}</span>
+      </span>
+      <span style={{ textAlign: 'right', minWidth: 72 }}>
+        <span className="ds-mono" style={{ display: 'block', fontSize: 28, fontWeight: 600 }}>
+          {cost ?? '–'}
+        </span>
+        <span style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{cost ? `cost${per ? ` per ${per}` : ''}` : 'no cost'}</span>
       </span>
     </Link>
   )

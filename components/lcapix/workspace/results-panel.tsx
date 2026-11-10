@@ -171,44 +171,7 @@ export function ResultsPanel({
         </div>
       )}
 
-      {builds.length > 0 && (
-        <div className="ws-panel-section">
-          <SectionLabel>What builds this number</SectionLabel>
-          <ul style={{ listStyle: 'none', margin: '10px 0 0', padding: 0, display: 'grid', gap: 10 }}>
-            {builds.map((b) => (
-              <li key={b.component_id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 90px 52px 52px', gap: 12, alignItems: 'center', fontSize: 14 }}>
-                {/* rules.md: a step's name wraps, never shortened ("30. Powder coat and cure"). */}
-                <span style={{ overflowWrap: 'anywhere' }}>{b.name}</span>
-                <span className="ws-bar" aria-hidden>
-                  <span style={{ width: `${maxBuild ? (b.fraction / maxBuild) * 100 : 0}%` }} />
-                </span>
-                <span className="ds-mono" style={{ textAlign: 'right' }}>
-                  {b.value ? result3(b.value) : '0'}
-                </span>
-                <span className="ds-mono" style={{ textAlign: 'right', color: 'var(--ds-text-2)' }}>
-                  {b.share}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {sure && (
-        <div className="ws-panel-section">
-          <SectionLabel>How sure</SectionLabel>
-          <p style={{ margin: '8px 0 10px', fontSize: 15 }}>{sure.sentence}</p>
-          <div style={{ display: 'flex', height: 10, borderRadius: 999, overflow: 'hidden', background: 'var(--ds-line-soft)' }} aria-hidden>
-            {sure.groups.map((g) => (
-              <span key={g.kind} style={{ width: `${Math.max(0, g.fraction) * 100}%`, background: SURE_COLOUR[g.kind] }} />
-            ))}
-          </div>
-          <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--ds-text-2)' }}>
-            {sure.groups.map((g) => `${SOURCE_WORD[g.kind]} ${g.share}`).join(' · ')}
-          </p>
-        </div>
-      )}
-
+      {/* Cost right under the answer: the most used line on the screen (demo review, screen 5). */}
       {cost && (
         <div className="ws-panel-section">
           <div className="ds-card" style={{ padding: 18 }}>
@@ -251,6 +214,51 @@ export function ResultsPanel({
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {builds.length > 0 && (
+        <div className="ws-panel-section">
+          <SectionLabel>What builds this number</SectionLabel>
+          <ul style={{ listStyle: 'none', margin: '10px 0 0', padding: 0, display: 'grid', gap: 10 }}>
+            {builds.map((b) => (
+              <li key={b.component_id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 90px 52px 52px', gap: 12, alignItems: 'center', fontSize: 14 }}>
+                {/* rules.md: a step's name wraps, never shortened ("30. Powder coat and cure"). */}
+                <span style={{ overflowWrap: 'anywhere' }}>{b.name}</span>
+                <span className="ws-bar" aria-hidden>
+                  <span style={{ width: `${maxBuild ? (b.fraction / maxBuild) * 100 : 0}%` }} />
+                </span>
+                {b.value ? (
+                  <>
+                    <span className="ds-mono" style={{ textAlign: 'right' }}>
+                      {result3(b.value)}
+                    </span>
+                    <span className="ds-mono" style={{ textAlign: 'right', color: 'var(--ds-text-2)' }}>
+                      {b.share}
+                    </span>
+                  </>
+                ) : (
+                  // No factor (or no flow) counted here: unknown, not a measured zero (demo review, screen 5).
+                  <span style={{ gridColumn: 'span 2', textAlign: 'right', fontSize: 13, color: 'var(--ds-warn)' }}>not counted</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {sure && (
+        <div className="ws-panel-section">
+          <SectionLabel>How sure</SectionLabel>
+          <p style={{ margin: '8px 0 10px', fontSize: 15 }}>{sure.sentence}</p>
+          <div style={{ display: 'flex', height: 10, borderRadius: 999, overflow: 'hidden', background: 'var(--ds-line-soft)' }} aria-hidden>
+            {sure.groups.map((g) => (
+              <span key={g.kind} style={{ width: `${Math.max(0, g.fraction) * 100}%`, background: SURE_COLOUR[g.kind] }} />
+            ))}
+          </div>
+          <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--ds-text-2)' }}>
+            {sure.groups.map((g) => `${SOURCE_WORD[g.kind]} ${g.share}`).join(' · ')}
+          </p>
         </div>
       )}
 

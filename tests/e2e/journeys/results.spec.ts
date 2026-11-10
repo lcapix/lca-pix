@@ -28,7 +28,7 @@ test.describe('F9 run an assessment', () => {
     const user = await newUser('results');
     const { projectId, caseId } = await workedExample(api, user);
     // A big number and a tiny one, on the user's own copy: 800 kg of steel
-    // (≈1,520 kg CO2 eq) and 1e-6 kWh of electricity on the weld step (3.5e-7 kg).
+    // (≈1,536 kg CO2 eq) and 1e-6 kWh of electricity on the weld step (3.5e-7 kg).
     const steel = (await flowsOf(api, user, caseId, '10. Cut blank')).find((f) => f.substance_name === 'Steel')!;
     await api.as(user.token).put(`/api/flows/${steel.flow_id}`, { quantity: 800 });
     const weld = (await flowsOf(api, user, caseId, '20. Weld tab')).find((f) => f.substance_name === 'Electricity')!;
@@ -41,9 +41,9 @@ test.describe('F9 run an assessment', () => {
     expect((await posted).status()).toBe(201);
     await expect(page).toHaveURL(/tab=results/, NAV);
 
-    // RES-1: 800 × 1.9 + (0.05 + 0.000001 + 0.4 + 0.0013) × 0.35 = 1,520.158, grouped, three decimals (a copy).
+    // RES-1: 800 × 1.92 + (0.05 + 0.000001 + 0.4 + 0.0013) × 0.35 = 1,536.158, grouped, three decimals.
     await expect(page.getByText('What builds this number')).toBeVisible(NAV);
-    await expect(page.locator('.ws-answer-num')).toHaveText('1,520.158');
+    await expect(page.locator('.ws-answer-num')).toHaveText('1,536.158');
 
     // RUN-2: a 3.5e-7 contribution reads as "< 0.001", never as 0.
     const weldRow = page.locator('li').filter({ hasText: /^20\. Weld tab/ }).first();

@@ -3,7 +3,7 @@ import { query, queryOne } from '@/lib/db-helpers';
 import { requireAuth } from '@/lib/auth';
 import { isAuthError, projectAccessDenied } from '@/lib/route-guard';
 import { parseId } from '@/lib/ids';
-import { headlineOf } from '@/lib/summary/case-summary';
+import { headlineOf, RUN_COST_SQL, runCostOf } from '@/lib/summary/case-summary';
 
 /**
  * Every case in a project with what it holds and its latest answer: who made
@@ -26,6 +26,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const rows = await query<any>(
       `SELECT c.case_id, c.case_name, c.case_type, c.description, c.created_at, c.updated_at, c.created_by, c.parent_case_id,
+              c.reference_flow_unit,
               COALESCE(NULLIF(TRIM(creator.full_name), ''), creator.username) AS author,
               (SELECT COUNT(*) FROM assessment_runs ar WHERE ar.case_id = c.case_id) AS run_count,
               (SELECT MAX(ar.run_date) FROM assessment_runs ar WHERE ar.case_id = c.case_id) AS last_run,
@@ -51,10 +52,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const latest = new Map<number, any>();
     if (latestIds.length) {
       const runs = await query<any>(
-        `SELECT run_id, case_id, run_date, calculation_method, region_code,
-                run_snapshot->'totals' AS totals,
-                run_snapshot->'goal_scope'->'per_fu_scale' AS per_fu_scale
-           FROM assessment_runs WHERE run_id IN (${latestIds.map(() => '?').join(', ')})`,
+        `SELECT ar.run_id, ar.case_id, ar.run_date, ar.calculation_method, ar.region_code,
+                ar.run_snapshot->'totals' AS totals,
+                ar.run_snapshot->'goal_scope'->'per_fu_scale' AS per_fu_scale,
+                ${RUN_COST_SQL}
+           FROM assessment_runs ar WHERE ar.run_id IN (${latestIds.map(() => '?').join(', ')})`,
         latestIds
       );
       for (const run of runs) latest.set(Number(run.run_id), run);
@@ -68,6 +70,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         case_id: r.case_id,
         case_name: r.case_name,
         case_type: r.case_type,
+        reference_flow_unit: r.reference_flow_unit ?? null,
         created_by: r.created_by == null ? null : Number(r.created_by),
         author: r.author ?? null,
         steps: Number(r.step_count ?? 0),
@@ -86,6 +89,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
               method: run.calculation_method,
               region: run.region_code,
               headline: headlineOf(run.totals, run.per_fu_scale),
+              cost: runCostOf(run.cost_total, run.cost_currency, run.per_fu_scale),
             }
           : null,
       };

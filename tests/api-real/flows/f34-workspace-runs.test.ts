@@ -41,7 +41,7 @@ describe('F34 workspace runs', () => {
     expect(res.json.assessments).toHaveLength(1);
     expect(res.json.assessments[0]).toMatchObject({ run_id: sample.what_if_run_id, status: 'completed' });
     const gw = Object.entries(res.json.assessments[0].impacts).find(([k]) => /global warming/i.test(k)) as any;
-    expect(gw[1].value.toFixed(3)).toBe('1.667');
+    expect(gw[1].value.toFixed(3)).toBe('1.683');
     const out = await api.get(`/api/cases/${sample.case_id}/assessments?latest=1`, { token: outsider.token });
     expect(out.status).toBe(404);
   });

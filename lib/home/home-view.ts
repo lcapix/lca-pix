@@ -19,7 +19,15 @@ export interface HomeProject {
   held_case: { case_id: number; case_name: string | null } | null
   member_cases_without_run: number
   base_case_id: number | null
-  base_run: { run_id: number; run_date: string; headline: { category: string; value: number; unit: string } | null } | null
+  base_run: {
+    run_id: number
+    run_date: string
+    headline: { category: string; value: number; unit: string } | null
+    /** The run's cost per functional unit (the six kinds of every step, as Results adds them). */
+    cost?: { value: number; currency: string } | null
+  } | null
+  /** "1 painted steel bracket": what one answer is per. */
+  functional_unit?: string | null
   base_changed_after_run: boolean | null
 }
 
@@ -40,6 +48,7 @@ export function toHomeProject(p: Record<string, any>): HomeProject {
     member_cases_without_run: n(p.member_cases_without_run),
     base_case_id: p.base_case_id == null ? null : n(p.base_case_id),
     base_run: p.base_run ?? null,
+    functional_unit: p.functional_unit ?? null,
     base_changed_after_run: p.base_changed_after_run ?? null,
   }
 }

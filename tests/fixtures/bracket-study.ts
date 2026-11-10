@@ -10,15 +10,16 @@
  * time drivers are illustrative and say so; every factor and every reference
  * rate they are multiplied by is the real library or the app's dated
  * reference table, so each number traces line by line. With the TRACI 2.1 /
- * US library the base case is 1.72 kg CO2-eq per bracket and the what-if
- * 1.667 (golden totals, checked by tests/api-real/flows/f33-case-inventory.test.ts).
+ * US library the base case is 1.736 kg CO2-eq per bracket and the what-if
+ * 1.683 (golden totals, checked by tests/api-real/flows/f33-case-inventory.test.ts;
+ * 1.72 and 1.667 before migrate-232 put steel at 1.92).
  *
  * Differences from the design pack, on purpose:
- *   - The steel flow uses the library's "Steel" (worldsteel 2022 global
- *     average, 1.900), which the design calls "Steel, cold-rolled".
+ *   - The steel flow uses the library's "Steel" (worldsteel global average,
+ *     2024, 1.920), which the design calls "Steel, cold-rolled".
  *   - No cardboard flow: the library HAS a cardboard factor (US EPA WARM v16,
  *     0.937 kg CO2-eq/kg), so the design's "Cardboard: no factor" would be
- *     false, and with it the total would be 1.78, not 1.72. Logged for a
+ *     false, and with it the total would be higher by the cardboard. Logged for a
  *     decision (education-build-log, 2.9).
  */
 

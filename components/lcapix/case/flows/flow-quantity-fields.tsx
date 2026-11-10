@@ -1,7 +1,10 @@
 'use client'
 
 // Direction, quantity and unit for a new flow. While a transport leg is in
-// use the quantity IS mass × distance, so it is read-only.
+// use the quantity IS mass × distance, so it is read-only. Unit is the same
+// dropdown the Inventory rows use (the units that convert to the substance's
+// own unit); a free-text box with suggestions filtered itself down to "kg"
+// once "kg" was typed in it (demo review, screen 4, 2026-11-10).
 
 import { HelpTip } from '@/components/lcapix/help-tip'
 import { ISO_HELP } from '@/components/lcapix/iso-help'
@@ -65,19 +68,33 @@ export function FlowQuantityFields({
           Unit
           <HelpTip label="Which units work?">{ISO_HELP.flowUnit}</HelpTip>
         </label>
-        <input
+        <select
           className="input"
-          value={unit}
+          aria-label="Unit"
+          value={selectedSubstance ? unit : ''}
           onChange={(e) => setUnit(e.target.value)}
-          placeholder="kg"
-          list="lcapix-flow-units"
-        />
-        <datalist id="lcapix-flow-units">
-          {(selectedSubstance ? compatibleUnits(selectedSubstance.unit) : []).map((u) => (
-            <option key={u} value={u} />
-          ))}
-        </datalist>
+          disabled={!selectedSubstance}
+          title={selectedSubstance ? undefined : 'Pick a substance first'}
+        >
+          {selectedSubstance ? (
+            unitChoices(selectedSubstance.unit, unit).map((u) => (
+              <option key={u} value={u}>
+                {u}
+              </option>
+            ))
+          ) : (
+            <option value="">Pick a substance first</option>
+          )}
+        </select>
       </div>
     </div>
   )
+}
+
+/** The units that convert to the substance's own, with the one picked kept in the list. */
+export function unitChoices(substanceUnit: string | null | undefined, picked: string): string[] {
+  const list = compatibleUnits(substanceUnit)
+  const own = substanceUnit ?? ''
+  const all = list.length ? list : own ? [own] : []
+  return picked && !all.includes(picked) ? [picked, ...all] : all
 }

@@ -23,12 +23,12 @@ describe('F33 case inventory', () => {
     expect(res.json).toMatchObject({ method: 'TRACI 2.1', region: 'US' });
     expect(res.json.counts).toEqual({ all: 9, counted: 5, no_factor: 3, needs_amount: 0, left_out: 1 });
     const by = (s: string) => res.json.rows.filter((r: any) => r.substance === s);
-    expect(by('Steel')[0]).toMatchObject({ status: 'counted', amount: 0.8, climate: { factor: 1.9, tag: 'global' } });
-    expect(by('Steel')[0].climate.impact).toBeCloseTo(1.52, 9);
+    expect(by('Steel')[0]).toMatchObject({ status: 'counted', amount: 0.8, climate: { factor: 1.92, tag: 'global' } });
+    expect(by('Steel')[0].climate.impact).toBeCloseTo(1.536, 9);
     expect(by('Electricity').every((r: any) => r.status === 'counted' && r.climate.tag === 'regional' && r.climate.factor === 0.35)).toBe(true);
     expect(by('Packaging tape')[0]).toMatchObject({ status: 'left_out', unit: 'roll', substance_unit: 'kg', climate: null });
     expect(by('Argon')[0]).toMatchObject({ status: 'no_factor', climate: null });
-    expect(res.json.climate.value.toFixed(2)).toBe('1.72');
+    expect(res.json.climate.value.toFixed(3)).toBe('1.736'); // steel 1.92 since migrate-232
     // Every counted row equals the run's frozen row: amount × factor = impact.
     const snap = await snapshotOf(sample.run_id);
     for (const r of res.json.rows.filter((x: any) => x.climate)) {
@@ -54,7 +54,7 @@ describe('F33 case inventory', () => {
     expect(inv.latest_run.changed_flows).toBe(2);
     expect(inv.counts.left_out).toBe(0);
     expect(inv.counts.no_factor).toBe(4);
-    expect(inv.climate.value.toFixed(3)).toBe('1.667');
+    expect(inv.climate.value.toFixed(3)).toBe('1.683');
   });
 
   it('a viewer reads it; an outsider gets 404', async () => {

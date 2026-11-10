@@ -101,7 +101,7 @@ export async function PUT(request: NextRequest) {
     const A = COLUMN_LIMITS.account
     const tooLong = firstLengthError([
       ["Full name", fullName, A.full_name],
-      ["Institution", company, A.company],
+      ["Company", company, A.company],
       ["Role", role, A.role],
       ["Use case", useCase, A.use_case],
       ["Country", country, A.country],

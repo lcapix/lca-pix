@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest'
 import {
   descendantIdsOf,
   filterFlatByLabel,
-  newComponentQuery,
   parentOptionsFor,
   pickInitialComponent,
   toComponentLikes,
@@ -43,18 +42,6 @@ describe('parentOptionsFor', () => {
   it('the product and nothing-selected have none', () => {
     expect(parentOptionsFor(TREE, TREE[0])).toEqual([])
     expect(parentOptionsFor(TREE, null)).toEqual([])
-  })
-})
-
-describe('newComponentQuery', () => {
-  it('defaults to a child of the selected node', () => {
-    expect(newComponentQuery(TREE[0])).toBe('?parent=1&type=machine_line')
-    expect(newComponentQuery(TREE[3])).toBe('?parent=4&type=elemental_task')
-  })
-  it('a selected leaf suggests a sibling; nothing selected suggests nothing', () => {
-    expect(newComponentQuery(TREE[4])).toBe('?parent=4&type=elemental_task')
-    expect(newComponentQuery(c('9', 'elemental_task', null))).toBe('')
-    expect(newComponentQuery(null)).toBe('')
   })
 })
 

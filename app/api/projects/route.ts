@@ -5,7 +5,7 @@ import { query, insert, queryOne } from '@/lib/db-helpers';
 import { ensureOrg } from '@/lib/org';
 import { requireAuth } from '@/lib/auth';
 import { isAuthError } from '@/lib/route-guard';
-import { headlineOf } from '@/lib/summary/case-summary';
+import { headlineOf, RUN_COST_SQL, runCostOf } from '@/lib/summary/case-summary';
 import { caseChangedAfterRun } from '@/lib/runs/stale';
 
 // GET /api/projects - Get all projects for authenticated user
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     // read when the database has them.
     const listSql = (withNew: boolean) =>
       `SELECT p.project_id, p.project_name, p.description, p.owner_id,
-              p.created_at, p.updated_at,
+              p.created_at, p.updated_at, p.functional_unit,
               a.username as owner_username,
               COALESCE(NULLIF(TRIM(a.full_name), ''), a.username) AS owner_name,
               pm.permission_id,
@@ -182,10 +182,11 @@ async function addHomeSummaries(projects: any[], userId: number) {
   const runs = new Map<number, any>();
   if (runIds.length) {
     const rows = await query<any>(
-      `SELECT run_id, run_date,
-              run_snapshot->'totals' AS totals,
-              run_snapshot->'goal_scope'->'per_fu_scale' AS per_fu_scale
-         FROM assessment_runs WHERE run_id IN (${runIds.map(() => '?').join(', ')})`,
+      `SELECT ar.run_id, ar.run_date,
+              ar.run_snapshot->'totals' AS totals,
+              ar.run_snapshot->'goal_scope'->'per_fu_scale' AS per_fu_scale,
+              ${RUN_COST_SQL}
+         FROM assessment_runs ar WHERE ar.run_id IN (${runIds.map(() => '?').join(', ')})`,
       runIds,
     );
     for (const r of rows) runs.set(Number(r.run_id), r);
@@ -205,7 +206,12 @@ async function addHomeSummaries(projects: any[], userId: number) {
     const run = runs.get(Number(p.base_run_id));
     p.base_case_id = p.base_case_id == null ? null : Number(p.base_case_id);
     p.base_run = run
-      ? { run_id: Number(run.run_id), run_date: run.run_date, headline: headlineOf(run.totals, run.per_fu_scale) }
+      ? {
+          run_id: Number(run.run_id),
+          run_date: run.run_date,
+          headline: headlineOf(run.totals, run.per_fu_scale),
+          cost: runCostOf(run.cost_total, run.cost_currency, run.per_fu_scale),
+        }
       : null;
     delete p.base_run_id;
     p.held_case = p.held_case_id ? { case_id: Number(p.held_case_id), case_name: heldNames.get(Number(p.held_case_id)) ?? null } : null;

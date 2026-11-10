@@ -11,7 +11,8 @@ import { useRouter } from 'next/navigation'
 import { Button, CountPill, EmptyState, ErrorCard } from '@/components/lcapix/ds'
 import { apiRequest } from '@/lib/api-client'
 import { useShellData, useShellStore } from '@/lib/shell/use-shell'
-import { caseTotal, co2Unit } from '@/lib/ui/format'
+import { caseTotal, co2Unit, money } from '@/lib/ui/format'
+import { perUnit } from '@/lib/workspace/per-unit'
 import { continueNext, continueParts, countsLine, homeMode, needsAttention, projectMeta, toHomeProject, type HomeProject } from '@/lib/home/home-view'
 import { useContinueCase } from '@/lib/home/use-continue'
 import { readLastCase, whenWords } from '@/lib/home/last-case'
@@ -142,11 +143,24 @@ function HomeLater({ projects, userId, firstName }: { projects: HomeProject[]; u
                 <span style={{ textAlign: 'right' }}>
                   {p.base_run?.headline ? (
                     <>
-                      <span className="ds-mono" style={{ display: 'block', fontSize: 26, fontWeight: 600 }}>
-                        {caseTotal(p.base_run.headline.value, 'base')}
+                      {/* Cost per product beside the carbon (demo review, screen 1). */}
+                      <span style={{ display: 'flex', gap: 20, justifyContent: 'flex-end', alignItems: 'baseline' }}>
+                        <span>
+                          <span className="ds-mono" style={{ display: 'block', fontSize: 26, fontWeight: 600 }}>
+                            {caseTotal(p.base_run.headline.value)}
+                          </span>
+                          <span style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{co2Unit(p.base_run.headline.unit)}</span>
+                        </span>
+                        <span>
+                          <span className="ds-mono" style={{ display: 'block', fontSize: 26, fontWeight: 600 }}>
+                            {p.base_run.cost ? money(p.base_run.cost.value, p.base_run.cost.currency) : '–'}
+                          </span>
+                          <span style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{p.base_run.cost ? 'cost' : 'no cost entered'}</span>
+                        </span>
                       </span>
-                      <span style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>
-                        {co2Unit(p.base_run.headline.unit)} · Base case · Run #{p.base_run.run_id}
+                      <span style={{ display: 'block', fontSize: 13, color: 'var(--ds-text-2)', marginTop: 4 }}>
+                        per {perUnit({ reference_flow_unit: null, project_functional_unit: p.functional_unit })} · Base case · Run #
+                        {p.base_run.run_id}
                       </span>
                     </>
                   ) : (

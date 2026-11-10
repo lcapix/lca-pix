@@ -3,7 +3,7 @@
  * own HTTP API in one account: the project and its question, the base case
  * per 1 bracket, its 17 steps with their stages, the flows and the costs, and
  * a run. The commercial version has no sample study, so this is how the
- * journeys get a finished case whose numbers are known: 1.72 kg CO2-eq per
+ * journeys get a finished case whose numbers are known: 1.736 kg CO2-eq per
  * bracket (TRACI 2.1 / US).
  *
  * One line differs from the API suite's database builder: "Packaging tape,

@@ -937,6 +937,10 @@
 .cmp-total-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .cmp-total-num { font-size: 64px; line-height: 1; font-weight: 600; letter-spacing: -0.02em; }
 .cmp-total-unit { font-size: 16px; color: var(--ds-text-2); }
+/* Cost beside carbon at the top of Compare (demo review, screen 8). */
+.cmp-total-cost { margin-top: 10px; }
+.cmp-total-num--cost { font-size: 36px; }
+.cmp-delta[data-up] { background: var(--ds-error-bg, #fdecea); color: var(--ds-error); }
 .cmp-total[data-grey] .cmp-total-num { color: #6b736e; }
 .cmp-total-none { font-size: 26px; font-weight: 600; color: #6b736e; padding: 18px 0 8px; }
 .cmp-delta { margin-left: auto; padding: 4px 14px; border-radius: 999px; background: var(--ds-success-bg); color: var(--ds-green); font-family: var(--ds-mono); font-size: 15px; font-weight: 600; }

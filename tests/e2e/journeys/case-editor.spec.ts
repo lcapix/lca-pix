@@ -35,17 +35,31 @@ async function menuOf(page: Page, name: string) {
 }
 
 test.describe('F6 process tree', () => {
-  test('add a step under the product, then rename it from its menu', async ({ api, newUser, signIn }) => {
+  test('add a step as a draft (Cancel writes nothing, Save writes it), then rename it from its menu', async ({ api, newUser, signIn }) => {
     const user = await newUser('tree-add');
     const { projectId, caseId } = await workedExample(api, user);
     const { page } = await signIn(user);
     await openCase(page, projectId, caseId);
+    const before = (await components(api, user, caseId)).length;
 
+    // Add step opens a draft in the panel (demo review, screen 12): nothing is written yet.
     await step(page, 'Painted steel bracket').click();
-    const created = page.waitForResponse((r) => r.url().includes(`/api/cases/${caseId}/components`) && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Add step', exact: true }).click();
+    const name = page.getByRole('textbox', { name: 'Name' });
+    await expect(name).toBeFocused();
+    await expect(page.getByText('A machine / line under')).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(name).toBeHidden();
+    expect((await components(api, user, caseId)).length).toBe(before);
+
+    // Enter does not save; Save does. One tier below the product.
+    await page.getByRole('button', { name: 'Add step', exact: true }).click();
+    await name.fill('New step');
+    await name.press('Enter');
+    expect((await components(api, user, caseId)).length).toBe(before);
+    const created = page.waitForResponse((r) => r.url().includes(`/api/cases/${caseId}/components`) && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Save step', exact: true }).click();
     expect((await created).status()).toBe(201);
-    // One tier below the product, named so it can be found and renamed.
     await expect(step(page, 'New step')).toBeVisible();
     await expect(page.getByRole('treeitem', { name: 'New step, Machine / line' })).toBeVisible();
 
@@ -133,7 +147,11 @@ test.describe('F7 flows', () => {
     await page.getByPlaceholder('Search substances…').fill('Aluminum');
     await page.getByRole('button', { name: /^Aluminum\b/ }).first().click();
     await page.getByPlaceholder('0.0').fill('0.5');
-    await page.getByPlaceholder('kg').fill('kg');
+    // Unit is a dropdown of the units that convert (demo review, screen 4): not only kg.
+    const unit = page.getByRole('combobox', { name: 'Unit' });
+    await expect(unit).toHaveValue('kg');
+    await expect(unit.locator('option', { hasText: /^g$/ })).toHaveCount(1);
+    await unit.selectOption('kg');
     let posted = page.waitForResponse((r) => /\/api\/components\/\d+\/flows/.test(r.url()) && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Save flow' }).click();
     expect((await posted).status()).toBe(201);

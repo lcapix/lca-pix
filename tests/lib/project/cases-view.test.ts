@@ -14,7 +14,7 @@ describe('Cases (E07)', () => {
     expect(others.map((c) => c.case_id)).toEqual([ana.case_id, sam.case_id])
     expect(casesHeader({ all: 34, mine: 2, others: 32 }, 'TRACI 2.1 · US')).toBe('34 cases · 2 yours, 32 from others · TRACI 2.1 · US')
     expect(casesHeader({ all: 1, mine: 1, others: 0 }, null)).toBe('1 case')
-    expect(answerOf(base)).toBe('1.72')
+    expect(answerOf(base)).toBe('1.720') // one precision for every case (demo review, screen 2)
     expect(answerOf(ana)).toBe('1.682')
     expect(answerOf(sam)).toBeNull()
     expect(changeVsBase(whatIf, base)).toBe('▼ 3.1%')

@@ -105,24 +105,6 @@ export const CHILD_OF: Record<string, string> = {
 }
 
 /**
- * Query string for /component/new: a new component defaults to being the
- * CHILD of the selected node (or its sibling, when a leaf is selected) —
- * never a guess from elsewhere in the tree. '' when nothing applies.
- */
-export function newComponentQuery(sel: Pick<ComponentNode, 'id' | 'type' | 'parentId'> | null): string {
-  if (!sel) return ''
-  const childType = CHILD_OF[sel.type as string]
-  if (childType) {
-    return `?parent=${encodeURIComponent(sel.id)}&type=${encodeURIComponent(childType)}`
-  }
-  if (sel.parentId) {
-    // Leaf selected → suggest a sibling under the same parent.
-    return `?parent=${encodeURIComponent(sel.parentId)}&type=${encodeURIComponent(sel.type as string)}`
-  }
-  return ''
-}
-
-/**
  * The component selected when the case opens: ?componentId=<id>, else
  * ?component=<name> (the results page's deep link), else the first root,
  * else the first component.

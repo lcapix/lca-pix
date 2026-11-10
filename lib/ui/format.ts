@@ -19,9 +19,14 @@ export function fixed(x: number, d: number): string {
   return (Object.is(v, -0) ? 0 : v).toFixed(d)
 }
 
-/** A total as the screens show it: 2 decimals for a base case, 3 for a comparative. */
-export function caseTotal(x: number, caseType: 'base' | 'comparative' | string): string {
-  return fixed(x, caseType === 'comparative' ? 3 : 2)
+/**
+ * A total as the screens show it: 3 decimals for every case, so a base case
+ * and its what-ifs read alike side by side (demo review, screen 2: "1.72" next
+ * to "1.340" read as two kinds of number). The case type is kept in the
+ * signature for the callers.
+ */
+export function caseTotal(x: number, _caseType?: 'base' | 'comparative' | string): string {
+  return fixed(x, 3)
 }
 
 /** A share of a total, 1 decimal ("89.4%"); the total rounded as shown first (rules.md). */

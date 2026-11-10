@@ -2,7 +2,7 @@
 // Pure, so every sentence and number a reader compares is tested. The rule
 // for when numbers are compared at all is lib/compare/comparability.ts.
 
-import { amountBox, fixed, result3 } from '@/lib/ui/format'
+import { amountBox, fixed, money, result3 } from '@/lib/ui/format'
 import type { Comparability, ComparabilityCheck } from './comparability'
 import type { CaseDiff, FlowChange, FlowSide } from './diff'
 
@@ -173,6 +173,13 @@ export function totalChip(value: number, base: number): string | null {
   if (!b) return null
   if (a === b) return 'Same as A'
   return `${a < b ? '▼' : '▲'} ${fixed((Math.abs(a - b) / Math.abs(b)) * 100, 1)}% ${a < b ? 'lower' : 'higher'}`
+}
+
+/** A copy's cost against A, at the cents shown: "▼ $0.19 lower", "Same cost as A". */
+export function costChangeChip(value: number, base: number): string {
+  const d = Math.round(value * 100) - Math.round(base * 100)
+  if (d === 0) return 'Same cost as A'
+  return `${d < 0 ? '▼' : '▲'} ${money(Math.abs(d) / 100)} ${d < 0 ? 'lower' : 'higher'}`
 }
 
 export interface WhatChanged {
