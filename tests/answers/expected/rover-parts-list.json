@@ -1,0 +1,34 @@
+{
+  "id": "rover-parts-list",
+  "file": {
+    "root": "repo",
+    "path": "tests/fixtures/import/nasa-jpl-osr/parts_list.csv",
+    "sha256": "325e00b30f1f3bd914cc07de9a2b89eb81ccdeee3b32535cb7b7ae524a5f915e"
+  },
+  "heldOut": false,
+  "intake": "product",
+  "v2Connector": "bom",
+  "kind": "bom",
+  "lines": 60,
+  "totals": {
+    "amount": 1330.38,
+    "units": 172
+  },
+  "values": {
+    "groups": 5
+  },
+  "questions": {
+    "pack": 31
+  },
+  "flags": [],
+  "notFlags": [],
+  "afterAnswers": {
+    "pieces": 792
+  },
+  "worked": [
+    "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
+    "60 lines; units = sum of `# req in assy` x `assembly multiplier` = 172 (purchase units); amount = units x `cost pp ` = $1,330.38 (03b).",
+    "Groups from `assembly`: drive wheel 5 lines 30 units $527.70; corner 2, 8, $45.92; rocker bogie 20, 57, $423.83; body 20, 53, $253.67; general 13, 24, $79.26.",
+    "31 rows are packs (2, 4, 12 or 25 per pack, from the long name or the goBILDA page title in corpus/bom/nasa-jpl-osr-gobilda); three use half a pack (0.5). Each is a per piece or per pack question; answered, the list buys 792 pieces."
+  ]
+}

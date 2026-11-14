@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { buildBooks } from '../../e2e/support/books'
+import { buildBooks } from '../support/books'
 import { coverage } from '@/lib/books/coverage'
 import { publishedContext } from '@/lib/books/published-context'
 import { withBooks } from '@/lib/ledger/books'

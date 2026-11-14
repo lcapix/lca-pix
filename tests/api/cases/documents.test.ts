@@ -28,13 +28,18 @@ function asEditor() {
   vi.mocked(auth.checkProjectAccess).mockResolvedValue(true);
 }
 
+// The route writes the document inside a transaction (conn.query), not through
+// db.insert; this connection records what it was asked to insert.
+const connQuery = vi.fn();
+
 describe('/api/cases/:caseId/documents', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(auth.requireAuth).mockResolvedValue(1);
     vi.mocked(db.queryOne).mockResolvedValue({ project_id: 9 } as any);
     vi.mocked(db.query).mockResolvedValue([] as any);
-    vi.mocked(db.insert).mockResolvedValue(77);
+    connQuery.mockReset().mockResolvedValue([{ insertId: 77 }]);
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({ query: connQuery }));
   });
 
   describe('permissions (M2, DOC-1)', () => {
@@ -48,7 +53,7 @@ describe('/api/cases/:caseId/documents', () => {
       asViewer();
       const res = await POST(upload(csv()), ctx);
       expect(res.status).toBe(403);
-      expect(db.insert).not.toHaveBeenCalled();
+      expect(connQuery).not.toHaveBeenCalled();
     });
 
     it('viewers cannot delete documents', async () => {
@@ -74,7 +79,7 @@ describe('/api/cases/:caseId/documents', () => {
       const { error } = await res.json();
       expect(error).toMatch(/12 MB/);
       expect(error).toMatch(/4\.5 MB/);
-      expect(db.insert).not.toHaveBeenCalled();
+      expect(connQuery).not.toHaveBeenCalled();
     });
 
     it('413 for an oversized file even without a usable Content-Length', async () => {
@@ -87,7 +92,7 @@ describe('/api/cases/:caseId/documents', () => {
       const docx = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3])], 'notes.docx');
       const res = await POST(upload(docx), ctx);
       expect(res.status).toBe(415);
-      expect(db.insert).not.toHaveBeenCalled();
+      expect(connQuery).not.toHaveBeenCalled();
     });
 
     it('415 when the bytes do not match the extension', async () => {
@@ -99,13 +104,15 @@ describe('/api/cases/:caseId/documents', () => {
     it('400 for a doc_type longer than the column', async () => {
       const res = await POST(upload(csv(), { doc_type: 'x'.repeat(65) }), ctx);
       expect(res.status).toBe(400);
-      expect(db.insert).not.toHaveBeenCalled();
+      expect(connQuery).not.toHaveBeenCalled();
     });
 
     it('stores a CSV as text', async () => {
       const res = await POST(upload(csv(), { doc_type: 'bom' }), ctx);
       expect(res.status).toBe(200);
-      const [, params] = vi.mocked(db.insert).mock.calls[0];
+      expect((await res.json()).document.document_id).toBe(77);
+      const [sql, params] = connQuery.mock.calls[0];
+      expect(String(sql)).toContain('INSERT INTO case_documents');
       expect(params![1]).toBe('bom.csv');
       expect(params![2]).toBe('bom');
       expect(String(params![3])).toContain('Frame');
@@ -117,7 +124,7 @@ describe('/api/cases/:caseId/documents', () => {
       const buf: Buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
       const res = await POST(upload(new File([new Uint8Array(buf)], 'bom.xlsx')), ctx);
       expect(res.status).toBe(200);
-      expect(String(vi.mocked(db.insert).mock.calls[0][1]![3])).toContain('Frame');
+      expect(String(connQuery.mock.calls[0][1]![3])).toContain('Frame');
     });
   });
 

@@ -3,8 +3,7 @@
  * version's sample), 17 steps in five tiers, nine flows, its costs, a base
  * case run and a what-if ("Shorter cure cycle") run. Pure data, written by
  * tests/api-real/support/fixtures/build-bracket.ts (straight to the database,
- * for the API suites) and tests/e2e/support/bracket.ts (through the HTTP API,
- * for the browser suite): a rich, fully worked case whose numbers are known.
+ * for the API suites): a rich, fully worked case whose numbers are known.
  *
  * Honesty rule (kept from the first worked example): the QUANTITIES and the
  * time drivers are illustrative and say so; every factor and every reference

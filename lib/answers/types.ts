@@ -1,0 +1,83 @@
+/**
+ * Answer sets (redesign stage A, 2026-11-13). A real file, its reading worked
+ * out by hand before any reader code, and one shape every reader's output is
+ * put in so readers can be scored side by side against the same expectations.
+ * See tests/answers/README.md.
+ */
+
+/** What a reader made of one file. Every reader, old or new, is put in this shape. */
+export interface Reading {
+  reader: string
+  /** read: something was read; nothing: the file was taken but nothing came of it; refused: turned away; error: failed. */
+  outcome: 'read' | 'nothing' | 'refused' | 'error'
+  message: string | null
+  /** The file's kind as the reader proposed it (or as a person had to pick it), in the answer-set vocabulary. */
+  kind: string | null
+  /**
+   * Distinct source rows whose quantity, amount or time was read. A row that
+   * became a line holding only its name (no quantity, no price) is not read;
+   * a step made for the whole file is not a row.
+   */
+  linesRead: number
+  /** Process steps made from rows of the file (a routing's operations). */
+  operations: number
+  /** Lines or values with no cell, line or page behind them. */
+  unsourced: number
+  totals: Record<string, number>
+  values: Record<string, string | number>
+  /** Questions put to a person, by code (pack, per_order, allocate, density, ...), with how many. */
+  questions: Record<string, number>
+  /** Problems the reader raised: totals_do_not_tie, module_totals_do_not_tie, ocr, composition_over_100, ... */
+  flags: string[]
+}
+
+/** The hand-worked reading of one answer-set file. */
+export interface Expected {
+  id: string
+  file: { root: 'repo' | 'corpus'; path: string; sha256: string }
+  /** Held-out files are never read while building; they run once, at the end of stage C2. */
+  heldOut: boolean
+  /** Which of V2's two intakes a person would use for it. */
+  intake: 'product' | 'books'
+  /** The kind a person would pick on V2's import screen (null: V2 has none for it). */
+  v2Connector: 'bom' | 'routing' | 'itac' | 'equipment' | 'sds' | 'epd' | null
+  plantId?: string
+  kind: string
+  lines: number | null
+  totals: Record<string, number>
+  values: Record<string, string | number>
+  questions: Record<string, number>
+  flags: string[]
+  /** Flags a reader must not raise on this file (a check that would be a false alarm). */
+  notFlags: string[]
+  /** Values only reachable once a person has answered the questions (scored from stage C1). */
+  afterAnswers?: Record<string, number>
+  /** How each expected number was worked out, and from what. */
+  worked: string[]
+}
+
+/** One reader's reading of one file, scored against its expected reading. */
+export interface Score {
+  id: string
+  reader: string
+  outcome: Reading['outcome']
+  kindRight: boolean
+  linesRead: number
+  linesExpected: number | null
+  /** Share of expected lines read, 0..1 (null when the file has no lines). */
+  recall: number | null
+  /** Lines read beyond the expected count. */
+  invented: number
+  /** Process steps made that the file does not hold (any, when the file is not a routing). */
+  inventedOperations: number
+  totalsRight: string[]
+  totalsWrong: string[]
+  valuesRight: string[]
+  valuesWrong: string[]
+  /** Expected questions not asked, by code. */
+  questionsMissed: Record<string, number>
+  flagsMissed: string[]
+  falseFlags: string[]
+  /** Must-never failures (04-intake.md section 5) this reading commits. */
+  mustNever: string[]
+}

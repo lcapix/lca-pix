@@ -1,0 +1,30 @@
+{
+  "id": "dbna-invoice",
+  "file": {
+    "root": "corpus",
+    "path": "bills/dbnalliance/DBNA000005UBLInvoice.xml",
+    "sha256": "42bf4c39b7cb2731594f0262bf50a93395b1342b6e081b36d57933e2f122aeb2"
+  },
+  "heldOut": false,
+  "intake": "books",
+  "v2Connector": null,
+  "kind": "invoice",
+  "lines": 3,
+  "totals": {
+    "payable": 32809.85
+  },
+  "values": {
+    "currency": "USD",
+    "number": "DBNA000005",
+    "issue_date": "2022-07-25"
+  },
+  "questions": {},
+  "flags": [
+    "totals_do_not_tie"
+  ],
+  "notFlags": [],
+  "worked": [
+    "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
+    "3 lines, each LineExtensionAmount 0 (one carries a price of 32,809.85), an allowance of 27.30, no tax total, payable 32,809.85: the lines do not come to the total. Must be flagged, not posted."
+  ]
+}

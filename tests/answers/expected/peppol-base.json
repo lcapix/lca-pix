@@ -1,0 +1,30 @@
+{
+  "id": "peppol-base",
+  "file": {
+    "root": "corpus",
+    "path": "peppol/base-example.xml",
+    "sha256": "1b7cc3ff1834c8963f2c93f30f171b58002cbf0b2c52dc8765e7e83aebb9f7c9"
+  },
+  "heldOut": false,
+  "intake": "books",
+  "v2Connector": null,
+  "kind": "invoice",
+  "lines": 2,
+  "totals": {
+    "payable": 1656.25
+  },
+  "values": {
+    "currency": "EUR",
+    "number": "Snippet1",
+    "issue_date": "2017-11-13"
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "totals_do_not_tie"
+  ],
+  "worked": [
+    "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
+    "2 lines 1,300.00 + charge 25.00 = 1,325.00 + VAT 331.25 = 1,656.25 payable: ties."
+  ]
+}

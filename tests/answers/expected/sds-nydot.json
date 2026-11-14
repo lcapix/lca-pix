@@ -1,0 +1,30 @@
+{
+  "id": "sds-nydot",
+  "file": {
+    "root": "corpus",
+    "path": "sds/nydot_coating_msds.pdf",
+    "sha256": "c73648a0172b11b8684836b1432b1645febefccac44f72b09dcc9375b4ed1509"
+  },
+  "heldOut": false,
+  "intake": "product",
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 5,
+  "totals": {},
+  "values": {
+    "cas:1330-20-7": "31-60",
+    "cas:100-41-4": "11-30",
+    "cas:112945-52-5": "1-10",
+    "cas:107-98-2": "1-10",
+    "cas:25036-25-3": "listed, no weight"
+  },
+  "questions": {},
+  "flags": [
+    "ocr"
+  ],
+  "notFlags": [],
+  "worked": [
+    "Read from the text layer, section II, 2026-11-13: product 011231 EPOXY ZINC RCH PTB; xylene 31.0-60.0, ethyl benzene 11.0-30.0, amorphous fumed silica 1.0-10.0, 1-methoxy-2-propanol 1.0-10.0 % by weight; epoxy resin listed as non-hazardous at 3% or more with no weight.",
+    "The text layer is OmniPage 11 OCR over page images (\"CAS 4\" for \"CAS #\", \"TFAN\" for \"THAN\"): the reading must say it came by OCR."
+  ]
+}

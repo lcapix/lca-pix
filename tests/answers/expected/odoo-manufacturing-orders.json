@@ -1,0 +1,26 @@
+{
+  "id": "odoo-manufacturing-orders",
+  "file": {
+    "root": "corpus",
+    "path": "erp-odoo/manufacturing_orders.csv",
+    "sha256": "c9c835a96f7d19738cadf5a4ec74be897ce60a64f0e27eff4bf6692e22a28428"
+  },
+  "heldOut": false,
+  "intake": "product",
+  "v2Connector": null,
+  "kind": "production_orders",
+  "lines": 6,
+  "totals": {
+    "units": 18
+  },
+  "values": {
+    "done": 3
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [],
+  "worked": [
+    "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
+    "6 orders: WH/MO/00001 Desk Combination 3 Confirmed; 00002 Table 1 Draft; 00003 Table Top 1 Confirmed; 00004 Drawer 5 Done; 00005 Drawer 5 Done; 00006 Drawer 3 Done. 18 units to produce, 3 done."
+  ]
+}

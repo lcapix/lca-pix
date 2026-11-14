@@ -1,0 +1,26 @@
+{
+  "id": "odoo-work-centers",
+  "file": {
+    "root": "corpus",
+    "path": "erp-odoo/work_centers.csv",
+    "sha256": "9479daa38abd889a641dd220c7f46effebba0cab5891b4c10cda7da04462d553"
+  },
+  "heldOut": false,
+  "intake": "product",
+  "v2Connector": null,
+  "kind": "work_centers",
+  "lines": 3,
+  "totals": {},
+  "values": {
+    "rate:Assembly 1": 33.56,
+    "rate:Drill 1": 31.34,
+    "rate:Assembly 2": 33.56
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [],
+  "worked": [
+    "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
+    "3 work centres; cost per hour set 2026-11-13 from BLS OEWS May 2025 wages x ECEC June 2026 load 1.496 (corpus SOURCES.md, session 4)."
+  ]
+}

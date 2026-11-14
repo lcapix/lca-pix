@@ -1,0 +1,31 @@
+{
+  "id": "emanifest-scenario1",
+  "file": {
+    "root": "corpus",
+    "path": "e-manifest/Scenario-1-emanifest-save-valid-Full-Electronic-example.json",
+    "sha256": "af09cb4897007ee2cc55a879fdaf23abeee14097953072597e5e88808c634f72"
+  },
+  "heldOut": false,
+  "intake": "books",
+  "v2Connector": null,
+  "kind": "waste_manifest",
+  "lines": 2,
+  "totals": {
+    "kg": 432
+  },
+  "values": {
+    "line1_code": "D001",
+    "line1_quantity": 480,
+    "line1_unit": "G",
+    "line2_quantity": 432,
+    "line2_unit": "K"
+  },
+  "questions": {
+    "density": 1
+  },
+  "flags": [],
+  "notFlags": [],
+  "worked": [
+    "EPA e-Manifest example (CC0): line 1 hazardous D001, 480 G (gallons) in 12 DM drums, H020; line 2 non-hazardous 432 K (kilograms) in 12 BA bags, H040. Gallons need a density to become kg: one question."
+  ]
+}

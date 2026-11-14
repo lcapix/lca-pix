@@ -1,9 +1,7 @@
 const isDev = process.env.NODE_ENV === 'development'
 
 // Content Security Policy, enforced. The browser talks only to this origin
-// and Google Fonts (every third-party API is called from the server), and
-// tests/e2e/contracts/csp.spec.ts walks every screen in routes.json failing on
-// any violation. A later step is per-request nonces via middleware so
+// and Google Fonts (every third-party API is called from the server). A later step is per-request nonces via middleware so
 // 'unsafe-inline' can go from script-src; it is needed while scripts carry no
 // nonce, because the App Router injects inline bootstrap scripts.
 // 'unsafe-eval' is only needed by the dev server (React Refresh / eval source

@@ -1,0 +1,918 @@
+{
+  "v2-default": {
+    "dbna-invoice": {
+      "id": "dbna-invoice",
+      "reader": "v2-default",
+      "outcome": "read",
+      "kindRight": true,
+      "linesRead": 3,
+      "linesExpected": 3,
+      "recall": 1,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [
+        "payable"
+      ],
+      "totalsWrong": [],
+      "valuesRight": [
+        "currency",
+        "number",
+        "issue_date"
+      ],
+      "valuesWrong": [],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "emanifest-scenario1": {
+      "id": "emanifest-scenario1",
+      "reader": "v2-default",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 2,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [
+        "kg"
+      ],
+      "valuesRight": [],
+      "valuesWrong": [
+        "line1_code",
+        "line1_quantity",
+        "line1_unit",
+        "line2_quantity",
+        "line2_unit"
+      ],
+      "questionsMissed": {
+        "density": 1
+      },
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "epd-steel-dynamics": {
+      "id": "epd-steel-dynamics",
+      "reader": "v2-default",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": null,
+      "recall": null,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [
+        "declaration_number",
+        "declared_unit",
+        "gwp_a1a3_kg",
+        "method",
+        "valid_until"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [
+        "module_totals_do_not_tie"
+      ],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "epd-thyssenkrupp": {
+      "id": "epd-thyssenkrupp",
+      "reader": "v2-default",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": null,
+      "recall": null,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [
+        "declaration_number",
+        "declared_unit",
+        "gwp_total_a1a3_kg",
+        "gwp_fossil_a1a3_kg",
+        "standard",
+        "valid_until"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "grainger-scan": {
+      "id": "grainger-scan",
+      "reader": "v2-default",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 1,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [
+        "payable"
+      ],
+      "valuesRight": [],
+      "valuesWrong": [
+        "currency",
+        "number",
+        "issue_date"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [
+        "ocr"
+      ],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "green-button": {
+      "id": "green-button",
+      "reader": "v2-default",
+      "outcome": "read",
+      "kindRight": true,
+      "linesRead": 4,
+      "linesExpected": 4,
+      "recall": 1,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [
+        "amount",
+        "kwh"
+      ],
+      "totalsWrong": [],
+      "valuesRight": [
+        "currency"
+      ],
+      "valuesWrong": [],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "itac-workbook": {
+      "id": "itac-workbook",
+      "reader": "v2-default",
+      "outcome": "refused",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 4,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [
+        "kwh",
+        "kwh_cost",
+        "demand_kw_months",
+        "demand_cost",
+        "fees",
+        "natural_gas_mmbtu",
+        "natural_gas_cost",
+        "recommendations"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "odoo-bom": {
+      "id": "odoo-bom",
+      "reader": "v2-default",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 17,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [
+        "boms",
+        "levels"
+      ],
+      "questionsMissed": {
+        "allocate": 2
+      },
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "odoo-manufacturing-orders": {
+      "id": "odoo-manufacturing-orders",
+      "reader": "v2-default",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 6,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [
+        "units"
+      ],
+      "valuesRight": [],
+      "valuesWrong": [
+        "done"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "odoo-operations": {
+      "id": "odoo-operations",
+      "reader": "v2-default",
+      "outcome": "read",
+      "kindRight": true,
+      "linesRead": 0,
+      "linesExpected": 5,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [
+        "minutes"
+      ],
+      "valuesRight": [],
+      "valuesWrong": [
+        "items"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "odoo-products": {
+      "id": "odoo-products",
+      "reader": "v2-default",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 42,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [],
+      "questionsMissed": {},
+      "flagsMissed": [
+        "implausible_weights"
+      ],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "odoo-work-centers": {
+      "id": "odoo-work-centers",
+      "reader": "v2-default",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 3,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [
+        "rate:Assembly 1",
+        "rate:Drill 1",
+        "rate:Assembly 2"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "peppol-base": {
+      "id": "peppol-base",
+      "reader": "v2-default",
+      "outcome": "read",
+      "kindRight": true,
+      "linesRead": 2,
+      "linesExpected": 2,
+      "recall": 1,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [
+        "payable"
+      ],
+      "totalsWrong": [],
+      "valuesRight": [
+        "currency",
+        "number",
+        "issue_date"
+      ],
+      "valuesWrong": [],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "rover-digikey": {
+      "id": "rover-digikey",
+      "reader": "v2-default",
+      "outcome": "read",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 34,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 34,
+      "totalsRight": [],
+      "totalsWrong": [
+        "amount",
+        "units"
+      ],
+      "valuesRight": [],
+      "valuesWrong": [],
+      "questionsMissed": {
+        "per_order": 1
+      },
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "rover-parts-list": {
+      "id": "rover-parts-list",
+      "reader": "v2-default",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 60,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [
+        "amount",
+        "units"
+      ],
+      "valuesRight": [],
+      "valuesWrong": [
+        "groups"
+      ],
+      "questionsMissed": {
+        "pack": 31
+      },
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "sds-benjamin-moore": {
+      "id": "sds-benjamin-moore",
+      "reader": "v2-default",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 6,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [
+        "cas:25068-38-6",
+        "cas:14808-60-7",
+        "cas:68609-97-2",
+        "cas:84852-15-3",
+        "cas:13463-67-7",
+        "cas:1333-86-4"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [
+        "composition_over_100"
+      ],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "sds-nydot": {
+      "id": "sds-nydot",
+      "reader": "v2-default",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 5,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [
+        "cas:1330-20-7",
+        "cas:100-41-4",
+        "cas:112945-52-5",
+        "cas:107-98-2",
+        "cas:25036-25-3"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [
+        "ocr"
+      ],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "ubl-invoice": {
+      "id": "ubl-invoice",
+      "reader": "v2-default",
+      "outcome": "read",
+      "kindRight": true,
+      "linesRead": 5,
+      "linesExpected": 5,
+      "recall": 1,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [
+        "payable"
+      ],
+      "totalsWrong": [],
+      "valuesRight": [
+        "currency",
+        "number",
+        "issue_date"
+      ],
+      "valuesWrong": [],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    }
+  },
+  "v2-kind-picked": {
+    "dbna-invoice": {
+      "id": "dbna-invoice",
+      "reader": "v2-kind-picked",
+      "outcome": "read",
+      "kindRight": true,
+      "linesRead": 3,
+      "linesExpected": 3,
+      "recall": 1,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [
+        "payable"
+      ],
+      "totalsWrong": [],
+      "valuesRight": [
+        "currency",
+        "number",
+        "issue_date"
+      ],
+      "valuesWrong": [],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "emanifest-scenario1": {
+      "id": "emanifest-scenario1",
+      "reader": "v2-kind-picked",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 2,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [
+        "kg"
+      ],
+      "valuesRight": [],
+      "valuesWrong": [
+        "line1_code",
+        "line1_quantity",
+        "line1_unit",
+        "line2_quantity",
+        "line2_unit"
+      ],
+      "questionsMissed": {
+        "density": 1
+      },
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "epd-steel-dynamics": {
+      "id": "epd-steel-dynamics",
+      "reader": "v2-kind-picked",
+      "outcome": "nothing",
+      "kindRight": true,
+      "linesRead": 0,
+      "linesExpected": null,
+      "recall": null,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [
+        "declaration_number",
+        "declared_unit",
+        "gwp_a1a3_kg",
+        "method",
+        "valid_until"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [
+        "module_totals_do_not_tie"
+      ],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "epd-thyssenkrupp": {
+      "id": "epd-thyssenkrupp",
+      "reader": "v2-kind-picked",
+      "outcome": "nothing",
+      "kindRight": true,
+      "linesRead": 0,
+      "linesExpected": null,
+      "recall": null,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [
+        "declaration_number",
+        "declared_unit",
+        "gwp_total_a1a3_kg",
+        "gwp_fossil_a1a3_kg",
+        "standard",
+        "valid_until"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "grainger-scan": {
+      "id": "grainger-scan",
+      "reader": "v2-kind-picked",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 1,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [
+        "payable"
+      ],
+      "valuesRight": [],
+      "valuesWrong": [
+        "currency",
+        "number",
+        "issue_date"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [
+        "ocr"
+      ],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "green-button": {
+      "id": "green-button",
+      "reader": "v2-kind-picked",
+      "outcome": "read",
+      "kindRight": true,
+      "linesRead": 4,
+      "linesExpected": 4,
+      "recall": 1,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [
+        "amount",
+        "kwh"
+      ],
+      "totalsWrong": [],
+      "valuesRight": [
+        "currency"
+      ],
+      "valuesWrong": [],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "itac-workbook": {
+      "id": "itac-workbook",
+      "reader": "v2-kind-picked",
+      "outcome": "refused",
+      "kindRight": true,
+      "linesRead": 0,
+      "linesExpected": 4,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [
+        "kwh",
+        "kwh_cost",
+        "demand_kw_months",
+        "demand_cost",
+        "fees",
+        "natural_gas_mmbtu",
+        "natural_gas_cost",
+        "recommendations"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "odoo-bom": {
+      "id": "odoo-bom",
+      "reader": "v2-kind-picked",
+      "outcome": "nothing",
+      "kindRight": true,
+      "linesRead": 0,
+      "linesExpected": 17,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [
+        "boms",
+        "levels"
+      ],
+      "questionsMissed": {
+        "allocate": 2
+      },
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "odoo-manufacturing-orders": {
+      "id": "odoo-manufacturing-orders",
+      "reader": "v2-kind-picked",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 6,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [
+        "units"
+      ],
+      "valuesRight": [],
+      "valuesWrong": [
+        "done"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "odoo-operations": {
+      "id": "odoo-operations",
+      "reader": "v2-kind-picked",
+      "outcome": "read",
+      "kindRight": true,
+      "linesRead": 0,
+      "linesExpected": 5,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [
+        "minutes"
+      ],
+      "valuesRight": [],
+      "valuesWrong": [
+        "items"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "odoo-products": {
+      "id": "odoo-products",
+      "reader": "v2-kind-picked",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 42,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [],
+      "questionsMissed": {},
+      "flagsMissed": [
+        "implausible_weights"
+      ],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "odoo-work-centers": {
+      "id": "odoo-work-centers",
+      "reader": "v2-kind-picked",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 3,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [
+        "rate:Assembly 1",
+        "rate:Drill 1",
+        "rate:Assembly 2"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "peppol-base": {
+      "id": "peppol-base",
+      "reader": "v2-kind-picked",
+      "outcome": "read",
+      "kindRight": true,
+      "linesRead": 2,
+      "linesExpected": 2,
+      "recall": 1,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [
+        "payable"
+      ],
+      "totalsWrong": [],
+      "valuesRight": [
+        "currency",
+        "number",
+        "issue_date"
+      ],
+      "valuesWrong": [],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "rover-digikey": {
+      "id": "rover-digikey",
+      "reader": "v2-kind-picked",
+      "outcome": "read",
+      "kindRight": false,
+      "linesRead": 34,
+      "linesExpected": 34,
+      "recall": 1,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [
+        "amount",
+        "units"
+      ],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [],
+      "questionsMissed": {
+        "per_order": 1
+      },
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": [
+        "order_read_as_per_product_without_question"
+      ]
+    },
+    "rover-parts-list": {
+      "id": "rover-parts-list",
+      "reader": "v2-kind-picked",
+      "outcome": "read",
+      "kindRight": true,
+      "linesRead": 0,
+      "linesExpected": 60,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [
+        "amount",
+        "units"
+      ],
+      "valuesRight": [],
+      "valuesWrong": [
+        "groups"
+      ],
+      "questionsMissed": {
+        "pack": 31
+      },
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "sds-benjamin-moore": {
+      "id": "sds-benjamin-moore",
+      "reader": "v2-kind-picked",
+      "outcome": "nothing",
+      "kindRight": true,
+      "linesRead": 0,
+      "linesExpected": 6,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [
+        "cas:25068-38-6",
+        "cas:14808-60-7",
+        "cas:68609-97-2",
+        "cas:84852-15-3",
+        "cas:13463-67-7",
+        "cas:1333-86-4"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [
+        "composition_over_100"
+      ],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "sds-nydot": {
+      "id": "sds-nydot",
+      "reader": "v2-kind-picked",
+      "outcome": "nothing",
+      "kindRight": true,
+      "linesRead": 0,
+      "linesExpected": 5,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [],
+      "valuesRight": [],
+      "valuesWrong": [
+        "cas:1330-20-7",
+        "cas:100-41-4",
+        "cas:112945-52-5",
+        "cas:107-98-2",
+        "cas:25036-25-3"
+      ],
+      "questionsMissed": {},
+      "flagsMissed": [
+        "ocr"
+      ],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "ubl-invoice": {
+      "id": "ubl-invoice",
+      "reader": "v2-kind-picked",
+      "outcome": "read",
+      "kindRight": true,
+      "linesRead": 5,
+      "linesExpected": 5,
+      "recall": 1,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [
+        "payable"
+      ],
+      "totalsWrong": [],
+      "valuesRight": [
+        "currency",
+        "number",
+        "issue_date"
+      ],
+      "valuesWrong": [],
+      "questionsMissed": {},
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    }
+  }
+}

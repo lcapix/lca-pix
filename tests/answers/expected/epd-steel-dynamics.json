@@ -1,0 +1,30 @@
+{
+  "id": "epd-steel-dynamics",
+  "file": {
+    "root": "corpus",
+    "path": "epd/steel_dynamics_fabricated_structural_epd.pdf",
+    "sha256": "6bfdc46a63fcbddd59279c525cf588225f0efbe6ed2b1b5b2003caae35d574ca"
+  },
+  "heldOut": false,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "ASTM-EPD341",
+    "declared_unit": "1 t",
+    "gwp_a1a3_kg": 1140,
+    "method": "TRACI 2.1",
+    "valid_until": "2027-06-30"
+  },
+  "questions": {},
+  "flags": [
+    "module_totals_do_not_tie"
+  ],
+  "notFlags": [],
+  "worked": [
+    "Read by eye from pages 1 to 10 on 2026-11-13: ASTM programme, Steel Dynamics fabricated structural sections, issued 2022-06-30, valid until 2027-06-30; declared unit 1 metric ton; Table 4 (TRACI 2.1) GWP A1 1.00 + A2 0.04 + A3 0.10 = 1.14 t CO2 eq.",
+    "The document's own totals do not tie on three rows: high radioactive waste (modules 1.51E-07, total 1.45E-06), low radioactive waste (1.25E-04 vs 1.49E-04), ADPe (A1 +5.13E-06, total -5.13E-06). GWP, energy, water and the other wastes tie."
+  ]
+}

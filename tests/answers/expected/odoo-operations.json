@@ -1,0 +1,26 @@
+{
+  "id": "odoo-operations",
+  "file": {
+    "root": "corpus",
+    "path": "erp-odoo/operations.csv",
+    "sha256": "e78cdbfe4eab01227a58209133da3a687d3d73307f1e73d54c28bda8fa8c835d"
+  },
+  "heldOut": false,
+  "intake": "product",
+  "v2Connector": "routing",
+  "kind": "routing",
+  "lines": 5,
+  "totals": {
+    "minutes": 450
+  },
+  "values": {
+    "items": 3
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [],
+  "worked": [
+    "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
+    "5 operations on 3 made items: Table Top Manual Assembly (seq 5) 60 min; Drawer Packing (5) 30, Testing (10) 60, Long time assembly (15) 180; Table Assembly (10) 120; all fixed durations; 450 minutes."
+  ]
+}

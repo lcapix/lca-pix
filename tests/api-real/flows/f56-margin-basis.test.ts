@@ -11,7 +11,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { buildBooks } from '../../e2e/support/books'
+import { buildBooks } from '../support/books'
 import { api } from '../support/api'
 import { createUser, type TestUser } from '../support/users'
 

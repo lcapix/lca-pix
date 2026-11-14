@@ -1,0 +1,29 @@
+{
+  "id": "green-button",
+  "file": {
+    "root": "repo",
+    "path": "tests/fixtures/standards/green-button-usage-summary-example.xml",
+    "sha256": "9f542289d55d1f166edfd27423184176283b25ea05dc2e9a9786eec8e958dc42"
+  },
+  "heldOut": false,
+  "intake": "books",
+  "v2Connector": null,
+  "kind": "utility_bill",
+  "lines": 4,
+  "totals": {
+    "amount": 68.27,
+    "kwh": 347
+  },
+  "values": {
+    "currency": "USD"
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "totals_do_not_tie"
+  ],
+  "worked": [
+    "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
+    "Green Button Alliance UsageSummary: billLastPeriod 6,827,000 (hundred-thousandths) = $68.27; this period's four charges 56.51936 + 4.82116 + 1.87986 + 5.05 = 68.27038; 347 kWh (uom 72 Wh, multiplier 10^3); 32 days from 2024-11-09. The previous bill ($72.51) and its payment are not charges of this period."
+  ]
+}

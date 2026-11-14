@@ -1,0 +1,30 @@
+{
+  "id": "ubl-invoice",
+  "file": {
+    "root": "corpus",
+    "path": "ubl/UBL-Invoice-2.1-Example.xml",
+    "sha256": "2a3c9303ec7f3a8d944eea29d023db87a5116975f6abb14bb75c022b5d0c8c8f"
+  },
+  "heldOut": false,
+  "intake": "books",
+  "v2Connector": null,
+  "kind": "invoice",
+  "lines": 5,
+  "totals": {
+    "payable": 729.0
+  },
+  "values": {
+    "currency": "EUR",
+    "number": "TOSL108",
+    "issue_date": "2009-12-15"
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "totals_do_not_tie"
+  ],
+  "worked": [
+    "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
+    "5 lines 1,436.50 (allowance 100 and charge 100 cancel) + tax 292.20 + rounding 0.30 = 1,729.00, less prepaid 1,000.00 = 729.00 payable: ties."
+  ]
+}

@@ -1,6 +1,6 @@
 /**
  * F54. The year-end close (V2 Phase 9b, migrate-218), on the seeded world
- * the browser builds (tests/e2e/support/books.ts): WV0661's streams and
+ * built by tests/api-real/support/books.ts: WV0661's streams and
  * sales, the Peppol bill, the OFX statement, depreciation, stock and jobs.
  * The amount that reaches retained earnings is the year's profit and loss,
  * read back from the books. It is not an amount the test posts.
@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { buildBooks } from '../../e2e/support/books';
+import { buildBooks } from '../support/books';
 import { money, toDb } from '@/lib/exact-money';
 import { api, expectStatus } from '../support/api';
 import { sql } from '../support/db';

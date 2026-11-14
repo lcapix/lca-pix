@@ -1,0 +1,30 @@
+{
+  "id": "sds-benjamin-moore",
+  "file": {
+    "root": "corpus",
+    "path": "sds/benjamin_moore_V430_epoxy_sds.pdf",
+    "sha256": "c5fc922ec84c0248890aa1d54718e30325bee5519d3369ec5d962e58e4347f0f"
+  },
+  "heldOut": false,
+  "intake": "product",
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 6,
+  "totals": {},
+  "values": {
+    "cas:25068-38-6": 65,
+    "cas:14808-60-7": 20,
+    "cas:68609-97-2": 10,
+    "cas:84852-15-3": 5,
+    "cas:13463-67-7": 5,
+    "cas:1333-86-4": 0.5
+  },
+  "questions": {},
+  "flags": [
+    "composition_over_100"
+  ],
+  "notFlags": [],
+  "worked": [
+    "Read from the text layer, section 3, 2026-11-13: V430-75 epoxy floor coating; 6 components by CAS with weight-% 65, 20, 10, 5, 5, 0.5 = 105.5%: upper bounds, not a recipe, so the sum must be flagged before any mass is derived from it."
+  ]
+}

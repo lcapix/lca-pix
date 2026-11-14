@@ -1,0 +1,31 @@
+{
+  "id": "grainger-scan",
+  "file": {
+    "root": "corpus",
+    "path": "bills/hingham-grainger/3H-Beals-Cove-Road---Grainger-Invoice.pdf",
+    "sha256": "71a107395436052b2a184351148a68acfbc1014db0bef5654ac6ed991424b2e4"
+  },
+  "heldOut": false,
+  "intake": "books",
+  "v2Connector": null,
+  "kind": "invoice",
+  "lines": 1,
+  "totals": {
+    "payable": 439.55
+  },
+  "values": {
+    "currency": "USD",
+    "number": "9485733381",
+    "issue_date": "2025-04-24"
+  },
+  "questions": {},
+  "flags": [
+    "ocr"
+  ],
+  "notFlags": [
+    "totals_do_not_tie"
+  ],
+  "worked": [
+    "Read by eye from the page image 2026-11-13: Grainger invoice 9485733381, 04/24/2025, due 06/08/2025; one line, item 802Z52, qty 1 x 439.55 = 439.55; amount due 439.55 USD. A copier scan (Konica Minolta bizhub, 16 images), so the reading must say it came by OCR. The page names a town employee: only vendor, number, dates, line and amount are used."
+  ]
+}

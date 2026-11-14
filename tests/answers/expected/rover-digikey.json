@@ -1,0 +1,28 @@
+{
+  "id": "rover-digikey",
+  "file": {
+    "root": "repo",
+    "path": "tests/fixtures/import/nasa-jpl-osr/digikey_bom.csv",
+    "sha256": "8e05e1bdf4574ce0ab4dcf1ad8115d36fde0942e257e28dcaabac7b783a46f98"
+  },
+  "heldOut": false,
+  "intake": "product",
+  "v2Connector": "bom",
+  "kind": "distributor_order",
+  "lines": 34,
+  "totals": {
+    "amount": 90.8,
+    "units": 220
+  },
+  "values": {},
+  "questions": {
+    "per_order": 1
+  },
+  "flags": [],
+  "notFlags": [],
+  "worked": [
+    "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
+    "34 lines; Quantity sums to 220; Extended Price USD sums to $90.80 and equals Quantity x Unit Price on every line; no backorders.",
+    "Digi-Key's own order export (Index, Customer Reference, Available, Backorder): its quantities are what was ordered, so whether they are per rover or per order is one question."
+  ]
+}

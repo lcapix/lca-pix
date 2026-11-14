@@ -1,0 +1,32 @@
+{
+  "id": "itac-workbook",
+  "file": {
+    "root": "corpus",
+    "path": "itac/ITAC_Database_20260830.xlsx",
+    "sha256": "a7c8036d4ad0094c8d96efc800511379fdc10ffcb96cabc2644eff4d1f5369cf"
+  },
+  "heldOut": false,
+  "intake": "product",
+  "v2Connector": "itac",
+  "plantId": "WV0661",
+  "kind": "energy_assessment",
+  "lines": 4,
+  "totals": {},
+  "values": {
+    "kwh": 466871,
+    "kwh_cost": 48194,
+    "demand_kw_months": 1953,
+    "demand_cost": 21279,
+    "fees": 8580,
+    "natural_gas_mmbtu": 3845,
+    "natural_gas_cost": 23097,
+    "recommendations": 11
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [],
+  "worked": [
+    "From tests/fixtures/wv0661/itac.json, extracted cell by cell from this workbook (sha256 matches): FY2024 electricity 466,871 kWh $48,194; demand 1,953 kW-months $21,279; fees $8,580; natural gas 3,845 MMBtu $23,097 (total $101,150); 11 recommendations, rows RECC!169606 to 169616.",
+    "Plant id WV0661. The workbook is 16.8 MB: larger than V2's 12 MB upload limit."
+  ]
+}

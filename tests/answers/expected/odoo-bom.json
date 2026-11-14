@@ -1,0 +1,29 @@
+{
+  "id": "odoo-bom",
+  "file": {
+    "root": "corpus",
+    "path": "erp-odoo/bills_of_materials.csv",
+    "sha256": "36651ff881947c3a6fa6482208d9d9362a024fd4d490f5de816d61915597d91a"
+  },
+  "heldOut": false,
+  "intake": "product",
+  "v2Connector": "bom",
+  "kind": "bom",
+  "lines": 17,
+  "totals": {},
+  "values": {
+    "boms": 8,
+    "levels": 4
+  },
+  "questions": {
+    "allocate": 2
+  },
+  "flags": [],
+  "notFlags": [],
+  "worked": [
+    "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
+    "17 component rows in 8 BOMs (Odoo's export: the BOM's first line on its header row, the rest on rows with blank BOM columns; Drawer has two BOMs).",
+    "Table (1) -> Table Top -> Wood Panel -> Ply Layer and Wear Layer: four levels.",
+    "Table Top and Table Leg are consumed in operation Assembly; Bolt and Screw name no operation while the Table has one: two allocation questions (03 section 4)."
+  ]
+}
