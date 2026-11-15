@@ -113,6 +113,14 @@ export const IDENTITY: Readonly<Record<string, string>> = {
   project: 'project_id',
   project_members: 'member_id',
   substances: 'substance_id',
+  // The product model (migrate-233).
+  item_prices: 'price_id',
+  item_factors: 'link_id',
+  recipes: 'recipe_id',
+  operations: 'operation_id',
+  recipe_inputs: 'input_id',
+  product_runs: 'run_id',
+  scenario_changes: 'change_id',
 };
 
 export interface PgStatement {

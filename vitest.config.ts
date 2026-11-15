@@ -11,8 +11,9 @@ export default defineConfig({
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
     // tests/db and tests/api-real need a MySQL server: they run under
     // vitest.db.config.ts (pnpm test:db) and vitest.api.config.ts (pnpm test:api).
-    // tests/answers reads the corpus beside the repository: pnpm test:answers.
-    exclude: ['node_modules', '.next', 'tests/db/**', 'tests/api-real/**', 'tests/answers/**'],
+    // tests/answers and tests/acceptance read the corpus beside the repository:
+    // pnpm test:answers and pnpm test:acceptance.
+    exclude: ['node_modules', '.next', 'tests/db/**', 'tests/api-real/**', 'tests/answers/**', 'tests/acceptance/**'],
     testTimeout: 10000,
     environmentMatchGlobs: [
       ['tests/components/**', 'jsdom'],

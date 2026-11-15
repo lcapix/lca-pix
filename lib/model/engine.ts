@@ -1,0 +1,410 @@
+/**
+ * The engine of the redesigned model: cost and carbon rolled bottom-up from
+ * operations (stage B1). Each input is one stored quantity multiplied twice:
+ * by its dated price for cost and by its dated factor for carbon. A made
+ * component brings its own recipe's result. Nothing is counted without a
+ * source, and what is not counted says why. Pure: no database, no clock.
+ */
+import Decimal from 'decimal.js'
+import { convertQuantity, unitFamily } from '@/lib/units'
+import type {
+  Change,
+  DatedValue,
+  FactorRule,
+  FactorValue,
+  Input,
+  InputResult,
+  Item,
+  Model,
+  OperationResult,
+  ProductResult,
+  Recipe,
+} from './types'
+
+const D = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_HALF_UP, toExpNeg: -30, toExpPos: 30 })
+type Dec = InstanceType<typeof D>
+const ZERO = new D(0)
+const RULE_ORDER: FactorRule[] = ['supplier', 'industry', 'global', 'proxy']
+/** Categories with no carbon by definition (an hour of labour, a demand charge, a fee). */
+const NO_CARBON = new Set(['labour', 'charge'])
+
+export class ModelError extends Error {}
+
+/** The values in force on a date (validFrom <= asOf <= validTo, open ends allowed), the latest start first. */
+export function inForce<T extends DatedValue>(values: T[], asOf: string): T[] {
+  return values
+    .filter((v) => (!v.validFrom || v.validFrom <= asOf) && (!v.validTo || asOf <= v.validTo))
+    .sort((a, b) => String(b.validFrom ?? '').localeCompare(String(a.validFrom ?? '')))
+}
+
+function priceOf(item: Item, asOf: string): DatedValue | null {
+  return inForce(item.prices, asOf)[0] ?? null
+}
+
+/** The factor in force, the most specific rule first (supplier, industry, global, proxy). */
+function factorOf(item: Item, asOf: string): FactorValue | null {
+  const live = inForce(item.factors, asOf)
+  for (const rule of RULE_ORDER) {
+    const f = live.find((x) => x.rule === rule)
+    if (f) return f
+  }
+  return null
+}
+
+const PIECE_UNITS = new Set(['piece', 'pieces', 'pc', 'pcs', 'ea', 'each', 'unit', 'units'])
+const isPiece = (u: string) => PIECE_UNITS.has(u.trim().toLowerCase())
+const isPack = (u: string) => u.trim().toLowerCase() === 'pack'
+
+type Converted = { value: Dec } | { problem: string; question?: string }
+
+/** Each family's base in lib/units, and the units whose size there is a true fraction (kept as numerator / denominator). */
+const FAMILY_BASE: Record<string, string> = { mass: 'kg', energy: 'kWh', volume: 'm3', time: 'h' }
+const FRACTION: Record<string, [number, number]> = { MJ: [10, 36], GJ: [10000, 36], kJ: [1, 3600], min: [1, 60], s: [1, 3600] }
+
+/** A unit's size in its family's base, as an exact ratio. Null when the unit table cannot say. */
+function toBase(unit: string): { n: Dec; d: Dec } | null {
+  const family = unitFamily(unit)
+  const base = family ? FAMILY_BASE[family] : undefined
+  if (!base) return null
+  const c = convertQuantity(1, unit, base)
+  if (!c) return null
+  const frac = FRACTION[c.fromUnit]
+  // Every other size in the table is a finite decimal, exact as written.
+  return frac ? { n: new D(frac[0]), d: new D(frac[1]) } : { n: new D(String(c.factor)), d: new D(1) }
+}
+
+/**
+ * A quantity of an item in one unit, expressed in another: the same family by
+ * the unit table; packs and pieces by the item's pieces per pack; pieces to
+ * mass by the item's weight per piece. Returns the reason when it cannot.
+ */
+export function convert(q: Dec, from: string, to: string, item: Item): Converted {
+  if (from.trim().toLowerCase() === to.trim().toLowerCase()) return { value: q }
+  const direct = convertQuantity(1, from, to)
+  if (direct) {
+    const f = toBase(from)
+    const t = toBase(to)
+    // Multiply first, divide last: 90 min is 90 x 1 / 60 = 1.5 h exactly.
+    if (f && t) return { value: q.times(f.n).times(t.d).div(f.d.times(t.n)) }
+    return { value: q.times(new D(String(direct.factor))) }
+  }
+  if (!isPack(from) && !isPiece(from)) return { problem: `${from} cannot be expressed in ${to}` }
+  const packUnknown: Converted = { problem: `pieces per pack of ${item.name} unknown`, question: `pack:${item.id}` }
+  let pieces: Dec
+  if (isPack(from)) {
+    if (item.perPurchase == null) return packUnknown
+    pieces = q.times(new D(item.perPurchase))
+  } else pieces = q
+  if (isPiece(to)) return { value: pieces }
+  if (isPack(to)) return item.perPurchase == null ? packUnknown : { value: pieces.div(new D(item.perPurchase)) }
+  if (unitFamily(to) === 'mass') {
+    if (item.weightKg == null) return { problem: `weight per piece of ${item.name} unknown`, question: `weight:${item.id}` }
+    const toKg = convertQuantity(1, 'kg', to)
+    if (!toKg) return { problem: `cannot express kg in ${to}` }
+    return { value: pieces.times(new D(item.weightKg)).times(new D(String(toKg.factor))) }
+  }
+  return { problem: `${from} cannot be expressed in ${to}` }
+}
+
+function applyChanges(model: Model, changes: Change[]): Model {
+  if (!changes.length) return model
+  const m: Model = structuredClone(model)
+  const findInput = (id: string) => {
+    for (const r of Object.values(m.recipes))
+      for (const op of r.operations) {
+        const i = op.inputs.findIndex((x) => x.id === id)
+        if (i >= 0) return { op, i }
+      }
+    throw new ModelError(`change names an input that does not exist: ${id}`)
+  }
+  const findOp = (id: string) => {
+    for (const r of Object.values(m.recipes)) {
+      const op = r.operations.find((o) => o.id === id)
+      if (op) return op
+    }
+    throw new ModelError(`change names an operation that does not exist: ${id}`)
+  }
+  for (const c of changes) {
+    if (c.kind === 'input.quantity') {
+      const { op, i } = findInput(c.inputId)
+      op.inputs[i] = { ...op.inputs[i], quantity: c.quantity }
+    } else if (c.kind === 'input.move') {
+      const { op, i } = findInput(c.inputId)
+      const [moved] = op.inputs.splice(i, 1)
+      findOp(c.operationId).inputs.push(moved)
+    } else if (c.kind === 'input.add') {
+      findOp(c.operationId).inputs.push(c.input)
+    } else if (c.kind === 'input.remove') {
+      const { op, i } = findInput(c.inputId)
+      op.inputs.splice(i, 1)
+    } else if (c.kind === 'item.price') {
+      // A changed price is in force from its own date and wins over the base on those dates.
+      m.items[c.itemId].prices = [c.price, ...m.items[c.itemId].prices]
+    } else if (c.kind === 'item.factor') {
+      // A changed factor replaces the base factor of the same rule.
+      const it = m.items[c.itemId]
+      it.factors = [c.factor, ...it.factors.filter((f) => f.rule !== c.factor.rule)]
+    } else if (c.kind === 'operation.add') {
+      m.recipes[c.recipeId].operations.push(c.operation)
+    }
+  }
+  return m
+}
+
+/** What the model may never hold: a driver off an operation, an input counted twice, an unknown item, no base quantity. */
+export function checkModel(model: Model): void {
+  for (const r of Object.values(model.recipes)) {
+    if (!model.items[r.itemId]) throw new ModelError(`recipe ${r.id} makes an unknown item ${r.itemId}`)
+    if (new D(r.baseQuantity).lte(0)) throw new ModelError(`recipe ${r.id} has no base quantity`)
+    for (const i of r.unallocated) if (i.kind === 'driver') throw new ModelError(`driver ${i.id} is not on an operation`)
+    const seen = new Set<string>()
+    for (const i of [...r.operations.flatMap((op) => op.inputs), ...r.unallocated]) {
+      if (seen.has(i.id)) throw new ModelError(`input ${i.id} is counted twice`)
+      seen.add(i.id)
+      if (!model.items[i.itemId]) throw new ModelError(`input ${i.id} names an unknown item ${i.itemId}`)
+    }
+  }
+}
+
+/** A made item: one with a recipe (any version), not a bought one. */
+function isMade(model: Model, item: Item): boolean {
+  return !!item.recipeId || Object.values(model.recipes).some((r) => r.itemId === item.id)
+}
+
+function fmt(d: Dec, places = 8): string {
+  return d.toDecimalPlaces(places).toFixed()
+}
+
+/** What one input adds to its recipe's totals. */
+interface Contribution {
+  cost: Dec | null
+  kg: Dec | null
+  byRule: Partial<Record<FactorRule, Dec>>
+  byCategory: Record<string, Dec>
+  mass: Dec | null
+  questions: string[]
+}
+
+function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string[]): ProductResult {
+  if (path.includes(recipe.id)) throw new ModelError(`recipe ${recipe.id} makes itself (${[...path, recipe.id].join(' > ')})`)
+  const base = new D(recipe.baseQuantity)
+
+  const evalInput = (input: Input, operationId: string): { res: InputResult; c: Contribution } => {
+    const item = model.items[input.itemId]
+    const c: Contribution = { cost: null, kg: null, byRule: {}, byCategory: {}, mass: null, questions: [] }
+    const res: InputResult = {
+      inputId: input.id,
+      itemId: item.id,
+      label: input.label,
+      kind: input.kind,
+      operationId,
+      quantity: null,
+      unit: input.unit,
+      cost: null,
+      kg: null,
+      massKg: null,
+      price: null,
+      factor: null,
+      notCounted: [],
+      questions: [],
+      trace: '',
+    }
+    const ask = (q: string) => {
+      res.questions.push(q)
+      c.questions.push(q)
+    }
+    if (input.quantity == null) {
+      res.notCounted.push('quantity not known yet')
+      ask(`quantity:${input.id}`)
+      res.trace = `${input.label}: no quantity yet`
+      return { res, c }
+    }
+    const q = new D(input.quantity).div(base)
+    res.quantity = fmt(q)
+    const parts: string[] = []
+
+    if (isMade(model, item)) {
+      // A made component: its own recipe version in force on the date, per one of it, times how many are consumed.
+      const sub = evaluateRecipe(model, recipeFor(model, item.id, asOf), asOf, [...path, recipe.id])
+      res.made = sub
+      c.questions.push(...sub.questions)
+      const n = convert(q, input.unit, 'piece', item)
+      if ('problem' in n) {
+        res.notCounted.push(n.problem)
+        if (n.question) ask(n.question)
+      } else {
+        c.cost = n.value.times(sub.cost)
+        c.kg = n.value.times(sub.kg)
+        c.mass = n.value.times(sub.massKg)
+        for (const rule of RULE_ORDER) c.byRule[rule] = n.value.times(sub.kgByRule[rule])
+        for (const [k, v] of Object.entries(sub.costByCategory)) c.byCategory[k] = n.value.times(v)
+        parts.push(`${fmt(n.value, 6)} x ${item.name} (made: $${fmt(new D(sub.cost), 4)}, ${fmt(new D(sub.kg), 4)} kg each)`)
+      }
+    } else {
+      const price = priceOf(item, asOf)
+      res.price = price
+      if (!price) res.notCounted.push(`no price for ${item.name} on ${asOf}`)
+      else {
+        const p = convert(q, input.unit, price.perUnit, item)
+        if ('problem' in p) {
+          res.notCounted.push(`cost: ${p.problem}`)
+          if (p.question) ask(p.question)
+        } else {
+          c.cost = p.value.times(new D(price.value))
+          c.byCategory[item.category] = c.cost
+          parts.push(`${fmt(p.value, 6)} ${price.perUnit} x $${price.value}/${price.perUnit} = $${fmt(c.cost, 4)} (${price.source.label})`)
+        }
+      }
+      if (NO_CARBON.has(item.category)) {
+        c.kg = ZERO
+        parts.push(`no carbon on ${item.category}`)
+      } else {
+        const factor = factorOf(item, asOf)
+        res.factor = factor
+        if (!factor) res.notCounted.push(`no factor for ${item.name} on ${asOf}`)
+        else {
+          const f = convert(q, input.unit, factor.perUnit, item)
+          if ('problem' in f) {
+            res.notCounted.push(`carbon: ${f.problem}`)
+            if (f.question) ask(f.question)
+          } else {
+            c.kg = f.value.times(new D(factor.value))
+            c.byRule[factor.rule] = c.kg
+            parts.push(`${fmt(f.value, 6)} ${factor.perUnit} x ${factor.value} kg/${factor.perUnit} = ${fmt(c.kg, 4)} kg (${factor.source.label}, ${factor.rule})`)
+          }
+        }
+      }
+      if (input.kind === 'component') {
+        const m = convert(q, input.unit, 'kg', item)
+        if (!('problem' in m)) c.mass = m.value
+      }
+    }
+    if (input.placed === 'first-operation') {
+      ask(`allocate:${input.id}`)
+      parts.push('placed at the first operation: the record names none')
+    }
+    res.cost = c.cost == null ? null : fmt(c.cost)
+    res.kg = c.kg == null ? null : fmt(c.kg)
+    res.massKg = c.mass == null ? null : fmt(c.mass)
+    res.trace = `${input.label}: ${parts.join('; ') || 'nothing counted'}`
+    return { res, c }
+  }
+
+  const kgByRule: Record<FactorRule, Dec> = { supplier: ZERO, industry: ZERO, global: ZERO, proxy: ZERO }
+  const costByCategory: Record<string, Dec> = {}
+  let mass = ZERO
+  const questions = new Set<string>()
+  const notCounted: InputResult[] = []
+
+  const operations: OperationResult[] = [...recipe.operations]
+    .sort((a, b) => a.seq - b.seq)
+    .map((op) => {
+      let cost = ZERO
+      let kg = ZERO
+      const inputs = op.inputs.map((i) => {
+        const { res, c } = evalInput(i, op.id)
+        if (c.cost) cost = cost.plus(c.cost)
+        if (c.kg) kg = kg.plus(c.kg)
+        if (c.mass) mass = mass.plus(c.mass)
+        for (const rule of RULE_ORDER) if (c.byRule[rule]) kgByRule[rule] = kgByRule[rule].plus(c.byRule[rule]!)
+        for (const [k, v] of Object.entries(c.byCategory)) costByCategory[k] = (costByCategory[k] ?? ZERO).plus(v)
+        for (const qn of c.questions) questions.add(qn)
+        if (res.notCounted.length) notCounted.push(res)
+        return res
+      })
+      return { operationId: op.id, seq: op.seq, name: op.name, group: op.group, cost: fmt(cost), kg: fmt(kg), inputs }
+    })
+
+  // Components the recipe names no operation for: shown and asked about, in no total.
+  const unallocated = recipe.unallocated.map((i) => {
+    const { res, c } = evalInput(i, '')
+    res.notCounted.unshift('consumed at no operation yet')
+    res.questions.push(`allocate:${i.id}`)
+    questions.add(`allocate:${i.id}`)
+    for (const qn of c.questions) questions.add(qn)
+    return res
+  })
+
+  return {
+    recipeId: recipe.id,
+    itemId: recipe.itemId,
+    asOf,
+    cost: fmt(operations.reduce((a, o) => a.plus(o.cost), ZERO)),
+    kg: fmt(operations.reduce((a, o) => a.plus(o.kg), ZERO)),
+    kgByRule: Object.fromEntries(RULE_ORDER.map((r) => [r, fmt(kgByRule[r])])) as Record<FactorRule, string>,
+    costByCategory: Object.fromEntries(Object.entries(costByCategory).map(([k, v]) => [k, fmt(v)])),
+    massKg: fmt(mass),
+    operations,
+    unallocated,
+    notCounted,
+    questions: [...questions],
+    changesApplied: [],
+  }
+}
+
+/** The recipe version of an item in force on a date. */
+export function recipeFor(model: Model, itemId: string, asOf: string): Recipe {
+  const live = Object.values(model.recipes)
+    .filter((r) => r.itemId === itemId && (!r.validFrom || r.validFrom <= asOf) && (!r.validTo || asOf <= r.validTo))
+    .sort((a, b) => String(b.validFrom ?? '').localeCompare(String(a.validFrom ?? '')))
+  if (!live.length) throw new ModelError(`no recipe for ${itemId} on ${asOf}`)
+  return live[0]
+}
+
+export interface Explosion {
+  /** Per item: how much one unit of the product consumes, in the input's unit (pieces for packs once known). */
+  items: Record<string, { quantity: string; unit: string; unallocated: boolean }>
+}
+
+/**
+ * What one unit of an item consumes, all the way down: made items are opened
+ * into their recipes, quantities multiply level by level, and components no
+ * operation consumes are listed and marked. Time and energy drivers are summed
+ * per item in their own unit.
+ */
+export function explode(model: Model, itemId: string, asOf: string): Explosion {
+  checkModel(model)
+  const acc: Record<string, { quantity: Dec; unit: string; unallocated: boolean }> = {}
+  const add = (id: string, q: Dec, unit: string, unallocated: boolean) => {
+    const cur = acc[id]
+    if (!cur) acc[id] = { quantity: q, unit, unallocated }
+    else {
+      const conv = convert(q, unit, cur.unit, model.items[id])
+      if ('problem' in conv) throw new ModelError(`cannot add ${unit} of ${id} to ${cur.unit}: ${conv.problem}`)
+      cur.quantity = cur.quantity.plus(conv.value)
+      cur.unallocated = cur.unallocated || unallocated
+    }
+  }
+  const walk = (id: string, times: Dec, path: string[]) => {
+    const r = recipeFor(model, id, asOf)
+    if (path.includes(r.id)) throw new ModelError(`recipe ${r.id} makes itself`)
+    const per = times.div(new D(r.baseQuantity))
+    const visit = (i: Input, unallocated: boolean) => {
+      if (i.quantity == null) return
+      const q = new D(i.quantity).times(per)
+      const item = model.items[i.itemId]
+      if (isMade(model, item) && !unallocated) {
+        const n = convert(q, i.unit, 'piece', item)
+        if ('problem' in n) throw new ModelError(n.problem)
+        walk(item.id, n.value, [...path, r.id])
+      } else add(i.itemId, q, i.unit, unallocated)
+    }
+    for (const op of r.operations) for (const i of op.inputs) visit(i, false)
+    for (const i of r.unallocated) visit(i, true)
+  }
+  walk(itemId, new D(1), [])
+  return {
+    items: Object.fromEntries(Object.entries(acc).map(([k, v]) => [k, { quantity: fmt(v.quantity), unit: v.unit, unallocated: v.unallocated }])),
+  }
+}
+
+/** Cost and carbon of one unit of an item, as of a date, with a change list applied on top of the base. */
+export function evaluate(model: Model, itemId: string, opts: { asOf: string; changes?: Change[] }): ProductResult {
+  checkModel(model)
+  const changes = opts.changes ?? []
+  const m = applyChanges(model, changes)
+  checkModel(m)
+  const result = evaluateRecipe(m, recipeFor(m, itemId, opts.asOf), opts.asOf, [])
+  result.changesApplied = changes.map((c) => c.note)
+  return result
+}

@@ -67,7 +67,7 @@ describe('F18 profile', () => {
   it('over-long fields get 400, not 500 (PROF-1)', async () => {
     for (const [json, msg] of [
       [{ fullName: 'F'.repeat(121), company: 'ok' }, /full name.*120/i],
-      [{ fullName: 'ok', company: 'C'.repeat(161) }, /institution.*160/i],
+      [{ fullName: 'ok', company: 'C'.repeat(161) }, /company.*160/i],
       [{ fullName: 'ok', company: 'ok', role: 'R'.repeat(121) }, /role.*120/i],
       [{ fullName: 'ok', company: 'ok', country: 'Z'.repeat(81) }, /country.*80/i],
     ] as const) {

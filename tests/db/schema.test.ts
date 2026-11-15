@@ -257,6 +257,8 @@ describe('schema after the baseline and every migration', () => {
     // migrate-213 (carbon): two factors for one activity, region and unit are never in force on one day.
     // migrate-214 (initiatives): a budget revision is never edited, and an approved one never deleted.
     // migrate-215 (forecast): an approved operating budget revision and its lines never change.
+    // migrate-233 (product model): one price per item and unit and one recipe version per item in force on a
+    // day; a product run never changes; a stock move names only a stocked item.
     expect(triggers.filter((r) => r.fn !== 'set_updated_at').map((r) => `${r.t}: ${r.fn}`)).toEqual([
       'account: lcapix_account_org',
       'asset_usage: lcapix_usage_window',
@@ -276,6 +278,7 @@ describe('schema after the baseline and every migration', () => {
       'invoices: lcapix_credit_note_applies',
       'invoices: lcapix_void_event',
       'invoices: lcapix_void_only',
+      'item_prices: lcapix_price_window',
       'journal_entries: lcapix_entry_append_only',
       'journal_entries: lcapix_entry_balanced',
       'journal_entries: lcapix_entry_event',
@@ -291,9 +294,12 @@ describe('schema after the baseline and every migration', () => {
       'org_settings: lcapix_settings_event',
       'org_settings: lcapix_settings_lock',
       'payment_allocations: lcapix_allocation_check',
+      'product_runs: lcapix_run_frozen',
       'project: lcapix_project_org',
       'project_members: lcapix_member_joins_org',
       'rate_card_versions: lcapix_rate_window',
+      'recipes: lcapix_recipe_window',
+      'stock_moves: lcapix_move_stocked',
       'stock_moves: lcapix_stock_move_guard',
       'tax_codes: lcapix_tax_window',
       'year_closes: lcapix_year_close_append_only',
@@ -327,6 +333,7 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_line_append_only',
       'lcapix_match_check',
       'lcapix_member_joins_org',
+      'lcapix_move_stocked',
       'lcapix_opening_frozen',
       'lcapix_operating_budget_frozen',
       'lcapix_org_name',
@@ -334,8 +341,11 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_period_close_rules',
       'lcapix_period_event',
       'lcapix_period_no_overlap',
+      'lcapix_price_window',
       'lcapix_project_org',
       'lcapix_rate_window',
+      'lcapix_recipe_window',
+      'lcapix_run_frozen',
       'lcapix_settings_event',
       'lcapix_settings_lock',
       'lcapix_stock_move_guard',
