@@ -1,0 +1,133 @@
+/**
+ * Layer 5 of the intake: readings to the product model (lib/model), with the
+ * person's answers. A parts list becomes a product made of its groups (each an
+ * assembly made from its lines); Odoo's exports together become items, work
+ * centres priced per hour, recipes and operations. Every input keeps the row it
+ * came from.
+ */
+import Decimal from 'decimal.js'
+import type { Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
+import type { IntakeResult } from './index'
+
+const rec = (ref: string): Source => ({ label: ref, kind: 'record' })
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+
+/**
+ * A parts list as a product. answers.pack: 'packs' (the quantity counts packs: each pack line is bought by the
+ * pack of the size its name gives) or 'pieces' (the quantity counts pieces of a pack-priced part).
+ */
+export function partsListModel(r: IntakeResult, answers: { pack?: string }, product = { id: 'product', name: `Product of ${r.file}` }): Model {
+  const items: Record<string, Item> = {}
+  const recipes: Record<string, Recipe> = {}
+  const groups = new Map<string, Array<(typeof r.read.lines)[number]>>()
+  for (const l of r.read.lines) {
+    const g = String(l.fields.group ?? '')
+    if (!groups.has(g)) groups.set(g, [])
+    groups.get(g)!.push(l)
+  }
+  const inputOf = (l: (typeof r.read.lines)[number], perGroup: Decimal): Input => {
+    const id = String(l.fields.part_number ?? l.ref)
+    const size = l.fields.pack_size ? String(l.fields.pack_size) : null
+    const byPack = !!size && answers.pack === 'packs'
+    if (!items[id]) {
+      items[id] = {
+        id, name: String(l.fields.description ?? l.fields.name ?? id), category: 'part',
+        perPurchase: size ?? '1',
+        prices: l.fields.unit_price !== undefined ? [{ value: String(l.fields.unit_price), perUnit: size ? 'pack' : 'piece', source: rec(`${l.ref}, price per purchase unit`) }] : [],
+        factors: [],
+      }
+    }
+    return {
+      id: `in-${l.ref}`, itemId: id, label: String(l.fields.name ?? l.fields.description ?? id), kind: 'component',
+      quantity: perGroup.toFixed(), unit: size ? (byPack ? 'pack' : 'piece') : 'piece', source: rec(l.ref),
+    }
+  }
+  const top: Input[] = []
+  for (const [g, lines] of groups) {
+    if (!g) {
+      for (const l of lines) top.push(inputOf(l, new Decimal(String(l.fields.purchase_units))))
+      continue
+    }
+    // The group's multiplier: the one most of its lines carry; a line with another one keeps its total.
+    const counts = new Map<number, number>()
+    for (const l of lines) counts.set(Number(l.fields.multiplier), (counts.get(Number(l.fields.multiplier)) ?? 0) + 1)
+    const mult = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0]
+    const id = `asm-${slug(g)}`
+    items[id] = { id, name: `${g} assembly`, category: 'made', perPurchase: '1', prices: [], factors: [] }
+    recipes[`${id}-v1`] = {
+      id: `${id}-v1`, itemId: id, version: r.file, baseQuantity: '1', unallocated: [],
+      operations: [{ id: `${id}-op`, seq: 10, name: `Assemble ${g}`, group: g, inputs: lines.map((l) => inputOf(l, new Decimal(String(l.fields.purchase_units)).div(mult))) }],
+    }
+    top.push({ id: `use-${id}`, itemId: id, label: `${g} assembly`, kind: 'component', quantity: String(mult), unit: 'piece', source: rec(`${r.file}: ${g} multiplier`) })
+  }
+  items[product.id] = { id: product.id, name: product.name, category: 'made', prices: [], factors: [] }
+  recipes[`${product.id}-v1`] = {
+    id: `${product.id}-v1`, itemId: product.id, version: r.file, baseQuantity: '1', unallocated: [],
+    operations: [{ id: `${product.id}-final`, seq: 10, name: 'Final assembly (no times in the file)', inputs: top }],
+  }
+  return { items, recipes }
+}
+
+/**
+ * Odoo's exports together: products (items and their cost), work centres (an hour of each, priced), BOMs (recipes;
+ * the first BOM of a product unless answers.bom_version says otherwise) and operations. answers.allocate: a line
+ * naming no operation on a routed BOM is consumed at the first operation when it is 'the first operation', else held.
+ */
+export function odooModel(set: { boms: IntakeResult; operations: IntakeResult; workCentres: IntakeResult; items: IntakeResult }, answers: { allocate?: string }): Model {
+  const items: Record<string, Item> = {}
+  const recipes: Record<string, Recipe> = {}
+  const itemFor = (name: string): Item => {
+    const id = slug(name)
+    if (!items[id]) {
+      const p = set.items.read.lines.find((l) => l.fields.name === name)
+      items[id] = {
+        id, name, category: 'part', perPurchase: '1',
+        prices: p ? [{ value: String(p.fields.unit_cost), perUnit: 'piece', source: rec(`${p.ref}, Cost`) }] : [],
+        factors: [],
+      }
+    }
+    return items[id]
+  }
+  for (const w of set.workCentres.read.lines) {
+    const id = `wc-${slug(String(w.fields.work_centre))}`
+    items[id] = { id, name: `${w.fields.work_centre} time`, category: 'labour', prices: [{ value: String(w.fields.rate_per_hour), perUnit: 'h', source: rec(`${w.ref}, Cost per hour`) }], factors: [] }
+  }
+  const bomsOf = new Map<string, Array<{ ref: string; base: string; lines: (typeof set.boms.read.lines) }>>()
+  for (const l of set.boms.read.lines) {
+    const product = String(l.fields.product), ref = String(l.fields.bom)
+    const list = bomsOf.get(product) ?? []
+    let bom = list.find((b) => b.ref === ref)
+    if (!bom) { bom = { ref, base: String(l.fields.base || '1'), lines: [] }; list.push(bom) }
+    bom.lines.push(l)
+    bomsOf.set(product, list)
+  }
+  for (const [product, list] of bomsOf) {
+    const bom = list[0]
+    const made = itemFor(product)
+    made.category = 'made'
+    const rid = `${made.id}-v1`
+    const operations: Operation[] = set.operations.read.lines
+      .filter((o) => o.fields.product === product)
+      .map((o) => ({
+        id: `${rid}-${slug(String(o.fields.operation))}`, seq: Number(o.fields.sequence ?? 0), name: String(o.fields.operation),
+        workCentre: String(o.fields.work_centre ?? ''), group: String(o.fields.work_centre ?? ''),
+        inputs: [{ id: `${rid}-${slug(String(o.fields.operation))}-time`, itemId: `wc-${slug(String(o.fields.work_centre))}`, label: `${o.fields.work_centre} time`, kind: 'driver', quantity: String(o.fields.minutes), unit: 'min', source: rec(`${o.ref}, Manual Duration`) } as Input],
+      }))
+    const routed = operations.length > 0
+    if (!routed) operations.push({ id: `${rid}-no-routing`, seq: 10, name: 'No routing in the record', remark: 'the export holds no operation for this BOM', inputs: [] })
+    const first = [...operations].sort((a, b) => a.seq - b.seq)[0]
+    const unallocated: Input[] = []
+    for (const l of bom.lines) {
+      const named = l.fields.operation ? operations.find((o) => o.name === l.fields.operation) : undefined
+      const input: Input = {
+        id: `${rid}-${l.ref}`, itemId: itemFor(String(l.fields.component)).id, label: String(l.fields.component), kind: 'component',
+        quantity: String(l.fields.quantity), unit: 'piece', source: rec(l.ref), placed: named || !routed ? 'named' : 'first-operation',
+      }
+      if (named || !routed) (named ?? first).inputs.push(input)
+      else if (answers.allocate === 'the first operation') first.inputs.push(input)
+      else unallocated.push(input)
+    }
+    recipes[rid] = { id: rid, itemId: made.id, version: bom.ref, baseQuantity: bom.base, operations, unallocated }
+  }
+  return { items, recipes }
+}

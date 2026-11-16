@@ -10,6 +10,13 @@
   "v2Connector": null,
   "kind": "item_master",
   "lines": 42,
+  "roles": {
+    "Internal Reference": "part_number",
+    "Name": "name",
+    "Unit/Unit Name": "unit",
+    "Weight": "weight_kg",
+    "Cost": "unit_cost"
+  },
   "totals": {},
   "values": {},
   "questions": {},
@@ -19,6 +26,7 @@
   "notFlags": [],
   "worked": [
     "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
-    "42 products. Weights: 34 at 0.01 kg (Odoo's demo placeholder, verified in odoo_demo), 6 at 0, one 1.0, one 0.33. A desk or a table at 0.01 kg fails the plausible-mass check, so the reading must say the weights cannot be used."
+    "42 products. Weights: 34 at 0.01 kg (Odoo's demo placeholder, verified in odoo_demo), 6 at 0, one 1.0, one 0.33. A desk or a table at 0.01 kg fails the plausible-mass check, so the reading must say the weights cannot be used.",
+    "Roles read by hand: Weight in kg (Odoo default unit), Cost the standard cost per unit."
   ]
 }

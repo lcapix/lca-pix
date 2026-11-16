@@ -1,0 +1,234 @@
+/**
+ * Layers 4 and 6 of the intake: values read by fixed rules from a table whose
+ * kind and roles are known, and the checks a reading must pass. Questions are
+ * grouped: one question covers every row it asks about. Nothing is read
+ * without its row; a line counts only when its quantity, amount or time was.
+ */
+import type { Proposal } from './rules'
+import { toNumber, type Table } from './table'
+
+export interface Line {
+  /** Where the line is: "parts_list.csv row 5", "ASSESS!P22871", "InvoiceLine 2". */
+  ref: string
+  fields: Record<string, string | number>
+}
+export interface Question {
+  code: string
+  text: string
+  /** The refs of the lines or values the answer settles. */
+  covers: string[]
+  proposed: string
+  reason: string
+}
+export interface Flag {
+  code: string
+  text: string
+}
+export interface Read {
+  lines: Line[]
+  totals: Record<string, number>
+  values: Record<string, string | number>
+  questions: Question[]
+  flags: Flag[]
+}
+
+type Roles = Record<string, Proposal<string>>
+const column = (roles: Roles, role: string) => Object.entries(roles).find(([, p]) => p.value === role)?.[0]
+const cents = (x: number) => Math.round(x * 100) / 100
+const empty = (): Read => ({ lines: [], totals: {}, values: {}, questions: [], flags: [] })
+
+/** A pack size named in a line's text: "(25 Pack)", "2pack", "-25-pack/". */
+export function packSize(...texts: string[]): number | null {
+  const m = /(\d+)\s*[- ]?\s*pack\b/i.exec(texts.join(' '))
+  return m ? Number(m[1]) : null
+}
+
+/** A parts list: one line per part, optionally grouped into assemblies with a multiplier. */
+export function readPartsList(t: Table, roles: Roles, file: string): Read {
+  const out = empty()
+  const q = column(roles, 'quantity'), m = column(roles, 'group_multiplier'), p = column(roles, 'unit_price')
+  const g = column(roles, 'group'), part = column(roles, 'part_number') ?? column(roles, 'supplier_part_number')
+  const texts = ['name', 'description', 'url'].map((r) => column(roles, r)).filter(Boolean) as string[]
+  let units = 0, amount = 0
+  const groups = new Set<string>()
+  const packs: Array<{ ref: string; size: number }> = []
+  for (const r of t.rows) {
+    const qty = q ? toNumber(r.cells[q]) : null
+    if (qty === null) continue
+    const mult = m ? toNumber(r.cells[m]) ?? 1 : 1
+    const price = p ? toNumber(r.cells[p]) : null
+    const ref = `${file} row ${r.row}`
+    const line: Line = { ref, fields: { quantity: qty, multiplier: mult, purchase_units: qty * mult } }
+    if (part) line.fields.part_number = r.cells[part]
+    if (g) { line.fields.group = r.cells[g]; groups.add(r.cells[g]) }
+    if (price !== null) { line.fields.unit_price = price; amount += qty * mult * price }
+    for (const c of texts) line.fields[roles[c].value] = r.cells[c]
+    units += qty * mult
+    out.lines.push(line)
+    const size = packSize(...texts.map((c) => r.cells[c]))
+    if (size && size > 1) {
+      packs.push({ ref, size })
+      line.fields.pack_size = size
+    }
+  }
+  out.totals.units = Math.round(units * 1e6) / 1e6
+  if (p) out.totals.amount = cents(amount)
+  if (g) out.values.groups = groups.size
+  if (packs.length) {
+    const sizes = [...new Set(packs.map((x) => x.size))].sort((a, b) => a - b)
+    out.questions.push({
+      code: 'pack',
+      text: `${packs.length} lines are sold in packs (their names say ${sizes.join(', ')} per pack). Does "${q}" count packs or pieces on those lines?`,
+      covers: packs.map((x) => x.ref),
+      proposed: 'packs',
+      reason: 'the price column holds one price per line and these lines name a pack, so the price, and so the quantity, is per pack',
+    })
+  }
+  return out
+}
+
+/** A distributor's order: what was bought, per order; asked whether it is for one product or more. */
+export function readOrder(t: Table, roles: Roles, file: string): Read {
+  const out = readPartsList(t, roles, file)
+  const p = column(roles, 'unit_price'), e = column(roles, 'extended_price'), q = column(roles, 'quantity')
+  if (e) {
+    let sum = 0
+    const untied: string[] = []
+    for (const r of t.rows) {
+      const ext = toNumber(r.cells[e]), qty = q ? toNumber(r.cells[q]) : null, price = p ? toNumber(r.cells[p]) : null
+      if (ext === null) continue
+      sum += ext
+      if (qty !== null && price !== null && Math.abs(qty * price - ext) >= 0.005) untied.push(`row ${r.row}`)
+    }
+    out.totals.amount = cents(sum)
+    if (untied.length) out.flags.push({ code: 'totals_do_not_tie', text: `quantity x unit price is not the extended price on ${untied.join(', ')}` })
+  }
+  if (out.lines.length) {
+    out.questions.push({
+      code: 'per_order',
+      text: `This is a distributor's order: are its quantities for one product, or for the whole order (several products)?`,
+      covers: [`${file}: all ${out.lines.length} lines`],
+      proposed: 'the whole order',
+      reason: 'an order counts what was bought, which can be for several products or include spares',
+    })
+  }
+  return out
+}
+
+/** Odoo's BOM export: a BOM's first line sits on its header row; the rest follow with the BOM columns blank. */
+export function readOdooBoms(t: Table, roles: Roles, file: string): Read {
+  const out = empty()
+  const prod = column(roles, 'product')!, base = column(roles, 'product_quantity'), comp = column(roles, 'name')
+  const qty = column(roles, 'quantity'), op = column(roles, 'operation')
+  const boms: Array<{ product: string; ref: string; base: string; lines: Array<{ ref: string; component: string; op: string }> }> = []
+  for (const r of t.rows) {
+    if (r.cells[prod]) boms.push({ product: r.cells[prod], ref: `${file} row ${r.row}`, base: base ? r.cells[base] : '1', lines: [] })
+    const bom = boms[boms.length - 1]
+    const q = qty ? toNumber(r.cells[qty]) : null
+    if (!bom || !comp || !r.cells[comp] || q === null) continue
+    const ref = `${file} row ${r.row}`
+    bom.lines.push({ ref, component: r.cells[comp], op: op ? r.cells[op] : '' })
+    out.lines.push({ ref, fields: { product: bom.product, bom: bom.ref, component: r.cells[comp], quantity: q, base: bom.base, operation: op ? r.cells[op] : '' } })
+  }
+  out.values.boms = boms.length
+  // Two BOMs for one product: only one can be in force on a date.
+  const twice = [...new Set(boms.map((b) => b.product))].filter((p) => boms.filter((b) => b.product === p).length > 1)
+  if (twice.length) {
+    out.questions.push({
+      code: 'bom_version',
+      text: `${twice.join(', ')} ${twice.length > 1 ? 'have' : 'has'} more than one BOM. Which one is in force, and from when?`,
+      covers: boms.filter((b) => twice.includes(b.product)).map((b) => b.ref),
+      proposed: 'the first',
+      reason: 'a product is made by one recipe at a time; the others are older or alternative versions',
+    })
+  }
+  // Levels: a component that has its own BOM opens one more level.
+  const made = new Set(boms.map((b) => b.product))
+  const depth = (product: string, seen: string[]): number => {
+    if (seen.includes(product)) return 0
+    const kids = boms.filter((b) => b.product === product).flatMap((b) => b.lines.map((l) => l.component))
+    return 1 + Math.max(0, ...kids.map((k) => (made.has(k) ? depth(k, [...seen, product]) : 1)))
+  }
+  out.values.levels = Math.max(...boms.map((b) => depth(b.product, [])))
+  // Lines that name no operation, on a BOM whose other lines do: consumed where?
+  const unnamed = boms.flatMap((b) => (b.lines.some((l) => l.op) ? b.lines.filter((l) => !l.op).map((l) => ({ b, l })) : []))
+  if (unnamed.length) {
+    out.questions.push({
+      code: 'allocate',
+      text: `${unnamed.map(({ b, l }) => `${l.component} (${b.product})`).join(', ')} name no operation while other lines of the same BOM do. Consume them at the item's first operation?`,
+      covers: unnamed.map(({ l }) => l.ref),
+      proposed: 'the first operation',
+      reason: 'ERPs consume a component no operation claims at the first operation',
+    })
+  }
+  return out
+}
+
+export function readOperations(t: Table, roles: Roles, file: string): Read {
+  const out = empty()
+  const prod = column(roles, 'product'), seq = column(roles, 'sequence'), op = column(roles, 'operation')
+  const wc = column(roles, 'work_centre'), min = column(roles, 'minutes'), dep = column(roles, 'depends_on')
+  let minutes = 0
+  const items = new Set<string>()
+  for (const r of t.rows) {
+    const m = min ? toNumber(r.cells[min]) : null
+    if (!op || !r.cells[op] || m === null) continue
+    minutes += m
+    if (prod) items.add(r.cells[prod])
+    out.lines.push({ ref: `${file} row ${r.row}`, fields: {
+      operation: r.cells[op], minutes: m, ...(prod ? { product: r.cells[prod] } : {}), ...(seq ? { sequence: toNumber(r.cells[seq]) ?? 0 } : {}),
+      ...(wc ? { work_centre: r.cells[wc] } : {}), ...(dep && r.cells[dep] ? { depends_on: r.cells[dep] } : {}),
+    } })
+  }
+  out.totals.minutes = minutes
+  if (prod) out.values.items = items.size
+  return out
+}
+
+export function readWorkCentres(t: Table, roles: Roles, file: string): Read {
+  const out = empty()
+  const wc = column(roles, 'work_centre'), rate = column(roles, 'rate_per_hour')
+  for (const r of t.rows) {
+    const v = rate ? toNumber(r.cells[rate]) : null
+    if (!wc || !r.cells[wc] || v === null) continue
+    out.lines.push({ ref: `${file} row ${r.row}`, fields: { work_centre: r.cells[wc], rate_per_hour: v } })
+    out.values[`rate:${r.cells[wc]}`] = v
+  }
+  return out
+}
+
+export function readItems(t: Table, roles: Roles, file: string): Read {
+  const out = empty()
+  const name = column(roles, 'name'), cost = column(roles, 'unit_cost'), w = column(roles, 'weight_kg')
+  const code = column(roles, 'part_number'), unit = column(roles, 'unit')
+  const weights: number[] = []
+  for (const r of t.rows) {
+    const c = cost ? toNumber(r.cells[cost]) : null
+    if (!name || !r.cells[name] || c === null) continue
+    const kg = w ? toNumber(r.cells[w]) : null
+    if (kg !== null) weights.push(kg)
+    out.lines.push({ ref: `${file} row ${r.row}`, fields: { name: r.cells[name], unit_cost: c, ...(kg !== null ? { weight_kg: kg } : {}), ...(code ? { part_number: r.cells[code] } : {}), ...(unit ? { unit: r.cells[unit] } : {}) } })
+  }
+  // Layer 6: a weight of 0 or 0.01 kg on most items is a placeholder, not a measurement.
+  const tiny = weights.filter((x) => x <= 0.01).length
+  if (weights.length && tiny / weights.length > 0.5) {
+    out.flags.push({ code: 'implausible_weights', text: `${tiny} of ${weights.length} items weigh 0 or 0.01 kg: placeholders, not weights; mass and carbon cannot come from them` })
+  }
+  return out
+}
+
+export function readOrders(t: Table, roles: Roles, file: string): Read {
+  const out = empty()
+  const q = column(roles, 'quantity'), st = column(roles, 'state'), prod = column(roles, 'product'), ref = column(roles, 'reference')
+  let units = 0, done = 0
+  for (const r of t.rows) {
+    const v = q ? toNumber(r.cells[q]) : null
+    if (v === null) continue
+    units += v
+    if (st && r.cells[st].toLowerCase() === 'done') done++
+    out.lines.push({ ref: `${file} row ${r.row}`, fields: { quantity: v, ...(prod ? { product: r.cells[prod] } : {}), ...(st ? { state: r.cells[st] } : {}), ...(ref ? { reference: r.cells[ref] } : {}) } })
+  }
+  out.totals.units = units
+  if (st) out.values.done = done
+  return out
+}

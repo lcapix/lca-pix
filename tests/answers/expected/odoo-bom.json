@@ -10,13 +10,23 @@
   "v2Connector": "bom",
   "kind": "bom",
   "lines": 17,
+  "roles": {
+    "Product/Name": "product",
+    "Quantity": "product_quantity",
+    "BoM Lines/Component/Internal Reference": "part_number",
+    "BoM Lines/Component/Name": "name",
+    "BoM Lines/Quantity": "quantity",
+    "BoM Lines/Unit/Unit Name": "unit",
+    "BoM Lines/Consumed in Operation/Operation": "operation"
+  },
   "totals": {},
   "values": {
     "boms": 8,
     "levels": 4
   },
   "questions": {
-    "allocate": 2
+    "allocate": 2,
+    "bom_version": 2
   },
   "flags": [],
   "notFlags": [],
@@ -24,6 +34,8 @@
     "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
     "17 component rows in 8 BOMs (Odoo's export: the BOM's first line on its header row, the rest on rows with blank BOM columns; Drawer has two BOMs).",
     "Table (1) -> Table Top -> Wood Panel -> Ply Layer and Wear Layer: four levels.",
-    "Table Top and Table Leg are consumed in operation Assembly; Bolt and Screw name no operation while the Table has one: two allocation questions (03 section 4)."
+    "Table Top and Table Leg are consumed in operation Assembly; Bolt and Screw name no operation while the Table has one: two allocation questions (03 section 4).",
+    "Roles read by hand from Odoo's export field paths: Quantity on the header row is the BOM's base quantity; BoM Lines/* are the component lines.",
+    "Correction 2026-11-15 (stage C1, found reading the export, noted in stage B): Drawer has two BOMs (rows 9 and 13), both active in Odoo's demo; only one can be in force on a date, so which one is a question covering both."
   ]
 }

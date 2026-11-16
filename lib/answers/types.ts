@@ -25,8 +25,12 @@ export interface Reading {
   unsourced: number
   totals: Record<string, number>
   values: Record<string, string | number>
-  /** Questions put to a person, by code (pack, per_order, allocate, density, ...), with how many. */
+  /** What the questions cover, by code (pack, per_order, allocate, density, ...): how many rows or values each code covers. */
   questions: Record<string, number>
+  /** How many questions were put to the person (one question can cover many rows). */
+  asked: number
+  /** Each column's role as the reader proposed it (header, trimmed, to role). */
+  roles: Record<string, string>
   /** Problems the reader raised: totals_do_not_tie, module_totals_do_not_tie, ocr, composition_over_100, ... */
   flags: string[]
 }
@@ -44,6 +48,8 @@ export interface Expected {
   plantId?: string
   kind: string
   lines: number | null
+  /** The role of each column the model uses, by header (trimmed). */
+  roles?: Record<string, string>
   totals: Record<string, number>
   values: Record<string, string | number>
   questions: Record<string, number>
@@ -74,8 +80,12 @@ export interface Score {
   totalsWrong: string[]
   valuesRight: string[]
   valuesWrong: string[]
-  /** Expected questions not asked, by code. */
+  rolesRight: string[]
+  rolesWrong: string[]
+  /** Expected questions not asked, by code (rows not covered). */
   questionsMissed: Record<string, number>
+  /** Questions put to the person. */
+  asked: number
   flagsMissed: string[]
   falseFlags: string[]
   /** Must-never failures (04-intake.md section 5) this reading commits. */

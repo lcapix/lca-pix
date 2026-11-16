@@ -1,0 +1,219 @@
+/**
+ * The intake (04-intake.md, stage C1): one entry for every file. Layer 1 keeps
+ * the bytes once (sha256); layer 2 profiles them (standards by their own
+ * markers, the ITAC workbook by its sheets, tables by their columns); layer 3
+ * proposes the kind and the roles with reasons; layers 4 and 6 read and check
+ * (read.ts); layer 7 asks only what is flagged, grouped, and remembers each
+ * answer for the company and the file's layout, so the next file of that
+ * layout asks nothing. Fixed rules only: no model (reader b).
+ */
+import { createHash } from 'node:crypto'
+import * as XLSX from 'xlsx'
+import { recognise } from '@/lib/books/recognise'
+import { draftFrom } from '@/lib/books/read-invoice'
+import { profile, toTable, layoutKey, type Table } from './table'
+import { proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
+import {
+  readItems, readOdooBoms, readOperations, readOrder, readOrders, readPartsList, readWorkCentres,
+  type Flag, type Line, type Question, type Read,
+} from './read'
+
+export type { Kind, Proposal, Question, Flag, Line, Read }
+
+/** Answers a company has given, per file layout and question code. */
+export interface AnswerMemory {
+  get(company: string, layout: string, code: string): string | undefined
+  set(company: string, layout: string, code: string, answer: string): void
+}
+export class MemoryAnswers implements AnswerMemory {
+  private m = new Map<string, string>()
+  get(c: string, l: string, q: string) { return this.m.get(`${c}\u0000${l}\u0000${q}`) }
+  set(c: string, l: string, q: string, a: string) { this.m.set(`${c}\u0000${l}\u0000${q}`, a) }
+}
+
+export interface IntakeContext {
+  company: string
+  memory: AnswerMemory
+  /** sha256 of every file this company has already kept. */
+  kept: Set<string>
+  /** The plant's own id in a public dataset (its ITAC assessment), from the company's profile. */
+  plantId?: string
+}
+
+export interface IntakeResult {
+  file: string
+  sha256: string
+  bytes: number
+  /** The same bytes were kept before: nothing is read or counted again. */
+  duplicate: boolean
+  kind: Proposal<Kind>
+  roles: Record<string, Proposal<string>>
+  layout: string
+  read: Read
+  /** Questions put to the person now. */
+  asked: Question[]
+  /** Questions settled by an earlier answer for this layout. */
+  remembered: Array<{ question: Question; answer: string }>
+  message: string | null
+}
+
+const BOOKS_KIND: Record<string, Kind> = {
+  green_button: 'utility_bill', ofx: 'bank_statement', peppol_invoice: 'invoice', ubl_invoice: 'invoice',
+  peppol_credit_note: 'credit_note', ubl_credit_note: 'credit_note', factur_x: 'invoice',
+}
+
+function readStandard(kind: string, buf: Buffer, file: string): Read {
+  const out: Read = { lines: [], totals: {}, values: {}, questions: [], flags: [] }
+  const d = draftFrom(kind, buf)
+  if (!d) return out
+  // Document lines only: a tax, an allowance, a prepayment or a rounding is not a line of the document.
+  const doc = d.lines.filter((l) => d.reader === 'green-button' || l.quantity != null)
+  doc.forEach((l, i) => { if (l.amount != null) out.lines.push({ ref: `${file} line ${i + 1}`, fields: { description: l.description ?? '', amount: Number(l.amount), ...(l.quantity != null ? { quantity: l.quantity } : {}) } }) })
+  out.totals[d.becomes === 'utility_bill' ? 'amount' : 'payable'] = Number(d.payable)
+  const kwh = d.lines.find((l) => l.quantity != null && /kwh/i.test(String(l.unit ?? '')))
+  if (kwh) out.totals.kwh = Number(kwh.quantity)
+  Object.assign(out.values, { currency: d.currency, number: d.number, issue_date: d.issue_date })
+  for (const c of d.checks) out.flags.push({ code: /not the document's total/.test(c) ? 'totals_do_not_tie' : 'check', text: c })
+  return out
+}
+
+/** EPA e-Manifest JSON (its own schema): waste lines with quantity, unit code and waste codes. */
+function readManifest(doc: any, file: string): Read {
+  const out: Read = { lines: [], totals: {}, values: {}, questions: [], flags: [] }
+  const toKg: Record<string, number> = { K: 1, M: 1000, P: 0.45359237, T: 907.18474 }
+  const volume: string[] = []
+  let kg = 0
+  ;(doc.wastes ?? []).forEach((w: any, i: number) => {
+    const q = Number(w?.quantity?.quantity)
+    const unit = String(w?.quantity?.unitOfMeasurement?.code ?? '')
+    if (!Number.isFinite(q)) return
+    const n = Number(w.lineNumber ?? i + 1)
+    const ref = `${file} wastes[${i}]`
+    const code = w?.hazardousWaste?.federalWasteCodes?.[0]?.code
+    out.lines.push({ ref, fields: { line: n, quantity: q, unit, ...(code ? { waste_code: code } : {}) } })
+    if (code) out.values[`line${n}_code`] = code
+    out.values[`line${n}_quantity`] = q
+    out.values[`line${n}_unit`] = unit
+    if (toKg[unit] !== undefined) kg += q * toKg[unit]
+    else volume.push(ref)
+  })
+  out.totals.kg = Math.round(kg * 1000) / 1000
+  if (volume.length) {
+    out.questions.push({
+      code: 'density', text: `${volume.length} waste line${volume.length > 1 ? 's are' : ' is'} given by volume (gallons, litres or cubic units): what is the density, to count it in kg?`,
+      covers: volume, proposed: '', reason: 'the manifest states a volume; mass needs the density of that waste',
+    })
+  }
+  return out
+}
+
+/** The DOE ITAC workbook: one plant's row on ASSESS (its yearly streams) and its rows on RECC. */
+function readItac(buf: Buffer, plantId: string | undefined, file: string): Read {
+  const out: Read = { lines: [], totals: {}, values: {}, questions: [], flags: [] }
+  if (!plantId) {
+    out.questions.push({ code: 'plant', text: 'Which ITAC assessment is this plant (its ID, like WV0661)?', covers: [file], proposed: '', reason: 'the workbook holds every assessment' })
+    return out
+  }
+  const wb = XLSX.read(buf, { type: 'buffer', sheets: ['ASSESS', 'RECC'], dense: true })
+  const rows = (s: string) => XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[s], { header: 1, defval: null })
+  const A = rows('ASSESS')
+  const head = A[0] as string[]
+  const ai = A.findIndex((r, i) => i > 0 && r[head.indexOf('ID')] === plantId)
+  if (ai < 0) {
+    out.flags.push({ code: 'check', text: `${plantId} is not in this workbook` })
+    return out
+  }
+  const cell = (key: string) => `ASSESS!${XLSX.utils.encode_col(head.indexOf(key))}${ai + 1}`
+  const get = (key: string) => (head.indexOf(key) >= 0 ? (A[ai][head.indexOf(key)] as number | null) : null)
+  const names: Record<string, [string | null, string | null]> = {
+    EC: ['kwh', 'kwh_cost'], ED: ['demand_kw_months', 'demand_cost'], EF: [null, 'fees'], E2: ['natural_gas_mmbtu', 'natural_gas_cost'],
+  }
+  for (const key of head) {
+    const m = /^([A-Z]+\d*)_plant_cost$/.exec(key ?? '')
+    if (!m) continue
+    const cost = get(key), usage = get(`${m[1]}_plant_usage`)
+    if (cost == null && usage == null) continue
+    out.lines.push({ ref: cell(key), fields: { stream: m[1], cost: cost ?? 0, ...(usage != null ? { usage, usage_ref: cell(`${m[1]}_plant_usage`) } : {}) } })
+    const [u, c] = names[m[1]] ?? [`${m[1]}_usage`, `${m[1]}_cost`]
+    if (u && usage != null) out.values[u] = usage
+    if (c && cost != null) out.values[c] = cost
+  }
+  const R = rows('RECC')
+  const rid = (R[0] as string[]).indexOf('ID')
+  out.values.recommendations = R.filter((r, i) => i > 0 && r[rid] === plantId).length
+  return out
+}
+
+function readTable(t: Table, kind: Kind, roles: Record<string, Proposal<string>>, file: string): Read {
+  if (kind === 'distributor_order') return readOrder(t, roles, file)
+  if (kind === 'bom') return Object.values(roles).some((r) => r.value === 'product') ? readOdooBoms(t, roles, file) : readPartsList(t, roles, file)
+  if (kind === 'routing') return readOperations(t, roles, file)
+  if (kind === 'work_centers') return readWorkCentres(t, roles, file)
+  if (kind === 'item_master') return readItems(t, roles, file)
+  if (kind === 'production_orders') return readOrders(t, roles, file)
+  return { lines: [], totals: {}, values: {}, questions: [], flags: [] }
+}
+
+/** Read one file for a company. */
+export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Promise<IntakeResult> {
+  const sha256 = createHash('sha256').update(buf).digest('hex')
+  const base = { file, sha256, bytes: buf.length, roles: {}, asked: [], remembered: [], message: null }
+  const none: Read = { lines: [], totals: {}, values: {}, questions: [], flags: [] }
+  if (ctx.kept.has(sha256)) {
+    return { ...base, duplicate: true, kind: { value: 'unknown', reason: 'the same file was kept before', sure: true }, layout: '', read: none, message: 'Already kept: this exact file was read before, and nothing is counted twice.' }
+  }
+  ctx.kept.add(sha256)
+
+  let kind: Proposal<Kind> = { value: 'unknown', reason: 'no rule recognised this file', sure: false }
+  let roles: Record<string, Proposal<string>> = {}
+  let layout = ''
+  let read = none
+  let message: string | null = null
+  const head = buf.subarray(0, 8).toString('latin1')
+  const trimmed = buf.subarray(0, 512).toString('utf8').replace(/^﻿/, '').trimStart()
+
+  if (head.startsWith('%PDF')) {
+    message = 'A PDF: documents and scans are read in stage C2.'
+  } else if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    let doc: any = null
+    try { doc = JSON.parse(buf.toString('utf8')) } catch { /* not JSON after all */ }
+    if (doc && Array.isArray(doc.wastes) && (doc.generator || doc.designatedFacility || doc.manifestTrackingNumber || doc.transporters)) {
+      kind = { value: 'waste_manifest', reason: "EPA e-Manifest JSON: 'wastes' with generator, transporters and designated facility", sure: true }
+      layout = 'epa-emanifest-json'
+      read = readManifest(doc, file)
+    }
+  } else if (trimmed.startsWith('<')) {
+    const seen = await recognise(new Uint8Array(buf))
+    const k = BOOKS_KIND[seen.kind]
+    if (k) {
+      kind = { value: k, reason: `${seen.kind.replace(/_/g, ' ')}: recognised by its own namespace`, sure: true }
+      layout = `standard:${seen.kind}`
+      read = readStandard(seen.kind, buf, file)
+    }
+  } else if (buf[0] === 0x50 && buf[1] === 0x4b && (() => { try { const w = XLSX.read(buf, { type: 'buffer', bookSheets: true }); return w.SheetNames.includes('ASSESS') && w.SheetNames.includes('RECC') } catch { return false } })()) {
+    kind = { value: 'energy_assessment', reason: 'DOE ITAC database workbook (ASSESS and RECC sheets)', sure: true }
+    layout = 'doe-itac-workbook'
+    read = readItac(buf, ctx.plantId, file)
+  } else {
+    const t = toTable(buf, file)
+    const profiles = profile(t)
+    kind = proposeKind(t, profiles)
+    roles = proposeRoles(t, profiles, kind.value)
+    layout = `${kind.value}:${layoutKey(t.headers)}`
+    read = readTable(t, kind.value, roles, file)
+  }
+
+  const asked: Question[] = []
+  const remembered: Array<{ question: Question; answer: string }> = []
+  for (const q of read.questions) {
+    const answer = ctx.memory.get(ctx.company, layout, q.code)
+    if (answer !== undefined) remembered.push({ question: q, answer })
+    else asked.push(q)
+  }
+  return { ...base, duplicate: false, kind, roles, layout, read, asked, remembered, message }
+}
+
+/** Keep a person's answers for this company and layout: the next file of the layout asks nothing. */
+export function answer(ctx: IntakeContext, result: IntakeResult, answers: Record<string, string>): void {
+  for (const q of result.asked) if (answers[q.code] !== undefined) ctx.memory.set(ctx.company, result.layout, q.code, answers[q.code])
+}

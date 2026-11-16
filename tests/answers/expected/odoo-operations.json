@@ -10,6 +10,14 @@
   "v2Connector": "routing",
   "kind": "routing",
   "lines": 5,
+  "roles": {
+    "Bill of Material/Product/Name": "product",
+    "Sequence": "sequence",
+    "Operation": "operation",
+    "Work Center/Work Center": "work_centre",
+    "Manual Duration": "minutes",
+    "Blocked By/Operation": "depends_on"
+  },
   "totals": {
     "minutes": 450
   },
@@ -21,6 +29,7 @@
   "notFlags": [],
   "worked": [
     "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
-    "5 operations on 3 made items: Table Top Manual Assembly (seq 5) 60 min; Drawer Packing (5) 30, Testing (10) 60, Long time assembly (15) 180; Table Assembly (10) 120; all fixed durations; 450 minutes."
+    "5 operations on 3 made items: Table Top Manual Assembly (seq 5) 60 min; Drawer Packing (5) 30, Testing (10) 60, Long time assembly (15) 180; Table Assembly (10) 120; all fixed durations; 450 minutes.",
+    "Roles read by hand: Manual Duration is minutes per cycle (Odoo's unit for operation time)."
   ]
 }

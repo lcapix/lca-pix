@@ -47,10 +47,17 @@ const BOOKS_KIND: Record<string, string | null> = {
   factur_x: 'invoice',
 }
 
+/** V2's reader fields (lib/ingest/column-roles.ts) in the answer sets' words, so V2 is credited where it recognised a column. */
+const V2_ROLE: Record<string, string> = {
+  part: 'part_number', description: 'description', material: 'material', quantity: 'quantity', multiplier: 'group_multiplier',
+  unit: 'unit', weight: 'weight', unitCost: 'unit_price', extCost: 'extended_price', level: 'level', opHint: 'operation',
+  seq: 'sequence', workCenter: 'work_centre', line: 'group',
+}
+
 const COUNT_UNITS = new Set(['', 'ea', 'each', 'pc', 'pcs', 'piece', 'pieces', 'unit', 'units', 'x'])
 
 function empty(reader: string, outcome: Reading['outcome'], message: string | null, kind: string | null): Reading {
-  return { reader, outcome, message, kind, linesRead: 0, operations: 0, unsourced: 0, totals: {}, values: {}, questions: {}, flags: [] }
+  return { reader, outcome, message, kind, linesRead: 0, operations: 0, unsourced: 0, totals: {}, values: {}, questions: {}, asked: 0, roles: {}, flags: [] }
 }
 
 /** "BOM parts_list.csv, row 5" names a source row; "BOM parts_list.csv" names the whole file. */
@@ -91,6 +98,13 @@ function fromProcessModel(reader: string, kind: string, pm: ProcessModel): Readi
     values: {},
     // V2's product import asks no per-line questions; a person names columns or edits lines at review.
     questions: {},
+    asked: 0,
+    // On a routing, V2's "description" is the step's name: an operation.
+    roles: Object.fromEntries(
+      (pm.columns ?? [])
+        .filter((col) => V2_ROLE[col.role])
+        .map((col) => [col.header.trim(), kind === 'routing' && col.role === 'description' ? 'operation' : V2_ROLE[col.role]]),
+    ),
     flags: [],
   }
 }
@@ -179,6 +193,8 @@ async function booksDocument(reader: string, buf: Buffer): Promise<Reading> {
     totals,
     values,
     questions: {},
+    asked: 0,
+    roles: {},
     flags,
   }
 }

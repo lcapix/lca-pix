@@ -10,6 +10,10 @@
   "v2Connector": null,
   "kind": "work_centers",
   "lines": 3,
+  "roles": {
+    "Work Center": "work_centre",
+    "Cost per hour": "rate_per_hour"
+  },
   "totals": {},
   "values": {
     "rate:Assembly 1": 33.56,
@@ -21,6 +25,7 @@
   "notFlags": [],
   "worked": [
     "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
-    "3 work centres; cost per hour set 2026-11-13 from BLS OEWS May 2025 wages x ECEC June 2026 load 1.496 (corpus SOURCES.md, session 4)."
+    "3 work centres; cost per hour set 2026-11-13 from BLS OEWS May 2025 wages x ECEC June 2026 load 1.496 (corpus SOURCES.md, session 4).",
+    "Roles read by hand: Cost per hour in USD."
   ]
 }

@@ -87,7 +87,7 @@ afterAll(() => {
   const rows: string[] = []
   for (const reader of Object.keys(scores)) {
     rows.push(`\n${reader}`)
-    rows.push('file | outcome | kind | lines | invented steps | totals | values | questions missed | flags missed | false flags | must-never')
+    rows.push('file | outcome | kind | lines | roles | invented steps | totals | values | questions asked | rows not covered | flags missed | false flags | must-never')
     for (const e of open) {
       const s = scores[reader][e.id]
       if (!s) continue
@@ -99,9 +99,11 @@ afterAll(() => {
           s.outcome,
           `${r.kind ?? '?'}${s.kindRight ? '' : ` (want ${e.kind})`}`,
           s.linesExpected == null ? `${s.linesRead}` : `${s.linesRead}/${s.linesExpected}`,
+          frac(s.rolesRight, s.rolesWrong),
           s.inventedOperations ? String(s.inventedOperations) : '-',
           frac(s.totalsRight, s.totalsWrong),
           frac(s.valuesRight, s.valuesWrong),
+          String(s.asked),
           Object.entries(s.questionsMissed).map(([k, v]) => `${k} ${v}`).join(', ') || '-',
           s.flagsMissed.join(', ') || '-',
           s.falseFlags.join(', ') || '-',

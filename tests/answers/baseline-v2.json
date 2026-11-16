@@ -20,7 +20,10 @@
         "issue_date"
       ],
       "valuesWrong": [],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -47,9 +50,12 @@
         "line2_quantity",
         "line2_unit"
       ],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {
         "density": 1
       },
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -74,7 +80,10 @@
         "method",
         "valid_until"
       ],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [
         "module_totals_do_not_tie"
       ],
@@ -102,7 +111,10 @@
         "standard",
         "valid_until"
       ],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -127,7 +139,10 @@
         "number",
         "issue_date"
       ],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [
         "ocr"
       ],
@@ -153,7 +168,10 @@
         "currency"
       ],
       "valuesWrong": [],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -181,7 +199,10 @@
         "natural_gas_cost",
         "recommendations"
       ],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -203,9 +224,21 @@
         "boms",
         "levels"
       ],
+      "rolesRight": [],
+      "rolesWrong": [
+        "Product/Name",
+        "Quantity",
+        "BoM Lines/Component/Internal Reference",
+        "BoM Lines/Component/Name",
+        "BoM Lines/Quantity",
+        "BoM Lines/Unit/Unit Name",
+        "BoM Lines/Consumed in Operation/Operation"
+      ],
       "questionsMissed": {
-        "allocate": 2
+        "allocate": 2,
+        "bom_version": 2
       },
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -228,7 +261,15 @@
       "valuesWrong": [
         "done"
       ],
+      "rolesRight": [],
+      "rolesWrong": [
+        "Reference",
+        "Product/Name",
+        "Quantity To Produce",
+        "State"
+      ],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -251,7 +292,18 @@
       "valuesWrong": [
         "items"
       ],
+      "rolesRight": [
+        "Sequence",
+        "Operation"
+      ],
+      "rolesWrong": [
+        "Bill of Material/Product/Name",
+        "Work Center/Work Center",
+        "Manual Duration",
+        "Blocked By/Operation"
+      ],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -270,7 +322,16 @@
       "totalsWrong": [],
       "valuesRight": [],
       "valuesWrong": [],
+      "rolesRight": [],
+      "rolesWrong": [
+        "Internal Reference",
+        "Name",
+        "Unit/Unit Name",
+        "Weight",
+        "Cost"
+      ],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [
         "implausible_weights"
       ],
@@ -295,7 +356,14 @@
         "rate:Drill 1",
         "rate:Assembly 2"
       ],
+      "rolesRight": [
+        "Work Center"
+      ],
+      "rolesWrong": [
+        "Cost per hour"
+      ],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -320,7 +388,10 @@
         "issue_date"
       ],
       "valuesWrong": [],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -342,9 +413,19 @@
       ],
       "valuesRight": [],
       "valuesWrong": [],
+      "rolesRight": [],
+      "rolesWrong": [
+        "Quantity",
+        "Part Number",
+        "Manufacturer Part Number",
+        "Description",
+        "Unit Price",
+        "Extended Price USD"
+      ],
       "questionsMissed": {
         "per_order": 1
       },
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -368,9 +449,21 @@
       "valuesWrong": [
         "groups"
       ],
+      "rolesRight": [],
+      "rolesWrong": [
+        "assembly",
+        "short name",
+        "part #",
+        "long name",
+        "link",
+        "cost pp",
+        "# req in assy",
+        "assembly multiplier"
+      ],
       "questionsMissed": {
         "pack": 31
       },
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -396,7 +489,10 @@
         "cas:13463-67-7",
         "cas:1333-86-4"
       ],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [
         "composition_over_100"
       ],
@@ -423,7 +519,10 @@
         "cas:107-98-2",
         "cas:25036-25-3"
       ],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [
         "ocr"
       ],
@@ -450,7 +549,10 @@
         "issue_date"
       ],
       "valuesWrong": [],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -477,7 +579,10 @@
         "issue_date"
       ],
       "valuesWrong": [],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -504,9 +609,12 @@
         "line2_quantity",
         "line2_unit"
       ],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {
         "density": 1
       },
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -531,7 +639,10 @@
         "method",
         "valid_until"
       ],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [
         "module_totals_do_not_tie"
       ],
@@ -559,7 +670,10 @@
         "standard",
         "valid_until"
       ],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -584,7 +698,10 @@
         "number",
         "issue_date"
       ],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [
         "ocr"
       ],
@@ -610,7 +727,10 @@
         "currency"
       ],
       "valuesWrong": [],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -638,7 +758,10 @@
         "natural_gas_cost",
         "recommendations"
       ],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -660,9 +783,21 @@
         "boms",
         "levels"
       ],
+      "rolesRight": [],
+      "rolesWrong": [
+        "Product/Name",
+        "Quantity",
+        "BoM Lines/Component/Internal Reference",
+        "BoM Lines/Component/Name",
+        "BoM Lines/Quantity",
+        "BoM Lines/Unit/Unit Name",
+        "BoM Lines/Consumed in Operation/Operation"
+      ],
       "questionsMissed": {
-        "allocate": 2
+        "allocate": 2,
+        "bom_version": 2
       },
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -685,7 +820,15 @@
       "valuesWrong": [
         "done"
       ],
+      "rolesRight": [],
+      "rolesWrong": [
+        "Reference",
+        "Product/Name",
+        "Quantity To Produce",
+        "State"
+      ],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -708,7 +851,18 @@
       "valuesWrong": [
         "items"
       ],
+      "rolesRight": [
+        "Sequence",
+        "Operation"
+      ],
+      "rolesWrong": [
+        "Bill of Material/Product/Name",
+        "Work Center/Work Center",
+        "Manual Duration",
+        "Blocked By/Operation"
+      ],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -727,7 +881,16 @@
       "totalsWrong": [],
       "valuesRight": [],
       "valuesWrong": [],
+      "rolesRight": [],
+      "rolesWrong": [
+        "Internal Reference",
+        "Name",
+        "Unit/Unit Name",
+        "Weight",
+        "Cost"
+      ],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [
         "implausible_weights"
       ],
@@ -752,7 +915,13 @@
         "rate:Drill 1",
         "rate:Assembly 2"
       ],
+      "rolesRight": [],
+      "rolesWrong": [
+        "Work Center",
+        "Cost per hour"
+      ],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -777,7 +946,10 @@
         "issue_date"
       ],
       "valuesWrong": [],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -799,9 +971,20 @@
       "totalsWrong": [],
       "valuesRight": [],
       "valuesWrong": [],
+      "rolesRight": [
+        "Quantity",
+        "Description",
+        "Unit Price"
+      ],
+      "rolesWrong": [
+        "Part Number",
+        "Manufacturer Part Number",
+        "Extended Price USD"
+      ],
       "questionsMissed": {
         "per_order": 1
       },
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": [
@@ -827,9 +1010,22 @@
       "valuesWrong": [
         "groups"
       ],
+      "rolesRight": [
+        "part #"
+      ],
+      "rolesWrong": [
+        "assembly",
+        "short name",
+        "long name",
+        "link",
+        "cost pp",
+        "# req in assy",
+        "assembly multiplier"
+      ],
       "questionsMissed": {
         "pack": 31
       },
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
@@ -855,7 +1051,10 @@
         "cas:13463-67-7",
         "cas:1333-86-4"
       ],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [
         "composition_over_100"
       ],
@@ -882,7 +1081,10 @@
         "cas:107-98-2",
         "cas:25036-25-3"
       ],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [
         "ocr"
       ],
@@ -909,7 +1111,10 @@
         "issue_date"
       ],
       "valuesWrong": [],
+      "rolesRight": [],
+      "rolesWrong": [],
       "questionsMissed": {},
+      "asked": 0,
       "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []

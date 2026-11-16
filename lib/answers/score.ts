@@ -18,6 +18,13 @@ export function scoreReading(expected: Expected, reading: Reading): Score {
   const valuesWrong: string[] = []
   for (const [k, v] of Object.entries(expected.values)) (same(v, reading.values[k]) ? valuesRight : valuesWrong).push(k)
 
+  // Headers are compared without case, spaces or symbols: a reader that cleans "part #" to "part" still named that column.
+  const bare = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const proposed = new Map(Object.entries(reading.roles).map(([h, r]) => [bare(h), r]))
+  const rolesRight: string[] = []
+  const rolesWrong: string[] = []
+  for (const [header, role] of Object.entries(expected.roles ?? {})) (proposed.get(bare(header)) === role ? rolesRight : rolesWrong).push(header)
+
   const questionsMissed: Record<string, number> = {}
   for (const [code, n] of Object.entries(expected.questions)) {
     const missed = n - Math.min(n, reading.questions[code] ?? 0)
@@ -58,7 +65,10 @@ export function scoreReading(expected: Expected, reading: Reading): Score {
     totalsWrong,
     valuesRight,
     valuesWrong,
+    rolesRight,
+    rolesWrong,
     questionsMissed,
+    asked: reading.asked,
     flagsMissed,
     falseFlags,
     mustNever: [...new Set(mustNever)],

@@ -10,6 +10,16 @@
   "v2Connector": "bom",
   "kind": "bom",
   "lines": 60,
+  "roles": {
+    "assembly": "group",
+    "short name": "name",
+    "part #": "part_number",
+    "long name": "description",
+    "link": "url",
+    "cost pp": "unit_price",
+    "# req in assy": "quantity",
+    "assembly multiplier": "group_multiplier"
+  },
   "totals": {
     "amount": 1330.38,
     "units": 172
@@ -29,6 +39,7 @@
     "Worked 2026-11-13 by Claude with a plain csv/xml read independent of any LCAPIX reader, and checked against the session 3b/4 figures.",
     "60 lines; units = sum of `# req in assy` x `assembly multiplier` = 172 (purchase units); amount = units x `cost pp ` = $1,330.38 (03b).",
     "Groups from `assembly`: drive wheel 5 lines 30 units $527.70; corner 2, 8, $45.92; rocker bogie 20, 57, $423.83; body 20, 53, $253.67; general 13, 24, $79.26.",
-    "31 rows are packs (2, 4, 12 or 25 per pack, from the long name or the goBILDA page title in corpus/bom/nasa-jpl-osr-gobilda); three use half a pack (0.5). Each is a per piece or per pack question; answered, the list buys 792 pieces."
+    "31 rows are packs (2, 4, 12 or 25 per pack, from the long name or the goBILDA page title in corpus/bom/nasa-jpl-osr-gobilda); three use half a pack (0.5). Each is a per piece or per pack question; answered, the list buys 792 pieces.",
+    "Roles read by hand from the header and the rows: `cost pp ` is the price of one purchase unit (a pack for pack rows); `# req in assy` the quantity per assembly; `assembly multiplier` how many of that assembly the rover has."
   ]
 }

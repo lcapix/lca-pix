@@ -1,0 +1,122 @@
+/**
+ * Layer 3 of the intake, fixed rules only (reader b): what kind of file a
+ * table is and what each column holds, each with its reason. Known ERP layouts
+ * are recognised by their own field paths (Odoo's export); anything else by
+ * header words checked against the column's values. A model may later propose
+ * only where these rules are unsure, and only typed choices (stage C2).
+ */
+import type { ColumnProfile, Table } from './table'
+
+export type Kind =
+  | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders'
+  | 'energy_assessment' | 'utility_bill' | 'invoice' | 'credit_note' | 'bank_statement' | 'waste_manifest' | 'unknown'
+
+export interface Proposal<T> {
+  value: T
+  reason: string
+  sure: boolean
+}
+
+/** Odoo's export field paths (what its "Export" writes as headers), to the model's roles. */
+const ODOO: Record<string, string> = {
+  'product/name': 'product', 'bill of material/product/name': 'product', 'bom lines/component/name': 'name',
+  'bom lines/component/internal reference': 'part_number', 'bom lines/quantity': 'quantity', 'bom lines/unit/unit name': 'unit',
+  'bom lines/consumed in operation/operation': 'operation', 'bom type': 'bom_type', reference: 'reference',
+  sequence: 'sequence', operation: 'operation', 'work center/work center': 'work_centre', 'work center': 'work_centre',
+  'duration computation': 'duration_mode', 'manual duration': 'minutes', 'blocked by/operation': 'depends_on',
+  code: 'code', 'cost per hour': 'rate_per_hour', 'setup time': 'setup_minutes', 'cleanup time': 'cleanup_minutes',
+  'time efficiency': 'efficiency', 'oee target': 'oee_target', 'internal reference': 'part_number', name: 'name',
+  'product type': 'product_type', 'track inventory': 'tracked', 'unit/unit name': 'unit', weight: 'weight_kg', volume: 'volume',
+  cost: 'unit_cost', 'sales price': 'sales_price', 'product category/name': 'category', 'product/internal reference': 'part_number',
+  'quantity to produce': 'quantity', state: 'state', start: 'start',
+  // A BOM header row's own quantity: how much of the product the BOM makes.
+  quantity: 'product_quantity',
+}
+
+const low = (h: string) => h.trim().toLowerCase()
+const share = (p: ColumnProfile, n: number) => (p.filled ? n / p.filled : 0)
+
+/** Odoo's own export: related fields written as paths (a/b/c), and every header one of Odoo's field labels. */
+function isOdooExport(t: Table): boolean {
+  return t.headers.some((h) => h.includes('/')) && t.headers.every((h) => ODOO[low(h)] !== undefined)
+}
+
+export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind> {
+  const hs = new Set(t.headers.map(low))
+  const has = (...names: string[]) => names.every((n) => hs.has(n))
+  if (isOdooExport(t) || has('work center', 'cost per hour')) {
+    if ([...hs].some((h) => h.startsWith('bom lines/'))) return { value: 'bom', reason: "Odoo's bill-of-materials export (BoM Lines/... field paths)", sure: true }
+    if (has('operation') && (hs.has('manual duration') || hs.has('work center/work center'))) return { value: 'routing', reason: "Odoo's operations export (Operation, Work Center, Manual Duration)", sure: true }
+    if (has('work center', 'cost per hour')) return { value: 'work_centers', reason: "Odoo's work centres export (Work Center, Cost per hour)", sure: true }
+    if (hs.has('quantity to produce')) return { value: 'production_orders', reason: "Odoo's manufacturing orders export (Quantity To Produce, State)", sure: true }
+    if (has('internal reference', 'name') && (hs.has('cost') || hs.has('weight'))) return { value: 'item_master', reason: "Odoo's products export (Internal Reference, Name, Cost, Weight)", sure: true }
+  }
+  // A distributor's order: per-line availability or backorders, an order index, extended prices.
+  const orderSignals = ['backorder', 'available', 'customer reference', 'index'].filter((n) => hs.has(n))
+  const distributorCode = profiles.find((p) => p.samples.some((s) => /-ND$/i.test(s)))
+  if (orderSignals.length >= 2 || (orderSignals.length >= 1 && distributorCode)) {
+    return {
+      value: 'distributor_order',
+      reason: `an order export, not a recipe: it has ${orderSignals.map((s) => `"${s}"`).join(', ')}${distributorCode ? ` and distributor part numbers (${distributorCode.samples[0]})` : ''}`,
+      sure: true,
+    }
+  }
+  const roles = proposeRoles(t, profiles, 'bom')
+  const named = new Set(Object.values(roles).map((r) => r.value))
+  if (named.has('part_number') && named.has('quantity')) {
+    return { value: 'bom', reason: 'a parts list: a part-number column and a quantity column on every line', sure: named.has('unit_price') || named.has('group') }
+  }
+  if (named.has('operation') && (named.has('minutes') || named.has('work_centre'))) return { value: 'routing', reason: 'operations with times or work centres', sure: false }
+  return { value: 'unknown', reason: 'no rule recognised this table', sure: false }
+}
+
+/** Each column's role, with the reason; columns no rule names are left out (kept as data). */
+export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<string, Proposal<string>> {
+  const out: Record<string, Proposal<string>> = {}
+  if (isOdooExport(t) || ['routing', 'work_centers', 'item_master', 'production_orders'].includes(kind) && t.headers.some((h) => ODOO[low(h)])) {
+    for (const h of t.headers) {
+      let role = ODOO[low(h)]
+      if (!role) continue
+      // On a BOM export the header row's unit is the product's, not a line's.
+      if (kind === 'bom' && low(h) === 'unit/unit name') role = 'product_unit'
+      out[h] = { value: role, reason: `Odoo export field "${h}"`, sure: true }
+    }
+    return out
+  }
+  const byHeader = new Map(profiles.map((p) => [p.header, p]))
+  const free = new Set(t.headers)
+  const take = (h: string, value: string, reason: string, sure = true) => {
+    out[h] = { value, reason, sure }
+    free.delete(h)
+  }
+  const find = (test: (h: string, p: ColumnProfile) => boolean) => [...free].find((h) => test(low(h), byHeader.get(h)!))
+
+  const url = find((_, p) => share(p, p.url) > 0.8)
+  if (url) take(url, 'url', 'its values are web links')
+  // Two part numbers side by side: the maker's and the seller's.
+  const maker = find((h) => /manufacturer|mfr|mpn/.test(h) && /part|number|no/.test(h))
+  if (maker) take(maker, 'manufacturer_part_number', 'header names the manufacturer\'s part number')
+  const part = find((h, p) => (/part|sku|item/.test(h) && /#|no\b|num|number|code|^part$|^sku$/.test(h)) || (/^part/.test(h) && share(p, p.code) > 0.8))
+  if (part) {
+    const seller = maker && byHeader.get(part)!.samples.some((s) => /-ND$/i.test(s))
+    take(part, seller ? 'supplier_part_number' : 'part_number', seller ? 'part numbers with the distributor\'s -ND suffix, beside the maker\'s' : 'header names a part number and its values are codes')
+  }
+  const ext = find((h, p) => /extended|ext\b|line total|total/.test(h) && share(p, p.numeric) > 0.9)
+  if (ext) take(ext, 'extended_price', 'header says extended or total and its values are amounts')
+  const mult = find((h, p) => /multiplier|assemblies|qty per (rover|product|unit)|per product/.test(h) && share(p, p.numeric) === 1)
+  if (mult) take(mult, 'group_multiplier', 'header says multiplier: how many of the group the product has')
+  // A price column: the header says price (any precision, as distributors quote 0.16400), or cost/each/pp with money values.
+  const price = find((h, p) => share(p, p.numeric) > 0.9 && (/price/.test(h) || (/cost|\bpp\b|each/.test(h) && share(p, p.money) > 0.5)))
+  if (price) take(price, 'unit_price', 'header names a price or cost and its values are amounts')
+  const qty = find((h, p) => /qty|quantity|req|count|#|number of/.test(h) && share(p, p.numeric) === 1)
+  if (qty) take(qty, 'quantity', share(byHeader.get(qty)!, byHeader.get(qty)!.fractionLt1) > 0 ? 'header names a quantity; some are fractions of a purchase unit (0.5)' : 'header names a quantity and every value is a number')
+  const group = find((h, p) => /assembly|assy|group|section|subassembly/.test(h) && share(p, p.numeric) === 0 && p.distinct <= Math.max(2, p.filled / 3))
+  if (group) take(group, 'group', 'a few repeated names: the assembly each line belongs to')
+  // Two text columns of names: the shorter is the name, the longer the description.
+  const texts = [...free].map((h) => byHeader.get(h)!).filter((p) => share(p, p.numeric) === 0 && p.filled > 0 && p.url === 0)
+  const desc = texts.find((p) => /desc|long/.test(low(p.header))) ?? (texts.length >= 2 ? [...texts].sort((a, b) => b.meanLength - a.meanLength)[0] : undefined)
+  if (desc) take(desc.header, 'description', /desc|long/.test(low(desc.header)) ? 'header says description' : 'the longer of the text columns')
+  const nm = [...free].map((h) => byHeader.get(h)!).find((p) => share(p, p.numeric) === 0 && p.filled > 0 && /name|short/.test(low(p.header)))
+  if (nm) take(nm.header, 'name', 'header says name')
+  return out
+}
