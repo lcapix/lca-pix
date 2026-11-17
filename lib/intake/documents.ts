@@ -8,7 +8,7 @@
  */
 import Decimal from 'decimal.js'
 import type { Kind, Proposal } from './rules'
-import type { Flag, Line, Question, Read } from './read'
+import type { Flag, Line, OpenValue, Question, Read } from './read'
 import { allRows, joinFrags, toRows, type Frag, type PdfPage, type PdfText, type Row } from './pdf'
 
 const blank = (): Read => ({ lines: [], totals: {}, values: {}, questions: [], flags: [], refs: {}, notes: [] })
@@ -455,6 +455,19 @@ const UNIT_OF: Array<[RegExp, string]> = [
   [/^(m3|m³|cubic\s+met(er|re)s?)$/i, 'm3'], [/^(pieces?|units?)$/i, 'piece'],
 ]
 
+/** A quantity with its unit as printed ("1 m2", "one metric ton", "100 m²"), in the reader's form ("1 m2", "1 t"); null if it is not one. */
+export function quantityUnit(s: string): string | null {
+  const m = /^(one|an?|\d+(?:[.,]\d+)?)\s*(metric\s+tons?|tonnes?|tons?|t|kilograms?|kg|m2|m²|square\s+met(?:er|re)s?|m3|m³|cubic\s+met(?:er|re)s?|pieces?|units?)$/i.exec(s.trim())
+  const unit = m ? UNIT_OF.find(([re]) => re.test(m[2].trim()))?.[1] : undefined
+  return m && unit ? `${/^(one|an?)$/i.test(m[1]) ? '1' : m[1].replace(',', '.')} ${unit}` : null
+}
+
+/** A standard as printed, in the reader's form ("EN 15804+A2", "ISO 21930"); null if it is not one. */
+export function standardOf(s: string): string | null {
+  const std = /EN\s*15804(?:\s*:\s*\d{4})?\s*\+\s*A([12])|EN\s*15804|ISO\s*21930/i.exec(s)
+  return std ? (std[1] ? `EN 15804+A${std[1]}` : std[0].replace(/\s+/g, ' ')) : null
+}
+
 export function readEpd(doc: PdfText, file: string): Read {
   const out = blank()
   const rows = allRows(doc)
@@ -633,14 +646,17 @@ export function readEpd(doc: PdfText, file: string): Read {
   }
   const asked = new Set(out.questions.map((q) => q.code))
   const missing: string[] = []
+  const open: OpenValue[] = []
+  const miss = (label: string, key: string, type: OpenValue['type']) => { missing.push(label); open.push({ key, type, cover: `${file}: ${label}` }) }
   // Every value an EPD states that was not read is named, so nothing is missed in silence (C2 exit gate, 2026-11-17).
-  if (!out.values.declaration_number) missing.push('the declaration number')
-  if (!out.values.standard) missing.push('the standard it follows (EN 15804 or ISO 21930)')
-  if (!out.values.issue_date) missing.push('the issue date')
-  if (!out.values.valid_until && !out.values.validity_years) missing.push('how long it is valid (the end date or the years)')
-  if (!out.values.declared_unit && !asked.has('declared_unit_ton')) missing.push('the declared unit')
-  if (!Object.keys(out.values).some((k) => k.startsWith('gwp_')) && !asked.has('gwp_unit') && !asked.has('which_formula')) missing.push('the A1-A3 global warming result')
+  if (!out.values.declaration_number) miss('the declaration number', 'declaration_number', 'code')
+  if (!out.values.standard) miss('the standard it follows (EN 15804 or ISO 21930)', 'standard', 'standard')
+  if (!out.values.issue_date) miss('the issue date', 'issue_date', 'date')
+  if (!out.values.valid_until && !out.values.validity_years) miss('how long it is valid (the end date or the years)', 'valid_until', 'validity')
+  if (!out.values.declared_unit && !asked.has('declared_unit_ton')) miss('the declared unit', 'declared_unit', 'unit')
+  if (!Object.keys(out.values).some((k) => k.startsWith('gwp_')) && !asked.has('gwp_unit') && !asked.has('which_formula')) miss('the A1-A3 global warming result', 'gwp_a1a3_kg', 'gwp')
   layoutUnknown(out, file, 'EPD', missing)
+  if (open.length) out.open = open
   if (!Object.keys(out.values).some((k) => k.startsWith('gwp_'))) out.flags.push({ code: 'check', text: 'no A1-A3 global warming result was found in a results table' })
   return out
 }
@@ -653,7 +669,7 @@ const SECTION = /^(?:section\s+([ivx]+|\d{1,2})\b|(\d{1,2})\s*(?:\.|:|\s[-–—
  * A weight or a range as printed in a composition table or line: 65, 0.5, "31.0 - 60.0" (kept as "31-60"),
  * "≥ 10 - < 25 %" (kept as "10-25"), "70 - 99 %weight", "< 0,05 %" (kept as "<0.05"), decimal commas allowed.
  */
-function weightOf(raw: string): number | string | undefined {
+export function weightOf(raw: string): number | string | undefined {
   const t = raw.replace(/(\d)\s+\.\s*(\d)/g, '$1.$2').replace(/(\d)\s*\.\s+(\d)/g, '$1.$2')
     .replace(/%\s*(?:\(?w\/w\)?|by\s+weight|weight|wt\.?)?/gi, '').trim()
   const num = (s: string) => new Decimal(s.replace(',', '.')).toString()
@@ -795,6 +811,12 @@ export function readSds(doc: PdfText, file: string): Read {
     ? { text: 'Part of the composition was not read, so an ingredient with no CAS number or weight may be missing too: check every ingredient in section 3.', covers: 'every ingredient in the composition (section 3)' }
     : undefined
   layoutUnknown(out, file, 'safety data sheet', lines.length || notRead.length ? notRead : ['the list of ingredients (section 3)'], whole)
+  // A weight not read for a CAS number that was (step C2.8): the one composition value a proposal may be shown for.
+  const open = out.flags.filter((f) => f.code === 'unreadable_value').flatMap((f): OpenValue[] => {
+    const cas = /\bCAS (\d{2,7}-\d{2}-\d)\b/.exec(f.text)?.[1]
+    return cas && casValid(cas) ? [{ key: `cas:${cas}`, type: 'weight', cover: `${file}: ${f.text.replace(/^page \d+: /, '')}`, cas }] : []
+  })
+  if (open.length) out.open = open
   const singles = lines.map((l) => l.fields.weight).filter((x): x is number => typeof x === 'number')
   const lows = lines.map((l) => l.fields.weight).map((x) => (typeof x === 'number' ? x : typeof x === 'string' && /^\d/.test(x) ? Number(x.split('-')[0]) : 0))
   const sum = singles.reduce((s, x) => s.plus(x), new Decimal(0))

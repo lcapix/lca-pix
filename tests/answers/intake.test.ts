@@ -17,6 +17,7 @@ import { gateProblems as c1Gate } from '@/lib/answers/gate'
 import { readWithIntake, toReading } from '@/lib/answers/intake-reader'
 import { answer, intake, MemoryAnswers, type IntakeContext } from '@/lib/intake'
 import { odooModel, partsListModel } from '@/lib/intake/map'
+import { allRows, readPdfText } from '@/lib/intake/pdf'
 import { evaluate, explode } from '@/lib/model/engine'
 import Decimal from 'decimal.js'
 
@@ -182,5 +183,36 @@ describe('stage C2.7: a header below metadata rows, a confirmed answer that does
     expect(withModel.read.lines).toEqual([])
     const down = await intake(readFileSync(file), '3xosc_BOM.csv', { ...fresh(), proposeKind: async () => { throw new Error('services not running') } })
     expect(JSON.parse(down.asked[0].proposed).kind).toBeNull()
+  })
+})
+
+describe('stage C2.8: the local model proposes printed values, shown in the question, never taken', () => {
+  const files = [path.join(CORPUS, 'heldout-5', 'loctite_243_sds_us.pdf'), path.join(CORPUS, 'heldout-5', 'scs_epd_10116_steel_door_frame.pdf')]
+  it.each(files)('%s: the reading is the same with or without proposals, and every proposal is printed on its page', async (file) => {
+    const buf = readFileSync(file)
+    const without = await intake(buf, path.basename(file), fresh())
+    // A stand-in for the model that always takes the first printed option: the most a pick could ever change.
+    const withModel = await intake(buf, path.basename(file), { ...fresh(), proposeValue: async (_o, _q, _e, options) => options[0] })
+    expect(withModel.read.open?.length).toBeGreaterThan(0)
+    expect(withModel.read.values).toEqual(without.read.values)
+    expect(withModel.read.totals).toEqual(without.read.totals)
+    expect(withModel.read.lines).toEqual(without.read.lines)
+    expect(withModel.read.flags).toEqual(without.read.flags)
+    expect(withModel.kind).toEqual(without.kind)
+    expect(withModel.asked.map((q) => [q.code, q.text, q.covers])).toEqual(without.asked.map((q) => [q.code, q.text, q.covers]))
+    const proposals = withModel.asked.flatMap((q) => Object.values(q.proposals ?? {}))
+    expect(proposals.length).toBeGreaterThan(0)
+    const rows = allRows(await readPdfText(buf))
+    for (const p of proposals) {
+      const page = Number(/page (\d+)/.exec(p.reason)![1])
+      expect(rows.some((r) => r.page === page && r.text.replace(/\s+/g, ' ').includes(p.value))).toBe(true)
+    }
+  })
+  it('a pick outside the printed options leaves no proposal; a model that is down leaves the questions as before', async () => {
+    const buf = readFileSync(files[0])
+    const outside = await intake(buf, 'loctite.pdf', { ...fresh(), proposeValue: async () => 'a figure printed nowhere' })
+    expect(outside.asked.flatMap((q) => Object.keys(q.proposals ?? {}))).toEqual([])
+    const down = await intake(buf, 'loctite.pdf', { ...fresh(), proposeValue: async () => { throw new Error('services not running') } })
+    expect(down.asked.flatMap((q) => Object.keys(q.proposals ?? {}))).toEqual([])
   })
 })

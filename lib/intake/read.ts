@@ -26,12 +26,27 @@ export interface Flag {
   code: string
   text: string
 }
+/**
+ * A value a document reader could not read and names in a question (step C2.8): what the local model may propose a
+ * printed string for. The proposal goes in that question, under `cover`; the value itself stays unread.
+ */
+export interface OpenValue {
+  /** The key the reader would have put it under (`issue_date`, `gwp_a1a3_kg`, `cas:2082-81-7`). */
+  key: string
+  type: 'code' | 'standard' | 'date' | 'validity' | 'unit' | 'gwp' | 'weight'
+  /** The cover of the question that names it. */
+  cover: string
+  /** For a weight: the ingredient's CAS number. */
+  cas?: string
+}
 export interface Read {
   lines: Line[]
   totals: Record<string, number>
   values: Record<string, string | number>
   questions: Question[]
   flags: Flag[]
+  /** Values not read that a question names (documents only): where a proposal may be shown. */
+  open?: OpenValue[]
   /**
    * Where each value (and each total, as `total:<name>`) was read: page and label, row and column. Documents
    * (stage C2) give one for every value; a value without one is a number without a source.

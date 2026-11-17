@@ -20,6 +20,7 @@ import { draftFrom } from '@/lib/books/read-invoice'
 import { profile, toTable, layoutKey, type Table } from './table'
 import { readPdfText, ocrToPdfText, type PdfText } from './pdf'
 import { classifyDocument, compareLayers, readDocument } from './documents'
+import { proposeValues, type Chooser } from './propose'
 import { ocrPdf } from '@/lib/services/client'
 import { readSpecRecords, specRecords } from './specs'
 import { proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
@@ -53,6 +54,11 @@ export interface IntakeContext {
    * the question as its proposal, never taken. Null when the model is unsure; without it the question is as before.
    */
   proposeKind?: (buf: Buffer, file: string) => Promise<string | null>
+  /**
+   * The local model's pick of a value the rules could not read, among the strings of its type printed on the
+   * document's pages (step C2.8, Shreya's option (b)): shown in the question that names the value, never taken.
+   */
+  proposeValue?: Chooser
 }
 
 /** The model's pick, or null when there is no model, it is unsure, or the services are not running. */
@@ -196,7 +202,7 @@ function confirmColumns(t: Table, kind: Proposal<Kind>, roles: Record<string, Pr
 }
 
 /** A PDF that is not a structured invoice: its text (or a scan's OCR), its kind by fixed rules, its reading. */
-async function readDocumentPdf(buf: Buffer, file: string): Promise<{ kind: Proposal<Kind>; read: Read }> {
+async function readDocumentPdf(buf: Buffer, file: string): Promise<{ kind: Proposal<Kind>; read: Read; text: PdfText }> {
   const layer = await readPdfText(buf)
   const scanned = layer.pages.filter((p) => p.scanned)
   let text: PdfText = layer
@@ -231,7 +237,7 @@ async function readDocumentPdf(buf: Buffer, file: string): Promise<{ kind: Propo
   if (layer.restricted) {
     read.flags.push({ code: 'extraction_restricted', text: "the publisher's permission flags turn off copying or extracting text; it was read for the company's own reporting (Shreya, 2026-11-16)" })
   }
-  return { kind, read }
+  return { kind, read, text }
 }
 
 function readTable(t: Table, kind: Kind, roles: Record<string, Proposal<string>>, file: string): Read {
@@ -278,6 +284,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
       const q = read.questions.find((x) => x.code === 'what_is_this')
       const pick = q ? await modelPick(ctx, buf, file) : null
       if (q && pick) offerKind(q, pick)
+      if (ctx.proposeValue && read.open?.length) await proposeValues(doc.text, read, ctx.proposeValue)
     }
   } else if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     let doc: any = null
