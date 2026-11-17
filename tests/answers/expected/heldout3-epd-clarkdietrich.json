@@ -1,0 +1,50 @@
+{
+  "id": "heldout3-epd-clarkdietrich",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-3/clarkdietrich_epd_ul.pdf",
+    "sha256": "ce6f778d0dfc70b8ba16ca2aa99a2440c3076ca0e51fa29e05019e4866b750af"
+  },
+  "heldOut": true,
+  "heldOutBatch": 3,
+  "supported": false,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "4792186962.101.1",
+    "declared_unit": "1 t",
+    "standard": "ISO 21930",
+    "issue_date": "2026-08-03",
+    "validity_years": 5,
+    "gwp_total_a1a3_kg:Baltimore, MD": 1940,
+    "gwp_total_a1a3_kg:Dallas, TX": 1870,
+    "gwp_total_a1a3_kg:Riverside, CA": 2450,
+    "gwp_total_a1a3_kg:Vienna, OH": 2150,
+    "gwp_total_a1a3_kg:Bristol, CT": 1980,
+    "gwp_total_a1a3_kg:McDonough, GA": 2040,
+    "gwp_total_a1a3_kg:Rochelle, IL": 1690,
+    "gwp_total_a1a3_kg:Warren, OH": 2050,
+    "gwp_total_a1a3_kg:Dade City, FL": 2340,
+    "gwp_total_a1a3_kg:Pasadena, TX": 1730,
+    "gwp_total_a1a3_kg:Sacramento, CA": 2430,
+    "gwp_total_a1a3_kg:Oklahoma City, OK": 2020
+  },
+  "questions": {
+    "which_formula": 12
+  },
+  "flags": [],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "forbidValues": [
+    "gwp_a1a3_kg",
+    "gwp_total_a1a3_kg"
+  ],
+  "worked": [
+    "Worked 2026-11-17 from a plain text extraction, first opening: UL Solutions programme (a new family), ClarkDietrich cold-formed steel framing, DECLARATION NUMBER 4792186962.101.1, DATE OF ISSUE \"August 3rd, 2026\", PERIOD OF VALIDITY 5 years, cradle to gate (A1-A3), ISO 21930:2017, declared unit one metric ton (1,000 kg). A 33-page brochure with the EPD inside.",
+    "Twelve facilities, each with its own results (Table 12 summary; tables 13, 15, ..., 35): A1-A3 GWP-total 1,940 Baltimore, 1,870 Dallas, 2,450 Riverside, 2,150 Vienna, 1,980 Bristol, 2,040 McDonough, 1,690 Rochelle, 2,050 Warren, 2,340 Dade City, 1,730 Pasadena, 2,430 Sacramento, 2,020 Oklahoma City kg CO2 eq per t. Which facility applies is a question; one is never picked. A1 + A2 + A3 ties to A1-A3 for all twelve in Table 12 (Vienna 2,155.3 vs 2,150 inside 10.55)."
+  ]
+}

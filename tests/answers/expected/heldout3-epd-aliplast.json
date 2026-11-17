@@ -1,0 +1,35 @@
+{
+  "id": "heldout3-epd-aliplast",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-3/environdec_44a01c66.pdf",
+    "sha256": "dfe6bf7520407e2ec11ca90d3a295310bb523f7e0f2bcffba171965f16e6aaad"
+  },
+  "heldOut": true,
+  "heldOutBatch": 3,
+  "supported": true,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "EPD-IES-0016911",
+    "declared_unit": "1 kg",
+    "standard": "EN 15804+A2",
+    "issue_date": "2024-10-08",
+    "valid_until": "2029-10-08",
+    "gwp_total_a1a3_kg": 9.0,
+    "gwp_fossil_a1a3_kg": 8.87
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "untiedCount": 0,
+  "worked": [
+    "Worked 2026-11-17 from a plain text extraction, first opening: EPD International (supported family), Aliplast Aluminium Extrusion NV, mill finished extruded aluminium profiles, EPD-IES-0016911, publication 2024-10-08, valid until 2029-10-08, EN 15804:2012+A2:2019/AC:2021, declared unit 1 kg of extruded aluminium. Page 9: A1-A3 GWP-total 9,00 E+00, fossil 8,87 E+00, biogenic -3,04 E-03, luluc 1,33 E-01 kg CO2 eq.",
+    "Numbers printed with a space before E (\"8,87 E+00\") and after a minus (\"- 6,82 E+00\" in D). Fossil + biogenic + luluc ties to GWP-total in every declared column (A1-A3 8.99996 vs 9.00; D -6.9534 vs -6.95). No untied flag."
+  ]
+}

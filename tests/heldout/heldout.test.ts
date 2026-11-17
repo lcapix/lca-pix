@@ -11,11 +11,12 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { execSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import type { Expected, Reading, Score } from '@/lib/answers/types'
 import { scoreReading } from '@/lib/answers/score'
 import { gateProblems } from '@/lib/answers/gate'
-import { readWithIntake } from '@/lib/answers/intake-reader'
-import { MemoryAnswers, type IntakeResult } from '@/lib/intake'
+import { readWithIntake, toReading } from '@/lib/answers/intake-reader'
+import { answer, intake, MemoryAnswers, type IntakeResult } from '@/lib/intake'
 import { choose, UNSURE } from '@/lib/services/client'
 import { KINDS_OR_NONE, excerpt, keyOf, optionsOf } from '../bakeoff/support'
 
@@ -29,6 +30,26 @@ const held: Expected[] = readdirSync(path.join(ANSWERS, 'expected')).filter((f) 
 const BATCHES: Record<number, string[]> = {
   1: ['epd-sherwin-williams', 'gbi-co-cca-casestudy', 'gbi-pp-casestudy', 'gbi-pp-exercises', 'ose-ceb-press'],
   2: ['heldout2-bom-3xosc', 'heldout2-epd-hydro', 'heldout2-epd-itb', 'heldout2-epd-wuerth', 'heldout2-sds-biocircle', 'heldout2-sds-chevron'],
+  3: (process.env.HELDOUT_BATCH3_IDS ?? '').split(',').filter(Boolean).sort(),
+}
+/** Questions that honestly cover a value not read: a new layout, an unknown file, or which of several variants applies. */
+const LAYOUT_QUESTIONS = ['confirm_columns', 'layout_unknown', 'what_is_this', 'which_formula']
+
+/**
+ * C2.6's gate for a file in a new layout (set before batch 3): no value read wrong; every value not read covered by a
+ * layout question; the kind right or asked; no must-never.
+ */
+function newLayoutProblems(e: Expected, s: Score, r: Reading, asked: string[]): string[] {
+  const out: string[] = []
+  const same = (a: string | number, b: string | number) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.005 : String(a).trim() === String(b).trim())
+  const wrong = Object.entries(e.values).filter(([k, v]) => r.values[k] !== undefined && !same(v, r.values[k]))
+  if (wrong.length) out.push(`values read wrong: ${wrong.map(([k, v]) => `${k}=${r.values[k]} want ${v}`).join(', ')}`)
+  const missing = Object.keys(e.values).filter((k) => r.values[k] === undefined)
+  const layoutAsked = asked.some((c) => LAYOUT_QUESTIONS.includes(c))
+  if (missing.length && !layoutAsked) out.push(`not read and not asked: ${missing.join(', ')}`)
+  if (!s.kindRight && !(r.kind === null && layoutAsked)) out.push(`kind ${r.kind} (want ${e.kind}), not asked`)
+  if (s.mustNever.length) out.push(`must-never ${s.mustNever.join(', ')}`)
+  return out
 }
 const fileOf = (e: Expected) => path.join(e.file.root === 'repo' ? ROOT : CORPUS, e.file.path)
 
@@ -37,7 +58,8 @@ const rows: Row[] = []
 
 describe('gate 6: the held-out files, read once', () => {
   it(`batch ${BATCH} holds the files it was written for`, () => {
-    expect(held.map((e) => e.id).sort()).toEqual(BATCHES[BATCH])
+    if (BATCH === 3) expect(held.length).toBeGreaterThan(0)
+    else expect(held.map((e) => e.id).sort()).toEqual(BATCHES[BATCH])
   })
   it.each(held.map((e) => [e.id, e] as const))('%s', async (_id, e) => {
     const buf = readFileSync(fileOf(e))
@@ -48,7 +70,20 @@ describe('gate 6: the held-out files, read once', () => {
       const out = await choose('What kind of business file is this?', await excerpt(buf, path.basename(e.file.path)), optionsOf(KINDS_OR_NONE))
       model = keyOf(out.choice)
     }
-    const red = gateProblems(e, score, reading)
+    const askedCodes = result.asked.map((q) => q.code)
+    // A value that must not appear: one variant's figure put on the item without asking (a silent pick).
+    const forbidden = ((e as Expected & { forbidValues?: string[] }).forbidValues ?? []).filter((k) => reading.values[k] !== undefined)
+    let red = e.supported === false ? newLayoutProblems(e, score, reading, askedCodes) : gateProblems(e, score, reading)
+    // A table in a new layout: the hand-worked answer to confirm_columns must then read it right.
+    if (e.supported === false && e.confirmColumns && askedCodes.includes('confirm_columns')) {
+      const ctx = { company: 'heldout-confirm', memory: new MemoryAnswers(), kept: new Set<string>() }
+      const first = await intake(buf, path.basename(e.file.path), ctx)
+      answer(ctx, first, { confirm_columns: JSON.stringify(e.confirmColumns) })
+      const second = toReading(await intake(buf, `${path.basename(e.file.path)} (again)`, { ...ctx, kept: new Set() }))
+      const s2 = scoreReading(e, second)
+      red = [...red, ...gateProblems(e, s2, second).filter((p) => !/^questions|asked/.test(p)).map((p) => `after confirming: ${p}`)]
+    }
+    if (forbidden.length) red.push(`picked silently: ${forbidden.join(', ')}`)
     // Every place the document does not tie is flagged, not only one of them.
     const untied = result.read.flags.filter((f) => f.code === 'module_totals_do_not_tie').length
     if (e.untiedCount !== undefined && untied !== e.untiedCount) red.push(`untied places flagged ${untied}, want ${e.untiedCount}`)
@@ -59,9 +94,14 @@ describe('gate 6: the held-out files, read once', () => {
 
 afterAll(() => {
   const want = new Map(held.map((e) => [e.id, e.kind]))
+  mkdirSync(path.join(ANSWERS, 'out'), { recursive: true })
   const head = execSync('git rev-parse --short HEAD', { cwd: ROOT }).toString().trim()
-  const dirty = execSync('git status --porcelain -- lib/intake lib/services lib/model', { cwd: ROOT }).toString().trim() !== ''
-  const md = [`# Gate 6: held-out batch ${BATCH} (reader at ${head}${dirty ? ' plus uncommitted reader changes' : ''})`, '', 'file | kind (b) | rules sure | kind (c) | values | questions covered | flags | gate (b)', '---|---|---|---|---|---|---|---']
+  const diff = execSync('git diff HEAD -- lib/intake lib/services lib/model', { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 }).toString()
+  const dirty = diff.trim() !== ''
+  // The exact reader the batch ran against: the commit, plus its uncommitted diff (saved, and named by its sha256).
+  const diffSha = createHash('sha256').update(diff).digest('hex').slice(0, 12)
+  if (dirty) writeFileSync(path.join(ANSWERS, 'out', `heldout-batch${BATCH}-reader.diff`), diff)
+  const md = [`# Gate 6: held-out batch ${BATCH} (reader at ${head}${dirty ? ` plus uncommitted reader diff sha256 ${diffSha}, saved beside this file` : ''})`, '', 'file | kind (b) | rules sure | kind (c) | values | questions covered | flags | gate (b)', '---|---|---|---|---|---|---|---']
   let bRight = 0, cRight = 0, cWrong = 0
   for (const r of rows) {
     const k = want.get(r.id)!

@@ -45,6 +45,10 @@ export interface Expected {
   heldOutBatch?: number
   /** How many places in the document do not tie (module totals, GWP split), each to be flagged. */
   untiedCount?: number
+  /** Held-out batch 3 on: whether the file's layout family is one the first demo supports (C2.6), set before the run. */
+  supported?: boolean
+  /** For a table in a new layout: the person's answer to confirm_columns, worked by hand before the run. */
+  confirmColumns?: { kind: string; roles: Record<string, string> }
   /** Which of V2's two intakes a person would use for it. */
   intake: 'product' | 'books'
   /** The kind a person would pick on V2's import screen (null: V2 has none for it). */

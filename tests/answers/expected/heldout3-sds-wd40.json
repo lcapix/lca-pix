@@ -1,0 +1,30 @@
+{
+  "id": "heldout3-sds-wd40",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-3/wd40_specialist_dry_lube_sds_canada.pdf",
+    "sha256": "801e565476f78a6bce38d397dd17c2f3dd7b4c8c7d25a7c7bec3c7b8db202189"
+  },
+  "heldOut": true,
+  "heldOutBatch": 3,
+  "supported": true,
+  "intake": "product",
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 3,
+  "totals": {},
+  "values": {
+    "cas:64742-49-0": "70-80",
+    "cas:74-98-6": "10-20",
+    "component:Mineral Oil": "1-5"
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "composition_over_100"
+  ],
+  "worked": [
+    "Worked 2026-11-17 from a plain text extraction, first opening: WD-40 Specialist Dry Lube, Canadian WHMIS 2022/GHS SDS (supported family: a 16-section sheet with a composition table), section 3: Heptane, CAS 64742-49-0 and 142-82-5 (two numbers for one ingredient), 70-80%; Propane Propellant 74-98-6, 10-20%; Mineral Oil, Proprietary, 1-5%; \"*Actual concentration is withheld as a trade secret\".",
+    "Three ingredients, not four: heptane counted twice would add the lower bounds to 151% and raise a false over-100 flag; once, they add to 81%."
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "id": "heldout3-sds-eu-penetrant",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-3/eu_sds_chemical_check_euf0053.pdf",
+    "sha256": "6eb4c21b4d17b0ad3727b94e5a7f25d4f79a79b36338566316b659334ce57ba1"
+  },
+  "heldOut": true,
+  "heldOutBatch": 3,
+  "supported": false,
+  "intake": "product",
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 5,
+  "totals": {},
+  "values": {
+    "cas:124-38-9": "1-5",
+    "component:Hydrocarbons, C7, n-alkanes, isoalkanes, cyclics": "40-50",
+    "component:Hydrocarbons, C9-C11, n-alkanes, isoalkanes, cyclics, <2% aromatics": "20-40",
+    "component:Hydrocarbons, C7-C9, isoalkanes": "1-5",
+    "component:Hydrocarbons, C12-C16, isoalkanes, cyclics, <2% aromatics": "1-5"
+  },
+  "questions": {},
+  "flags": [
+    "extraction_restricted"
+  ],
+  "notFlags": [
+    "composition_over_100"
+  ],
+  "worked": [
+    "Worked 2026-11-17 from a plain text extraction, first opening: WD-40 Specialist Fast Release Penetrant, EU REACH SDS EUF-0053 (chemical-check layout, a new family: each ingredient a name, REACH/EC lines, \"CAS\" and \"content %\" lines), revision 09.10.2025. Five ingredients: hydrocarbons C7 (no CAS, EC 927-510-4) 40-50%; hydrocarbons C9-C11 <2% aromatics (EC 919-857-5) 20-40%; hydrocarbons C7-C9 isoalkanes (EC 921-728-3) 1-5%; carbon dioxide CAS 124-38-9 1-5%; hydrocarbons C12-C16 <2% aromatics 1-<5% (kept as 1-5). Lower bounds 63%: no flag. Encrypted with no-extract permission flags."
+  ]
+}
