@@ -1,0 +1,56 @@
+{
+  "id": "heldout5-epd-australasia-galvaspan",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-5/epdaustralasia_bluescope_galvaspan.pdf",
+    "sha256": "1a7da723ebbe2e3b97b51523eb089bd6093053acb25fc2cc98bc58b1cbce6702"
+  },
+  "heldOut": true,
+  "heldOutBatch": 5,
+  "supported": false,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "S-P-09341",
+    "declared_unit": "1 m2",
+    "standard": "EN 15804+A2",
+    "issue_date": "2023-07-28",
+    "valid_until": "2028-07-28",
+    "gwp_total_a1a3_kg:1.00 mm": 24.1,
+    "gwp_total_a1a3_kg:1.20 mm": 28.2,
+    "gwp_total_a1a3_kg:1.50 mm": 34.4,
+    "gwp_total_a1a3_kg:1.90 mm": 42.6,
+    "gwp_total_a1a3_kg:2.40 mm": 52.9,
+    "gwp_total_a1a3_kg:3.00 mm": 65.2
+  },
+  "otherFigures": {
+    "gwp_total_a1a3_kg": [
+      24.9,
+      29.2,
+      35.6,
+      44.1,
+      54.7,
+      67.5
+    ]
+  },
+  "forbidValues": [
+    "gwp_total_a1a3_kg",
+    "gwp_fossil_a1a3_kg"
+  ],
+  "questions": {
+    "which_formula": 6
+  },
+  "flags": [],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "untiedCount": 0,
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a csv read) and plain scripts over them, first opening; the reader was not run on this file. EPD Australasia Limited, an operator no batch has used (new layout; registered in the International EPD System, S-P-09341), BlueScope GALVASPAN steel, publication date 2023-07-28, valid until 2028-07-28, EN 15804:2012+A2:2019. Declared unit: one flat square metre (1 m2) of GALVASPAN steel, Z350 coating, at one of six base metal thicknesses.",
+    "Six results tables, one per thickness (\"Results for 1 m2 of GALVASPAN steel in 1.00mm\" to \"3.00mm\"), each with an A1-A3 column and an \"A1-A3 incl. rollforming\" column: GWP-total A1-A3 24.1, 28.2, 34.4, 42.6, 52.9, 65.2 kg CO2-eq; incl. rollforming 24.9, 29.2, 35.6, 44.1, 54.7, 67.5 (real figures a reader may offer). Which thickness the company buys is a question (which_formula, covering the six); one figure on the item without asking is a silent pick. The document also prints EN 15804+A1 tables and a GWP-GHG row: neither is the +A2 GWP-total.",
+    "Fossil + biogenic + luluc ties to total in every column of all six tables within the printed rounding: no untied place."
+  ]
+}

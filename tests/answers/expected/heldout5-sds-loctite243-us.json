@@ -1,0 +1,35 @@
+{
+  "id": "heldout5-sds-loctite243-us",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-5/loctite_243_sds_us.pdf",
+    "sha256": "a541caf244a9cae2297b466244bb302e9297b3d3f6ef942ae6694bdb7e54664b"
+  },
+  "heldOut": true,
+  "heldOutBatch": 5,
+  "supported": true,
+  "intake": "product",
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 7,
+  "totals": {},
+  "values": {
+    "cas:2082-81-7": "20-30",
+    "cas:68611-44-9": "1-5",
+    "cas:9002-88-4": "1-5",
+    "cas:57-55-6": "1-5",
+    "cas:80-15-9": "0.1-1",
+    "cas:114-83-0": "0.1-1",
+    "cas:98-82-8": "0.1-1"
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "composition_over_100",
+    "cas_check_digit"
+  ],
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a csv read) and plain scripts over them, first opening; the reader was not run on this file. Henkel LOCTITE 243 Threadlocker, US SDS, revision 007.0, issue date 10/05/2017: supported family (US, a composition table \"Hazardous Component(s) | CAS Number | Percentage*\").",
+    "Section 3: seven components, each with a valid CAS check digit (checked by hand): tetramethylene dimethacrylate 2082-81-7 20 - 30; amorphous fumed silica 68611-44-9 1-5; ethene homopolymer 9002-88-4 1-5; propane-1,2-diol 57-55-6 1-5; cumene hydroperoxide 80-15-9 0.1 - 1; 1-acetyl-2-phenylhydrazine 114-83-0 0.1 - 1; cumene 98-82-8 0.1 - 1. Upper bounds add to 48%: no over-100 flag."
+  ]
+}

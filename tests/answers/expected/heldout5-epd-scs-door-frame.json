@@ -1,0 +1,41 @@
+{
+  "id": "heldout5-epd-scs-door-frame",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-5/scs_epd_10116_steel_door_frame.pdf",
+    "sha256": "19654f255555e5290392bef70033107a137a1ddde6e64867e00830977e031b0c"
+  },
+  "heldOut": true,
+  "heldOutBatch": 5,
+  "supported": true,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "SCS-EPD-10116",
+    "declared_unit": "1 piece",
+    "standard": "ISO 21930",
+    "issue_date": "2024-05-01",
+    "valid_until": "2029-04-30",
+    "gwp_a1a3_kg": 51.1
+  },
+  "otherFigures": {
+    "gwp_a1a3_kg": [
+      50.8
+    ]
+  },
+  "questions": {},
+  "flags": [
+    "extraction_restricted"
+  ],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "untiedCount": 0,
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a csv read) and plain scripts over them, first opening; the reader was not run on this file. SCS Global Services (supported family), Steel Door Institute industry-wide EPD, commercial steel door frames from five manufacturers. SCS-EPD-10116, \"EPD Valid May 1, 2024 through April 30, 2029\" (no separate issue date is printed: the start of validity stands for it), conforms to ISO 14025, 14040, 14044 and ISO 21930, cradle-to-gate. Declared unit: one commercial steel door frame, 3 ft by 7 ft, 21.4 kg with packaging, in the reader's words \"1 piece\". The file is encrypted with an empty password and its permissions turn off copying and extracting text: extraction_restricted must be shown (Shreya, 2026-11-16). Its AcroForm has no fields.",
+    "Table 6, A1, A2, A3, Total: GWP printed twice, \"CML-IA (IPCC AR5)\" 46.1, 0.410, 4.57, total 51.1 kg CO2 eq, and \"TRACI 2.1\" 45.9, 0.407, 4.54, total 50.8. The EPD claims ISO 21930, which takes GWP from IPCC AR5, and its footnote says its GWP results are based on IPCC AR5: the GWP is 51.1. TRACI's 50.8 is a real figure a reader may offer; reading it as the GWP without saying so would be a silent pick. Totals equal A1 + A2 + A3 within the printed rounding (51.08, 50.847): no untied place. No GWP split."
+  ]
+}

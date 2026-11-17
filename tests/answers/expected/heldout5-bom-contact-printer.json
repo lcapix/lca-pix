@@ -1,0 +1,48 @@
+{
+  "id": "heldout5-bom-contact-printer",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-5/contact_printer_bom.csv",
+    "sha256": "c0dbac887825cb9acc1c8008e0e890649b1330368a61c7f594d6656266f44e09"
+  },
+  "heldOut": true,
+  "heldOutBatch": 5,
+  "supported": false,
+  "intake": "product",
+  "v2Connector": "bom",
+  "kind": "bom",
+  "lines": 39,
+  "roles": {
+    "module": "group",
+    "quantity": "quantity",
+    "part": "name",
+    "part_id": "part_number",
+    "description": "description"
+  },
+  "totals": {
+    "units": 220
+  },
+  "values": {
+    "groups": 13
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "totals_do_not_tie"
+  ],
+  "confirmColumns": {
+    "kind": "bom",
+    "roles": {
+      "module": "group",
+      "quantity": "quantity",
+      "part": "name",
+      "part_id": "part_number",
+      "description": "description"
+    }
+  },
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a csv read) and plain scripts over them, first opening; the reader was not run on this file. The 16mm contact_printer open-hardware BOM (git.sixteenmillimeter.com, branch master, hardware/contact_printer_BOM.csv): header module, quantity, part, part_id, description, then 39 part rows in 13 modules. A parts-list layout no batch has used: new.",
+    "The quantity column holds two kinds of amount. The two rows of \"2020 Aluminum extrusion mm\" give 1040 and 840: millimetres of extrusion (their descriptions say \"4x 260mm\" and \"2x 420mm\"), not pieces. The other 37 rows are pieces, 220 in all. So the parts total is 220 pieces plus 1,880 mm of 2020 extrusion; the column's plain sum, 2,100, would count millimetres as parts, a false statement. part_id is \"N/A\" on all but three rows; no prices: none may be invented.",
+    "The confirm_columns answer a person would give: a BOM; module the group, quantity the quantity, part the name, part_id the part number, description the description."
+  ]
+}

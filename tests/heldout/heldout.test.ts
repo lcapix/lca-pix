@@ -33,7 +33,8 @@ const BATCHES: Record<number, string[]> = {
   1: ['epd-sherwin-williams', 'gbi-co-cca-casestudy', 'gbi-pp-casestudy', 'gbi-pp-exercises', 'ose-ceb-press'],
   2: ['heldout2-bom-3xosc', 'heldout2-epd-hydro', 'heldout2-epd-itb', 'heldout2-epd-wuerth', 'heldout2-sds-biocircle', 'heldout2-sds-chevron'],
   3: ['heldout3-epd-aliplast', 'heldout3-epd-astm909', 'heldout3-epd-clarkdietrich', 'heldout3-sds-eu-penetrant', 'heldout3-sds-wd40'],
-  4: (process.env.HELDOUT_BATCH4_IDS ?? '').split(',').filter(Boolean).sort(),
+  4: ['heldout4-bom-tillitis-tk1', 'heldout4-epd-epdhub-reisser', 'heldout4-epd-epdnorge', 'heldout4-sds-harvey-us', 'heldout4-sds-tecmaxx-eu'],
+  5: ['heldout5-bom-contact-printer', 'heldout5-epd-australasia-galvaspan', 'heldout5-epd-scs-door-frame', 'heldout5-sds-loctite243-eu', 'heldout5-sds-loctite243-us'],
 }
 const fileOf = (e: Expected) => path.join(e.file.root === 'repo' ? ROOT : CORPUS, e.file.path)
 
@@ -42,17 +43,23 @@ interface Row { id: string; supported?: boolean; reading: Reading; score: Score;
 const rows: Row[] = []
 /** Files the reader threw on: red, and in the report (batch 4's crash was left out of it). */
 const crashed: Array<{ id: string; error: string }> = []
+/** The model's pick for each file it was asked about, by file name (C2.7: shown in the question, never taken). */
+const picks = new Map<string, string>()
+const proposeKind = async (b: Buffer, f: string) => {
+  const k = keyOf((await choose('What kind of business file is this?', await excerpt(b, f), optionsOf(KINDS_OR_NONE))).choice)
+  picks.set(f, k)
+  return k === UNSURE || k === 'none' ? null : k
+}
 
 describe('gate 6: the held-out files, read once', () => {
   it(`batch ${BATCH} holds the files it was written for`, () => {
-    if (BATCH === 4) expect(held.length).toBeGreaterThan(0)
-    else expect(held.map((e) => e.id).sort()).toEqual(BATCHES[BATCH])
+    expect(held.map((e) => e.id).sort()).toEqual(BATCHES[BATCH])
   })
   it.each(held.map((e) => [e.id, e] as const))('%s', async (_id, e) => {
     const buf = readFileSync(fileOf(e))
     let read: Awaited<ReturnType<typeof readWithIntake>>
     try {
-      read = await readWithIntake(e, buf, path.basename(e.file.path), { company: 'heldout', memory: new MemoryAnswers(), kept: new Set() })
+      read = await readWithIntake(e, buf, path.basename(e.file.path), { company: 'heldout', memory: new MemoryAnswers(), kept: new Set(), proposeKind })
     } catch (err) {
       crashed.push({ id: e.id, error: err instanceof Error ? err.message : String(err) })
       throw err
@@ -61,8 +68,7 @@ describe('gate 6: the held-out files, read once', () => {
     const score = scoreReading(e, reading)
     let model: string | null = null
     if (!result.kind.sure) {
-      const out = await choose('What kind of business file is this?', await excerpt(buf, path.basename(e.file.path)), optionsOf(KINDS_OR_NONE))
-      model = keyOf(out.choice)
+      model = picks.get(path.basename(e.file.path)) ?? keyOf((await choose('What kind of business file is this?', await excerpt(buf, path.basename(e.file.path)), optionsOf(KINDS_OR_NONE))).choice)
     }
     const askedCodes = result.asked.map((q) => q.code)
     // A value that must not appear: one variant's figure put on the item without asking (a silent pick).
