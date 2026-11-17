@@ -70,6 +70,7 @@ export function readPartsList(t: Table, roles: Roles, file: string): Read {
     const line: Line = { ref, fields: { quantity: qty, multiplier: mult, purchase_units: qty * mult } }
     if (part) line.fields.part_number = r.cells[part]
     if (g) { line.fields.group = r.cells[g]; groups.add(r.cells[g]) }
+    else if (r.section) { line.fields.group = r.section; groups.add(r.section) }
     if (price !== null) { line.fields.unit_price = price; amount += qty * mult * price }
     for (const c of texts) line.fields[roles[c].value] = r.cells[c]
     units += qty * mult
@@ -82,7 +83,7 @@ export function readPartsList(t: Table, roles: Roles, file: string): Read {
   }
   out.totals.units = Math.round(units * 1e6) / 1e6
   if (p) out.totals.amount = cents(amount)
-  if (g) out.values.groups = groups.size
+  if (g || groups.size) out.values.groups = groups.size
   if (packs.length) {
     const sizes = [...new Set(packs.map((x) => x.size))].sort((a, b) => a - b)
     out.questions.push({

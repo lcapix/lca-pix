@@ -154,6 +154,19 @@ function readItac(buf: Buffer, plantId: string | undefined, file: string): Read 
   return out
 }
 
+/** The one question for a table whose layout the rules are not sure of: its kind and each column's role, proposed. */
+function confirmColumns(t: Table, kind: Proposal<Kind>, roles: Record<string, Proposal<string>>, file: string): Question {
+  const proposal = { kind: kind.value === 'unknown' ? null : kind.value, roles: Object.fromEntries(Object.entries(roles).map(([h, p]) => [h, p.value])) }
+  return {
+    code: 'confirm_columns',
+    text: `This table's layout is new (columns: ${t.headers.join(', ')}). Confirm what the file is and what each column holds; the answer is kept for this layout.`,
+    covers: [file],
+    proposed: JSON.stringify(proposal),
+    reason: kind.value === 'unknown' ? 'no rule recognised this table' : `${kind.reason}, but not surely`,
+    proposals: Object.fromEntries(t.headers.map((h) => [h, roles[h] ? { value: roles[h].value, reason: roles[h].reason } : { value: '', reason: 'no rule placed this column' }])),
+  }
+}
+
 /** A PDF that is not a structured invoice: its text (or a scan's OCR), its kind by fixed rules, its reading. */
 async function readDocumentPdf(buf: Buffer, file: string): Promise<{ kind: Proposal<Kind>; read: Read }> {
   const layer = await readPdfText(buf)
@@ -167,6 +180,13 @@ async function readDocumentPdf(buf: Buffer, file: string): Promise<{ kind: Propo
   const read = readDocument(kind.value, text, file)
   read.refs ??= {}
   read.notes ??= []
+  if (kind.value === 'unknown') {
+    read.questions.push({
+      code: 'what_is_this',
+      text: 'This PDF is not a kind the reader knows (EPD, safety data sheet, invoice). Keep it as a file only, or say what it is?',
+      covers: [file], proposed: 'keep as a file only', reason: 'no rule recognised it; nothing was read from it',
+    })
+  }
   if (scanned.length) {
     const pages = scanned.map((p) => p.page)
     read.flags.unshift({
@@ -253,10 +273,27 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
   } else {
     const t = toTable(buf, file)
     const profiles = profile(t)
-    kind = proposeKind(t, profiles)
-    roles = proposeRoles(t, profiles, kind.value)
-    layout = `${kind.value}:${layoutKey(t.headers)}`
-    read = readTable(t, kind.value, roles, file)
+    // A layout the rules are not sure of is never guessed: the person confirms its kind and columns once, and the
+    // answer, remembered for the company and the layout, reads every later file of that layout (C2.6).
+    const tableLayout = `table:${layoutKey(t.headers)}`
+    const confirmed = ctx.memory.get(ctx.company, tableLayout, 'confirm_columns')
+    if (confirmed) {
+      const c = JSON.parse(confirmed) as { kind: Kind; roles: Record<string, string> }
+      kind = { value: c.kind, reason: 'the kind and columns a person confirmed for this layout', sure: true }
+      roles = Object.fromEntries(Object.entries(c.roles).map(([h, v]) => [h, { value: v, reason: 'confirmed for this layout', sure: true }]))
+      layout = tableLayout
+      read = readTable(t, kind.value, roles, file)
+    } else {
+      kind = proposeKind(t, profiles)
+      roles = proposeRoles(t, profiles, kind.value === 'unknown' ? 'bom' : kind.value)
+      if (kind.sure) {
+        layout = `${kind.value}:${layoutKey(t.headers)}`
+        read = readTable(t, kind.value, roles, file)
+      } else {
+        layout = tableLayout
+        read = { lines: [], totals: {}, values: {}, questions: [confirmColumns(t, kind, roles, file)], flags: [] }
+      }
+    }
   }
 
   const asked: Question[] = []

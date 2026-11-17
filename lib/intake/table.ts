@@ -10,6 +10,8 @@ export interface Row {
   /** 1-based row in the sheet (the header is a row too). */
   row: number
   cells: Record<string, string>
+  /** The section title the row sits under ("MAIN BOARD"), when the sheet has title rows. */
+  section?: string
 }
 
 export interface Table {
@@ -72,14 +74,33 @@ export function findHeader(rows: string[][]): number {
   return 0
 }
 
+/** A row holding one cell of words and nothing else: a section title ("MAIN BOARD", "CONNECTOR BOARD"). */
+const titleOf = (r: string[] | undefined) => {
+  const filled = (r ?? []).filter((c) => c)
+  return filled.length === 1 && toNumber(filled[0]) === null && /[A-Za-z]/.test(filled[0]) ? filled[0] : null
+}
+
+/**
+ * The sheet as a table. A sheet that holds several sections (an electronics BOM with one per board) has a title row
+ * before each and may repeat its header row: titles become each row's section, repeated headers are not data.
+ */
 export function toTable(buf: Buffer, name: string): Table {
   const { sheet, rows } = readRows(buf, name)
   const h = findHeader(rows)
   const headers = (rows[h] ?? []).map((c, i) => c || `Column ${i + 1}`)
+  const headerKey = (rows[h] ?? []).filter((c) => c).map((c) => c.toLowerCase())
+  const isHeaderAgain = (r: string[]) => {
+    const filled = r.filter((c) => c).map((c) => c.toLowerCase())
+    return filled.length >= 2 && filled.every((c) => headerKey.includes(c))
+  }
+  let section = h > 0 ? titleOf(rows[h - 1]) ?? undefined : undefined
   const body: Row[] = []
   rows.slice(h + 1).forEach((r, i) => {
     if (!r.some((c) => c)) return
-    body.push({ row: h + 2 + i, cells: Object.fromEntries(headers.map((hd, j) => [hd, r[j] ?? ''])) })
+    const title = titleOf(r)
+    if (title && headers.length > 2) { section = title; return }
+    if (isHeaderAgain(r)) return
+    body.push({ row: h + 2 + i, cells: Object.fromEntries(headers.map((hd, j) => [hd, r[j] ?? ''])), ...(section ? { section } : {}) })
   })
   return { sheet, headerRow: h + 1, headers, rows: body }
 }

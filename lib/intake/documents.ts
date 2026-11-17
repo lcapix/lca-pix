@@ -47,6 +47,21 @@ export function classifyDocument(doc: PdfText): Proposal<Kind> {
   return { value: 'unknown', reason: 'no rule recognised this document', sure: false }
 }
 
+/**
+ * A document recognised but not fully read (its layout is new): one question naming what was not read, so the
+ * person supplies it or confirms the layout (C2.6). Nothing missing is ever stated as absent.
+ */
+function layoutUnknown(out: Read, file: string, kind: string, missing: string[]): void {
+  if (!missing.length) return
+  out.questions.push({
+    code: 'layout_unknown',
+    text: `This ${kind}'s layout is new to the reader: ${missing.join('; ')} could not be read. Give ${missing.length > 1 ? 'them' : 'it'} from the document, or confirm where ${missing.length > 1 ? 'they are' : 'it is'}; the answer is kept for documents like this one.`,
+    covers: missing.map((m) => `${file}: ${m}`),
+    proposed: '',
+    reason: 'the fixed rules recognised the document but not where these values sit',
+  })
+}
+
 // ── Numbers, money, dates ────────────────────────────────────────────────────
 
 /** A printed number and half a unit of its last printed digit (the most its rounding can hide). */
@@ -215,8 +230,8 @@ export function resultTables(doc: PdfText): ResultTable[] {
       const merged: Frag[] = []
       for (const f of [...r.frags].sort((a, b) => a.x - b.x)) {
         const last = merged[merged.length - 1]
-        if (last && f.x - (last.x + last.w) <= 3 && /^(A\d|A\d\s*-|-)$/.test(last.s.trim()) && /^(-|A\d|-\s*A\d)$/.test(f.s.trim())) {
-          merged[merged.length - 1] = { ...last, s: `${last.s.trim()}${f.s.trim()}`, w: f.x + f.w - last.x }
+        if (last && f.x - (last.x + last.w) <= 4 && /^(A\d|A\d\s*[-–—]|[-–—])$/.test(last.s.trim()) && /^([-–—]|A\d|[-–—]\s*A\d)$/.test(f.s.trim())) {
+          merged[merged.length - 1] = { ...last, s: `${last.s.trim()}${f.s.trim()}`.replace(/[–—]/g, '-'), w: f.x + f.w - last.x }
         } else merged.push(f)
       }
       r = { ...r, frags: merged }
@@ -235,6 +250,8 @@ export function resultTables(doc: PdfText): ResultTable[] {
         const step = next ? next.cx - m.cx : prev ? m.cx - prev.cx : 40
         return { name: m.name, cx: m.cx, left: prev ? (prev.cx + m.cx) / 2 : m.cx - step / 2, right: next ? (m.cx + next.cx) / 2 : m.cx + step / 2 }
       })
+      // A header that still names a module twice ("A1 A2 A3 A1 – A3" not joined) cannot place its values: not read.
+      if (new Set(columns.map((c) => c.name.toUpperCase())).size !== columns.length) return
       const valueLeft = columns[0].left
       const body = glueNumbers(page.frags.filter((f) => f.y > h.y + 1 && f.y < end - 1))
       if (!body.length) return
@@ -484,7 +501,12 @@ export function readEpd(doc: PdfText, file: string): Read {
   }
 
   const tables = resultTables(doc)
-  for (const t of tables) for (const p of untiedRows(t)) out.flags.push({ code: 'module_totals_do_not_tie', text: p })
+  const seenFlags = new Set<string>()
+  for (const t of tables) for (const p of untiedRows(t)) {
+    if (seenFlags.has(p)) continue
+    seenFlags.add(p)
+    out.flags.push({ code: 'module_totals_do_not_tie', text: p })
+  }
 
   // GWP for A1-A3: tables with an A1-A3 column, or a Total over A1 to A3 only, that have GWP rows. When several do,
   // the one whose caption names the declared product is read (Steel Dynamics: "fabricated structural sections", not
@@ -593,13 +615,18 @@ export function readEpd(doc: PdfText, file: string): Read {
       if (c.split) out.flags.push({ code: 'check', text: `page ${t.page}, "${r.label}", column ${col}: two values in one row ("${c.text}"), not read` })
     }
   }
+  const asked = new Set(out.questions.map((q) => q.code))
+  const missing: string[] = []
+  if (!out.values.declared_unit && !asked.has('declared_unit_ton')) missing.push('the declared unit')
+  if (!Object.keys(out.values).some((k) => k.startsWith('gwp_')) && !asked.has('gwp_unit') && !asked.has('which_formula')) missing.push('the A1-A3 global warming result')
+  layoutUnknown(out, file, 'EPD', missing)
   if (!Object.keys(out.values).some((k) => k.startsWith('gwp_'))) out.flags.push({ code: 'check', text: 'no A1-A3 global warming result was found in a results table' })
   return out
 }
 
 // ── Safety data sheet ────────────────────────────────────────────────────────
 
-const SECTION = /^(?:section\s+([ivx]+|\d{1,2})\b|(\d{1,2})\.\s+[A-Z])/i
+const SECTION = /^(?:section\s+([ivx]+|\d{1,2})\b|(\d{1,2})\s*(?:\.|:|\s[-–—])\s+[A-Z])/i
 
 /**
  * A weight or a range as printed in a composition table or line: 65, 0.5, "31.0 - 60.0" (kept as "31-60"),
@@ -630,6 +657,7 @@ export function readSds(doc: PdfText, file: string): Read {
   const start = rows.findIndex((r) => SECTION.test(r.text) && /composition|ingredients/i.test(r.text))
   if (start < 0) {
     out.flags.push({ code: 'check', text: 'no composition or ingredients section was found' })
+    layoutUnknown(out, file, 'safety data sheet', ['its composition (section 3)'])
     return out
   }
   const endRel = rows.slice(start + 1).findIndex((r) => SECTION.test(r.text))
@@ -734,6 +762,13 @@ export function readSds(doc: PdfText, file: string): Read {
     if (wtext) lastWeight = { row: r, value: w, text: wtext, cas: cases.some(casValid), used: false }
   })
   out.lines = lines
+  // Completeness: every weight printed in the section belongs to an ingredient read (a layout whose ingredients
+  // have no CAS number, "CAS ---", would otherwise be missed in silence).
+  const weightsSeen = section.filter((r) => WEIGHT_LINE.test(r.text) && weightOf(WEIGHT_LINE.exec(r.text)![1]) !== undefined).length
+  const weighed = lines.filter((l) => l.fields.weight !== 'listed, no weight').length
+  if (weightsSeen > weighed) out.flags.push({ code: 'unreadable_value', text: `${weightsSeen - weighed} weight${weightsSeen - weighed > 1 ? 's' : ''} in the composition section did not match an ingredient read` })
+  const notRead = out.flags.filter((f) => f.code === 'unreadable_value' || f.code === 'cas_check_digit').map((f) => f.text.replace(/^page \d+: /, ''))
+  layoutUnknown(out, file, 'safety data sheet', lines.length || notRead.length ? notRead : ['its ingredients'])
   const singles = lines.map((l) => l.fields.weight).filter((x): x is number => typeof x === 'number')
   const lows = lines.map((l) => l.fields.weight).map((x) => (typeof x === 'number' ? x : typeof x === 'string' && /^\d/.test(x) ? Number(x.split('-')[0]) : 0))
   const sum = singles.reduce((s, x) => s.plus(x), new Decimal(0))
@@ -836,6 +871,11 @@ export function readInvoiceText(doc: PdfText, file: string): Read {
     if (!base.plus(tax).eq(due[0].m.value)) out.flags.push({ code: 'totals_do_not_tie', text: `subtotal ${base}${tax.isZero() ? '' : ` + tax and freight ${tax}`} is not the amount due ${due[0].m.value}` })
   }
   if (money(text) && !out.lines.length) out.flags.push({ code: 'check', text: 'no line table (quantity, price, total) was found' })
+  const missing: string[] = []
+  if (out.totals.payable === undefined) missing.push('the amount due')
+  if (!out.values.number) missing.push('the invoice number')
+  if (!out.values.issue_date && !out.questions.some((q) => q.code === 'date_order')) missing.push('the invoice date')
+  layoutUnknown(out, file, 'invoice', missing)
   return out
 }
 

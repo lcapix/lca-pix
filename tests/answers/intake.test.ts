@@ -123,3 +123,29 @@ describe('stage C1: questions, memory and keeping', () => {
     expect(c1Gate(e, scoreReading(e, r), r)).toContain('pack: 1 not covered')
   })
 })
+
+// ---- C2.6: a table layout the rules are not sure of is confirmed once, then read (3xosc, seen in batch 2) ----
+describe('stage C2.6: a new table layout asks once, then is read and remembered', () => {
+  const file = path.join(CORPUS, 'heldout-2', '3xosc_BOM.csv')
+  const confirmed = JSON.stringify({ kind: 'bom', roles: { Qty: 'quantity', Value: 'name', 'Component/Footprint': 'description', Reference: 'reference_designators' } })
+  it('first read: one confirm_columns question with a proposal for every column, and nothing read or invented', async () => {
+    const r = await intake(readFileSync(file), '3xosc_BOM.csv', fresh())
+    expect(r.asked.map((q) => q.code)).toEqual(['confirm_columns'])
+    expect(Object.keys(r.asked[0].proposals ?? {})).toEqual(['#', 'Reference', 'Qty', 'Value', 'Component/Footprint', 'Notes'])
+    expect(r.read.lines).toEqual([])
+    expect(r.read.totals).toEqual({})
+  })
+  it('after the answer: 29 lines on 2 boards, 124 parts; the next file of the layout asks nothing; another company is asked', async () => {
+    const ctx = fresh()
+    const first = await intake(readFileSync(file), '3xosc_BOM.csv', ctx)
+    answer(ctx, first, { confirm_columns: confirmed })
+    const again = await intake(readFileSync(file), '3xosc_BOM copy.csv', { ...ctx, kept: new Set() })
+    expect(again.asked).toEqual([])
+    expect(again.read.lines).toHaveLength(29)
+    expect(again.read.totals.units).toBe(124)
+    expect(again.read.values.groups).toBe(2)
+    expect(again.read.lines.every((l) => l.fields.unit_price === undefined)).toBe(true)
+    const other = await intake(readFileSync(file), '3xosc_BOM.csv', { ...fresh(), company: 'another' })
+    expect(other.asked.map((q) => q.code)).toEqual(['confirm_columns'])
+  })
+})
