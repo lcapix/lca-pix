@@ -1,0 +1,48 @@
+{
+  "id": "heldout4-bom-tillitis-tk1",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-4/tillitis_tk1_bom.csv",
+    "sha256": "e4200e598749495b23484dfb4044cbedaa98bc84fc35a62fea2c879d1c354295"
+  },
+  "heldOut": true,
+  "heldOutBatch": 4,
+  "supported": false,
+  "intake": "product",
+  "v2Connector": "bom",
+  "kind": "bom",
+  "lines": 20,
+  "roles": {
+    "Ref": "reference_designators",
+    "Qnty": "quantity",
+    "Value": "name",
+    "Description": "description",
+    "Manufacturer Part Number": "part_number",
+    "Supplier Part Number": "supplier_part_number"
+  },
+  "totals": {
+    "units": 47
+  },
+  "values": {},
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "totals_do_not_tie"
+  ],
+  "confirmColumns": {
+    "kind": "bom",
+    "roles": {
+      "Ref": "reference_designators",
+      "Qnty": "quantity",
+      "Value": "name",
+      "Description": "description",
+      "Manufacturer Part Number": "part_number",
+      "Supplier Part Number": "supplier_part_number"
+    }
+  },
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a csv read) and plain scripts over them, first opening; the reader was not run on this file. Tillitis TK1 security key, KiCad 6 BOM from bom_csv_grouped_by_extended_value.py, file at tillitis/tillitis-key1 commit 47c7e55 (hw/boards/tk1/tk1.csv): five metadata rows (Source, Date, Tool, Generator, Component Count 47), then the header Ref, Qnty, Value, Footprint, Description, Manufacturer, Manufacturer Part Number, Supplier, Supplier Part Number, then 20 grouped part rows. A parts-list layout no batch has used: new.",
+    "Quantities 7, 11, 1, 1, 1, 1, 1, 1, 9, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 add to 47, equal to the file's own Component Count: no untied total. Each Qnty equals its count of reference designators. Seven rows say \"Any/not critical\" with no part numbers; no prices: none may be invented. The metadata rows are not parts.",
+    "The confirm_columns answer a person would give: a BOM; Ref the reference designators, Qnty the quantity, Value the name, Description the description, Manufacturer Part Number the part number, Supplier Part Number the supplier part number."
+  ]
+}

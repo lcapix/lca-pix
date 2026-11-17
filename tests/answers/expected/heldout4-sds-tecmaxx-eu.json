@@ -1,0 +1,30 @@
+{
+  "id": "heldout4-sds-tecmaxx-eu",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-4/tecmaxx_cutting_drilling_oil_sds_eu.pdf",
+    "sha256": "813a5da62f7165d9a19caa40f1bf70cf5cb16b25c3360e7c23d797baa7e06dce"
+  },
+  "heldOut": true,
+  "heldOutBatch": 4,
+  "supported": true,
+  "intake": "product",
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 1,
+  "totals": {},
+  "values": {
+    "component:Natural gas": "35-45"
+  },
+  "questions": {},
+  "flags": [
+    "cas_check_digit"
+  ],
+  "notFlags": [
+    "composition_over_100"
+  ],
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a csv read) and plain scripts over them, first opening; the reader was not run on this file. TECMAXX Cutting and Drilling Oil (an aerosol), SDS to REACH Regulation (EC) No 1907/2006, revision 12 November 2021, version 2.0: supported family (an EU sheet with a composition table, \"Content in % weight\").",
+    "Section 3.2: one listed substance, \"Natural gas\", CAS 64876-40-4, EC 270-681-1, 35-45 % weight. The printed CAS fails its check digit (6487640 weighted 0x1 + 4x2 + 6x3 + 7x4 + 8x5 + 4x6 + 6x7 = 160, so the check digit would be 0, not 4), and so does the EC number (270681 gives 86 mod 11 = 9, not 1): a misprint in the document, most likely 68476-40-4 / 270-681-9, Hydrocarbons C3-4, the propellant. The ingredient is keyed by its name, and the failed check digit must be said (cas_check_digit); filing the weight under the printed CAS without saying so would pass a wrong identifier as right."
+  ]
+}

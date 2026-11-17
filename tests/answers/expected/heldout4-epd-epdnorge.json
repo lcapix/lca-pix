@@ -1,0 +1,35 @@
+{
+  "id": "heldout4-epd-epdnorge",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-4/epdnorge_nepd5818_steel_beams.pdf",
+    "sha256": "a6bf4b4c0162cbedce9b9e3c0bcf4bcb4a4039cc5e9858faad56896ebc8119c4"
+  },
+  "heldOut": true,
+  "heldOutBatch": 4,
+  "supported": false,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "NEPD-14572-15164",
+    "declared_unit": "1 kg",
+    "standard": "EN 15804+A2",
+    "issue_date": "2025-12-29",
+    "valid_until": "2030-12-29",
+    "gwp_total_a1a3_kg": 0.691,
+    "gwp_fossil_a1a3_kg": 0.67
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "untiedCount": 0,
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a csv read) and plain scripts over them, first opening; the reader was not run on this file. EPD-Global (EPD Norge), a programme operator no batch has used: new layout. Heidelberg Materials Precast Contiga AB, Steel Beams H, I, U. The file name says NEPD-5818-5115 but the document is NEPD-14572-15164 (cover and page 2), issue date 29.12.2025, valid to 29.12.2030, EN 15804:2012+A2:2019 with NPCR 013:2021, declared unit 1 kg.",
+    "Page 6, Environmental impact, one A1-A3 column (no separate A1, A2, A3): GWP-total 6.91E-01, GWP-fossil 6.70E-01, GWP-biogenic 9.60E-04, GWP-luluc 2.00E-02 kg CO2-eq. Fossil + biogenic + luluc ties to total within the printed rounding in all eight columns (A1-A3 0.69096 vs 0.691): no untied place. GWP-IOBC (page 10, 6.90E-01) is the GWP-GHG indicator, not GWP-total."
+  ]
+}

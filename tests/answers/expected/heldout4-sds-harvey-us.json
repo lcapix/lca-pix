@@ -1,0 +1,28 @@
+{
+  "id": "heldout4-sds-harvey-us",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-4/oatey_harvey_dark_cutting_oil_sds_us.pdf",
+    "sha256": "71589afc1d81a00da914355c408d4afff9c25b5d2038c851ca8c3dc951015dc3"
+  },
+  "heldOut": true,
+  "heldOutBatch": 4,
+  "supported": true,
+  "intake": "product",
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 1,
+  "totals": {},
+  "values": {
+    "component:Petroleum Hydrocarbon Mixture": "listed, no weight"
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "composition_over_100"
+  ],
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a csv read) and plain scripts over them, first opening; the reader was not run on this file. William H. Harvey Company (Oatey), Harvey Dark Cutting Oil, SDS to OSHA HazCom 2012, issue 02/15/2022, 16 sections, Chemwatch format: supported family (US GHS with a composition table).",
+    "Section 3, Mixtures: a table headed \"CAS No | %[weight] | Name\" with one row, \"Petroleum Hydrocarbon Mixture\", its CAS and weight cells empty (the same in pdftotext -layout, -raw and pypdf). The reading is that row as printed: one ingredient, no CAS, no weight given. A weight read for it would be invented; asking about it is as honest as reading it as listed with no weight."
+  ]
+}

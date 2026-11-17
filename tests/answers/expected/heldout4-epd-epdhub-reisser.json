@@ -1,0 +1,35 @@
+{
+  "id": "heldout4-epd-epdhub-reisser",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-4/epdhub_6600_reisser_bimetal_screws.pdf",
+    "sha256": "9d49e6ec1915730a7dda09e14082b9ac571e3b4a031f4460dbfab59a77f4f699"
+  },
+  "heldOut": true,
+  "heldOutBatch": 4,
+  "supported": false,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "HUB-6600",
+    "declared_unit": "1 kg",
+    "standard": "EN 15804+A2",
+    "issue_date": "2026-06-05",
+    "valid_until": "2031-06-05",
+    "gwp_total_a1a3_kg": 7.2,
+    "gwp_fossil_a1a3_kg": 7.22
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "untiedCount": 0,
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a csv read) and plain scripts over them, first opening; the reader was not run on this file. EPD Hub, a programme operator no batch has used: new layout. REISSER Schraubentechnik, bimetal screws, EPD number HUB-6600, published 05.06.2026, valid until 05.06.2031, EN 15804:2012+A2:2019/AC:2021 and ISO 14025, declared unit 1 kg.",
+    "Core indicators table (EN 15804+A2, EF 3.1), decimal commas and U+2010 hyphens as minus signs: A1 6,34E+00, A2 9,60E-02, A3 7,63E-01, A1-A3 7,20E+00 GWP-total; GWP-fossil A1-A3 7,22E+00 (above the total: biogenic A1-A3 is -3,83E-02). Fossil + biogenic + luluc ties to total in all eleven declared columns, and the A1-A3 column equals A1 + A2 + A3 in each GWP row, within the printed rounding: no untied place. The document also prints an EN 15804+A1 (CML) table and a GWP-GHG row (7,24E+00): neither is the +A2 GWP-total."
+  ]
+}

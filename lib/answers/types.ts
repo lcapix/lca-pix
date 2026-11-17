@@ -47,6 +47,12 @@ export interface Expected {
   untiedCount?: number
   /** Held-out batch 3 on: whether the file's layout family is one the first demo supports (C2.6), set before the run. */
   supported?: boolean
+  /**
+   * Other figures the document prints for a result (by value key before ":", e.g. gwp_total_a1a3_kg), beyond those in
+   * values: tables a reader may offer in a which_formula question. The C2 exit gate checks every offered figure is one
+   * of the document's own.
+   */
+  otherFigures?: Record<string, number[]>
   /** For a table in a new layout: the person's answer to confirm_columns, worked by hand before the run. */
   confirmColumns?: { kind: string; roles: Record<string, string> }
   /** Which of V2's two intakes a person would use for it. */
