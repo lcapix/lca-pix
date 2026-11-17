@@ -48,6 +48,34 @@ export interface IntakeContext {
   kept: Set<string>
   /** The plant's own id in a public dataset (its ITAC assessment), from the company's profile. */
   plantId?: string
+  /**
+   * The local model's pick of a file's kind, asked only where the rules are not sure (Shreya, 2026-11-17): shown in
+   * the question as its proposal, never taken. Null when the model is unsure; without it the question is as before.
+   */
+  proposeKind?: (buf: Buffer, file: string) => Promise<string | null>
+}
+
+/** The model's pick, or null when there is no model, it is unsure, or the services are not running. */
+async function modelPick(ctx: IntakeContext, buf: Buffer, file: string): Promise<string | null> {
+  if (!ctx.proposeKind) return null
+  try {
+    return await ctx.proposeKind(buf, file)
+  } catch {
+    return null
+  }
+}
+
+/** The model's pick put in a kind question as a proposal, with its reason; the kind stays unread until the person answers. */
+function offerKind(q: Question, pick: string): void {
+  const said = `the local model proposes "${pick}" (shown, not taken)`
+  if (q.code === 'confirm_columns') {
+    const proposal = JSON.parse(q.proposed) as { kind: string | null; roles: Record<string, string> }
+    if (proposal.kind === null) q.proposed = JSON.stringify({ ...proposal, kind: pick })
+    q.reason = `${q.reason}; ${said}`
+  } else if (q.code === 'what_is_this') {
+    q.proposals = { ...(q.proposals ?? {}), [q.covers[0]]: { value: pick, reason: "the local model's pick from the first pages; shown, not taken" } }
+    q.reason = `${q.reason}; ${said}`
+  }
 }
 
 export interface IntakeResult {
@@ -230,6 +258,8 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
   let roles: Record<string, Proposal<string>> = {}
   let layout = ''
   let read = none
+  /** A remembered confirm_columns answer that does not fit this file: asked again, not answered from memory. */
+  let staleConfirm = false
   let message: string | null = null
   const head = buf.subarray(0, 8).toString('latin1')
   const trimmed = buf.subarray(0, 512).toString('utf8').replace(/^﻿/, '').trimStart()
@@ -245,6 +275,9 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
       kind = doc.kind
       layout = `document:${kind.value}`
       read = doc.read
+      const q = read.questions.find((x) => x.code === 'what_is_this')
+      const pick = q ? await modelPick(ctx, buf, file) : null
+      if (q && pick) offerKind(q, pick)
     }
   } else if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     let doc: any = null
@@ -276,9 +309,11 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
     // A layout the rules are not sure of is never guessed: the person confirms its kind and columns once, and the
     // answer, remembered for the company and the layout, reads every later file of that layout (C2.6).
     const tableLayout = `table:${layoutKey(t.headers)}`
-    const confirmed = ctx.memory.get(ctx.company, tableLayout, 'confirm_columns')
-    if (confirmed) {
-      const c = JSON.parse(confirmed) as { kind: Kind; roles: Record<string, string> }
+    const confirmedJson = ctx.memory.get(ctx.company, tableLayout, 'confirm_columns')
+    const c = confirmedJson ? (JSON.parse(confirmedJson) as { kind: Kind; roles: Record<string, string> }) : null
+    // A confirmed answer whose columns are not all in this table is never applied (it threw on TK1, batch 4): asked again.
+    const absent = c ? Object.keys(c.roles).filter((h) => !t.headers.includes(h)) : []
+    if (c && !absent.length) {
       kind = { value: c.kind, reason: 'the kind and columns a person confirmed for this layout', sure: true }
       roles = Object.fromEntries(Object.entries(c.roles).map(([h, v]) => [h, { value: v, reason: 'confirmed for this layout', sure: true }]))
       layout = tableLayout
@@ -291,7 +326,14 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
         read = readTable(t, kind.value, roles, file)
       } else {
         layout = tableLayout
-        read = { lines: [], totals: {}, values: {}, questions: [confirmColumns(t, kind, roles, file)], flags: [] }
+        const q = confirmColumns(t, kind, roles, file)
+        if (absent.length) {
+          q.reason = `the columns confirmed before (${absent.join(', ')}) are not all in this file`
+          staleConfirm = true
+        }
+        const pick = await modelPick(ctx, buf, file)
+        if (pick) offerKind(q, pick)
+        read = { lines: [], totals: {}, values: {}, questions: [q], flags: [] }
       }
     }
   }
@@ -299,7 +341,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
   const asked: Question[] = []
   const remembered: Array<{ question: Question; answer: string }> = []
   for (const q of read.questions) {
-    const answer = ctx.memory.get(ctx.company, layout, q.code)
+    const answer = staleConfirm && q.code === 'confirm_columns' ? undefined : ctx.memory.get(ctx.company, layout, q.code)
     if (answer !== undefined) remembered.push({ question: q, answer })
     else asked.push(q)
   }

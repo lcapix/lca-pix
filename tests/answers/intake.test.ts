@@ -149,3 +149,38 @@ describe('stage C2.6: a new table layout asks once, then is read and remembered'
     expect(other.asked.map((q) => q.code)).toEqual(['confirm_columns'])
   })
 })
+
+// ---- C2.7: what held-out batch 4 showed (TK1, seen in batch 4), and the model's kind as a proposal only ----
+describe('stage C2.7: a header below metadata rows, a confirmed answer that does not fit, the model proposing a kind', () => {
+  const tk1 = path.join(CORPUS, 'heldout-4', 'tillitis_tk1_bom.csv')
+  const roles = { Ref: 'reference_designators', Qnty: 'quantity', Value: 'name', Description: 'description', 'Manufacturer Part Number': 'part_number', 'Supplier Part Number': 'supplier_part_number' }
+  it('TK1: the header is found under its five metadata rows, and the confirmed answer reads 20 lines, 47 parts', async () => {
+    const ctx = fresh()
+    const first = await intake(readFileSync(tk1), 'tk1.csv', ctx)
+    expect(first.asked.map((q) => q.code)).toEqual(['confirm_columns'])
+    expect(Object.keys(first.asked[0].proposals ?? {})).toEqual(['Ref', 'Qnty', 'Value', 'Footprint', 'Description', 'Manufacturer', 'Manufacturer Part Number', 'Supplier', 'Supplier Part Number'])
+    answer(ctx, first, { confirm_columns: JSON.stringify({ kind: 'bom', roles }) })
+    const again = await intake(readFileSync(tk1), 'tk1 copy.csv', { ...ctx, kept: new Set() })
+    expect(again.read.lines).toHaveLength(20)
+    expect(again.read.totals.units).toBe(47)
+  })
+  it('a remembered answer whose columns are not in the file is not applied: asked again, never a throw', async () => {
+    const ctx = fresh()
+    const first = await intake(readFileSync(tk1), 'tk1.csv', ctx)
+    answer(ctx, first, { confirm_columns: JSON.stringify({ kind: 'bom', roles: { ...roles, 'Qty per board': 'quantity' } }) })
+    const again = await intake(readFileSync(tk1), 'tk1 copy.csv', { ...ctx, kept: new Set() })
+    expect(again.asked.map((q) => q.code)).toEqual(['confirm_columns'])
+    expect(again.asked[0].reason).toContain('Qty per board')
+    expect(again.read.lines).toEqual([])
+  })
+  it('the model\'s kind is shown as the proposal and never taken; without a model the question is as before', async () => {
+    const file = path.join(CORPUS, 'heldout-2', '3xosc_BOM.csv')
+    const withModel = await intake(readFileSync(file), '3xosc_BOM.csv', { ...fresh(), proposeKind: async () => 'bom' })
+    expect(JSON.parse(withModel.asked[0].proposed).kind).toBe('bom')
+    expect(withModel.asked[0].reason).toContain('the local model proposes "bom" (shown, not taken)')
+    expect(withModel.kind.value).toBe('unknown')
+    expect(withModel.read.lines).toEqual([])
+    const down = await intake(readFileSync(file), '3xosc_BOM.csv', { ...fresh(), proposeKind: async () => { throw new Error('services not running') } })
+    expect(JSON.parse(down.asked[0].proposed).kind).toBeNull()
+  })
+})

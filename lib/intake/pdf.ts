@@ -106,13 +106,34 @@ export async function readPdfText(buf: Buffer | Uint8Array, maxPages = 200): Pro
         frags.push({ x: tx[4], y: tx[5], w: it.width ?? 0, h: size, s: it.str })
       }
       const invisibleText = images > 0 && invisible
-      pages.push({ page: n, width, height, frags, images, invisibleText, scanned: invisibleText || (images > 0 && frags.length === 0), ocr: false })
+      pages.push({ page: n, width, height, frags: glueScripts(frags), images, invisibleText, scanned: invisibleText || (images > 0 && frags.length === 0), ocr: false })
       page.cleanup()
     }
     return { pages, restricted: permissions !== null && !permissions.includes(COPY) }
   } finally {
     await doc.destroy()
   }
+}
+
+/**
+ * A subscript or superscript joined to the word it belongs to: one or two digits printed smaller than a fragment they
+ * touch, that fragment ending in a letter. EPD Norge prints "kg CO" at 7 pt and its "2" at 5.8 pt, 1.8 pt lower; read
+ * apart, the "2" was taken for a number and the unit for none (held-out batch 4). A printed number never ends in a
+ * letter, so no value can take a digit this way.
+ */
+export function glueScripts(frags: Frag[]): Frag[] {
+  const out = frags.map((f) => ({ ...f }))
+  for (let i = 0; i < out.length; i++) {
+    const f = out[i]
+    if (!/^\d{1,2}$/.test(f.s.trim())) continue
+    const host = out.find((g) => g !== f && /[A-Za-z]$/.test(g.s) && f.h < g.h * 0.9 && Math.abs(f.x - (g.x + g.w)) <= g.h * 0.3 && Math.abs(f.y - g.y) <= g.h * 0.6)
+    if (!host) continue
+    host.s += f.s.trim()
+    host.w = f.x + f.w - host.x
+    out.splice(i, 1)
+    i--
+  }
+  return out
 }
 
 /** OCR boxes as fragments: left edge, bottom edge as the baseline, in PDF points. */

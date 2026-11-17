@@ -38,7 +38,8 @@ export interface ColumnProfile {
   samples: string[]
 }
 
-export const toNumber = (v: string): number | null => {
+export const toNumber = (v: string | undefined): number | null => {
+  if (v == null) return null
   const t = v.trim().replace(/^\$\s?/, '').replace(/,/g, '')
   if (!t || !/^-?\d*\.?\d+$/.test(t)) return null
   return Number(t)
@@ -64,12 +65,15 @@ export function readRows(buf: Buffer, name: string): { sheet: string; rows: stri
  * "Desk Combination, , Manufacture this product, 1.0" is data, not a header.
  */
 export function findHeader(rows: string[][]): number {
+  // As wide as the widest of the first 30 rows: a KiCad export (TK1) prints five two-cell metadata rows ("Source:",
+  // "Date:") above its nine-column header, so the next five rows alone are no measure of the table's width.
+  const widest = Math.max(...rows.slice(0, 30).map((r) => r.filter((c) => c).length), 1)
   for (let i = 0; i < Math.min(rows.length - 1, 10); i++) {
     const filled = rows[i].filter((c) => c)
     if (filled.length < 2) continue
     const words = filled.filter((c) => toNumber(c) === null).length
     const unique = new Set(filled.map((c) => c.toLowerCase())).size === filled.length
-    if (words / filled.length >= 0.8 && unique && filled.length / Math.max(...rows.slice(i, i + 5).map((r) => r.filter((c) => c).length), 1) >= 0.6) return i
+    if (words / filled.length >= 0.8 && unique && filled.length / widest >= 0.6) return i
   }
   return 0
 }

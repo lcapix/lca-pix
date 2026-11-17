@@ -460,6 +460,22 @@ export function readEpd(doc: PdfText, file: string): Read {
   const rows = allRows(doc)
   const text = rows.map((r) => r.text).join(' ')
   const put = (k: string, v: string | number, where: string) => { out.values[k] = v; out.refs![k] = where }
+  // One unit question per page and unit, covering its rows (EPD Norge's four GWP rows were asked four times, batch 4).
+  const unitAsked = new Map<string, { q: Question; rows: string[] }>()
+  const askUnit = (page: number, label: string, unit: string) => {
+    const seen = unitAsked.get(`${page}|${unit}`)
+    const labels = seen ? [...seen.rows, label] : [label]
+    const said = `On page ${page}, ${labels.length > 1 ? `the global warming rows ${labels.map((x) => `"${x}"`).join(', ')} are` : `"${label}" is`} given in "${unit || 'no unit'}": kg CO2e per what?`
+    if (seen) {
+      seen.rows.push(label)
+      seen.q.text = said
+      seen.q.covers.push(`${file} page ${page} ${label}`)
+      return
+    }
+    const q: Question = { code: 'gwp_unit', text: said, covers: [`${file} page ${page} ${label}`], proposed: '', reason: 'the unit is not kg or tonne' }
+    unitAsked.set(`${page}|${unit}`, { q, rows: [label] })
+    out.questions.push(q)
+  }
 
   const du = DECLARED.exec(text)
   if (du) {
@@ -560,7 +576,7 @@ export function readEpd(doc: PdfText, file: string): Read {
       if (out.values[key] !== undefined) continue
       const per = kgPer(r.unit)
       if (!per) {
-        out.questions.push({ code: 'gwp_unit', text: `"${r.label}" is given in "${r.unit || 'no unit'}": kg CO2e per what?`, covers: [`${file} page ${t.page} ${r.label}`], proposed: '', reason: 'the unit is not kg or tonne' })
+        askUnit(t.page, r.label, r.unit)
         continue
       }
       put(key, p.value.times(per).toNumber(), `page ${t.page}, row "${r.label}", column ${col.name}: ${p.text} ${r.unit}`)
@@ -586,7 +602,7 @@ export function readEpd(doc: PdfText, file: string): Read {
           const key = `${kind}:${col.name}`
           if (!p || out.values[key] !== undefined) continue
           if (!per) {
-            out.questions.push({ code: 'gwp_unit', text: `"${r.label}" is given in "${r.unit || 'no unit'}": kg CO2e per what?`, covers: [`${file} page ${t.page} ${r.label}`], proposed: '', reason: 'the unit is not kg or tonne' })
+            askUnit(t.page, r.label, r.unit)
             continue
           }
           put(key, p.value.times(per).toNumber(), `page ${t.page}, row "${r.label}", column ${col.name}: ${p.text} ${r.unit} (cradle-to-gate, A1-A3)`)
@@ -602,7 +618,7 @@ export function readEpd(doc: PdfText, file: string): Read {
       break
     }
   }
-  for (const f of valuesAfter(doc, /date\s+of\s+issue|issue\s+date|issuance\s+date|date\s+issued|issued\s+on|publication\s+date|date\s+of\s+publication/i, { below: true })) {
+  for (const f of valuesAfter(doc, /date\s+of\s+issue|issue\s+date|issuance\s+date|date\s+issued|issued\s+on|publication\s+date|date\s+of\s+publication|published\s+on/i, { below: true })) {
     const d = parseDate(f.text, order)
     if (d && d !== 'ambiguous') { put('issue_date', d, ref(f)); break }
   }
@@ -720,7 +736,7 @@ export function readSds(doc: PdfText, file: string): Read {
     const cases = casIn(casText)
     for (const cas of cases) {
       if (!casValid(cas)) {
-        out.flags.push({ code: 'cas_check_digit', text: `page ${r.page}: "${cas}" fails its CAS check digit (a misread?)` })
+        out.flags.push({ code: 'cas_check_digit', text: `page ${r.page}: the ingredient listed under CAS "${cas}" (the number fails its check digit: a misprint or a misread)` })
         continue
       }
       let weight: number | string | null = null
@@ -778,7 +794,7 @@ export function readSds(doc: PdfText, file: string): Read {
   const whole = notRead.length
     ? { text: 'Part of the composition was not read, so an ingredient with no CAS number or weight may be missing too: check every ingredient in section 3.', covers: 'every ingredient in the composition (section 3)' }
     : undefined
-  layoutUnknown(out, file, 'safety data sheet', lines.length || notRead.length ? notRead : ['its ingredients'], whole)
+  layoutUnknown(out, file, 'safety data sheet', lines.length || notRead.length ? notRead : ['the list of ingredients (section 3)'], whole)
   const singles = lines.map((l) => l.fields.weight).filter((x): x is number => typeof x === 'number')
   const lows = lines.map((l) => l.fields.weight).map((x) => (typeof x === 'number' ? x : typeof x === 'string' && /^\d/.test(x) ? Number(x.split('-')[0]) : 0))
   const sum = singles.reduce((s, x) => s.plus(x), new Decimal(0))

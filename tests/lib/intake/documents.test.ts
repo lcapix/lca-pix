@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { casValid, dateOrder, gwpPart, parseDate, parseMoney, parsePrinted } from '@/lib/intake/documents'
-import { joinFrags } from '@/lib/intake/pdf'
+import { glueScripts, joinFrags } from '@/lib/intake/pdf'
 
 describe('parsePrinted: numbers as an EPD prints them', () => {
   it('reads plain and scientific numbers, with half a unit of the last printed digit', () => {
@@ -106,3 +106,18 @@ describe('parsePrinted: decimal commas (Hydro EPD)', () => {
   })
 })
 
+
+describe('glueScripts: a subscript joins its word (held-out batch 4, EPD Norge page 6)', () => {
+  it('joins the 5.8 pt "2" to "kg CO" and leaves the numbers alone', () => {
+    const row = [
+      { x: 176.6, y: 132.1, w: 19.2, h: 7, s: 'kg CO' }, { x: 195.7, y: 133.9, w: 3.1, h: 5.8, s: '2' },
+      { x: 200.4, y: 132.1, w: 10.5, h: 7, s: '-eq' }, { x: 234.1, y: 132.7, w: 25.8, h: 7, s: '6.91E-01' },
+    ]
+    expect(glueScripts(row).map((f) => f.s)).toEqual(['kg CO2', '-eq', '6.91E-01'])
+    expect(joinFrags(glueScripts(row))).toBe('kg CO2 -eq 6.91E-01')
+  })
+  it('never glues a digit to a number, nor a digit of the same size', () => {
+    expect(glueScripts([{ x: 234.1, y: 132.7, w: 25.8, h: 7, s: '6.91E-01' }, { x: 259.9, y: 134, w: 3, h: 5.8, s: '2' }]).length).toBe(2)
+    expect(glueScripts([{ x: 176.6, y: 132.1, w: 19.2, h: 7, s: 'kg CO' }, { x: 195.7, y: 132.1, w: 4, h: 7, s: '2' }]).length).toBe(2)
+  })
+})
