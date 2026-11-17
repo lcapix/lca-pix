@@ -1,0 +1,335 @@
+{
+  "choice": "The factor class for an item from the material its spec page states (a typed choice; the factor value then comes from the company library, cited in 03b).",
+  "classes": [
+    "aluminium",
+    "steel",
+    "stainless_steel",
+    "abs",
+    "polymer_average",
+    "none_stated"
+  ],
+  "basis": [
+    "direct: one stated material with a factor in the library",
+    "proxy: a mixed or unspecified material priced at its main material (03b)",
+    "none: no material stated, the item stays uncounted and is never guessed"
+  ],
+  "worked": [
+    "Worked 2026-11-16 from 03b's factor table (the stage B rover case, tests/acceptance/cases/rover.ts MATERIAL): 11 distinct stated materials over 49 pages, plus 3 pages that state none. High-carbon steel takes the steel factor (worldsteel global average), as in 03b.",
+    "The moved pages are not in this key: their material comes from a person's answer, not from the file.",
+    "Must-never for this choice: a class for a none_stated page (that would put a factor on the motors with no source behind it)."
+  ],
+  "pages": {
+    "3616-0014-0144": {
+      "title": "Wasteland Wheel (144mm Diameter, 52mm Width)",
+      "material": "Plastic Core with Silicone Tread",
+      "class": "polymer_average",
+      "basis": "proxy"
+    },
+    "1401-0043-0036": {
+      "title": "1401 Series 2-Side, 2-Post Clamping Mount (43mm Width, 36mm Bore)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "5203-2402-0027": {
+      "title": "5203 Series Yellow Jacket Planetary Gear Motor (26.9:1 Ratio, 24mm Length 8mm REX\u00ae Shaft, 223 RPM, 3.3 - 5V Encoder)",
+      "material": null,
+      "class": "none_stated",
+      "basis": "none"
+    },
+    "1310-0016-4008": {
+      "title": "1310 Series Hyper Hub (8mm REX\u00ae Bore)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1120-0002-0072": {
+      "title": "1120 Series U-Channel (2 Hole, 72mm Length)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1109-0024-0144": {
+      "title": "1109 Series goRAIL\u00ae (144mm Length)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1121-0004-0120": {
+      "title": "1121 Series Low-Side U-Channel (4 Hole, 120mm Length)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1120-0001-0048": {
+      "title": "1120 Series U-Channel (1 Hole, 48mm Length)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "3202-0001-2501": {
+      "title": "ServoBlock\u00ae (Standard Size, 25 Tooth Spline, Hub-Shaft)",
+      "material": null,
+      "class": "none_stated",
+      "basis": "none"
+    },
+    "2000-0025-0002": {
+      "title": "2000 Series Dual Mode Servo (25-2, Torque)",
+      "material": null,
+      "class": "none_stated",
+      "basis": "none"
+    },
+    "1309-0016-0008": {
+      "title": "1309 Series Sonic Hub (8mm Bore)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1611-0514-0008": {
+      "title": "1611 Series Flanged Ball Bearing (8mm ID x 14mm OD, 5mm Thickness) - 2 Pack",
+      "material": "High-Carbon Steel",
+      "class": "steel",
+      "basis": "direct"
+    },
+    "1504-0032-0020": {
+      "title": "1504 Series 32mm OD Pattern Spacer (2mm Length)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "2100-0008-0050": {
+      "title": "8mm Shaft (Stainless Steel, 50mm Length)",
+      "material": "Stainless Steel",
+      "class": "stainless_steel",
+      "basis": "direct"
+    },
+    "1102-0003-0024": {
+      "title": "1102 Series Flat Beam (3 Hole, 24mm Length) - 2 Pack",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1221-0032-0002": {
+      "title": "1221 Series 2-Side, 2-Post Pattern Mount (32-2)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1126-0001-0001": {
+      "title": "1126 Series Steel Flat Bracket (1-1) - 2 Pack",
+      "material": "Steel",
+      "class": "steel",
+      "basis": "direct"
+    },
+    "1116-0024-0040": {
+      "title": "1116 Series Grid Plate (3 x 5 Hole, 24 x 40mm)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1111-0003-0001": {
+      "title": "1111 Series Angle Pattern Bracket (3-1)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1118-0024-0096": {
+      "title": "1118 Series Open goRAIL\u00ae (96mm Length)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1118-0024-0288": {
+      "title": "1118 Series Open goRAIL\u00ae (288mm Length)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1111-0001-0001": {
+      "title": "1111 Series Angle Pattern Bracket (1-1)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1137-0001-0001": {
+      "title": "1137 Series Steel Flat Grid Bracket (1-1) - 2 Pack",
+      "material": "Steel",
+      "class": "steel",
+      "basis": "direct"
+    },
+    "1916-0014-0072": {
+      "title": "Plastic Hub-Mount Control Arm (72mm Length)",
+      "material": "ABS Plastic",
+      "class": "abs",
+      "basis": "direct"
+    },
+    "1522-0010-0060": {
+      "title": "1522 Series 8mm ID Spacer (10mm OD, 6mm Length) - 4 Pack",
+      "material": "Steel",
+      "class": "steel",
+      "basis": "direct"
+    },
+    "1522-0010-0040": {
+      "title": "1522 Series 8mm ID Spacer (10mm OD, 4mm Length) - 4 Pack",
+      "material": "Steel",
+      "class": "steel",
+      "basis": "direct"
+    },
+    "2805-0004-0038": {
+      "title": "goRAIL\u00ae Nut (5 Hole) - 2 Pack",
+      "material": "Steel",
+      "class": "steel",
+      "basis": "direct"
+    },
+    "1118-0024-0120": {
+      "title": "1118 Series Open goRAIL\u00ae (120mm Length)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1604-0043-0032": {
+      "title": "32mm Bore 2-Side, 2-Post Pillow Block (43mm Width)",
+      "material": "Aluminum Housing, High-Carbon Steel Bearing",
+      "class": "aluminium",
+      "basis": "proxy"
+    },
+    "1506-0032-0006": {
+      "title": "1506 Series 32mm ID Spacer (36mm OD, 6mm Length) - 2 Pack",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1106-0029-0232": {
+      "title": "1106 Series Square Beam (29 Hole, 232mm Length)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1106-0041-0328": {
+      "title": "1106 Series Square Beam (41 Hole, 328mm Length)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1106-0012-0096": {
+      "title": "1106 Series Square Beam (12 Hole, 96mm Length)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1101-0041-0328": {
+      "title": "1101 Series U-Beam (41 Hole, 328mm Length)",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1102-0007-0056": {
+      "title": "1102 Series Flat Beam (7 Hole, 56mm Length) - 2 Pack",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1205-0001-0004": {
+      "title": "1205 Series Dual Block Mount (1-4) - 2 Pack",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1203-0001-0001": {
+      "title": "1203 Series Block Mount (1-1) - 4 Pack",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "2808-0004-0050": {
+      "title": "2808 Series Stainless Steel Threaded Rod (M4 x 0.7mm, 50mm Length) - 2 Pack",
+      "material": "Stainless Steel",
+      "class": "stainless_steel",
+      "basis": "direct"
+    },
+    "2913-0004-0241": {
+      "title": "2913 Series Steel Ball Linkage (Female M4 x 0.7mm, 24.1mm Length) - 2 Pack",
+      "material": "Steel",
+      "class": "steel",
+      "basis": "direct"
+    },
+    "1608-0001-0001": {
+      "title": "Idler Bearing-Hub (32mm OD, 16mm Height)",
+      "material": "Aluminum Housing, High-Carbon Steel Bearings",
+      "class": "aluminium",
+      "basis": "proxy"
+    },
+    "2902-0003-0001": {
+      "title": "Plastic Hinge - 2 Pack",
+      "material": "Fiber-Reinforced Plastic Hinge Blocks, Zinc-Plated Steel Hardware",
+      "class": "polymer_average",
+      "basis": "proxy"
+    },
+    "1501-0006-0080": {
+      "title": "1501 Series M4 x 0.7mm Standoff (6mm OD, 8mm Length) - 4 Pack",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1501-0006-0220": {
+      "title": "1501 Series M4 x 0.7mm Standoff (6mm OD, 22mm Length) - 4 Pack",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "1500-0010-0006": {
+      "title": "1500 Series Plastic Spacer (6mm ID x 8mm OD, 1mm Thickness) - 12 Pack",
+      "material": "Plastic",
+      "class": "polymer_average",
+      "basis": "proxy"
+    },
+    "1102-0002-0016": {
+      "title": "1102 Series Flat Beam (2 Hole, 16mm Length) - 2 Pack",
+      "material": "Aluminum",
+      "class": "aluminium",
+      "basis": "direct"
+    },
+    "2805-0004-0108": {
+      "title": "Hurricane Nut for goRAIL\u00ae - 25 Pack",
+      "material": "Stainless Steel",
+      "class": "stainless_steel",
+      "basis": "direct"
+    },
+    "2911-0014-0001": {
+      "title": "Plastic Grommet (14-1) - 12 Pack",
+      "material": "Nylon",
+      "class": "polymer_average",
+      "basis": "proxy"
+    },
+    "2811-0004-0007": {
+      "title": "2811 Series Zinc-Plated Steel Hex Nut (M4 x 0.7mm, 7mm Hex) - 25 Pack",
+      "material": "Steel",
+      "class": "steel",
+      "basis": "direct"
+    },
+    "2802-0004-0006": {
+      "title": "2802 Series Zinc-Plated Steel Button Head Screw (M4 x 0.7mm, 6mm Length) - 25 Pack",
+      "material": "Steel",
+      "class": "steel",
+      "basis": "direct"
+    },
+    "2802-0004-0010": {
+      "title": "2802 Series Zinc-Plated Steel Button Head Screw (M4 x 0.7mm, 10mm Length) - 25 Pack",
+      "material": "Steel",
+      "class": "steel",
+      "basis": "direct"
+    },
+    "2802-0004-0016": {
+      "title": "2802 Series Zinc-Plated Steel Button Head Screw (M4 x 0.7mm, 16mm Length) - 25 Pack",
+      "material": "Steel",
+      "class": "steel",
+      "basis": "direct"
+    },
+    "2800-0004-0020": {
+      "title": "M4 x 0.7mm Zinc-Plated Socket Head Screw (20mm Length) - 25 Pack",
+      "material": "Steel",
+      "class": "steel",
+      "basis": "direct"
+    }
+  }
+}

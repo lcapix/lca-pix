@@ -40,3 +40,10 @@ so this suite is not part of `pnpm test` or CI. Every file is checked against th
 
 Files marked `heldOut` are never read while a reader is being built. Their readings are written just before their
 single run at the end of stage C2, so they cannot shape the reader (04, gate 6).
+
+## Keys and the live services check (stage C2)
+
+- `keys/material-class.json` and `keys/name-matching.json`: answer keys for the two bake-offs (the model's typed
+  choices, and matching names by spelling or by meaning), worked by plain reads before any reader code.
+- `services.test.ts` calls the local services (`~/lca/lcapix-services/serve.py`, `LCAPIX_SERVICES_URL`) through the
+  app's client with real files. Start the services first: when they are down this suite fails and says so.

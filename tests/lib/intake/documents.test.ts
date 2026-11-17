@@ -1,0 +1,81 @@
+/**
+ * The document readers' small rules (stage C2), on strings as the real files print them (Steel Dynamics and
+ * thyssenkrupp EPDs, the two safety sheets, the Grainger scan). The readings themselves are scored in
+ * tests/answers/documents.test.ts.
+ */
+import { describe, expect, it } from 'vitest'
+import { casValid, dateOrder, parseDate, parseMoney, parsePrinted } from '@/lib/intake/documents'
+import { joinFrags } from '@/lib/intake/pdf'
+
+describe('parsePrinted: numbers as an EPD prints them', () => {
+  it('reads plain and scientific numbers, with half a unit of the last printed digit', () => {
+    expect(parsePrinted('1.14')!.value.toString()).toBe('1.14')
+    expect(parsePrinted('1.14')!.half.toString()).toBe('0.005')
+    expect(parsePrinted('1.98E-10')!.value.toString()).toBe('1.98e-10')
+    expect(parsePrinted('1.98E-10')!.half.toString()).toBe('5e-13')
+    expect(parsePrinted('-1.49E+03')!.value.toNumber()).toBe(-1490)
+    expect(parsePrinted('2.1E+01')!.half.toNumber()).toBe(0.5)
+  })
+  it('takes a printed zero as exactly zero', () => {
+    expect(parsePrinted('0.00E+00')!.half.toNumber()).toBe(0)
+  })
+  it('reads "-" and MND as declared absent, and words as not a number', () => {
+    expect(parsePrinted('-')).toBeNull()
+    expect(parsePrinted('MND')).toBeNull()
+    expect(parsePrinted('X')).toBeUndefined()
+    expect(parsePrinted('tonne')).toBeUndefined()
+  })
+})
+
+describe('casValid: the CAS check digit', () => {
+  it('accepts the numbers on the two safety sheets', () => {
+    for (const cas of ['25068-38-6', '14808-60-7', '68609-97-2', '84852-15-3', '13463-67-7', '1333-86-4', '1330-20-7', '100-41-4', '112945-52-5', '107-98-2', '25036-25-3']) {
+      expect(casValid(cas), cas).toBe(true)
+    }
+  })
+  it('refuses a misread digit (a mod-10 check: it catches most misreads, not all; "1380-20-7" happens to pass)', () => {
+    expect(casValid('1330-20-8')).toBe(false)
+    expect(casValid('1330-21-7')).toBe(false)
+    expect(casValid('1380-20-7')).toBe(true)
+  })
+})
+
+describe('parseDate: dates as the documents print them', () => {
+  it('reads each form in the corpus', () => {
+    expect(parseDate('June 30, 2027')).toBe('2027-06-30')
+    expect(parseDate('28.01.2030')).toBe('2030-01-28')
+    expect(parseDate('20-Jul-2018')).toBe('2018-07-20')
+    expect(parseDate('04/24/2025')).toBe('2025-04-24')
+  })
+  it('asks about a slashed date that can be read two ways, unless the document settles the order', () => {
+    expect(parseDate('06/08/2025')).toBe('ambiguous')
+    const order = dateOrder('INVOICE DATE 04/24/2025 DUE DATE 06/08/2025')
+    expect(order).toBe('mdy')
+    expect(parseDate('06/08/2025', order)).toBe('2025-06-08')
+  })
+  it('refuses a date that does not exist', () => {
+    expect(parseDate('31.02.2030')).toBeNull()
+  })
+})
+
+describe('parseMoney', () => {
+  it('reads amounts, and joins a scan\'s "439. 55" saying it was repaired', () => {
+    expect(parseMoney('439.55')).toEqual({ value: expect.anything(), repaired: false })
+    expect(parseMoney('$1,330.38')!.value.toNumber()).toBe(1330.38)
+    const r = parseMoney('439. 55')!
+    expect(r.value.toNumber()).toBe(439.55)
+    expect(r.repaired).toBe(true)
+  })
+  it('does not read a garbled amount', () => {
+    expect(parseMoney('439^5')).toBeNull()
+  })
+})
+
+describe('joinFrags: pieces of one line', () => {
+  it('closes a word split in two and keeps a real gap', () => {
+    // Steel Dynamics page 1: "June 30, 202" and "7" touch; the Grainger copier layer's "439." and "55" are 1.4 pt apart at 9 pt.
+    expect(joinFrags([{ x: 411, y: 614, w: 81, h: 12, s: 'June 30, 202' }, { x: 492, y: 614, w: 7, h: 12, s: '7' }])).toBe('June 30, 2027')
+    expect(joinFrags([{ x: 547.9, y: 108.9, w: 16.4, h: 9, s: '439.' }, { x: 565.7, y: 108.9, w: 9.7, h: 9, s: '55' }])).toBe('439.55')
+    expect(joinFrags([{ x: 330, y: 111, w: 35, h: 9, s: 'AMOUNT' }, { x: 369, y: 111, w: 20, h: 9, s: 'DUE' }])).toBe('AMOUNT DUE')
+  })
+})

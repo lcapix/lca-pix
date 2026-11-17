@@ -6,12 +6,22 @@
  * (read.ts); layer 7 asks only what is flagged, grouped, and remembers each
  * answer for the company and the file's layout, so the next file of that
  * layout asks nothing. Fixed rules only: no model (reader b).
+ *
+ * PDFs (stage C2): a Factur-X invoice goes to the Books reader by its embedded
+ * XML; any other PDF is read from its text layer, and a scanned page from the
+ * local OCR (lib/services), with the file's own OCR layer, if it has one, as a
+ * second opinion. When the services are not running, a scan is not read at
+ * all (the error says so); nothing falls back to a weaker reading.
  */
 import { createHash } from 'node:crypto'
 import * as XLSX from 'xlsx'
 import { recognise } from '@/lib/books/recognise'
 import { draftFrom } from '@/lib/books/read-invoice'
 import { profile, toTable, layoutKey, type Table } from './table'
+import { readPdfText, ocrToPdfText, type PdfText } from './pdf'
+import { classifyDocument, compareLayers, readDocument } from './documents'
+import { ocrPdf } from '@/lib/services/client'
+import { readSpecRecords, specRecords } from './specs'
 import { proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
 import {
   readItems, readOdooBoms, readOperations, readOrder, readOrders, readPartsList, readWorkCentres,
@@ -144,6 +154,38 @@ function readItac(buf: Buffer, plantId: string | undefined, file: string): Read 
   return out
 }
 
+/** A PDF that is not a structured invoice: its text (or a scan's OCR), its kind by fixed rules, its reading. */
+async function readDocumentPdf(buf: Buffer, file: string): Promise<{ kind: Proposal<Kind>; read: Read }> {
+  const layer = await readPdfText(buf)
+  const scanned = layer.pages.filter((p) => p.scanned)
+  let text: PdfText = layer
+  if (scanned.length) {
+    const ocr = ocrToPdfText(await ocrPdf(buf, { lastPage: Math.min(layer.pages.length, 30) }), layer.restricted)
+    text = { ...layer, pages: layer.pages.map((p) => (p.scanned ? ocr.pages.find((o) => o.page === p.page) ?? p : p)) }
+  }
+  const kind = classifyDocument(text)
+  const read = readDocument(kind.value, text, file)
+  read.refs ??= {}
+  read.notes ??= []
+  if (scanned.length) {
+    const pages = scanned.map((p) => p.page)
+    read.flags.unshift({
+      code: 'ocr',
+      text: `page${pages.length > 1 ? 's' : ''} ${pages.join(', ')} ${pages.length > 1 ? 'are scans' : 'is a scan'}: read by the local OCR, so every value from ${pages.length > 1 ? 'them' : 'it'} should be checked against the page`,
+    })
+    if (scanned.some((p) => p.invisibleText)) {
+      const second = readDocument(kind.value, { ...layer, pages: layer.pages.map((p) => ({ ...p, scanned: false })) }, file)
+      const cmp = compareLayers(read, second)
+      read.flags.push(...cmp.flags)
+      read.notes.push(...cmp.notes)
+    }
+  }
+  if (layer.restricted) {
+    read.flags.push({ code: 'extraction_restricted', text: "the publisher's permission flags turn off copying or extracting text; it was read for the company's own reporting (Shreya, 2026-11-16)" })
+  }
+  return { kind, read }
+}
+
 function readTable(t: Table, kind: Kind, roles: Record<string, Proposal<string>>, file: string): Read {
   if (kind === 'distributor_order') return readOrder(t, roles, file)
   if (kind === 'bom') return Object.values(roles).some((r) => r.value === 'product') ? readOdooBoms(t, roles, file) : readPartsList(t, roles, file)
@@ -173,7 +215,17 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
   const trimmed = buf.subarray(0, 512).toString('utf8').replace(/^﻿/, '').trimStart()
 
   if (head.startsWith('%PDF')) {
-    message = 'A PDF: documents and scans are read in stage C2.'
+    const seen = await recognise(new Uint8Array(buf))
+    if (seen.kind === 'factur_x') {
+      kind = { value: 'invoice', reason: 'Factur-X: an invoice PDF with its XML embedded', sure: true }
+      layout = 'standard:factur_x'
+      read = readStandard('factur_x', buf, file)
+    } else {
+      const doc = await readDocumentPdf(buf, file)
+      kind = doc.kind
+      layout = `document:${kind.value}`
+      read = doc.read
+    }
   } else if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     let doc: any = null
     try { doc = JSON.parse(buf.toString('utf8')) } catch { /* not JSON after all */ }
@@ -190,6 +242,10 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
       layout = `standard:${seen.kind}`
       read = readStandard(seen.kind, buf, file)
     }
+  } else if (/^https?:\/\//.test(trimmed) && specRecords(buf.toString('utf8'))) {
+    kind = { value: 'spec_sheet', reason: 'supplier spec records: a product page per line (URL, then its SKU, title and spec table)', sure: true }
+    layout = 'spec-records'
+    read = readSpecRecords(specRecords(buf.toString('utf8'))!, file)
   } else if (buf[0] === 0x50 && buf[1] === 0x4b && (() => { try { const w = XLSX.read(buf, { type: 'buffer', bookSheets: true }); return w.SheetNames.includes('ASSESS') && w.SheetNames.includes('RECC') } catch { return false } })()) {
     kind = { value: 'energy_assessment', reason: 'DOE ITAC database workbook (ASSESS and RECC sheets)', sure: true }
     layout = 'doe-itac-workbook'

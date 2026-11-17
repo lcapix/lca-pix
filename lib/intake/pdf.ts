@@ -1,0 +1,165 @@
+/**
+ * PDFs for the intake (stage C2): the text layer with each fragment's
+ * position, whether a page is a scan, and whether the publisher restricts text
+ * extraction. OCR boxes from the local services come back in the same shape, so
+ * every document reader works on either.
+ *
+ * A page is a scan when it carries an image and its text is invisible (render
+ * mode 3: an OCR layer laid over the picture by a copier or OCR program), or an
+ * image and no text at all. Values read from a scan always carry the `ocr` flag.
+ */
+import type { OcrResult } from '@/lib/services/client'
+
+/** One piece of text: left edge, baseline from the top of the page, width and height, in PDF points. */
+export interface Frag {
+  x: number
+  y: number
+  w: number
+  h: number
+  s: string
+}
+export interface PdfPage {
+  page: number
+  width: number
+  height: number
+  frags: Frag[]
+  images: number
+  /** Text drawn invisible (render mode 3) over an image: an OCR layer someone else made. */
+  invisibleText: boolean
+  scanned: boolean
+  /** The fragments came from the local OCR, not from the file. */
+  ocr: boolean
+}
+export interface PdfText {
+  pages: PdfPage[]
+  /** The publisher's permission flags turn off "copy or extract text". */
+  restricted: boolean
+}
+/** A line of fragments that share a baseline. */
+export interface Row {
+  page: number
+  y: number
+  frags: Frag[]
+  text: string
+}
+
+/**
+ * pdf.js (in unpdf) decompresses image streams with DecompressionStream and does
+ * not await the writer's write() and close(). On a damaged stream (one image in
+ * the Benjamin Moore SDS) it catches the read error and falls back to its own
+ * decoder, but those two promises reject unhandled and Node stops the process.
+ * Marking them handled changes nothing for anyone who awaits them.
+ */
+let guarded = false
+function guardDecompression(): void {
+  if (guarded || typeof globalThis.DecompressionStream !== 'function') return
+  guarded = true
+  const Base = globalThis.DecompressionStream
+  class Guarded extends Base {
+    constructor(format: CompressionFormat) {
+      super(format)
+      const w = this.writable
+      const getWriter = w.getWriter.bind(w)
+      w.getWriter = () => {
+        const writer = getWriter()
+        const write = writer.write.bind(writer)
+        const close = writer.close.bind(writer)
+        writer.write = (chunk) => { const p = write(chunk); p.catch(() => {}); return p }
+        writer.close = () => { const p = close(); p.catch(() => {}); return p }
+        return writer
+      }
+    }
+  }
+  globalThis.DecompressionStream = Guarded as typeof DecompressionStream
+}
+
+/** pdf.js's permission flag for copying or extracting text (PermissionFlag.COPY). */
+const COPY = 0x10
+
+export async function readPdfText(buf: Buffer | Uint8Array, maxPages = 200): Promise<PdfText> {
+  guardDecompression()
+  const { getDocumentProxy, getResolvedPDFJS } = await import('unpdf')
+  const { OPS } = await getResolvedPDFJS()
+  const doc = await getDocumentProxy(new Uint8Array(buf))
+  try {
+    const permissions = await doc.getPermissions()
+    const pages: PdfPage[] = []
+    for (let n = 1; n <= Math.min(doc.numPages, maxPages); n++) {
+      const page = await doc.getPage(n)
+      const { width, height } = page.getViewport({ scale: 1 })
+      const ops = await page.getOperatorList()
+      let images = 0
+      let invisible = false
+      ops.fnArray.forEach((fn: number, i: number) => {
+        if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject || fn === OPS.paintImageMaskXObject) images++
+        if (fn === OPS.setTextRenderingMode && ops.argsArray[i]?.[0] === 3) invisible = true
+      })
+      const tc = await page.getTextContent()
+      const frags: Frag[] = []
+      for (const it of tc.items as Array<{ str?: string; transform?: number[]; width?: number; height?: number }>) {
+        if (!it.str || !it.str.trim() || !it.transform) continue
+        const size = it.height || Math.hypot(it.transform[2], it.transform[3]) || 10
+        frags.push({ x: it.transform[4], y: height - it.transform[5], w: it.width ?? 0, h: size, s: it.str })
+      }
+      const invisibleText = images > 0 && invisible
+      pages.push({ page: n, width, height, frags, images, invisibleText, scanned: invisibleText || (images > 0 && frags.length === 0), ocr: false })
+      page.cleanup()
+    }
+    return { pages, restricted: permissions !== null && !permissions.includes(COPY) }
+  } finally {
+    await doc.destroy()
+  }
+}
+
+/** OCR boxes as fragments: left edge, bottom edge as the baseline, in PDF points. */
+export function ocrToPdfText(ocr: OcrResult, restricted: boolean): PdfText {
+  return {
+    restricted,
+    pages: ocr.pages.map((p) => ({
+      page: p.page,
+      width: p.width,
+      height: p.height,
+      images: 1,
+      invisibleText: false,
+      scanned: true,
+      ocr: true,
+      frags: p.boxes.map((b) => {
+        const xs = b.box.map(([x]) => x)
+        const ys = b.box.map(([, y]) => y)
+        const h = Math.max(...ys) - Math.min(...ys)
+        return { x: Math.min(...xs), y: Math.max(...ys), w: Math.max(...xs) - Math.min(...xs), h, s: b.text }
+      }),
+    })),
+  }
+}
+
+/** Join fragments left to right: no space where they touch (a word split in two), a space where there is a gap. */
+export function joinFrags(frags: Frag[]): string {
+  const sorted = [...frags].sort((a, b) => a.x - b.x)
+  let out = ''
+  let end = -Infinity
+  for (const f of sorted) {
+    const gap = f.x - end
+    const size = Math.min(f.h, 12)
+    if (out && gap > size * 0.2) out += ' '
+    out += f.s
+    end = Math.max(end, f.x + f.w)
+  }
+  return out.replace(/\s+/g, ' ').trim()
+}
+
+/** Fragments that share a baseline (within `tol` points; OCR boxes wobble more than a text layer), top to bottom. */
+export function toRows(page: PdfPage, tol = page.ocr ? 5 : 2.5): Row[] {
+  const rows: Array<{ y: number; frags: Frag[] }> = []
+  for (const f of [...page.frags].sort((a, b) => a.y - b.y)) {
+    const row = rows.find((r) => Math.abs(r.y - f.y) <= tol)
+    if (row) row.frags.push(f)
+    else rows.push({ y: f.y, frags: [f] })
+  }
+  return rows.sort((a, b) => a.y - b.y).map((r) => ({ page: page.page, y: r.y, frags: r.frags, text: joinFrags(r.frags) }))
+}
+
+/** Every row of the document, page by page. */
+export function allRows(doc: PdfText): Row[] {
+  return doc.pages.flatMap((p) => toRows(p))
+}

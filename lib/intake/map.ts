@@ -6,8 +6,9 @@
  * came from.
  */
 import Decimal from 'decimal.js'
-import type { Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
+import type { FactorValue, Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
 import type { IntakeResult } from './index'
+import { materialClass, type MaterialClass } from './specs'
 
 const rec = (ref: string): Source => ({ label: ref, kind: 'record' })
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -131,3 +132,65 @@ export function odooModel(set: { boms: IntakeResult; operations: IntakeResult; w
   }
   return { items, recipes }
 }
+
+/** A company's factor per kg for each material class (its library; for the rover, the factors 03b cites). */
+export type ClassFactors = Partial<Record<MaterialClass, { value: string; rule: FactorValue['rule']; source: Source }>>
+
+/** A person's answer for a part whose spec page has moved: the weight of one piece and the material, and where from. */
+export interface MovedAnswer { weight_g: string; material: string | null; source: string }
+
+/**
+ * Spec records onto a parts list's model (layer 5): each part's page by its exact part number, a moved page by the
+ * list's own link to it; the weight of one piece and the stated material onto the item; the material's class (the
+ * rules in specs.ts) to a factor from the library, marked proxy when the material is a mix or has no factor of its
+ * own. A part whose page states no material gets no factor: it stays uncounted, never guessed.
+ */
+export function applySpecs(model: Model, list: IntakeResult, specs: IntakeResult, answers: { moved_page?: Record<string, MovedAnswer> }, library: ClassFactors): Model {
+  const urlOf = new Map<string, string>()
+  for (const l of list.read.lines) if (l.fields.part_number && l.fields.url) urlOf.set(String(l.fields.part_number), String(l.fields.url))
+  const bySku = new Map<string, (typeof specs.read.lines)[number]>()
+  const byUrl = new Map<string, (typeof specs.read.lines)[number]>()
+  for (const l of specs.read.lines) {
+    if (l.fields.sku) bySku.set(String(l.fields.sku), l)
+    byUrl.set(String(l.fields.url), l)
+  }
+  const items: Record<string, Item> = {}
+  for (const [id, item] of Object.entries(model.items)) {
+    if (item.category !== 'part') { items[id] = item; continue }
+    const url = urlOf.get(id)
+    const page = bySku.get(id) ?? (url ? byUrl.get(url) : undefined)
+    const moved = page?.fields.moved === 'yes' && url ? answers.moved_page?.[url] : undefined
+    let weightG: string | null = null
+    let weightSource: Source | undefined
+    let material: string | null = null
+    if (page && page.fields.weight_g !== undefined) {
+      weightG = String(page.fields.weight_g)
+      weightSource = { label: `${page.ref}: weight of one piece`, url: String(page.fields.url), kind: 'published' }
+      material = page.fields.material ? String(page.fields.material) : null
+    } else if (moved) {
+      weightG = moved.weight_g
+      weightSource = { label: `answer to "moved_page": ${moved.source}`, url, kind: 'answer' }
+      material = moved.material
+    }
+    const choice = materialClass(material)
+    const lib = choice.class && choice.class !== 'none_stated' ? library[choice.class] : undefined
+    const factors: FactorValue[] = lib
+      ? [{
+          value: lib.value, perUnit: 'kg',
+          rule: choice.basis === 'proxy' ? 'proxy' : lib.rule,
+          source: choice.basis === 'proxy'
+            ? { label: `proxy: ${choice.class!.replace('_', ' ')} for "${material}" (${lib.source.label})`, kind: 'proxy', ...(lib.source.year ? { year: lib.source.year } : {}) }
+            : lib.source,
+        }]
+      : []
+    items[id] = {
+      ...item,
+      weightKg: weightG == null ? item.weightKg ?? null : new Decimal(weightG).div(1000).toFixed(),
+      ...(weightSource ? { weightSource } : {}),
+      material,
+      factors: [...item.factors, ...factors],
+    }
+  }
+  return { ...model, items }
+}
+

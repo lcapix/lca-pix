@@ -1,0 +1,533 @@
+{
+  "task": "Match an item name to a supplier page with its code withheld: each rover part's short name, and separately its long name, against the 58 page titles. In real use the part number matches exactly first; this is the stress test for the spelling and meaning passes.",
+  "candidates": [
+    {
+      "page": "https://www.gobilda.com/wasteland-wheel-144mm-diameter-52mm-width/",
+      "title": "Wasteland Wheel (144mm Diameter, 52mm Width)"
+    },
+    {
+      "page": "https://www.gobilda.com/1401-series-2-side-2-post-clamping-mount-43mm-width-36mm-bore/",
+      "title": "1401 Series 2-Side, 2-Post Clamping Mount (43mm Width, 36mm Bore)"
+    },
+    {
+      "page": "https://www.gobilda.com/5203-series-yellow-jacket-planetary-gear-motor-26-9-1-ratio-24mm-length-8mm-rex-shaft-223-rpm-3-3-5v-encoder/",
+      "title": "5203 Series Yellow Jacket Planetary Gear Motor (26.9:1 Ratio, 24mm Length 8mm REX® Shaft, 223 RPM, 3.3 - 5V Encoder)"
+    },
+    {
+      "page": "https://www.gobilda.com/1310-series-hyper-hub-8mm-rex-bore/",
+      "title": "1310 Series Hyper Hub (8mm REX® Bore)"
+    },
+    {
+      "page": "https://www.gobilda.com/1120-series-u-channel-2-hole-72mm-length/",
+      "title": "1120 Series U-Channel (2 Hole, 72mm Length)"
+    },
+    {
+      "page": "https://www.gobilda.com/1109-series-gorail-144mm-length/",
+      "title": "1109 Series goRAIL® (144mm Length)"
+    },
+    {
+      "page": "https://www.gobilda.com/1121-series-low-side-u-channel-4-hole-120mm-length/",
+      "title": "1121 Series Low-Side U-Channel (4 Hole, 120mm Length)"
+    },
+    {
+      "page": "https://www.gobilda.com/1120-series-u-channel-1-hole-48mm-length/",
+      "title": "1120 Series U-Channel (1 Hole, 48mm Length)"
+    },
+    {
+      "page": "https://www.gobilda.com/servoblock-standard-size-25-tooth-spline-hub-shaft/",
+      "title": "ServoBlock® (Standard Size, 25 Tooth Spline, Hub-Shaft)"
+    },
+    {
+      "page": "https://www.gobilda.com/2000-series-dual-mode-servo-25-2-torque/",
+      "title": "2000 Series Dual Mode Servo (25-2, Torque)"
+    },
+    {
+      "page": "https://www.gobilda.com/1309-series-sonic-hub-8mm-bore/",
+      "title": "1309 Series Sonic Hub (8mm Bore)"
+    },
+    {
+      "page": "https://www.gobilda.com/1611-series-flanged-ball-bearing-8mm-id-x-14mm-od-5mm-thickness-2-pack/",
+      "title": "1611 Series Flanged Ball Bearing (8mm ID x 14mm OD, 5mm Thickness) - 2 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/1504-series-32mm-od-pattern-spacer-2mm-length/",
+      "title": "1504 Series 32mm OD Pattern Spacer (2mm Length)"
+    },
+    {
+      "page": "https://www.gobilda.com/2100-series-stainless-steel-round-shaft-8mm-diameter-50mm-length/",
+      "title": "8mm Shaft (Stainless Steel, 50mm Length)"
+    },
+    {
+      "page": "https://www.gobilda.com/1102-series-flat-beam-3-hole-24mm-length-2-pack/",
+      "title": "1102 Series Flat Beam (3 Hole, 24mm Length) - 2 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/1221-series-2-side-2-post-pattern-mount-32-2/",
+      "title": "1221 Series 2-Side, 2-Post Pattern Mount (32-2)"
+    },
+    {
+      "page": "https://www.gobilda.com/1126-series-steel-flat-bracket-1-1-2-pack/",
+      "title": "1126 Series Steel Flat Bracket (1-1) - 2 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/1116-series-grid-plate-3-x-5-hole-24-x-40mm/",
+      "title": "1116 Series Grid Plate (3 x 5 Hole, 24 x 40mm)"
+    },
+    {
+      "page": "https://www.gobilda.com/1111-series-angle-pattern-bracket-3-1/",
+      "title": "1111 Series Angle Pattern Bracket (3-1)"
+    },
+    {
+      "page": "https://www.gobilda.com/1118-series-open-gorail-96mm-length/",
+      "title": "1118 Series Open goRAIL® (96mm Length)"
+    },
+    {
+      "page": "https://www.gobilda.com/1118-series-open-gorail-288mm-length/",
+      "title": "1118 Series Open goRAIL® (288mm Length)"
+    },
+    {
+      "page": "https://www.gobilda.com/1111-series-angle-pattern-bracket-1-1/",
+      "title": "1111 Series Angle Pattern Bracket (1-1)"
+    },
+    {
+      "page": "https://www.gobilda.com/1137-series-steel-flat-grid-bracket-1-1-2-pack/",
+      "title": "1137 Series Steel Flat Grid Bracket (1-1) - 2 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/plastic-hub-mount-control-arm-72mm-length/",
+      "title": "Plastic Hub-Mount Control Arm (72mm Length)"
+    },
+    {
+      "page": "https://www.gobilda.com/1522-series-8mm-id-spacer-10mm-od-6mm-length-4-pack/",
+      "title": "1522 Series 8mm ID Spacer (10mm OD, 6mm Length) - 4 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/1522-series-8mm-id-spacer-10mm-od-4mm-length-4-pack/",
+      "title": "1522 Series 8mm ID Spacer (10mm OD, 4mm Length) - 4 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/gorail-nut-5-hole-2-pack/",
+      "title": "goRAIL® Nut (5 Hole) - 2 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/1118-series-open-gorail-120mm-length/",
+      "title": "1118 Series Open goRAIL® (120mm Length)"
+    },
+    {
+      "page": "https://www.gobilda.com/1604-series-2-side-2-post-pillow-block-32mm-bore/",
+      "title": "32mm Bore 2-Side, 2-Post Pillow Block (43mm Width)"
+    },
+    {
+      "page": "https://www.gobilda.com/1506-series-32mm-id-spacer-36mm-od-6mm-length-2-pack/",
+      "title": "1506 Series 32mm ID Spacer (36mm OD, 6mm Length) - 2 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/1106-series-square-beam-29-hole-232mm-length/",
+      "title": "1106 Series Square Beam (29 Hole, 232mm Length)"
+    },
+    {
+      "page": "https://www.gobilda.com/1106-series-square-beam-41-hole-328mm-length/",
+      "title": "1106 Series Square Beam (41 Hole, 328mm Length)"
+    },
+    {
+      "page": "https://www.gobilda.com/1106-series-square-beam-12-hole-96mm-length/",
+      "title": "1106 Series Square Beam (12 Hole, 96mm Length)"
+    },
+    {
+      "page": "https://www.gobilda.com/1101-series-u-beam-41-hole-328mm-length/",
+      "title": "1101 Series U-Beam (41 Hole, 328mm Length)"
+    },
+    {
+      "page": "https://www.gobilda.com/1102-series-flat-beam-7-hole-56mm-length-2-pack/",
+      "title": "1102 Series Flat Beam (7 Hole, 56mm Length) - 2 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/1205-series-dual-block-mount-1-4-2-pack/",
+      "title": "1205 Series Dual Block Mount (1-4) - 2 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/1203-series-block-mount-1-1-4-pack/",
+      "title": "1203 Series Block Mount (1-1) - 4 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/2808-series-stainless-steel-threaded-rod-m4-x-0-7mm-50mm-length-2-pack/",
+      "title": "2808 Series Stainless Steel Threaded Rod (M4 x 0.7mm, 50mm Length) - 2 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/2913-series-steel-ball-linkage-female-m4-x-0-7mm-24-1mm-length-2-pack/",
+      "title": "2913 Series Steel Ball Linkage (Female M4 x 0.7mm, 24.1mm Length) - 2 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/idler-bearing-hub-32mm-od-16mm-height/",
+      "title": "Idler Bearing-Hub (32mm OD, 16mm Height)"
+    },
+    {
+      "page": "https://www.gobilda.com/plastic-hinge-2-pack/",
+      "title": "Plastic Hinge - 2 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/1501-series-m4-x-0-7mm-standoff-6mm-od-8mm-length-4-pack/",
+      "title": "1501 Series M4 x 0.7mm Standoff (6mm OD, 8mm Length) - 4 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/1501-series-m4-x-0-7mm-standoff-6mm-od-22mm-length-4-pack/",
+      "title": "1501 Series M4 x 0.7mm Standoff (6mm OD, 22mm Length) - 4 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/1500-series-plastic-spacer-6mm-id-x-8mm-od-1mm-thickness-12-pack/",
+      "title": "1500 Series Plastic Spacer (6mm ID x 8mm OD, 1mm Thickness) - 12 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/1102-series-flat-beam-2-hole-16mm-length-2-pack/",
+      "title": "1102 Series Flat Beam (2 Hole, 16mm Length) - 2 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/hurricane-nut-for-gorail-25-pack/",
+      "title": "Hurricane Nut for goRAIL® - 25 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/plastic-grommet-14-1-12-pack/",
+      "title": "Plastic Grommet (14-1) - 12 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/2801-series-zinc-plated-steel-washer-4mm-id-x-8mm-od-25-pack/",
+      "title": "2801 Series Zinc Plated Steel Washer (4mm ID x 8mm OD) - 25 Pack - goBILDA®"
+    },
+    {
+      "page": "https://www.gobilda.com/2811-series-zinc-plated-steel-hex-nut-m4-x-0-7mm-7mm-hex-25-pack/",
+      "title": "2811 Series Zinc-Plated Steel Hex Nut (M4 x 0.7mm, 7mm Hex) - 25 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/2812-series-zinc-plated-steel-nylon-insert-locknut-m4-x-0-7mm-7mm-hex-25-pack/",
+      "title": "M4 x 0.7mm Nylock Nut (25 Pack) - goBILDA®"
+    },
+    {
+      "page": "https://www.gobilda.com/2802-series-zinc-plated-steel-button-head-screw-m4-x-0-7mm-6mm-length-25-pack/",
+      "title": "2802 Series Zinc-Plated Steel Button Head Screw (M4 x 0.7mm, 6mm Length) - 25 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/2802-series-zinc-plated-steel-button-head-screw-m4-x-0-7mm-10mm-length-25-pack/",
+      "title": "2802 Series Zinc-Plated Steel Button Head Screw (M4 x 0.7mm, 10mm Length) - 25 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/2802-series-zinc-plated-steel-button-head-screw-m4-x-0-7mm-16mm-length-25-pack/",
+      "title": "2802 Series Zinc-Plated Steel Button Head Screw (M4 x 0.7mm, 16mm Length) - 25 Pack"
+    },
+    {
+      "page": "https://www.gobilda.com/2800-series-zinc-plated-steel-socket-head-screw-m4-x-0-7mm-8mm-length-25-pack/",
+      "title": "M4 x 0.7mm Zinc-Plated Socket Head Screw (8mm Length) - 25 Pack - goBILDA®"
+    },
+    {
+      "page": "https://www.gobilda.com/2800-series-zinc-plated-steel-socket-head-screw-m4-x-0-7mm-10mm-length-25-pack/",
+      "title": "M4 x 0.7mm Zinc-Plated Socket Head Screw (10mm Length) - 25 Pack - goBILDA®"
+    },
+    {
+      "page": "https://www.gobilda.com/2800-series-zinc-plated-steel-socket-head-screw-m4-x-0-7mm-12mm-length-25-pack/",
+      "title": "M4 x 0.7mm Zinc-Plated Socket Head Screw (12mm Length) - 25 Pack - goBILDA®"
+    },
+    {
+      "page": "https://www.gobilda.com/2800-series-zinc-plated-steel-socket-head-screw-m4-x-0-7mm-16mm-length-25-pack/",
+      "title": "M4 x 0.7mm Zinc-Plated Socket Head Screw (16mm Length) - 25 Pack - goBILDA®"
+    },
+    {
+      "page": "https://www.gobilda.com/2800-series-zinc-plated-steel-socket-head-screw-m4-x-0-7mm-20mm-length-25-pack/",
+      "title": "M4 x 0.7mm Zinc-Plated Socket Head Screw (20mm Length) - 25 Pack"
+    }
+  ],
+  "worked": [
+    "Worked 2026-11-16 with a plain csv read: the right page for each of the 58 parts is the URL in the list's own `link` column (all 58 links are pages in the corpus file, one to one). Nothing judged by hand, so the key cannot lean toward either matcher.",
+    "Scored per name: right at the first proposal above the bar, wrong above the bar (a silent wrong match, the dangerous case), or below the bar (asked)."
+  ],
+  "parts": {
+    "3616-0014-0144": {
+      "short": "wheel",
+      "long": "Wasteland Wheel (144mm Diameter, 52mm Width)",
+      "page": "https://www.gobilda.com/wasteland-wheel-144mm-diameter-52mm-width/"
+    },
+    "1401-0043-0036": {
+      "short": "clamping mount",
+      "long": "1401 Series 2-Side, 2-Post Clamping Mount (43mm Width, 36mm Bore) - goBILDA",
+      "page": "https://www.gobilda.com/1401-series-2-side-2-post-clamping-mount-43mm-width-36mm-bore/"
+    },
+    "5203-2402-0027": {
+      "short": "motor",
+      "long": "5203 Series Yellow Jacket Planetary Gear Motor (26.9:1 Ratio, 24mm Length 8mm REX™ Shaft, 223 RPM, 3.3 - 5V Encoder)",
+      "page": "https://www.gobilda.com/5203-series-yellow-jacket-planetary-gear-motor-26-9-1-ratio-24mm-length-8mm-rex-shaft-223-rpm-3-3-5v-encoder/"
+    },
+    "1310-0016-4008": {
+      "short": "REX bore hub",
+      "long": "1310 Series Hyper Hub (8mm REX™ Bore)",
+      "page": "https://www.gobilda.com/1310-series-hyper-hub-8mm-rex-bore/"
+    },
+    "1120-0002-0072": {
+      "short": "2 Hole U channel",
+      "long": "1120 Series U-Channel (2 Hole, 72mm Length) - goBILDA",
+      "page": "https://www.gobilda.com/1120-series-u-channel-2-hole-72mm-length/"
+    },
+    "1109-0024-0144": {
+      "short": "144mm goRail",
+      "long": "1109 Series goRAIL (144mm Length) - goBILDA",
+      "page": "https://www.gobilda.com/1109-series-gorail-144mm-length/"
+    },
+    "1121-0004-0120": {
+      "short": "4 Hole U channel",
+      "long": "1121 Series Low-Side U-Channel (4 Hole, 120mm Length) - goBILDA",
+      "page": "https://www.gobilda.com/1121-series-low-side-u-channel-4-hole-120mm-length/"
+    },
+    "1120-0001-0048": {
+      "short": "1hole uchannel",
+      "long": "1120 Series U-Channel (1 Hole, 48mm Length) - goBILDA",
+      "page": "https://www.gobilda.com/1120-series-u-channel-1-hole-48mm-length/"
+    },
+    "3202-0001-2501": {
+      "short": "servoblock",
+      "long": "ServoBlock™ (Standard Size, 25 Tooth Spline, Hub Shaft) - goBILDA",
+      "page": "https://www.gobilda.com/servoblock-standard-size-25-tooth-spline-hub-shaft/"
+    },
+    "2000-0025-0002": {
+      "short": "servo",
+      "long": "2000 Series Dual Mode Servo (25-2, Torque) - goBILDA",
+      "page": "https://www.gobilda.com/2000-series-dual-mode-servo-25-2-torque/"
+    },
+    "1309-0016-0008": {
+      "short": "8mm Sonic Hub",
+      "long": "1309 Series Sonic Hub (8mm Bore) - goBILDA",
+      "page": "https://www.gobilda.com/1309-series-sonic-hub-8mm-bore/"
+    },
+    "1611-0514-0008": {
+      "short": "flanged bearing 2pack",
+      "long": "1611 Series Flanged Ball Bearing (8mm ID x 14mm OD, 5mm Thickness) - 2 Pack - goBILDA",
+      "page": "https://www.gobilda.com/1611-series-flanged-ball-bearing-8mm-id-x-14mm-od-5mm-thickness-2-pack/"
+    },
+    "1504-0032-0020": {
+      "short": "joint pattern spacer",
+      "long": "1504 Series 32mm OD Pattern Spacer (2mm Length) - goBILDA",
+      "page": "https://www.gobilda.com/1504-series-32mm-od-pattern-spacer-2mm-length/"
+    },
+    "2100-0008-0050": {
+      "short": "joint 8mm shaft",
+      "long": "2100 Series Stainless Steel Round Shaft (8mm Diameter, 50mm Length)",
+      "page": "https://www.gobilda.com/2100-series-stainless-steel-round-shaft-8mm-diameter-50mm-length/"
+    },
+    "1102-0003-0024": {
+      "short": "joint 3hole flat beam 2pack",
+      "long": "1102 Series Flat Beam (3 Hole, 24mm Length) - 2 Pack - goBILDA",
+      "page": "https://www.gobilda.com/1102-series-flat-beam-3-hole-24mm-length-2-pack/"
+    },
+    "1221-0032-0002": {
+      "short": "joint pattern mount",
+      "long": "1221 Series 2-Side, 2-Post Pattern Mount (32-2) - goBILDA",
+      "page": "https://www.gobilda.com/1221-series-2-side-2-post-pattern-mount-32-2/"
+    },
+    "1126-0001-0001": {
+      "short": "steel flat bracket",
+      "long": "1126 Series Steel Flat Bracket (1-1) - 2 Pack - goBILDA",
+      "page": "https://www.gobilda.com/1126-series-steel-flat-bracket-1-1-2-pack/"
+    },
+    "1116-0024-0040": {
+      "short": "3x5 grid plate",
+      "long": "1116 Series Grid Plate (3 x 5 Hole, 24 x 40mm) - goBILDA",
+      "page": "https://www.gobilda.com/1116-series-grid-plate-3-x-5-hole-24-x-40mm/"
+    },
+    "1111-0003-0001": {
+      "short": "angle bracket",
+      "long": "1111 Series Angle Pattern Bracket (3-1) - goBILDA",
+      "page": "https://www.gobilda.com/1111-series-angle-pattern-bracket-3-1/"
+    },
+    "1118-0024-0096": {
+      "short": "96mm open goRail",
+      "long": "1118 Series Open goRAIL (96mm Length) - goBILDA",
+      "page": "https://www.gobilda.com/1118-series-open-gorail-96mm-length/"
+    },
+    "1118-0024-0288": {
+      "short": "288mm open goRail",
+      "long": "1118 Series Open goRAIL (288mm Length) - goBILDA",
+      "page": "https://www.gobilda.com/1118-series-open-gorail-288mm-length/"
+    },
+    "1111-0001-0001": {
+      "short": "45deg bracket",
+      "long": "1111 Series Angle Pattern Bracket (1-1) - goBILDA",
+      "page": "https://www.gobilda.com/1111-series-angle-pattern-bracket-1-1/"
+    },
+    "1137-0001-0001": {
+      "short": "90deg steel bracket 2pack",
+      "long": "1137 Series Steel Flat Grid Bracket (1-1) - 2 Pack - goBILDA",
+      "page": "https://www.gobilda.com/1137-series-steel-flat-grid-bracket-1-1-2-pack/"
+    },
+    "1916-0014-0072": {
+      "short": "control arm",
+      "long": "Plastic Hub-Mount Control Arm (72mm Length) - goBILDA",
+      "page": "https://www.gobilda.com/plastic-hub-mount-control-arm-72mm-length/"
+    },
+    "1522-0010-0060": {
+      "short": "8mm ID Spacer (10mm OD, 6mm Length)",
+      "long": "1522 Series 8mm ID Spacer (10mm OD, 6mm Length) - 4 Pack - goBILDA",
+      "page": "https://www.gobilda.com/1522-series-8mm-id-spacer-10mm-od-6mm-length-4-pack/"
+    },
+    "1522-0010-0040": {
+      "short": "8mm ID Spacer (10mm OD, 4mm Length)",
+      "long": "1522 Series 8mm ID Spacer (10mm OD, 4mm Length) - 4 Pack - goBILDA",
+      "page": "https://www.gobilda.com/1522-series-8mm-id-spacer-10mm-od-4mm-length-4-pack/"
+    },
+    "2805-0004-0038": {
+      "short": "goRAIL® Nut (5 Hole) - 2 Pack",
+      "long": "goRAIL® Nut (5 Hole) - 2 Pack - goBILDA",
+      "page": "https://www.gobilda.com/gorail-nut-5-hole-2-pack/"
+    },
+    "1118-0024-0120": {
+      "short": "120mm open goRail",
+      "long": "1118 Series Open goRAIL (120mm Length) - goBILDA",
+      "page": "https://www.gobilda.com/1118-series-open-gorail-120mm-length/"
+    },
+    "1604-0043-0032": {
+      "short": "32mm bearing",
+      "long": "1604 Series 2-Side, 2-Post Pillow Block (32mm Bore) - goBILDA",
+      "page": "https://www.gobilda.com/1604-series-2-side-2-post-pillow-block-32mm-bore/"
+    },
+    "1506-0032-0006": {
+      "short": "32mm 6mm spacer 2 pack",
+      "long": "1506 Series 32mm ID Spacer (36mm OD, 6mm Length) - 2 Pack - goBILDA",
+      "page": "https://www.gobilda.com/1506-series-32mm-id-spacer-36mm-od-6mm-length-2-pack/"
+    },
+    "1106-0029-0232": {
+      "short": "29 hole beam",
+      "long": "1106 Series Square Beam (29 Hole, 232mm Length) - goBILDA",
+      "page": "https://www.gobilda.com/1106-series-square-beam-29-hole-232mm-length/"
+    },
+    "1106-0041-0328": {
+      "short": "41 hole beam",
+      "long": "1106 Series Square Beam (41 Hole, 328mm Length) - goBILDA",
+      "page": "https://www.gobilda.com/1106-series-square-beam-41-hole-328mm-length/"
+    },
+    "1106-0012-0096": {
+      "short": "12 hole beam",
+      "long": "1106 Series Square Beam (12 Hole, 96mm Length) - goBILDA",
+      "page": "https://www.gobilda.com/1106-series-square-beam-12-hole-96mm-length/"
+    },
+    "1101-0041-0328": {
+      "short": "41 hole u-beam beam",
+      "long": "1101 Series U-Beam (41 Hole, 328mm Length) - goBILDA",
+      "page": "https://www.gobilda.com/1101-series-u-beam-41-hole-328mm-length/"
+    },
+    "1102-0007-0056": {
+      "short": "7 hole flat beam 2pack",
+      "long": "1102 Series Flat Beam (7 Hole, 56mm Length) - 2 Pack - goBILDA",
+      "page": "https://www.gobilda.com/1102-series-flat-beam-7-hole-56mm-length-2-pack/"
+    },
+    "1205-0001-0004": {
+      "short": "dual block mount",
+      "long": "1205 Series Dual Block Mount (1-4) - 2 Pack - goBILDA",
+      "page": "https://www.gobilda.com/1205-series-dual-block-mount-1-4-2-pack/"
+    },
+    "1203-0001-0001": {
+      "short": "90deg threaded gusset 4pack",
+      "long": "1203 Series Block Mount (1-1) - 4 Pack - goBILDA",
+      "page": "https://www.gobilda.com/1203-series-block-mount-1-1-4-pack/"
+    },
+    "2808-0004-0050": {
+      "short": "50mm threaded rod",
+      "long": "2808 Series Stainless Steel Threaded Rod (M4 x 0.7mm, 50mm Length) - 2 Pack - goBILDA",
+      "page": "https://www.gobilda.com/2808-series-stainless-steel-threaded-rod-m4-x-0-7mm-50mm-length-2-pack/"
+    },
+    "2913-0004-0241": {
+      "short": "ball linkage 2pack",
+      "long": "2913 Series Steel Ball Linkage (Female M4 x 0.7mm, 24.1mm Length) - 2 Pack - goBILDA",
+      "page": "https://www.gobilda.com/2913-series-steel-ball-linkage-female-m4-x-0-7mm-24-1mm-length-2-pack/"
+    },
+    "1608-0001-0001": {
+      "short": "Idler Bearing Hub",
+      "long": "Idler Bearing-Hub (32mm OD, 16mm Height) - goBILDA",
+      "page": "https://www.gobilda.com/idler-bearing-hub-32mm-od-16mm-height/"
+    },
+    "2902-0003-0001": {
+      "short": "plastic hinges",
+      "long": "Plastic Hinge - 2 Pack - goBILDA",
+      "page": "https://www.gobilda.com/plastic-hinge-2-pack/"
+    },
+    "1501-0006-0080": {
+      "short": "8mm standoffs",
+      "long": "1501 Series M4 x 0.7mm Standoff (6mm OD, 8mm Length) - 4 Pack",
+      "page": "https://www.gobilda.com/1501-series-m4-x-0-7mm-standoff-6mm-od-8mm-length-4-pack/"
+    },
+    "1501-0006-0220": {
+      "short": "22mm standoffs",
+      "long": "1501 Series M4 x 0.7mm Standoff (6mm OD, 22mm Length) - 4 Pack",
+      "page": "https://www.gobilda.com/1501-series-m4-x-0-7mm-standoff-6mm-od-22mm-length-4-pack/"
+    },
+    "1500-0010-0006": {
+      "short": "plastic spacer",
+      "long": "1500 Series Plastic Spacer (6mm ID x 8mm OD, 1mm Thickness) - 12 Pack",
+      "page": "https://www.gobilda.com/1500-series-plastic-spacer-6mm-id-x-8mm-od-1mm-thickness-12-pack/"
+    },
+    "1102-0002-0016": {
+      "short": "2 hole flat beam",
+      "long": "1102 Series Flat Beam (2 Hole, 16mm Length) - 2 Pack",
+      "page": "https://www.gobilda.com/1102-series-flat-beam-2-hole-16mm-length-2-pack/"
+    },
+    "2805-0004-0108": {
+      "short": "hurricane nuts",
+      "long": "Hurricane Nut for goRAIL - 25 Pack - goBILDA",
+      "page": "https://www.gobilda.com/hurricane-nut-for-gorail-25-pack/"
+    },
+    "2911-0014-0001": {
+      "short": "wire grommets",
+      "long": "Plastic Grommet (14-1) - 12 Pack - goBILDA",
+      "page": "https://www.gobilda.com/plastic-grommet-14-1-12-pack/"
+    },
+    "2801-0004-0008": {
+      "short": "M4 washers",
+      "long": "Zinc Plates Steel Washer (M4 x 8mm OD) - 25 Pack - goBILDA",
+      "page": "https://www.gobilda.com/2801-series-zinc-plated-steel-washer-4mm-id-x-8mm-od-25-pack/"
+    },
+    "2811-0004-0007": {
+      "short": "M4 nuts",
+      "long": "Zinc Plates Steel Hex Nut (M4 x 7) - 25 Pack - goBILDA",
+      "page": "https://www.gobilda.com/2811-series-zinc-plated-steel-hex-nut-m4-x-0-7mm-7mm-hex-25-pack/"
+    },
+    "2812-0004-0007": {
+      "short": "M4 locknuts",
+      "long": "Zinc Plates Steel Locknut (M4 x 7) - 25 Pack - goBILDA",
+      "page": "https://www.gobilda.com/2812-series-zinc-plated-steel-nylon-insert-locknut-m4-x-0-7mm-7mm-hex-25-pack/"
+    },
+    "2802-0004-0006": {
+      "short": "M4x6 button screws",
+      "long": "M4x6 Button Screw 25-pack",
+      "page": "https://www.gobilda.com/2802-series-zinc-plated-steel-button-head-screw-m4-x-0-7mm-6mm-length-25-pack/"
+    },
+    "2802-0004-0010": {
+      "short": "M4x10 button screws",
+      "long": "M4x10 Button Screw 25-pack",
+      "page": "https://www.gobilda.com/2802-series-zinc-plated-steel-button-head-screw-m4-x-0-7mm-10mm-length-25-pack/"
+    },
+    "2802-0004-0016": {
+      "short": "M4x16 button screws",
+      "long": "M4x16 Button Screw 25-pack",
+      "page": "https://www.gobilda.com/2802-series-zinc-plated-steel-button-head-screw-m4-x-0-7mm-16mm-length-25-pack/"
+    },
+    "2800-0004-0008": {
+      "short": "M4x8 socket screws",
+      "long": "M4x8 Socket Screw 25-pack",
+      "page": "https://www.gobilda.com/2800-series-zinc-plated-steel-socket-head-screw-m4-x-0-7mm-8mm-length-25-pack/"
+    },
+    "2800-0004-0010": {
+      "short": "M4x10 socket screws",
+      "long": "M4x10 Socket Screw 25-pack",
+      "page": "https://www.gobilda.com/2800-series-zinc-plated-steel-socket-head-screw-m4-x-0-7mm-10mm-length-25-pack/"
+    },
+    "2800-0004-0012": {
+      "short": "M4x1２ socket screws",
+      "long": "M4x12 Socket Screw 25-pack",
+      "page": "https://www.gobilda.com/2800-series-zinc-plated-steel-socket-head-screw-m4-x-0-7mm-12mm-length-25-pack/"
+    },
+    "2800-0004-0016": {
+      "short": "M4x16 socket screws",
+      "long": "M4x16 Socket Screw 25-pack",
+      "page": "https://www.gobilda.com/2800-series-zinc-plated-steel-socket-head-screw-m4-x-0-7mm-16mm-length-25-pack/"
+    },
+    "2800-0004-0020": {
+      "short": "M4x20 socket screws",
+      "long": "M4x20 Socket Screw 25-pack",
+      "page": "https://www.gobilda.com/2800-series-zinc-plated-steel-socket-head-screw-m4-x-0-7mm-20mm-length-25-pack/"
+    }
+  }
+}

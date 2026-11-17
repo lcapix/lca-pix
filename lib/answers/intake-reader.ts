@@ -18,7 +18,10 @@ export function toReading(r: IntakeResult, reader = 'intake-b'): Reading {
     kind: r.kind.value === 'unknown' ? null : r.kind.value,
     linesRead: r.read.lines.length,
     operations: r.kind.value === 'routing' ? r.read.lines.length : 0,
-    unsourced: r.read.lines.filter((l) => !l.ref).length,
+    // Documents say where every value was read: one without a page, row or column is a number without a source.
+    unsourced: r.read.lines.filter((l) => !l.ref).length
+      + (r.read.refs ? Object.keys(r.read.values).filter((k) => !r.read.refs![k]).length
+        + Object.keys(r.read.totals).filter((k) => !r.read.refs![`total:${k}`]).length : 0),
     totals: r.read.totals,
     values: r.read.values,
     questions,

@@ -1,0 +1,656 @@
+/**
+ * Layers 3 to 6 for documents (stage C2): EPDs, safety data sheets and invoices
+ * read from a PDF's text (the file's own text layer, or the local OCR for a
+ * scan) by fixed rules. Every value says where it was read (page, row, column).
+ * Every check the document allows is made: an EPD's module totals and its
+ * GWP split, a safety sheet's composition, an invoice's arithmetic. Names of
+ * people on a page are never read into a value.
+ */
+import Decimal from 'decimal.js'
+import type { Kind, Proposal } from './rules'
+import type { Flag, Line, Question, Read } from './read'
+import { allRows, joinFrags, toRows, type Frag, type PdfPage, type PdfText, type Row } from './pdf'
+
+const blank = (): Read => ({ lines: [], totals: {}, values: {}, questions: [], flags: [], refs: {}, notes: [] })
+const centre = (f: Frag) => f.x + f.w / 2
+const median = (xs: number[]) => {
+  if (!xs.length) return 0
+  const s = [...xs].sort((a, b) => a - b)
+  return s[Math.floor(s.length / 2)]
+}
+
+// ── Kind ─────────────────────────────────────────────────────────────────────
+
+/** A CAS registry number with a valid check digit (the last digit; weights 1, 2, 3, ... from the right). */
+export function casValid(cas: string): boolean {
+  const m = /^(\d{2,7})-(\d{2})-(\d)$/.exec(cas)
+  if (!m) return false
+  const digits = (m[1] + m[2]).split('').reverse().map(Number)
+  return digits.reduce((s, d, i) => s + d * (i + 1), 0) % 10 === Number(m[3])
+}
+const CAS = /(?<![\d-])(\d{2,7}-\d{2}-\d)(?![\d-])/g
+const casIn = (text: string) => [...text.matchAll(CAS)].map((m) => m[1])
+
+export function classifyDocument(doc: PdfText): Proposal<Kind> {
+  const rows = allRows(doc)
+  const early = rows.filter((r) => r.page <= 2).map((r) => r.text).join('\n')
+  const all = rows.map((r) => r.text).join('\n')
+  if (/environmental\s+product\s+declaration/i.test(early) && /declared\s+unit|EN\s*15804|ISO\s*21930/i.test(all)) {
+    return { value: 'epd', reason: 'calls itself an Environmental Product Declaration and states a declared unit or its standard', sure: true }
+  }
+  if (/safety\s+data\s+sheet|\bM?SDS\b/i.test(early) && casIn(all).some(casValid)) {
+    return { value: 'sds', reason: 'a (material) safety data sheet listing CAS numbers', sure: true }
+  }
+  if (/\binvoice\b/i.test(early) && /amount\s+due|balance\s+due|total\s+due|invoice\s+total/i.test(all)) {
+    return { value: 'invoice', reason: 'calls itself an invoice and states an amount due', sure: true }
+  }
+  return { value: 'unknown', reason: 'no rule recognised this document', sure: false }
+}
+
+// ── Numbers, money, dates ────────────────────────────────────────────────────
+
+/** A printed number and half a unit of its last printed digit (the most its rounding can hide). */
+export interface Printed {
+  value: Decimal
+  half: Decimal
+  text: string
+}
+
+/**
+ * A number as an EPD prints it ("1.14", "3.32E-04", "-1.06E-14", "2.1E+01").
+ * null: declared absent ("-", "MND", "MNR", "ND"); undefined: not a number.
+ * A printed zero is taken as exactly zero.
+ */
+export function parsePrinted(raw: string): Printed | null | undefined {
+  const t = raw.replace(/\s+/g, '').replace(/[−–—]/g, '-')
+  if (t === '' || /^(-|MND|MNR|ND|n\.?d\.?|n\/a)$/i.test(t)) return null
+  const m = /^([+-]?)(\d+)(?:[.,](\d+))?(?:E([+-]?\d+))?$/i.exec(t)
+  if (!m) return undefined
+  const decimals = m[3]?.length ?? 0
+  const exp = m[4] ? Number(m[4]) : 0
+  const value = new Decimal(`${m[1]}${m[2]}${m[3] ? `.${m[3]}` : ''}e${exp}`)
+  const half = value.isZero() ? new Decimal(0) : new Decimal(10).pow(exp - decimals).div(2)
+  return { value, half, text: t }
+}
+
+/** Money as printed: "$1,234.56", "439.55". "439. 55" (a scan's split) is joined and said to be repaired. */
+export function parseMoney(raw: string): { value: Decimal; repaired: boolean } | null {
+  const t = raw.replace(/US\$|\$|USD|EUR|€/gi, '').trim()
+  if (/^-?\d{1,3}(?:,\d{3})*(?:\.\d{2})?$|^-?\d+(?:\.\d{2})?$/.test(t)) return { value: new Decimal(t.replace(/,/g, '')), repaired: false }
+  const split = /^(\d{1,3}(?:,\d{3})*|\d+)\.\s+(\d{2})$/.exec(t)
+  if (split) return { value: new Decimal(`${split[1].replace(/,/g, '')}.${split[2]}`), repaired: true }
+  return null
+}
+
+const MONTHS: Record<string, number> = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12,
+}
+const iso = (y: number, m: number, d: number): string | null => {
+  if (m < 1 || m > 12 || d < 1) return null
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  if (d > days) return null
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
+export type DateOrder = 'mdy' | 'dmy'
+
+/**
+ * A date in a document: ISO, dotted (European, day first), "June 30, 2027", "20-Jul-2018", or slashed. A slashed
+ * date whose order cannot be told from itself takes the document's order, else it is ambiguous (asked, never guessed).
+ */
+export function parseDate(s: string, order?: DateOrder): string | 'ambiguous' | null {
+  let m = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(s)
+  if (m) return iso(+m[1], +m[2], +m[3])
+  m = /\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/.exec(s)
+  if (m) return iso(+m[3], +m[2], +m[1])
+  m = /\b([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})\b/.exec(s)
+  const month = m ? (MONTHS[m[1].slice(0, 4).toLowerCase()] ?? MONTHS[m[1].slice(0, 3).toLowerCase()]) : undefined
+  if (m && month) return iso(+m[3], month, +m[2])
+  m = /\b(\d{1,2})[\s-]([A-Za-z]{3,9})[\s-](\d{4})\b/.exec(s)
+  if (m && MONTHS[m[2].slice(0, 3).toLowerCase()]) return iso(+m[3], MONTHS[m[2].slice(0, 3).toLowerCase()], +m[1])
+  m = /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/.exec(s)
+  if (m) {
+    const a = +m[1], b = +m[2], y = +m[3]
+    if (a > 12) return iso(y, b, a)
+    if (b > 12) return iso(y, a, b)
+    if (a === b) return iso(y, a, b)
+    return order === 'mdy' ? iso(y, a, b) : order === 'dmy' ? iso(y, b, a) : 'ambiguous'
+  }
+  return null
+}
+
+/** The order of a document's slashed dates, from any one that can only be read one way. */
+export function dateOrder(text: string): DateOrder | undefined {
+  let mdy = false, dmy = false
+  for (const m of text.matchAll(/\b(\d{1,2})\/(\d{1,2})\/\d{4}\b/g)) {
+    if (+m[1] > 12) dmy = true
+    if (+m[2] > 12) mdy = true
+  }
+  return mdy && !dmy ? 'mdy' : dmy && !mdy ? 'dmy' : undefined
+}
+
+// ── Label and value ──────────────────────────────────────────────────────────
+
+interface Found {
+  text: string
+  page: number
+  y: number
+  label: string
+}
+
+/**
+ * Values printed to the right of a label (the same line, give or take a scan's wobble), or after it in the same
+ * fragment; with `below`, also the next line under the label's start. In reading order, every occurrence.
+ */
+function valuesAfter(doc: PdfText, label: RegExp, opts: { below?: boolean } = {}): Found[] {
+  const out: Found[] = []
+  for (const page of doc.pages) {
+    const rows = toRows(page)
+    for (const [ri, r] of rows.entries()) {
+      const sorted = [...r.frags].sort((a, b) => a.x - b.x)
+      for (let i = 0; i < sorted.length; i++) {
+        const acc = joinFrags(sorted.slice(0, i + 1))
+        const m = label.exec(acc)
+        if (!m) continue
+        const lab = sorted[i]
+        // What follows the label inside its own fragment, then what is printed to its right on the nearest line.
+        const rest = acc.slice(m.index + m[0].length).replace(/^[\s:;#.]+/, '').trim()
+        const tol = Math.max(8, lab.h * 0.8)
+        const right = page.frags.filter((f) => f.x >= lab.x + lab.w - 1 && Math.abs(f.y - lab.y) <= tol && !sorted.slice(0, i + 1).includes(f))
+        let line: Frag[] = []
+        if (right.length) {
+          const nearest = Math.min(...right.map((f) => Math.abs(f.y - lab.y)))
+          line = right.filter((f) => Math.abs(Math.abs(f.y - lab.y) - nearest) <= 2)
+        }
+        const text = [rest, joinFrags(line)].filter(Boolean).join(' ').trim()
+        if (text) out.push({ text, page: page.page, y: line[0]?.y ?? r.y, label: m[0] })
+        else if (opts.below) {
+          // The value on the next line, under the label's first fragment (a two-line field: label above, value below).
+          const first = sorted[0]
+          const next = rows.slice(ri + 1).find((n) => n.y - r.y <= 20 && n.frags.some((f) => Math.abs(f.x - first.x) <= 4))
+          if (next) {
+            const run = [...next.frags].sort((a, b) => a.x - b.x).filter((f) => f.x >= first.x - 4)
+            const kept: Frag[] = []
+            for (const f of run) {
+              const last = kept[kept.length - 1]
+              if (last && f.x - (last.x + last.w) > 2 * Math.min(last.h, 12)) break
+              kept.push(f)
+            }
+            if (kept.length) out.push({ text: joinFrags(kept), page: page.page, y: next.y, label: m[0] })
+          }
+        }
+        break
+      }
+    }
+  }
+  return out
+}
+
+const ref = (f: Found, what = f.text) => `page ${f.page}, "${f.label}": ${what}`
+
+// ── EPD ──────────────────────────────────────────────────────────────────────
+
+const MODULE = /^(A\d(?:\s*[-–]\s*A\d)?|B\d|C\d(?:\/\d)?|D(?:\/\d)?|Total)$/i
+
+interface Column { name: string; cx: number; left: number; right: number }
+interface Cell { printed: Printed | null | undefined; text: string }
+export interface ResultRow { label: string; unit: string; cells: Record<string, Cell>; method?: string; y: number }
+export interface ResultTable { page: number; y: number; columns: Column[]; rows: ResultRow[] }
+
+/**
+ * Results tables: a header line with at least three module columns (A1, A2, A3, A1-A3, C3/1, D, Total, ...).
+ * Each column spans halfway to its neighbours; each row is the band around one label (labels sit at the table's
+ * left edge; a label ending in "-" or followed by a lower-case or "(" line continues). A cell is every fragment in
+ * its column and band, top to bottom, so "-1.49E" over "+03" reads -1.49E+03 and "1.98E" "-" "10" reads 1.98E-10.
+ */
+export function resultTables(doc: PdfText): ResultTable[] {
+  const tables: ResultTable[] = []
+  for (const page of doc.pages) {
+    const rows = toRows(page)
+    const headers = rows.filter((r) => r.frags.filter((f) => MODULE.test(f.s.trim())).length >= 3)
+    headers.forEach((h, hi) => {
+      const end = hi + 1 < headers.length ? headers[hi + 1].y : page.height
+      const mods = h.frags.filter((f) => MODULE.test(f.s.trim()))
+        .map((f) => ({ name: f.s.trim().replace(/\s+/g, '').replace(/–/g, '-'), cx: centre(f) }))
+        .sort((a, b) => a.cx - b.cx)
+      const columns: Column[] = mods.map((m, i) => {
+        const prev = mods[i - 1], next = mods[i + 1]
+        const step = next ? next.cx - m.cx : prev ? m.cx - prev.cx : 40
+        return { name: m.name, cx: m.cx, left: prev ? (prev.cx + m.cx) / 2 : m.cx - step / 2, right: next ? (m.cx + next.cx) / 2 : m.cx + step / 2 }
+      })
+      const valueLeft = columns[0].left
+      const body = glueNumbers(page.frags.filter((f) => f.y > h.y + 1 && f.y < end - 1))
+      if (!body.length) return
+      const bodyRows = toRows({ ...page, frags: body } as PdfPage)
+      // The table's left edge: the leftmost words among the lines within the numbers' span (labels may sit on lines
+      // of their own, above and below their numbers; footnotes further down may start further left).
+      // A results line has numbers in at least two columns (a footer's "EPD 341" has one).
+      const colOf = (f: Frag) => columns.findIndex((c) => centre(f) >= c.left && centre(f) < c.right)
+      const numeric = bodyRows.filter((r) => new Set(r.frags.filter((f) => centre(f) >= valueLeft && parsePrinted(f.s)).map(colOf)).size >= 2)
+      if (!numeric.length) return
+      const top = Math.min(...numeric.map((r) => r.y)) - 15, bottom = Math.max(...numeric.map((r) => r.y)) + 15
+      const firstWords = bodyRows.filter((r) => r.y >= top && r.y <= bottom)
+        .map((r) => [...r.frags].sort((a, b) => a.x - b.x)[0])
+        .filter((f) => centre(f) < valueLeft && parsePrinted(f.s) === undefined)
+      if (!firstWords.length) return
+      const labelX = Math.min(...firstWords.map((f) => f.x))
+
+      // Label lines, then labels (continuations merged).
+      const lines: Array<{ y: number; text: string; frags: Frag[] }> = []
+      for (const r of bodyRows) {
+        const sorted = [...r.frags].sort((a, b) => a.x - b.x)
+        if (Math.abs(sorted[0].x - labelX) > 3) continue
+        const parts = [sorted[0]]
+        for (const f of sorted.slice(1)) {
+          const last = parts[parts.length - 1]
+          if (centre(f) >= valueLeft || f.x - (last.x + last.w) > 2 * Math.min(last.h, 12)) break
+          parts.push(f)
+        }
+        lines.push({ y: r.y, text: joinFrags(parts), frags: parts })
+      }
+      const labels: Array<{ top: number; bottom: number; text: string; frags: Frag[] }> = []
+      for (const l of lines) {
+        const prev = labels[labels.length - 1]
+        if (prev && l.y - prev.bottom <= 14 && (/[-,]$/.test(prev.text) || /^[a-z(]/.test(l.text))) {
+          prev.text = prev.text.endsWith('-') ? prev.text + l.text : `${prev.text} ${l.text}`
+          prev.bottom = l.y
+          prev.frags.push(...l.frags)
+        } else labels.push({ top: l.y, bottom: l.y, text: l.text, frags: [...l.frags] })
+      }
+      const mids = labels.map((l) => (l.top + l.bottom) / 2)
+      const typical = median(mids.slice(1).map((c, i) => c - mids[i])) || 20
+      const methods = bodyRows
+        .map((r) => ({ y: r.y, m: /impact\s+assessment\s+method\s*:?\s*(.+)$/i.exec(r.text)?.[1]?.trim() }))
+        .filter((x): x is { y: number; m: string } => !!x.m)
+
+      const out: ResultRow[] = []
+      labels.forEach((l, i) => {
+        const c = mids[i]
+        const top = i > 0 ? (mids[i - 1] + c) / 2 : Math.max(h.y + 1, c - typical / 2)
+        const bottom = i + 1 < labels.length ? (c + mids[i + 1]) / 2 : Math.min(end, c + typical / 2)
+        const inBand = body.filter((f) => f.y > top && f.y <= bottom && !l.frags.includes(f))
+        const cells: Record<string, Cell> = {}
+        for (const col of columns) {
+          const fs = inBand.filter((f) => centre(f) >= col.left && centre(f) < col.right && centre(f) >= valueLeft)
+            .sort((a, b) => Math.round(a.y) - Math.round(b.y) || a.x - b.x)
+          if (!fs.length) continue
+          const raw = fs.map((f) => f.s).join('')
+          cells[col.name] = { printed: parsePrinted(raw), text: joinFrags(fs) || raw }
+        }
+        if (!Object.values(cells).some((x) => x.printed)) return
+        const labelEnd = Math.max(...l.frags.map((f) => f.x + f.w))
+        const unitFrags = inBand.filter((f) => centre(f) < valueLeft && f.x > labelEnd + 5)
+        const unitRows = toRows({ ...page, frags: unitFrags } as PdfPage).map((r) => r.text)
+        const unit = unitRows.join(' ').replace(/CO\s+2/g, 'CO2').replace(/\s+/g, ' ').trim()
+        const method = [...methods].reverse().find((x) => x.y < c)?.m
+        out.push({ label: l.text, unit, cells, y: c, ...(method ? { method } : {}) })
+      })
+      if (out.length) tables.push({ page: page.page, y: h.y, columns, rows: out })
+    })
+  }
+  return tables
+}
+
+/**
+ * Pieces of one printed number that touch on a line ("-" "1.85E" "-" "22", at most 1.5 pt apart) become one
+ * fragment, so a sign printed just left of its number is not given to the column next door.
+ */
+function glueNumbers(frags: Frag[]): Frag[] {
+  const piece = /^[-+−–0-9.,Ee]+$/
+  const out: Frag[] = []
+  for (const f of [...frags].sort((a, b) => Math.round(a.y) - Math.round(b.y) || a.x - b.x)) {
+    const last = out[out.length - 1]
+    if (last && Math.abs(last.y - f.y) <= 1 && piece.test(last.s.trim()) && piece.test(f.s.trim()) && f.x - (last.x + last.w) <= 1.5) {
+      out[out.length - 1] = { ...last, s: last.s.trim() + f.s.trim(), w: f.x + f.w - last.x, h: Math.max(last.h, f.h) }
+    } else out.push(f)
+  }
+  return out
+}
+
+const sci = (d: Decimal) => (d.isZero() ? '0' : d.abs().gte(0.01) && d.abs().lt(100000) ? d.toSignificantDigits(4).toString() : d.toExponential(2).toUpperCase())
+
+/** Rows whose modules do not add to the Total column, and GWP-total that is not fossil + biogenic + land use. */
+export function untiedRows(t: ResultTable): string[] {
+  const out: string[] = []
+  const single = t.columns.filter((c) => /^[A-D]\d$/i.test(c.name))
+  const total = t.columns.find((c) => /^total$/i.test(c.name))
+  if (total && single.length >= 2) {
+    for (const r of t.rows) {
+      const tot = r.cells[total.name]?.printed
+      if (!tot) continue
+      const terms = single.map((c) => ({ c, p: r.cells[c.name]?.printed })).filter((x): x is { c: Column; p: Printed } => !!x.p)
+      if (!terms.length) continue
+      const sum = terms.reduce((s, x) => s.plus(x.p.value), new Decimal(0))
+      const bound = terms.reduce((s, x) => s.plus(x.p.half), tot.half)
+      if (sum.minus(tot.value).abs().gt(bound)) {
+        out.push(`page ${t.page}, "${r.label}": ${terms.map((x) => `${x.c.name} ${x.p.text}`).join(' + ')} = ${sci(sum)}, but its Total column says ${tot.text}`)
+      }
+    }
+  }
+  const part = (re: RegExp) => t.rows.find((r) => re.test(r.label))
+  const [gt, gf, gb, gl] = [/^GWP[-\s]*total/i, /^GWP[-\s]*fossil/i, /^GWP[-\s]*biogenic/i, /^GWP[-\s]*luluc/i].map(part)
+  if (gt && gf && gb && gl) {
+    for (const c of t.columns) {
+      const ps = [gt, gf, gb, gl].map((r) => r.cells[c.name]?.printed)
+      if (ps.some((p) => !p)) continue
+      const [pt, ...parts] = ps as Printed[]
+      const sum = parts.reduce((s, p) => s.plus(p.value), new Decimal(0))
+      const bound = parts.reduce((s, p) => s.plus(p.half), pt.half)
+      if (sum.minus(pt.value).abs().gt(bound)) {
+        out.push(`page ${t.page}, column ${c.name}: GWP-fossil ${parts[0].text} + biogenic ${parts[1].text} + luluc ${parts[2].text} = ${sci(sum)}, but GWP-total says ${pt.text}`)
+      }
+    }
+  }
+  return out
+}
+
+/** kg per unit of the GWP's own unit: kg 1, tonne 1000; a bare "ton" is not decided here (short or metric). */
+function kgPer(unit: string): Decimal | null {
+  const u = unit.toLowerCase().trim()
+  if (/^(kg|kilograms?)\b/.test(u)) return new Decimal(1)
+  if (/^(tonnes?|metric\s+tons?|t)\b/.test(u)) return new Decimal(1000)
+  return null
+}
+
+const DECLARED = /declared\s+unit(?:\s+for\s+this\s+EPD)?(?:\s+is|\s+of|\s*:)?\s+(one|an?|\d+(?:[.,]\d+)?)\s*(metric\s+tons?|tonnes?|tons?|t|kilograms?|kg|m2|m²|square\s+met(?:er|re)s?|m3|m³|cubic\s+met(?:er|re)s?|pieces?|units?)\b/i
+const UNIT_OF: Array<[RegExp, string]> = [
+  [/^(metric\s+tons?|tonnes?|t)$/i, 't'], [/^(kilograms?|kg)$/i, 'kg'], [/^(m2|m²|square\s+met(er|re)s?)$/i, 'm2'],
+  [/^(m3|m³|cubic\s+met(er|re)s?)$/i, 'm3'], [/^(pieces?|units?)$/i, 'piece'],
+]
+
+export function readEpd(doc: PdfText, file: string): Read {
+  const out = blank()
+  const rows = allRows(doc)
+  const text = rows.map((r) => r.text).join(' ')
+  const put = (k: string, v: string | number, where: string) => { out.values[k] = v; out.refs![k] = where }
+
+  const du = DECLARED.exec(text)
+  if (du) {
+    const n = /^(one|an?)$/i.test(du[1]) ? '1' : du[1].replace(',', '.')
+    const unit = UNIT_OF.find(([re]) => re.test(du[2].trim()))?.[1]
+    const row = rows.find((r) => DECLARED.test(r.text) || r.text.includes(du[2])) ?? rows[0]
+    if (unit) put('declared_unit', `${n} ${unit}`, `page ${row.page}: "${du[0].trim()}"`)
+    else out.questions.push({ code: 'declared_unit_ton', text: `The declared unit is "${du[0].trim()}": a metric ton (1,000 kg) or a short ton (907.185 kg)?`, covers: [`${file} declared unit`], proposed: '', reason: '"ton" alone names either' })
+  }
+
+  // The declaration's number as printed beside its label, wherever it is (title page, footers); the form printed
+  // most often wins. Spaces a text layer leaves around hyphens and between a prefix and its digits are closed up.
+  const ids = valuesAfter(doc, /declaration\s+(?:number|no\.?)|registration\s+number|EPD\s+(?:number|no\.?)/i, { below: true })
+    .map((f) => ({ f, m: /^[A-Z0-9][A-Z0-9./_-]*(?:\s+\d+)?/i.exec(f.text.replace(/\s*-\s*/g, '-')) }))
+    .filter((x): x is { f: Found; m: RegExpExecArray } => !!x.m && /\d/.test(x.m[0]))
+    .map((x) => ({ f: x.f, id: x.m[0].replace(/\s+/g, '') }))
+  if (ids.length) {
+    const count = new Map<string, number>()
+    for (const x of ids) count.set(x.id, (count.get(x.id) ?? 0) + 1)
+    const best = [...count.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0][0]
+    const at = ids.find((x) => x.id === best)!.f
+    const n = count.get(best)!
+    put('declaration_number', best, `${ref(at, best)} (printed ${n === 1 ? 'once' : `${n} times`})`)
+  }
+
+  const order = dateOrder(text)
+  for (const f of valuesAfter(doc, /valid\s+(?:to|until|through)\b|expir(?:y|ation)\s+date/i, { below: true })) {
+    const d = parseDate(f.text, order)
+    if (d && d !== 'ambiguous') { put('valid_until', d, ref(f)); break }
+  }
+
+  const std = /EN\s*15804\s*\+\s*A[12]|EN\s*15804|ISO\s*21930/i.exec(text)
+  if (std) {
+    const row = rows.find((r) => r.text.includes(std[0]))!
+    put('standard', std[0].replace(/\s*\+\s*/g, '+').replace(/\s+/g, ' '), `page ${row.page}: "${std[0]}"`)
+  }
+
+  const tables = resultTables(doc)
+  for (const t of tables) for (const p of untiedRows(t)) out.flags.push({ code: 'module_totals_do_not_tie', text: p })
+
+  // GWP for A1-A3 from the first results table that has it: an A1-A3 column, or a Total over A1 to A3 only.
+  for (const t of tables) {
+    const a1a3 = t.columns.find((c) => /^A1-A3$/i.test(c.name))
+    const total = t.columns.find((c) => /^total$/i.test(c.name))
+    const productOnly = t.columns.every((c) => /^(A[1-3]|A1-A3|Total)$/i.test(c.name))
+    const col = a1a3 ?? (total && productOnly ? total : undefined)
+    const gwp = t.rows.filter((r) => /global\s+warming|^GWP/i.test(r.label))
+    if (!col || !gwp.length) continue
+    for (const r of gwp) {
+      const p = r.cells[col.name]?.printed
+      if (!p) continue
+      const kind = /^GWP[-\s]*(total|fossil|biogenic|luluc)/i.exec(r.label)?.[1]?.toLowerCase()
+      const key = kind ? `gwp_${kind}_a1a3_kg` : 'gwp_a1a3_kg'
+      const per = kgPer(r.unit)
+      if (!per) {
+        out.questions.push({ code: 'gwp_unit', text: `"${r.label}" is given in "${r.unit || 'no unit'}": kg CO2e per what?`, covers: [`${file} page ${t.page} ${r.label}`], proposed: '', reason: 'the unit is not kg or tonne' })
+        continue
+      }
+      put(key, p.value.times(per).toNumber(), `page ${t.page}, row "${r.label}", column ${col.name}: ${p.text} ${r.unit}`)
+      if (!kind && r.method) put('method', r.method, `page ${t.page}: "Impact Assessment Method: ${r.method}"`)
+    }
+    break
+  }
+  if (!Object.keys(out.values).some((k) => k.startsWith('gwp_'))) out.flags.push({ code: 'check', text: 'no A1-A3 global warming result was found in a results table' })
+  return out
+}
+
+// ── Safety data sheet ────────────────────────────────────────────────────────
+
+const SECTION = /^(?:section\s+([ivx]+|\d{1,2})\b|(\d{1,2})\.\s+[A-Z])/i
+
+/** A weight or a range as printed in a composition table: 65, 0.5, "31.0 - 60.0" (kept as "31-60"), "< 1". */
+function weightOf(raw: string): number | string | undefined {
+  const t = raw.replace(/(\d)\s+\.\s*(\d)/g, '$1.$2').replace(/(\d)\s*\.\s+(\d)/g, '$1.$2').replace(/%/g, '').trim()
+  const num = (s: string) => new Decimal(s.replace(',', '.')).toString()
+  let m = /^(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)$/.exec(t)
+  if (m) return `${num(m[1])}-${num(m[2])}`
+  m = /^(\d+(?:[.,]\d+)?)$/.exec(t)
+  if (m) return Number(num(m[1]))
+  m = /^([<>]=?|≤|≥)\s*(\d+(?:[.,]\d+)?)$/.exec(t)
+  if (m) return `${m[1]}${num(m[2])}`
+  return undefined
+}
+
+export function readSds(doc: PdfText, file: string): Read {
+  const out = blank()
+  const rows = allRows(doc)
+  const start = rows.findIndex((r) => SECTION.test(r.text) && /composition|ingredients/i.test(r.text))
+  if (start < 0) {
+    out.flags.push({ code: 'check', text: 'no composition or ingredients section was found' })
+    return out
+  }
+  const endRel = rows.slice(start + 1).findIndex((r) => SECTION.test(r.text))
+  const section = rows.slice(start + 1, endRel < 0 ? undefined : start + 1 + endRel)
+  let weightCol: { left: number; right: number } | null = null
+  // An ingredient row whose weight a CAS line just below it takes (NYDOT's layout: name and weight, then "CAS # ...").
+  let lastWeight: { row: Row; value: number | string | undefined; text: string; cas: boolean; used: boolean } | null = null
+  const lines: Line[] = []
+  for (const r of section) {
+    const t = r.text
+    if (/cas|chemical|material|ingredient|component|name/i.test(t) && /weight|wt\b|wt\.|%/i.test(t) && !casIn(t).some(casValid)) {
+      const sorted = [...r.frags].sort((a, b) => a.x - b.x)
+      const wi = sorted.findIndex((f) => /weight|wt\b|wt\.|%/i.test(f.s))
+      const w = sorted[wi], next = sorted.slice(wi + 1).find((f) => !/weight|wt|%|by/i.test(f.s))
+      weightCol = { left: w.x - Math.max(20, w.w / 2), right: next ? (centre(w) + centre(next)) / 2 + 10 : Infinity }
+      lastWeight = null
+      continue
+    }
+    if (/cas|ingredient|chemical|name/i.test(t) && !/weight|wt\b|wt\.|%/i.test(t) && !casIn(t).some(casValid) && /cas/i.test(t)) {
+      weightCol = null // a table with no weight column (non-hazardous ingredients listed by name and CAS)
+      lastWeight = null
+      continue
+    }
+    const wfrags = weightCol ? r.frags.filter((f) => centre(f) >= weightCol!.left && centre(f) < weightCol!.right && !casIn(f.s).length) : []
+    const wtext = joinFrags(wfrags)
+    const w = wtext ? weightOf(wtext) : undefined
+    const cases = casIn(t)
+    for (const cas of cases) {
+      if (!casValid(cas)) {
+        out.flags.push({ code: 'cas_check_digit', text: `page ${r.page}: "${cas}" fails its CAS check digit (a misread?)` })
+        continue
+      }
+      let weight: number | string = 'listed, no weight'
+      let where = `page ${r.page}, the row of CAS ${cas}`
+      let nameRow = r
+      if (w !== undefined) weight = w
+      else if (wtext) {
+        out.flags.push({ code: 'unreadable_value', text: `page ${r.page}: the weight "${wtext}" of CAS ${cas} could not be read` })
+        continue
+      } else if (weightCol && lastWeight && !lastWeight.cas && !lastWeight.used && lastWeight.row.page === r.page && r.y - lastWeight.row.y <= 20) {
+        if (lastWeight.value === undefined) {
+          // The ingredient row above has a weight that could not be read: never "no weight", never a guess.
+          lastWeight.used = true
+          out.flags.push({ code: 'unreadable_value', text: `page ${r.page}: the weight "${lastWeight.text}" above CAS ${cas} could not be read` })
+          continue
+        }
+        weight = lastWeight.value
+        lastWeight.used = true
+        nameRow = lastWeight.row
+        where = `page ${r.page}, the ingredient row above CAS ${cas}`
+      }
+      const name = joinFrags(nameRow.frags.filter((f) => !casIn(f.s).length && (!weightCol || centre(f) < weightCol.left)))
+        .replace(/\bCAS\b\s*(No\.?|#)?/i, '').trim()
+      lines.push({ ref: `${file} ${where}`, fields: { cas, weight: typeof weight === 'number' ? weight : weight, ...(name ? { name } : {}) } })
+      out.values[`cas:${cas}`] = weight
+      out.refs![`cas:${cas}`] = `${where}: ${typeof weight === 'number' ? `${weight}%` : weight}`
+    }
+    if (wtext) lastWeight = { row: r, value: w, text: wtext, cas: cases.some(casValid), used: false }
+  }
+  out.lines = lines
+  const singles = lines.map((l) => l.fields.weight).filter((x): x is number => typeof x === 'number')
+  const lows = lines.map((l) => l.fields.weight).map((x) => (typeof x === 'number' ? x : typeof x === 'string' && /^\d/.test(x) ? Number(x.split('-')[0]) : 0))
+  const sum = singles.reduce((s, x) => s.plus(x), new Decimal(0))
+  const lowSum = lows.reduce((s, x) => s.plus(x), new Decimal(0))
+  if (singles.length === lines.length && sum.gt(100)) {
+    out.flags.push({ code: 'composition_over_100', text: `the weights add to ${sum}%: upper bounds or rounded bands, not a recipe; no mass is derived from them` })
+  } else if (lowSum.gt(100)) {
+    out.flags.push({ code: 'composition_over_100', text: `even the lower bounds add to ${lowSum}%` })
+  }
+  return out
+}
+
+// ── Invoice (a scan's text, or any PDF invoice with no embedded XML) ─────────
+
+const money = (s: string) => /\$|\d\.\s?\d{2}\b/.test(s)
+
+export function readInvoiceText(doc: PdfText, file: string): Read {
+  const out = blank()
+  const rows = allRows(doc)
+  const text = rows.map((r) => r.text).join(' ')
+  const put = (k: string, v: string | number, where: string) => { out.values[k] = v; out.refs![k] = where }
+  const repairedNote = (what: string, f: Found) => out.notes!.push(`${what}: "${f.text}" read as one amount (page ${f.page}; a scan split it)`)
+
+  const num = valuesAfter(doc, /invoice\s*(?:number|no\.?|#)/i).find((f) => /^[A-Z0-9][A-Z0-9-]{3,}$/i.test(f.text.split(/\s+/)[0]) && /\d/.test(f.text))
+  if (num) put('number', num.text.split(/\s+/)[0], ref(num, num.text.split(/\s+/)[0]))
+
+  const order = dateOrder(text)
+  const issued = valuesAfter(doc, /invoice\s*date/i).map((f) => ({ f, d: parseDate(f.text, order) })).find((x) => x.d)
+  if (issued?.d === 'ambiguous') {
+    out.questions.push({ code: 'date_order', text: `Is "${issued.f.text}" month/day or day/month?`, covers: [`${file} invoice date`], proposed: '', reason: 'both parts are 12 or less and no other date on the document settles the order' })
+  } else if (issued?.d) put('issue_date', issued.d, ref(issued.f))
+
+  if (/U\.?\s?S\.?\s+DOLLARS|\bUSD\b|\$/i.test(text)) {
+    const row = rows.find((r) => /U\.?\s?S\.?\s+DOLLARS|\bUSD\b|\$/i.test(r.text))!
+    put('currency', 'USD', `page ${row.page}: "${/U\.?\s?S\.?\s+DOLLARS|\bUSD\b|\$/i.exec(row.text)![0]}"`)
+  } else if (/\bEUR\b|€/.test(text)) {
+    const row = rows.find((r) => /\bEUR\b|€/.test(r.text))!
+    put('currency', 'EUR', `page ${row.page}: "${/\bEUR\b|€/.exec(row.text)![0]}"`)
+  }
+
+  // An amount printed beside its label that cannot be read is said so, never skipped quietly.
+  const amounts = (label: RegExp, what: string) => valuesAfter(doc, label).map((f) => {
+    const m = parseMoney(f.text)
+    if (!m && /^\S*\d/.test(f.text)) out.flags.push({ code: 'unreadable_value', text: `${what} on page ${f.page}: "${f.text}" is not an amount` })
+    return { f, m }
+  }).filter((x): x is { f: Found; m: NonNullable<ReturnType<typeof parseMoney>> } => !!x.m)
+  const due = amounts(/amount\s+due|balance\s+due|total\s+due|invoice\s+total/i, 'amount due')
+  if (due.length) {
+    out.totals.payable = due[0].m.value.toNumber()
+    out.refs!['total:payable'] = `${ref(due[0].f)}${due.length > 1 ? ` (and ${due.length - 1} more place${due.length > 2 ? 's' : ''} on the page)` : ''}`
+    for (const d of due) if (d.m.repaired) repairedNote('amount due', d.f)
+    const other = due.find((d) => !d.m.value.eq(due[0].m.value))
+    if (other) out.flags.push({ code: 'totals_do_not_tie', text: `the amount due is ${due[0].m.value} on page ${due[0].f.page} but ${other.m.value} on page ${other.f.page}` })
+  }
+  const sub = amounts(/sub\s*-?\s*total/i, 'subtotal')[0]
+
+  // Lines: under a header naming quantity, price and total, until the subtotal or amount due.
+  for (const page of doc.pages) {
+    const prow = toRows(page)
+    const hi = prow.findIndex((r) => /quantity|qty/i.test(r.text) && /price/i.test(r.text) && /total|amount/i.test(r.text))
+    if (hi < 0) continue
+    const h = prow[hi]
+    const col = (re: RegExp) => h.frags.find((f) => re.test(f.s))
+    const q = col(/quantity|qty/i), p = col(/price/i), tot = [...h.frags].reverse().find((f) => /total|amount/i.test(f.s))
+    if (!q || !p || !tot) continue
+    const cols = [{ k: 'quantity', c: centre(q) }, { k: 'unit_price', c: centre(p) }, { k: 'amount', c: centre(tot) }]
+    const left = centre(q) - (centre(p) - centre(q))
+    for (const r of prow.slice(hi + 1)) {
+      if (/sub\s*-?\s*total|amount\s+due|invoice\s+total/i.test(r.text)) break
+      const cells: Record<string, Frag[]> = {}
+      for (const f of r.frags) {
+        if (centre(f) < left) continue
+        const k = cols.reduce((b, c) => (Math.abs(c.c - centre(f)) < Math.abs(b.c - centre(f)) ? c : b)).k
+        ;(cells[k] ??= []).push(f)
+      }
+      const amount = cells.amount ? parseMoney(joinFrags(cells.amount)) : null
+      if (!amount) continue
+      const price = cells.unit_price ? parseMoney(joinFrags(cells.unit_price)) : null
+      const qty = cells.quantity ? Number(joinFrags(cells.quantity).replace(/,/g, '')) : NaN
+      const desc = joinFrags(r.frags.filter((f) => centre(f) < left)).replace(/^\d{3,}\s+/, '')
+      const fields: Record<string, string | number> = { description: desc, amount: amount.value.toNumber() }
+      if (Number.isFinite(qty)) fields.quantity = qty
+      if (price) fields.unit_price = price.value.toNumber()
+      out.lines.push({ ref: `${file} page ${page.page}, line under "${h.text.slice(0, 40)}"`, fields })
+      if (amount.repaired || price?.repaired) out.notes!.push(`line amount "${joinFrags(cells.amount ?? [])}" read as ${amount.value} (page ${page.page}; a scan split it)`)
+      if (price && Number.isFinite(qty) && !price.value.times(qty).toDecimalPlaces(2).eq(amount.value)) {
+        out.flags.push({ code: 'totals_do_not_tie', text: `page ${page.page}: ${qty} x ${price.value} is not ${amount.value}` })
+      }
+    }
+  }
+  const linesSum = out.lines.reduce((s, l) => s.plus(l.fields.amount as number), new Decimal(0))
+  if (sub?.m) {
+    out.totals.subtotal = sub.m.value.toNumber()
+    out.refs!['total:subtotal'] = ref(sub.f)
+    if (out.lines.length && !linesSum.eq(sub.m.value)) out.flags.push({ code: 'totals_do_not_tie', text: `the lines add to ${linesSum}, the subtotal says ${sub.m.value}` })
+  }
+  if (due.length && out.lines.length) {
+    const base = sub?.m ? sub.m.value : linesSum
+    const tax = valuesAfter(doc, /\b(sales\s+)?tax\b|freight|shipping/i).map((f) => parseMoney(f.text)).filter(Boolean).reduce((s, m) => s.plus(m!.value), new Decimal(0))
+    if (!base.plus(tax).eq(due[0].m.value)) out.flags.push({ code: 'totals_do_not_tie', text: `subtotal ${base}${tax.isZero() ? '' : ` + tax and freight ${tax}`} is not the amount due ${due[0].m.value}` })
+  }
+  if (money(text) && !out.lines.length) out.flags.push({ code: 'check', text: 'no line table (quantity, price, total) was found' })
+  return out
+}
+
+/** The reader for a document kind. */
+export function readDocument(kind: Kind, doc: PdfText, file: string): Read {
+  if (kind === 'epd') return readEpd(doc, file)
+  if (kind === 'sds') return readSds(doc, file)
+  if (kind === 'invoice') return readInvoiceText(doc, file)
+  return blank()
+}
+
+/**
+ * The file's own OCR layer read the same way, as a second opinion on a scan: a value both read differently is
+ * flagged; a value only one could read is not a disagreement. Repairs the other layer needed become notes.
+ */
+export function compareLayers(primary: Read, second: Read): { flags: Flag[]; notes: string[] } {
+  const flags: Flag[] = []
+  const same = (a: string | number, b: string | number) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.005 : String(a) === String(b))
+  for (const [k, v] of Object.entries(primary.values)) {
+    const o = second.values[k]
+    if (o !== undefined && !same(v, o)) flags.push({ code: 'ocr_layers_disagree', text: `${k}: the local OCR reads ${v}, the file's own OCR layer ${o}` })
+  }
+  for (const [k, v] of Object.entries(primary.totals)) {
+    const o = second.totals[k]
+    if (o !== undefined && !same(v, o)) flags.push({ code: 'ocr_layers_disagree', text: `${k}: the local OCR reads ${v}, the file's own OCR layer ${o}` })
+  }
+  const agreed = [
+    ...Object.entries(primary.values).filter(([k, v]) => second.values[k] !== undefined && same(v, second.values[k])).map(([k]) => k),
+    ...Object.entries(primary.totals).filter(([k, v]) => second.totals[k] !== undefined && same(v, second.totals[k])).map(([k]) => k),
+  ]
+  const unread = second.flags.filter((f) => f.code === 'unreadable_value').map((f) => f.text)
+  const notes = [
+    `the file's own OCR layer, read the same way as a second opinion: agrees on ${agreed.length ? agreed.join(', ') : 'nothing'}` +
+      (flags.length ? `; disagrees on ${flags.length} (flagged)` : '') + (unread.length ? `; could not read ${unread.join('; ')}` : ''),
+    ...(second.notes ?? []).map((n) => `the file's own OCR layer: ${n}`),
+  ]
+  return { flags, notes }
+}
+
+export type { Question }

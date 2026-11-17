@@ -19,6 +19,8 @@ export interface Question {
   covers: string[]
   proposed: string
   reason: string
+  /** A proposed answer for each covered ref, shown to the person; never taken without their answer. */
+  proposals?: Record<string, { value: string; reason: string }>
 }
 export interface Flag {
   code: string
@@ -30,6 +32,13 @@ export interface Read {
   values: Record<string, string | number>
   questions: Question[]
   flags: Flag[]
+  /**
+   * Where each value (and each total, as `total:<name>`) was read: page and label, row and column. Documents
+   * (stage C2) give one for every value; a value without one is a number without a source.
+   */
+  refs?: Record<string, string>
+  /** What the reader did that needs no answer but should be seen (a scan's split amount joined, say). */
+  notes?: string[]
 }
 
 type Roles = Record<string, Proposal<string>>
