@@ -51,12 +51,12 @@ export function classifyDocument(doc: PdfText): Proposal<Kind> {
  * A document recognised but not fully read (its layout is new): one question naming what was not read, so the
  * person supplies it or confirms the layout (C2.6). Nothing missing is ever stated as absent.
  */
-function layoutUnknown(out: Read, file: string, kind: string, missing: string[]): void {
+function layoutUnknown(out: Read, file: string, kind: string, missing: string[], also?: { text: string; covers: string }): void {
   if (!missing.length) return
   out.questions.push({
     code: 'layout_unknown',
-    text: `This ${kind}'s layout is new to the reader: ${missing.join('; ')} could not be read. Give ${missing.length > 1 ? 'them' : 'it'} from the document, or confirm where ${missing.length > 1 ? 'they are' : 'it is'}; the answer is kept for documents like this one.`,
-    covers: missing.map((m) => `${file}: ${m}`),
+    text: `This ${kind}'s layout is new to the reader: ${missing.join('; ')} could not be read.${also ? ` ${also.text}` : ''} Give ${missing.length > 1 ? 'them' : 'it'} from the document, or confirm where ${missing.length > 1 ? 'they are' : 'it is'}; the answer is kept for documents like this one.`,
+    covers: [...missing.map((m) => `${file}: ${m}`), ...(also ? [`${file}: ${also.covers}`] : [])],
     proposed: '',
     reason: 'the fixed rules recognised the document but not where these values sit',
   })
@@ -617,6 +617,11 @@ export function readEpd(doc: PdfText, file: string): Read {
   }
   const asked = new Set(out.questions.map((q) => q.code))
   const missing: string[] = []
+  // Every value an EPD states that was not read is named, so nothing is missed in silence (C2 exit gate, 2026-11-17).
+  if (!out.values.declaration_number) missing.push('the declaration number')
+  if (!out.values.standard) missing.push('the standard it follows (EN 15804 or ISO 21930)')
+  if (!out.values.issue_date) missing.push('the issue date')
+  if (!out.values.valid_until && !out.values.validity_years) missing.push('how long it is valid (the end date or the years)')
   if (!out.values.declared_unit && !asked.has('declared_unit_ton')) missing.push('the declared unit')
   if (!Object.keys(out.values).some((k) => k.startsWith('gwp_')) && !asked.has('gwp_unit') && !asked.has('which_formula')) missing.push('the A1-A3 global warming result')
   layoutUnknown(out, file, 'EPD', missing)
@@ -768,7 +773,12 @@ export function readSds(doc: PdfText, file: string): Read {
   const weighed = lines.filter((l) => l.fields.weight !== 'listed, no weight').length
   if (weightsSeen > weighed) out.flags.push({ code: 'unreadable_value', text: `${weightsSeen - weighed} weight${weightsSeen - weighed > 1 ? 's' : ''} in the composition section did not match an ingredient read` })
   const notRead = out.flags.filter((f) => f.code === 'unreadable_value' || f.code === 'cas_check_digit').map((f) => f.text.replace(/^page \d+: /, ''))
-  layoutUnknown(out, file, 'safety data sheet', lines.length || notRead.length ? notRead : ['its ingredients'])
+  // Part of the composition not read: ingredients with no CAS number or weight may sit beside it, so the person is
+  // asked to confirm the composition in full, not only the values named (WD-40's Mineral Oil, held-out batch 3).
+  const whole = notRead.length
+    ? { text: 'Part of the composition was not read, so an ingredient with no CAS number or weight may be missing too: check every ingredient in section 3.', covers: 'every ingredient in the composition (section 3)' }
+    : undefined
+  layoutUnknown(out, file, 'safety data sheet', lines.length || notRead.length ? notRead : ['its ingredients'], whole)
   const singles = lines.map((l) => l.fields.weight).filter((x): x is number => typeof x === 'number')
   const lows = lines.map((l) => l.fields.weight).map((x) => (typeof x === 'number' ? x : typeof x === 'string' && /^\d/.test(x) ? Number(x.split('-')[0]) : 0))
   const sum = singles.reduce((s, x) => s.plus(x), new Decimal(0))
