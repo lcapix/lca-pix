@@ -41,6 +41,10 @@ export interface Expected {
   file: { root: 'repo' | 'corpus'; path: string; sha256: string }
   /** Held-out files are never read while building; they run once, at the end of stage C2. */
   heldOut: boolean
+  /** Which held-out batch (1: written 2026-11-16 before gate 6; 2: collected after the gate 6 fixes). */
+  heldOutBatch?: number
+  /** How many places in the document do not tie (module totals, GWP split), each to be flagged. */
+  untiedCount?: number
   /** Which of V2's two intakes a person would use for it. */
   intake: 'product' | 'books'
   /** The kind a person would pick on V2's import screen (null: V2 has none for it). */

@@ -1,0 +1,26 @@
+{
+  "id": "heldout2-sds-chevron",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-2/chevron_bright_cut_ah_msds.pdf",
+    "sha256": "de11c4cc4131a583455ca04c26e2d478a73c3cad8af7e1da7772def8b75fc460"
+  },
+  "heldOut": true,
+  "heldOutBatch": 2,
+  "intake": "product",
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 1,
+  "totals": {},
+  "values": {
+    "component:Highly refined mineral oil (C15 - C50)": "70-99"
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "composition_over_100"
+  ],
+  "worked": [
+    "Worked 2026-11-16 overnight from a plain text extraction, first opening: Chevron Bright-Cut Metalworking Fluid AH, AM, NM, SDS 7721, revision 13 (June 21, 2018). Section 3: one component, \"Highly refined mineral oil (C15 - C50)\", CAS column \"Mixture\", 70 - 99 % weight. No CAS number anywhere in the document: the component is keyed by its name."
+  ]
+}

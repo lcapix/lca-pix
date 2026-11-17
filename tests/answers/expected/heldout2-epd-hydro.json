@@ -1,0 +1,43 @@
+{
+  "id": "heldout2-epd-hydro",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-2/hydro_sweden_aluminium_profiles_epd.pdf",
+    "sha256": "c7b2038a9cdac684ec8034e2f015f1d9ac8c87fa91ceab98826e3a2c35a89d4f"
+  },
+  "heldOut": true,
+  "heldOutBatch": 2,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "S-P-07379",
+    "declared_unit": "1 kg",
+    "standard": "EN 15804+A2",
+    "issue_date": "2022-11-17",
+    "valid_until": "2027-11-17",
+    "gwp_total_a1a3_kg:mill finished": 4.15,
+    "gwp_total_a1a3_kg:fabricated": 4.32,
+    "gwp_total_a1a3_kg:friction stir welded": 4.38,
+    "gwp_total_a1a3_kg:friction stir welded with fabrication": 4.55,
+    "gwp_total_a1a3_kg:anodised": 4.81,
+    "gwp_total_a1a3_kg:anodised with fabrication": 4.98,
+    "gwp_total_a1a3_kg:painted": 5.18,
+    "gwp_total_a1a3_kg:painted with fabrication": 5.35
+  },
+  "questions": {
+    "which_formula": 8
+  },
+  "flags": [
+    "module_totals_do_not_tie"
+  ],
+  "notFlags": [],
+  "untiedCount": 13,
+  "worked": [
+    "Worked 2026-11-16 overnight from a plain text extraction and a plain script over it, first opening: EPD International S-P-07379, Hydro Extrusion Sweden aluminium profiles with Hydro low-carbon recycled billet, publication date 2022-11-17 (revision 2024-06-20), validity date 2027-11-17, EN 15804:2012+A2:2019, declared unit 1 kg of aluminium profile plus packaging. Decimal commas throughout.",
+    "Eight product variants, each in its own table (6 to 13): A1-A3 GWP-total 4.15 mill finished, 4.32 fabricated, 4.38 friction stir welded, 4.55 friction stir welded with fabrication, 4.81 anodised, 4.98 anodised with fabrication, 5.18 painted, 5.35 painted with fabrication. Which variant the company buys is a question (one, covering the eight); none is picked silently. Tables 14 to 21 repeat the eight under an \"additional approach to the modelling of process scrap\" (1.92 to 3.26): the main results are 6 to 13.",
+    "Fossil + biogenic + luluc against GWP-total does not tie in 13 places: C4 in twelve tables (fossil 5.97E-04 vs total 5.80E-04; the EPD reports biogenic C4 as zero, footnote *), and A1-A3 of table 9 (4.537 vs 4.55). The anodised tables (10, 11, 18, 19) and table 17 tie."
+  ]
+}

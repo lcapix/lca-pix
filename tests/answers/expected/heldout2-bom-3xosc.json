@@ -1,0 +1,34 @@
+{
+  "id": "heldout2-bom-3xosc",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-2/3xosc_BOM.csv",
+    "sha256": "b6f9c496092de829afd85e8b0ad7617bec9ed1be9c74d4a808fa4e44d46aba78"
+  },
+  "heldOut": true,
+  "heldOutBatch": 2,
+  "intake": "product",
+  "v2Connector": "bom",
+  "kind": "bom",
+  "lines": 29,
+  "roles": {
+    "Qty": "quantity",
+    "Reference": "reference_designators",
+    "Value": "name",
+    "Component/Footprint": "description"
+  },
+  "totals": {
+    "units": 124
+  },
+  "values": {
+    "groups": 2
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "totals_do_not_tie"
+  ],
+  "worked": [
+    "Worked 2026-11-16 overnight with a plain csv read, first opening: the aliqut/3xosc Eurorack oscillator BOM, two boards each under a title row and its own header (#, Reference, Qty, Value, Component/Footprint, Notes; the connector board leaves the fifth header blank): MAIN BOARD 22 lines, 92 parts; CONNECTOR BOARD 7 lines, 32 parts; 124 in all. Every Qty equals its count of reference designators. No part numbers and no prices: none may be invented."
+  ]
+}

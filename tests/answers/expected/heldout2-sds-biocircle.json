@@ -1,0 +1,35 @@
+{
+  "id": "heldout2-sds-biocircle",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-2/biocircle_cutting_coolant_milky_sds_2025.pdf",
+    "sha256": "76223aa55a529b02b7e88f22c26884c7342e829f20aac8d472e432101a2bc9d1"
+  },
+  "heldOut": true,
+  "heldOutBatch": 2,
+  "intake": "product",
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 10,
+  "totals": {},
+  "values": {
+    "cas:122-99-6": "10-25",
+    "cas:68608-26-4": "5-10",
+    "cas:68002-96-0": "3-5",
+    "cas:1310-58-3": "2.5-3",
+    "cas:95-14-7": "1-2.5",
+    "cas:111-46-6": "1-2.5",
+    "cas:53563-70-5": "1-2.5",
+    "cas:68920-66-1": "1-2.5",
+    "cas:55406-53-6": "0.1-0.25",
+    "cas:2634-33-5": "<0.05"
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "composition_over_100"
+  ],
+  "worked": [
+    "Worked 2026-11-16 overnight from a plain text extraction, first opening: Bio-Circle \"Cutting Coolant, milky\", EU REACH SDS, revision 07.04.2025. Section 3.2, ten hazardous ingredients, each a name line with EC/REACH/CAS numbers and a \"Weight fraction\" line below, ranges printed \"≥ 10 - < 25 %\" with decimal commas, kept as \"10-25\"; the last, 1,2-benzisothiazol-3(2H)-one, has \"< 0,05 %\" on the next page. The CAS of sodium petroleum sulfonic acids wraps over two lines (\"68608-\" \"26-4\"). Lower bounds add to 24.6%: no flag. No table header row: a reader that needs a weight column must not call these \"listed, no weight\"."
+  ]
+}

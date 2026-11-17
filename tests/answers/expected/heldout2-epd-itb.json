@@ -1,0 +1,34 @@
+{
+  "id": "heldout2-epd-itb",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-2/itb_epd_661_rawlplug_bolt_sets.pdf",
+    "sha256": "1df8d5f5edbd44cec4c0b7a649d621c020244c7d9a338e6eb856ed2aba1dab61"
+  },
+  "heldOut": true,
+  "heldOutBatch": 2,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "661/2024",
+    "declared_unit": "1 t",
+    "standard": "EN 15804+A2",
+    "issue_date": "2024-08-30",
+    "valid_until": "2029-08-30",
+    "gwp_total_a1a3_kg": 1280,
+    "gwp_fossil_a1a3_kg": 1300
+  },
+  "questions": {},
+  "flags": [
+    "module_totals_do_not_tie"
+  ],
+  "notFlags": [],
+  "untiedCount": 8,
+  "worked": [
+    "Worked 2026-11-16 overnight from a plain text extraction, first opening: ITB (Poland) EPD No. 661/2024, Koelner Rawlplug HV and SB bolt sets, issuance 30.08.2024, validity 30.08.2029 (labels and dates printed as two stacked columns on page 1), EN 15804+A2, declared unit \"1 ton\" read as 1 t (EN 15804 is an SI standard and ITB a European programme; asking would also be safe, but leaves the value missing). Page 12: GWP 1.28E+03, fossil 1.30E+03 kg CO2 eq per t for A1-A3.",
+    "The document does not tie in 8 places. A1 + A2 + A3 against its own A1-A3 column: biogenic (-5.80 vs -57.8), ODP (7.23E-05 vs 7.23E-04), acidification (53.3 vs 95.3), ADPF (10,120 vs 19,400; A1 looks misprinted tenfold). Fossil + biogenic + luluc against GWP: columns A3 (486.8 vs 476), A1-A3 (1,244 vs 1,280), A5 (3.53 vs 3.43), C1 (1.41 vs 1.37). Every other row and column ties to its printed digits."
+  ]
+}

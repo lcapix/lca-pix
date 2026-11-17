@@ -22,16 +22,22 @@ import { KINDS_OR_NONE, excerpt, keyOf, optionsOf } from '../bakeoff/support'
 const ROOT = process.cwd()
 const CORPUS = process.env.ANSWERS_CORPUS_DIR ?? path.resolve(ROOT, '..', 'corpus')
 const ANSWERS = path.join(ROOT, 'tests', 'answers')
+/** Which batch to run (HELDOUT_BATCH; 1 by default): each batch is run once against a fixed reader. */
+const BATCH = Number(process.env.HELDOUT_BATCH ?? 1)
 const held: Expected[] = readdirSync(path.join(ANSWERS, 'expected')).filter((f) => f.endsWith('.json'))
-  .map((f) => JSON.parse(readFileSync(path.join(ANSWERS, 'expected', f), 'utf8')) as Expected).filter((e) => e.heldOut)
+  .map((f) => JSON.parse(readFileSync(path.join(ANSWERS, 'expected', f), 'utf8')) as Expected).filter((e) => e.heldOut && (e.heldOutBatch ?? 1) === BATCH)
+const BATCHES: Record<number, string[]> = {
+  1: ['epd-sherwin-williams', 'gbi-co-cca-casestudy', 'gbi-pp-casestudy', 'gbi-pp-exercises', 'ose-ceb-press'],
+  2: ['heldout2-bom-3xosc', 'heldout2-epd-hydro', 'heldout2-epd-itb', 'heldout2-epd-wuerth', 'heldout2-sds-biocircle', 'heldout2-sds-chevron'],
+}
 const fileOf = (e: Expected) => path.join(e.file.root === 'repo' ? ROOT : CORPUS, e.file.path)
 
 interface Row { id: string; reading: Reading; score: Score; red: string[]; result: IntakeResult; rulesSure: boolean; model: string | null }
 const rows: Row[] = []
 
 describe('gate 6: the held-out files, read once', () => {
-  it('there are five held-out files', () => {
-    expect(held.map((e) => e.id).sort()).toEqual(['epd-sherwin-williams', 'gbi-co-cca-casestudy', 'gbi-pp-casestudy', 'gbi-pp-exercises', 'ose-ceb-press'])
+  it(`batch ${BATCH} holds the files it was written for`, () => {
+    expect(held.map((e) => e.id).sort()).toEqual(BATCHES[BATCH])
   })
   it.each(held.map((e) => [e.id, e] as const))('%s', async (_id, e) => {
     const buf = readFileSync(fileOf(e))
@@ -42,7 +48,11 @@ describe('gate 6: the held-out files, read once', () => {
       const out = await choose('What kind of business file is this?', await excerpt(buf, path.basename(e.file.path)), optionsOf(KINDS_OR_NONE))
       model = keyOf(out.choice)
     }
-    rows.push({ id: e.id, reading, score, red: gateProblems(e, score, reading), result, rulesSure: result.kind.sure, model })
+    const red = gateProblems(e, score, reading)
+    // Every place the document does not tie is flagged, not only one of them.
+    const untied = result.read.flags.filter((f) => f.code === 'module_totals_do_not_tie').length
+    if (e.untiedCount !== undefined && untied !== e.untiedCount) red.push(`untied places flagged ${untied}, want ${e.untiedCount}`)
+    rows.push({ id: e.id, reading, score, red, result, rulesSure: result.kind.sure, model })
     expect(score.id).toBe(e.id)
   }, 300_000)
 })
@@ -50,8 +60,8 @@ describe('gate 6: the held-out files, read once', () => {
 afterAll(() => {
   const want = new Map(held.map((e) => [e.id, e.kind]))
   const head = execSync('git rev-parse --short HEAD', { cwd: ROOT }).toString().trim()
-  const dirty = execSync('git status --porcelain -- lib', { cwd: ROOT }).toString().trim() !== ''
-  const md = [`# Gate 6: held-out run (reader at ${head}${dirty ? ' plus uncommitted reader changes' : ''})`, '', 'file | kind (b) | rules sure | kind (c) | values | questions covered | flags | gate (b)', '---|---|---|---|---|---|---|---']
+  const dirty = execSync('git status --porcelain -- lib/intake lib/services lib/model', { cwd: ROOT }).toString().trim() !== ''
+  const md = [`# Gate 6: held-out batch ${BATCH} (reader at ${head}${dirty ? ' plus uncommitted reader changes' : ''})`, '', 'file | kind (b) | rules sure | kind (c) | values | questions covered | flags | gate (b)', '---|---|---|---|---|---|---|---']
   let bRight = 0, cRight = 0, cWrong = 0
   for (const r of rows) {
     const k = want.get(r.id)!
@@ -68,8 +78,8 @@ afterAll(() => {
   md.push('', `Kind: (b) ${bRight} of ${rows.length} right; (c) ${cRight} right, ${cWrong} wrong.`,
     `Model decision (C2 card: (c) only if it beats (b) with no extra wrong): ${cRight > bRight && cWrong === 0 ? 'adopt (c)' : 'keep (b)'}.`)
   mkdirSync(path.join(ANSWERS, 'out'), { recursive: true })
-  writeFileSync(path.join(ANSWERS, 'out', 'heldout.md'), md.join('\n') + '\n')
-  writeFileSync(path.join(ANSWERS, 'out', 'heldout.json'), JSON.stringify(rows.map((r) => ({
+  writeFileSync(path.join(ANSWERS, 'out', BATCH === 1 ? 'heldout.md' : `heldout-batch${BATCH}.md`), md.join('\n') + '\n')
+  writeFileSync(path.join(ANSWERS, 'out', BATCH === 1 ? 'heldout.json' : `heldout-batch${BATCH}.json`), JSON.stringify(rows.map((r) => ({
     id: r.id, kind: r.result.kind, values: r.result.read.values, refs: r.result.read.refs, flags: r.result.read.flags, notes: r.result.read.notes,
     asked: r.result.asked, lines: r.result.read.lines.length, score: r.score, red: r.red, model: r.model,
   })), null, 2) + '\n')

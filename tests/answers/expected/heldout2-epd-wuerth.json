@@ -1,0 +1,34 @@
+{
+  "id": "heldout2-epd-wuerth",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-2/wuerth_steel_screws_epd_ibu.pdf",
+    "sha256": "392cd7d2b199beca261c1a1a16a42a34331e9e7b77ce70e7b428f2612d339294"
+  },
+  "heldOut": true,
+  "heldOutBatch": 2,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "EPD-AWU-20230570-CBA1-EN",
+    "declared_unit": "1 kg",
+    "standard": "EN 15804+A2",
+    "issue_date": "2024-03-21",
+    "valid_until": "2029-03-20",
+    "gwp_total_a1a3_kg": 3.25,
+    "gwp_fossil_a1a3_kg": 3.32
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "untiedCount": 0,
+  "worked": [
+    "Worked 2026-11-16 overnight from a plain text extraction (pypdfium2), first opening: IBU, Würth steel screws, declared unit 1 kg (weighted average of dowel-type fasteners with thread), issue 21.03.2024, valid to 20.03.2029, EN 15804+A2; page 6 A1-A3 GWP-total 3.25E+00, fossil 3.32E+00, biogenic -7.54E-02, luluc 2.69E-03.",
+    "Fossil + biogenic + luluc ties to GWP-total, to the printed digits, in every column (A1-A3 3.2473 vs 3.25; D -1.6476 vs -1.64 inside 0.0101). No untied flag. The same layout family as the thyssenkrupp EPD (IBU), a new file."
+  ]
+}
