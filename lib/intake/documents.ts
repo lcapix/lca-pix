@@ -190,11 +190,13 @@ const ref = (f: Found, what = f.text) => `page ${f.page}, "${f.label}": ${what}`
 // ── EPD ──────────────────────────────────────────────────────────────────────
 
 const MODULE = /^(A\d(?:\s*[-–]\s*A\d)?|B\d|C\d(?:\/\d)?|D(?:\/\d)?|Total)$/i
+/** A product or formula code heading a column: letters and digits joined by "-", "." or "/" ("RWS8-00005"). */
+const PRODUCT_CODE = /^(?=[A-Z0-9./-]*\d)(?=[A-Z0-9./-]*[A-Z])[A-Z0-9]{2,}(?:[-./][A-Z0-9]+)+$/
 
 interface Column { name: string; cx: number; left: number; right: number }
-interface Cell { printed: Printed | null | undefined; text: string }
+interface Cell { printed: Printed | null | undefined; text: string; split?: boolean }
 export interface ResultRow { label: string; unit: string; cells: Record<string, Cell>; method?: string; y: number }
-export interface ResultTable { page: number; y: number; columns: Column[]; rows: ResultRow[] }
+export interface ResultTable { page: number; y: number; by: 'module' | 'product'; columns: Column[]; rows: ResultRow[] }
 
 /**
  * Results tables: a header line with at least three module columns (A1, A2, A3, A1-A3, C3/1, D, Total, ...).
@@ -206,10 +208,17 @@ export function resultTables(doc: PdfText): ResultTable[] {
   const tables: ResultTable[] = []
   for (const page of doc.pages) {
     const rows = toRows(page)
-    const headers = rows.filter((r) => r.frags.filter((f) => MODULE.test(f.s.trim())).length >= 3)
-    headers.forEach((h, hi) => {
-      const end = hi + 1 < headers.length ? headers[hi + 1].y : page.height
-      const mods = h.frags.filter((f) => MODULE.test(f.s.trim()))
+    // A header: three or more module columns (A1, A2, A3, A1-A3, C3/1, D, Total), or two or more product codes
+    // (an EPD that covers several products or formulas, one column each, totals for its declared boundary).
+    const headers = rows.map((r) => {
+      const mods = r.frags.filter((f) => MODULE.test(f.s.trim()))
+      if (mods.length >= 3) return { r, by: 'module' as const, heads: mods }
+      const codes = r.frags.filter((f) => PRODUCT_CODE.test(f.s.trim()))
+      return codes.length >= 2 ? { r, by: 'product' as const, heads: codes } : null
+    }).filter((x): x is NonNullable<typeof x> => !!x)
+    headers.forEach(({ r: h, by, heads }, hi) => {
+      const end = hi + 1 < headers.length ? headers[hi + 1].r.y : page.height
+      const mods = heads
         .map((f) => ({ name: f.s.trim().replace(/\s+/g, '').replace(/–/g, '-'), cx: centre(f) }))
         .sort((a, b) => a.cx - b.cx)
       const columns: Column[] = mods.map((m, i) => {
@@ -221,21 +230,24 @@ export function resultTables(doc: PdfText): ResultTable[] {
       const body = glueNumbers(page.frags.filter((f) => f.y > h.y + 1 && f.y < end - 1))
       if (!body.length) return
       const bodyRows = toRows({ ...page, frags: body } as PdfPage)
+      // A results line has whole numbers in at least two columns (a footer's "EPD 341" has one).
+      const colOf = (f: Frag) => columns.findIndex((c) => centre(f) >= c.left && centre(f) < c.right)
+      const numbersIn = (r: Row) => new Set(r.frags.filter((f) => centre(f) >= valueLeft && parsePrinted(f.s)).map(colOf)).size
+      const numeric = bodyRows.filter((r) => numbersIn(r) >= 2)
+      if (!numeric.length) return
       // The table's left edge: the leftmost words among the lines within the numbers' span (labels may sit on lines
       // of their own, above and below their numbers; footnotes further down may start further left).
-      // A results line has numbers in at least two columns (a footer's "EPD 341" has one).
-      const colOf = (f: Frag) => columns.findIndex((c) => centre(f) >= c.left && centre(f) < c.right)
-      const numeric = bodyRows.filter((r) => new Set(r.frags.filter((f) => centre(f) >= valueLeft && parsePrinted(f.s)).map(colOf)).size >= 2)
-      if (!numeric.length) return
-      const top = Math.min(...numeric.map((r) => r.y)) - 15, bottom = Math.max(...numeric.map((r) => r.y)) + 15
-      const firstWords = bodyRows.filter((r) => r.y >= top && r.y <= bottom)
+      const spanTop = Math.min(...numeric.map((r) => r.y)) - 15, spanBottom = Math.max(...numeric.map((r) => r.y)) + 15
+      const firstWords = bodyRows.filter((r) => r.y >= spanTop && r.y <= spanBottom)
         .map((r) => [...r.frags].sort((a, b) => a.x - b.x)[0])
         .filter((f) => centre(f) < valueLeft && parsePrinted(f.s) === undefined)
       if (!firstWords.length) return
       const labelX = Math.min(...firstWords.map((f) => f.x))
 
-      // Label lines, then labels (continuations merged).
-      const lines: Array<{ y: number; text: string; frags: Frag[] }> = []
+      // Label lines at the left edge, then labels: a line continues the one above when that one ends in "-" or ","
+      // or leaves a bracket open, when it starts in lower case or "(", or when the line above has no numbers and this
+      // one has them (a label wrapped over its numbers).
+      const lines: Array<{ y: number; text: string; frags: Frag[]; numbers: boolean }> = []
       for (const r of bodyRows) {
         const sorted = [...r.frags].sort((a, b) => a.x - b.x)
         if (Math.abs(sorted[0].x - labelX) > 3) continue
@@ -245,16 +257,33 @@ export function resultTables(doc: PdfText): ResultTable[] {
           if (centre(f) >= valueLeft || f.x - (last.x + last.w) > 2 * Math.min(last.h, 12)) break
           parts.push(f)
         }
-        lines.push({ y: r.y, text: joinFrags(parts), frags: parts })
+        lines.push({ y: r.y, text: joinFrags(parts), frags: parts, numbers: numbersIn(r) >= 1 })
       }
-      const labels: Array<{ top: number; bottom: number; text: string; frags: Frag[] }> = []
+      const open = (t: string) => (t.match(/[[(]/g)?.length ?? 0) > (t.match(/[\])]/g)?.length ?? 0)
+      type Band = { top: number; bottom: number; text: string; frags: Frag[]; numbers: boolean }
+      let labels: Band[] = []
       for (const l of lines) {
         const prev = labels[labels.length - 1]
-        if (prev && l.y - prev.bottom <= 14 && (/[-,]$/.test(prev.text) || /^[a-z(]/.test(l.text))) {
+        const continues = prev && l.y - prev.bottom <= 14 &&
+          (/[-,]$/.test(prev.text) || open(prev.text) || /^[a-z(]/.test(l.text) || (!prev.numbers && l.numbers))
+        if (continues) {
           prev.text = prev.text.endsWith('-') ? prev.text + l.text : `${prev.text} ${l.text}`
           prev.bottom = l.y
           prev.frags.push(...l.frags)
-        } else labels.push({ top: l.y, bottom: l.y, text: l.text, frags: [...l.frags] })
+          prev.numbers = prev.numbers || l.numbers
+        } else labels.push({ top: l.y, bottom: l.y, text: l.text, frags: [...l.frags], numbers: l.numbers })
+      }
+      // Labels centred in their column (not at its left edge) leave most number lines without one: then each number
+      // line anchors its own band, and its label is the words beside it in that band.
+      const covered = numeric.filter((n) => labels.some((l) => n.y >= l.top - 8 && n.y <= l.bottom + 8)).length
+      if (covered < numeric.length / 2) {
+        labels = numeric.map((n, i) => {
+          const top = i > 0 ? (numeric[i - 1].y + n.y) / 2 : n.y - 12
+          const bottom = i + 1 < numeric.length ? (n.y + numeric[i + 1].y) / 2 : n.y + 12
+          const words = body.filter((f) => f.y > top && f.y <= bottom && centre(f) < valueLeft && parsePrinted(f.s) === undefined)
+          const text = toRows({ ...page, frags: words } as PdfPage).map((r) => r.text).join(' ').replace(/-\s+/g, '-')
+          return { top: n.y, bottom: n.y, text, frags: words, numbers: true }
+        })
       }
       const mids = labels.map((l) => (l.top + l.bottom) / 2)
       const typical = median(mids.slice(1).map((c, i) => c - mids[i])) || 20
@@ -273,18 +302,24 @@ export function resultTables(doc: PdfText): ResultTable[] {
           const fs = inBand.filter((f) => centre(f) >= col.left && centre(f) < col.right && centre(f) >= valueLeft)
             .sort((a, b) => Math.round(a.y) - Math.round(b.y) || a.x - b.x)
           if (!fs.length) continue
-          const raw = fs.map((f) => f.s).join('')
-          cells[col.name] = { printed: parsePrinted(raw), text: joinFrags(fs) || raw }
+          // Pieces on several lines make one number only when each upper piece is not a number by itself
+          // ("-1.49E" over "+03"); two whole numbers in one band are two values, and the cell is not read.
+          const lineTexts = toRows({ ...page, frags: fs } as PdfPage).map((r) => r.frags.map((f) => f.s).join(''))
+          const raw = lineTexts.join('')
+          const split = lineTexts.length > 1 && lineTexts.slice(0, -1).some((t) => parsePrinted(t) !== undefined)
+          cells[col.name] = split ? { printed: undefined, text: lineTexts.join(' | '), split: true } : { printed: parsePrinted(raw), text: joinFrags(fs) || raw }
         }
         if (!Object.values(cells).some((x) => x.printed)) return
         const labelEnd = Math.max(...l.frags.map((f) => f.x + f.w))
         const unitFrags = inBand.filter((f) => centre(f) < valueLeft && f.x > labelEnd + 5)
         const unitRows = toRows({ ...page, frags: unitFrags } as PdfPage).map((r) => r.text)
-        const unit = unitRows.join(' ').replace(/CO\s+2/g, 'CO2').replace(/\s+/g, ' ').trim()
+        let unit = unitRows.join(' ').replace(/CO\s+2/g, 'CO2').replace(/\s+/g, ' ').trim()
+        // No unit column: the unit printed in the label's brackets ("... [kg CO2 eq.]", "(kg SO2 eq.)").
+        if (!unit) unit = /[[(]\s*((?:kg|t|tonnes?|g|MJ|kWh|m3|m2|mol)\b[^\])]*)[\])]/i.exec(l.text)?.[1]?.replace(/CO\s+2/g, 'CO2').trim() ?? ''
         const method = [...methods].reverse().find((x) => x.y < c)?.m
         out.push({ label: l.text, unit, cells, y: c, ...(method ? { method } : {}) })
       })
-      if (out.length) tables.push({ page: page.page, y: h.y, columns, rows: out })
+      if (out.length) tables.push({ page: page.page, y: h.y, by, columns, rows: out })
     })
   }
   return tables
@@ -424,6 +459,54 @@ export function readEpd(doc: PdfText, file: string): Read {
       if (!kind && r.method) put('method', r.method, `page ${t.page}: "Impact Assessment Method: ${r.method}"`)
     }
     break
+  }
+  // An EPD covering several products or formulas, one column each: their totals are A1-A3 when the declared boundary
+  // is cradle-to-gate (A1-A3 only). Each formula's GWP is read; which one the company buys is asked, never picked.
+  const a1a3Only = /cradle[-\s]*to[-\s]*gate|A1\s*[-–]\s*A3\s*only/i.test(text)
+  if (!Object.keys(out.values).some((k) => k.startsWith('gwp_'))) {
+    for (const t of tables.filter((x) => x.by === 'product')) {
+      const gwp = t.rows.filter((r) => /global\s+warming|\bGWP\b/i.test(r.label))
+      if (!gwp.length) continue
+      if (!a1a3Only) {
+        out.flags.push({ code: 'check', text: `page ${t.page}: totals per product, but the declared boundary is not A1-A3 only, so they are not read as A1-A3` })
+        break
+      }
+      for (const r of gwp) {
+        const per = kgPer(r.unit)
+        const kind = /\bincl\.?\s+biogenic/i.test(r.label) ? 'gwp_incl_biogenic_a1a3_kg' : 'gwp_a1a3_kg'
+        for (const col of t.columns) {
+          const p = r.cells[col.name]?.printed
+          const key = `${kind}:${col.name}`
+          if (!p || out.values[key] !== undefined) continue
+          if (!per) {
+            out.questions.push({ code: 'gwp_unit', text: `"${r.label}" is given in "${r.unit || 'no unit'}": kg CO2e per what?`, covers: [`${file} page ${t.page} ${r.label}`], proposed: '', reason: 'the unit is not kg or tonne' })
+            continue
+          }
+          put(key, p.value.times(per).toNumber(), `page ${t.page}, row "${r.label}", column ${col.name}: ${p.text} ${r.unit} (cradle-to-gate, A1-A3)`)
+        }
+      }
+      if (t.columns.length > 1) {
+        out.questions.push({
+          code: 'which_formula',
+          text: `This EPD covers ${t.columns.length} products or formulas (${t.columns.map((c) => c.name).join(', ')}): which one does the company buy?`,
+          covers: t.columns.map((c) => `${file} ${c.name}`), proposed: '', reason: 'each has its own figure; one is never picked for the item silently',
+        })
+      }
+      break
+    }
+  }
+  for (const f of valuesAfter(doc, /date\s+of\s+issue|issue\s+date|date\s+issued|issued\s+on/i, { below: true })) {
+    const d = parseDate(f.text, order)
+    if (d && d !== 'ambiguous') { put('issue_date', d, ref(f)); break }
+  }
+  for (const f of valuesAfter(doc, /period\s+of\s+validity|validity\s+period/i, { below: true })) {
+    const m = /(\d+)\s*years?\b/i.exec(f.text)
+    if (m) { put('validity_years', Number(m[1]), ref(f, `${m[1]} years`)); break }
+  }
+  for (const t of tables) {
+    for (const r of t.rows) for (const [col, c] of Object.entries(r.cells)) {
+      if (c.split) out.flags.push({ code: 'check', text: `page ${t.page}, "${r.label}", column ${col}: two values in one row ("${c.text}"), not read` })
+    }
   }
   if (!Object.keys(out.values).some((k) => k.startsWith('gwp_'))) out.flags.push({ code: 'check', text: 'no A1-A3 global warming result was found in a results table' })
   return out

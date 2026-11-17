@@ -78,4 +78,7 @@ describe('joinFrags: pieces of one line', () => {
     expect(joinFrags([{ x: 547.9, y: 108.9, w: 16.4, h: 9, s: '439.' }, { x: 565.7, y: 108.9, w: 9.7, h: 9, s: '55' }])).toBe('439.55')
     expect(joinFrags([{ x: 330, y: 111, w: 35, h: 9, s: 'AMOUNT' }, { x: 369, y: 111, w: 20, h: 9, s: 'DUE' }])).toBe('AMOUNT DUE')
   })
+  it('keeps a narrow word gap between words (Sherwin-Williams EPD: "Declared" and "Unit:" 1.2 pt apart at 8 pt)', () => {
+    expect(joinFrags([{ x: 78.5, y: 601.9, w: 29.6, h: 8, s: 'Declared' }, { x: 109.3, y: 601.9, w: 16, h: 8, s: 'Unit:' }])).toBe('Declared Unit:')
+  })
 })

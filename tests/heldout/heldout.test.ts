@@ -1,6 +1,6 @@
 /**
  * Gate 6 (04-intake.md; the C2 card): the held-out files, read once by the reader committed as aeb7693 before
- * their readings were written. The same gates as C1 and C2; then the model decision again: (b) the rules alone,
+ * their readings were written (first run: tests/answers/out/heldout-first-run.md; the report names the reader). The same gates as C1 and C2; then the model decision again: (b) the rules alone,
  * (c) the rules first and the local model only where the rules are not sure of the kind ("none" allowed).
  * The asserts check that every file was read and scored, never that it passed: this run measures, it does not tune.
  * Results: tests/answers/out/heldout.md and heldout.json.
@@ -10,6 +10,7 @@
 import { afterAll, describe, expect, it } from 'vitest'
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { execSync } from 'node:child_process'
 import type { Expected, Reading, Score } from '@/lib/answers/types'
 import { scoreReading } from '@/lib/answers/score'
 import { gateProblems } from '@/lib/answers/gate'
@@ -48,7 +49,9 @@ describe('gate 6: the held-out files, read once', () => {
 
 afterAll(() => {
   const want = new Map(held.map((e) => [e.id, e.kind]))
-  const md = ['# Gate 6: held-out run (reader aeb7693)', '', 'file | kind (b) | rules sure | kind (c) | values | questions covered | flags | gate (b)', '---|---|---|---|---|---|---|---']
+  const head = execSync('git rev-parse --short HEAD', { cwd: ROOT }).toString().trim()
+  const dirty = execSync('git status --porcelain -- lib', { cwd: ROOT }).toString().trim() !== ''
+  const md = [`# Gate 6: held-out run (reader at ${head}${dirty ? ' plus uncommitted reader changes' : ''})`, '', 'file | kind (b) | rules sure | kind (c) | values | questions covered | flags | gate (b)', '---|---|---|---|---|---|---|---']
   let bRight = 0, cRight = 0, cWrong = 0
   for (const r of rows) {
     const k = want.get(r.id)!

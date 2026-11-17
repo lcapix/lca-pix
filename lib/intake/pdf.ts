@@ -133,7 +133,11 @@ export function ocrToPdfText(ocr: OcrResult, restricted: boolean): PdfText {
   }
 }
 
-/** Join fragments left to right: no space where they touch (a word split in two), a space where there is a gap. */
+/**
+ * Join fragments left to right. Between words, a gap of more than a tenth of the type size is a space (the
+ * Sherwin-Williams EPD sets "Declared" and "Unit:" 0.15 apart). Inside a number ("439." then "55", "202" then "7")
+ * pieces up to a fifth apart are one word: a scan's OCR layer splits numbers there (Grainger's copier, 0.155).
+ */
 export function joinFrags(frags: Frag[]): string {
   const sorted = [...frags].sort((a, b) => a.x - b.x)
   let out = ''
@@ -141,7 +145,8 @@ export function joinFrags(frags: Frag[]): string {
   for (const f of sorted) {
     const gap = f.x - end
     const size = Math.min(f.h, 12)
-    if (out && gap > size * 0.2) out += ' '
+    const inNumber = /[\d.,]$/.test(out) && /^[\d.,]/.test(f.s)
+    if (out && gap > size * (inNumber ? 0.2 : 0.1)) out += ' '
     out += f.s
     end = Math.max(end, f.x + f.w)
   }
