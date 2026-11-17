@@ -215,4 +215,15 @@ describe('stage C2.8: the local model proposes printed values, shown in the ques
     const down = await intake(buf, 'loctite.pdf', { ...fresh(), proposeValue: async () => { throw new Error('services not running') } })
     expect(down.asked.flatMap((q) => Object.keys(q.proposals ?? {}))).toEqual([])
   })
+  it('C2.9, narrowed: a GWP result and the declared unit get no proposal; the model is never asked about them', async () => {
+    const asked: string[] = []
+    const scs = await intake(readFileSync(files[1]), 'scs.pdf', { ...fresh(), proposeValue: async (o, _q, _e, options) => { asked.push(o.type); return options[0] } })
+    const open = (scs.read.open ?? []).map((o) => o.type)
+    expect(open).toEqual(expect.arrayContaining(['gwp', 'unit']))
+    expect(asked).not.toContain('gwp')
+    expect(asked).not.toContain('unit')
+    const proposed = scs.asked.flatMap((q) => Object.keys(q.proposals ?? {}))
+    expect(proposed.some((c) => /global warming|declared unit/.test(c))).toBe(false)
+    expect(proposed.length).toBeGreaterThan(0)
+  })
 })

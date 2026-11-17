@@ -53,6 +53,11 @@ export interface Expected {
    * of the document's own.
    */
   otherFigures?: Record<string, number[]>
+  /**
+   * A second CAS number printed for one ingredient (C2.9): its key, and the key the ingredient's weight is kept under.
+   * Used to score a proposal for it; the gate's values are unchanged.
+   */
+  sameIngredient?: Record<string, string>
   /** For a table in a new layout: the person's answer to confirm_columns, worked by hand before the run. */
   confirmColumns?: { kind: string; roles: Record<string, string> }
   /** Which of V2's two intakes a person would use for it. */

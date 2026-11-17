@@ -25,6 +25,10 @@
   ],
   "worked": [
     "Worked 2026-11-17 from a plain text extraction, first opening: WD-40 Specialist Dry Lube, Canadian WHMIS 2022/GHS SDS (supported family: a 16-section sheet with a composition table), section 3: Heptane, CAS 64742-49-0 and 142-82-5 (two numbers for one ingredient), 70-80%; Propane Propellant 74-98-6, 10-20%; Mineral Oil, Proprietary, 1-5%; \"*Actual concentration is withheld as a trade secret\".",
-    "Three ingredients, not four: heptane counted twice would add the lower bounds to 151% and raise a false over-100 flag; once, they add to 81%."
-  ]
+    "Three ingredients, not four: heptane counted twice would add the lower bounds to 151% and raise a false over-100 flag; once, they add to 81%.",
+    "Added 2026-11-17 after the C2.8 proposals run (this file is seen), by the C2.9 rule: page 2 prints Heptane with two CAS numbers, 64742-49-0 and 142-82-5 on the next row, and one weight (70-80%). The second number is kept as the same ingredient (sameIngredient); the gate values are unchanged."
+  ],
+  "sameIngredient": {
+    "cas:142-82-5": "cas:64742-49-0"
+  }
 }

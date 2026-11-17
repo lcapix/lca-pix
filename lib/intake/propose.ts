@@ -4,7 +4,7 @@
  * quantities with a unit, standards, figures on GWP rows, weights near the CAS number), taken from the same rows it is
  * shown as evidence. It picks one, says "none of these", or is unsure. The pick goes in the question that names the
  * value, with its page, and is never taken: the reading is the same with or without it. A pick not found printed on
- * its page is dropped.
+ * its page is dropped. Narrowed in step C2.9 to the kinds in `PROPOSED`.
  */
 import { allRows, type PdfText, type Row } from './pdf'
 import type { OpenValue, Read } from './read'
@@ -12,6 +12,13 @@ import { parseDate, parsePrinted, quantityUnit, standardOf, weightOf } from './d
 
 /** The model's typed choice for one open value: one of `options`, or null when it is unsure. */
 export type Chooser = (open: OpenValue, question: string, evidence: string, options: string[]) => Promise<string | null>
+
+/**
+ * The kinds proposed (step C2.9, narrowed after the C2.8 bake-off): strings of a kind of their own. A GWP result and
+ * the declared unit get no proposal: on the seen files every pick for them was a wrong figure from a page full of
+ * numbers of the same shape (a grid factor, "GWP 100", the frame's mass).
+ */
+export const PROPOSED: ReadonlyArray<OpenValue['type']> = ['weight', 'code', 'date', 'validity', 'standard']
 
 /** Lets the model say that no option is the value; never shown as a proposal. */
 export const NONE = 'none of these'
@@ -110,7 +117,7 @@ export interface ProposalLog {
 export async function proposeValues(doc: PdfText, read: Read, choose: Chooser): Promise<ProposalLog[]> {
   const rows = allRows(doc)
   const log: ProposalLog[] = []
-  for (const o of read.open ?? []) {
+  for (const o of (read.open ?? []).filter((x) => PROPOSED.includes(x.type))) {
     const shown: Row[] = []
     let length = 0
     for (const r of evidenceRows(o, rows)) {

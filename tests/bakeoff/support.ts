@@ -5,7 +5,9 @@
 import * as XLSX from 'xlsx'
 import { readRows } from '@/lib/intake/table'
 import { allRows, ocrToPdfText, readPdfText } from '@/lib/intake/pdf'
-import { ocrPdf, UNSURE } from '@/lib/services/client'
+import { choose, ocrPdf, UNSURE } from '@/lib/services/client'
+import { NONE } from '@/lib/intake/propose'
+import type { ProposalCall } from '@/lib/answers/proposals'
 
 export const KINDS: Record<string, string> = {
   bom: 'a bill of materials or parts list for a product', distributor_order: "a distributor's order or cart: parts bought for one order",
@@ -66,3 +68,14 @@ export async function excerpt(buf: Buffer, name: string): Promise<string> {
 
 /** For files that may be no business record at all (the held-out run): the kinds plus "none". */
 export const KINDS_OR_NONE: Record<string, string> = { ...KINDS, none: 'none of these: instructions, a manual or course notes, an empty or missing page' }
+
+/** The model through the services as the intake's `proposeValue` hook, each call recorded by the open value's key (C2.8, C2.9). */
+export function recordingChooser(calls: Map<string, ProposalCall>) {
+  return async (o: { key: string }, question: string, evidence: string, options: string[]) => {
+    const t = Date.now()
+    const c = await choose(question, evidence, options)
+    const pick = c.choice === UNSURE || c.choice === NONE ? null : c.choice
+    calls.set(o.key, { options: options.length - 1, pick, ms: Date.now() - t })
+    return pick
+  }
+}
