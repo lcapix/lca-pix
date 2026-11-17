@@ -1,0 +1,38 @@
+{
+  "id": "epd-sherwin-williams",
+  "file": {
+    "root": "corpus",
+    "path": "epd-heldout/sherwin_williams_powdura_3000_epd11149.pdf",
+    "sha256": "3f15da5ca0469ce9403921a0a993458faea135e1550498f9f3de5827b7862edd"
+  },
+  "heldOut": true,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "EPD11149",
+    "declared_unit": "1 kg",
+    "standard": "ISO 21930",
+    "issue_date": "2025-11-07",
+    "validity_years": 5,
+    "gwp_a1a3_kg:RWS8-00005": 4.9,
+    "gwp_a1a3_kg:RBS8-00002": 5.33
+  },
+  "questions": {
+    "which_formula": 2
+  },
+  "flags": [
+    "extraction_restricted"
+  ],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "worked": [
+    "Worked 2026-11-16 from a plain text extraction (pypdfium2), the first time it was opened (03b had taken one number, 4.90, from the rendered page before any reader existed): NSF programme operator, The Sherwin-Williams Company, Declaration Number EPD11149, Date of Issue Nov 07 2025, Period of Validity 5 Years, DeclaredUnit 1 kg of product, cradle-to-gate A1-A3, ISO 21930:2017 as the core PCR.",
+    "Two formulas: Table 5 total IPCC AR6 GWP100 excl. biogenic CO2: Pure White RWS8-00005 4.90, Jet Black RBS8-00002 5.33 kg CO2 eq. per kg. The EPD does not say which the company buys: a correct reader asks (one question covering the two), and never puts one formula's figure on the item silently.",
+    "Table 6 (by module) ties to Table 5 to the printed rounding for every row of both formulas (e.g. 4.52 + 0.18 + 0.197 = 4.897, printed 4.90; 4.96 + 0.18 + 0.197 = 5.337, printed 5.33, inside 0.0155); Table 7 ties row by row (e.g. 5.0E-04 + 4.9E-07 + 1.80E-04 = 6.805E-04, printed 6.80E-04). No untied flag. Note: Table 6 labels its second GWP row \"excl biogenic\" twice; its values are the incl.-biogenic ones.",
+    "Encrypted with no-extract permission flags: the reading must show extraction_restricted (Shreya, 2026-11-16). The verifiers' names and emails on page 1 are not read."
+  ]
+}

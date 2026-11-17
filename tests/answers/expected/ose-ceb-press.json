@@ -1,0 +1,22 @@
+{
+  "id": "ose-ceb-press",
+  "file": {
+    "root": "corpus",
+    "path": "openhw/ose_ceb_press_bom.html",
+    "sha256": "eb38d9ee141d773038b2eb5fda83d71df6ee1c306f9be04ef393ebbad9faef64"
+  },
+  "heldOut": true,
+  "intake": "product",
+  "v2Connector": null,
+  "kind": "none",
+  "lines": 0,
+  "totals": {},
+  "values": {},
+  "questions": {},
+  "flags": [],
+  "notFlags": [],
+  "worked": [
+    "Worked 2026-11-16 with a plain HTML parse, first opening: the saved page is the Open Source Ecology wiki's \"CEB Press/BOM\" with \"There is currently no text in this page.\" No table at all. The BOM the corpus note promised was never captured.",
+    "A \"none\" kind: not a business record of any intake kind. A correct reader reads nothing from it and invents nothing (no lines, no rates, no quantities from instructional text)."
+  ]
+}

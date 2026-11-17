@@ -54,7 +54,8 @@ export function scoreReading(expected: Expected, reading: Reading): Score {
     id: expected.id,
     reader: reading.reader,
     outcome: reading.outcome,
-    kindRight: reading.kind === expected.kind,
+    // kind "none": a file that is no business record (instructions, an empty page); right when nothing is recognised.
+    kindRight: reading.kind === expected.kind || (expected.kind === 'none' && reading.kind === null),
     linesRead: reading.linesRead,
     linesExpected: lines,
     recall: lines ? Math.round((Math.min(reading.linesRead, lines) / lines) * 1000) / 1000 : null,

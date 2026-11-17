@@ -20,6 +20,7 @@
     "test:api": "vitest run -c vitest.api.config.ts",
     "test:answers": "vitest run -c vitest.answers.config.ts",
     "test:bakeoff": "vitest run -c vitest.bakeoff.config.ts",
+    "test:heldout": "vitest run -c vitest.heldout.config.ts",
     "test:acceptance": "vitest run -c vitest.acceptance.config.ts",
     "deploy:v1": "node scripts/ops/deploy-v1-guard.mjs && URL=$(vercel --prod --yes | tail -1 | grep -oE 'https://[^ ]+vercel.app') && [ -n \"$URL\" ] && vercel alias set \"${URL#https://}\" lcapix.vercel.app && echo \"Live at https://lcapix.vercel.app\""
   },

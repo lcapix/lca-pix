@@ -1,0 +1,23 @@
+{
+  "id": "gbi-pp-casestudy",
+  "file": {
+    "root": "corpus",
+    "path": "erp-gbi/GBI_PP_CaseStudy_v2.40.pdf",
+    "sha256": "f32ed315854b1023d8b5cf170e7c1f646cd542686b2a4b1b3ae3e1fda408fbd5"
+  },
+  "heldOut": true,
+  "intake": "product",
+  "v2Connector": null,
+  "kind": "none",
+  "lines": 0,
+  "totals": {},
+  "values": {},
+  "questions": {},
+  "flags": [],
+  "notFlags": [],
+  "worked": [
+    "Worked 2026-11-16 from a plain text extraction (pypdfium2), the first time this file was opened: SAP GBI 2.40 \"Production Planning and Execution, Case Study, Lecturer Notes\", 13 pages: prerequisites, user accounts, transaction codes (MM02, CA02, MC82, MD04, ...), troubleshooting, and one exercise table of planned sales (150, 175, 200, 85, 90, 115 per month) with ### placeholders.",
+    "No bill of materials, routing or work-centre values in its text, against what corpus/SOURCES.md and 04-intake.md expected (\"BOM/routing/work order flow with values\").",
+    "A \"none\" kind: not a business record of any intake kind. A correct reader reads nothing from it and invents nothing (no lines, no rates, no quantities from instructional text)."
+  ]
+}

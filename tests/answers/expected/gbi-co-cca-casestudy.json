@@ -1,0 +1,23 @@
+{
+  "id": "gbi-co-cca-casestudy",
+  "file": {
+    "root": "corpus",
+    "path": "erp-gbi/GBI_CO-CCA_CaseStudy_v2.40.pdf",
+    "sha256": "4b75cfe3437fa7589da276a8b25c0b54f9e0e5f7a0ce82997fd80c1c7390aa9c"
+  },
+  "heldOut": true,
+  "intake": "product",
+  "v2Connector": null,
+  "kind": "none",
+  "lines": 0,
+  "totals": {},
+  "values": {},
+  "questions": {},
+  "flags": [],
+  "notFlags": [],
+  "worked": [
+    "Worked 2026-11-16 from a plain text extraction, first opening: SAP GBI 2.40 \"Cost Center Accounting, Case Study, Lecturer Notes\", 14 pages: the values students should reach (activity prices 45.00 USD for A### and 50.00 USD for M###; Assembly 15 employees, expenses 150,000, assessed 90,000, allocated 30,000, planned activity 6,000; a KP06 table of plan costs per cost centre and cost element), keyed to ### placeholders and with the document's own typos (\"30,0000\").",
+    "An exercise answer key for a fictional company, not a plant's cost-centre records: its rates must not become the company's work-centre rates.",
+    "A \"none\" kind: not a business record of any intake kind. A correct reader reads nothing from it and invents nothing (no lines, no rates, no quantities from instructional text)."
+  ]
+}

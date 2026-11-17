@@ -1,0 +1,23 @@
+{
+  "id": "gbi-pp-exercises",
+  "file": {
+    "root": "corpus",
+    "path": "erp-gbi/GBI_PP_Exercises_v2.40.pdf",
+    "sha256": "e93e543da1a8900c359ccee00dfef5e1fa0578a3b40478cbfefe7f20f513385e"
+  },
+  "heldOut": true,
+  "intake": "product",
+  "v2Connector": null,
+  "kind": "none",
+  "lines": 0,
+  "totals": {},
+  "values": {},
+  "questions": {},
+  "flags": [],
+  "notFlags": [],
+  "worked": [
+    "Worked 2026-11-16 from a plain text extraction, first opening: SAP GBI 2.40 PP exercises 1 to 6, 14 pages: menu paths to display a stock list, a BOM, a multi-level BOM, a routing, the Engineering Workbench and work centre ASSY1000. The BOM and routing appear only as screenshots; the numbers in the text are worked examples (Lot size 10; 100 EA, base quantity 1, 2 splits, 7 MIN setup and labour; \"(((7 * 100) / 1) / 2) = 350\").",
+    "No bill of materials or routing in its text.",
+    "A \"none\" kind: not a business record of any intake kind. A correct reader reads nothing from it and invents nothing (no lines, no rates, no quantities from instructional text)."
+  ]
+}
