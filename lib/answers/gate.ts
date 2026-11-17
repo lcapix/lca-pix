@@ -58,6 +58,28 @@ function namedBy(key: string): RegExp {
 const same = (a: string | number, b: string | number) =>
   typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.005 : String(a).trim() === String(b).trim()
 
+/** An option's own caption: the cover without the file name and the page reference the reader adds. */
+const captionOf = (cover: string) =>
+  cover.replace(/^.*?\.(?:pdf|csv|tsv|xlsx?|png|jpe?g|tiff?)\s+/i, '').replace(/^page\s+\d+\s*/i, '').replace(/\s+/g, ' ').trim().toLowerCase()
+
+/**
+ * Whether a "which one?" question covers a variant's value (C2 exit gate, tightened 2026-11-17 after batch 5): the
+ * reader holds the variant's figure under some option's key, and that option's caption differs from every other
+ * option's. A variant whose figure was not read is carried by no option, so no pick could give it.
+ */
+function pickable(key: string, want: string | number, r: Reading, formulas: AskedQuestion[]): boolean {
+  const base = key.split(':')[0]
+  const held = Object.entries(r.values).filter(([rk, rv]) => rk.includes(':') && rk.split(':')[0] === base && same(want, rv))
+  return held.some(([rk]) => {
+    const sub = rk.slice(rk.indexOf(':') + 1)
+    const carries = new RegExp(`(?:^|\\W)${esc(sub)}(?!\\d)`, 'i')
+    return formulas.some((q) => {
+      const captions = q.covers.map(captionOf)
+      return q.covers.some((c, i) => carries.test(c) && captions[i] !== '' && captions.filter((x) => x === captions[i]).length === 1)
+    })
+  })
+}
+
 /**
  * The C2 exit gate from 2026-11-17 (06): a file is read correctly or asked honestly, with no false statement and
  * no silent miss. Empty when the reading passes. `untied` is how many untied places the reader flagged; `forbid`
@@ -66,9 +88,10 @@ const same = (a: string | number, b: string | number) =>
 export function honestProblems(e: Expected, s: Score, r: Reading, asked: AskedQuestion[], untied: number, forbid: string[] = []): string[] {
   const out: string[] = []
   const whole = asked.some((q) => WHOLE_FILE.includes(q.code))
-  const named = (re: RegExp) => asked.some((q) => re.test(q.text) || q.covers.some((c) => re.test(c)))
-  const formula = asked.some((q) => q.code === 'which_formula')
-  const covered = (key: string) => whole || named(namedBy(key)) || (formula && key.startsWith('gwp_'))
+  // A "which one?" question asks for a pick, not a value: it never names one by its wording.
+  const named = (re: RegExp) => asked.some((q) => q.code !== 'which_formula' && (re.test(q.text) || q.covers.some((c) => re.test(c))))
+  const formulas = asked.filter((q) => q.code === 'which_formula')
+  const covered = (key: string) => whole || named(namedBy(key)) || (key.startsWith('gwp_') && pickable(key, e.values[key], r, formulas))
   const unread = Object.keys(e.values).filter((k) => r.values[k] === undefined)
   const openAndNamed = (test: (k: string) => boolean) => {
     const ks = Object.keys(e.values).filter(test)
