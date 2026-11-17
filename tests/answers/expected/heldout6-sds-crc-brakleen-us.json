@@ -1,0 +1,34 @@
+{
+  "id": "heldout6-sds-crc-brakleen-us",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-6/crc_msds_en_1003700.pdf",
+    "sha256": "34af9b8b022b0a29fc45f09443739d7d3ec837e5d193da68c744a5c9a992cb18"
+  },
+  "heldOut": true,
+  "heldOutBatch": 6,
+  "supported": true,
+  "intake": "product",
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 5,
+  "totals": {},
+  "values": {
+    "cas:64742-49-0": "30-60",
+    "cas:426260-76-6": "10-30",
+    "cas:142-82-5": "10-30",
+    "cas:67-63-0": "5-10",
+    "cas:64742-89-8": "3-7"
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "composition_over_100",
+    "cas_check_digit"
+  ],
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a csv read) and plain scripts over them, first opening; the reader was not run on this file. CRC Brakleen Brake Parts Cleaner, Non-Chlorinated, 1 Gal (product code 1003700), US SDS to 29 CFR 1910.1200 (HCS), issue date 2/19/2025, 15 pages, from crcindustries.com: supported family (US, a composition table with name, CAS and % columns).",
+    "Section 3.2, Mixtures, five rows with 'CAS-No.:' before each number and a % column: naphtha (petroleum), hydrotreated light 64742-49-0 30 - 60; heptane, branched, cyclic and linear 426260-76-6 10 - 30; heptane, n-heptane 142-82-5 10 - 30; propan-2-ol 67-63-0 5 - 10; solvent naphtha (petroleum), light aliph. 64742-89-8 3-7 (printed without spaces). Each CAS check digit valid (checked by a script). Five separate ingredients (the two heptanes are different substances, each with its own weight).",
+    "Lower bounds add to 58%: no 'over 100%' flag. The sheet says identity and/or percentage of some components is withheld as a trade secret (page 2): nothing beyond the five rows may be invented."
+  ]
+}

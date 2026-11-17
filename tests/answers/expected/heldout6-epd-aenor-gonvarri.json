@@ -1,0 +1,36 @@
+{
+  "id": "heldout6-epd-aenor-gonvarri",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-6/aenor_globalepd_en15804_168_gonvarri_coil.pdf",
+    "sha256": "466eb08b2c587bd9a706a0eff93e96961f6e01cd8d89b6e2808bbc24100fa9f3"
+  },
+  "heldOut": true,
+  "heldOutBatch": 6,
+  "supported": false,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "GlobalEPD EN15804-168 rev1",
+    "declared_unit": "1 t",
+    "standard": "EN 15804+A2",
+    "issue_date": "2025-09-18",
+    "valid_until": "2030-09-17",
+    "gwp_total_a1a3_kg": 678,
+    "gwp_fossil_a1a3_kg": 675
+  },
+  "questions": {},
+  "flags": [
+    "module_totals_do_not_tie"
+  ],
+  "notFlags": [],
+  "untiedCount": 1,
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a csv read) and plain scripts over them, first opening; the reader was not run on this file. AENOR GlobalEPD, a programme operator no batch has used (new layout): Gonvarri Barcelona, Hot Dip Galvanized Steel Coil with low emissions, 18 pages (page 18 has no text: an image page). Cover: Publication date 2025-09-18, Modification date 2025-12-16, Validity date 2030-09-17, Registration number: GlobalEPD EN15804-168 rev1 (the same string in every page footer); EN 15804:2012+A2:2019. The issue date is the publication date (validity runs five years from it); the modification date is the revision's, not the issue.",
+    "Section 3.2: the declared unit is 1 metric tonne (1 t). Page 12, Environmental Impacts, one A1-A3 column then A4 to D (B modules NR): GWP-total 6.78E+02, GWP-fossil 6.75E+02, GWP-biogenic 3.63E+00, GWP-luluc 5.14E-01 kg CO2 eq. One product, one results table: no variant, no which_formula.",
+    "Ties checked by a plain script within printed rounding (half a unit of each printed last digit, summed): A1-A3 does NOT tie, 675 + 3.63 + 0.514 = 679.144 against 678 (gap 1.144, tolerance 1.0055); C1, C2, C3, C4 and D tie. One untied place, so module_totals_do_not_tie is expected once."
+  ]
+}

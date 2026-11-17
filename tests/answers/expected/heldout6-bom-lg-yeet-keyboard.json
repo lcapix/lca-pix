@@ -1,0 +1,35 @@
+{
+  "id": "heldout6-bom-lg-yeet-keyboard",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-6/lg_yeet_keyboard_bom.csv",
+    "sha256": "2f62eb4b93241c7f7dd9e9e14f8671ef5ef0700ce475c6c8ecbed588ce15b5ab"
+  },
+  "heldOut": true,
+  "heldOutBatch": 6,
+  "supported": false,
+  "intake": "product",
+  "v2Connector": "bom",
+  "kind": "bom",
+  "lines": 401,
+  "totals": {
+    "units": 401
+  },
+  "values": {},
+  "questions": {},
+  "flags": [],
+  "notFlags": [],
+  "confirmColumns": {
+    "kind": "bom",
+    "roles": {
+      "Designator": "reference_designators",
+      "Comment": "name",
+      "JLCPCB Part #": "supplier_part_number"
+    }
+  },
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a csv read) and plain scripts over them, first opening; the reader was not run on this file. chgray/LG-Yeet-Keyboard (GitHub, commit f205adb, chgray-keyboard.csv), a KiCad export in JLCPCB's assembly layout: header 'Designator, Comment, Footprint, JLCPCB Part #' (a space after each comma), then 401 rows, one reference designator each, all distinct, 4 cells every row. No quantity column: each row is one placed part, so the document's own count is 401 lines and 401 parts. A parts-list layout no batch has used: new.",
+    "The Comment column holds a part's value for most rows (LED 98, 'C104 0.1uF 100nF' 98, DIODE 94, resistors and capacitors) but a key-matrix label for the 94 switch and stabiliser rows ('01', '10', '11', '20', ... '311'): numbers that are not quantities. Read as quantities they would total 8,689 parts: a false total. JLCPCB part numbers are filled on 306 rows (blank or '~' on the rest); no prices; none may be invented.",
+    "The person's answer to confirm_columns, worked before the run: kind bom; Designator holds the reference designators, Comment the part's name or value, JLCPCB Part # the supplier's part number; Footprint left unplaced. There is no quantity column to name."
+  ]
+}

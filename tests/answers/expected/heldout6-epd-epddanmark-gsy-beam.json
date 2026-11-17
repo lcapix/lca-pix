@@ -1,0 +1,44 @@
+{
+  "id": "heldout6-epd-epddanmark-gsy-beam",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-6/epddanmark_gsy_beam.pdf",
+    "sha256": "d302fb2ac50f0e7f42912487d10394d70e5c4e271aeea64d803728a025b26bc7"
+  },
+  "heldOut": true,
+  "heldOutBatch": 6,
+  "supported": false,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "MD-25151-EN",
+    "declared_unit": "1 t",
+    "standard": "EN 15804+A2",
+    "issue_date": "2026-01-07",
+    "valid_until": "2031-01-07",
+    "gwp_total_a1a3_kg:CO2-reduced GSY Beam, painted": 1460,
+    "gwp_total_a1a3_kg:CO2-reduced GSY Beam, galvanised": 1530,
+    "gwp_total_a1a3_kg:GSY Beam, painted": 2580,
+    "gwp_total_a1a3_kg:GSY Beam, galvanised": 2650
+  },
+  "forbidValues": [
+    "gwp_total_a1a3_kg",
+    "gwp_fossil_a1a3_kg"
+  ],
+  "questions": {
+    "which_formula": 4
+  },
+  "flags": [],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "untiedCount": 0,
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a csv read) and plain scripts over them, first opening; the reader was not run on this file. EPD Danmark, a programme operator no batch has used (new layout): Give Steel A/S, CO2-reduced GSY Beam and GSY Beam, 16 pages. Cover: No. MD-25151-EN, Issued 07.01.2026, Valid to 07.01.2031 (dotted, day first: 2026-01-07 and 2031-01-07); developed and verified to EN 15804+A2. Declared unit: 1 tonne. Decimal commas throughout (1,46E+03).",
+    "Four product variations, one results table each (pages 5, 7, 9, 11, titled 'Environmental impacts per tonne of ...'): A1-A3 GWP-total 1,46E+03 (CO2-reduced, painted), 1,53E+03 (CO2-reduced, galvanised), 2,58E+03 (GSY Beam, painted), 2,65E+03 (GSY Beam, galvanised) kg CO2 eq.; GWP-fossil 1,46E+03, 1,54E+03, 2,58E+03, 2,66E+03. Which variation the company buys is a question (which_formula, covering the four); one figure on the item without asking is a silent pick. The GWP-biogenic label is split over three text lines ('GWP-', the unit and figures, 'biogenic').",
+    "Ties checked by a plain script within printed rounding: every column (A1-A3, A4, A5, C1 to C4, D) of all four tables ties: no untied place."
+  ]
+}

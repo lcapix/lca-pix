@@ -4,6 +4,9 @@
  * the C2 exit gate set 2026-11-17 (06: read correctly or asked honestly, no false statement, no silent miss), with
  * 04's gates 1 to 5 ("read correctly") reported beside it as the measure; then the model decision: (b) the rules
  * alone, (c) the rules first and the local model only where the rules are not sure of the kind ("none" allowed).
+ * From C2.9 the local model's proposals (narrowed: weights, declaration numbers, dates, validity, standards) are on
+ * in the same single run and scored by lib/answers/proposals (every proposal shown counts; one for a value the hand
+ * reading does not hold is wrong). A proposal cannot change the reading; one in the values would be a must-never.
  * The asserts check that every file was read and scored, never that it passed: this run measures, it does not tune.
  * Results: tests/answers/out/heldout.md (batch 1) or heldout-batchN.md, with .json beside.
  *
@@ -20,7 +23,10 @@ import { gateProblems, honestProblems } from '@/lib/answers/gate'
 import { readWithIntake, toReading } from '@/lib/answers/intake-reader'
 import { answer, intake, MemoryAnswers, type IntakeResult } from '@/lib/intake'
 import { choose, UNSURE } from '@/lib/services/client'
-import { KINDS_OR_NONE, excerpt, keyOf, optionsOf } from '../bakeoff/support'
+import { KINDS_OR_NONE, excerpt, keyOf, optionsOf, recordingChooser } from '../bakeoff/support'
+import { proposalRow, proposalSummary, type ProposalCall, type ProposalRow } from '@/lib/answers/proposals'
+import { dateOrder } from '@/lib/intake/documents'
+import { allRows, readPdfText } from '@/lib/intake/pdf'
 
 const ROOT = process.cwd()
 const CORPUS = process.env.ANSWERS_CORPUS_DIR ?? path.resolve(ROOT, '..', 'corpus')
@@ -35,11 +41,12 @@ const BATCHES: Record<number, string[]> = {
   3: ['heldout3-epd-aliplast', 'heldout3-epd-astm909', 'heldout3-epd-clarkdietrich', 'heldout3-sds-eu-penetrant', 'heldout3-sds-wd40'],
   4: ['heldout4-bom-tillitis-tk1', 'heldout4-epd-epdhub-reisser', 'heldout4-epd-epdnorge', 'heldout4-sds-harvey-us', 'heldout4-sds-tecmaxx-eu'],
   5: ['heldout5-bom-contact-printer', 'heldout5-epd-australasia-galvaspan', 'heldout5-epd-scs-door-frame', 'heldout5-sds-loctite243-eu', 'heldout5-sds-loctite243-us'],
+  6: ['heldout6-bom-lg-yeet-keyboard', 'heldout6-epd-aenor-gonvarri', 'heldout6-epd-epddanmark-gsy-beam', 'heldout6-sds-crc-brakleen-us', 'heldout6-sds-sika-sikaseal140-gb'],
 }
 const fileOf = (e: Expected) => path.join(e.file.root === 'repo' ? ROOT : CORPUS, e.file.path)
 
 /** red: the C2 exit gate (06, 2026-11-17: read correctly or asked honestly). strict: 04's gates 1 to 5, the measure of layout work. */
-interface Row { id: string; supported?: boolean; reading: Reading; score: Score; red: string[]; strict: string[]; result: IntakeResult; rulesSure: boolean; model: string | null }
+interface Row { id: string; supported?: boolean; reading: Reading; score: Score; red: string[]; strict: string[]; result: IntakeResult; rulesSure: boolean; model: string | null; proposals: ProposalRow[] }
 const rows: Row[] = []
 /** Files the reader threw on: red, and in the report (batch 4's crash was left out of it). */
 const crashed: Array<{ id: string; error: string }> = []
@@ -58,8 +65,9 @@ describe('gate 6: the held-out files, read once', () => {
   it.each(held.map((e) => [e.id, e] as const))('%s', async (_id, e) => {
     const buf = readFileSync(fileOf(e))
     let read: Awaited<ReturnType<typeof readWithIntake>>
+    const calls = new Map<string, ProposalCall>()
     try {
-      read = await readWithIntake(e, buf, path.basename(e.file.path), { company: 'heldout', memory: new MemoryAnswers(), kept: new Set(), proposeKind })
+      read = await readWithIntake(e, buf, path.basename(e.file.path), { company: 'heldout', memory: new MemoryAnswers(), kept: new Set(), proposeKind, proposeValue: recordingChooser(calls) })
     } catch (err) {
       crashed.push({ id: e.id, error: err instanceof Error ? err.message : String(err) })
       throw err
@@ -83,7 +91,11 @@ describe('gate 6: the held-out files, read once', () => {
       const ctx = { company: 'heldout-confirm', memory: new MemoryAnswers(), kept: new Set<string>() }
       try {
         const first = await intake(buf, path.basename(e.file.path), ctx)
-        answer(ctx, first, { confirm_columns: JSON.stringify(e.confirmColumns) })
+        // A person picks from the columns the question shows: the hand-worked answer is matched to them, ignoring
+        // surrounding spaces (batch 6's header has a space after each comma).
+        const shownColumns = Object.keys(first.asked.find((q) => q.code === 'confirm_columns')?.proposals ?? {})
+        const roles = Object.fromEntries(Object.entries(e.confirmColumns.roles).map(([h, r]) => [shownColumns.find((c) => c.trim() === h.trim()) ?? h, r]))
+        answer(ctx, first, { confirm_columns: JSON.stringify({ ...e.confirmColumns, roles }) })
         const second = toReading(await intake(buf, `${path.basename(e.file.path)} (again)`, { ...ctx, kept: new Set() }))
         const after = gateProblems(e, scoreReading(e, second), second).filter((p) => !/^questions|asked/.test(p)).map((p) => `after confirming: ${p}`)
         red.push(...after)
@@ -92,7 +104,13 @@ describe('gate 6: the held-out files, read once', () => {
         red.push(`after confirming: the reader threw (${err instanceof Error ? err.message : String(err)})`)
       }
     }
-    rows.push({ id: e.id, supported: e.supported, reading, score, red, strict, result, rulesSure: result.kind.sure, model })
+    // The model's proposals (C2.9): scored against the hand reading; one in the values is a must-never.
+    const order = buf.subarray(0, 4).toString('latin1') === '%PDF' ? dateOrder(allRows(await readPdfText(buf)).map((x) => x.text).join('\n')) : undefined
+    const shown = new Set(result.asked.flatMap((q) => Object.keys(q.proposals ?? {})))
+    const proposals = (result.read.open ?? []).map((o) => proposalRow(e.id, e, o, calls.get(o.key), shown.has(o.cover), order))
+    const leaked = (result.read.open ?? []).filter((o) => calls.get(o.key)?.pick && result.read.values[o.key] !== undefined).map((o) => o.key)
+    if (leaked.length) red.push(`must-never: a proposal entered the values (${leaked.join(', ')})`)
+    rows.push({ id: e.id, supported: e.supported, reading, score, red, strict, result, rulesSure: result.kind.sure, model, proposals })
     expect(score.id).toBe(e.id)
   }, 300_000)
 })
@@ -127,11 +145,17 @@ afterAll(() => {
   md.push('', `C2 exit gate: ${rows.filter((r) => !r.red.length).length} of ${n} pass. Read correctly: ${rows.filter((r) => !r.strict.length).length} of ${n}.`,
     `Kind: (b) ${bRight} of ${rows.length} right; (c) ${cRight} right, ${cWrong} wrong.`,
     `Model decision (C2 card: (c) only if it beats (b) with no extra wrong): ${cRight > bRight && cWrong === 0 ? 'adopt (c)' : 'keep (b)'}.`)
+  const props = rows.flatMap((r) => r.proposals)
+  md.push('', '## Proposals (C2.9, narrowed: weights, declaration numbers, dates, validity, standards)', '',
+    'file | value | type | options | pick | hand reading | result', '---|---|---|---|---|---|---',
+    ...props.map((p) => [p.id, p.key, p.type, p.options, p.pick ?? '-', p.hand, p.result].join(' | ')), '',
+    props.length ? proposalSummary(props).text : 'No open value in this batch.',
+    `Model time: ${props.reduce((n, p) => n + p.ms, 0)} ms over ${props.filter((p) => p.ms).length} picks.`)
   mkdirSync(path.join(ANSWERS, 'out'), { recursive: true })
   writeFileSync(path.join(ANSWERS, 'out', BATCH === 1 ? 'heldout.md' : `heldout-batch${BATCH}.md`), md.join('\n') + '\n')
   writeFileSync(path.join(ANSWERS, 'out', BATCH === 1 ? 'heldout.json' : `heldout-batch${BATCH}.json`), JSON.stringify(rows.map((r) => ({
     id: r.id, kind: r.result.kind, values: r.result.read.values, refs: r.result.read.refs, flags: r.result.read.flags, notes: r.result.read.notes,
-    asked: r.result.asked, lines: r.result.read.lines.length, score: r.score, red: r.red, strict: r.strict, model: r.model,
+    asked: r.result.asked, lines: r.result.read.lines.length, score: r.score, red: r.red, strict: r.strict, model: r.model, proposals: r.proposals,
   })).concat(crashed.map((c) => ({ id: c.id, crashed: c.error }) as never)), null, 2) + '\n')
   console.log(md.join('\n'))
 })

@@ -1,0 +1,41 @@
+{
+  "id": "heldout6-sds-sika-sikaseal140-gb",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-6/sika_sds_sikaseal_140_gb.pdf",
+    "sha256": "f0c8faf18069aaeaa7a9939875d5024fd202697b8acd228879654405d9f1171f"
+  },
+  "heldOut": true,
+  "heldOutBatch": 6,
+  "supported": true,
+  "intake": "product",
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 8,
+  "totals": {},
+  "values": {
+    "component:Hydrocarbons, C14-C18, n-alkanes, isoalkanes, cyclics, <2% aromatics": "20-25",
+    "cas:64742-55-8": "10-20",
+    "cas:1335203-17-2": "2.5-5",
+    "cas:17689-77-9": "1-2.5",
+    "cas:4253-34-3": "1-2.5",
+    "cas:67-56-1": "0.1-0.5",
+    "cas:64359-81-5": "0.0025-0.025",
+    "cas:13463-67-7": "1-2.5"
+  },
+  "sameIngredient": {
+    "cas:64742-47-8": "component:Hydrocarbons, C14-C18, n-alkanes, isoalkanes, cyclics, <2% aromatics",
+    "cas:64742-46-7": "cas:1335203-17-2"
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "composition_over_100",
+    "cas_check_digit"
+  ],
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a csv read) and plain scripts over them, first opening; the reader was not run on this file. Sika SikaSeal-140 Multi Purpose Silicone, SDS to REACH as amended by UK REACH, Sika Limited (GB), version 11.2, revision date 09.10.2025, 18 pages, from gbr.sika.com: supported family (EU-style composition table with CAS, EC, Index and registration numbers stacked in one cell, concentration as '>= a - < b' with decimal commas).",
+    "Section 3.2, over pages 2 to 4: Hydrocarbons, C14-C18, n-alkanes, isoalkanes, cyclics, <2% aromatics, CAS 'Not Assigned', EC 927-632-8, >= 20 - < 25 (its corresponding group CAS 64742-47-8 is printed broken over two lines); distillates (petroleum), hydrotreated light paraffinic 64742-55-8 >= 10 - < 20; Hydrocarbons, C15-C20, n-alkanes, isoalkanes, cyclics, < 0.03% aromatics 1335203-17-2 >= 2,5 - < 5 (group CAS 64742-46-7, broken over two lines); triacetoxyethylsilane 17689-77-9 >= 1 - < 2,5; methylsilanetriyl triacetate 4253-34-3 >= 1 - < 2,5; methanol 67-56-1 >= 0,1 - < 0,5; DCOIT 64359-81-5 >= 0,0025 - < 0,025 (broken over two lines); titanium dioxide (> 10 um) 13463-67-7 >= 1 - < 2,5 (listed under 'Substances with a workplace exposure limit'). Eight ingredients; every CAS check digit valid (script).",
+    "The classification column also prints 'specific concentration limit' ranges (>= 10 %, 3 - < 10 %, 0,025 - < 5 %, 0,025 - < 3 %, >= 0,0015 %): limits for a classification, not weights of any ingredient. The two group CAS numbers are second numbers of an ingredient (C2.9 rule: kept under that ingredient's weight, sameIngredient), not ingredients of their own. Lower bounds add to 35.6%: no 'over 100%' flag."
+  ]
+}
