@@ -38,8 +38,8 @@ export function classifyDocument(doc: PdfText): Proposal<Kind> {
   if (/environmental\s+product\s+declaration/i.test(early) && /declared\s+unit|EN\s*15804|ISO\s*21930/i.test(all)) {
     return { value: 'epd', reason: 'calls itself an Environmental Product Declaration and states a declared unit or its standard', sure: true }
   }
-  if (/safety\s+data\s+sheet|\bM?SDS\b/i.test(early) && casIn(all).some(casValid)) {
-    return { value: 'sds', reason: 'a (material) safety data sheet listing CAS numbers', sure: true }
+  if (/safety\s+data\s+sheet|\bM?SDS\b/i.test(early) && (casIn(all).some(casValid) || rows.some((r) => SECTION.test(r.text) && /composition|ingredients/i.test(r.text)))) {
+    return { value: 'sds', reason: 'a (material) safety data sheet: CAS numbers or a composition section', sure: true }
   }
   if (/\binvoice\b/i.test(early) && /amount\s+due|balance\s+due|total\s+due|invoice\s+total/i.test(all)) {
     return { value: 'invoice', reason: 'calls itself an invoice and states an amount due', sure: true }
@@ -196,7 +196,7 @@ const PRODUCT_CODE = /^(?=[A-Z0-9./-]*\d)(?=[A-Z0-9./-]*[A-Z])[A-Z0-9]{2,}(?:[-.
 interface Column { name: string; cx: number; left: number; right: number }
 interface Cell { printed: Printed | null | undefined; text: string; split?: boolean }
 export interface ResultRow { label: string; unit: string; cells: Record<string, Cell>; method?: string; y: number }
-export interface ResultTable { page: number; y: number; by: 'module' | 'product'; columns: Column[]; rows: ResultRow[] }
+export interface ResultTable { page: number; y: number; by: 'module' | 'product'; columns: Column[]; rows: ResultRow[]; title: string }
 
 /**
  * Results tables: a header line with at least three module columns (A1, A2, A3, A1-A3, C3/1, D, Total, ...).
@@ -211,6 +211,15 @@ export function resultTables(doc: PdfText): ResultTable[] {
     // A header: three or more module columns (A1, A2, A3, A1-A3, C3/1, D, Total), or two or more product codes
     // (an EPD that covers several products or formulas, one column each, totals for its declared boundary).
     const headers = rows.map((r) => {
+      // A module name printed in touching pieces ("A1" "-" "A3", Hydro from table 7 on) is one column.
+      const merged: Frag[] = []
+      for (const f of [...r.frags].sort((a, b) => a.x - b.x)) {
+        const last = merged[merged.length - 1]
+        if (last && f.x - (last.x + last.w) <= 3 && /^(A\d|A\d\s*-|-)$/.test(last.s.trim()) && /^(-|A\d|-\s*A\d)$/.test(f.s.trim())) {
+          merged[merged.length - 1] = { ...last, s: `${last.s.trim()}${f.s.trim()}`, w: f.x + f.w - last.x }
+        } else merged.push(f)
+      }
+      r = { ...r, frags: merged }
       const mods = r.frags.filter((f) => MODULE.test(f.s.trim()))
       if (mods.length >= 3) return { r, by: 'module' as const, heads: mods }
       const codes = r.frags.filter((f) => PRODUCT_CODE.test(f.s.trim()))
@@ -314,12 +323,17 @@ export function resultTables(doc: PdfText): ResultTable[] {
         const unitFrags = inBand.filter((f) => centre(f) < valueLeft && f.x > labelEnd + 5)
         const unitRows = toRows({ ...page, frags: unitFrags } as PdfPage).map((r) => r.text)
         let unit = unitRows.join(' ').replace(/CO\s+2/g, 'CO2').replace(/\s+/g, ' ').trim()
-        // No unit column: the unit printed in the label's brackets ("... [kg CO2 eq.]", "(kg SO2 eq.)").
+        // No unit column: the unit printed in the label, in brackets ("... [kg CO2 eq.]", "(kg SO2 eq.)") or run into
+        // it ("Global Warming Potential eq. kg CO2").
         if (!unit) unit = /[[(]\s*((?:kg|t|tonnes?|g|MJ|kWh|m3|m2|mol)\b[^\])]*)[\])]/i.exec(l.text)?.[1]?.replace(/CO\s+2/g, 'CO2').trim() ?? ''
+        if (!unit) unit = /(?:eq\.?\s*)?\b(kg|tonnes?|t)\s*CO\s*2(?:\s*eq\.?)?/i.exec(l.text)?.[0]?.replace(/CO\s+2/g, 'CO2').trim() ?? ''
         const method = [...methods].reverse().find((x) => x.y < c)?.m
         out.push({ label: l.text, unit, cells, y: c, ...(method ? { method } : {}) })
       })
-      if (out.length) tables.push({ page: page.page, y: h.y, by, columns, rows: out })
+      // Its caption: the nearest "Table N ..." line above the header (within 80 pt), else the line just above.
+      const above = rows.filter((r) => r.y < h.y - 1 && h.y - r.y <= 80)
+      const caption = [...above].reverse().find((r) => /^table\s*\d+/i.test(r.text)) ?? above[above.length - 1]
+      if (out.length) tables.push({ page: page.page, y: h.y, by, columns, rows: out, title: caption?.text ?? '' })
     })
   }
   return tables
@@ -343,7 +357,22 @@ function glueNumbers(frags: Frag[]): Frag[] {
 
 const sci = (d: Decimal) => (d.isZero() ? '0' : d.abs().gte(0.01) && d.abs().lt(100000) ? d.toSignificantDigits(4).toString() : d.toExponential(2).toUpperCase())
 
-/** Rows whose modules do not add to the Total column, and GWP-total that is not fossil + biogenic + land use. */
+/**
+ * Which part of global warming a results row reports, by its words, not one spelling ("GWP-fossil", "Climate
+ * Change, fossil - GWPf", "Greenhouse potential - fossil"): null when it is no GWP row (or the separate GWP-GHG).
+ */
+export function gwpPart(label: string): 'total' | 'fossil' | 'biogenic' | 'luluc' | 'plain' | null {
+  const l = label.toLowerCase()
+  if (!/global\s+warming|gwp|climate\s+change|greenhouse/.test(l) || /gwp[-\s]*ghg/.test(l)) return null
+  if (/\b(excl|incl)\.?\s+biogenic/.test(l)) return 'plain'
+  if (/land\s*use|luluc|gwpluc/.test(l)) return 'luluc'
+  if (/biogenic|gwpb\b/.test(l)) return 'biogenic'
+  if (/fossil|gwpf\b/.test(l)) return 'fossil'
+  if (/total|gwptot/.test(l)) return 'total'
+  return 'plain'
+}
+
+/** Rows whose modules do not add to the Total or A1-A3 column, and a GWP total that is not fossil + biogenic + land use. */
 export function untiedRows(t: ResultTable): string[] {
   const out: string[] = []
   const single = t.columns.filter((c) => /^[A-D]\d$/i.test(c.name))
@@ -361,8 +390,24 @@ export function untiedRows(t: ResultTable): string[] {
       }
     }
   }
-  const part = (re: RegExp) => t.rows.find((r) => re.test(r.label))
-  const [gt, gf, gb, gl] = [/^GWP[-\s]*total/i, /^GWP[-\s]*fossil/i, /^GWP[-\s]*biogenic/i, /^GWP[-\s]*luluc/i].map(part)
+  // An A1-A3 column against its own A1 + A2 + A3 (an EPD that prints both).
+  const agg = t.columns.find((c) => /^A1-A3$/i.test(c.name))
+  const a123 = ['A1', 'A2', 'A3'].map((n) => t.columns.find((c) => c.name.toUpperCase() === n))
+  if (agg && a123.every(Boolean)) {
+    for (const r of t.rows) {
+      const tot = r.cells[agg.name]?.printed
+      const terms = a123.map((c) => ({ c: c!, p: r.cells[c!.name]?.printed }))
+      if (!tot || terms.some((x) => x.p === undefined)) continue
+      const sum = terms.reduce((s, x) => s.plus(x.p ? x.p.value : 0), new Decimal(0))
+      const bound = terms.reduce((s, x) => s.plus(x.p ? x.p.half : 0), tot.half)
+      if (sum.minus(tot.value).abs().gt(bound)) {
+        out.push(`page ${t.page}, "${r.label}": A1 + A2 + A3 = ${sci(sum)}, but its A1-A3 column says ${tot.text}`)
+      }
+    }
+  }
+  const byPart = (k: string) => t.rows.find((r) => gwpPart(r.label) === k)
+  const gf = byPart('fossil'), gb = byPart('biogenic'), gl = byPart('luluc')
+  const gt = byPart('total') ?? (gf && gb && gl ? byPart('plain') : undefined)
   if (gt && gf && gb && gl) {
     for (const c of t.columns) {
       const ps = [gt, gf, gb, gl].map((r) => r.cells[c.name]?.printed)
@@ -371,7 +416,7 @@ export function untiedRows(t: ResultTable): string[] {
       const sum = parts.reduce((s, p) => s.plus(p.value), new Decimal(0))
       const bound = parts.reduce((s, p) => s.plus(p.half), pt.half)
       if (sum.minus(pt.value).abs().gt(bound)) {
-        out.push(`page ${t.page}, column ${c.name}: GWP-fossil ${parts[0].text} + biogenic ${parts[1].text} + luluc ${parts[2].text} = ${sci(sum)}, but GWP-total says ${pt.text}`)
+        out.push(`page ${t.page}, column ${c.name}: fossil ${parts[0].text} + biogenic ${parts[1].text} + land use ${parts[2].text} = ${sci(sum)}, but the GWP total ("${gt.label}") says ${pt.text}`)
       }
     }
   }
@@ -381,8 +426,9 @@ export function untiedRows(t: ResultTable): string[] {
 /** kg per unit of the GWP's own unit: kg 1, tonne 1000; a bare "ton" is not decided here (short or metric). */
 function kgPer(unit: string): Decimal | null {
   const u = unit.toLowerCase().trim()
-  if (/^(kg|kilograms?)\b/.test(u)) return new Decimal(1)
-  if (/^(tonnes?|metric\s+tons?|t)\b/.test(u)) return new Decimal(1000)
+  if (/short\s+tons?/.test(u)) return null
+  if (/\b(tonnes?|metric\s+tons?)\b/.test(u) || /^t\b/.test(u)) return new Decimal(1000)
+  if (/\b(kg|kilograms?)\b/.test(u)) return new Decimal(1)
   return null
 }
 
@@ -410,9 +456,10 @@ export function readEpd(doc: PdfText, file: string): Read {
   // The declaration's number as printed beside its label, wherever it is (title page, footers); the form printed
   // most often wins. Spaces a text layer leaves around hyphens and between a prefix and its digits are closed up.
   const ids = valuesAfter(doc, /declaration\s+(?:number|no\.?)|registration\s+number|EPD\s+(?:number|no\.?)/i, { below: true })
-    .map((f) => ({ f, m: /^[A-Z0-9][A-Z0-9./_-]*(?:\s+\d+)?/i.exec(f.text.replace(/\s*-\s*/g, '-')) }))
+    // Digits after a space join only a prefix that ends in a letter ("ASTM-EPD 341"), never a year ("661/2024 10").
+    .map((f) => ({ f, m: /^([A-Z0-9][A-Z0-9./_-]*)(?:\s+(\d+))?/i.exec(f.text.replace(/\s*-\s*/g, '-')) }))
     .filter((x): x is { f: Found; m: RegExpExecArray } => !!x.m && /\d/.test(x.m[0]))
-    .map((x) => ({ f: x.f, id: x.m[0].replace(/\s+/g, '') }))
+    .map((x) => ({ f: x.f, id: x.m[2] && /[A-Za-z]$/.test(x.m[1]) ? x.m[1] + x.m[2] : x.m[1] }))
   if (ids.length) {
     const count = new Map<string, number>()
     for (const x of ids) count.set(x.id, (count.get(x.id) ?? 0) + 1)
@@ -423,42 +470,80 @@ export function readEpd(doc: PdfText, file: string): Read {
   }
 
   const order = dateOrder(text)
-  for (const f of valuesAfter(doc, /valid\s+(?:to|until|through)\b|expir(?:y|ation)\s+date/i, { below: true })) {
+  for (const f of valuesAfter(doc, /valid\s+(?:to|until|through)\b|validity\s+date|expir(?:y|ation)\s+date/i, { below: true })) {
     const d = parseDate(f.text, order)
     if (d && d !== 'ambiguous') { put('valid_until', d, ref(f)); break }
   }
 
-  const std = /EN\s*15804\s*\+\s*A[12]|EN\s*15804|ISO\s*21930/i.exec(text)
+  // "EN 15804+A2", "EN 15804:2012+A2:2019", "EN 15804 + A2: 2022-03": the amendment is what tells the methods apart.
+  const std = /EN\s*15804(?:\s*:\s*\d{4})?\s*\+\s*A([12])|EN\s*15804|ISO\s*21930/i.exec(text)
   if (std) {
-    const row = rows.find((r) => r.text.includes(std[0]))!
-    put('standard', std[0].replace(/\s*\+\s*/g, '+').replace(/\s+/g, ' '), `page ${row.page}: "${std[0]}"`)
+    const row = rows.find((r) => r.text.includes(std[0])) ?? rows[0]
+    const value = std[1] ? `EN 15804+A${std[1]}` : std[0].replace(/\s+/g, ' ')
+    put('standard', value, `page ${row.page}: "${std[0]}"`)
   }
 
   const tables = resultTables(doc)
   for (const t of tables) for (const p of untiedRows(t)) out.flags.push({ code: 'module_totals_do_not_tie', text: p })
 
-  // GWP for A1-A3 from the first results table that has it: an A1-A3 column, or a Total over A1 to A3 only.
-  for (const t of tables) {
+  // GWP for A1-A3: tables with an A1-A3 column, or a Total over A1 to A3 only, that have GWP rows. When several do,
+  // the one whose caption names the declared product is read (Steel Dynamics: "fabricated structural sections", not
+  // the unfabricated mill product). When several still name it (Hydro's eight variants), each is read under its own
+  // table and which one applies is asked: one is never picked silently.
+  const colOf = (t: ResultTable) => {
     const a1a3 = t.columns.find((c) => /^A1-A3$/i.test(c.name))
     const total = t.columns.find((c) => /^total$/i.test(c.name))
     const productOnly = t.columns.every((c) => /^(A[1-3]|A1-A3|Total)$/i.test(c.name))
-    const col = a1a3 ?? (total && productOnly ? total : undefined)
-    const gwp = t.rows.filter((r) => /global\s+warming|^GWP/i.test(r.label))
-    if (!col || !gwp.length) continue
+    return a1a3 ?? (total && productOnly ? total : undefined)
+  }
+  let candidates = tables.filter((t) => t.by === 'module' && colOf(t) && t.rows.some((r) => gwpPart(r.label) !== null))
+  // An EPD reporting under EN 15804+A2 (GWP split into fossil, biogenic, land use) and again under +A1 (one plain GWP,
+  // Hydro's tables 22 to 37): the +A2 tables are read.
+  const isSplit = (t: ResultTable) => t.rows.some((r) => ['fossil', 'biogenic', 'luluc'].includes(gwpPart(r.label) ?? ''))
+  if (candidates.some(isSplit)) candidates = candidates.filter(isSplit)
+  if (candidates.length > 1) {
+    const words = (x: string) => x.toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 4 && !['with', 'from', 'that', 'this', 'plus', 'kilogram', 'metric'].includes(w))
+    // The declared product's words, from the line that states the declared unit ("... of fabricated steel structural
+    // sections"), not the lines after it.
+    const duRow = rows.find((r) => DECLARED.test(r.text))
+    const phrase = duRow ? /\bof\s+([^.;]+)/i.exec(duRow.text.slice(duRow.text.search(/declared\s+unit/i)))?.[1] : du ? /\bof\s+([^.;]+)/i.exec(text.slice(du.index, du.index + 120))?.[1] : undefined
+    const product = phrase ? words(phrase) : []
+    const named = product.length ? candidates.filter((t) => {
+      const title = new Set(words(t.title))
+      return product.filter((w) => title.has(w)).length / product.length >= 0.6
+    }) : []
+    if (named.length >= 1) candidates = named
+  }
+  const several = candidates.length > 1
+  if (several) {
+    out.questions.push({
+      code: 'which_formula',
+      text: `This EPD gives A1-A3 results in ${candidates.length} tables for the declared product (${candidates.map((t) => t.title.slice(0, 60) || `page ${t.page}`).slice(0, 8).join('; ')}${candidates.length > 8 ? '; ...' : ''}): which one applies to the company's item?`,
+      covers: candidates.map((t) => `${file} page ${t.page} ${t.title.slice(0, 40)}`), proposed: '', reason: 'each table has its own figure; one is never picked silently',
+    })
+  }
+  for (const t of several ? candidates : candidates.slice(0, 1)) {
+    const col = colOf(t)!
+    const gwp = t.rows.filter((r) => gwpPart(r.label) !== null)
+    const suffix = several ? `:${/table\s*\d+/i.exec(t.title)?.[0] ?? `page ${t.page}`}` : ''
+    // EN 15804+A2 splits GWP into total, fossil, biogenic and land use; a plain "Global Warming Potential" row in
+    // such a table is its total. The first row of each part wins: a later one never overwrites it.
+    const split = gwp.some((r) => ['fossil', 'biogenic', 'luluc'].includes(gwpPart(r.label)!))
     for (const r of gwp) {
       const p = r.cells[col.name]?.printed
       if (!p) continue
-      const kind = /^GWP[-\s]*(total|fossil|biogenic|luluc)/i.exec(r.label)?.[1]?.toLowerCase()
-      const key = kind ? `gwp_${kind}_a1a3_kg` : 'gwp_a1a3_kg'
+      const part = gwpPart(r.label)!
+      const kind = part === 'plain' ? (split ? 'total' : undefined) : part
+      const key = `${kind ? `gwp_${kind}_a1a3_kg` : 'gwp_a1a3_kg'}${suffix}`
+      if (out.values[key] !== undefined) continue
       const per = kgPer(r.unit)
       if (!per) {
         out.questions.push({ code: 'gwp_unit', text: `"${r.label}" is given in "${r.unit || 'no unit'}": kg CO2e per what?`, covers: [`${file} page ${t.page} ${r.label}`], proposed: '', reason: 'the unit is not kg or tonne' })
         continue
       }
       put(key, p.value.times(per).toNumber(), `page ${t.page}, row "${r.label}", column ${col.name}: ${p.text} ${r.unit}`)
-      if (!kind && r.method) put('method', r.method, `page ${t.page}: "Impact Assessment Method: ${r.method}"`)
+      if (!kind && r.method && !several) put('method', r.method, `page ${t.page}: "Impact Assessment Method: ${r.method}"`)
     }
-    break
   }
   // An EPD covering several products or formulas, one column each: their totals are A1-A3 when the declared boundary
   // is cradle-to-gate (A1-A3 only). Each formula's GWP is read; which one the company buys is asked, never picked.
@@ -495,7 +580,7 @@ export function readEpd(doc: PdfText, file: string): Read {
       break
     }
   }
-  for (const f of valuesAfter(doc, /date\s+of\s+issue|issue\s+date|date\s+issued|issued\s+on/i, { below: true })) {
+  for (const f of valuesAfter(doc, /date\s+of\s+issue|issue\s+date|issuance\s+date|date\s+issued|issued\s+on|publication\s+date|date\s+of\s+publication/i, { below: true })) {
     const d = parseDate(f.text, order)
     if (d && d !== 'ambiguous') { put('issue_date', d, ref(f)); break }
   }
@@ -516,11 +601,15 @@ export function readEpd(doc: PdfText, file: string): Read {
 
 const SECTION = /^(?:section\s+([ivx]+|\d{1,2})\b|(\d{1,2})\.\s+[A-Z])/i
 
-/** A weight or a range as printed in a composition table: 65, 0.5, "31.0 - 60.0" (kept as "31-60"), "< 1". */
+/**
+ * A weight or a range as printed in a composition table or line: 65, 0.5, "31.0 - 60.0" (kept as "31-60"),
+ * "≥ 10 - < 25 %" (kept as "10-25"), "70 - 99 %weight", "< 0,05 %" (kept as "<0.05"), decimal commas allowed.
+ */
 function weightOf(raw: string): number | string | undefined {
-  const t = raw.replace(/(\d)\s+\.\s*(\d)/g, '$1.$2').replace(/(\d)\s*\.\s+(\d)/g, '$1.$2').replace(/%/g, '').trim()
+  const t = raw.replace(/(\d)\s+\.\s*(\d)/g, '$1.$2').replace(/(\d)\s*\.\s+(\d)/g, '$1.$2')
+    .replace(/%\s*(?:\(?w\/w\)?|by\s+weight|weight|wt\.?)?/gi, '').trim()
   const num = (s: string) => new Decimal(s.replace(',', '.')).toString()
-  let m = /^(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)$/.exec(t)
+  let m = /^(?:[≥>]=?\s*)?(\d+(?:[.,]\d+)?)\s*[-–]\s*(?:[<≤]=?\s*)?(\d+(?:[.,]\d+)?)$/.exec(t)
   if (m) return `${num(m[1])}-${num(m[2])}`
   m = /^(\d+(?:[.,]\d+)?)$/.exec(t)
   if (m) return Number(num(m[1]))
@@ -528,6 +617,12 @@ function weightOf(raw: string): number | string | undefined {
   if (m) return `${m[1]}${num(m[2])}`
   return undefined
 }
+
+/** A weight printed on its own line under an ingredient: "Weight fraction : ≥ 10 - < 25 %", "Concentration: 1-5%". */
+const WEIGHT_LINE = /(?:weight\s+fraction|concentration|content|weight\s*%|wt\s*%)\s*:?\s*(.+)$/i
+const WEIGHT_HEAD = /weight|wt\b|wt\.|%|amount|concentration/i
+/** What a CAS column says when a component has no CAS number. */
+const NO_CAS = /mixture|proprietary|trade\s*secret|confidential|not\s+(?:available|applicable|assigned)/i
 
 export function readSds(doc: PdfText, file: string): Read {
   const out = blank()
@@ -540,34 +635,62 @@ export function readSds(doc: PdfText, file: string): Read {
   const endRel = rows.slice(start + 1).findIndex((r) => SECTION.test(r.text))
   const section = rows.slice(start + 1, endRel < 0 ? undefined : start + 1 + endRel)
   let weightCol: { left: number; right: number } | null = null
+  let casCol: { left: number } | null = null
+  // True only under a header that lists ingredients by name and CAS with no weight column at all (NYDOT's
+  // non-hazardous table): only there is "listed, no weight" a reading. Elsewhere a missing weight is flagged.
+  let noWeightTable = false
   // An ingredient row whose weight a CAS line just below it takes (NYDOT's layout: name and weight, then "CAS # ...").
   let lastWeight: { row: Row; value: number | string | undefined; text: string; cas: boolean; used: boolean } | null = null
   const lines: Line[] = []
-  for (const r of section) {
+  const put = (key: string, weight: number | string, where: string, fields: Line['fields']) => {
+    lines.push({ ref: `${file} ${where}`, fields })
+    out.values[key] = weight
+    out.refs![key] = `${where}: ${typeof weight === 'number' ? `${weight}%` : weight}`
+  }
+  /** A weight on its own line below row i, before the next CAS number or the end of the section. */
+  const weightBelow = (i: number): { value: number | string | undefined; text: string; row: Row } | null => {
+    for (const r of section.slice(i + 1)) {
+      if (casIn(r.text).some(casValid)) return null
+      const m = WEIGHT_LINE.exec(r.text)
+      if (m) return { value: weightOf(m[1]), text: m[1].trim(), row: r }
+    }
+    return null
+  }
+  section.forEach((r, i) => {
     const t = r.text
-    if (/cas|chemical|material|ingredient|component|name/i.test(t) && /weight|wt\b|wt\.|%/i.test(t) && !casIn(t).some(casValid)) {
+    if (/cas|chemical|material|ingredient|component|name/i.test(t) && WEIGHT_HEAD.test(t) && !casIn(t).some(casValid) && !WEIGHT_LINE.test(t)) {
       const sorted = [...r.frags].sort((a, b) => a.x - b.x)
-      const wi = sorted.findIndex((f) => /weight|wt\b|wt\.|%/i.test(f.s))
-      const w = sorted[wi], next = sorted.slice(wi + 1).find((f) => !/weight|wt|%|by/i.test(f.s))
+      const wi = sorted.findIndex((f) => WEIGHT_HEAD.test(f.s))
+      const w = sorted[wi], next = sorted.slice(wi + 1).find((f) => !/weight|wt|%|by|amount/i.test(f.s))
       weightCol = { left: w.x - Math.max(20, w.w / 2), right: next ? (centre(w) + centre(next)) / 2 + 10 : Infinity }
+      const c = sorted.find((f) => /\bcas\b/i.test(f.s))
+      casCol = c ? { left: c.x - 10 } : null
+      noWeightTable = false
       lastWeight = null
-      continue
+      return
     }
-    if (/cas|ingredient|chemical|name/i.test(t) && !/weight|wt\b|wt\.|%/i.test(t) && !casIn(t).some(casValid) && /cas/i.test(t)) {
+    if (/cas|ingredient|chemical|name/i.test(t) && !WEIGHT_HEAD.test(t) && !casIn(t).some(casValid) && /\bcas\b/i.test(t) && /name|ingredient|chemical|material/i.test(t)) {
       weightCol = null // a table with no weight column (non-hazardous ingredients listed by name and CAS)
+      casCol = null
+      noWeightTable = true
       lastWeight = null
-      continue
+      return
     }
+    // A CAS number cut at its hyphen at the end of the line ("68608-" then "26-4").
+    const nextText = section[i + 1]?.text ?? ''
+    const wrapped = /(?<![\d-])(\d{2,7}-)$/.exec(t.trim())
+    const tail = wrapped ? /^(\d{2}-\d)(?![\d-])/.exec(nextText.trim()) : null
+    const casText = wrapped && tail ? `${t.trim()}${tail[1]}` : t
     const wfrags = weightCol ? r.frags.filter((f) => centre(f) >= weightCol!.left && centre(f) < weightCol!.right && !casIn(f.s).length) : []
     const wtext = joinFrags(wfrags)
     const w = wtext ? weightOf(wtext) : undefined
-    const cases = casIn(t)
+    const cases = casIn(casText)
     for (const cas of cases) {
       if (!casValid(cas)) {
         out.flags.push({ code: 'cas_check_digit', text: `page ${r.page}: "${cas}" fails its CAS check digit (a misread?)` })
         continue
       }
-      let weight: number | string = 'listed, no weight'
+      let weight: number | string | null = null
       let where = `page ${r.page}, the row of CAS ${cas}`
       let nameRow = r
       if (w !== undefined) weight = w
@@ -575,25 +698,41 @@ export function readSds(doc: PdfText, file: string): Read {
         out.flags.push({ code: 'unreadable_value', text: `page ${r.page}: the weight "${wtext}" of CAS ${cas} could not be read` })
         continue
       } else if (weightCol && lastWeight && !lastWeight.cas && !lastWeight.used && lastWeight.row.page === r.page && r.y - lastWeight.row.y <= 20) {
+        lastWeight.used = true
         if (lastWeight.value === undefined) {
           // The ingredient row above has a weight that could not be read: never "no weight", never a guess.
-          lastWeight.used = true
           out.flags.push({ code: 'unreadable_value', text: `page ${r.page}: the weight "${lastWeight.text}" above CAS ${cas} could not be read` })
           continue
         }
         weight = lastWeight.value
-        lastWeight.used = true
         nameRow = lastWeight.row
         where = `page ${r.page}, the ingredient row above CAS ${cas}`
+      } else if (!weightCol) {
+        const below = weightBelow(i)
+        if (below && below.value !== undefined) {
+          weight = below.value
+          where = `page ${below.row.page}, the weight line under CAS ${cas}`
+        } else if (below) {
+          out.flags.push({ code: 'unreadable_value', text: `page ${below.row.page}: the weight "${below.text}" of CAS ${cas} could not be read` })
+          continue
+        } else if (noWeightTable) weight = 'listed, no weight'
+      }
+      if (weight === null) {
+        out.flags.push({ code: 'unreadable_value', text: `page ${r.page}: no weight was found for CAS ${cas} (not read as "no weight")` })
+        continue
       }
       const name = joinFrags(nameRow.frags.filter((f) => !casIn(f.s).length && (!weightCol || centre(f) < weightCol.left)))
-        .replace(/\bCAS\b\s*(No\.?|#)?/i, '').trim()
-      lines.push({ ref: `${file} ${where}`, fields: { cas, weight: typeof weight === 'number' ? weight : weight, ...(name ? { name } : {}) } })
-      out.values[`cas:${cas}`] = weight
-      out.refs![`cas:${cas}`] = `${where}: ${typeof weight === 'number' ? `${weight}%` : weight}`
+        .replace(/\bCAS\b\s*(No\.?|#)?\s*:?/i, '').replace(/\s*;?\s*(REACH|EC)\s+No\.?\s*:.*$/i, '').replace(/[;:\s]+$/, '').trim()
+      put(`cas:${cas}`, weight, where, { cas, weight, ...(name ? { name } : {}) })
+    }
+    // A component with no CAS number ("Mixture", "Proprietary"): kept by its name, with its weight.
+    if (!cases.some(casValid) && w !== undefined && casCol) {
+      const casText2 = joinFrags(r.frags.filter((f) => centre(f) >= casCol!.left && (!weightCol || centre(f) < weightCol.left)))
+      const name = joinFrags(r.frags.filter((f) => centre(f) < casCol!.left)).trim()
+      if (name && NO_CAS.test(casText2)) put(`component:${name}`, w, `page ${r.page}, the component row "${name}" (CAS: ${casText2})`, { component: name, weight: w })
     }
     if (wtext) lastWeight = { row: r, value: w, text: wtext, cas: cases.some(casValid), used: false }
-  }
+  })
   out.lines = lines
   const singles = lines.map((l) => l.fields.weight).filter((x): x is number => typeof x === 'number')
   const lows = lines.map((l) => l.fields.weight).map((x) => (typeof x === 'number' ? x : typeof x === 'string' && /^\d/.test(x) ? Number(x.split('-')[0]) : 0))

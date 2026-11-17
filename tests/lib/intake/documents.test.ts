@@ -4,7 +4,7 @@
  * tests/answers/documents.test.ts.
  */
 import { describe, expect, it } from 'vitest'
-import { casValid, dateOrder, parseDate, parseMoney, parsePrinted } from '@/lib/intake/documents'
+import { casValid, dateOrder, gwpPart, parseDate, parseMoney, parsePrinted } from '@/lib/intake/documents'
 import { joinFrags } from '@/lib/intake/pdf'
 
 describe('parsePrinted: numbers as an EPD prints them', () => {
@@ -82,3 +82,27 @@ describe('joinFrags: pieces of one line', () => {
     expect(joinFrags([{ x: 78.5, y: 601.9, w: 29.6, h: 8, s: 'Declared' }, { x: 109.3, y: 601.9, w: 16, h: 8, s: 'Unit:' }])).toBe('Declared Unit:')
   })
 })
+
+describe('gwpPart: which part of global warming a row reports, by its words (held-out batch 2)', () => {
+  it('reads the EN 15804+A2 split however it is spelled', () => {
+    expect(gwpPart('GWP-total')).toBe('total')
+    expect(gwpPart('Climate Change – total - GWPtot [kg CO2 eq.]')).toBe('total')
+    expect(gwpPart('Greenhouse potential -fossil eq. kg CO2')).toBe('fossil')
+    expect(gwpPart('Climate Change, biogenic - GWPb [kg CO2 eq.]*')).toBe('biogenic')
+    expect(gwpPart('Global warming potential -land use eq. kg CO2 and land use change')).toBe('luluc')
+  })
+  it('keeps a plain GWP plain, and leaves out GWP-GHG and rows that are not GWP', () => {
+    expect(gwpPart('Global warming potential (GWP)')).toBe('plain')
+    expect(gwpPart('IPCC AR6 GWP 100, excl biogenic CO2 [kg CO2 eq.]')).toBe('plain')
+    expect(gwpPart('GWP-GHG [kg CO2 eq.]****')).toBeNull()
+    expect(gwpPart('Ozone depletion - ODP [kg CFC-11 eq.]')).toBeNull()
+  })
+})
+
+describe('parsePrinted: decimal commas (Hydro EPD)', () => {
+  it('reads "4,15E+00" as 4.15 with its rounding', () => {
+    expect(parsePrinted('4,15E+00')!.value.toNumber()).toBe(4.15)
+    expect(parsePrinted('4,15E+00')!.half.toNumber()).toBe(0.005)
+  })
+})
+

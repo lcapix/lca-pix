@@ -79,14 +79,17 @@ const COPY = 0x10
 export async function readPdfText(buf: Buffer | Uint8Array, maxPages = 200): Promise<PdfText> {
   guardDecompression()
   const { getDocumentProxy, getResolvedPDFJS } = await import('unpdf')
-  const { OPS } = await getResolvedPDFJS()
+  const { OPS, Util } = await getResolvedPDFJS()
   const doc = await getDocumentProxy(new Uint8Array(buf))
   try {
     const permissions = await doc.getPermissions()
     const pages: PdfPage[] = []
     for (let n = 1; n <= Math.min(doc.numPages, maxPages); n++) {
       const page = await doc.getPage(n)
-      const { width, height } = page.getViewport({ scale: 1 })
+      // The page as it is meant to be read: a page flagged /Rotate 90 (Hydro's landscape results tables) is turned
+      // upright by the viewport's own transform, so its rows run left to right like any other page.
+      const viewport = page.getViewport({ scale: 1 })
+      const { width, height } = viewport
       const ops = await page.getOperatorList()
       let images = 0
       let invisible = false
@@ -98,8 +101,9 @@ export async function readPdfText(buf: Buffer | Uint8Array, maxPages = 200): Pro
       const frags: Frag[] = []
       for (const it of tc.items as Array<{ str?: string; transform?: number[]; width?: number; height?: number }>) {
         if (!it.str || !it.str.trim() || !it.transform) continue
-        const size = it.height || Math.hypot(it.transform[2], it.transform[3]) || 10
-        frags.push({ x: it.transform[4], y: height - it.transform[5], w: it.width ?? 0, h: size, s: it.str })
+        const tx = Util.transform(viewport.transform, it.transform) as number[]
+        const size = it.height || Math.hypot(tx[2], tx[3]) || 10
+        frags.push({ x: tx[4], y: tx[5], w: it.width ?? 0, h: size, s: it.str })
       }
       const invisibleText = images > 0 && invisible
       pages.push({ page: n, width, height, frags, images, invisibleText, scanned: invisibleText || (images > 0 && frags.length === 0), ocr: false })
