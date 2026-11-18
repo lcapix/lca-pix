@@ -1436,6 +1436,12 @@ permissions:
   - {id: R245, method: PUT, path: /api/books/spend-map, rule: 'org owner, admin or accountant', body: {account_id: $P.books.account, naics_code: '332813'}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 200, padmin: 400}, note: 'the account is P owner one: other callers books refuse it (400); a balance-sheet account is 400'}
   # --- V2 pilot step 2d (2026-11-03): saved column maps for the study import (migrate-229). ---
   - {id: R246, method: PUT, path: '/api/projects/{projectId}/column-maps', params: {projectId: $P}, rule: editor, body: {connector: bom, headers: ['matrix probe {role}'], roles: {}}, expect: *E200, not_found: 'Project not found', note: 'the map belongs to the project organisation; a header with no role is saved as ignore; a role the reader does not have is 400'}
+  # --- the redesign's /w area (finish plan M1 to M7; plan 08 P1 moves its storage onto V2's tables) ---
+  # One catch-all route. Every call is inside the caller's own current company (booksCaller, then withBooks' row
+  # scope), so these rows probe the empty path; the named paths are walked by tests/journeys.
+  - {id: R249, method: GET, path: '/api/w/[[...path]]', rule: 'authenticated, own company', expect: *A200, note: "the empty path is the caller's own company summary"}
+  - {id: R250, method: POST, path: '/api/w/[[...path]]', rule: 'authenticated, own company', body: {}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, note: 'the empty path takes no write (404, "no POST /api/w/"); writes are under named paths'}
+  - {id: R251, method: PUT, path: '/api/w/[[...path]]', rule: 'authenticated, own company', body: {}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, note: 'as R250'}
   - {id: R247, method: DELETE, path: '/api/projects/{projectId}/column-maps', params: {projectId: $P}, rule: editor, body: {connector: bom, headers: ['matrix probe {role}']}, expect: *E200, not_found: 'Project not found', note: 'forgotten is false when there was no map for that header row'}
   - {id: R132, method: GET, path: '/api/books/reports/balance-sheet?as_of=2017-12-31', rule: authenticated, expect: *A200, note: 'difference is 0.00 or the books are broken'}
   # utility bills, water, waste and manifests (V2 Phase 2g, migrate-206)
