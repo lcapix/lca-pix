@@ -1,0 +1,41 @@
+{
+  "id": "heldout7-sds-rustoleum-chalked-us",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-7/rustoleum_sds_302593.pdf",
+    "sha256": "2869207ef4ee0e384b3e6352cec542c212e61e2bd7259ee76bb8f61f0e95f6f2"
+  },
+  "heldOut": true,
+  "heldOutBatch": 7,
+  "supported": true,
+  "intake": "product",
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 12,
+  "totals": {},
+  "values": {
+    "cas:67-64-1": "10-30",
+    "cas:74-98-6": "10-30",
+    "cas:64742-47-8": "10-30",
+    "cas:64742-49-0": "5-10",
+    "cas:106-97-8": "5-10",
+    "cas:14807-96-6": "1-5",
+    "cas:13463-67-7": "1-5",
+    "cas:1309-37-1": "1-5",
+    "cas:1330-20-7": "1-5",
+    "cas:100-41-4": "0.1-1",
+    "cas:96-29-7": "0.1-1",
+    "cas:123-86-4": "0.1-1"
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "composition_over_100",
+    "cas_check_digit"
+  ],
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a zip and XML read for the workbook), renderings of pages without a text layer, and plain scripts over them, first opening; the reader was not run on this file. Rust-Oleum Corporation (Vernon Hills, IL, USA), Rust-Oleum Chalked Ultra Matte Paint, Country Gray aerosol, product identifier 302593, revision date 1/30/2026, 6 pages, from rustoleum.com: supported family (US, a composition table with name, CAS-No., Wt.% Range). Poppler's pdftotext gives nothing for this file (two flate streams with bad block headers); pypdf reads every page.",
+    "Section 3, Hazardous substances, twelve rows: acetone 67-64-1 10-30; propane 74-98-6 10-30; hydrotreated light distillate 64742-47-8 10-30; naphtha, petroleum, hydrotreated light 64742-49-0 5.0-10; n-butane 106-97-8 5.0-10; hydrous magnesium silicate 14807-96-6 1.0-5.0; titanium dioxide 13463-67-7 1.0-5.0; Pigment Red 101 1309-37-1 1.0-5.0; xylenes 1330-20-7 1.0-5.0; ethylbenzene 100-41-4 0.1-1.0; methyl ethyl ketoxime 96-29-7 0.1-1.0; n-butyl acetate 123-86-4 0.1-1.0. Every CAS check digit valid (script). 'Actual concentrations of ingredients are withheld as trade secret.' Lower bounds add to 44.3%: no 'over 100%' flag.",
+    "Collected in place of Rust-Oleum sheet 254933, which turned out to be Canadian (Rust-Oleum Canada, Tremclad), and 268418 (also Rust-Oleum Canada): both deleted before any reading; the card aimed for a US sheet."
+  ]
+}

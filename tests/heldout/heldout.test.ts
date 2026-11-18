@@ -33,6 +33,8 @@ const CORPUS = process.env.ANSWERS_CORPUS_DIR ?? path.resolve(ROOT, '..', 'corpu
 const ANSWERS = path.join(ROOT, 'tests', 'answers')
 /** Which batch to run (HELDOUT_BATCH; 1 by default): each batch is run once against a fixed reader. */
 const BATCH = Number(process.env.HELDOUT_BATCH ?? 1)
+/** Value proposals (C2.8, C2.9) were dropped after batch 6: asked for only with HELDOUT_PROPOSALS=1 (C2.10). */
+const PROPOSALS = process.env.HELDOUT_PROPOSALS === '1'
 const held: Expected[] = readdirSync(path.join(ANSWERS, 'expected')).filter((f) => f.endsWith('.json'))
   .map((f) => JSON.parse(readFileSync(path.join(ANSWERS, 'expected', f), 'utf8')) as Expected).filter((e) => e.heldOut && (e.heldOutBatch ?? 1) === BATCH)
 const BATCHES: Record<number, string[]> = {
@@ -42,6 +44,7 @@ const BATCHES: Record<number, string[]> = {
   4: ['heldout4-bom-tillitis-tk1', 'heldout4-epd-epdhub-reisser', 'heldout4-epd-epdnorge', 'heldout4-sds-harvey-us', 'heldout4-sds-tecmaxx-eu'],
   5: ['heldout5-bom-contact-printer', 'heldout5-epd-australasia-galvaspan', 'heldout5-epd-scs-door-frame', 'heldout5-sds-loctite243-eu', 'heldout5-sds-loctite243-us'],
   6: ['heldout6-bom-lg-yeet-keyboard', 'heldout6-epd-aenor-gonvarri', 'heldout6-epd-epddanmark-gsy-beam', 'heldout6-sds-crc-brakleen-us', 'heldout6-sds-sika-sikaseal140-gb'],
+  7: ['heldout7-bom-ergos-robot', 'heldout7-epd-cares-ezz-suez', 'heldout7-epd-epditaly-olifer', 'heldout7-sds-liquimoly-engine-flush-eu', 'heldout7-sds-rustoleum-chalked-us'],
 }
 const fileOf = (e: Expected) => path.join(e.file.root === 'repo' ? ROOT : CORPUS, e.file.path)
 
@@ -67,7 +70,7 @@ describe('gate 6: the held-out files, read once', () => {
     let read: Awaited<ReturnType<typeof readWithIntake>>
     const calls = new Map<string, ProposalCall>()
     try {
-      read = await readWithIntake(e, buf, path.basename(e.file.path), { company: 'heldout', memory: new MemoryAnswers(), kept: new Set(), proposeKind, proposeValue: recordingChooser(calls) })
+      read = await readWithIntake(e, buf, path.basename(e.file.path), { company: 'heldout', memory: new MemoryAnswers(), kept: new Set(), proposeKind, ...(PROPOSALS ? { proposeValue: recordingChooser(calls) } : {}) })
     } catch (err) {
       crashed.push({ id: e.id, error: err instanceof Error ? err.message : String(err) })
       throw err
@@ -146,7 +149,7 @@ afterAll(() => {
     `Kind: (b) ${bRight} of ${rows.length} right; (c) ${cRight} right, ${cWrong} wrong.`,
     `Model decision (C2 card: (c) only if it beats (b) with no extra wrong): ${cRight > bRight && cWrong === 0 ? 'adopt (c)' : 'keep (b)'}.`)
   const props = rows.flatMap((r) => r.proposals)
-  md.push('', '## Proposals (C2.9, narrowed: weights, declaration numbers, dates, validity, standards)', '',
+  if (PROPOSALS) md.push('', '## Proposals (C2.9, narrowed: weights, declaration numbers, dates, validity, standards)', '',
     'file | value | type | options | pick | hand reading | result', '---|---|---|---|---|---|---',
     ...props.map((p) => [p.id, p.key, p.type, p.options, p.pick ?? '-', p.hand, p.result].join(' | ')), '',
     props.length ? proposalSummary(props).text : 'No open value in this batch.',

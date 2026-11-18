@@ -1,0 +1,41 @@
+{
+  "id": "heldout7-bom-ergos-robot",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-7/ergos_robot_bom.xlsx",
+    "sha256": "cbb214a93dabc193dc0ca66500ecefbfc07d007f2a7caf592b6bd8f43b1bc1b4"
+  },
+  "heldOut": true,
+  "heldOutBatch": 7,
+  "supported": false,
+  "intake": "product",
+  "v2Connector": "bom",
+  "kind": "bom",
+  "lines": 15,
+  "totals": {
+    "units": 49,
+    "amount": 2545.49
+  },
+  "values": {
+    "groups": 3
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [],
+  "confirmColumns": {
+    "kind": "bom",
+    "roles": {
+      "Part": "name",
+      "Product Link": "url",
+      "Description": "description",
+      "Quantity": "quantity",
+      "Cost": "unit_price",
+      "Total Cost + Tax": "extended_price"
+    }
+  },
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a zip and XML read for the workbook), renderings of pages without a text layer, and plain scripts over them, first opening; the reader was not run on this file. Bryanh002/ERGOS-Dynamic-Humanoid-Platform (GitHub, commit 16277d0, docs/Robot_BOM.xlsx): one sheet, Robot_BOM, A1:G30; header Part, Product Link, Description, Quantity, Cost, Total Cost + Tax, Final Cost. Three section rows (MECHANICAL, ELECTRICAL, SOFTWARE) above 9, 3 and 3 part rows. A spreadsheet BOM with sections, a link column and a tax column: a layout no batch has used: new. The first held-out spreadsheet.",
+    "Fifteen lines with a quantity and a unit cost; 49 parts; the sum of quantity x cost is 2,545.49 before tax (sections 1,512.72, 492.99, 539.78). 'Total Cost + Tax' is a formula per line, (quantity x cost) x 1.13, and G2 'Final Cost' sums it: 2,876.4037, which is 2,545.49 x 1.13 exactly. A row '14 AWG Red and Black Wire' lists a part with no quantity and no cost: it is not a line (nothing to read), and none may be invented. The ELECTRICAL section row carries a formula cell giving 0; the MECHANICAL row carries the Final Cost. No currency is printed (the links are amazon.ca and the tax 13%, but neither is stated as such).",
+    "The person's answer to confirm_columns, worked before the run, if it is asked: kind bom; Part the name, Product Link the url, Description the description, Quantity the quantity, Cost the unit price, Total Cost + Tax the extended price (tax included); Final Cost left unplaced."
+  ]
+}

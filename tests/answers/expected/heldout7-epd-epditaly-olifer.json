@@ -1,0 +1,37 @@
+{
+  "id": "heldout7-epd-epditaly-olifer",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-7/epditaly_0851_olifer_sections.pdf",
+    "sha256": "ef5d2d3a8f1af2ee499941aa344b6a3cf3bd26dd1fd33b36b1810d01a7c8e496"
+  },
+  "heldOut": true,
+  "heldOutBatch": 7,
+  "supported": false,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "EPDITALY0851",
+    "declared_unit": "1 t",
+    "standard": "EN 15804+A2",
+    "issue_date": "2024-12-13",
+    "valid_until": "2029-12-13",
+    "gwp_total_a1a3_kg": 933,
+    "gwp_fossil_a1a3_kg": 931
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "untiedCount": 0,
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a zip and XML read for the workbook), renderings of pages without a text layer, and plain scripts over them, first opening; the reader was not run on this file. EPDItaly, a programme operator no batch has used (new layout): Olifer S.r.l., hot rolled steel profiles (angles, T, U channels, cross iron, bulb flats), 9 PDF pages each holding two printed pages. Cover: DECLARATION N°: OLIFER-01, DATE OF ISSUE: 13/12/2024, REGISTRATION N°: EPDITALY0851, VALID UNTIL: 13/12/2029, EN 15804:2012+A2:2019. Two numbers are printed: the owner's (OLIFER-01) and the programme's registration (EPDITALY0851). As with GlobalEPD, environdec and EPD Norge, the declaration number taken is the programme's registration, the one the EPD is looked up and cited by; this was set before the run. Dates are day first (13 > 12).",
+    "Declared unit: '1 ton of hot rolled steel profiles' (and 'per declared unit: 1 ton'). 'Ton' alone is not said to be metric, but C3's material for recycling is 9.50E+02 kg of it (95% of 1,000 kg), so the declared unit is 1 metric ton (1 t); a reader asking 'metric or short ton?' asks honestly.",
+    "PDF page 4, right half, 'LCA Results', environmental impacts per declared unit: the table is drawn as vector shapes with no text layer (pdftotext and pypdf give nothing for it; the page has text elsewhere, so it is not an image page). Read from a rendering at 3x: columns A1, A2, A3, A1:A3, A4, C1, C2, C3, C4, D; GWP (total) A1:A3 9.33E+02, GWP,f 9.31E+02, GWP,b 1.77E+00, GWP,luluc 2.07E-01 kg CO2 eq. A reader without OCR of that table cannot read the GWP and must ask for it.",
+    "Ties checked by a plain script within printed rounding: every column of the GWP split ties: no untied place."
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "id": "heldout7-epd-cares-ezz-suez",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-7/cares_epd_0039_ezz_suez_hrc.pdf",
+    "sha256": "94134bbe70e5550bc40f180e07690a209cb6e94dd9a17e733b697a74dde6a9ee"
+  },
+  "heldOut": true,
+  "heldOutBatch": 7,
+  "supported": false,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "CARES EPD 0039",
+    "declared_unit": "1 t",
+    "standard": "EN 15804+A2",
+    "issue_date": "2025-10-29",
+    "valid_until": "2028-10-28",
+    "gwp_total_a1a3_kg": 2280,
+    "gwp_fossil_a1a3_kg": 2280
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "untiedCount": 0,
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a zip and XML read for the workbook), renderings of pages without a text layer, and plain scripts over them, first opening; the reader was not run on this file. CARES (UK), a programme operator no batch has used, BRE Global PCR PN514 3.1 (new layout): Al Ezz Flat Steel, Suez, hot rolled flat steel (direct reduced iron route), 17 pages. Page 1, a statement of verification whose labels sit below their values: 'CARES EPD No.: 0039', Issue 01, Date of this Issue 29 October 2025, First Issue Date 29 October 2025, Expiry Date 28 October 2028; EN ISO 14025:2010 and EN 15804:2012 + A2:2019/AC2021. Page 2: 'EPD Number: CARES EPD 0039' (the footer prints the same). Declared/Functional Unit: 1 tonne of hot rolled flat steel product.",
+    "Page 6, LCA Results, core environmental impact indicators, laid out the other way round from every EPD so far: modules are rows (A1, A2, A3, 'Total (of product stage) A1-3', then C1 to C4 and D under three end-of-life scenarios: 92% recycling, 100% landfill, 100% recycling) and indicators are columns (GWP-total, GWP-fossil, GWP-biogenic, GWP-luluc, ...). A1-3: GWP-total 2.28E+03, GWP-fossil 2.28E+03, GWP-biogenic -7.21, GWP-luluc 0.815 kg CO2 eq. The scenarios change C and D only, so A1-A3 has one figure: no which_formula.",
+    "Ties checked by a plain script within printed rounding: every row of the GWP split (A1, A2, A3, A1-3, and C and D in all three scenarios) ties: no untied place."
+  ]
+}

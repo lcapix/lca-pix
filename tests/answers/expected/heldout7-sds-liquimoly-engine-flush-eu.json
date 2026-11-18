@@ -1,0 +1,38 @@
+{
+  "id": "heldout7-sds-liquimoly-engine-flush-eu",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-7/liquimoly_sds_10415_eu.pdf",
+    "sha256": "de4fb91aa4feead6d9912b5b9e1d9bef0a19f93ecf8505e220519629b2c4e2af"
+  },
+  "heldOut": true,
+  "heldOutBatch": 7,
+  "supported": true,
+  "intake": "product",
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 8,
+  "totals": {},
+  "values": {
+    "component:Hydrocarbons, C10-C13, n-alkanes, isoalkanes, cyclics, <2% aromatics": "75-90",
+    "cas:64742-54-7": "0-5",
+    "cas:8042-47-5": "0-5",
+    "cas:64742-55-8": "0-5",
+    "cas:64742-65-0": "0-5",
+    "cas:64742-56-9": "0-5",
+    "cas:722503-68-6": "1-2.5",
+    "cas:68442-22-8": "<2.5"
+  },
+  "questions": {},
+  "flags": [
+    "extraction_restricted"
+  ],
+  "notFlags": [
+    "composition_over_100",
+    "cas_check_digit"
+  ],
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a zip and XML read for the workbook), renderings of pages without a text layer, and plain scripts over them, first opening; the reader was not run on this file. LIQUI MOLY Engine Flush Plus, SDS to Regulation (EC) 1907/2006 Annex II as amended by (EU) 2020/878, revision 22.06.2026 / 0044, 24 pages, from sichdatonline.chemical-check.de: supported family (the chemical-check layout of batch 3's EU sheet: one block per ingredient with labelled lines, 'CAS', 'content %'). Encrypted with an empty password; its permission flags (P = -1340) turn off copying and extracting text, so extraction_restricted is due.",
+    "Section 3.2, eight ingredients: Hydrocarbons, C10-C13, n-alkanes, isoalkanes, cyclics, <2% aromatics, CAS '---', 75-<90; distillates (petroleum), hydrotreated heavy paraffinic 64742-54-7 0-<5; white mineral oil 8042-47-5 0-<5; distillates, hydrotreated light paraffinic 64742-55-8 0-<5; distillates, solvent-dewaxed heavy paraffinic 64742-65-0 0-<5; distillates, solvent-dewaxed light paraffinic 64742-56-9 0-<5; benzenesulfonic acid, methyl-, mono-C20-24-branched alkyl derivs., calcium salts 722503-68-6 1-<2,5; phosphorodithioic acid, mixed O,O-bis(2-ethylhexyl and iso-Bu) esters, zinc salts 68442-22-8 <2,5. Two names wrap over two lines. Every CAS check digit valid (script). Lower bounds add to 76%: no 'over 100%' flag."
+  ]
+}
