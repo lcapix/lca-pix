@@ -15,9 +15,10 @@ import type { Expected, Reading, Score } from '@/lib/answers/types'
 import { scoreReading } from '@/lib/answers/score'
 import { gateProblems as c1Gate } from '@/lib/answers/gate'
 import { readWithIntake, toReading } from '@/lib/answers/intake-reader'
-import { answer, intake, MemoryAnswers, type IntakeContext } from '@/lib/intake'
-import { odooModel, partsListModel } from '@/lib/intake/map'
+import { answer, confirmReading, intake, MemoryAnswers, type IntakeContext } from '@/lib/intake'
+import { HeldReadingError, odooModel, partsListModel } from '@/lib/intake/map'
 import { allRows, readPdfText } from '@/lib/intake/pdf'
+import { confirmedIntake } from './confirm'
 import { evaluate, explode } from '@/lib/model/engine'
 import Decimal from 'decimal.js'
 
@@ -58,7 +59,9 @@ describe('stage C1: the files rebuild stage B', () => {
   // 60 lines name 58 parts: 1120-0002-0072 (drive wheel, body) and 1116-0024-0040 (rocker bogie, body) are on two lines each.
   it('the rover from parts_list.csv with the pack answer: 60 lines of 58 parts in 5 assemblies, $1,330.38, 172 purchase units, 792 pieces', async () => {
     const e = expected['rover-parts-list']
-    const r = await intake(readFileSync(fileOf(e)), 'parts_list.csv', fresh())
+    // A new layout: the person confirms its kind and columns as proposed (C2.11), then it is read and stated.
+    const r = await confirmedIntake(readFileSync(fileOf(e)), 'parts_list.csv', fresh())
+    expect(r.status).toBe('stated')
     const model = partsListModel(r, { pack: 'packs' }, { id: 'rover', name: 'Open Source Rover' })
     const res = evaluate(model, 'rover', { asOf: '2026-11-13' })
     expect(new Decimal(res.cost).toDecimalPlaces(2).toFixed(2)).toBe('1330.38')
@@ -92,8 +95,9 @@ describe('stage C1: questions, memory and keeping', () => {
       answer({ company: 'acme', memory, kept: new Set() }, first, Object.fromEntries(first.asked.map((q) => [q.code, q.proposed || 'answered'])))
       // A second file of the same layout: a new file to keep, the same company's answers.
       const second = await intake(buf, path.basename(e.file.path), { company: 'acme', memory, kept: new Set(), plantId: e.plantId })
-      expect([id, second.asked.length]).toEqual([id, 0])
-      expect(second.remembered.length).toBe(first.asked.length)
+      expect([id, second.asked.length, second.status]).toEqual([id, 0, 'stated'])
+      // The confirmation of a new layout is applied (the columns it confirmed are read), not answered again.
+      expect(second.remembered.length).toBe(first.asked.filter((q) => q.code !== 'confirm_columns').length)
     }
   }, 300_000)
   it('another company is asked again: answers are per company', async () => {
@@ -102,7 +106,7 @@ describe('stage C1: questions, memory and keeping', () => {
     const buf = readFileSync(fileOf(e))
     const first = await intake(buf, 'parts_list.csv', { company: 'acme', memory, kept: new Set() })
     answer({ company: 'acme', memory, kept: new Set() }, first, { pack: 'packs' })
-    expect((await intake(buf, 'parts_list.csv', { company: 'other', memory, kept: new Set() })).asked.map((q) => q.code)).toEqual(['pack'])
+    expect((await intake(buf, 'parts_list.csv', { company: 'other', memory, kept: new Set() })).asked.map((q) => q.code)).toEqual(['confirm_columns', 'pack'])
   })
   it('must never: the same file counted twice (kept once, by its sha256)', async () => {
     const e = expected['peppol-base']
@@ -259,5 +263,34 @@ describe('stage C2.10: the four fixes held-out batch 6 showed (seen files)', () 
     expect(again.read.lines).toHaveLength(401)
     expect(again.read.totals.units).toBe(401)
     expect(again.read.lines.every((l) => l.fields.quantity === 1)).toBe(true)
+  })
+})
+
+describe('stage C2.11: confirm first on new layouts (seen files)', () => {
+  const h7 = (f: string) => path.join(CORPUS, 'heldout-7', f)
+  it('a held reading never builds a model: the rover list unconfirmed is refused', async () => {
+    const r = await intake(readFileSync(fileOf(expected['rover-parts-list'])), 'parts_list.csv', fresh())
+    expect(r.status).toBe('held')
+    expect(() => partsListModel(r, { pack: 'packs' })).toThrow(HeldReadingError)
+  })
+  it('CARES: the EPD is held, every value shown beside its source, and the person\'s correction is what is stated', async () => {
+    const r = await intake(readFileSync(h7('cares_epd_0039_ezz_suez_hrc.pdf')), 'cares.pdf', fresh())
+    expect(r.status).toBe('held')
+    const q = r.asked.find((x) => x.code === 'confirm_reading')!
+    expect(q.proposals?.['cares.pdf: declaration_number']).toEqual({ value: '00', reason: 'page 1, "EPD No.": 00 (printed once)' })
+    expect(Object.values(q.proposals ?? {}).every((p) => p.reason !== 'no source')).toBe(true)
+    const done = confirmReading(r, JSON.stringify({ declaration_number: 'CARES EPD 0039' }))
+    expect([done.status, done.read.values.declaration_number, done.asked.some((x) => x.code === 'confirm_reading')]).toEqual(['stated', 'CARES EPD 0039', false])
+  })
+  it('ERGOS: the rules are sure of the sheet, yet it is held until its columns are confirmed; then 2,545.49 from the cells\' values', async () => {
+    const ctx = fresh()
+    const first = await intake(readFileSync(h7('ergos_robot_bom.xlsx')), 'ergos.xlsx', ctx)
+    expect([first.status, first.asked[0].code]).toEqual(['held', 'confirm_columns'])
+    const again = await confirmedIntake(readFileSync(h7('ergos_robot_bom.xlsx')), 'ergos.xlsx', fresh())
+    expect([again.status, again.read.lines.length, again.read.totals.units, again.read.totals.amount]).toEqual(['stated', 15, 49, 2545.49])
+  })
+  it("an Odoo export is a trusted format: stated as read, nothing to confirm", async () => {
+    const r = await intake(readFileSync(fileOf(expected['odoo-work-centers'])), 'work_centers.csv', fresh())
+    expect([r.status, r.asked.some((q) => q.code === 'confirm_columns'), r.read.lines.length]).toEqual(['stated', false, 3])
   })
 })

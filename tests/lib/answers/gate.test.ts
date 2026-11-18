@@ -57,3 +57,22 @@ describe('C2 exit gate: "which one?" covers only figures it can give', () => {
     expect(silent(problems)).toContain('gwp_total_a1a3_kg:1.90 mm')
   })
 })
+
+describe('C2 exit gate (C2.11): a held reading states nothing, and its confirmation names only what it shows', () => {
+  const held = (values: Record<string, string | number>): Reading => ({ ...reading(values), stated: false })
+  const confirm: AskedQuestion = {
+    code: 'confirm_reading', text: "This EPD's layout is new: check the declaration, its dates and the global warming results as read, and confirm.",
+    covers: Object.keys(read).filter((k) => !k.startsWith('gwp_')).map((k) => `${FILE}: ${k}`),
+  }
+  const heldGate = (values: Record<string, string | number>, asked: AskedQuestion[]) => {
+    const r = held(values)
+    return honestProblems(e, scoreReading(e, r), r, asked, 0)
+  }
+  it('a wrong value in a held reading is a proposal to correct, not a false statement', () => {
+    expect(heldGate({ ...read, declaration_number: '00' }, [confirm, unit]).filter((p) => /read wrong/.test(p))).toEqual([])
+  })
+  it('a confirmation whose wording mentions global warming does not name the GWP values it does not show', () => {
+    const noGwp = Object.fromEntries(Object.entries(read).filter(([k]) => !k.startsWith('gwp_')))
+    expect(silent(heldGate(noGwp, [confirm, unit]))).toContain('gwp_total_a1a3_kg:1.00 mm')
+  })
+})

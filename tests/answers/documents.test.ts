@@ -19,6 +19,7 @@ import { readWithIntake, toReading } from '@/lib/answers/intake-reader'
 import { intake, MemoryAnswers, type IntakeContext, type IntakeResult } from '@/lib/intake'
 import { applySpecs, partsListModel, type ClassFactors, type MovedAnswer } from '@/lib/intake/map'
 import { materialClass } from '@/lib/intake/specs'
+import { confirmedIntake } from './confirm'
 import { evaluate, explode } from '@/lib/model/engine'
 import type { ProductResult } from '@/lib/model/types'
 import Decimal from 'decimal.js'
@@ -148,7 +149,7 @@ describe('stage C2.3: material class and the rover from files', () => {
   })
 
   async function rover(withMovedAnswers: boolean) {
-    const list = await intake(readFileSync(path.join(ROOT, 'tests', 'fixtures', 'import', 'nasa-jpl-osr', 'parts_list.csv')), 'parts_list.csv', fresh())
+    const list = await confirmedIntake(readFileSync(path.join(ROOT, 'tests', 'fixtures', 'import', 'nasa-jpl-osr', 'parts_list.csv')), 'parts_list.csv', fresh())
     const specs = await intake(readFileSync(fileOf(expected['gobilda-specs'])), 'gobilda-specs-2026-11-11.jsonl', fresh())
     const urlOf = new Map(list.read.lines.map((l) => [String(l.fields.part_number), String(l.fields.url)]))
     const moved: Record<string, MovedAnswer> = {}
