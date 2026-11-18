@@ -1,0 +1,59 @@
+{
+  "id": "epd-steel-dynamics-644",
+  "file": {
+    "root": "corpus",
+    "path": "epd-stage-z/steel-dynamics-butler-epd-11-products.pdf",
+    "sha256": "580de017ba5871ba6b744e390da5bbb1f717e3225cefa5fed4a0625471e67c7f"
+  },
+  "heldOut": false,
+  "intake": "product",
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "EPD644",
+    "declared_unit": "1 t",
+    "issue_date": "2024-03-21",
+    "valid_until": "2029-03-21",
+    "standard": "ISO 21930",
+    "gwp_a1a3_kg:Table 5-1": 1210,
+    "gwp_a1a3_kg:Table 5-2": 1280,
+    "gwp_a1a3_kg:Table 5-3": 1230,
+    "gwp_a1a3_kg:Table 5-4": 1380,
+    "gwp_a1a3_kg:Table 5-5": 1270,
+    "gwp_a1a3_kg:Table 5-6": 1320,
+    "gwp_a1a3_kg:Table 5-7": 1270,
+    "gwp_a1a3_kg:Table 5-8": 1330,
+    "gwp_a1a3_kg:Table 5-9": 1400,
+    "gwp_a1a3_kg:Table 5-10": 1510,
+    "gwp_a1a3_kg:Table 5-11": 1560,
+    "gwp_a1a3_kg:Table 7-1": 1170,
+    "gwp_a1a3_kg:Table 7-2": 1220,
+    "gwp_a1a3_kg:Table 7-3": 1180,
+    "gwp_a1a3_kg:Table 7-4": 1320,
+    "gwp_a1a3_kg:Table 7-5": 1220,
+    "gwp_a1a3_kg:Table 7-6": 1270,
+    "gwp_a1a3_kg:Table 7-7": 1240,
+    "gwp_a1a3_kg:Table 7-8": 1290,
+    "gwp_a1a3_kg:Table 7-9": 1360,
+    "gwp_a1a3_kg:Table 7-10": 1460,
+    "gwp_a1a3_kg:Table 7-11": 1510
+  },
+  "questions": {
+    "which_formula": 1
+  },
+  "flags": [
+    "validity_disagrees"
+  ],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "worked": [
+    "The stage Z file (2026-11-17): Steel Dynamics, Inc. Butler Facility, EPD 644, ASTM International programme, 11 steel sheet products, declared unit 1 metric tonne at the factory gate, cradle to gate, issued March 21, 2024. Read by Claude from the rendered pages 1 to 4 and 12 to 14 before any LCAPIX reader opened it (research/v2/redesign/heldout-runs/stage-z-reading-2026-11-17.md); tables 7-1 to 7-11 (results including RECs, pages 33 to 43) read 2026-11-18 from a plain text extraction (pypdfium2), after the stage Z run.",
+    "A1-A3 GWP 100 (IPCC AR5, excluding CO2 uptake), kg CO2 eq per tonne. Tables 5-1 to 5-11: 1.21E+03, 1.28E+03, 1.23E+03, 1.38E+03, 1.27E+03, 1.32E+03, 1.27E+03, 1.33E+03, 1.40E+03, 1.51E+03, 1.56E+03. Tables 7-1 to 7-11 (including RECs): 1.17E+03, 1.22E+03, 1.18E+03, 1.32E+03, 1.22E+03, 1.27E+03, 1.24E+03, 1.29E+03, 1.36E+03, 1.46E+03, 1.51E+03. Twenty-two figures for eleven products: which one applies is a question; one is never picked.",
+    "Modules tie to the printed rounding, e.g. 5-1: 2.69E+02 + 2.82E+01 + 9.13E+02 = 1,210.2, printed 1.21E+03; 7-1: 269 + 28.2 + 868 = 1,165.2, printed 1.17E+03 (inside 5). No untied flag.",
+    "The document disagrees with itself about validity: the cover says 'Valid Until: March 21, 2029', the page 2 table 'Period of Validity: March 21, 2049'. A correct reader states the first and flags the disagreement.",
+    "Stage Z's first read (2026-11-18) kept only 'Table 5' (5-1's 1,210) and 'Table 7' (7-1's 1,170): the sub-numbers were cut, so 20 of 22 figures were lost. This answer set is the case for that fix."
+  ]
+}

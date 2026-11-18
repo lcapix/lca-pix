@@ -284,3 +284,22 @@ describe('happy path 7: the Odoo company, its records against the model by centr
     expect(g.gaps.map((x: any) => `${x.centre}|${x.month}|${x.what}`).sort()).toEqual(['Assembly 1|2026-10|time logged', 'Assembly 2|null|any record', 'Drill 1|2026-10|time logged', 'Whole site|null|energy'])
   })
 })
+
+describe('happy path 8: the stage Z EPD, read whole and confirmed as read, puts its cold-rolled figure on the steel', () => {
+  it('Steel Dynamics EPD 644: 22 figures kept, the company buys Table 5-9 (1,400 kg a tonne); the bracket falls 0.80 x (1.92 - 1.40) = 0.416 kg', async () => {
+    const ctx: ApiCtx = { ws: newWorkspace('Bracket company'), store: new MemoryWorkspaces(), orgId: ORG }
+    const bracket = await bracketThroughApi(ctx)
+    const before = ok(await call(ctx, 'GET', `/products/${bracket}`)).answer.saved
+    const epd = await drop(ctx, path.join(CORPUS, 'epd-stage-z/steel-dynamics-butler-epd-11-products.pdf'))
+    const held = ok(await call(ctx, 'GET', `/files/${epd}`)).result
+    expect([held.status, held.asked.map((q: any) => q.code)]).toEqual(['held', ['confirm_reading', 'which_formula']])
+    expect(Object.keys(held.read.values).filter((k) => k.startsWith('gwp_a1a3_kg:')).length).toBe(22)
+    expect([held.read.values['gwp_a1a3_kg:Table 5-9'], held.read.flags.map((f: any) => f.code)]).toEqual([1400, ['validity_disagrees']])
+    ok(await call(ctx, 'POST', `/files/${epd}/answers`, { answers: { which_formula: 'Table 5-9' } }))
+    expect(ok(await call(ctx, 'POST', `/files/${epd}/answers`, { answers: { confirm_reading: 'confirm' } })).result.status).toBe('stated')
+    const set = ok(await call(ctx, 'POST', '/library/factor', { fileId: epd, figure: 'gwp_a1a3_kg:Table 5-9', itemId: 'steel' }))
+    expect([set.factor.value, set.factor.perUnit, set.factor.rule]).toEqual(['1.4', 'kg', 'supplier'])
+    const after = ok(await call(ctx, 'GET', `/products/${bracket}`)).answer.saved
+    expect([r(new Decimal(before.kg).minus(after.kg), 3), after.cost]).toEqual(['0.416', before.cost])
+  })
+})

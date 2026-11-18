@@ -27,7 +27,7 @@ import Decimal from 'decimal.js'
 const ROOT = process.cwd()
 const CORPUS = process.env.ANSWERS_CORPUS_DIR ?? path.resolve(ROOT, '..', 'corpus')
 const DIR = path.join(ROOT, 'tests', 'answers')
-const C2 = ['epd-steel-dynamics', 'epd-thyssenkrupp', 'sds-benjamin-moore', 'sds-nydot', 'grainger-scan', 'gobilda-specs']
+const C2 = ['epd-steel-dynamics', 'epd-thyssenkrupp', 'sds-benjamin-moore', 'sds-nydot', 'grainger-scan', 'gobilda-specs', 'epd-steel-dynamics-644']
 const expected: Record<string, Expected> = Object.fromEntries(
   C2.map((id) => [id, JSON.parse(readFileSync(path.join(DIR, 'expected', `${id}.json`), 'utf8')) as Expected]),
 )

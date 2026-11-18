@@ -545,6 +545,15 @@ export function readEpd(doc: PdfText, file: string): Read {
     const d = parseDate(f.text, order)
     if (d && d !== 'ambiguous') { put('valid_until', d, ref(f)); break }
   }
+  // Every end date the document gives itself, a "period of validity" printed as a date included: when they disagree,
+  // the first is stated and the disagreement is flagged, never settled silently (stage Z: EPD 644's cover says
+  // 2029-03-21, its page 2 table 2049-03-21).
+  const ends = new Map<string, string>()
+  for (const f of valuesAfter(doc, /valid\s+(?:to|until|through)\b|validity\s+date|expir(?:y|ation)\s+date|period\s+of\s+validity/i, { below: true })) {
+    const d = parseDate(f.text, order)
+    if (d && d !== 'ambiguous' && !ends.has(d)) ends.set(d, ref(f))
+  }
+  if (ends.size > 1) out.flags.push({ code: 'validity_disagrees', text: `the document gives more than one end of validity: ${[...ends.entries()].map(([d, r]) => `${d} (${r})`).join('; ')}` })
 
   // "EN 15804+A2", "EN 15804:2012+A2:2019", "EN 15804 + A2: 2022-03": the amendment is what tells the methods apart.
   const first = /EN\s*15804(?:\s*:\s*\d{4})?\s*\+\s*A([12])|EN\s*15804|ISO\s*21930/i.exec(text)
@@ -605,7 +614,12 @@ export function readEpd(doc: PdfText, file: string): Read {
   for (const t of several ? candidates : candidates.slice(0, 1)) {
     const col = colOf(t)!
     const gwp = t.rows.filter((r) => gwpPart(r.label) !== null)
-    const suffix = several ? `:${/table\s*\d+/i.exec(t.title)?.[0] ?? `page ${t.page}`}` : ''
+    // A table's own number, sub-numbers kept ("Table 5-9", "Table 3.2"): cut to "Table 5", eleven products' tables share
+    // one key and the first one wins (stage Z, Steel Dynamics EPD 644: 20 of 22 figures lost). Two tables that still
+    // share a number are told apart by their page.
+    const number = (x: { title: string }) => /table\s*\d+(?:\s*[-–.]\s*\d+)*/i.exec(x.title)?.[0].replace(/\s*[–-]\s*/g, '-').replace(/\s*\.\s*/g, '.').replace(/\s+/g, ' ')
+    const shared = candidates.filter((c) => number(c) && number(c)?.toLowerCase() === number(t)?.toLowerCase()).length > 1
+    const suffix = several ? `:${number(t) ? (shared ? `${number(t)}, page ${t.page}` : number(t)) : `page ${t.page}`}` : ''
     // EN 15804+A2 splits GWP into total, fossil, biogenic and land use; a plain "Global Warming Potential" row in
     // such a table is its total. The first row of each part wins: a later one never overwrites it.
     const split = gwp.some((r) => ['fossil', 'biogenic', 'luluc'].includes(gwpPart(r.label)!))
