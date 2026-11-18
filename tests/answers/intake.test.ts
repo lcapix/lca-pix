@@ -15,7 +15,7 @@ import type { Expected, Reading, Score } from '@/lib/answers/types'
 import { scoreReading } from '@/lib/answers/score'
 import { gateProblems as c1Gate } from '@/lib/answers/gate'
 import { readWithIntake, toReading } from '@/lib/answers/intake-reader'
-import { answer, confirmReading, intake, MemoryAnswers, type IntakeContext } from '@/lib/intake'
+import { answer, confirmReading, intake, LAYOUT_MEMORY, MemoryAnswers, type IntakeContext } from '@/lib/intake'
 import { HeldReadingError, odooModel, partsListModel } from '@/lib/intake/map'
 import { allRows, readPdfText } from '@/lib/intake/pdf'
 import { confirmedIntake } from './confirm'
@@ -298,14 +298,14 @@ describe('stage C2.11: confirm first on new layouts (seen files)', () => {
 describe('stage C2.12: layout memory for documents, and the three reds (seen files)', () => {
   const ex = (id: string) => JSON.parse(readFileSync(path.join(DIR, 'expected', `${id}.json`), 'utf8')) as Expected
   const read = async (id: string, ctx: IntakeContext, name?: string) => { const e = ex(id); return intake(readFileSync(fileOf(e)), name ?? path.basename(e.file.path), ctx) }
-  it('IBU: once thyssenkrupp is confirmed as read, Würth (IBU\'s template too) is taken as that layout and stated, every value right', async () => {
+  it.skipIf(!LAYOUT_MEMORY)('IBU: once thyssenkrupp is confirmed as read, Würth (IBU\'s template too) is taken as that layout and stated, every value right', async () => {
     const ctx = fresh()
     confirmReading(await read('epd-thyssenkrupp', ctx), 'confirm', ctx)
     const w = await read('heldout2-epd-wuerth', ctx)
     expect([w.status, w.layoutId]).toEqual(['stated', 'L1'])
     for (const [k, v] of Object.entries(ex('heldout2-epd-wuerth').values)) expect([k, w.read.values[k]]).toEqual([k, v])
   })
-  it('CARES: a field the person corrected is not trusted, so another copy of the layout is held again, never stated', async () => {
+  it.skipIf(!LAYOUT_MEMORY)('CARES: a field the person corrected is not trusted, so another copy of the layout is held again, never stated', async () => {
     const ctx = fresh()
     confirmReading(await read('heldout7-epd-cares-ezz-suez', ctx), JSON.stringify({ declaration_number: 'CARES EPD 0039' }), ctx)
     const again = await read('heldout7-epd-cares-ezz-suez', { ...ctx, kept: new Set() }, 'cares copy.pdf')

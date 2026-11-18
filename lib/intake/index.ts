@@ -143,6 +143,13 @@ export function layoutOverlap(a: string[], b: string[]): number {
  */
 export const LAYOUT_THRESHOLD = 0.2
 
+/**
+ * Layout memory is off for the first demo (M0, 2026-11-17): every document of a non-trusted format is confirmed once,
+ * which is always safe. The sibling pairs recognised 3 of 5 layouts (06, C2.12); it comes back after the demo with a
+ * label signature and new unseen pairs. Confirmations still keep their layouts, so nothing is lost meanwhile.
+ */
+export const LAYOUT_MEMORY = false
+
 /** A document layout a company has confirmed: its signature and, by field, whether its value was accepted as read. */
 export interface KeptLayout { id: string; signature: string[]; fields: Record<string, boolean> }
 const layoutsKey = (kind: string) => `layouts:${kind}`
@@ -408,7 +415,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
       // layout the company has confirmed (C2.12) is stated when every field it read was accepted as read there.
       const sig = documentSignature(doc.text)
       signature = sig
-      const known = keptLayouts(ctx, kind.value)
+      const known = (LAYOUT_MEMORY ? keptLayouts(ctx, kind.value) : [])
         .map((l) => ({ l, overlap: layoutOverlap(sig, l.signature) }))
         .filter((x) => x.overlap >= LAYOUT_THRESHOLD)
         .sort((a, b) => b.overlap - a.overlap)[0]
