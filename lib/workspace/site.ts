@@ -9,6 +9,7 @@ import { priceSheet } from '@/lib/costing/should-cost'
 import { ELECTRICITY_INDUSTRIAL, NATURAL_GAS_BTU_PER_FT3, NATURAL_GAS_INDUSTRIAL } from '@/lib/costs/rate-book'
 import { KWH_PER_MMBTU, SITE_FACTORS } from './library'
 import type { ItacRecord } from './itac'
+import { WorkspaceError } from './files'
 import { productAnswer } from './products'
 import type { Workspace } from './types'
 
@@ -104,6 +105,63 @@ function reconcile(ws: Workspace, records: Decimal) {
   // Per-unit prices carry 8 places, so the products can carry a fraction of a cent more or less than the records.
   const left = records.minus(allocated)
   return { records: records.toFixed(2), allocated: allocated.toFixed(2), notAllocated: left.abs().lt('0.005') ? '0.00' : left.toFixed(2), lines }
+}
+
+/** A what-if on the site (02, L3): a tariff, the volume, or the electricity supplier's factor, before and after. */
+export interface SiteChange {
+  electricityPerKwh?: string
+  demandPerKwMonth?: string
+  gasPerMMBtu?: string
+  unitsPerYear?: string
+  /** A supplier's factor for the electricity bought (a green tariff, say), kg CO2e per kWh, with where it comes from. */
+  electricityFactor?: { value: string; source: string }
+}
+
+export function siteWhatIf(ws: Workspace, change: SiteChange) {
+  const rec = ws.site.itac
+  if (!rec) return null
+  const s = (code: string) => rec.streams.find((x) => x.code === code)
+  const num = (v: string | undefined, what: string) => {
+    if (v == null || String(v).trim() === '') return null
+    let d: Decimal
+    try { d = new Decimal(String(v).trim()) } catch { throw new WorkspaceError(`${what} is a number of zero or more`) }
+    if (!d.isFinite() || d.lt(0)) throw new WorkspaceError(`${what} is a number of zero or more`)
+    return d
+  }
+  const ePrice = num(change.electricityPerKwh, 'the electricity price')
+  const dPrice = num(change.demandPerKwMonth, 'the demand charge')
+  const gPrice = num(change.gasPerMMBtu, 'the gas price')
+  const units0 = D(rec.plant.productionLevel.value ?? 0)
+  const units1 = num(change.unitsPerYear, 'units a year') ?? units0
+  if (units1.lte(0) || units0.lte(0)) throw new WorkspaceError('units a year must be more than zero')
+  const fValue = num(change.electricityFactor?.value, 'the supplier factor')
+  const fSource = change.electricityFactor?.source?.trim()
+  if (fValue && !fSource) throw new WorkspaceError('a supplier factor needs where it comes from (its contract or certificate)')
+  const scale = units1.div(units0)
+  const q = { kwh: D(s('EC')?.usage ?? 0), kwMonths: D(s('ED')?.usage ?? 0), mmbtu: D(s('E2')?.usage ?? 0) }
+  const paid = (code: string) => { const x = s(code); return x?.usage ? money(x.costCents).div(x.usage) : D(0) }
+  const side = (prices: { e: Decimal; d: Decimal; g: Decimal }, k: Decimal, factor: Decimal) => {
+    const kwh = q.kwh.times(k), kwm = q.kwMonths.times(k), mmbtu = q.mmbtu.times(k)
+    const cost = kwh.times(prices.e).plus(kwm.times(prices.d)).plus(mmbtu.times(prices.g)).plus(money(s('EF')?.costCents ?? 0))
+    const units = units0.times(k)
+    return {
+      units: units.toFixed(0), kwh: kwh.toFixed(0), mmbtu: mmbtu.toFixed(0), cost: cost.toFixed(2), perUnit: cost.div(units).toFixed(4),
+      scope1T: mmbtu.times(SITE_FACTORS.naturalGas.value).div(1000).toFixed(2),
+      scope2LocationT: kwh.times(SITE_FACTORS.gridLocation.value).div(1000).toFixed(2),
+      scope2MarketT: kwh.times(factor).div(1000).toFixed(2),
+    }
+  }
+  const now = { e: paid('EC'), d: paid('ED'), g: paid('E2') }
+  const residual = D(SITE_FACTORS.gridResidual.value)
+  const before = side(now, D(1), residual)
+  const after = side({ e: ePrice ?? now.e, d: dPrice ?? now.d, g: gPrice ?? now.g }, scale, fValue ?? residual)
+  const changes: string[] = []
+  if (ePrice) changes.push(`electricity at $${ePrice}/kWh (paid $${now.e.toFixed(4)})`)
+  if (dPrice) changes.push(`demand at $${dPrice}/kW-month (paid $${now.d.toFixed(2)})`)
+  if (gPrice) changes.push(`natural gas at $${gPrice}/MMBtu (paid $${now.g.toFixed(4)})`)
+  if (!units1.eq(units0)) changes.push(`${units1} units a year (the record's ${units0}): energy scales with units at the record's energy per unit and fees stay; one year of records cannot split base load from production`)
+  if (fValue) changes.push(`market-based scope 2 at the supplier's ${fValue} kg/kWh (${fSource}); location-based stays the grid's`)
+  return { question: 'What if we change a tariff, the volume or the electricity supplier?', changes, before, after }
 }
 
 /** Peers: plants of the same industry code in the ITAC workbook, their energy cost as a share of sales (median). */

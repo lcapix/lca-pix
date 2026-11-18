@@ -466,6 +466,41 @@
       "falseFlags": [],
       "mustNever": []
     },
+    "odoo-work-center-time": {
+      "id": "odoo-work-center-time",
+      "reader": "v2-default",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 6,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [
+        "minutes"
+      ],
+      "valuesRight": [],
+      "valuesWrong": [
+        "productive_minutes:Assembly 1",
+        "productive_minutes:Drill 1"
+      ],
+      "rolesRight": [
+        "Work Center"
+      ],
+      "rolesWrong": [
+        "Loss Reason",
+        "Loss Reason/Category",
+        "Start Date",
+        "End Date",
+        "Duration"
+      ],
+      "questionsMissed": {},
+      "asked": 0,
+      "flagsMissed": [],
+      "falseFlags": [],
+      "mustNever": []
+    },
     "odoo-work-centers": {
       "id": "odoo-work-centers",
       "reader": "v2-default",
@@ -1150,6 +1185,40 @@
       "flagsMissed": [
         "implausible_weights"
       ],
+      "falseFlags": [],
+      "mustNever": []
+    },
+    "odoo-work-center-time": {
+      "id": "odoo-work-center-time",
+      "reader": "v2-kind-picked",
+      "outcome": "nothing",
+      "kindRight": false,
+      "linesRead": 0,
+      "linesExpected": 6,
+      "recall": 0,
+      "invented": 0,
+      "inventedOperations": 0,
+      "totalsRight": [],
+      "totalsWrong": [
+        "minutes"
+      ],
+      "valuesRight": [],
+      "valuesWrong": [
+        "productive_minutes:Assembly 1",
+        "productive_minutes:Drill 1"
+      ],
+      "rolesRight": [],
+      "rolesWrong": [
+        "Work Center",
+        "Loss Reason",
+        "Loss Reason/Category",
+        "Start Date",
+        "End Date",
+        "Duration"
+      ],
+      "questionsMissed": {},
+      "asked": 0,
+      "flagsMissed": [],
       "falseFlags": [],
       "mustNever": []
     },

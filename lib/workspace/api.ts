@@ -6,13 +6,15 @@
 import { applyChanges, evaluate, ModelError } from '@/lib/model/engine'
 import { HeldReadingError } from '@/lib/intake/map'
 import { productTree } from './canvas'
+import { hotspots, howSure } from './insight'
 import { addFile, answerFile, fileById, fileState, WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
 import { planAnswer, setStatus } from './plan'
 import { attachDocumentFactor, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveDraft, today } from './products'
 import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated } from './reports'
 import { productReportPdf, productReportPptx } from './report-files'
-import { siteAnswer } from './site'
+import { siteAnswer, siteWhatIf } from './site'
+import { coverageGrid, ties } from './records'
 import type { WorkspaceStore } from './store'
 import type { PlanStatus, Workspace, WsFile } from './types'
 
@@ -45,7 +47,7 @@ export function productDetail(ws: Workspace, id: string, asOf = today()) {
   return {
     product: { id: p.id, name: p.name, itemId: p.itemId, files: p.files.map((f) => ({ id: f, name: fileById(ws, f).name })), unitsPerYear: p.unitsPerYear ?? null, positions: p.positions, draft: p.draft.map((c) => c.note) },
     question: `What does one ${p.name} cost and emit, and why?`,
-    answer, notCounted: notCountedAll(shown), canvas: productTree(p.name, shown), model, recipeId: model.items[p.itemId].recipeId, versions,
+    answer, notCounted: notCountedAll(shown), hotspots: hotspots(shown), howSure: howSure(answer.saved), canvas: productTree(p.name, shown), model, recipeId: model.items[p.itemId].recipeId, versions,
     explosion: (() => { try { return productExplosion(p, asOf) } catch { return null } })(),
     library: Object.values(ws.library).map((i) => ({ id: i.id, name: i.name, category: i.category, unit: i.prices[0]?.perUnit ?? i.factors[0]?.perUnit ?? null })),
   }
@@ -149,6 +151,12 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   }
 
   // ── Site, plan, forecast ──
+  if (a === 'coverage' && GET) return ok(coverageGrid(ws))
+  if (a === 'ties' && GET) return ok(ties(ws))
+  if (a === 'site' && b === 'what-if' && POST) {
+    const out = siteWhatIf(ws, body ?? {})
+    return out ? ok(out) : fail(400, "drop the site's ITAC workbook on Records first")
+  }
   if (a === 'site' && GET) return ok(siteAnswer(ws) ?? { question: 'What does this site cost and emit, and what are we missing?', empty: 'Drop the site\'s DOE ITAC workbook on Records and say which plant it is.' })
   if (a === 'plan') {
     if (!b && GET) return ok(ws.site.itac ? planAnswer(ws, q.budget || '20000') : { question: 'What should we change, and what will it cost and save?', empty: 'The plan starts from the site\'s recommendations: drop its ITAC workbook on Records.' })

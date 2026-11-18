@@ -1,6 +1,6 @@
 /**
  * Stage C1's gate (06-build-stages.md): reader (b), the intake's fixed rules
- * (lib/intake), on the 13 structured answer-set files. For each: kind right,
+ * (lib/intake), on the 14 structured answer-set files. For each: kind right,
  * every total and value exact, roles right with no person, every line read and
  * none invented, every question covered, at most three asked, no false flag,
  * no must-never. Then: answers remembered, so the next file of the layout asks
@@ -26,7 +26,7 @@ const ROOT = process.cwd()
 const CORPUS = process.env.ANSWERS_CORPUS_DIR ?? path.resolve(ROOT, '..', 'corpus')
 const DIR = path.join(ROOT, 'tests', 'answers')
 const C1 = [
-  'rover-parts-list', 'rover-digikey', 'odoo-bom', 'odoo-operations', 'odoo-work-centers', 'odoo-products', 'odoo-manufacturing-orders',
+  'rover-parts-list', 'rover-digikey', 'odoo-bom', 'odoo-operations', 'odoo-work-centers', 'odoo-products', 'odoo-manufacturing-orders', 'odoo-work-center-time',
   'itac-workbook', 'green-button', 'peppol-base', 'ubl-invoice', 'dbna-invoice', 'emanifest-scenario1',
 ]
 const expected: Record<string, Expected> = Object.fromEntries(

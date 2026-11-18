@@ -19,7 +19,7 @@ export default function ForecastPage() {
     <>
       <Question q={data.question}>
         <div style={{ display: 'flex', gap: 32, alignItems: 'baseline', flexWrap: 'wrap' }}>
-          <span><Num v={y1.cost.reference} unit="$" dp={0} big /> <span style={{ color: 'var(--ds-text-2)' }}>energy in {y1.year}</span></span>
+          <span><Num v={y1.cost.reference} unit="$" dp={0} big /> <span style={{ color: 'var(--ds-text-2)' }}>energy in {y1.year}; by {data.rows[data.rows.length - 1].year} between <Num v={Math.min(Number(data.rows[data.rows.length - 1].cost.low), Number(data.rows[data.rows.length - 1].cost.high))} unit="$" dp={0} /> and <Num v={Math.max(Number(data.rows[data.rows.length - 1].cost.low), Number(data.rows[data.rows.length - 1].cost.high))} unit="$" dp={0} /> (2025 dollars)</span></span>
           <span><Num v={y1.carbonT} unit="t CO2e" dp={2} big /></span>
         </div>
       </Question>
@@ -40,7 +40,7 @@ export default function ForecastPage() {
           </div>
         )}
         <Table
-          head={['Year', 'kWh', 'MMBtu', 'Cost $', 'Low', 'High', 't CO2e', 'With the chosen items: $', 't CO2e']}
+          head={['Year', 'kWh', 'MMBtu', 'Cost $ (reference)', 'High oil and gas supply', 'Low oil and gas supply', 't CO2e', 'With the chosen items: $', 't CO2e']}
           rows={data.rows.map((r: any) => [r.year, <Num key="k" v={r.kwh} dp={0} />, <Num key="m" v={r.mmbtu} dp={0} />, <Num key="c" v={r.cost.reference} dp={0} />, <Num key="l" v={r.cost.low} dp={0} />, <Num key="h" v={r.cost.high} dp={0} />, <Num key="t" v={r.carbonT} dp={2} />, r.withPlan ? <Num key="wc" v={r.withPlan.cost} dp={0} /> : '', r.withPlan ? <Num key="wt" v={r.withPlan.carbonT} dp={2} /> : ''])}
         />
       </Pad>

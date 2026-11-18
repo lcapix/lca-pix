@@ -271,16 +271,37 @@ export function readItems(t: Table, roles: Roles, file: string): Read {
 
 export function readOrders(t: Table, roles: Roles, file: string): Read {
   const out = empty()
-  const q = column(roles, 'quantity'), st = column(roles, 'state'), prod = column(roles, 'product'), ref = column(roles, 'reference')
+  const q = column(roles, 'quantity'), st = column(roles, 'state'), prod = column(roles, 'product'), ref = column(roles, 'reference'), start = column(roles, 'start')
   let units = 0, done = 0
   for (const r of t.rows) {
     const v = q ? toNumber(r.cells[q]) : null
     if (v === null) continue
     units += v
     if (st && r.cells[st].toLowerCase() === 'done') done++
-    out.lines.push({ ref: `${file} row ${r.row}`, fields: { quantity: v, ...(prod ? { product: r.cells[prod] } : {}), ...(st ? { state: r.cells[st] } : {}), ...(ref ? { reference: r.cells[ref] } : {}) } })
+    out.lines.push({ ref: `${file} row ${r.row}`, fields: { quantity: v, ...(prod ? { product: r.cells[prod] } : {}), ...(st ? { state: r.cells[st] } : {}), ...(ref ? { reference: r.cells[ref] } : {}), ...(start && r.cells[start] ? { start: r.cells[start] } : {}) } })
   }
   out.totals.units = units
   if (st) out.values.done = done
+  return out
+}
+
+/** Odoo's work-centre time tracking: each stretch of time a centre logged, productive or lost, in minutes. */
+export function readTimeLogs(t: Table, roles: Roles, file: string): Read {
+  const out = empty()
+  const wc = column(roles, 'work_centre'), mins = column(roles, 'minutes'), loss = column(roles, 'loss'), cat = column(roles, 'loss_category')
+  const start = column(roles, 'start'), end = column(roles, 'end'), wo = column(roles, 'work_order')
+  let total = 0
+  for (const r of t.rows) {
+    const m = mins ? toNumber(r.cells[mins]) : null
+    if (!wc || !r.cells[wc] || m === null) continue
+    total += m
+    const category = cat ? r.cells[cat] : ''
+    out.lines.push({ ref: `${file} row ${r.row}`, fields: {
+      work_centre: r.cells[wc], minutes: m, ...(loss ? { loss: r.cells[loss] } : {}), ...(category ? { category } : {}),
+      ...(start && r.cells[start] ? { start: r.cells[start] } : {}), ...(end && r.cells[end] ? { end: r.cells[end] } : {}), ...(wo && r.cells[wo] ? { work_order: r.cells[wo] } : {}),
+    } })
+    if (category.toLowerCase() === 'productive') out.values[`productive_minutes:${r.cells[wc]}`] = Number(out.values[`productive_minutes:${r.cells[wc]}`] ?? 0) + m
+  }
+  out.totals.minutes = total
   return out
 }

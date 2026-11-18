@@ -8,7 +8,7 @@
 import type { ColumnProfile, Table } from './table'
 
 export type Kind =
-  | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders'
+  | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time'
   | 'energy_assessment' | 'utility_bill' | 'invoice' | 'credit_note' | 'bank_statement' | 'waste_manifest'
   | 'epd' | 'sds' | 'spec_sheet' | 'unknown'
 
@@ -30,6 +30,9 @@ const ODOO: Record<string, string> = {
   'product type': 'product_type', 'track inventory': 'tracked', 'unit/unit name': 'unit', weight: 'weight_kg', volume: 'volume',
   cost: 'unit_cost', 'sales price': 'sales_price', 'product category/name': 'category', 'product/internal reference': 'part_number',
   'quantity to produce': 'quantity', state: 'state', start: 'start',
+  // Odoo's work-centre time tracking (mrp.workcenter.productivity): one line per stretch of time logged on a centre.
+  'work order': 'work_order', 'loss reason': 'loss', 'loss reason/category': 'loss_category', 'start date': 'start', 'end date': 'end',
+  duration: 'minutes',
   // A BOM header row's own quantity: how much of the product the BOM makes.
   quantity: 'product_quantity',
 }
@@ -55,6 +58,7 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
     if ([...hs].some((h) => h.startsWith('bom lines/'))) return { value: 'bom', reason: "Odoo's bill-of-materials export (BoM Lines/... field paths)", sure: true }
     if (has('operation') && (hs.has('manual duration') || hs.has('work center/work center'))) return { value: 'routing', reason: "Odoo's operations export (Operation, Work Center, Manual Duration)", sure: true }
     if (has('work center', 'cost per hour')) return { value: 'work_centers', reason: "Odoo's work centres export (Work Center, Cost per hour)", sure: true }
+    if (has('work center', 'duration', 'loss reason')) return { value: 'work_center_time', reason: "Odoo's work-centre time tracking export (Work Center, Loss Reason, Duration)", sure: true }
     if (hs.has('quantity to produce')) return { value: 'production_orders', reason: "Odoo's manufacturing orders export (Quantity To Produce, State)", sure: true }
     if (has('internal reference', 'name') && (hs.has('cost') || hs.has('weight'))) return { value: 'item_master', reason: "Odoo's products export (Internal Reference, Name, Cost, Weight)", sure: true }
   }
@@ -80,7 +84,7 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
 /** Each column's role, with the reason; columns no rule names are left out (kept as data). */
 export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<string, Proposal<string>> {
   const out: Record<string, Proposal<string>> = {}
-  if (isOdooExport(t) || ['routing', 'work_centers', 'item_master', 'production_orders'].includes(kind) && t.headers.some((h) => ODOO[low(h)])) {
+  if (isOdooExport(t) || ['routing', 'work_centers', 'item_master', 'production_orders', 'work_center_time'].includes(kind) && t.headers.some((h) => ODOO[low(h)])) {
     for (const h of t.headers) {
       let role = ODOO[low(h)]
       if (!role) continue

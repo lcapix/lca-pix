@@ -5,18 +5,22 @@
  * the outlook's cases (PRICE_OUTLOOK), never from month-to-month swing. The backtest needs 24 monthly records.
  */
 import Decimal from 'decimal.js'
+import outlook from './aeo2026-industrial.json'
 import { SITE_FACTORS } from './library'
 import { planOptions } from './plan'
 import type { Workspace } from './types'
 
 const D = (x: Decimal.Value) => new Decimal(x)
 
+type Case = 'reference' | 'low' | 'high'
+type Series = Record<string, number>
 /**
- * Industrial price outlook, as an index on the record's year, by year and case (EIA Annual Energy Outlook, Table 3,
- * industrial electricity and natural gas). Empty until the tables are loaded: the forecast is then flat at the
- * record's prices and says so.
+ * Industrial price outlook (EIA AEO2026, Table 3; aeo2026-industrial.json keeps the source, the files and the rows):
+ * real 2025 dollars per MMBtu by year for the reference case and the two oil-and-gas-supply cases (high supply gives
+ * the low prices, low supply the high ones). The record's own prices are taken as the outlook's first year in every
+ * case, and each year moves by the case's price over the reference's first-year price: a range in 2025 dollars.
  */
-export const PRICE_OUTLOOK: { source: string; base: number; electricity: Record<'reference' | 'low' | 'high', Record<number, number>>; gas: Record<'reference' | 'low' | 'high', Record<number, number>> } | null = null
+export const PRICE_OUTLOOK = outlook as { source: string; files: Record<Case, string>; base: number } & Record<Case, { electricity: Series; gas: Series }>
 
 export function forecastAnswer(ws: Workspace, opts: { years?: number; chosen?: string[] } = {}) {
   const rec = ws.site.itac
@@ -37,16 +41,17 @@ export function forecastAnswer(ws: Workspace, opts: { years?: number; chosen?: s
     cost: recordCost.minus(savesOf(done)),
   }
   const carbonT = (kwh: Decimal, mmbtu: Decimal) => kwh.times(SITE_FACTORS.gridLocation.value).plus(mmbtu.times(SITE_FACTORS.naturalGas.value)).div(1000)
-  const index = (kind: 'electricity' | 'gas', y: number, c: 'reference' | 'low' | 'high') => {
-    if (!PRICE_OUTLOOK) return D(1)
-    const t = PRICE_OUTLOOK[kind][c]
-    return D(t[y] ?? t[Math.max(...Object.keys(t).map(Number).filter((k) => k <= y))] ?? 1).div(t[PRICE_OUTLOOK.base] ?? 1)
+  const index = (kind: 'electricity' | 'gas', y: number, c: Case) => {
+    const t = PRICE_OUTLOOK[c][kind]
+    const last = Math.max(...Object.keys(t).map(Number))
+    const at = t[String(Math.min(Math.max(y, PRICE_OUTLOOK.base), last))]
+    return D(at).div(PRICE_OUTLOOK.reference[kind][String(PRICE_OUTLOOK.base)])
   }
   const elecShare = (() => {
     const e = ['EC', 'ED', 'EF'].reduce((a, c) => a.plus(D(s(c)?.costCents ?? 0).div(100)), D(0))
     return recordCost.gt(0) ? e.div(recordCost) : D(1)
   })()
-  const priced = (cost: Decimal, y: number, c: 'reference' | 'low' | 'high') => cost.times(elecShare).times(index('electricity', y, c)).plus(cost.times(D(1).minus(elecShare)).times(index('gas', y, c)))
+  const priced = (cost: Decimal, y: number, c: Case) => cost.times(elecShare).times(index('electricity', y, c)).plus(cost.times(D(1).minus(elecShare)).times(index('gas', y, c)))
   const rows = Array.from({ length: years }, (_, i) => {
     const y = fy + 1 + i
     const withPlan = i === 0 || !chosen.length ? null : {
@@ -64,7 +69,8 @@ export function forecastAnswer(ws: Workspace, opts: { years?: number; chosen?: s
   return {
     question: 'What will the coming years cost and emit?',
     basis: `FY${fy} record less the ${done.length} changes done (${done.map((o) => `#${o.number}`).join(', ')}); ${rec.plant.productionLevel.value} units a year (the record's volume)`,
-    prices: PRICE_OUTLOOK ? `${PRICE_OUTLOOK.source}; the range is its low and high cases` : `flat at the FY${fy} record's prices: the price outlook is not loaded, so there is no range yet`,
+    prices: `the FY${fy} record's prices taken as ${PRICE_OUTLOOK.base}'s, then moved year by year by ${PRICE_OUTLOOK.source}. The range: low is the High Oil and Gas Supply case, high the Low Oil and Gas Supply case. In 2025 dollars; quantities stay at the record's`,
+    outlook: { base: PRICE_OUTLOOK.base, files: PRICE_OUTLOOK.files },
     grid: `${SITE_FACTORS.gridLocation.value} kg/kWh every year (${SITE_FACTORS.gridLocation.source.label}); year-by-year grid factors come later`,
     rows,
     chosen: chosen.map((o) => o.id),

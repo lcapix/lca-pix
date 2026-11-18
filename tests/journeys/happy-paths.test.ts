@@ -12,6 +12,7 @@ import { MemoryWorkspaces, newWorkspace } from '@/lib/workspace/store'
 import { addFile, answerFile } from '@/lib/workspace/files'
 import { editor, latestModel, newProduct, productAnswer, productFromPartsList, saveDraft } from '@/lib/workspace/products'
 import { bracketModel } from '../acceptance/cases/bracket'
+import { hotspots, howSure } from '@/lib/workspace/insight'
 import type { ProductResult } from '@/lib/model/types'
 
 const ROOT = process.cwd()
@@ -53,6 +54,17 @@ describe('happy path 1: the rover from its parts list and spec records', () => {
     expect(r(new Decimal(saved.kgByRule.supplier).plus(saved.kgByRule.industry).plus(saved.kgByRule.global), 2)).toBe('26.69')
     expect(r(saved.kg, 2)).toBe('32.92')
     expect(r(uncounted(saved), 3)).toBe('3.130')
+    // P3: the motors, uncounted, are the largest unknown and the input to improve first (05); the uncounted mass is HP1's.
+    const sure = howSure(saved)
+    expect([sure.improveFirst?.input, sure.improveFirst?.under, sure.notCounted.massKg]).toEqual(['motor', 'drive wheel assembly', '3.130'])
+    expect(sure.improveFirst?.why).toMatch(/2\.622 kg of it in each product, the largest unknown/)
+    // P2: the items, steps and lines each add back to the product's own cost and carbon.
+    const h = hotspots(saved)
+    for (const rows of [h.byItems, h.bySteps, h.byCentres]) {
+      expect(r(rows.reduce((a, x) => a.plus(x.kg), new Decimal(0)), 3)).toBe(r(saved.kg, 3))
+      expect(r(rows.reduce((a, x) => a.plus(x.cost), new Decimal(0)), 2)).toBe(r(saved.cost, 2))
+    }
+    expect(new Decimal(h.byItems[0].kg).gte(h.byItems[1].kg)).toBe(true)
     // The workspace survives a save and a load.
     await store.save(ORG, ws)
     expect((await store.load(ORG)).products[0].versions[0].model.items[rover.itemId].name).toBe('Open Source Rover')
@@ -92,6 +104,7 @@ describe('happy path 2: the bracket built in the editor from the Library, then c
 
 import { handle, type ApiCtx } from '@/lib/workspace/api'
 import { validatePact } from '@/lib/workspace/reports'
+import aeo from '@/lib/workspace/aeo2026-industrial.json'
 
 const call = async (ctx: ApiCtx, method: 'GET' | 'POST', p: string, body?: unknown) => {
   const [route, qs] = p.split('?')
@@ -160,6 +173,16 @@ describe('happy path 4: the site from its DOE ITAC record', () => {
     expect([s.energy.totalMWh, s.cost.energy, s.cost.shareOfSales]).toEqual(['1593.7', '101150.00', '5.06'])
     expect([s.perUnit.paid.value, s.perUnit.shouldCost.value, s.perUnit.charged.value]).toEqual(['19.4519', '11.4721', '10.8122'])
     expect(s.peers.plants).toBeGreaterThan(0)
+    // L3, site what-ifs by hand. Electricity at EIA's industrial $0.0862/kWh: 466,871 x 0.0862 = 40,244.28, plus demand
+    // 21,279, gas 23,097 and fees 8,580 = 93,200.28. Twice the units: energy doubles, fees stay: 2 x 92,570 + 8,580 =
+    // 193,720, or 18.6269 a unit over 10,400. A supplier at 0 kg/kWh: market-based scope 2 is 0, location-based stays.
+    const tariff = ok(await call(ctx, 'POST', '/site/what-if', { electricityPerKwh: '0.0862' }))
+    expect([tariff.before.cost, tariff.after.cost]).toEqual(['101150.00', '93200.28'])
+    const volume = ok(await call(ctx, 'POST', '/site/what-if', { unitsPerYear: '10400' }))
+    expect([volume.after.cost, volume.after.perUnit, volume.after.scope1T]).toEqual(['193720.00', '18.6269', r(new Decimal(s.emissions.scope1Kg).times(2).div(1000), 2)])
+    const green = ok(await call(ctx, 'POST', '/site/what-if', { electricityFactor: { value: '0', source: 'a renewable supply contract (what-if)' } }))
+    expect([green.after.scope2MarketT, green.after.scope2LocationT]).toEqual(['0.00', green.before.scope2LocationT])
+    expect((await call(ctx, 'POST', '/site/what-if', { electricityFactor: { value: '0', source: '' } })).status).toBe(400)
     // The site's product carries the records' energy: nothing left unallocated.
     ok(await call(ctx, 'POST', '/products', { from: 'site' }))
     const s2 = ok(await call(ctx, 'GET', '/site'))
@@ -187,7 +210,15 @@ describe('happy path 5: the plan and the forecast from the site record', () => {
     const f = ok(await call(ctx, 'GET', '/forecast'))
     const y1 = f.rows[0]
     expect([r(y1.kwh, 0), r(y1.mmbtu, 0), y1.cost.reference, y1.carbonT]).toEqual(['450238', '3311', '95381', '362.92'])
-    expect(f.prices).toMatch(/flat/)
+    expect(f.prices).toMatch(/Annual Energy Outlook 2026/)
+    // Year 2 by hand from AEO2026 Table 3: the FY2024 cost after the done changes, its electricity share (EC + ED + EF
+    // over all energy: 78,053 / 101,150) moved by electricity 2026/2025 and the rest by natural gas 2026/2025.
+    const t = (c: 'reference' | 'low' | 'high', k: 'electricity' | 'gas', y: number) => new Decimal((aeo as any)[c][k][String(y)]).div((aeo as any).reference[k]['2025'])
+    const share = new Decimal(78053).div(101150), after = new Decimal(101150).minus(5769)
+    for (const c of ['reference', 'low', 'high'] as const) {
+      const byHand = after.times(share.times(t(c, 'electricity', 2026)).plus(new Decimal(1).minus(share).times(t(c, 'gas', 2026))))
+      expect([c, f.rows[1].cost[c]]).toEqual([c, byHand.toFixed(0)])
+    }
     const f2 = ok(await call(ctx, 'GET', `/forecast?chosen=${p.byCarbon.best.ids.join(',')}`))
     expect(new Decimal(f2.rows[1].withPlan.carbonT).lt(f2.rows[1].carbonT)).toBe(true)
   })
@@ -228,5 +259,28 @@ describe('happy path 6: reports from what the workspace holds', () => {
     expect(ok(await call(wv, 'GET', '/reports')).reports.find((x: any) => x.id === 'site').ready).toBe(true)
     const csv = await call(wv, 'GET', '/reports/forecast?format=csv')
     expect(String(csv.body).split('\n')[0]).toBe('year,kwh,mmbtu,cost,costLow,costHigh,carbonT,withPlanCost,withPlanCarbonT')
+  })
+})
+
+describe('happy path 7: the Odoo company, its records against the model by centre, item and plant, and by month', () => {
+  it('six Odoo exports: Assembly 1 needs 13 x 240 = 3,120 min, logged 4,320, 1,200 min ($671.20) not explained; Drill 1 13 x 30 = 390 against 2,880, 2,490 min ($1,300.61)', async () => {
+    const ctx: ApiCtx = { ws: newWorkspace('Odoo demo company'), store: new MemoryWorkspaces(), orgId: ORG }
+    const dir = path.join(CORPUS, 'erp-odoo')
+    const id: Record<string, string> = {}
+    for (const f of ['bills_of_materials.csv', 'operations.csv', 'work_centers.csv', 'products.csv', 'manufacturing_orders.csv', 'work_center_time_logs.csv']) id[f] = await drop(ctx, path.join(dir, f))
+    expect(ok(await call(ctx, 'GET', `/files/${id['work_center_time_logs.csv']}`)).result.kind.value).toBe('work_center_time')
+    ok(await call(ctx, 'POST', '/products', { from: 'odoo', boms: id['bills_of_materials.csv'], operations: id['operations.csv'], workCentres: id['work_centers.csv'], items: id['products.csv'] }))
+    const t = ok(await call(ctx, 'GET', '/ties'))
+    const c = (name: string) => t.centres.find((x: any) => x.centre === name)
+    expect([c('Assembly 1').modelMinutes, c('Assembly 1').loggedMinutes, c('Assembly 1').notExplainedMinutes, c('Assembly 1').notExplained]).toEqual(['3120', '4320', '1200', '671.20'])
+    expect([c('Drill 1').modelMinutes, c('Drill 1').loggedMinutes, c('Drill 1').notExplainedMinutes, c('Drill 1').notExplained, c('Drill 1').lostMinutes]).toEqual(['390', '2880', '2490', '1300.61', '19.22'])
+    // Plant: 4,320 / 60 x 33.56 + 2,880 / 60 x 31.34 = 2,416.32 + 1,504.32 = 3,920.64 logged; the model 1,745.12 + 203.71.
+    expect(t.plant.find((p: any) => p.what === 'Work-centre time')).toMatchObject({ records: '3920.64', model: '1948.83', notExplained: '1971.81' })
+    // Item: the Drawer's roll against Odoo's stored (demo) cost.
+    expect(t.items.find((i: any) => i.item === 'Drawer')).toMatchObject({ recorded: '100.0000' })
+    // S6: October has production on both centres but no time logged; Assembly 2 has no record; no energy at all.
+    const g = ok(await call(ctx, 'GET', '/coverage'))
+    expect(g.months).toEqual(['2026-10', '2026-11'])
+    expect(g.gaps.map((x: any) => `${x.centre}|${x.month}|${x.what}`).sort()).toEqual(['Assembly 1|2026-10|time logged', 'Assembly 2|null|any record', 'Drill 1|2026-10|time logged', 'Whole site|null|energy'])
   })
 })

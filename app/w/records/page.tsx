@@ -5,7 +5,7 @@
 
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
-import { Field, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
+import { Field, Num, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
 
 export default function RecordsPage() {
   const { data, reload, error, setError } = useWs<any>('/files')
@@ -46,6 +46,8 @@ export default function RecordsPage() {
           empty="No files yet. Drop the first one above."
         />
         {open && <FilePanel id={open} onDone={reload} key={open} />}
+        <Coverage key={`c${files.length}${waiting}`} />
+        <Ties key={`t${files.length}${waiting}`} />
       </Pad>
     </>
   )
@@ -122,5 +124,38 @@ function ReadingTable({ r }: { r: any }) {
       )}
       {r.read.lines.length > 50 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{r.read.lines.length - 50} more lines.</p>}
     </>
+  )
+}
+
+/** S6: which records cover each centre and month, and each gap with what it blocks and what fills it. */
+function Coverage() {
+  const { data } = useWs<any>('/coverage')
+  if (!data) return null
+  return (
+    <section style={{ marginTop: 28 }} data-testid="coverage">
+      <h2 className="ds-section-label">{data.question}</h2>
+      {data.months.length ? (
+        <Table head={['Centre', ...data.months]} rows={data.rows.map((r: any) => [r.centre, ...data.months.map((m: string) => r.cells[m].length ? <span key={m} style={{ fontSize: 12 }}>{r.cells[m].join('; ')}</span> : <span key={m} style={{ color: 'var(--ds-rust, #a0522d)', fontSize: 12 }}>nothing</span>)])} />
+      ) : <p style={{ fontSize: 13 }}>No dated records yet.</p>}
+      <Table head={['Missing', 'Where', 'Blocks', 'What fills it']} rows={data.gaps.map((g: any) => [g.what, `${g.centre}${g.month ? `, ${g.month}` : ''}`, g.blocks, g.fix])} empty="Nothing missing for the records dropped." />
+    </section>
+  )
+}
+
+/** R2: the model against what was paid and metered, by item, by centre and for the plant, with what is not explained. */
+function Ties() {
+  const { data } = useWs<any>('/ties')
+  if (!data) return null
+  return (
+    <section style={{ marginTop: 28 }} data-testid="ties">
+      <h2 className="ds-section-label">{data.question}</h2>
+      <h3 style={{ fontSize: 14, margin: '12px 0 6px' }}>Whole plant</h3>
+      <Table head={['', 'Records $', 'Model $', 'Not explained $', 'How']} rows={data.plant.map((p: any) => [p.what, <Num key="r" v={p.records} dp={2} />, <Num key="m" v={p.model} dp={2} />, <Num key="n" v={p.notExplained} dp={2} />, p.basis])} empty="No plant-wide records to tie yet." />
+      <h3 style={{ fontSize: 14, margin: '12px 0 6px' }}>By centre</h3>
+      <Table head={['Centre', '$/h', 'Model min', 'Logged min', 'Lost min', 'Model $', 'Logged $', 'Not explained']} rows={data.centres.map((c: any) => [c.centre, c.ratePerHour ?? 'no rate', c.modelMinutes, c.loggedMinutes ?? 'no log', c.lostMinutes, <Num key="m" v={c.model} dp={2} />, <Num key="l" v={c.logged} dp={2} />, c.notExplained == null ? 'no log' : <span key="n"><Num v={c.notExplained} unit="$" dp={2} /> ({c.notExplainedMinutes} min)</span>])} empty="No centre time to tie: drop the work centres, the done manufacturing orders and the centres' time logs." />
+      <h3 style={{ fontSize: 14, margin: '12px 0 6px' }}>By item</h3>
+      <Table head={['Item', 'Model $ each', 'Recorded $ each', 'Not explained $', 'How']} rows={data.items.map((i: any) => [i.item, <Num key="m" v={i.model} dp={4} />, i.recorded == null ? 'no record' : <Num key="r" v={i.recorded} dp={4} />, i.notExplained == null ? '' : <Num key="n" v={i.notExplained} dp={4} />, i.basis])} empty="No products yet." />
+      {data.notes.map((n: string) => <p key={n} style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{n}</p>)}
+    </section>
   )
 }

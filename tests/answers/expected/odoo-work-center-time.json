@@ -1,0 +1,36 @@
+{
+  "id": "odoo-work-center-time",
+  "file": {
+    "root": "corpus",
+    "path": "erp-odoo/work_center_time_logs.csv",
+    "sha256": "25b92b92c2949e4b75fe064d49d12e39ed98eea82cd1e75e901cac790c965b83"
+  },
+  "heldOut": false,
+  "intake": "product",
+  "v2Connector": null,
+  "kind": "work_center_time",
+  "lines": 6,
+  "roles": {
+    "Work Center": "work_centre",
+    "Loss Reason": "loss",
+    "Loss Reason/Category": "loss_category",
+    "Start Date": "start",
+    "End Date": "end",
+    "Duration": "minutes"
+  },
+  "totals": {
+    "minutes": 7219.22
+  },
+  "values": {
+    "productive_minutes:Assembly 1": 4320,
+    "productive_minutes:Drill 1": 2880
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [],
+  "worked": [
+    "Worked 2026-11-17 by Claude from the six rows of the file as written (read with a plain csv read before any LCAPIX reader ran on it), and from the database rows it was exported from.",
+    "Six stretches of time: Drill 1 Material Availability 19.22 min (Availability); Assembly 1 Equipment Failure 0 (Availability); Assembly 1 Fully Productive Time 4,320 min (Productive); Drill 1 Fully Productive Time 2,880 min (Productive); Assembly 1 Material Availability 0 (Availability); Drill 1 Equipment Failure 0, no end date (Availability). Total 19.22 + 4,320 + 2,880 = 7,219.22 min; productive 4,320 (Assembly 1) and 2,880 (Drill 1).",
+    "No row names a work order: the demo's logs are not tied to any manufacturing order. Roles read by hand from Odoo's field labels (ir_model_fields of mrp.workcenter.productivity)."
+  ]
+}

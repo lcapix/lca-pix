@@ -45,14 +45,22 @@ export function productAnswer(p: Product, asOf = today()): { saved: ProductResul
   return { saved, draft, ...(p.unitsPerYear ? { unitsPerYear: p.unitsPerYear } : {}) }
 }
 
-/** Every input not counted, inside made components too (the rover's motors sit in its sub-assemblies). */
-export function notCountedAll(res: ProductResult, under: string[] = []): Array<{ label: string; why: string; under: string | null; massKg: string | null }> {
+/** How many of a made part one use of it stands for (the engine multiplies the part's own result by it). */
+export function madeCount(i: { cost: string | null; kg: string | null; massKg: string | null; made?: ProductResult }): Decimal {
+  const m = i.made!
+  for (const [a, b] of [[i.massKg, m.massKg], [i.cost, m.cost], [i.kg, m.kg]] as const) if (a != null && new Decimal(b).gt(0)) return new Decimal(a).div(b)
+  return new Decimal(0)
+}
+
+/** Every input not counted, inside made components too (the rover's motors sit in its sub-assemblies), with its mass for one of the product. */
+export function notCountedAll(res: ProductResult, under: string[] = [], scale = new Decimal(1)): Array<{ label: string; why: string; under: string | null; massKg: string | null }> {
   const out: Array<{ label: string; why: string; under: string | null; massKg: string | null }> = []
+  const add = (i: ProductResult['unallocated'][number]) => out.push({ label: i.label, why: i.notCounted.join('; '), under: under.length ? under.join(' > ') : null, massKg: i.massKg == null ? null : new Decimal(i.massKg).times(scale).toFixed() })
   for (const o of res.operations) for (const i of o.inputs) {
-    if (i.made) out.push(...notCountedAll(i.made, [...under, i.label]))
-    else if (i.notCounted.length) out.push({ label: i.label, why: i.notCounted.join('; '), under: under.length ? under.join(' > ') : null, massKg: i.massKg })
+    if (i.made) out.push(...notCountedAll(i.made, [...under, i.label], scale.times(madeCount(i))))
+    else if (i.notCounted.length) add(i)
   }
-  for (const i of res.unallocated) if (i.notCounted.length) out.push({ label: i.label, why: i.notCounted.join('; '), under: under.length ? under.join(' > ') : null, massKg: i.massKg })
+  for (const i of res.unallocated) if (i.notCounted.length) add(i)
   return out
 }
 

@@ -1,0 +1,169 @@
+/**
+ * Two record questions (02): S6, which records do we have for each centre and month, and what is missing; R2, does the
+ * model tie to what was paid and metered, by item, by centre and for the whole plant, with a named "not explained"
+ * line. Both read only what the company dropped and confirmed: the site's ITAC record, Odoo's manufacturing orders,
+ * work-centre time logs, work centres and products, and dated bills. Nothing is filled in where a record is missing;
+ * the gap is named with what it blocks and what would fill it.
+ */
+import Decimal from 'decimal.js'
+import type { ProductResult } from '@/lib/model/types'
+import { fileState } from './files'
+import { madeCount, productAnswer } from './products'
+import { siteAnswer } from './site'
+import type { Workspace, WsFile } from './types'
+
+const D = (x: Decimal.Value) => new Decimal(x)
+const SITE = 'Whole site'
+const stated = (ws: Workspace, kind: string): WsFile[] => ws.files.filter((f) => f.result.status === 'stated' && f.result.kind.value === kind && fileState(f) === 'stated')
+const month = (v: unknown) => { const m = /^(\d{4})-(\d{2})/.exec(String(v ?? '')); return m ? `${m[1]}-${m[2]}` : null }
+const DATE_KEYS = ['issue_date', 'invoice_date', 'period_start', 'period_end', 'statement_date', 'shipped_date']
+
+interface Order { product: string; quantity: number; month: string | null; ref: string; file: string }
+interface Log { centre: string; minutes: number; productive: boolean; loss: string; month: string | null; workOrder: string | null; ref: string; file: string }
+
+function ordersDone(ws: Workspace): Order[] {
+  return stated(ws, 'production_orders').flatMap((f) => f.result.read.lines
+    .filter((l) => String(l.fields.state ?? '').toLowerCase() === 'done')
+    .map((l) => ({ product: String(l.fields.product ?? ''), quantity: Number(l.fields.quantity), month: month(l.fields.start), ref: String(l.fields.reference ?? l.ref), file: f.name })))
+}
+function timeLogs(ws: Workspace): Log[] {
+  return stated(ws, 'work_center_time').flatMap((f) => f.result.read.lines.map((l) => ({
+    centre: String(l.fields.work_centre), minutes: Number(l.fields.minutes), productive: String(l.fields.category ?? '').toLowerCase() === 'productive',
+    loss: String(l.fields.loss ?? ''), month: month(l.fields.start), workOrder: l.fields.work_order ? String(l.fields.work_order) : null, ref: l.ref, file: f.name,
+  })))
+}
+function centreRates(ws: Workspace): Map<string, { rate: Decimal; ref: string }> {
+  const m = new Map<string, { rate: Decimal; ref: string }>()
+  for (const f of stated(ws, 'work_centers')) for (const l of f.result.read.lines) m.set(String(l.fields.work_centre), { rate: D(l.fields.rate_per_hour as number), ref: l.ref })
+  return m
+}
+
+/** Minutes per one of the product at each centre (the operation's line), made parts opened and scaled. */
+function minutesByCentre(res: ProductResult, scale = D(1), out = new Map<string, Decimal>()): Map<string, Decimal> {
+  for (const o of res.operations) for (const i of o.inputs) {
+    if (i.made) { minutesByCentre(i.made, scale.times(madeCount(i)), out); continue }
+    if (i.quantity == null || !o.group) continue
+    const per = i.unit === 'min' ? D(1) : i.unit === 'h' ? D(60) : null
+    if (!per) continue
+    out.set(o.group, (out.get(o.group) ?? D(0)).plus(D(i.quantity).times(per).times(scale)))
+  }
+  return out
+}
+const productNamed = (ws: Workspace, name: string) => ws.products.find((p) => p.name === name)
+
+// ── S6: coverage by centre and month ───────────────────────────────────────
+
+export function coverageGrid(ws: Workspace) {
+  const cells = new Map<string, Map<string, string[]>>()
+  const put = (centre: string, m: string | null, what: string) => {
+    if (!m) return
+    if (!cells.has(centre)) cells.set(centre, new Map())
+    const row = cells.get(centre)!
+    row.set(m, [...(row.get(m) ?? []), what])
+  }
+  const centres = new Set<string>([SITE, ...centreRates(ws).keys()])
+  const rec = ws.site.itac
+  const annual = new Set<string>()
+  if (rec) {
+    const fy = Number(rec.plant.fiscalYear.value)
+    for (let k = 1; k <= 12; k++) { const m = `${fy}-${String(k).padStart(2, '0')}`; annual.add(m); put(SITE, m, `energy: FY${fy} total only`) }
+  }
+  const monthlyEnergy = new Set<string>()
+  for (const kind of ['utility_bill', 'invoice', 'credit_note', 'waste_manifest']) for (const f of stated(ws, kind)) {
+    const ms = new Set(DATE_KEYS.map((k) => month(f.result.read.values[k])).filter(Boolean) as string[])
+    for (const l of f.result.read.lines) for (const k of ['start', 'date', 'period_start']) { const m = month(l.fields[k]); if (m) ms.add(m) }
+    for (const m of ms) { put(SITE, m, `${kind.replace('_', ' ')}: ${f.name}`); if (kind === 'utility_bill') monthlyEnergy.add(m) }
+  }
+  const orders = ordersDone(ws)
+  for (const o of orders) {
+    const p = productNamed(ws, o.product)
+    const at = p ? [...minutesByCentre(productAnswer(p).saved).keys()] : []
+    for (const c of at) { centres.add(c); put(c, o.month, `production: ${o.ref} (${o.quantity} ${o.product})`) }
+    if (!at.length) put(SITE, o.month, `production: ${o.ref} (${o.quantity} ${o.product}; no product with its routing)`)
+  }
+  const logs = timeLogs(ws)
+  for (const l of logs) { centres.add(l.centre); put(l.centre, l.month, `time: ${D(l.minutes).toFixed(0)} min ${l.productive ? 'productive' : `lost (${l.loss})`}`) }
+  const months = [...new Set([...cells.values()].flatMap((r) => [...r.keys()]))].sort()
+
+  const gaps: Array<{ centre: string; month: string | null; what: string; blocks: string; fix: string }> = []
+  const siteMonths = [...annual].filter((m) => !monthlyEnergy.has(m))
+  if (siteMonths.length) gaps.push({ centre: SITE, month: `${siteMonths[0]} to ${siteMonths[siteMonths.length - 1]}`, what: 'energy by month', blocks: 'month-by-month carbon and the forecast backtest (it needs 24 months)', fix: 'the monthly utility bills, or the utility\'s Green Button download' })
+  if (!rec && !monthlyEnergy.size) gaps.push({ centre: SITE, month: null, what: 'energy', blocks: 'scope 1 and 2, the site\'s cost, the plan and the forecast', fix: 'the DOE ITAC workbook (and which plant), or the utility bills' })
+  for (const c of centres) {
+    if (c === SITE) continue
+    const row = cells.get(c)
+    if (!row) { gaps.push({ centre: c, month: null, what: 'any record', blocks: 'the centre check', fix: 'the centre\'s time logs and the manufacturing orders that used it' }); continue }
+    for (const [m, xs] of row) {
+      const prod = xs.some((x) => x.startsWith('production')), time = xs.some((x) => x.startsWith('time') && x.includes('productive'))
+      if (prod && !time) gaps.push({ centre: c, month: m, what: 'time logged', blocks: 'the centre check for the month', fix: 'the centre\'s time tracking export for the month' })
+      if (time && !prod) gaps.push({ centre: c, month: m, what: 'production', blocks: 'explaining the time logged that month', fix: 'the month\'s done manufacturing orders' })
+    }
+  }
+  return {
+    question: 'Which records do we have for each centre and month, and what is missing?',
+    months,
+    rows: [...centres].map((c) => ({ centre: c, cells: Object.fromEntries(months.map((m) => [m, cells.get(c)?.get(m) ?? []])) })),
+    gaps,
+  }
+}
+
+// ── R2: ties by item, centre and plant ─────────────────────────────────────
+
+export function ties(ws: Workspace) {
+  const rates = centreRates(ws)
+  const orders = ordersDone(ws)
+  const logs = timeLogs(ws)
+
+  // Item: what the records say one costs, against the model's roll.
+  const recorded = new Map<string, { cost: number; ref: string }>()
+  for (const f of stated(ws, 'item_master')) for (const l of f.result.read.lines) recorded.set(String(l.fields.name), { cost: Number(l.fields.unit_cost), ref: l.ref })
+  const site = ws.site.itac ? siteAnswer(ws) : null
+  // Prices carry 8 places: a remainder under half the last place shown is no difference.
+  const gap = (a: Decimal, b: Decimal) => { const d = a.minus(b); return d.abs().lt('0.00005') ? '0.0000' : d.toFixed(4) }
+  const items = ws.products.map((p) => {
+    const model = D(productAnswer(p).saved.cost)
+    const r = recorded.get(p.name)
+    if (r) return { item: p.name, model: model.toFixed(4), recorded: D(r.cost).toFixed(4), notExplained: gap(D(r.cost), model), basis: `the item's stored cost (${r.ref}) against the model's roll` }
+    if (p.unitsPerYear && site?.perUnit) return { item: p.name, model: model.toFixed(4), recorded: D(site.perUnit.paid.value).toFixed(4), notExplained: gap(D(site.perUnit.paid.value), model), basis: 'energy paid per unit in the site record against the model' }
+    return { item: p.name, model: model.toFixed(4), recorded: null, notExplained: null, basis: 'no separate record of what one cost: the model\'s prices are the ones on its files' }
+  })
+
+  // Centre: productive time logged against the time the done orders need, at the centre's rate.
+  const need = new Map<string, Decimal>(), used: string[] = []
+  for (const o of orders) {
+    const p = productNamed(ws, o.product)
+    if (!p) continue
+    used.push(`${o.ref} (${o.quantity} ${o.product})`)
+    for (const [c, mins] of minutesByCentre(productAnswer(p).saved)) need.set(c, (need.get(c) ?? D(0)).plus(mins.times(o.quantity)))
+  }
+  const logged = new Map<string, Decimal>(), lost = new Map<string, Decimal>()
+  for (const l of logs) (l.productive ? logged : lost).set(l.centre, ((l.productive ? logged : lost).get(l.centre) ?? D(0)).plus(l.minutes))
+  const names = [...new Set([...need.keys(), ...logged.keys(), ...rates.keys()])]
+  const centres = names.map((c) => {
+    const rate = rates.get(c)?.rate ?? null
+    const m = need.get(c) ?? D(0), lg = logged.get(c) ?? null
+    const money = (mins: Decimal | null) => (mins && rate ? mins.div(60).times(rate).toFixed(2) : null)
+    return {
+      centre: c, ratePerHour: rate?.toFixed(2) ?? null,
+      modelMinutes: m.toFixed(0), loggedMinutes: lg?.toFixed(0) ?? null, lostMinutes: lost.get(c)?.toFixed(2) ?? '0',
+      model: money(m), logged: money(lg), notExplained: lg ? money(lg.minus(m)) : null, notExplainedMinutes: lg ? lg.minus(m).toFixed(0) : null,
+    }
+  }).filter((c) => c.modelMinutes !== '0' || c.loggedMinutes)
+
+  // Plant: every record against what the products carry.
+  const plant: Array<{ what: string; records: string; model: string; notExplained: string; basis: string }> = []
+  if (site) plant.push({ what: 'Energy', records: site.reconciliation.records, model: site.reconciliation.allocated, notExplained: site.reconciliation.notAllocated, basis: `the ${ws.site.itac!.source.file} record against what the products carry for the year` })
+  const withRates = centres.filter((c) => c.logged != null && c.model != null)
+  if (withRates.length) {
+    const sum = (k: 'logged' | 'model') => withRates.reduce((a, c) => a.plus(c[k] ?? 0), D(0))
+    plant.push({ what: 'Work-centre time', records: sum('logged').toFixed(2), model: sum('model').toFixed(2), notExplained: sum('logged').minus(sum('model')).toFixed(2), basis: `productive time logged at the centres' rates against the done orders' time (${used.join(', ') || 'no done orders'})` })
+  }
+  return {
+    question: 'Does the model tie to what was paid and metered, by item, by centre and for the whole plant?',
+    items, centres, plant,
+    notes: [
+      logs.length && logs.every((l) => !l.workOrder) ? 'The time logs name no work order, so time is tied by centre over the whole period, not order by order.' : null,
+      !orders.length ? 'No done manufacturing orders: the model needs no centre time to compare.' : null,
+    ].filter(Boolean),
+  }
+}

@@ -8,7 +8,7 @@
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { useMemo, useState } from 'react'
-import { Button, Tabs } from '@/components/lcapix/ds'
+import { Button, Segmented, Tabs } from '@/components/lcapix/ds'
 import { TreeCanvas } from '@/components/lcapix/case/tree-canvas'
 import { Field, Num, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
 
@@ -36,6 +36,12 @@ export default function ProductPage() {
           <span><Num v={saved.kg} unit="kg CO2e" dp={3} big /></span>
           <span style={{ color: 'var(--ds-text-2)' }}>mass <Num v={saved.massKg} unit="kg" dp={3} />; {data.notCounted.length ? `${data.notCounted.length} input(s) not counted (Results says why)` : 'everything counted'}; {data.product.name}, v{data.versions.length}</span>
         </div>
+        <p style={{ margin: '8px 0 0', fontSize: 13 }} data-testid="how-sure">
+          <strong>How sure: </strong>
+          {data.howSure.shares.filter((s: any) => Number(s.share) > 0).map((s: any) => `${s.share}% on ${s.rule} figures`).join(', ') || 'no carbon counted yet'}
+          {data.howSure.notCounted.count ? `; ${data.howSure.notCounted.count} input(s) not counted (${data.howSure.notCounted.massKg} kg)` : ''}.
+          {data.howSure.improveFirst && <> <strong>Improve first:</strong> {data.howSure.improveFirst.input}{data.howSure.improveFirst.under ? ` (in ${data.howSure.improveFirst.under})` : ''}: {data.howSure.improveFirst.why}.</>}
+        </p>
       </Question>
       <Pad>
         <Problem error={error} onClose={() => setError(null)} />
@@ -56,7 +62,7 @@ export default function ProductPage() {
         <div style={{ marginTop: 16 }}>
           {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} onMoved={(nodeId, pos) => ws.post(`/products/${id}/positions`, { nodeId, ...pos }).catch((e) => setError(e.message))} />}
           {tab === 'drivers' && <Drivers shown={shown} busy={busy} edit={edit} />}
-          {tab === 'results' && <Results r={shown} notCounted={data.notCounted} />}
+          {tab === 'results' && <><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} /></>}
           {tab === 'recipe' && <Recipe ex={data.explosion} />}
           {tab === 'history' && <Table head={['Version', 'Saved', 'Cost per piece', 'kg CO2e', 'What changed']} rows={[...data.versions].reverse().map((v: any) => [`v${v.version}`, new Date(v.savedAt).toLocaleString(), <Num key="c" v={v.cost} unit="$" dp={4} />, <Num key="k" v={v.kg} dp={3} />, v.note])} />}
         </div>
@@ -189,6 +195,21 @@ function Drivers({ shown, busy, edit }: { shown: any; busy: boolean; edit: (a: s
       ])}
       empty="No inputs yet: add operations and what they use on As made."
     />
+  )
+}
+
+function Hotspots({ h }: { h: any }) {
+  const [by, setBy] = useState<'bySteps' | 'byItems' | 'byCentres'>('byItems')
+  return (
+    <div style={{ marginBottom: 24 }} data-testid="hotspots">
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
+        <strong style={{ fontSize: 14 }}>{h.question}</strong>
+        <Segmented<'bySteps' | 'byItems' | 'byCentres'> label="Hotspots by" value={by} onChange={setBy} options={[{ value: 'byItems', label: 'Items' }, { value: 'bySteps', label: 'Steps' }, { value: 'byCentres', label: 'Lines' }]} />
+      </div>
+      <Table head={['', 'kg CO2e', '% of carbon', 'Cost $', '% of cost']} rows={h[by].slice(0, 15).map((r: any) => [r.name, <Num key="k" v={r.kg} dp={4} />, r.kgShare ?? '', <Num key="c" v={r.cost} dp={4} />, r.costShare ?? ''])} />
+      {h[by].length > 15 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{h[by].length - 15} more, each smaller.</p>}
+      <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{h.note}</p>
+    </div>
   )
 }
 

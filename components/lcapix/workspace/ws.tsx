@@ -8,23 +8,22 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { AuthGuard } from '@/components/auth-guard'
+import { apiRequest } from '@/lib/api-client'
 import { PixelMark } from '@/components/lcapix/shell/shell-icons'
 
-const token = () => (typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null)
-const headers = (json = true): Record<string, string> => ({ ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token() ? { Authorization: `Bearer ${token()}` } : {}) })
-
+// Calls go through the app's client: it sends the sign-in and, on a 401, ends the session and goes to the sign-in page.
 async function read(res: Response) {
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(body?.error || `${res.status}`)
   return body
 }
 export const ws = {
-  get: (path: string) => fetch(`/api/w${path}`, { headers: headers(), credentials: 'include' }).then(read),
-  post: (path: string, body: unknown = {}) => fetch(`/api/w${path}`, { method: 'POST', headers: headers(), credentials: 'include', body: JSON.stringify(body) }).then(read),
-  upload: (file: File) => { const f = new FormData(); f.append('file', file); return fetch('/api/w/files', { method: 'POST', headers: headers(false), credentials: 'include', body: f }).then(read) },
+  get: (path: string) => apiRequest(`/api/w${path}`).then(read),
+  post: (path: string, body: unknown = {}) => apiRequest(`/api/w${path}`, { method: 'POST', body: JSON.stringify(body) }).then(read),
+  upload: (file: File) => { const f = new FormData(); f.append('file', file); return apiRequest('/api/w/files', { method: 'POST', body: f }).then(read) },
   /** Open an export (a file download, or HTML in a new tab). */
   async download(path: string, filename: string) {
-    const res = await fetch(`/api/w${path}`, { headers: headers(false), credentials: 'include' })
+    const res = await apiRequest(`/api/w${path}`)
     if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || `${res.status}`)
     const blob = await res.blob()
     const url = URL.createObjectURL(blob)
@@ -114,7 +113,7 @@ export function Num({ v, unit, dp, trace, big }: { v: string | number | null | u
   return (
     <span style={{ position: 'relative', whiteSpace: 'nowrap' }}>
       <span className="ds-num" style={big ? { fontSize: 28, fontWeight: 700 } : undefined} title={trace ?? undefined} onClick={() => trace && setOpen((o) => !o)}>
-        {unit === '$' ? `$${shown}` : shown}{unit && unit !== '$' ? <span style={{ fontSize: big ? 14 : undefined, color: 'var(--ds-text-2)' }}> {unit}</span> : null}
+        {unit === '$' ? (shown.startsWith('-') ? `-$${shown.slice(1)}` : `$${shown}`) : shown}{unit && unit !== '$' ? <span style={{ fontSize: big ? 14 : undefined, color: 'var(--ds-text-2)' }}> {unit}</span> : null}
       </span>
       {open && trace && <span className="ds-popover" style={{ position: 'absolute', top: '100%', left: 0, zIndex: 20, width: 360, whiteSpace: 'normal', padding: 10, fontSize: 12 }}>{trace}</span>}
     </span>

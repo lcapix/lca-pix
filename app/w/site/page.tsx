@@ -5,8 +5,47 @@
 // what each gap blocks, peers, and the records reconciled against what the products carry.
 
 import Link from 'next/link'
-import { KeyValue } from '@/components/lcapix/ds'
-import { Num, Pad, Problem, Question, Table, useWs } from '@/components/lcapix/workspace/ws'
+import { useState } from 'react'
+import { Button, KeyValue } from '@/components/lcapix/ds'
+import { Field, Num, Pad, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
+
+/** L3: a tariff, the volume or the electricity supplier changed, the site before and after (nothing is saved). */
+function WhatIf() {
+  const [c, setC] = useState({ electricityPerKwh: '', demandPerKwMonth: '', gasPerMMBtu: '', unitsPerYear: '', factor: '', factorSource: '' })
+  const [out, setOut] = useState<any>(null)
+  const [error, setError] = useState<string | null>(null)
+  const run = async () => {
+    const body: Record<string, unknown> = { electricityPerKwh: c.electricityPerKwh, demandPerKwMonth: c.demandPerKwMonth, gasPerMMBtu: c.gasPerMMBtu, unitsPerYear: c.unitsPerYear }
+    if (c.factor.trim()) body.electricityFactor = { value: c.factor, source: c.factorSource }
+    try { setOut(await ws.post('/site/what-if', body)); setError(null) } catch (e: any) { setError(e.message) }
+  }
+  const row = (label: string, k: string, unit?: string, dp = 0) => [label, <Num key="b" v={out.before[k]} unit={unit} dp={dp} />, <Num key="a" v={out.after[k]} unit={unit} dp={dp} />, <Num key="d" v={(Number(out.after[k]) - Number(out.before[k])).toFixed(dp)} unit={unit} dp={dp} />]
+  return (
+    <div className="ds-card ds-card-pad" style={{ marginTop: 20 }} data-testid="site-what-if">
+      <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>What if we change a tariff, the volume or the electricity supplier?</h2>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <Field label="Electricity $/kWh" value={c.electricityPerKwh} onChange={(v) => setC({ ...c, electricityPerKwh: v })} width={110} />
+        <Field label="Demand $/kW-month" value={c.demandPerKwMonth} onChange={(v) => setC({ ...c, demandPerKwMonth: v })} width={120} />
+        <Field label="Gas $/MMBtu" value={c.gasPerMMBtu} onChange={(v) => setC({ ...c, gasPerMMBtu: v })} width={100} />
+        <Field label="Units a year" value={c.unitsPerYear} onChange={(v) => setC({ ...c, unitsPerYear: v })} width={100} />
+        <Field label="Supplier kg CO2e/kWh" value={c.factor} onChange={(v) => setC({ ...c, factor: v })} width={130} />
+        <Field label="Its source (contract, certificate)" value={c.factorSource} onChange={(v) => setC({ ...c, factorSource: v })} width={220} />
+        <Button variant="primary" onClick={run}>Show the change</Button>
+      </div>
+      <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '6px 0 0' }}>Empty fields keep the record's. Nothing is saved; a change to keep goes on the Plan.</p>
+      <Problem error={error} />
+      {out && (
+        <>
+          <ul style={{ fontSize: 13 }}>{out.changes.length ? out.changes.map((x: string) => <li key={x}>{x}</li>) : <li>nothing changed</li>}</ul>
+          <Table head={['', 'Before', 'After', 'Change']} rows={[
+            row('Units a year', 'units'), row('Electricity kWh', 'kwh'), row('Natural gas MMBtu', 'mmbtu'), row('Energy cost', 'cost', '$', 0), row('Energy cost per unit', 'perUnit', '$', 4),
+            row('Scope 1 t CO2e', 'scope1T', undefined, 2), row('Scope 2 location t', 'scope2LocationT', undefined, 2), row('Scope 2 market t', 'scope2MarketT', undefined, 2),
+          ]} />
+        </>
+      )}
+    </div>
+  )
+}
 
 export default function SitePage() {
   const { data, error } = useWs<any>('/site')
@@ -46,6 +85,7 @@ export default function SitePage() {
         <h2 className="ds-section-label" style={{ marginTop: 20 }}>What we have, and what is missing</h2>
         <Table head={['Records', 'Have', 'Missing blocks']} rows={data.coverage.map((c: any) => [c.what, c.status, c.blocks ?? c.from ?? ''])} />
         {data.peers && <p style={{ fontSize: 13 }}>Peers: {data.peers.plants} plants with NAICS {String(data.peers.naics)} in the ITAC database spend a median {data.peers.energyShareOfSalesMedian}% of sales on energy (this plant {data.cost.shareOfSales}%). {data.peers.source}.</p>}
+        <WhatIf />
         <h2 className="ds-section-label" style={{ marginTop: 20 }}>Records against the products</h2>
         <Table head={['', '$']} rows={[
           ['Energy in the records', <Num key="r" v={data.reconciliation.records} dp={2} />],

@@ -25,7 +25,7 @@ import { ocrPdf } from '@/lib/services/client'
 import { readSpecRecords, specRecords } from './specs'
 import { isOdooFormat, proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
 import {
-  readItems, readOdooBoms, readOperations, readOrder, readOrders, readPartsList, readWorkCentres,
+  readItems, readOdooBoms, readOperations, readOrder, readOrders, readPartsList, readTimeLogs, readWorkCentres,
   type Flag, type Line, type Question, type Read,
 } from './read'
 
@@ -368,6 +368,7 @@ function readTable(t: Table, kind: Kind, roles: Record<string, Proposal<string>>
   if (kind === 'work_centers') return readWorkCentres(t, roles, file)
   if (kind === 'item_master') return readItems(t, roles, file)
   if (kind === 'production_orders') return readOrders(t, roles, file)
+  if (kind === 'work_center_time') return readTimeLogs(t, roles, file)
   return { lines: [], totals: {}, values: {}, questions: [], flags: [] }
 }
 
