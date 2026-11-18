@@ -30,9 +30,12 @@ export function scoreReading(expected: Expected, reading: Reading): Score {
     const missed = n - Math.min(n, reading.questions[code] ?? 0)
     if (missed > 0) questionsMissed[code] = missed
   }
-  const flagsMissed = expected.flags.filter((f) => !reading.flags.includes(f))
+  // OCR is due where something was taken from a page with no text layer (C2.10); without ocrPages, as listed.
+  const ocrDue = expected.ocrPages ? (reading.takenFrom ?? []).some((p) => expected.ocrPages!.includes(p)) : expected.flags.includes('ocr')
+  const wanted = [...expected.flags.filter((f) => f !== 'ocr'), ...(ocrDue ? ['ocr'] : [])]
+  const flagsMissed = wanted.filter((f) => !reading.flags.includes(f))
   // Any flag the hand-worked reading does not raise is a false alarm; notFlags names the tempting ones.
-  const falseFlags = reading.flags.filter((f) => !expected.flags.includes(f))
+  const falseFlags = reading.flags.filter((f) => !wanted.includes(f))
 
   const read = reading.outcome === 'read'
   const anything = read && (reading.linesRead > 0 || Object.keys(reading.values).length > 0 || Object.keys(reading.totals).length > 0)
@@ -47,7 +50,7 @@ export function scoreReading(expected: Expected, reading: Reading): Score {
   for (const f of ['totals_do_not_tie', 'module_totals_do_not_tie']) {
     if (expected.flags.includes(f) && anything && !reading.flags.includes(f)) mustNever.push('untied_totals_without_flag')
   }
-  if (expected.flags.includes('ocr') && anything && !reading.flags.includes('ocr')) mustNever.push('ocr_read_without_saying_so')
+  if (ocrDue && anything && !reading.flags.includes('ocr')) mustNever.push('ocr_read_without_saying_so')
 
   const lines = expected.lines
   return {

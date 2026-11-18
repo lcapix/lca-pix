@@ -26,6 +26,8 @@ export function toReading(r: IntakeResult, reader = 'intake-b'): Reading {
     values: r.read.values,
     questions,
     asked: r.asked.length,
+    takenFrom: [...new Set([...Object.values(r.read.refs ?? {}), ...r.read.lines.map((l) => l.ref)]
+      .flatMap((ref) => [...ref.matchAll(/\bpage (\d+)/g)].map((m) => Number(m[1]))))].sort((a, b) => a - b),
     roles: Object.fromEntries(Object.entries(r.roles).map(([h, p]) => [h, p.value])),
     flags: r.read.flags.filter((f) => f.code !== 'check').map((f) => f.code),
   }

@@ -227,3 +227,37 @@ describe('stage C2.8: the local model proposes printed values, shown in the ques
     expect(proposed.length).toBeGreaterThan(0)
   })
 })
+
+describe('stage C2.10: the four fixes held-out batch 6 showed (seen files)', () => {
+  const h6 = (f: string) => path.join(CORPUS, 'heldout-6', f)
+  it('GSY Beam: the four "which one?" options can be told apart', async () => {
+    const r = await intake(readFileSync(h6('epddanmark_gsy_beam.pdf')), 'gsy.pdf', fresh())
+    const which = r.asked.find((q) => q.code === 'which_formula')!
+    const captions = which.covers.map((c) => c.replace(/^gsy\.pdf page \d+ /, ''))
+    expect(new Set(captions).size).toBe(4)
+    expect(captions.filter((c) => /PAINTED$/.test(c))).toHaveLength(2)
+    expect(captions.filter((c) => /GALVANISED$/.test(c))).toHaveLength(2)
+  })
+  it('GSY Beam: the standard is the amended one the document states, not the bare "EN 15804" of its page header', async () => {
+    const r = await intake(readFileSync(h6('epddanmark_gsy_beam.pdf')), 'gsy.pdf', fresh())
+    expect(r.read.values.standard).toBe('EN 15804+A2')
+  })
+  it('AENOR: the back cover (no text layer, nothing taken from it) is noted, not flagged; a scanned invoice keeps its flag', async () => {
+    const aenor = await intake(readFileSync(h6('aenor_globalepd_en15804_168_gonvarri_coil.pdf')), 'aenor.pdf', fresh())
+    expect(aenor.read.flags.map((f) => f.code)).not.toContain('ocr')
+    expect(aenor.read.notes).toContain('page 18 has no text layer; the local OCR read it, and nothing was taken from it')
+    const grainger = await intake(readFileSync(fileOf(expected['grainger-scan'] ?? JSON.parse(readFileSync(path.join(DIR, 'expected', 'grainger-scan.json'), 'utf8')))), 'grainger.pdf', fresh())
+    expect(grainger.read.flags.map((f) => f.code)).toContain('ocr')
+  })
+  it('LG-Yeet BOM: no quantity column, so one part per designator: 401 lines, 401 parts; key labels are never counts', async () => {
+    const ctx = fresh()
+    const first = await intake(readFileSync(h6('lg_yeet_keyboard_bom.csv')), 'lg.csv', ctx)
+    expect(first.asked.map((q) => q.code)).toEqual(['confirm_columns'])
+    expect(first.asked[0].proposals?.Designator?.value).toBe('reference_designators')
+    answer(ctx, first, { confirm_columns: JSON.stringify({ kind: 'bom', roles: { Designator: 'reference_designators', Comment: 'name', 'JLCPCB Part #': 'supplier_part_number' } }) })
+    const again = await intake(readFileSync(h6('lg_yeet_keyboard_bom.csv')), 'lg copy.csv', { ...ctx, kept: new Set() })
+    expect(again.read.lines).toHaveLength(401)
+    expect(again.read.totals.units).toBe(401)
+    expect(again.read.lines.every((l) => l.fields.quantity === 1)).toBe(true)
+  })
+})

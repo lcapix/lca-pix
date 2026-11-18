@@ -222,8 +222,15 @@ async function readDocumentPdf(buf: Buffer, file: string): Promise<{ kind: Propo
     })
   }
   if (scanned.length) {
-    const pages = scanned.map((p) => p.page)
-    read.flags.unshift({
+    // "Check this page" only where something was taken from it (C2.10): a page with no text layer that gave nothing
+    // (AENOR's back cover, held-out batch 6) is noted, not flagged. If any value says no page, every page is flagged.
+    const refs = [...Object.values(read.refs ?? {}), ...read.lines.map((l) => l.ref)]
+    const used = new Set(refs.flatMap((r) => [...r.matchAll(/\bpage (\d+)/g)].map((m) => Number(m[1]))))
+    const unplaced = refs.some((r) => !/\bpage \d+/.test(r))
+    const all = scanned.map((p) => p.page)
+    const pages = unplaced ? all : all.filter((p) => used.has(p))
+    for (const p of all.filter((x) => !pages.includes(x))) read.notes.push(`page ${p} has no text layer; the local OCR read it, and nothing was taken from it`)
+    if (pages.length) read.flags.unshift({
       code: 'ocr',
       text: `page${pages.length > 1 ? 's' : ''} ${pages.join(', ')} ${pages.length > 1 ? 'are scans' : 'is a scan'}: read by the local OCR, so every value from ${pages.length > 1 ? 'them' : 'it'} should be checked against the page`,
     })

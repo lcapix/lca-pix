@@ -29,6 +29,8 @@ export interface Reading {
   questions: Record<string, number>
   /** How many questions were put to the person (one question can cover many rows). */
   asked: number
+  /** Pages the reading took a value, total or line from, by its own refs (documents; C2.10). */
+  takenFrom?: number[]
   /** Each column's role as the reader proposed it (header, trimmed, to role). */
   roles: Record<string, string>
   /** Problems the reader raised: totals_do_not_tie, module_totals_do_not_tie, ocr, composition_over_100, ... */
@@ -58,6 +60,11 @@ export interface Expected {
    * Used to score a proposal for it; the gate's values are unchanged.
    */
   sameIngredient?: Record<string, string>
+  /**
+   * Pages with no text layer (images), as numbered in the file (C2.10). When set, the 'ocr' flag is due only if the
+   * reading took a value, total or line from one of them, and 'flags' leaves 'ocr' out.
+   */
+  ocrPages?: number[]
   /** For a table in a new layout: the person's answer to confirm_columns, worked by hand before the run. */
   confirmColumns?: { kind: string; roles: Record<string, string> }
   /** Which of V2's two intakes a person would use for it. */

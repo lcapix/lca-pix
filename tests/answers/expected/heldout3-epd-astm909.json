@@ -25,9 +25,7 @@
   "questions": {
     "which_formula": 2
   },
-  "flags": [
-    "ocr"
-  ],
+  "flags": [],
   "notFlags": [
     "module_totals_do_not_tie"
   ],
@@ -37,6 +35,10 @@
   ],
   "worked": [
     "Worked 2026-11-17 from a plain text extraction, first opening: ASTM International EPD 909 (supported family: ASTM programme), Amrize Building Envelope, Anoka plant, steel metal roof and wall panels and coils; \"EPD# 909 March 19th, 2025\", \"Valid for 5 years\"; ISO 21930:2017 core PCR; declared unit 100 m2 of metal product. Page 1 is an image-only cover with no text layer: anything taken from it is by OCR, and the reading says so.",
-    "Table 5 (UNA-CLAD metal roofing panels and coils, per 100 m2), PRODUCTION (A1-A3) GWP (IPCC AR5) by gauge: 22 gauge 7.93E+02, 24 gauge 1.16E+03 kg CO2 eq. Two variants: each read under its gauge, which one asked; a single unlabelled figure would be a silent pick. Modules are headed in words with codes in brackets (\"PRODUCTION (A1-A3)\"); no total column, nothing to tie."
+    "Table 5 (UNA-CLAD metal roofing panels and coils, per 100 m2), PRODUCTION (A1-A3) GWP (IPCC AR5) by gauge: 22 gauge 7.93E+02, 24 gauge 1.16E+03 kg CO2 eq. Two variants: each read under its gauge, which one asked; a single unlabelled figure would be a silent pick. Modules are headed in words with codes in brackets (\"PRODUCTION (A1-A3)\"); no total column, nothing to tie.",
+    "Corrected 2026-11-17 after C2.10 (this file is seen): the 'ocr' flag was listed outright, but this reading's own note makes it conditional ('anything taken from it is by OCR, and the reading says so'). Page 1 is recorded in ocrPages, and the flag is due only when a value is taken from it."
+  ],
+  "ocrPages": [
+    1
   ]
 }

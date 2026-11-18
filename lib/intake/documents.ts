@@ -468,6 +468,22 @@ export function standardOf(s: string): string | null {
   return std ? (std[1] ? `EN 15804+A${std[1]}` : std[0].replace(/\s+/g, ' ')) : null
 }
 
+/**
+ * Results-table titles for a "which one?" question: cut at `min` characters as before, or longer (to the end of a
+ * word, at most 120) until no two read the same (GSY Beam's "...PER TONNE OF CO2-REDUCED GSY® BEAM, PAINTED" and
+ * "..., GALVANISED", held-out batch 6). Titles that are the same in full are left as they are.
+ */
+export function distinctTitles(titles: string[], min: number): string[] {
+  const cut = (n: number) => titles.map((t) => t.slice(0, n))
+  if (new Set(cut(min)).size === titles.length || new Set(titles).size < titles.length) return cut(min)
+  let n = min
+  while (n < 120 && new Set(cut(n)).size < titles.length) n++
+  return titles.map((t) => {
+    const end = t.indexOf(' ', n)
+    return t.slice(0, Math.min(end < 0 ? t.length : end, 120)).trimEnd()
+  })
+}
+
 export function readEpd(doc: PdfText, file: string): Read {
   const out = blank()
   const rows = allRows(doc)
@@ -522,7 +538,11 @@ export function readEpd(doc: PdfText, file: string): Read {
   }
 
   // "EN 15804+A2", "EN 15804:2012+A2:2019", "EN 15804 + A2: 2022-03": the amendment is what tells the methods apart.
-  const std = /EN\s*15804(?:\s*:\s*\d{4})?\s*\+\s*A([12])|EN\s*15804|ISO\s*21930/i.exec(text)
+  const first = /EN\s*15804(?:\s*:\s*\d{4})?\s*\+\s*A([12])|EN\s*15804|ISO\s*21930/i.exec(text)
+  // A bare "EN 15804" (a page header, "ISO 14025 & EN 15804") gives way to the amended form the same document states:
+  // the amendment is what tells the methods apart (GSY Beam, held-out batch 6).
+  const amended = first && !first[1] && /^EN/i.test(first[0]) ? /EN\s*15804(?:\s*:\s*\d{4})?\s*\+\s*A([12])/i.exec(text) : null
+  const std = amended ?? first
   if (std) {
     const row = rows.find((r) => r.text.includes(std[0])) ?? rows[0]
     const value = std[1] ? `EN 15804+A${std[1]}` : std[0].replace(/\s+/g, ' ')
@@ -569,8 +589,8 @@ export function readEpd(doc: PdfText, file: string): Read {
   if (several) {
     out.questions.push({
       code: 'which_formula',
-      text: `This EPD gives A1-A3 results in ${candidates.length} tables for the declared product (${candidates.map((t) => t.title.slice(0, 60) || `page ${t.page}`).slice(0, 8).join('; ')}${candidates.length > 8 ? '; ...' : ''}): which one applies to the company's item?`,
-      covers: candidates.map((t) => `${file} page ${t.page} ${t.title.slice(0, 40)}`), proposed: '', reason: 'each table has its own figure; one is never picked silently',
+      text: `This EPD gives A1-A3 results in ${candidates.length} tables for the declared product (${distinctTitles(candidates.map((t) => t.title), 60).map((x, i) => x || `page ${candidates[i].page}`).slice(0, 8).join('; ')}${candidates.length > 8 ? '; ...' : ''}): which one applies to the company's item?`,
+      covers: distinctTitles(candidates.map((t) => t.title), 40).map((x, i) => `${file} page ${candidates[i].page} ${x}`), proposed: '', reason: 'each table has its own figure; one is never picked silently',
     })
   }
   for (const t of several ? candidates : candidates.slice(0, 1)) {

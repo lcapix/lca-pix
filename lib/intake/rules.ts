@@ -111,6 +111,10 @@ export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): R
   if (price) take(price, 'unit_price', 'header names a price or cost and its values are amounts')
   const qty = find((h, p) => /qty|quantity|req|count|#|number of/.test(h) && share(p, p.numeric) === 1)
   if (qty) take(qty, 'quantity', share(byHeader.get(qty)!, byHeader.get(qty)!.fractionLt1) > 0 ? 'header names a quantity; some are fractions of a purchase unit (0.5)' : 'header names a quantity and every value is a number')
+  // A column of reference designators (C2.10): "Designator", "Reference", "Ref", "RefDes". It is never a name or a
+  // description; with no quantity column the parts list counts one part for each designator in it.
+  const des = find((h) => /^(?:ref(?:erence)?\.?\s*)?designators?$|^ref(?:erence)?s?\.?$|^ref\s*des$/.test(h.trim()))
+  if (des) take(des, 'reference_designators', 'header names the reference designators (R1, C3, SW5)')
   const group = find((h, p) => /assembly|assy|group|section|subassembly/.test(h) && share(p, p.numeric) === 0 && p.distinct <= Math.max(2, p.filled / 3))
   if (group) take(group, 'group', 'a few repeated names: the assembly each line belongs to')
   // Two text columns of names: the shorter is the name, the longer the description.

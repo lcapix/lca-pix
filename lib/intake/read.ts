@@ -73,17 +73,25 @@ export function readPartsList(t: Table, roles: Roles, file: string): Read {
   const q = column(roles, 'quantity'), m = column(roles, 'group_multiplier'), p = column(roles, 'unit_price')
   const g = column(roles, 'group'), part = column(roles, 'part_number') ?? column(roles, 'supplier_part_number')
   const texts = ['name', 'description', 'url'].map((r) => column(roles, r)).filter(Boolean) as string[]
+  // No quantity column but a reference-designator one (C2.10, JLCPCB's layout, held-out batch 6): one part for each
+  // designator in the cell. A quantity column, when there is one, is always the count.
+  const d = q ? undefined : column(roles, 'reference_designators')
+  const designators = (cell: string | undefined) => (cell ?? '').split(/[\s,;]+/).filter((x) => x !== '' && x !== '~')
+  let byDesignator = 0
   let units = 0, amount = 0
   const groups = new Set<string>()
   const packs: Array<{ ref: string; size: number }> = []
   for (const r of t.rows) {
-    const qty = q ? toNumber(r.cells[q]) : null
+    const counted = d ? designators(r.cells[d]).length : 0
+    const qty = q ? toNumber(r.cells[q]) : counted > 0 ? counted : null
     if (qty === null) continue
+    if (d) byDesignator++
     const mult = m ? toNumber(r.cells[m]) ?? 1 : 1
     const price = p ? toNumber(r.cells[p]) : null
     const ref = `${file} row ${r.row}`
     const line: Line = { ref, fields: { quantity: qty, multiplier: mult, purchase_units: qty * mult } }
     if (part) line.fields.part_number = r.cells[part]
+    if (d) line.fields.reference_designators = r.cells[d]
     if (g) { line.fields.group = r.cells[g]; groups.add(r.cells[g]) }
     else if (r.section) { line.fields.group = r.section; groups.add(r.section) }
     if (price !== null) { line.fields.unit_price = price; amount += qty * mult * price }
@@ -97,6 +105,7 @@ export function readPartsList(t: Table, roles: Roles, file: string): Read {
     }
   }
   out.totals.units = Math.round(units * 1e6) / 1e6
+  if (byDesignator) (out.notes ??= []).push(`no quantity column: ${byDesignator} line${byDesignator > 1 ? 's' : ''} counted one part for each reference designator in "${d}"`)
   if (p) out.totals.amount = cents(amount)
   if (g || groups.size) out.values.groups = groups.size
   if (packs.length) {
