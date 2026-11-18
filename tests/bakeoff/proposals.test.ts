@@ -25,7 +25,7 @@ const CORPUS = process.env.ANSWERS_CORPUS_DIR ?? path.resolve(ROOT, '..', 'corpu
 const OUT = path.join(ROOT, 'tests', 'answers', 'out')
 const seen: Expected[] = readdirSync(path.join(ROOT, 'tests', 'answers', 'expected')).filter((f) => f.endsWith('.json'))
   .map((f) => JSON.parse(readFileSync(path.join(ROOT, 'tests', 'answers', 'expected', f), 'utf8')) as Expected)
-  .filter((e) => (e.kind === 'epd' || e.kind === 'sds') && e.file.path.toLowerCase().endsWith('.pdf') && (e.heldOutBatch ?? 1) <= 5)
+  .filter((e) => (e.kind === 'epd' || e.kind === 'sds') && e.file.path.toLowerCase().endsWith('.pdf') && (e.heldOutBatch ?? 1) <= 5 && !e.pairOf)
 const fileOf = (e: Expected) => path.join(e.file.root === 'repo' ? ROOT : CORPUS, e.file.path)
 
 const rows: ProposalRow[] = []

@@ -18,7 +18,7 @@ import * as XLSX from 'xlsx'
 import { recognise } from '@/lib/books/recognise'
 import { draftFrom } from '@/lib/books/read-invoice'
 import { profile, toTable, layoutKey, type Table } from './table'
-import { readPdfText, ocrToPdfText, type PdfText } from './pdf'
+import { readPdfText, ocrToPdfText, toRows, type PdfText } from './pdf'
 import { classifyDocument, compareLayers, readDocument } from './documents'
 import { proposeValues, type Chooser } from './propose'
 import { ocrPdf } from '@/lib/services/client'
@@ -105,7 +105,53 @@ export interface IntakeResult {
    * confirms it. What the reader did or could not do (OCR, restricted, values not read) is stated either way.
    */
   status: 'stated' | 'held'
+  /** A document's layout signature (C2.12), kept with the layout when the person confirms its reading. */
+  signature?: string[]
+  /** The company's kept document layout this file was taken as, if any (C2.12). */
+  layoutId?: string
 }
+
+// ── Document layouts (C2.12) ─────────────────────────────────────────────────
+
+/**
+ * A document's layout: the label lines of its first two pages, words only (anything with a digit is taken out), each
+ * with where it starts across the page (to 10 pt). Two files of one template share most of them; two templates share
+ * few, even under one programme or regulation, because their labels sit in different places.
+ */
+export function documentSignature(doc: PdfText): string[] {
+  const out = new Set<string>()
+  for (const p of doc.pages.slice(0, 2)) {
+    for (const r of toRows(p)) {
+      const text = r.text.toLowerCase().split(/\s+/).filter((w) => !/\d/.test(w)).join(' ').replace(/[^a-z\u00c0-\u024f ]+/g, ' ').replace(/\s+/g, ' ').trim()
+      if (text.split(' ').length < 2 || text.length < 6) continue
+      out.add(`${text}@${Math.round(Math.min(...r.frags.map((f) => f.x)) / 10)}`)
+    }
+  }
+  return [...out].sort()
+}
+
+/** The share of two signatures' lines that they have in common (Jaccard). */
+export function layoutOverlap(a: string[], b: string[]): number {
+  const A = new Set(a), B = new Set(b)
+  const both = [...A].filter((x) => B.has(x)).length
+  return A.size + B.size - both === 0 ? 0 : both / (A.size + B.size - both)
+}
+
+/**
+ * Overlap at or above which a document is of a kept layout (C2.12). Set on the seen documents before any sibling was
+ * collected: different layouts overlap by at most 0.077, two files of one template by 0.311 to 0.500 (06).
+ */
+export const LAYOUT_THRESHOLD = 0.2
+
+/** A document layout a company has confirmed: its signature and, by field, whether its value was accepted as read. */
+export interface KeptLayout { id: string; signature: string[]; fields: Record<string, boolean> }
+const layoutsKey = (kind: string) => `layouts:${kind}`
+function keptLayouts(ctx: IntakeContext, kind: string): KeptLayout[] {
+  const raw = ctx.memory.get(ctx.company, layoutsKey(kind), 'documents')
+  return raw ? (JSON.parse(raw) as KeptLayout[]) : []
+}
+/** A value's field: its name without the variant (`gwp_total_a1a3_kg:page 12` and `cas:67-64-1` are fields `gwp_total_a1a3_kg` and `cas`). */
+export const fieldOf = (key: string) => key.split(':')[0]
 
 /** Flags that say what the reader did or could not do: stated even when a reading is held. */
 const READER_FLAGS = ['ocr', 'extraction_restricted', 'check', 'unreadable_value']
@@ -133,9 +179,21 @@ function confirmReadingQuestion(read: Read, kind: Kind, file: string): Question 
  * The person's answer to a held document's `confirm_reading`: "confirm" (as read), or a JSON object of corrections
  * by key (`{"declaration_number": "CARES EPD 0039"}`; null removes a value). The reading is then stated.
  */
-export function confirmReading(result: IntakeResult, answer: string): IntakeResult {
+export function confirmReading(result: IntakeResult, answer: string, ctx?: IntakeContext): IntakeResult {
   if (result.status !== 'held' || !result.asked.some((q) => q.code === 'confirm_reading')) return result
   const corrections = answer.trim() === 'confirm' ? {} : (JSON.parse(answer) as Record<string, string | number | null>)
+  // Keep the layout (C2.12): a field is trusted when every value of it was accepted as read; one corrected, removed or
+  // given by the person (not read) is not. The next document of this layout is stated only on trusted fields.
+  if (ctx && result.signature) {
+    const fields: Record<string, boolean> = {}
+    for (const k of Object.keys(result.read.values)) fields[fieldOf(k)] = true
+    for (const k of Object.keys(corrections)) fields[fieldOf(k)] = false
+    const kept = keptLayouts(ctx, result.kind.value)
+    const at = result.layoutId ? kept.findIndex((l) => l.id === result.layoutId) : -1
+    if (at >= 0) kept[at] = { ...kept[at], signature: result.signature, fields }
+    else kept.push({ id: `L${kept.length + 1}`, signature: result.signature, fields })
+    ctx.memory.set(ctx.company, layoutsKey(result.kind.value), 'documents', JSON.stringify(kept))
+  }
   const values = { ...result.read.values }
   const lines = result.read.lines.map((l) => ({ ...l, fields: { ...l.fields } }))
   const refs = { ...(result.read.refs ?? {}) }
@@ -325,6 +383,8 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
   let message: string | null = null
   /** A new layout's reading, held until the person confirms it (C2.11). */
   let held = false
+  let signature: string[] | undefined
+  let layoutId: string | undefined
   const head = buf.subarray(0, 8).toString('latin1')
   const trimmed = buf.subarray(0, 512).toString('utf8').replace(/^﻿/, '').trimStart()
 
@@ -337,15 +397,36 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
     } else {
       const doc = await readDocumentPdf(buf, file)
       kind = doc.kind
-      layout = `document:${kind.value}`
+      // Answers are kept per layout (C2.12): a layout not yet confirmed is this file's own until it is.
+      layout = `document:${kind.value}:new:${sha256.slice(0, 12)}`
       read = doc.read
       const q = read.questions.find((x) => x.code === 'what_is_this')
       const pick = q ? await modelPick(ctx, buf, file) : null
       if (q && pick) offerKind(q, pick)
       if (ctx.proposeValue && read.open?.length) await proposeValues(doc.text, read, ctx.proposeValue)
-      // Confirm first (C2.11): a document's layout is new to the company, so its reading is held and shown once.
-      const confirm = confirmReadingQuestion(read, kind.value, file)
-      if (confirm) { read.questions.unshift(confirm); held = true }
+      // Confirm first (C2.11): a document of a layout new to the company is held and shown once. A document of a
+      // layout the company has confirmed (C2.12) is stated when every field it read was accepted as read there.
+      const sig = documentSignature(doc.text)
+      signature = sig
+      const known = keptLayouts(ctx, kind.value)
+        .map((l) => ({ l, overlap: layoutOverlap(sig, l.signature) }))
+        .filter((x) => x.overlap >= LAYOUT_THRESHOLD)
+        .sort((a, b) => b.overlap - a.overlap)[0]
+      const untrusted = known ? [...new Set(Object.keys(read.values).map(fieldOf))].filter((f) => known.l.fields[f] !== true) : []
+      if (known) {
+        layoutId = known.l.id
+        layout = `document:${kind.value}:${known.l.id}`
+      }
+      if (!known || untrusted.length) {
+        const confirm = confirmReadingQuestion(read, kind.value, file)
+        if (confirm) {
+          if (known) confirm.reason = `the layout confirmed before (${known.l.id}), but ${untrusted.join(', ')} ${untrusted.length > 1 ? 'were' : 'was'} corrected or not read there, so this file is held as well`
+          read.questions.unshift(confirm)
+          held = true
+        }
+      } else {
+        read.notes!.push(`read as the layout this company confirmed before (${known.l.id}, ${Math.round(known.overlap * 100)}% of its labels in place); every field read was accepted as read there`)
+      }
     }
   } else if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     let doc: any = null
@@ -424,7 +505,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
     if (answer !== undefined) remembered.push({ question: q, answer })
     else asked.push(q)
   }
-  return { ...base, duplicate: false, kind, roles, layout, read, asked, remembered, message, status: held ? 'held' : 'stated' }
+  return { ...base, duplicate: false, kind, roles, layout, read, asked, remembered, message, status: held ? 'held' : 'stated', ...(signature ? { signature } : {}), ...(layoutId ? { layoutId } : {}) }
 }
 
 /** Keep a person's answers for this company and layout: the next file of the layout asks nothing. */

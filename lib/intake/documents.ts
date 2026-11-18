@@ -236,7 +236,10 @@ export function resultTables(doc: PdfText): ResultTable[] {
       }
       r = { ...r, frags: merged }
       const mods = r.frags.filter((f) => MODULE.test(f.s.trim()))
-      if (mods.length >= 3) return { r, by: 'module' as const, heads: mods }
+      // A module code that goes on in words ("A1-A3 incl." over "rollforming", GALVASPAN) is a column of its own, so
+      // its figures do not fall into the module's (C2.12).
+      const more = r.frags.filter((f) => /^A\d\s*[-–]\s*A\d\s+[A-Za-z]/.test(f.s.trim()))
+      if (mods.length >= 3) return { r, by: 'module' as const, heads: [...mods, ...more] }
       const codes = r.frags.filter((f) => PRODUCT_CODE.test(f.s.trim()))
       return codes.length >= 2 ? { r, by: 'product' as const, heads: codes } : null
     }).filter((x): x is NonNullable<typeof x> => !!x)
@@ -347,10 +350,16 @@ export function resultTables(doc: PdfText): ResultTable[] {
         const method = [...methods].reverse().find((x) => x.y < c)?.m
         out.push({ label: l.text, unit, cells, y: c, ...(method ? { method } : {}) })
       })
-      // Its caption: the nearest "Table N ..." line above the header (within 80 pt), else the line just above.
+      // Its caption: the nearest "Table N ..." line above the header (within 80 pt), else the line just above; when
+      // that line is data or another header (the table sits under another one), the title of the table above it on
+      // the same page (C2.12: GALVASPAN's "Results for 1 m2 ... in 1.00mm", not "Environmental Impacts EET MJ 0 0").
       const above = rows.filter((r) => r.y < h.y - 1 && h.y - r.y <= 80)
-      const caption = [...above].reverse().find((r) => /^table\s*\d+/i.test(r.text)) ?? above[above.length - 1]
-      if (out.length) tables.push({ page: page.page, y: h.y, by, columns, rows: out, title: caption?.text ?? '' })
+      const tableLine = [...above].reverse().find((r) => /^table\s*\d+/i.test(r.text))
+      const lineAbove = above[above.length - 1]
+      const isData = (r: Row) => r.text.split(/\s+/).filter((tok) => parsePrinted(tok) != null).length >= 2 || r.frags.filter((f) => MODULE.test(f.s.trim())).length >= 3
+      const before = [...tables].reverse().find((t) => t.page === page.page)
+      const title = tableLine?.text ?? (lineAbove && isData(lineAbove) && before ? before.title : lineAbove?.text ?? '')
+      if (out.length) tables.push({ page: page.page, y: h.y, by, columns, rows: out, title })
     })
   }
   return tables

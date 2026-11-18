@@ -65,6 +65,8 @@ export interface Expected {
    * Used to score a proposal for it; the gate's values are unchanged.
    */
   sameIngredient?: Record<string, string>
+  /** A sibling for the known-layout pairs (C2.12): the seen file whose layout this one shares. Read only by the pair run. */
+  pairOf?: string
   /**
    * Pages with no text layer (images), as numbered in the file (C2.10). When set, the 'ocr' flag is due only if the
    * reading took a value, total or line from one of them, and 'flags' leaves 'ocr' out.

@@ -294,3 +294,47 @@ describe('stage C2.11: confirm first on new layouts (seen files)', () => {
     expect([r.status, r.asked.some((q) => q.code === 'confirm_columns'), r.read.lines.length]).toEqual(['stated', false, 3])
   })
 })
+
+describe('stage C2.12: layout memory for documents, and the three reds (seen files)', () => {
+  const ex = (id: string) => JSON.parse(readFileSync(path.join(DIR, 'expected', `${id}.json`), 'utf8')) as Expected
+  const read = async (id: string, ctx: IntakeContext, name?: string) => { const e = ex(id); return intake(readFileSync(fileOf(e)), name ?? path.basename(e.file.path), ctx) }
+  it('IBU: once thyssenkrupp is confirmed as read, Würth (IBU\'s template too) is taken as that layout and stated, every value right', async () => {
+    const ctx = fresh()
+    confirmReading(await read('epd-thyssenkrupp', ctx), 'confirm', ctx)
+    const w = await read('heldout2-epd-wuerth', ctx)
+    expect([w.status, w.layoutId]).toEqual(['stated', 'L1'])
+    for (const [k, v] of Object.entries(ex('heldout2-epd-wuerth').values)) expect([k, w.read.values[k]]).toEqual([k, v])
+  })
+  it('CARES: a field the person corrected is not trusted, so another copy of the layout is held again, never stated', async () => {
+    const ctx = fresh()
+    confirmReading(await read('heldout7-epd-cares-ezz-suez', ctx), JSON.stringify({ declaration_number: 'CARES EPD 0039' }), ctx)
+    const again = await read('heldout7-epd-cares-ezz-suez', { ...ctx, kept: new Set() }, 'cares copy.pdf')
+    expect([again.layoutId, again.status]).toEqual(['L1', 'held'])
+    expect(again.asked.find((q) => q.code === 'confirm_reading')?.reason).toContain('declaration_number')
+  })
+  it('a document of another layout is not taken as a kept one: CARES after thyssenkrupp is new, and held', async () => {
+    const ctx = fresh()
+    confirmReading(await read('epd-thyssenkrupp', ctx), 'confirm', ctx)
+    const c = await read('heldout7-epd-cares-ezz-suez', ctx)
+    expect([c.layoutId, c.status]).toEqual([undefined, 'held'])
+  })
+  it('contact printer: the extrusion rows are lengths (mm), not parts: 220 parts after its columns are confirmed', async () => {
+    const e = ex('heldout5-bom-contact-printer')
+    const ctx = fresh()
+    const first = await intake(readFileSync(fileOf(e)), 'contact.csv', ctx)
+    answer(ctx, first, { confirm_columns: JSON.stringify(e.confirmColumns) })
+    const r = await intake(readFileSync(fileOf(e)), 'contact copy.csv', { ...ctx, kept: new Set() })
+    expect([r.read.lines.length, r.read.totals.units, r.read.values.groups]).toEqual([39, 220, 13])
+    expect(r.read.lines.filter((l) => l.fields.quantity_unit === 'mm').map((l) => l.fields.quantity)).toEqual([1040, 840])
+  })
+  it('GALVASPAN: all six thicknesses read, each option captioned by its own table title', async () => {
+    const r = await read('heldout5-epd-australasia-galvaspan', fresh())
+    expect(Object.entries(r.read.values).filter(([k]) => k.startsWith('gwp_total')).map(([, v]) => v)).toEqual([24.1, 28.2, 34.4, 42.6, 52.9, 65.2])
+    const which = r.asked.find((q) => q.code === 'which_formula')!
+    expect(which.covers.map((c) => c.replace(/^.*page \d+ /, ''))).toEqual(['1.00', '1.20', '1.50', '1.90', '2.40', '3.00'].map((t) => `Results for 1 m2 of GALVASPAN steel in ${t}mm`))
+  })
+  it('ERGOS: MECHANICAL and ELECTRICAL carry a subtotal and still start their sections: 3 groups', async () => {
+    const r = await confirmedIntake(readFileSync(path.join(CORPUS, 'heldout-7', 'ergos_robot_bom.xlsx')), 'ergos.xlsx', fresh())
+    expect([r.read.values.groups, [...new Set(r.read.lines.map((l) => l.fields.group))]]).toEqual([3, ['MECHANICAL', 'ELECTRICAL', 'SOFTWARE']])
+  })
+})

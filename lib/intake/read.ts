@@ -81,22 +81,39 @@ export function readPartsList(t: Table, roles: Roles, file: string): Read {
   let units = 0, amount = 0
   const groups = new Set<string>()
   const packs: Array<{ ref: string; size: number }> = []
+  // C2.12: a row with no quantity whose first cell is a title in capitals and whose other cells hold only numbers (a
+  // subtotal) starts a section (ERGOS's MECHANICAL, ELECTRICAL); a title row of one cell is taken by the table already.
+  const first = t.headers[0]
+  let current: string | undefined
+  let lastSection: string | undefined
+  const lengths: string[] = []
   for (const r of t.rows) {
+    if (r.section !== lastSection) { lastSection = r.section; current = r.section }
     const counted = d ? designators(r.cells[d]).length : 0
     const qty = q ? toNumber(r.cells[q]) : counted > 0 ? counted : null
-    if (qty === null) continue
+    if (qty === null) {
+      const head = (r.cells[first] ?? '').trim()
+      const rest = t.headers.slice(1).map((h) => (r.cells[h] ?? '').trim()).filter(Boolean)
+      if (/^[A-Z][A-Z0-9 &/-]{2,}$/.test(head) && /[A-Z]{3}/.test(head) && rest.every((v) => toNumber(v) !== null)) current = head
+      continue
+    }
     if (d) byDesignator++
+    // C2.12: a name ending in a unit on its own ("2020 Aluminum extrusion mm", not "M3 bolt 8mm") gives the quantity a
+    // length: kept with its unit, never counted as parts (the contact printer, held-out batch 5).
+    const nameCol = column(roles, 'name') ?? column(roles, 'description')
+    const lengthUnit = nameCol ? /(?:^|\s)[A-Za-z][\w-]*\s+(mm|cm|metres?|meters?|ft|feet|inch|inches)\s*$/i.exec(r.cells[nameCol] ?? '')?.[1] : undefined
     const mult = m ? toNumber(r.cells[m]) ?? 1 : 1
     const price = p ? toNumber(r.cells[p]) : null
     const ref = `${file} row ${r.row}`
     const line: Line = { ref, fields: { quantity: qty, multiplier: mult, purchase_units: qty * mult } }
+    if (lengthUnit) { line.fields.quantity_unit = lengthUnit.toLowerCase(); lengths.push(`${ref} (${qty} ${lengthUnit.toLowerCase()})`) }
     if (part) line.fields.part_number = r.cells[part]
     if (d) line.fields.reference_designators = r.cells[d]
     if (g) { line.fields.group = r.cells[g]; groups.add(r.cells[g]) }
-    else if (r.section) { line.fields.group = r.section; groups.add(r.section) }
+    else if (current) { line.fields.group = current; groups.add(current) }
     if (price !== null) { line.fields.unit_price = price; amount += qty * mult * price }
     for (const c of texts) line.fields[roles[c].value] = r.cells[c]
-    units += qty * mult
+    if (!lengthUnit) units += qty * mult
     out.lines.push(line)
     const size = packSize(...texts.map((c) => r.cells[c]))
     if (size && size > 1) {
@@ -105,6 +122,7 @@ export function readPartsList(t: Table, roles: Roles, file: string): Read {
     }
   }
   out.totals.units = Math.round(units * 1e6) / 1e6
+  if (lengths.length) (out.notes ??= []).push(`${lengths.length} line${lengths.length > 1 ? 's give' : ' gives'} a length, not a count, and ${lengths.length > 1 ? 'are' : 'is'} not counted as parts: ${lengths.join(', ')}`)
   if (byDesignator) (out.notes ??= []).push(`no quantity column: ${byDesignator} line${byDesignator > 1 ? 's' : ''} counted one part for each reference designator in "${d}"`)
   if (p) out.totals.amount = cents(amount)
   if (g || groups.size) out.values.groups = groups.size
