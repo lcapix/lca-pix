@@ -3,6 +3,8 @@
  * Library, its products (versions, the open draft, canvas positions), its site record, its plan choices and forecast
  * assumptions. Kept as one document per company; the file bytes are kept beside it. Every number shown is computed
  * from these by the engine (lib/model) and the readers (lib/intake), never stored as a result.
+ *
+ * FROZEN (plan 08, stage P0c, 2026-11-18): add nothing to Workspace. Stage P1 moves it onto V2's tables.
  */
 import type { IntakeResult } from '@/lib/intake'
 import type { ClassFactors } from '@/lib/intake/map'

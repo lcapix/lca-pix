@@ -1,6 +1,9 @@
 /**
  * Where a workspace lives: in memory for tests and journeys, in Postgres for the app (migrate-234: one document per
  * company, and the file bytes beside it). Loading an absent workspace gives a new one with the cited Library.
+ *
+ * FROZEN (plan 08, stage P0c, 2026-11-18): no new fields or features on the JSON workspace. Business data belongs in
+ * V2's tables; stage P1 moves every part of this document there (see 08's P1 table) and migrate-235 drops it.
  */
 import type { PoolConnection } from '@/lib/db'
 import { CLASS_FACTORS, LIBRARY_ITEMS } from './library'
