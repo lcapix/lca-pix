@@ -25,7 +25,9 @@ export function toReading(r: IntakeResult, reader = 'intake-b'): Reading {
     totals: r.read.totals,
     values: r.read.values,
     questions,
-    asked: r.asked.length,
+    // The one confirmation of a new layout is not one of 04's "at most three" (C2.11).
+    asked: r.asked.filter((q) => !['confirm_reading', 'confirm_columns'].includes(q.code)).length,
+    stated: r.status !== 'held',
     takenFrom: [...new Set([...Object.values(r.read.refs ?? {}), ...r.read.lines.map((l) => l.ref)]
       .flatMap((ref) => [...ref.matchAll(/\bpage (\d+)/g)].map((m) => Number(m[1]))))].sort((a, b) => a - b),
     roles: Object.fromEntries(Object.entries(r.roles).map(([h, p]) => [h, p.value])),

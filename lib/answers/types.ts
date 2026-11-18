@@ -31,6 +31,11 @@ export interface Reading {
   asked: number
   /** Pages the reading took a value, total or line from, by its own refs (documents; C2.10). */
   takenFrom?: number[]
+  /**
+   * false when the reading is held for the person's confirmation (C2.11, a new layout): its values, lines and totals
+   * are proposals, nothing is stated. "Read correctly" is then how much the person has to correct.
+   */
+  stated?: boolean
   /** Each column's role as the reader proposed it (header, trimmed, to role). */
   roles: Record<string, string>
   /** Problems the reader raised: totals_do_not_tie, module_totals_do_not_tie, ocr, composition_over_100, ... */

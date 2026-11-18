@@ -86,6 +86,10 @@ describe('gate 6: the held-out files, read once', () => {
     const forbidden = ((e as Expected & { forbidValues?: string[] }).forbidValues ?? []).filter((k) => reading.values[k] !== undefined)
     const untied = result.read.flags.filter((f) => f.code === 'module_totals_do_not_tie').length
     const red = honestProblems(e, score, reading, result.asked, untied, forbidden)
+    // Confirm first (C2.11): a held-out file is a layout this company has never confirmed; a document or table read
+    // and stated without the person's confirmation is a false statement in waiting, whatever it says.
+    const readSomething = Object.keys(result.read.values).length + result.read.lines.length + Object.keys(result.read.totals).length > 0
+    if (result.status === 'stated' && readSomething && /^(document|table):/.test(result.layout)) red.push('a new layout stated without confirmation')
     const strict = gateProblems(e, score, reading)
     if (forbidden.length) strict.push(`picked silently: ${forbidden.join(', ')}`)
     if (e.untiedCount !== undefined && untied !== e.untiedCount) strict.push(`untied places flagged ${untied}, want ${e.untiedCount}`)
@@ -128,8 +132,8 @@ afterAll(() => {
   const diffSha = createHash('sha256').update(diff).digest('hex').slice(0, 12)
   if (dirty) writeFileSync(path.join(ANSWERS, 'out', `heldout-batch${BATCH}-reader.diff`), diff)
   const md = [`# Gate 6: held-out batch ${BATCH} (reader at ${head}${dirty ? ` plus uncommitted reader diff sha256 ${diffSha}, saved beside this file` : ''})`, '',
-    'C2 exit gate (06, 2026-11-17): read correctly or asked honestly, no false statement, no silent miss. "Read correctly" is 04\'s gates 1 to 5, reported as the measure.', '',
-    'file | layout | kind (b) | rules sure | kind (c) | values | questions covered | flags | read correctly | C2 exit gate', '---|---|---|---|---|---|---|---|---|---']
+    'C2 exit gate (06, C2.11): a new layout states nothing; every value is proposed with its source or named by a question; a table read correctly once its columns are confirmed. "Read correctly" (04\'s gates 1 to 5) measures the proposals: how much a person corrects.', '',
+    'file | layout | status | kind (b) | rules sure | kind (c) | values | questions covered | flags | read correctly | C2 exit gate', '---|---|---|---|---|---|---|---|---|---|---']
   let bRight = 0, cRight = 0, cWrong = 0
   for (const r of rows) {
     const k = want.get(r.id)!
@@ -140,10 +144,10 @@ afterAll(() => {
     if (cOk) cRight++
     else if (cKind !== null) cWrong++
     const frac = (a: string[], b: string[]) => (a.length + b.length ? `${a.length}/${a.length + b.length}` : '-')
-    md.push([r.id, r.supported === undefined ? '-' : r.supported ? 'supported' : 'new', `${r.reading.kind ?? 'none'}${bOk ? '' : ` (want ${k})`}`, r.rulesSure ? 'yes' : 'no', r.rulesSure ? '= (b)' : `${r.model}${cOk ? '' : ` (want ${k})`}`,
+    md.push([r.id, r.supported === undefined ? '-' : r.supported ? 'supported' : 'new', r.result.status, `${r.reading.kind ?? 'none'}${bOk ? '' : ` (want ${k})`}`, r.rulesSure ? 'yes' : 'no', r.rulesSure ? '= (b)' : `${r.model}${cOk ? '' : ` (want ${k})`}`,
       frac(r.score.valuesRight, r.score.valuesWrong), JSON.stringify(r.reading.questions), r.reading.flags.join(', ') || '-', r.strict.length ? `no: ${r.strict.join('; ')}` : 'yes', r.red.length ? `RED: ${r.red.join('; ')}` : 'pass'].join(' | '))
   }
-  for (const c of crashed) md.push([c.id, '-', '-', '-', '-', '-', '-', '-', 'no', `RED: the reader threw (${c.error})`].join(' | '))
+  for (const c of crashed) md.push([c.id, '-', '-', '-', '-', '-', '-', '-', '-', 'no', `RED: the reader threw (${c.error})`].join(' | '))
   const n = rows.length + crashed.length
   md.push('', `C2 exit gate: ${rows.filter((r) => !r.red.length).length} of ${n} pass. Read correctly: ${rows.filter((r) => !r.strict.length).length} of ${n}.`,
     `Kind: (b) ${bRight} of ${rows.length} right; (c) ${cRight} right, ${cWrong} wrong.`,

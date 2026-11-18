@@ -88,8 +88,12 @@ function pickable(key: string, want: string | number, r: Reading, formulas: Aske
 export function honestProblems(e: Expected, s: Score, r: Reading, asked: AskedQuestion[], untied: number, forbid: string[] = []): string[] {
   const out: string[] = []
   const whole = asked.some((q) => WHOLE_FILE.includes(q.code))
-  // A "which one?" question asks for a pick, not a value: it never names one by its wording.
-  const named = (re: RegExp) => asked.some((q) => q.code !== 'which_formula' && (re.test(q.text) || q.covers.some((c) => re.test(c))))
+  // A "which one?" question asks for a pick, not a value, and a confirmation shows only the values it holds (C2.11):
+  // neither names a value by its wording.
+  const named = (re: RegExp) => asked.some((q) => !['which_formula', 'confirm_reading'].includes(q.code) && (re.test(q.text) || q.covers.some((c) => re.test(c))))
+  // A held reading (C2.11, a new layout) states nothing: its values are proposals, so only the checks for a silent
+  // miss and a proposal without a source apply.
+  const stated = r.stated !== false
   const formulas = asked.filter((q) => q.code === 'which_formula')
   const covered = (key: string) => whole || named(namedBy(key)) || (key.startsWith('gwp_') && pickable(key, e.values[key], r, formulas))
   const unread = Object.keys(e.values).filter((k) => r.values[k] === undefined)
@@ -99,24 +103,28 @@ export function honestProblems(e: Expected, s: Score, r: Reading, asked: AskedQu
   }
 
   // No false statement.
-  const wrong = Object.entries(e.values).filter(([k, v]) => r.values[k] !== undefined && !same(v, r.values[k]))
-  if (wrong.length) out.push(`values read wrong: ${wrong.map(([k, v]) => `${k}=${r.values[k]} want ${v}`).join(', ')}`)
-  const notInDoc = Object.entries(r.values).filter(([k, v]) => {
-    if (k in e.values || !k.startsWith('gwp_')) return false
-    const base = k.split(':')[0]
-    const figures = [...Object.entries(e.values).filter(([ek]) => ek.split(':')[0] === base).map(([, ev]) => ev), ...(e.otherFigures?.[base] ?? [])]
-    return figures.length > 0 && !figures.some((f) => same(f, v))
-  })
-  if (notInDoc.length) out.push(`results not in the document: ${notInDoc.map(([k, v]) => `${k}=${v}`).join(', ')}`)
-  const totalsWrong = Object.entries(e.totals).filter(([k, v]) => r.totals[k] !== undefined && !same(v, r.totals[k]))
-  if (totalsWrong.length) out.push(`totals read wrong: ${totalsWrong.map(([k, v]) => `${k}=${r.totals[k]} want ${v}`).join(', ')}`)
-  if (e.lines != null && r.linesRead > e.lines) out.push(`lines invented: ${r.linesRead} read, the document has ${e.lines}`)
-  if (r.kind !== null && !s.kindRight) out.push(`kind ${r.kind} (want ${e.kind})`)
-  const claims = s.falseFlags.filter((f) => !READER_FLAGS.includes(f))
-  if (claims.length) out.push(`false flags ${[...new Set(claims)].join(', ')}`)
-  if (e.untiedCount !== undefined && untied > e.untiedCount) out.push(`untied places flagged ${untied}, the document has ${e.untiedCount}`)
-  if (forbid.length) out.push(`picked silently: ${forbid.join(', ')}`)
-  if (s.mustNever.length) out.push(`must-never ${s.mustNever.join(', ')}`)
+  if (!stated) {
+    if (s.mustNever.includes('number_without_source')) out.push('must-never number_without_source')
+  } else {
+    const wrong = Object.entries(e.values).filter(([k, v]) => r.values[k] !== undefined && !same(v, r.values[k]))
+    if (wrong.length) out.push(`values read wrong: ${wrong.map(([k, v]) => `${k}=${r.values[k]} want ${v}`).join(', ')}`)
+    const notInDoc = Object.entries(r.values).filter(([k, v]) => {
+      if (k in e.values || !k.startsWith('gwp_')) return false
+      const base = k.split(':')[0]
+      const figures = [...Object.entries(e.values).filter(([ek]) => ek.split(':')[0] === base).map(([, ev]) => ev), ...(e.otherFigures?.[base] ?? [])]
+      return figures.length > 0 && !figures.some((f) => same(f, v))
+    })
+    if (notInDoc.length) out.push(`results not in the document: ${notInDoc.map(([k, v]) => `${k}=${v}`).join(', ')}`)
+    const totalsWrong = Object.entries(e.totals).filter(([k, v]) => r.totals[k] !== undefined && !same(v, r.totals[k]))
+    if (totalsWrong.length) out.push(`totals read wrong: ${totalsWrong.map(([k, v]) => `${k}=${r.totals[k]} want ${v}`).join(', ')}`)
+    if (e.lines != null && r.linesRead > e.lines) out.push(`lines invented: ${r.linesRead} read, the document has ${e.lines}`)
+    if (r.kind !== null && !s.kindRight) out.push(`kind ${r.kind} (want ${e.kind})`)
+    const claims = s.falseFlags.filter((f) => !READER_FLAGS.includes(f))
+    if (claims.length) out.push(`false flags ${[...new Set(claims)].join(', ')}`)
+    if (e.untiedCount !== undefined && untied > e.untiedCount) out.push(`untied places flagged ${untied}, the document has ${e.untiedCount}`)
+    if (forbid.length) out.push(`picked silently: ${forbid.join(', ')}`)
+    if (s.mustNever.length) out.push(`must-never ${s.mustNever.join(', ')}`)
+  }
 
   // No silent miss.
   // what_is_this and confirm_columns both ask the kind (confirm_columns' answer is a kind and the column roles).

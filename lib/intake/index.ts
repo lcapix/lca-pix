@@ -23,7 +23,7 @@ import { classifyDocument, compareLayers, readDocument } from './documents'
 import { proposeValues, type Chooser } from './propose'
 import { ocrPdf } from '@/lib/services/client'
 import { readSpecRecords, specRecords } from './specs'
-import { proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
+import { isOdooFormat, proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
 import {
   readItems, readOdooBoms, readOperations, readOrder, readOrders, readPartsList, readWorkCentres,
   type Flag, type Line, type Question, type Read,
@@ -99,6 +99,55 @@ export interface IntakeResult {
   /** Questions settled by an earlier answer for this layout. */
   remembered: Array<{ question: Question; answer: string }>
   message: string | null
+  /**
+   * 'held' (C2.11, confirm first on new layouts): the file's layout is new to this company, so its reading is shown
+   * in one confirmation question and nothing in `read` may be used (the model builders refuse it) until the person
+   * confirms it. What the reader did or could not do (OCR, restricted, values not read) is stated either way.
+   */
+  status: 'stated' | 'held'
+}
+
+/** Flags that say what the reader did or could not do: stated even when a reading is held. */
+const READER_FLAGS = ['ocr', 'extraction_restricted', 'check', 'unreadable_value']
+
+/** The one review of a held document's reading: every value beside its source, and every finding. */
+function confirmReadingQuestion(read: Read, kind: Kind, file: string): Question | null {
+  const proposals: Record<string, { value: string; reason: string }> = {}
+  for (const [k, v] of Object.entries(read.values)) proposals[`${file}: ${k}`] = { value: String(v), reason: read.refs?.[k] ?? 'no source' }
+  for (const [k, v] of Object.entries(read.totals)) proposals[`${file}: total ${k}`] = { value: String(v), reason: read.refs?.[`total:${k}`] ?? 'the sum of the lines' }
+  if (read.lines.length) proposals[`${file}: lines`] = { value: String(read.lines.length), reason: read.lines.slice(0, 3).map((l) => l.ref).join('; ') + (read.lines.length > 3 ? '; ...' : '') }
+  for (const f of read.flags.filter((x) => !READER_FLAGS.includes(x.code))) proposals[`${file}: finding ${f.code}`] = { value: f.text, reason: 'found by the checks on the values above' }
+  if (!Object.keys(proposals).length) return null
+  const what = kind === 'epd' ? 'EPD' : kind === 'sds' ? 'safety data sheet' : kind === 'unknown' ? 'file' : kind.replace(/_/g, ' ')
+  return {
+    code: 'confirm_reading',
+    text: `This ${what}'s layout is new: check what was read, each value beside where it was read, and confirm it or correct any value. Nothing from this file is used until you do.`,
+    covers: Object.keys(proposals),
+    proposed: 'confirm as read',
+    reason: 'a layout this company has not confirmed is never stated on the fixed rules alone (C2.11)',
+    proposals,
+  }
+}
+
+/**
+ * The person's answer to a held document's `confirm_reading`: "confirm" (as read), or a JSON object of corrections
+ * by key (`{"declaration_number": "CARES EPD 0039"}`; null removes a value). The reading is then stated.
+ */
+export function confirmReading(result: IntakeResult, answer: string): IntakeResult {
+  if (result.status !== 'held' || !result.asked.some((q) => q.code === 'confirm_reading')) return result
+  const corrections = answer.trim() === 'confirm' ? {} : (JSON.parse(answer) as Record<string, string | number | null>)
+  const values = { ...result.read.values }
+  const lines = result.read.lines.map((l) => ({ ...l, fields: { ...l.fields } }))
+  const refs = { ...(result.read.refs ?? {}) }
+  for (const [k, v] of Object.entries(corrections)) {
+    if (v === null) { delete values[k]; delete refs[k]; continue }
+    values[k] = v
+    refs[k] = 'given by the person confirming the reading'
+    // A safety sheet's ingredient: its line carries the same weight.
+    const cas = k.startsWith('cas:') ? k.slice(4) : null
+    if (cas) for (const l of lines) if (l.fields.cas === cas) l.fields.weight = v
+  }
+  return { ...result, status: 'stated', read: { ...result.read, values, lines, refs }, asked: result.asked.filter((q) => q.code !== 'confirm_reading') }
 }
 
 const BOOKS_KIND: Record<string, Kind> = {
@@ -263,7 +312,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
   const base = { file, sha256, bytes: buf.length, roles: {}, asked: [], remembered: [], message: null }
   const none: Read = { lines: [], totals: {}, values: {}, questions: [], flags: [] }
   if (ctx.kept.has(sha256)) {
-    return { ...base, duplicate: true, kind: { value: 'unknown', reason: 'the same file was kept before', sure: true }, layout: '', read: none, message: 'Already kept: this exact file was read before, and nothing is counted twice.' }
+    return { ...base, duplicate: true, kind: { value: 'unknown', reason: 'the same file was kept before', sure: true }, layout: '', read: none, message: 'Already kept: this exact file was read before, and nothing is counted twice.', status: 'stated' }
   }
   ctx.kept.add(sha256)
 
@@ -274,6 +323,8 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
   /** A remembered confirm_columns answer that does not fit this file: asked again, not answered from memory. */
   let staleConfirm = false
   let message: string | null = null
+  /** A new layout's reading, held until the person confirms it (C2.11). */
+  let held = false
   const head = buf.subarray(0, 8).toString('latin1')
   const trimmed = buf.subarray(0, 512).toString('utf8').replace(/^﻿/, '').trimStart()
 
@@ -292,6 +343,9 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
       const pick = q ? await modelPick(ctx, buf, file) : null
       if (q && pick) offerKind(q, pick)
       if (ctx.proposeValue && read.open?.length) await proposeValues(doc.text, read, ctx.proposeValue)
+      // Confirm first (C2.11): a document's layout is new to the company, so its reading is held and shown once.
+      const confirm = confirmReadingQuestion(read, kind.value, file)
+      if (confirm) { read.questions.unshift(confirm); held = true }
     }
   } else if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     let doc: any = null
@@ -335,9 +389,19 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
     } else {
       kind = proposeKind(t, profiles)
       roles = proposeRoles(t, profiles, kind.value === 'unknown' ? 'bom' : kind.value)
-      if (kind.sure) {
+      if (kind.sure && isOdooFormat(t)) {
+        // Odoo's own export: its field names are fixed by Odoo, so it is a trusted format, stated as read.
         layout = `${kind.value}:${layoutKey(t.headers)}`
         read = readTable(t, kind.value, roles, file)
+      } else if (kind.sure) {
+        // Confirm first (C2.11): the rules are sure, but the company has not confirmed this layout. The table is read,
+        // held, and its kind and columns are asked once (the ERGOS sheet, held-out batch 7, was stated unasked).
+        layout = tableLayout
+        const q = confirmColumns(t, kind, roles, file)
+        q.reason = `${kind.reason}; a layout this company has not confirmed is held until it is (C2.11)`
+        read = readTable(t, kind.value, roles, file)
+        read.questions.unshift(q)
+        held = true
       } else {
         layout = tableLayout
         const q = confirmColumns(t, kind, roles, file)
@@ -348,6 +412,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
         const pick = await modelPick(ctx, buf, file)
         if (pick) offerKind(q, pick)
         read = { lines: [], totals: {}, values: {}, questions: [q], flags: [] }
+        held = true
       }
     }
   }
@@ -359,7 +424,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
     if (answer !== undefined) remembered.push({ question: q, answer })
     else asked.push(q)
   }
-  return { ...base, duplicate: false, kind, roles, layout, read, asked, remembered, message }
+  return { ...base, duplicate: false, kind, roles, layout, read, asked, remembered, message, status: held ? 'held' : 'stated' }
 }
 
 /** Keep a person's answers for this company and layout: the next file of the layout asks nothing. */

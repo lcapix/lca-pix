@@ -42,10 +42,16 @@ function isOdooExport(t: Table): boolean {
   return t.headers.some((h) => h.includes('/')) && t.headers.every((h) => ODOO[low(h)] !== undefined)
 }
 
+/** One of Odoo's own exports, as the kind rules recognise it: a format fixed by Odoo, trusted as read (C2.11). */
+export function isOdooFormat(t: Table): boolean {
+  const hs = new Set(t.headers.map(low))
+  return isOdooExport(t) || (hs.has('work center') && hs.has('cost per hour'))
+}
+
 export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind> {
   const hs = new Set(t.headers.map(low))
   const has = (...names: string[]) => names.every((n) => hs.has(n))
-  if (isOdooExport(t) || has('work center', 'cost per hour')) {
+  if (isOdooFormat(t)) {
     if ([...hs].some((h) => h.startsWith('bom lines/'))) return { value: 'bom', reason: "Odoo's bill-of-materials export (BoM Lines/... field paths)", sure: true }
     if (has('operation') && (hs.has('manual duration') || hs.has('work center/work center'))) return { value: 'routing', reason: "Odoo's operations export (Operation, Work Center, Manual Duration)", sure: true }
     if (has('work center', 'cost per hour')) return { value: 'work_centers', reason: "Odoo's work centres export (Work Center, Cost per hour)", sure: true }

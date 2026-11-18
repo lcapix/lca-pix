@@ -17,7 +17,19 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
  * A parts list as a product. answers.pack: 'packs' (the quantity counts packs: each pack line is bought by the
  * pack of the size its name gives) or 'pieces' (the quantity counts pieces of a pack-priced part).
  */
+/** A held reading (C2.11: a new layout, not yet confirmed) is never built into a model. */
+export class HeldReadingError extends Error {
+  constructor(file: string) {
+    super(`${file}: its layout is new and its reading has not been confirmed, so nothing from it is used yet`)
+    this.name = 'HeldReadingError'
+  }
+}
+function usable(r: IntakeResult): void {
+  if (r.status === 'held') throw new HeldReadingError(r.file)
+}
+
 export function partsListModel(r: IntakeResult, answers: { pack?: string }, product = { id: 'product', name: `Product of ${r.file}` }): Model {
+  usable(r)
   const items: Record<string, Item> = {}
   const recipes: Record<string, Recipe> = {}
   const groups = new Map<string, Array<(typeof r.read.lines)[number]>>()
@@ -75,6 +87,7 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
  * naming no operation on a routed BOM is consumed at the first operation when it is 'the first operation', else held.
  */
 export function odooModel(set: { boms: IntakeResult; operations: IntakeResult; workCentres: IntakeResult; items: IntakeResult }, answers: { allocate?: string }): Model {
+  for (const r of Object.values(set)) usable(r)
   const items: Record<string, Item> = {}
   const recipes: Record<string, Recipe> = {}
   const itemFor = (name: string): Item => {
@@ -146,6 +159,8 @@ export interface MovedAnswer { weight_g: string; material: string | null; source
  * own. A part whose page states no material gets no factor: it stays uncounted, never guessed.
  */
 export function applySpecs(model: Model, list: IntakeResult, specs: IntakeResult, answers: { moved_page?: Record<string, MovedAnswer> }, library: ClassFactors): Model {
+  usable(list)
+  usable(specs)
   const urlOf = new Map<string, string>()
   for (const l of list.read.lines) if (l.fields.part_number && l.fields.url) urlOf.set(String(l.fields.part_number), String(l.fields.url))
   const bySku = new Map<string, (typeof specs.read.lines)[number]>()

@@ -52,8 +52,18 @@ export function readRows(buf: Buffer, name: string): { sheet: string; rows: stri
     ? XLSX.read(buf.toString('utf8').replace(/^﻿/, ''), { type: 'string', raw: true })
     : XLSX.read(buf, { type: 'buffer', cellText: true, cellDates: false })
   for (const sheet of wb.SheetNames) {
-    const rows = XLSX.utils.sheet_to_json<string[]>(wb.Sheets[sheet], { header: 1, raw: false, defval: '', blankrows: true })
+    const ws = wb.Sheets[sheet]
+    const rows = XLSX.utils.sheet_to_json<string[]>(ws, { header: 1, raw: false, defval: '', blankrows: true })
       .map((r) => r.map((c) => String(c ?? '').trim()))
+    // A spreadsheet's number is read by its value, not by the rounding its format shows (C2.11: ERGOS's 146.84 shows
+    // as 147); a date keeps the text it shows.
+    if (!isCsv && ws['!ref']) {
+      const at = XLSX.utils.decode_range(ws['!ref']).s
+      for (let r = 0; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) {
+        const cell = ws[XLSX.utils.encode_cell({ r: r + at.r, c: c + at.c })] as XLSX.CellObject | undefined
+        if (cell?.t === 'n' && typeof cell.v === 'number' && !(cell.z && XLSX.SSF.is_date(cell.z))) rows[r][c] = String(cell.v)
+      }
+    }
     if (rows.some((r) => r.some((c) => c))) return { sheet, rows }
   }
   return { sheet: wb.SheetNames[0] ?? 'Sheet1', rows: [] }
