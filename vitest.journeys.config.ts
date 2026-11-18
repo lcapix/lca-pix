@@ -12,9 +12,13 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/journeys/**/*.test.ts'],
     exclude: ['node_modules', '.next'],
-    setupFiles: ['./tests/setup.ts'],
+    // On the database since plan 08's P1: the database suite's throwaway lcapix_t_* database (baseline and every
+    // migration), built once for the run and dropped after it.
+    globalSetup: ['./tests/db/support/global-setup.ts'],
+    setupFiles: ['./tests/setup.ts', './tests/db/support/worker-env.ts'],
     fileParallelism: false,
     testTimeout: 120_000,
+    hookTimeout: 120_000,
   },
   resolve: {
     alias: {

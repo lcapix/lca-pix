@@ -4,7 +4,8 @@
  * assumptions. Kept as one document per company; the file bytes are kept beside it. Every number shown is computed
  * from these by the engine (lib/model) and the readers (lib/intake), never stored as a result.
  *
- * FROZEN (plan 08, stage P0c, 2026-11-18): add nothing to Workspace. Stage P1 moves it onto V2's tables.
+ * Since plan 08's P1 (2026-11-18) this is a request's view of the company, loaded from V2's tables and written back to
+ * them (lib/workspace/sql.ts); nothing is kept as a document. The logic works on it unchanged.
  */
 import type { IntakeResult } from '@/lib/intake'
 import type { ClassFactors } from '@/lib/intake/map'
@@ -31,6 +32,8 @@ export interface ProductVersion {
   savedAt: string
   note: string
   model: Model
+  /** An earlier version is what was in force on its day (D1: one version a day); it is worked out as of that day. */
+  asOf?: string
 }
 
 export interface Product {
@@ -49,9 +52,12 @@ export interface Product {
   answers: Record<string, unknown>
   /** Units a year, when known (the site's production level for its one product). */
   unitsPerYear?: string
+  /** Raised on every change; a change sent with an older revision is refused (another person changed it first). */
+  revision?: number
 }
 
-export type PlanStatus = 'idea' | 'candidate' | 'approved' | 'in progress' | 'done' | 'verified'
+/** V2's initiative statuses (plan 08: as close to V2 as possible); a verified saving is recorded with it, not as a status. */
+export type PlanStatus = 'candidate' | 'approved' | 'in_progress' | 'completed' | 'cancelled'
 
 export interface Workspace {
   version: 1

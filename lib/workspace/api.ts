@@ -25,7 +25,7 @@ export interface ApiResponse { status: number; json?: unknown; body?: Buffer | s
 const ok = (json: unknown, changed = false): ApiResponse => ({ status: 200, json, changed })
 const fail = (status: number, error: string): ApiResponse => ({ status, json: { error }, changed: false })
 const download = (body: Buffer | string, type: string, filename: string): ApiResponse => ({ status: 200, body, type, filename, changed: false })
-const STATUSES: PlanStatus[] = ['idea', 'candidate', 'approved', 'in progress', 'done', 'verified']
+const STATUSES: PlanStatus[] = ['candidate', 'approved', 'in_progress', 'completed', 'cancelled']
 
 /** A file as the Records list shows it. */
 export const fileRow = (f: WsFile) => ({
@@ -41,11 +41,12 @@ export function productDetail(ws: Workspace, id: string, asOf = today()) {
   const shown = answer.draft ?? answer.saved
   const model = applyChanges(latestModel(p), p.draft)
   const versions = p.versions.map((v) => {
-    const res = (() => { try { return evaluate(v.model, p.itemId, { asOf }) } catch { try { const r = v.model.recipes[v.model.items[p.itemId].recipeId!]; return evaluate(v.model, p.itemId, { asOf: r.validFrom ?? asOf }) } catch { return null } } })()
+    const at = v.asOf ?? asOf
+    const res = (() => { try { return evaluate(v.model, p.itemId, { asOf: at }) } catch { try { const r = v.model.recipes[v.model.items[p.itemId].recipeId!]; return evaluate(v.model, p.itemId, { asOf: r.validFrom ?? at }) } catch { return null } } })()
     return { version: v.version, savedAt: v.savedAt, note: v.note, cost: res?.cost ?? null, kg: res?.kg ?? null }
   })
   return {
-    product: { id: p.id, name: p.name, itemId: p.itemId, files: p.files.map((f) => ({ id: f, name: fileById(ws, f).name })), unitsPerYear: p.unitsPerYear ?? null, positions: p.positions, draft: p.draft.map((c) => c.note) },
+    product: { id: p.id, name: p.name, itemId: p.itemId, files: p.files.map((f) => ({ id: f, name: fileById(ws, f).name })), unitsPerYear: p.unitsPerYear ?? null, positions: p.positions, draft: p.draft.map((c) => c.note), revision: p.revision ?? 0 },
     question: `What does one ${p.name} cost and emit, and why?`,
     answer, notCounted: notCountedAll(shown), hotspots: hotspots(shown), howSure: howSure(answer.saved), canvas: productTree(p.name, shown), model, recipeId: model.items[p.itemId].recipeId, versions,
     explosion: (() => { try { return productExplosion(p, asOf) } catch { return null } })(),
@@ -124,6 +125,11 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       return fail(400, 'from is parts-list, odoo, blank or site')
     }
     if (b && !c && GET) return ok(productDetail(ws, b, asOf))
+    if (b && (c === 'edit' || c === 'save' || c === 'discard') && POST) {
+      const p = productById(ws, b)
+      if (body.rev != null && Number(body.rev) !== (p.revision ?? 0)) return fail(409, `${p.name} changed since you opened it (another person or tab saved first): reload it and make the change again`)
+      p.revision = (p.revision ?? 0) + 1
+    }
     if (b && c === 'edit' && POST) {
       const p = productById(ws, b)
       const x = body.args ?? {}

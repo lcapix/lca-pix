@@ -1,12 +1,13 @@
-// The workspace API (finish plan, M1 to M6): /api/w/... for the redesign's screens. The caller's current company's
-// workspace is loaded inside its own row-level scope, the request handled by lib/workspace/api (the journeys call the
-// same function), and the workspace saved when it changed. A person's mistake answers 400 with a sentence.
+// The workspace API (finish plan, M1 to M6; on V2's tables since plan 08's P1): /api/w/... for the redesign's screens.
+// The caller's current company is loaded from V2's tables inside its own row-level scope, the request handled by
+// lib/workspace/api (the journeys call the same serveWorkspace), and only what changed written back. A person's mistake
+// answers 400 with a sentence and keeps nothing; a change made from an older revision answers 409.
 import { NextRequest, NextResponse } from 'next/server'
 import { booksCaller, booksError, bad } from '@/lib/ledger/http'
 import { withBooks } from '@/lib/ledger/books'
 import { RATE_LIMITS, enforceRateLimit } from '@/lib/rate-limit'
-import { handle, type ApiRequest } from '@/lib/workspace/api'
-import { pgWorkspaces } from '@/lib/workspace/store'
+import type { ApiRequest, ApiResponse } from '@/lib/workspace/api'
+import { serveWorkspace, WorkspaceConflict, WorkspaceRollback } from '@/lib/workspace/sql'
 
 export const runtime = 'nodejs'
 /** The DOE ITAC workbook is about 17 MB; a company's files are kept whole (local demo, finish plan). */
@@ -42,14 +43,14 @@ async function serve(request: NextRequest, method: ApiRequest['method'], params:
         try { req.body = text ? JSON.parse(text) : {} } catch { return bad('Invalid JSON body') }
       }
     }
-    const res = await withBooks(caller.userId, caller.org.org_id, async (conn) => {
-      const store = pgWorkspaces(conn)
-      const ws = await store.load(caller.org.org_id)
-      if (ws.company.name === 'My company' && caller.org.org_name) ws.company.name = caller.org.org_name
-      const out = await handle({ ws, store, orgId: caller.org.org_id }, req)
-      if (out.changed) await store.save(caller.org.org_id, ws)
-      return out
-    })
+    let res: ApiResponse
+    try {
+      res = await withBooks(caller.userId, caller.org.org_id, (conn) => serveWorkspace(conn, caller.org.org_id, caller.userId, req))
+    } catch (e) {
+      if (e instanceof WorkspaceRollback) res = e.response
+      else if (e instanceof WorkspaceConflict) return bad(e.message, 409)
+      else throw e
+    }
     if (res.body !== undefined) {
       const body = typeof res.body === 'string' ? res.body : new Uint8Array(res.body)
       return new NextResponse(body, { status: res.status, headers: { 'content-type': res.type ?? 'application/octet-stream', ...(res.filename && !(res.type ?? '').startsWith('text/html') ? { 'content-disposition': `attachment; filename="${res.filename}"` } : {}) } })

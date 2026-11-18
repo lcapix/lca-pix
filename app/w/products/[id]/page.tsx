@@ -20,14 +20,18 @@ export default function ProductPage() {
   const [tab, setTab] = useState<Tab>('made')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
-  const act = async (path: string, body: unknown) => {
+  // Every change says which revision it was made from; one made from an older revision is refused (another tab saved first).
+  const act = async (path: string, body: Record<string, unknown>) => {
     setBusy(true)
-    try { setData(await ws.post(`/products/${id}${path}`, body)); setError(null) } catch (e: any) { setError(e.message) } finally { setBusy(false) }
+    try { setData(await ws.post(`/products/${id}${path}`, { ...body, rev: data?.product?.revision })); setError(null) } catch (e: any) { setError(e.message) } finally { setBusy(false) }
   }
   const edit = (action: string, args: Record<string, unknown>) => act('/edit', { action, args })
   if (!data) return <Pad><Problem error={error} /></Pad>
   const { saved, draft } = data.answer
   const shown = draft ?? saved
+  // One version a day (Shreya, 2026-11-18): a save on the day of the latest version replaces it.
+  const last = data.versions[data.versions.length - 1]
+  const replacesToday = last && String(last.savedAt).slice(0, 10) === new Date().toISOString().slice(0, 10)
   return (
     <>
       <Question q={data.question} actions={<Link className="ds-link" href="/w/reports">Reports</Link>}>
@@ -52,7 +56,7 @@ export default function ProductPage() {
               <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>{data.product.draft.join('; ')}</span>
             </span>
             <Field value={note} onChange={setNote} placeholder="What changed (optional)" width={220} />
-            <Button variant="primary" busy={busy} onClick={() => { act('/save', { note }); setNote('') }}>Save version {data.versions.length + 1}</Button>
+            <Button variant="primary" busy={busy} onClick={() => { act('/save', { note }); setNote('') }}>{replacesToday ? `Save (replaces today's v${last.version})` : `Save version ${(last?.version ?? 0) + 1}`}</Button>
             <Button busy={busy} onClick={() => act('/discard', {})}>Discard</Button>
           </div>
         )}

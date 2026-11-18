@@ -29,7 +29,7 @@ export function forecastAnswer(ws: Workspace, opts: { years?: number; chosen?: s
   const fy = Number(rec.plant.fiscalYear.value)
   const s = (code: string) => rec.streams.find((x) => x.code === code)
   const options = planOptions(ws)
-  const done = options.filter((o) => o.status === 'done' || o.status === 'verified')
+  const done = options.filter((o) => o.status === 'completed')
   const chosen = options.filter((o) => (opts.chosen ?? []).includes(o.id) && !done.includes(o))
   const minus = (os: typeof options, k: 'kwh' | 'kwMonths' | 'mmbtu') => os.reduce((a, o) => a.plus(o.saved[k]), D(0))
   const savesOf = (os: typeof options) => os.reduce((a, o) => a.plus(o.savesPerYear), D(0))
@@ -65,7 +65,7 @@ export function forecastAnswer(ws: Workspace, opts: { years?: number; chosen?: s
       withPlan: withPlan ? { cost: priced(withPlan.cost, y, 'reference').toFixed(0), carbonT: carbonT(withPlan.kwh, withPlan.mmbtu).toFixed(2) } : null,
     }
   })
-  const committed = options.filter((o) => o.status === 'approved' || o.status === 'in progress').reduce((a, o) => a.plus(o.cost), D(0))
+  const committed = options.filter((o) => o.status === 'approved' || o.status === 'in_progress').reduce((a, o) => a.plus(o.cost), D(0))
   return {
     question: 'What will the coming years cost and emit?',
     basis: `FY${fy} record less the ${done.length} changes done (${done.map((o) => `#${o.number}`).join(', ')}); ${rec.plant.productionLevel.value} units a year (the record's volume)`,

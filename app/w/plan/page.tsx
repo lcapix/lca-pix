@@ -8,7 +8,7 @@ import { useState } from 'react'
 import { Segmented } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
 
-const STATUSES = ['idea', 'candidate', 'approved', 'in progress', 'done', 'verified']
+const STATUSES = ['candidate', 'approved', 'in_progress', 'completed', 'cancelled']
 
 export default function PlanPage() {
   const [budget, setBudget] = useState('20000')
@@ -45,7 +45,7 @@ export default function PlanPage() {
           head={['#', 'Change', 'Status', 'Cost $', 'Saves $/yr', 't CO2e/yr', 'Payback yr', 'NPV $', 'From']}
           rows={data.options.map((o: any) => [
             o.number, o.name,
-            <select key="s" className="ds-input" value={o.status} onChange={(e) => status(o.id, e.target.value)}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>,
+            <select key="s" className="ds-input" value={o.status} onChange={(e) => status(o.id, e.target.value)}>{STATUSES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}</select>,
             <Num key="c" v={o.cost} dp={0} />, <Num key="s2" v={o.savesPerYear} dp={0} />, <Num key="t" v={o.avoidsTPerYear} dp={2} trace={`${o.saved.kwh} kWh x 0.415467 + ${o.saved.mmbtu} MMBtu x 53.1143, over 1000`} />,
             o.payback ?? '', <Num key="n" v={o.npv} dp={0} />, o.source,
           ])}

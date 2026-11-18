@@ -13,7 +13,9 @@ export default defineConfig({
     // vitest.db.config.ts (pnpm test:db) and vitest.api.config.ts (pnpm test:api).
     // tests/answers and tests/acceptance read the corpus beside the repository:
     // pnpm test:answers and pnpm test:acceptance.
-    exclude: ['node_modules', '.next', 'tests/db/**', 'tests/api-real/**', 'tests/answers/**', 'tests/acceptance/**', 'tests/bakeoff/**', 'tests/heldout/**'],
+    exclude: ['node_modules', '.next', 'tests/db/**', 'tests/api-real/**', 'tests/answers/**', 'tests/acceptance/**', 'tests/bakeoff/**', 'tests/heldout/**',
+      // On the database since plan 08's P1: pnpm test:journeys (vitest.journeys.config.ts) builds the database they need.
+      'tests/journeys/**'],
     testTimeout: 10000,
     environmentMatchGlobs: [
       ['tests/components/**', 'jsdom'],

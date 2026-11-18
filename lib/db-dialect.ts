@@ -121,6 +121,8 @@ export const IDENTITY: Readonly<Record<string, string>> = {
   recipe_inputs: 'input_id',
   product_runs: 'run_id',
   scenario_changes: 'change_id',
+  // The /w area on V2's tables (migrate-235).
+  product_versions: 'version_id',
 };
 
 export interface PgStatement {

@@ -13,7 +13,7 @@ export default function ForecastPage() {
   const { data, error } = useWs<any>(`/forecast?chosen=${chosen.join(',')}`)
   if (!data) return <Pad><Problem error={error} /></Pad>
   if (data.empty) return <Question q={data.question}><span>{data.empty}</span></Question>
-  const open = (plan.data?.options ?? []).filter((o: any) => o.status !== 'done' && o.status !== 'verified')
+  const open = (plan.data?.options ?? []).filter((o: any) => o.status !== 'completed' && o.status !== 'cancelled')
   const y1 = data.rows[0]
   return (
     <>

@@ -2,7 +2,8 @@
  * Products (stage D, M1 and M2 of the finish plan): a product is built from confirmed files (a parts list with its
  * spec records, Odoo's exports, the site's ITAC record) or started blank and built in the editor. Its answer is the
  * engine's (cost, carbon, mass, what is not counted and why). The editor's actions collect in a draft shown before and
- * after; Save makes the next version, Discard drops it; nothing saves on its own. A confirmed document's figure (an
+ * after; Save makes the next version (one a day: a second Save that day replaces it), Discard drops it; nothing saves on
+ * its own. A confirmed document's figure (an
  * EPD's GWP) becomes a Library item's supplier factor, and every product using the item gets a new version with it.
  */
 import Decimal from 'decimal.js'
@@ -170,12 +171,30 @@ export function productFromSite(ws: Workspace): Product {
 // ── The editor: a draft of changes, Save makes a version ────────────────────
 
 const recipeOf = (p: Product) => latestModel(p).items[p.itemId].recipeId!
+
+/**
+ * Keep a model as the product's version (D1, Shreya 2026-11-18: one save per day). A save on the day the latest version
+ * was saved replaces it, keeping its number; a save on a later day makes the next version. The store logs a replacement.
+ */
+function commitVersion(p: Product, model: Model, note: string) {
+  const last = p.versions[p.versions.length - 1]
+  if (last && last.savedAt.slice(0, 10) === now().slice(0, 10)) p.versions[p.versions.length - 1] = { version: last.version, savedAt: now(), note, model }
+  else p.versions.push({ version: (last?.version ?? 0) + 1, savedAt: now(), note, model })
+}
 const nextId = (p: Product, prefix: string) => `${prefix}-${p.versions.length}-${p.draft.length + 1}-${Math.random().toString(36).slice(2, 6)}`
 
 /** Add a change to the draft, after checking it applies to the latest version with the draft so far. */
 function addChange(p: Product, ...changes: Change[]): Product {
   const model = applyChanges(latestModel(p), [...p.draft, ...changes])
   checkModel(model)
+  // Each operation of a recipe has its own number (the operations table holds one per number).
+  for (const r of Object.values(model.recipes)) {
+    const seen = new Set<number>()
+    for (const o of r.operations) {
+      if (seen.has(o.seq)) throw new WorkspaceError(`two operations would both be number ${o.seq}: give each operation its own number`)
+      seen.add(o.seq)
+    }
+  }
   p.draft.push(...changes)
   return p
 }
@@ -220,7 +239,8 @@ export const editor = {
     const parent = model.recipes[recipeOf(p)]
     const picked = parent.operations.filter((op) => o.operationIds.includes(op.id))
     if (!picked.length || picked.length !== o.operationIds.length) throw new WorkspaceError('choose operations of this product to group')
-    const subId = `${slug(o.name)}-${p.versions.length + 1}`
+    let subId = `${slug(o.name)}-${p.versions.length + 1}`, n = 2
+    while (model.items[subId]) subId = `${slug(o.name)}-${p.versions.length + 1}-${n++}`
     model.items[subId] = { id: subId, name: o.name, category: 'made', recipeId: `${subId}-r1`, prices: [], factors: [] }
     model.recipes[`${subId}-r1`] = { id: `${subId}-r1`, itemId: subId, version: '1', validFrom: today(), baseQuantity: '1', operations: picked, unallocated: [] }
     parent.operations = parent.operations.filter((op) => !o.operationIds.includes(op.id))
@@ -228,7 +248,7 @@ export const editor = {
     parent.operations.push({ id: `${subId}-use`, seq, name: `Make ${o.name}`, inputs: [{ id: `${subId}-in`, itemId: subId, label: o.name, kind: 'component', quantity: '1', unit: 'piece', source: { label: 'grouped in the editor', kind: 'typed' } }] })
     parent.operations.sort((a, b) => a.seq - b.seq)
     checkModel(model)
-    p.versions.push({ version: p.versions.length + 1, savedAt: now(), note: `grouped ${picked.map((op) => op.name).join(', ')} into ${o.name}`, model })
+    commitVersion(p, model, `grouped ${picked.map((op) => op.name).join(', ')} into ${o.name}`)
     return p
   },
 }
@@ -238,7 +258,7 @@ export function saveDraft(p: Product, note?: string): Product {
   if (!p.draft.length) throw new WorkspaceError('there is no draft to save')
   const model = applyChanges(latestModel(p), p.draft)
   checkModel(model)
-  p.versions.push({ version: p.versions.length + 1, savedAt: now(), note: note?.trim() || p.draft.map((c) => c.note).join('; '), model })
+  commitVersion(p, model, note?.trim() || p.draft.map((c) => c.note).join('; '))
   p.draft = []
   return p
 }

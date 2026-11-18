@@ -1,0 +1,834 @@
+/**
+ * The /w workspace in V2's tables (plan 08, stage P1; migrate-235; Shreya's decisions of 2026-11-18).
+ *
+ * A request loads the company's view from the tables (loadWorkspace), the logic in lib/workspace works on it as it
+ * always has, and only what the request changed is written back (persistWorkspace), inside the caller's org-scoped
+ * transaction so row-level security holds. A refused request keeps nothing (serveWorkspace rolls it back).
+ *   files      documents and document_files (the bytes); the reading in document_drafts (becomes 'reading': the reading
+ *              kept as JSON evidence, held until a person confirms it), the person's answers in document_draft_answers
+ *   Library    stock_items flagged library, keyed by the Library's own ids, with dated item_prices and item_factors
+ *   a product  products; its items under the product's key (stock_items.item_key '<product>/<item>'); its recipes,
+ *              operations and inputs by stable keys; one version a day (product_versions). A change closes the old
+ *              price, factor or recipe the day before and starts the new one that day; a row written the same day is
+ *              replaced in place (D1). The open draft as typed scenario_changes (D2); canvas positions; its files
+ *   the site   the ITAC record and its peers kept with the ITAC file's reading (evidence), until P2 makes ITAC one
+ *              importer into facilities and meters
+ *   the plan   each ITAC recommendation's status as an initiative, in V2's statuses
+ *   settings   org_settings (forecast years and case, the ITAC plant); intake's layout answers
+ * A product row carries a revision; a write made from an older one is refused (WorkspaceConflict, HTTP 409).
+ */
+import Decimal from 'decimal.js'
+import type { PoolConnection } from '@/lib/db'
+import { seedSite } from '@/lib/ledger/sites'
+import { OPEN_START } from '@/lib/model/store'
+import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
+import { handle, type ApiRequest, type ApiResponse } from './api'
+import { fileState, WorkspaceError } from './files'
+import { CLASS_FACTORS, LIBRARY_ITEMS } from './library'
+import type { WorkspaceStore } from './store'
+import type { PlanStatus, Product, ProductVersion, Workspace, WsFile } from './types'
+
+type Conn = PoolConnection
+
+/** Another person (or tab) changed the product first: nothing of this request is kept (HTTP 409). */
+export class WorkspaceConflict extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'WorkspaceConflict'
+  }
+}
+
+/** A refused request: its answer is returned and everything it wrote is rolled back (a dropped file's bytes too). */
+export class WorkspaceRollback extends Error {
+  constructor(readonly response: ApiResponse) {
+    super('rolled back')
+    this.name = 'WorkspaceRollback'
+  }
+}
+
+// ---- small helpers -----------------------------------------------------------------------------------------------
+
+async function q(conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> {
+  const [r] = await conn.query(sql, params)
+  return r as any[]
+}
+async function ins(conn: Conn, sql: string, params: unknown[]): Promise<number> {
+  const [r] = await conn.query(sql, params)
+  return Number((r as any).insertId)
+}
+async function run(conn: Conn, sql: string, params: unknown[]): Promise<number> {
+  const [r] = await conn.query(sql, params)
+  return Number((r as any).affectedRows ?? (r as any).rowCount ?? 0)
+}
+const today = () => new Date().toISOString().slice(0, 10)
+const dayBefore = (d: string) => {
+  const t = new Date(`${d}T00:00:00Z`)
+  t.setUTCDate(t.getUTCDate() - 1)
+  return t.toISOString().slice(0, 10)
+}
+/** A stored number as the model writes it (no trailing zeros). */
+const num = (v: unknown): string | null => (v == null ? null : new Decimal(String(v)).toFixed())
+const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString())
+const nn = <T>(v: T | undefined): T | null => (v === undefined ? null : v)
+const sourceCols = (s: Source) => [s.label.slice(0, 255), s.url ?? null, s.kind, s.year ?? null]
+const sourceOf = (label: string, kind: Source['kind'], url: string | null, year: number | null): Source => ({
+  label, kind, ...(url ? { url } : {}), ...(year != null ? { year: Number(year) } : {}),
+})
+/** A dated value as content, to tell what a change added or removed. */
+const valueKey = (v: DatedValue & { rule?: string }) =>
+  [num(v.value), v.perUnit, v.validFrom ?? '', v.validTo ?? '', v.source.label, v.source.kind, v.source.url ?? '', v.source.year ?? '', v.rule ?? ''].join('|')
+const scalarsKey = (i: Item) =>
+  JSON.stringify([i.name, i.category, i.perPurchase === undefined ? 'unset' : num(i.perPurchase), num(i.weightKg ?? null), i.weightSource ?? null, nn(i.material) ?? null, i.recipeId ?? null])
+/** A recipe's content: its structure, not its label or dates (those are the store's). */
+const recipeKey = (r: Recipe) =>
+  JSON.stringify([num(r.baseQuantity), r.operations.map((o) => [o.id, o.seq, o.name, o.workCentre ?? null, o.group ?? null, o.outputs ?? null, o.remark ?? null, o.inputs.map(inputKey)]), r.unallocated.map(inputKey)])
+const inputKey = (i: Input) => [i.id, i.itemId, i.label, i.kind, num(i.quantity), i.unit, i.source, i.placed ?? null]
+
+const KIND_DOC: Record<string, string> = { utility_bill: 'utility_bill', bank_statement: 'bank_statement', waste_manifest: 'manifest' }
+const MEDIA: Record<string, string> = {
+  pdf: 'application/pdf', csv: 'text/csv', json: 'application/json', jsonl: 'application/jsonl', xml: 'application/xml', txt: 'text/plain',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+}
+
+// ---- what a load knows about the rows behind the view --------------------------------------------------------------
+
+interface ValueRow { id: number; key: string; createdOn: string; from: string | null; to: string | null }
+interface FactorRow extends ValueRow { factorId: number }
+interface ItemRow { itemId: number; scalars: string; prices: ValueRow[]; factors: FactorRow[] }
+interface RecipeRow { recipeId: number; content: string; createdOn: string; from: string | null }
+interface ProductMeta { itemId: number; revision: number; scenarioId: number | null; items: Map<string, ItemRow>; recipes: Map<string, RecipeRow> }
+export interface Meta {
+  library: Map<string, ItemRow>
+  files: Map<string, { documentId: number; draftId: number; reading: string; status: string }>
+  products: Map<string, ProductMeta>
+}
+
+// ---- loading -----------------------------------------------------------------------------------------------------
+
+/** A company's first visit: its settings row and the cited Library (as /w always started). */
+async function ensureCompany(conn: Conn, orgId: number) {
+  await conn.query(`INSERT INTO org_settings (org_id) VALUES (?) ON CONFLICT (org_id) DO NOTHING`, [orgId])
+  const seeded = async () => Number((await q(conn, `SELECT count(*) AS n FROM stock_items WHERE org_id = ? AND library`, [orgId]))[0].n) > 0
+  if (await seeded()) return
+  // A first visit's page and layout ask at once: one seeds the Library, the other waits for it (a lock held to commit).
+  await conn.query(`SELECT pg_advisory_xact_lock(7235, ?)`, [orgId])
+  if (await seeded()) return
+  for (const item of Object.values(LIBRARY_ITEMS)) await insertItem(conn, orgId, item.id, item, true)
+}
+
+interface ItemsLoaded {
+  items: Map<string, { row: any; item: Item; meta: ItemRow }>
+}
+
+async function loadItems(conn: Conn, orgId: number): Promise<ItemsLoaded> {
+  const items = new Map<string, { row: any; item: Item; meta: ItemRow }>()
+  const byId = new Map<number, { item: Item; meta: ItemRow }>()
+  for (const r of await q(conn, `SELECT *, (created_at AT TIME ZONE 'UTC')::date::text AS created_on FROM stock_items WHERE org_id = ? AND item_key IS NOT NULL ORDER BY item_id`, [orgId])) {
+    const perPurchase = r.per_purchase_state === 'unknown' ? null : r.per_purchase_state === 'unset' ? undefined : num(r.stock_per_purchase) ?? '1'
+    const item: Item = {
+      id: r.item_key, name: r.item_name, category: r.category ?? 'part',
+      ...(perPurchase !== undefined ? { perPurchase } : {}),
+      ...(r.weight_kg != null ? { weightKg: num(r.weight_kg) } : {}),
+      ...(r.weight_source ? { weightSource: sourceOf(r.weight_source, r.weight_source_kind ?? 'published', r.weight_source_url, r.weight_source_year) } : {}),
+      ...(r.material != null ? { material: r.material } : {}),
+      ...(r.recipe_key ? { recipeId: r.recipe_key } : {}),
+      prices: [], factors: [],
+    }
+    const meta: ItemRow = { itemId: Number(r.item_id), scalars: '', prices: [], factors: [] }
+    items.set(r.item_key, { row: r, item, meta })
+    byId.set(Number(r.item_id), { item, meta })
+  }
+  for (const p of await q(
+    conn,
+    `SELECT p.*, p.valid_from::text AS vf, p.valid_to::text AS vt, (p.created_at AT TIME ZONE 'UTC')::date::text AS created_on
+       FROM item_prices p JOIN stock_items s ON s.item_id = p.item_id AND s.org_id = p.org_id
+      WHERE p.org_id = ? AND s.item_key IS NOT NULL ORDER BY p.price_id`,
+    [orgId],
+  )) {
+    const at = byId.get(Number(p.item_id))
+    if (!at) continue
+    const v: DatedValue = { value: num(p.price)!, perUnit: p.per_unit, validFrom: p.vf, validTo: p.vt, source: sourceOf(p.source, p.source_kind, p.source_url, p.source_year) }
+    at.item.prices.push(v)
+    at.meta.prices.push({ id: Number(p.price_id), key: valueKey(v), createdOn: p.created_on, from: p.vf, to: p.vt })
+  }
+  for (const f of await q(
+    conn,
+    `SELECT l.link_id, l.item_id, l.rule, l.source_kind, l.source_year, (l.created_at AT TIME ZONE 'UTC')::date::text AS created_on,
+            g.factor_id, g.co2e_kg, g.unit, g.valid_from::text AS vf, g.valid_to::text AS vt, g.source, g.source_url
+       FROM item_factors l JOIN ghg_factors g ON g.factor_id = l.factor_id AND g.org_id = l.org_id
+       JOIN stock_items s ON s.item_id = l.item_id AND s.org_id = l.org_id
+      WHERE l.org_id = ? AND s.item_key IS NOT NULL ORDER BY l.link_id`,
+    [orgId],
+  )) {
+    const at = byId.get(Number(f.item_id))
+    if (!at) continue
+    const from = f.vf === OPEN_START ? null : f.vf
+    const v: FactorValue = {
+      value: num(f.co2e_kg)!, perUnit: f.unit, rule: f.rule, validFrom: from, validTo: f.vt,
+      source: sourceOf(f.source, f.source_kind ?? (f.rule === 'proxy' ? 'proxy' : 'published'), f.source_url, f.source_year),
+    }
+    at.item.factors.push(v)
+    at.meta.factors.push({ id: Number(f.link_id), factorId: Number(f.factor_id), key: valueKey(v), createdOn: f.created_on, from, to: f.vt })
+  }
+  for (const { item, meta } of items.values()) meta.scalars = scalarsKey(item)
+  return { items }
+}
+
+interface RecipesLoaded {
+  rows: any[]
+  ops: Map<number, any[]>
+  inputs: Map<number, any[]>
+}
+
+async function loadRecipes(conn: Conn, orgId: number): Promise<RecipesLoaded> {
+  const rows = await q(
+    conn,
+    `SELECT r.*, r.valid_from::text AS vf, r.valid_to::text AS vt, (r.created_at AT TIME ZONE 'UTC')::date::text AS created_on, s.item_key
+       FROM recipes r JOIN stock_items s ON s.item_id = r.item_id AND s.org_id = r.org_id
+      WHERE r.org_id = ? AND s.item_key IS NOT NULL AND NOT s.library ORDER BY r.recipe_id`,
+    [orgId],
+  )
+  const ops = new Map<number, any[]>()
+  for (const o of await q(
+    conn,
+    `SELECT o.*, c.center_name FROM operations o
+       JOIN recipes r ON r.recipe_id = o.recipe_id AND r.org_id = o.org_id
+       JOIN stock_items s ON s.item_id = r.item_id AND s.org_id = r.org_id
+       LEFT JOIN cost_centers c ON c.cost_center_id = o.work_centre_id AND c.org_id = o.org_id
+      WHERE o.org_id = ? AND s.item_key IS NOT NULL ORDER BY o.recipe_id, o.seq, o.operation_id`,
+    [orgId],
+  )) (ops.get(Number(o.recipe_id)) ?? ops.set(Number(o.recipe_id), []).get(Number(o.recipe_id))!).push(o)
+  const inputs = new Map<number, any[]>()
+  for (const i of await q(
+    conn,
+    `SELECT i.*, t.item_key AS input_item_key FROM recipe_inputs i
+       JOIN recipes r ON r.recipe_id = i.recipe_id AND r.org_id = i.org_id
+       JOIN stock_items s ON s.item_id = r.item_id AND s.org_id = r.org_id
+       JOIN stock_items t ON t.item_id = i.item_id AND t.org_id = i.org_id
+      WHERE i.org_id = ? AND s.item_key IS NOT NULL ORDER BY i.recipe_id, i.input_id`,
+    [orgId],
+  )) (inputs.get(Number(i.recipe_id)) ?? inputs.set(Number(i.recipe_id), []).get(Number(i.recipe_id))!).push(i)
+  return { rows, ops, inputs }
+}
+
+/**
+ * One product's model: its own items, and for each of its recipes (by key) the latest row, or the row in force on a
+ * day (an earlier version is what was in force on its day).
+ */
+function productModel(key: string, items: ItemsLoaded, recipes: RecipesLoaded, on?: string): { model: Model; meta: Pick<ProductMeta, 'items' | 'recipes'> } {
+  const prefix = `${key}/`
+  const local = (k: string) => (k.startsWith(prefix) ? k.slice(prefix.length) : k)
+  const model: Model = { items: {}, recipes: {} }
+  const metaItems = new Map<string, ItemRow>()
+  for (const [k, v] of items.items) {
+    if (!k.startsWith(prefix) || v.row.library) continue
+    model.items[local(k)] = { ...structuredClone(v.item), id: local(k) }
+    metaItems.set(local(k), v.meta)
+  }
+  const groups = new Map<string, any[]>()
+  for (const r of recipes.rows) {
+    if (!String(r.item_key).startsWith(prefix)) continue
+    const g = `${r.item_id}|${r.recipe_key ?? `r${r.recipe_id}`}`
+    ;(groups.get(g) ?? groups.set(g, []).get(g)!).push(r)
+  }
+  const metaRecipes = new Map<string, RecipeRow>()
+  for (const rows of groups.values()) {
+    const pick = on
+      ? [...rows].reverse().find((r) => (!r.vf || r.vf <= on) && (!r.vt || on <= r.vt))
+      : rows[rows.length - 1]
+    if (!pick) continue
+    const toInput = (i: any): Input => ({
+      id: i.input_key ?? `i${i.input_id}`, itemId: local(i.input_item_key), label: i.label, kind: i.kind, quantity: num(i.quantity), unit: i.unit,
+      source: sourceOf(i.source, i.source_kind, i.source_url, i.source_year), ...(i.placed === 'first-operation' ? { placed: 'first-operation' as const } : {}),
+    })
+    const ins = recipes.inputs.get(Number(pick.recipe_id)) ?? []
+    const operations: Operation[] = (recipes.ops.get(Number(pick.recipe_id)) ?? []).map((o) => ({
+      id: o.op_key ?? `o${o.operation_id}`, seq: Number(o.seq), name: o.operation_name,
+      ...(o.center_name ? { workCentre: o.center_name } : {}),
+      ...(o.group_label ? { group: o.group_label } : {}),
+      ...(o.outputs ? { outputs: o.outputs } : {}),
+      ...(o.remark ? { remark: o.remark } : {}),
+      inputs: ins.filter((i) => Number(i.operation_id) === Number(o.operation_id)).map(toInput),
+    }))
+    const id = pick.recipe_key ?? `r${pick.recipe_id}`
+    const recipe: Recipe = {
+      id, itemId: local(pick.item_key), version: String(pick.source).replace(/^recipe version /, ''),
+      ...(pick.vf ? { validFrom: pick.vf } : {}), ...(pick.vt ? { validTo: pick.vt } : {}),
+      baseQuantity: num(pick.base_quantity)!, operations, unallocated: ins.filter((i) => i.operation_id == null).map(toInput),
+    }
+    model.recipes[id] = recipe
+    metaRecipes.set(id, { recipeId: Number(pick.recipe_id), content: recipeKey(recipe), createdOn: pick.created_on, from: pick.vf })
+  }
+  return { model, meta: { items: metaItems, recipes: metaRecipes } }
+}
+
+/** The company's view, and what the rows behind it are. `history` names the product whose earlier versions to work out. */
+export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?: string } = {}): Promise<{ ws: Workspace; meta: Meta }> {
+  await ensureCompany(conn, orgId)
+  const [org] = await q(conn, `SELECT o.org_name, s.forecast_years, s.outlook_case, s.itac_plant FROM organizations o JOIN org_settings s ON s.org_id = o.org_id WHERE o.org_id = ?`, [orgId])
+  const items = await loadItems(conn, orgId)
+  const recipes = await loadRecipes(conn, orgId)
+  const meta: Meta = { library: new Map(), files: new Map(), products: new Map() }
+
+  const library: Record<string, Item> = {}
+  for (const [k, v] of items.items) if (v.row.library) { library[k] = structuredClone(v.item); meta.library.set(k, v.meta) }
+
+  // Files, their readings and answers; the site from the latest reading that holds an ITAC record.
+  const files: WsFile[] = []
+  let site: Workspace['site'] = {}
+  const answers = new Map<number, Record<string, string>>()
+  for (const a of await q(conn, `SELECT draft_id, code, answer FROM document_draft_answers WHERE org_id = ? ORDER BY answered_at, code`, [orgId])) {
+    ;(answers.get(Number(a.draft_id)) ?? answers.set(Number(a.draft_id), {}).get(Number(a.draft_id))!)[a.code] = a.answer
+  }
+  const uses = await q(
+    conn,
+    `SELECT d.document_id, p.product_key FROM product_documents d JOIN products p ON p.item_id = d.item_id AND p.org_id = d.org_id
+      WHERE d.org_id = ? ORDER BY p.created_at, p.item_id, d.seq`,
+    [orgId],
+  )
+  for (const r of await q(
+    conn,
+    `SELECT d.document_id, d.content_hash, d.file_name, d.received_at, f.size_bytes, r.draft_id, r.status, r.reading
+       FROM documents d JOIN document_drafts r ON r.document_id = d.document_id AND r.org_id = d.org_id AND r.becomes = 'reading'
+       LEFT JOIN document_files f ON f.document_id = d.document_id AND f.org_id = d.org_id
+      WHERE d.org_id = ? ORDER BY d.document_id`,
+    [orgId],
+  )) {
+    const reading = typeof r.reading === 'string' ? JSON.parse(r.reading) : r.reading
+    const id = `d${r.document_id}`
+    files.push({
+      id, name: r.file_name ?? id, sha256: r.content_hash, bytes: Number(r.size_bytes ?? 0), addedAt: iso(r.received_at), result: reading.result,
+      answers: answers.get(Number(r.draft_id)) ?? {},
+      usedBy: [...new Set(uses.filter((u) => Number(u.document_id) === Number(r.document_id)).map((u) => u.product_key as string))],
+    })
+    if (reading.itac) site = { itac: reading.itac, itacFile: id, ...(reading.peers ? { peers: reading.peers } : {}) }
+    meta.files.set(id, { documentId: Number(r.document_id), draftId: Number(r.draft_id), reading: JSON.stringify(reading), status: r.status })
+  }
+
+  // Products: their own models, versions, drafts, positions, files and answers.
+  const products: Product[] = []
+  const prows = await q(conn, `SELECT p.*, s.item_key FROM products p JOIN stock_items s ON s.item_id = p.item_id AND s.org_id = p.org_id WHERE p.org_id = ? ORDER BY p.created_at, p.item_id`, [orgId])
+  const versions = await q(conn, `SELECT item_id, version_no, saved_on::text AS saved_on, note, saved_at FROM product_versions WHERE org_id = ? ORDER BY item_id, version_no`, [orgId])
+  const drafts = await q(conn, `SELECT scenario_id, item_id FROM scenarios WHERE org_id = ? AND item_id IS NOT NULL`, [orgId])
+  const changes = await q(conn, `SELECT c.*, c.valid_from::text AS vf, c.valid_to::text AS vt FROM scenario_changes c JOIN scenarios s ON s.scenario_id = c.scenario_id AND s.org_id = c.org_id WHERE c.org_id = ? AND s.item_id IS NOT NULL ORDER BY c.scenario_id, c.seq`, [orgId])
+  const positions = await q(conn, `SELECT item_id, node_key, x, y FROM product_positions WHERE org_id = ?`, [orgId])
+  const panswers = await q(conn, `SELECT item_id, code, answer FROM product_answers WHERE org_id = ?`, [orgId])
+  const built = await q(conn, `SELECT item_id, document_id FROM product_documents WHERE org_id = ? AND role = 'built_from' ORDER BY item_id, seq`, [orgId])
+  for (const r of prows) {
+    const itemId = Number(r.item_id)
+    const key = r.product_key as string
+    const latest = productModel(key, items, recipes)
+    const vs = versions.filter((v) => Number(v.item_id) === itemId)
+    const scenario = drafts.find((d) => Number(d.item_id) === itemId)
+    const p: Product = {
+      id: key, name: r.product_name, itemId: String(r.item_key).slice(key.length + 1),
+      versions: vs.map((v, n): ProductVersion => {
+        const last = n === vs.length - 1
+        const model = last || opts.history !== key ? latest.model : productModel(key, items, recipes, v.saved_on).model
+        return { version: Number(v.version_no), savedAt: iso(v.saved_at), note: v.note, model, ...(last ? {} : { asOf: v.saved_on }) }
+      }),
+      draft: scenario ? changes.filter((c) => Number(c.scenario_id) === Number(scenario.scenario_id)).map((c) => changeOf(c, library)) : [],
+      positions: Object.fromEntries(positions.filter((x) => Number(x.item_id) === itemId).map((x) => [x.node_key, { x: Number(x.x), y: Number(x.y) }])),
+      files: built.filter((b) => Number(b.item_id) === itemId).map((b) => `d${b.document_id}`),
+      answers: Object.fromEntries(panswers.filter((a) => Number(a.item_id) === itemId).map((a) => [a.code, JSON.parse(a.answer)])),
+      ...(r.units_per_year != null ? { unitsPerYear: num(r.units_per_year)! } : {}),
+      revision: Number(r.revision),
+    }
+    products.push(p)
+    meta.products.set(key, { itemId, revision: Number(r.revision), scenarioId: scenario ? Number(scenario.scenario_id) : null, ...latest.meta })
+  }
+
+  const status: Record<string, PlanStatus> = {}
+  for (const i of await q(conn, `SELECT itac_ref, status FROM initiatives WHERE org_id = ? AND itac_ref IS NOT NULL`, [orgId])) status[i.itac_ref] = i.status
+  const memory: Record<string, string> = {}
+  for (const m of await q(conn, `SELECT layout, code, answer FROM intake_layout_answers WHERE org_id = ?`, [orgId])) memory[`company|${m.layout}|${m.code}`] = m.answer
+
+  const ws: Workspace = {
+    version: 1,
+    company: { name: org.org_name, ...(org.itac_plant ? { plantId: org.itac_plant } : {}) },
+    files, library, classFactors: structuredClone(CLASS_FACTORS), products, site,
+    plan: { status }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, memory,
+  }
+  return { ws, meta }
+}
+
+// ---- a draft's typed changes (D2) ----------------------------------------------------------------------------------
+
+const PATCHABLE = { name: 'op_name', seq: 'op_seq', group: 'group_label', workCentre: 'work_centre', remark: 'remark' } as const
+
+function changeOf(c: any, library: Record<string, Item>): Change {
+  const source = (): Source => sourceOf(c.source_label, c.source_kind, c.source_url, c.source_year)
+  const dated = (): DatedValue => ({ value: num(c.value)!, perUnit: c.per_unit, ...(c.vf ? { validFrom: c.vf } : {}), ...(c.vt ? { validTo: c.vt } : {}), source: source() })
+  const note = c.note as string
+  switch (c.kind) {
+    case 'input.quantity': return { kind: 'input.quantity', inputId: c.input_ref, quantity: num(c.quantity), note }
+    case 'input.move': return { kind: 'input.move', inputId: c.input_ref, operationId: c.operation_ref, note }
+    case 'input.add': return {
+      kind: 'input.add', operationId: c.operation_ref, note,
+      input: { id: c.new_ref, itemId: c.item_ref, label: c.label, kind: c.input_kind, quantity: num(c.quantity), unit: c.unit, source: source(), ...(c.placed ? { placed: c.placed } : {}) },
+    }
+    case 'input.remove': return { kind: 'input.remove', inputId: c.input_ref, note }
+    case 'item.price': return { kind: 'item.price', itemId: c.item_ref, price: dated(), note }
+    case 'item.factor': return { kind: 'item.factor', itemId: c.item_ref, factor: { ...dated(), rule: c.rule }, note }
+    case 'operation.add': return {
+      kind: 'operation.add', recipeId: c.recipe_ref, note,
+      operation: { id: c.new_ref, seq: Number(c.op_seq), name: c.op_name, ...(c.group_label ? { group: c.group_label } : {}), ...(c.work_centre ? { workCentre: c.work_centre } : {}), ...(c.remark ? { remark: c.remark } : {}), inputs: [] },
+    }
+    case 'item.add': return { kind: 'item.add', item: structuredClone(library[c.item_ref] ?? { id: c.item_ref, name: c.item_ref, category: 'part', prices: [], factors: [] }), note }
+    case 'operation.update': {
+      const patch: Record<string, unknown> = {}
+      for (const f of String(c.patched).split(',').filter(Boolean) as Array<keyof typeof PATCHABLE>) {
+        const v = c[PATCHABLE[f]]
+        patch[f] = f === 'seq' ? (v == null ? undefined : Number(v)) : v ?? undefined
+      }
+      return { kind: 'operation.update', operationId: c.operation_ref, patch, note }
+    }
+    case 'operation.remove': return { kind: 'operation.remove', operationId: c.operation_ref, note }
+  }
+  throw new Error(`a draft change of kind ${c.kind}`)
+}
+
+/** The typed columns of one change, in the order of CHANGE_COLUMNS. */
+function changeRow(c: Change): Record<string, unknown> {
+  const src = (s: Source) => ({ source_label: s.label.slice(0, 255), source_kind: s.kind, source_url: s.url ?? null, source_year: s.year ?? null })
+  const dated = (v: DatedValue) => ({ value: v.value, per_unit: v.perUnit, valid_from: v.validFrom ?? null, valid_to: v.validTo ?? null, ...src(v.source) })
+  switch (c.kind) {
+    case 'input.quantity': return { input_ref: c.inputId, quantity: c.quantity }
+    case 'input.move': return { input_ref: c.inputId, operation_ref: c.operationId }
+    case 'input.add': return {
+      operation_ref: c.operationId, new_ref: c.input.id, item_ref: c.input.itemId, label: c.input.label.slice(0, 200), input_kind: c.input.kind,
+      quantity: c.input.quantity, unit: c.input.unit, placed: c.input.placed ?? null, ...src(c.input.source),
+    }
+    case 'input.remove': return { input_ref: c.inputId }
+    case 'item.price': return { item_ref: c.itemId, ...dated(c.price) }
+    case 'item.factor': return { item_ref: c.itemId, ...dated(c.factor), rule: c.factor.rule }
+    case 'operation.add': {
+      if (c.operation.inputs.length) throw new WorkspaceError('an operation is added empty; its inputs are added one by one')
+      return { recipe_ref: c.recipeId, new_ref: c.operation.id, op_name: c.operation.name.slice(0, 160), op_seq: c.operation.seq, group_label: c.operation.group ?? null, work_centre: c.operation.workCentre ?? null, remark: c.operation.remark ?? null }
+    }
+    case 'item.add': return { item_ref: c.item.id }
+    case 'operation.update': {
+      const keys = Object.keys(c.patch).filter((k) => k in PATCHABLE) as Array<keyof typeof PATCHABLE>
+      const row: Record<string, unknown> = { operation_ref: c.operationId, patched: keys.join(',') || '-' }
+      for (const k of keys) row[PATCHABLE[k]] = (c.patch as any)[k] ?? null
+      return row
+    }
+    case 'operation.remove': return { operation_ref: c.operationId }
+  }
+}
+const CHANGE_COLUMNS = [
+  'input_ref', 'operation_ref', 'item_ref', 'recipe_ref', 'new_ref', 'quantity', 'unit', 'label', 'input_kind', 'placed', 'value', 'per_unit',
+  'valid_from', 'valid_to', 'rule', 'source_label', 'source_kind', 'source_url', 'source_year', 'op_name', 'op_seq', 'group_label', 'work_centre',
+  'remark', 'patched',
+]
+
+// ---- writing items, prices, factors and recipes ----------------------------------------------------------------------
+
+/** The unit an item is stocked in: pieces when it is bought in packs, else the unit it is priced or factored per. */
+function stockUnit(item: Item): string {
+  if (item.perPurchase && item.perPurchase !== '1') return 'piece'
+  return (item.prices[0]?.perUnit ?? item.factors[0]?.perUnit ?? 'piece').slice(0, 20)
+}
+/** Scope of a factor row: grid electricity 2, fuels 1, everything bought 3 (category 1). */
+function scopeOf(item: Item, f: FactorValue): [number, number | null] {
+  if (item.category === 'energy') return f.perUnit.toLowerCase() === 'kwh' ? [2, null] : [1, null]
+  return [3, 1]
+}
+function itemCols(item: Item) {
+  const pack = item.perPurchase && item.perPurchase !== '1' ? item.perPurchase : null
+  const state = item.perPurchase === null ? 'unknown' : item.perPurchase === undefined ? 'unset' : null
+  const ws = item.weightSource
+  return [
+    item.name.slice(0, 200), item.id.slice(0, 60), stockUnit(item), pack ? 'pack' : null, pack, state, item.category,
+    item.weightKg ?? null, item.weightKg != null ? (ws?.label ?? 'not stated').slice(0, 500) : null, item.weightKg != null && ws ? ws.kind : null,
+    item.weightKg != null ? ws?.url ?? null : null, item.weightKg != null ? ws?.year ?? null : null, item.material ?? null, item.recipeId ?? null,
+  ]
+}
+
+async function insertItem(conn: Conn, orgId: number, key: string, item: Item, library: boolean): Promise<number> {
+  const id = await ins(
+    conn,
+    `INSERT INTO stock_items (org_id, item_name, sku, stock_unit, purchase_unit, stock_per_purchase, per_purchase_state, category, weight_kg, weight_source,
+                              weight_source_kind, weight_source_url, weight_source_year, material, recipe_key, stocked, item_key, library)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, ?, ?)`,
+    [orgId, ...itemCols(item), key.slice(0, 200), library],
+  )
+  for (const p of item.prices) await insertPrice(conn, orgId, id, p, p.validFrom ?? null)
+  let n = 0
+  for (const f of item.factors) await insertFactor(conn, orgId, id, item, f, f.validFrom ?? null, ++n)
+  return id
+}
+async function insertPrice(conn: Conn, orgId: number, itemId: number, p: DatedValue, from: string | null) {
+  await conn.query(
+    `INSERT INTO item_prices (org_id, item_id, price, per_unit, valid_from, valid_to, source, source_url, source_kind, source_year) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [orgId, itemId, p.value, p.perUnit.slice(0, 20), from, p.validTo ?? null, ...sourceCols(p.source)],
+  )
+}
+async function insertFactor(conn: Conn, orgId: number, itemId: number, item: Item, f: FactorValue, from: string | null, n: number) {
+  const [{ c }] = await q(conn, `SELECT count(*) AS c FROM item_factors WHERE org_id = ? AND item_id = ?`, [orgId, itemId])
+  const [scope, cat] = scopeOf(item, f)
+  const factorId = await ins(
+    conn,
+    `INSERT INTO ghg_factors (org_id, activity, scope, scope3_category, unit, co2e_kg, valid_from, valid_to, source, source_url, factor_set)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [orgId, `i${itemId}f${Number(c) + n}`.slice(0, 20), scope, cat, f.perUnit.slice(0, 20), f.value, from ?? OPEN_START, f.validTo ?? null, f.source.label.slice(0, 255), f.source.url ?? null, f.source.label.slice(0, 120)],
+  )
+  await conn.query(`INSERT INTO item_factors (org_id, item_id, factor_id, rule, source_kind, source_year) VALUES (?, ?, ?, ?, ?, ?)`, [orgId, itemId, factorId, f.rule, f.source.kind, f.source.year ?? null])
+}
+
+/** End a row on the day before `day`, or, if it was written on `day` (D1: the same day's version), remove it. */
+async function retire(conn: Conn, row: ValueRow, day: string, end: (to: string) => Promise<unknown>, drop: () => Promise<unknown>) {
+  if (row.to && row.to < day) return
+  if (row.createdOn === day || (row.from && row.from >= day)) await drop()
+  else await end(dayBefore(day))
+}
+
+/** Write an item's changes: its own facts, and its prices and factors as dated rows. */
+async function writeItem(conn: Conn, orgId: number, meta: ItemRow, item: Item, day: string) {
+  if (scalarsKey(item) !== meta.scalars) {
+    await conn.query(
+      `UPDATE stock_items SET item_name = ?, sku = ?, stock_unit = ?, purchase_unit = ?, stock_per_purchase = ?, per_purchase_state = ?, category = ?, weight_kg = ?,
+              weight_source = ?, weight_source_kind = ?, weight_source_url = ?, weight_source_year = ?, material = ?, recipe_key = ? WHERE org_id = ? AND item_id = ?`,
+      [...itemCols(item), orgId, meta.itemId],
+    )
+  }
+  const priceKeys = new Set(item.prices.map(valueKey))
+  const removedPrice = meta.prices.filter((r) => !priceKeys.has(r.key))
+  for (const r of removedPrice) {
+    await retire(conn, r, day,
+      (to) => conn.query(`UPDATE item_prices SET valid_to = ? WHERE org_id = ? AND price_id = ?`, [to, orgId, r.id]),
+      () => conn.query(`DELETE FROM item_prices WHERE org_id = ? AND price_id = ?`, [orgId, r.id]))
+  }
+  const hadPrice = new Set(meta.prices.map((r) => r.key))
+  for (const p of item.prices) if (!hadPrice.has(valueKey(p))) await insertPrice(conn, orgId, meta.itemId, p, p.validFrom ?? (removedPrice.length ? day : null))
+  const factorKeys = new Set(item.factors.map(valueKey))
+  const removedFactor = meta.factors.filter((r) => !factorKeys.has(r.key))
+  for (const r of removedFactor) {
+    await retire(conn, r, day,
+      (to) => conn.query(`UPDATE ghg_factors SET valid_to = ? WHERE org_id = ? AND factor_id = ?`, [to, orgId, r.factorId]),
+      async () => {
+        await conn.query(`DELETE FROM item_factors WHERE org_id = ? AND link_id = ?`, [orgId, r.id])
+        await conn.query(`DELETE FROM ghg_factors WHERE org_id = ? AND factor_id = ?`, [orgId, r.factorId])
+      })
+  }
+  const hadFactor = new Set(meta.factors.map((r) => r.key))
+  let n = 0
+  for (const f of item.factors) if (!hadFactor.has(valueKey(f))) await insertFactor(conn, orgId, meta.itemId, item, f, f.validFrom ?? (removedFactor.length ? day : null), ++n)
+}
+
+/** A work centre is one of the company's cost centres (V2's), at its first site (V2's own "Main site" if it has none). */
+async function workCentreId(conn: Conn, orgId: number, name: string): Promise<number> {
+  const [found] = await q(conn, `SELECT cost_center_id FROM cost_centers WHERE org_id = ? AND center_name = ?`, [orgId, name.slice(0, 120)])
+  if (found) return Number(found.cost_center_id)
+  await seedSite(conn as any, orgId)
+  const [site] = await q(conn, `SELECT facility_id FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
+  const base = `WC-${name.toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 12) || 'X'}`
+  let code = base, n = 2
+  while ((await q(conn, `SELECT 1 AS ok FROM cost_centers WHERE org_id = ? AND code = ?`, [orgId, code])).length) code = `${base}-${n++}`
+  return ins(conn, `INSERT INTO cost_centers (org_id, facility_id, code, center_name, center_kind) VALUES (?, ?, ?, ?, 'production')`, [orgId, site.facility_id, code, name.slice(0, 120)])
+}
+
+async function writeRecipeBody(conn: Conn, orgId: number, recipeId: number, r: Recipe, itemIds: (key: string) => number) {
+  const saveInput = (i: Input, opId: number | null) => conn.query(
+    `INSERT INTO recipe_inputs (org_id, recipe_id, operation_id, item_id, label, kind, quantity, unit, placed, source, source_url, source_kind, source_year, input_key)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [orgId, recipeId, opId, itemIds(i.itemId), i.label.slice(0, 200), i.kind, i.quantity, i.unit.slice(0, 20), i.placed ?? 'named', ...sourceCols(i.source), i.id.slice(0, 200)],
+  )
+  for (const op of r.operations) {
+    const wc = op.workCentre ? await workCentreId(conn, orgId, op.workCentre) : null
+    const opId = await ins(
+      conn,
+      `INSERT INTO operations (org_id, recipe_id, seq, operation_name, work_centre_id, group_label, outputs, remark, op_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [orgId, recipeId, op.seq, op.name.slice(0, 160), wc, op.group?.slice(0, 120) ?? null, op.outputs?.slice(0, 255) ?? null, op.remark?.slice(0, 255) ?? null, op.id.slice(0, 200)],
+    )
+    for (const i of op.inputs) await saveInput(i, opId)
+  }
+  for (const i of r.unallocated) await saveInput(i, null)
+}
+
+async function insertRecipe(conn: Conn, orgId: number, itemId: number, r: Recipe, from: string | null, day: string, itemIds: (key: string) => number): Promise<number> {
+  // recipes.version is unique per item: an older row keeps the label, the new one carries its day.
+  let label = r.version.slice(0, 60), n = 2
+  while ((await q(conn, `SELECT 1 AS ok FROM recipes WHERE org_id = ? AND item_id = ? AND version = ?`, [orgId, itemId, label])).length) label = `${r.version.slice(0, 40)} (${day}${n > 2 ? ` ${n}` : ''})`, n++
+  const recipeId = await ins(
+    conn,
+    `INSERT INTO recipes (org_id, item_id, version, valid_from, valid_to, base_quantity, source, recipe_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [orgId, itemId, label, from, r.validTo ?? null, r.baseQuantity, `recipe version ${r.version}`.slice(0, 255), r.id.slice(0, 200)],
+  )
+  await writeRecipeBody(conn, orgId, recipeId, r, itemIds)
+  return recipeId
+}
+
+/**
+ * Write a product's model as of `day`: new items and recipes as written; a changed item's facts, prices and factors;
+ * a changed recipe ended the day before and started anew that day, or, when written that same day, replaced in place.
+ */
+async function writeModel(conn: Conn, orgId: number, key: string, model: Model, day: string, known: Pick<ProductMeta, 'items' | 'recipes'> | null): Promise<Map<string, number>> {
+  const ids = new Map<string, number>()
+  for (const [id, row] of known?.items ?? []) ids.set(id, row.itemId)
+  for (const item of Object.values(model.items)) {
+    const row = known?.items.get(item.id)
+    if (row) await writeItem(conn, orgId, row, item, day)
+    else ids.set(item.id, await insertItem(conn, orgId, `${key}/${item.id}`, item, false))
+  }
+  const itemIds = (k: string) => {
+    const id = ids.get(k)
+    if (id == null) throw new Error(`the model names item ${k}, which it does not hold`)
+    return id
+  }
+  for (const r of Object.values(model.recipes)) {
+    const row = known?.recipes.get(r.id)
+    if (!row) { await insertRecipe(conn, orgId, itemIds(r.itemId), r, r.validFrom ?? null, day, itemIds); continue }
+    if (recipeKey(r) === row.content) continue
+    if (row.createdOn === day || (row.from && row.from >= day)) {
+      await conn.query(`DELETE FROM recipe_inputs WHERE org_id = ? AND recipe_id = ?`, [orgId, row.recipeId])
+      await conn.query(`DELETE FROM operations WHERE org_id = ? AND recipe_id = ?`, [orgId, row.recipeId])
+      await conn.query(`UPDATE recipes SET base_quantity = ?, valid_to = ? WHERE org_id = ? AND recipe_id = ?`, [r.baseQuantity, r.validTo ?? null, orgId, row.recipeId])
+      await writeRecipeBody(conn, orgId, row.recipeId, r, itemIds)
+    } else {
+      await conn.query(`UPDATE recipes SET valid_to = ? WHERE org_id = ? AND recipe_id = ?`, [dayBefore(day), orgId, row.recipeId])
+      await insertRecipe(conn, orgId, itemIds(r.itemId), r, day, day, itemIds)
+    }
+  }
+  for (const [id, row] of known?.recipes ?? []) {
+    if (model.recipes[id]) continue
+    if (row.createdOn === day) await conn.query(`DELETE FROM recipes WHERE org_id = ? AND recipe_id = ?`, [orgId, row.recipeId])
+    else await conn.query(`UPDATE recipes SET valid_to = ? WHERE org_id = ? AND recipe_id = ? AND (valid_to IS NULL OR valid_to >= ?)`, [dayBefore(day), orgId, row.recipeId, day])
+  }
+  return ids
+}
+
+// ---- writing a request's changes -----------------------------------------------------------------------------------
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const docId = (fileId: string) => Number(fileId.replace(/^d/, ''))
+
+async function writeDraft(conn: Conn, orgId: number, userId: number, p: Product, pm: ProductMeta) {
+  let scenarioId = pm.scenarioId
+  if (scenarioId == null) {
+    scenarioId = await ins(conn, `INSERT INTO scenarios (org_id, scenario_name, description, item_id, created_by) VALUES (?, ?, ?, ?, ?)`, [
+      orgId, `Draft of ${p.id}`.slice(0, 160), `The open draft of ${p.name}: changes shown before and after, kept until Save or Discard`.slice(0, 500), pm.itemId, userId,
+    ])
+    pm.scenarioId = scenarioId
+  }
+  await conn.query(`DELETE FROM scenario_changes WHERE org_id = ? AND scenario_id = ?`, [orgId, scenarioId])
+  let seq = 0
+  for (const c of p.draft) {
+    const row = changeRow(c)
+    await conn.query(
+      `INSERT INTO scenario_changes (org_id, scenario_id, seq, kind, note, created_by, ${CHANGE_COLUMNS.join(', ')}) VALUES (?, ?, ?, ?, ?, ?, ${CHANGE_COLUMNS.map(() => '?').join(', ')})`,
+      [orgId, scenarioId, seq++, c.kind, (c.note || c.kind).slice(0, 255), userId, ...CHANGE_COLUMNS.map((k) => row[k] ?? null)],
+    )
+  }
+}
+
+async function writePositions(conn: Conn, orgId: number, itemId: number, before: Product['positions'], after: Product['positions']) {
+  for (const [node, at] of Object.entries(after)) {
+    if (same(before[node], at)) continue
+    await conn.query(
+      `INSERT INTO product_positions (item_id, org_id, node_key, x, y) VALUES (?, ?, ?, ?, ?) ON CONFLICT (item_id, node_key) DO UPDATE SET x = EXCLUDED.x, y = EXCLUDED.y`,
+      [itemId, orgId, node.slice(0, 200), at.x, at.y],
+    )
+  }
+  for (const node of Object.keys(before)) if (!(node in after)) await conn.query(`DELETE FROM product_positions WHERE org_id = ? AND item_id = ? AND node_key = ?`, [orgId, itemId, node])
+}
+
+async function createProduct(conn: Conn, orgId: number, userId: number, p: Product, meta: Meta) {
+  const last = p.versions[p.versions.length - 1]
+  const day = last.savedAt.slice(0, 10)
+  const ids = await writeModel(conn, orgId, p.id, last.model, day, null)
+  const itemId = ids.get(p.itemId)
+  if (itemId == null) throw new Error(`product ${p.id}: its model does not hold its item ${p.itemId}`)
+  await conn.query(
+    `INSERT INTO products (item_id, org_id, product_key, product_name, units_per_year, revision, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [itemId, orgId, p.id.slice(0, 60), p.name.slice(0, 200), p.unitsPerYear ?? null, p.revision ?? 0, userId],
+  )
+  for (const v of p.versions) {
+    await conn.query(`INSERT INTO product_versions (org_id, item_id, version_no, saved_on, note, saved_by, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, [
+      orgId, itemId, v.version, v.savedAt.slice(0, 10), (v.note || 'saved').slice(0, 1000), userId, v.savedAt,
+    ])
+  }
+  let seq = 0
+  for (const f of p.files) await conn.query(`INSERT INTO product_documents (item_id, org_id, document_id, role, seq) VALUES (?, ?, ?, 'built_from', ?)`, [itemId, orgId, docId(f), seq++])
+  for (const [code, answer] of Object.entries(p.answers)) {
+    await conn.query(`INSERT INTO product_answers (item_id, org_id, code, answer) VALUES (?, ?, ?, ?)`, [itemId, orgId, code.slice(0, 60), JSON.stringify(answer)])
+  }
+  const pm: ProductMeta = { itemId, revision: p.revision ?? 0, scenarioId: null, items: new Map(), recipes: new Map() }
+  meta.products.set(p.id, pm)
+  if (p.draft.length) await writeDraft(conn, orgId, userId, p, pm)
+  await writePositions(conn, orgId, itemId, {}, p.positions)
+}
+
+async function updateProduct(conn: Conn, orgId: number, userId: number, b: Product, a: Product, pm: ProductMeta) {
+  if (same(b, a)) return
+  // A card moved on the canvas is where it sits, not a change to the product: no revision, so nobody's edit is refused.
+  if (same({ ...b, positions: null }, { ...a, positions: null })) return writePositions(conn, orgId, pm.itemId, b.positions, a.positions)
+  // One writer at a time: the row moves from the revision this request read to the next, or the request is refused.
+  const next = Math.max(a.revision ?? 0, pm.revision + 1)
+  const moved = await run(conn, `UPDATE products SET revision = ?, product_name = ?, units_per_year = ? WHERE org_id = ? AND item_id = ? AND revision = ?`, [
+    next, a.name.slice(0, 200), a.unitsPerYear ?? null, orgId, pm.itemId, pm.revision,
+  ])
+  if (moved !== 1) throw new WorkspaceConflict(`${a.name} changed since this was read (another person or tab saved first): reload it and make the change again`)
+  const bl = b.versions[b.versions.length - 1], al = a.versions[a.versions.length - 1]
+  if (!same([bl.version, bl.savedAt, bl.note], [al.version, al.savedAt, al.note])) {
+    const day = al.savedAt.slice(0, 10)
+    if (!same(bl.model, al.model)) await writeModel(conn, orgId, a.id, al.model, day, pm)
+    if (al.version === bl.version) {
+      // D1: the day's version replaced, and the replacement kept in the books' history.
+      await conn.query(`UPDATE product_versions SET note = ?, replaced = replaced + 1, saved_at = ?, saved_by = ? WHERE org_id = ? AND item_id = ? AND version_no = ?`, [
+        (al.note || 'saved').slice(0, 1000), al.savedAt, userId, orgId, pm.itemId, al.version,
+      ])
+      await conn.query(`INSERT INTO books_events (org_id, user_id, action, subject_id, reason, details) VALUES (?, ?, 'product.version_replaced', ?, ?, ?)`, [
+        orgId, userId, pm.itemId, `${a.name} version ${al.version} replaced the same day: ${al.note}`.slice(0, 500),
+        JSON.stringify({ product: a.id, version: al.version, day, before: bl.note, after: al.note }),
+      ])
+    } else {
+      await conn.query(`INSERT INTO product_versions (org_id, item_id, version_no, saved_on, note, saved_by, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, [
+        orgId, pm.itemId, al.version, day, (al.note || 'saved').slice(0, 1000), userId, al.savedAt,
+      ])
+    }
+  }
+  if (!same(b.draft, a.draft)) await writeDraft(conn, orgId, userId, a, pm)
+  await writePositions(conn, orgId, pm.itemId, b.positions, a.positions)
+}
+
+/** The facility initiatives hang on: the company's first site (V2's own "Main site" when it has none). */
+async function firstFacility(conn: Conn, orgId: number): Promise<number> {
+  await seedSite(conn as any, orgId)
+  const [f] = await q(conn, `SELECT facility_id FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
+  return Number(f.facility_id)
+}
+
+/** Write what a request changed in the view, and nothing else. */
+export async function persistWorkspace(conn: Conn, orgId: number, userId: number, before: Workspace, after: Workspace, meta: Meta): Promise<void> {
+  const day = today()
+  if (before.company.name !== after.company.name) await conn.query(`UPDATE organizations SET org_name = ? WHERE org_id = ?`, [after.company.name.slice(0, 160), orgId])
+  if (before.company.plantId !== after.company.plantId || !same(before.forecast, after.forecast)) {
+    await conn.query(`UPDATE org_settings SET itac_plant = ?, forecast_years = ?, outlook_case = ? WHERE org_id = ?`, [
+      after.company.plantId?.slice(0, 20) ?? null, after.forecast.years, after.forecast.outlook, orgId,
+    ])
+  }
+  for (const [k, answer] of Object.entries(after.memory)) {
+    if (before.memory[k] === answer) continue
+    const layout = k.slice(k.indexOf('|') + 1, k.lastIndexOf('|')), code = k.slice(k.lastIndexOf('|') + 1)
+    await conn.query(
+      `INSERT INTO intake_layout_answers (org_id, layout, code, answer) VALUES (?, ?, ?, ?) ON CONFLICT (org_id, layout, code) DO UPDATE SET answer = EXCLUDED.answer`,
+      [orgId, layout.slice(0, 2000), code.slice(0, 60), answer],
+    )
+  }
+
+  // The Library: new items as written; a changed item's prices and factors as dated rows.
+  for (const item of Object.values(after.library)) {
+    const row = meta.library.get(item.id)
+    if (!row) meta.library.set(item.id, { itemId: await insertItem(conn, orgId, item.id, item, true), scalars: scalarsKey(item), prices: [], factors: [] })
+    else if (!same(before.library[item.id], item)) await writeItem(conn, orgId, row, item, day)
+  }
+
+  // Files: each reading (the site's record with the ITAC file's), its status and the person's answers.
+  for (const f of after.files) {
+    const reading = JSON.stringify({ result: f.result, ...(after.site.itacFile === f.id && after.site.itac ? { itac: after.site.itac, peers: after.site.peers ?? null } : {}) })
+    const status = fileState(f) === 'needs you' ? 'held' : 'approved'
+    const confirmed = 'confirm_reading' in f.answers
+    let known = meta.files.get(f.id)
+    if (!known) {
+      const documentId = docId(f.id)
+      const draftId = await ins(
+        conn,
+        `INSERT INTO document_drafts (org_id, document_id, becomes, status, reader, intake_kind, reading, decided_by, decided_at)
+         VALUES (?, ?, 'reading', ?, 'intake', ?, ?, ?, ${status === 'approved' ? 'now()' : 'NULL'})`,
+        [orgId, documentId, status, String(f.result.kind.value).slice(0, 24), reading, status === 'approved' && confirmed ? userId : null],
+      )
+      const kind = KIND_DOC[String(f.result.kind.value)]
+      if (kind) await conn.query(`UPDATE documents SET doc_kind = ? WHERE org_id = ? AND document_id = ?`, [kind, orgId, documentId])
+      known = { documentId, draftId, reading: '', status: '' }
+      meta.files.set(f.id, known)
+    } else if (known.reading !== reading || known.status !== status) {
+      await conn.query(
+        `UPDATE document_drafts SET status = ?, intake_kind = ?, reading = ?,
+                decided_by = CASE WHEN ? = 'approved' AND decided_at IS NULL THEN ? ELSE decided_by END,
+                decided_at = CASE WHEN ? = 'approved' AND decided_at IS NULL THEN now() ELSE decided_at END
+          WHERE org_id = ? AND draft_id = ?`,
+        [status, String(f.result.kind.value).slice(0, 24), reading, status, confirmed ? userId : null, status, orgId, known.draftId],
+      )
+    }
+    const was = before.files.find((x) => x.id === f.id)?.answers ?? {}
+    for (const [code, answer] of Object.entries(f.answers)) {
+      if (was[code] === answer) continue
+      await conn.query(
+        `INSERT INTO document_draft_answers (draft_id, org_id, code, answer, answered_by) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (draft_id, code) DO UPDATE SET answer = EXCLUDED.answer, answered_by = EXCLUDED.answered_by, answered_at = now()`,
+        [known.draftId, orgId, code.slice(0, 60), answer, userId],
+      )
+    }
+  }
+
+  // Products: new ones whole; changed ones under the revision check.
+  for (const p of after.products) {
+    const b = before.products.find((x) => x.id === p.id)
+    const pm = meta.products.get(p.id)
+    if (!b || !pm) await createProduct(conn, orgId, userId, p, meta)
+    else await updateProduct(conn, orgId, userId, b, p, pm)
+  }
+
+  // A file's figure on products that were not built from it (an EPD's factor): kept as where the factor came from.
+  for (const f of after.files) {
+    const was = new Set(before.files.find((x) => x.id === f.id)?.usedBy ?? [])
+    for (const key of f.usedBy) {
+      if (was.has(key)) continue
+      const p = after.products.find((x) => x.id === key)
+      const pm = meta.products.get(key)
+      if (!p || !pm || p.files.includes(f.id)) continue
+      await conn.query(`INSERT INTO product_documents (item_id, org_id, document_id, role) VALUES (?, ?, ?, 'factor_from') ON CONFLICT DO NOTHING`, [pm.itemId, orgId, docId(f.id)])
+    }
+  }
+
+  // The plan: each recommendation's status as an initiative (V2's statuses), on the company's first site.
+  const rec = after.site.itac
+  for (const [ref, status] of Object.entries(after.plan.status)) {
+    if (before.plan.status[ref] === status) continue
+    const n = ref.replace(/^itac-/, '')
+    const r = rec?.recommendations.find((x) => String(x.number) === n)
+    const plant = rec?.plant.id ?? after.company.plantId ?? 'site'
+    await conn.query(
+      `INSERT INTO initiatives (org_id, facility_id, initiative_name, kind, status, source, itac_ref, description, created_by)
+       VALUES (?, ?, ?, 'improvement', ?, ?, ?, ?, ?)
+       ON CONFLICT (org_id, itac_ref) DO UPDATE SET status = EXCLUDED.status`,
+      [orgId, await firstFacility(conn, orgId), `ITAC ${plant} recommendation ${n}`.slice(0, 200), status, `DOE ITAC ${plant}, recommendation ${n}`.slice(0, 255),
+       ref.slice(0, 20), r ? `ARC ${r.arc}`.slice(0, 500) : null, userId],
+    )
+  }
+}
+
+// ---- the store the logic calls for file bytes, and one request end to end ------------------------------------------
+
+export function sqlStore(conn: Conn, orgId: number, userId: number): WorkspaceStore {
+  return {
+    async putBytes(org: number, sha256: string, name: string, bytes: Buffer) {
+      if ((await q(conn, `SELECT 1 AS ok FROM documents WHERE org_id = ? AND content_hash = ?`, [org, sha256])).length) {
+        throw new WorkspaceError(`${name}: this exact file is in the company's records already, and nothing is counted twice`)
+      }
+      const id = await ins(conn, `INSERT INTO documents (org_id, doc_kind, content_hash, file_name, uploaded_by) VALUES (?, 'other', ?, ?, ?)`, [org, sha256, name.slice(0, 255), userId])
+      const ext = name.toLowerCase().split('.').pop() ?? ''
+      await conn.query(`INSERT INTO document_files (document_id, org_id, media_type, size_bytes, bytes) VALUES (?, ?, ?, ?, ?)`, [id, org, MEDIA[ext] ?? 'application/octet-stream', bytes.length, bytes])
+      return `d${id}`
+    },
+    async getBytes(org: number, sha256: string) {
+      const [r] = await q(conn, `SELECT f.bytes FROM document_files f JOIN documents d ON d.document_id = f.document_id AND d.org_id = f.org_id WHERE d.org_id = ? AND d.content_hash = ?`, [org, sha256])
+      return r ? Buffer.from(r.bytes) : null
+    },
+  }
+}
+
+/**
+ * One /w request inside the caller's org-scoped transaction: load, handle, write what changed. A refused request
+ * (status 400 and up) throws WorkspaceRollback so its transaction keeps nothing; a stale write throws WorkspaceConflict.
+ */
+export async function serveWorkspace(conn: Conn, orgId: number, userId: number, req: ApiRequest): Promise<ApiResponse> {
+  const history = req.path[0] === 'products' && req.path[1] ? req.path[1] : undefined
+  const { ws, meta } = await loadWorkspace(conn, orgId, { history })
+  const before = structuredClone(ws)
+  const out = await handle({ ws, store: sqlStore(conn, orgId, userId), orgId }, req)
+  if (out.status >= 400) throw new WorkspaceRollback(out)
+  if (out.changed) await persistWorkspace(conn, orgId, userId, before, ws, meta)
+  return out
+}

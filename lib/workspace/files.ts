@@ -56,8 +56,8 @@ export async function addFile(ws: Workspace, store: WorkspaceStore, orgId: numbe
   const sha256 = createHash('sha256').update(buf).digest('hex')
   if (ws.files.some((f) => f.sha256 === sha256)) throw new WorkspaceError(`${name}: this exact file was kept before, and nothing is counted twice`)
   const result = await intake(buf, name, contextOf(ws))
-  await store.putBytes(orgId, sha256, name, buf)
-  const f: WsFile = { id: `f${ws.files.length + 1}`, name, sha256, bytes: buf.length, addedAt: new Date().toISOString(), result, answers: {}, usedBy: [] }
+  const kept = await store.putBytes(orgId, sha256, name, buf)
+  const f: WsFile = { id: typeof kept === 'string' ? kept : `f${ws.files.length + 1}`, name, sha256, bytes: buf.length, addedAt: new Date().toISOString(), result, answers: {}, usedBy: [] }
   ws.files.push(f)
   afterRead(ws, f, buf)
   return f

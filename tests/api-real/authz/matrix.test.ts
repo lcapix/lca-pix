@@ -123,9 +123,10 @@ async function runCell(row: PermissionRow, caller: Caller, expected: number) {
 }
 
 describe('permissions matrix (docs/flows/flows.yaml)', () => {
-  it('has 250 rows covering 247 route x method pairs', () => {
-    expect(rows).toHaveLength(250);
-    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(247);
+  // Plan 08 P1 step 1 added R249 to R251, the /w area's GET, POST and PUT.
+  it('has 253 rows covering 250 route x method pairs', () => {
+    expect(rows).toHaveLength(253);
+    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(250);
   });
 
   for (const row of rows) {

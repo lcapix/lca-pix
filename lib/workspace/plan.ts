@@ -54,7 +54,7 @@ export function planOptions(ws: Workspace): PlanOption[] {
     const category = ARC.find(([p]) => String(r.arc ?? '').startsWith(p))?.[1] ?? 'other'
     return {
       id, number: r.number, name: `${category} (ARC ${r.arc})`, arc: r.arc,
-      status: ws.plan.status[id] ?? (r.implemented ? 'done' : 'idea'),
+      status: ws.plan.status[id] ?? (r.implemented ? 'completed' : 'candidate'),
       touches: 'site',
       cost: cost.toFixed(2), savesPerYear: saves.toFixed(2), avoidsTPerYear: kg.div(1000).toFixed(2), avoidsKgPerYear: kg.toFixed(),
       payback: saves.gt(0) ? cost.div(saves).toFixed(2) : null,
@@ -66,7 +66,7 @@ export function planOptions(ws: Workspace): PlanOption[] {
   })
 }
 
-const isOpen = (o: PlanOption) => o.status !== 'done' && o.status !== 'verified'
+const isOpen = (o: PlanOption) => o.status !== 'completed' && o.status !== 'cancelled'
 
 export type Rank = 'money' | 'carbon' | 'npv'
 export interface Choice { ids: string[]; cost: string; savesPerYear: string; avoidsTPerYear: string; npv: string }
@@ -108,7 +108,7 @@ export function planAnswer(ws: Workspace, budget = '20000') {
     byNpv: chooseWithin(options, budget, 'npv'),
     npvAssumption: `NPV at ${D(NPV_RATE).times(100)}% (OMB Circular A-94) over ${NPV_YEARS} years (an assumption, shown)`,
     money: {
-      approved: sum(options.filter((o) => ['approved', 'in progress', 'done', 'verified'].includes(o.status)), 'cost'),
+      approved: sum(options.filter((o) => ['approved', 'in_progress', 'completed'].includes(o.status)), 'cost'),
       spent: sum(done, 'cost'),
       note: "costs are the DOE record's implementation costs; purchase orders and bills are not connected yet",
     },
