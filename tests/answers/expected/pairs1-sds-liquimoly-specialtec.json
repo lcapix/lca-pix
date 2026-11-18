@@ -1,0 +1,34 @@
+{
+  "id": "pairs1-sds-liquimoly-specialtec",
+  "file": {
+    "root": "corpus",
+    "path": "pairs-1/liquimoly_sds_10859_eu.pdf",
+    "sha256": "589c0a5b27ada365aff11f34f5d4db58a857d909350dbcd772dd555f99118f4c"
+  },
+  "heldOut": true,
+  "heldOutBatch": 0,
+  "pairOf": "heldout7-sds-liquimoly-engine-flush-eu",
+  "kind": "sds",
+  "v2Connector": "sds",
+  "lines": 4,
+  "totals": {},
+  "values": {
+    "cas:64742-54-7": "70-90",
+    "component:Baseoil - unspecified": "1-10",
+    "component:Reaction products of Benzenamine, N-phenyl- with Nonene (branched)": "1-2.5",
+    "cas:125643-61-0": "<2.5"
+  },
+  "flags": [
+    "extraction_restricted"
+  ],
+  "notFlags": [
+    "composition_over_100",
+    "cas_check_digit"
+  ],
+  "worked": [
+    "Worked 2026-11-17 before the pair run, from plain text extractions (pdftotext -layout, pypdf) and plain scripts over them, first opening; the reader was not run on this file. LIQUI MOLY Special Tec V 0W-20, SDS revision 0008 of 29.10.2025, 19 pages, sichdatonline.chemical-check.de: the chemical-check template of the seen Engine Flush Plus sheet. Encrypted with an empty password, copying turned off (P = -1340): extraction_restricted is due.",
+    "Section 3.2, four ingredients: distillates (petroleum), hydrotreated heavy paraffinic, CAS 64742-54-7, 70-90; 'Baseoil - unspecified *', CAS '---', 1-<10; reaction products of benzenamine, N-phenyl- with nonene (branched), CAS '---' (EC 701-385-4), 1-<2,5; reaction mass of isomers of C7-9-alkyl 3-(3,5-di-tert-butyl-4-hydroxyphenyl)propionate, CAS 125643-61-0, <2,5. CAS check digits valid (script). The footnote's alternative numbers for the base oil are EC and REACH numbers, not CAS numbers, and not ingredients. Lower bounds add to 72%: no 'over 100%' flag."
+  ],
+  "intake": "product",
+  "questions": {}
+}

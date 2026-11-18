@@ -1,0 +1,42 @@
+{
+  "id": "heldout8-epd-epdireland-partel",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-8/epdireland_partel_vcl.pdf",
+    "sha256": "76a479d626584ca709d4ae17da92e58492baa4efa648b4c11b7174bff50b3e72"
+  },
+  "heldOut": true,
+  "heldOutBatch": 8,
+  "supported": false,
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "EPDIE-22-83",
+    "declared_unit": "1 m2",
+    "standard": "EN 15804+A2",
+    "issue_date": "2022-07-18",
+    "valid_until": "2027-07-18",
+    "gwp_total_a1a3_kg:IZOPERM PLUS": 0.414,
+    "gwp_total_a1a3_kg:VARA PLUS": 0.352
+  },
+  "forbidValues": [
+    "gwp_total_a1a3_kg",
+    "gwp_fossil_a1a3_kg"
+  ],
+  "questions": {
+    "which_formula": 2
+  },
+  "flags": [
+    "module_totals_do_not_tie"
+  ],
+  "notFlags": [],
+  "untiedCount": 1,
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a zip and XML read for the workbook) and plain scripts over them, first opening; the reader was not run on this file. EPD Ireland (Irish Green Building Council), a programme operator no batch has used (new layout): Partel vapour control membranes, a multi-product EPD for IZOPERM PLUS and VARA PLUS, 17 pages. 'Declaration number: EPDIE-22-83', 'Issue date 18th July 2022', 'Valid to 18th July 2027' (ordinal day, month in words); EN 15804:2012+A2:2019; declared unit 1 m² of each product.",
+    "Tables 4.1.A (IZOPERM PLUS) and 4.2.A (VARA PLUS), core environmental impact per 1 m², columns A1, A2, A3, 'TOTAL / A1-A3' (the header over two lines), A4, A5, B1-B7 (ND), C1-C4, D: A1-A3 GWP-total 4.14E-01 and 3.52E-01, GWP-fossil 4.20E-01 and 3.72E-01 kg CO2 eq. Which product the company buys is a question (which_formula, two); one figure on the item without asking is a silent pick. Tables 4.1.B-D and 4.2.B-D hold no GWP rows.",
+    "Ties checked by a plain script within printed rounding: IZOPERM PLUS, module C4 does not tie (fossil 5.27E-03 + biogenic 3.47E-06 + land use 2.72E-07 = 0.0052737 against 5.26E-03; gap 0.0000137, tolerance 0.0000100); every other column of both tables ties. One untied place."
+  ],
+  "intake": "product"
+}

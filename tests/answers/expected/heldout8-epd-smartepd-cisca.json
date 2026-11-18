@@ -1,0 +1,34 @@
+{
+  "id": "heldout8-epd-smartepd-cisca",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-8/smartepd_cisca_steel_specialty.pdf",
+    "sha256": "abd49e64677b297b5140f8e2f7856dde1b5b55c8440566bd2b26a1551c3f63e1"
+  },
+  "heldOut": true,
+  "heldOutBatch": 8,
+  "supported": false,
+  "v2Connector": "epd",
+  "kind": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "SmartEPD-2025-078-0572-01",
+    "declared_unit": "1 kg",
+    "standard": "ISO 21930",
+    "issue_date": "2025-07-31",
+    "valid_until": "2030-07-31",
+    "gwp_total_a1a3_kg": 2.81
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "untiedCount": 0,
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a zip and XML read for the workbook) and plain scripts over them, first opening; the reader was not run on this file. Smart EPD, a programme operator no batch has used (new layout): CISCA (Ceilings and Interior Systems Construction Association), Steel Specialty Products, an industry EPD, 13 pages. Cover: SmartEPD-2025-078-0572-01; Date of Issue Jul 31, 2025; Expiration date Jul 31, 2030; 'IN ACCORDANCE WITH ISO 14025 AND ISO 21930:2017'. General information: Declared Unit 1 kg; Declaration Number SmartEPD-2025-078-0572-01; Date of Issue July 31, 2025; Expiration July 31, 2030.",
+    "Environmental impact assessment results per 1 kg: columns A1A2A3 (written without hyphens), A4, A5, C1 to C4, D, with a Method column; GWP-total (IPCC AR5 GWP 100) A1A2A3 2.81 kg CO2 eq. No fossil, biogenic or land-use rows: nothing to tie."
+  ],
+  "intake": "product"
+}

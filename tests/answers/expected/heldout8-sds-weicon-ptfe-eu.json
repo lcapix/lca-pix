@@ -1,0 +1,35 @@
+{
+  "id": "heldout8-sds-weicon-ptfe-eu",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-8/weicon_sds_504108.pdf",
+    "sha256": "8b2aa7aba1d01d9bdcd6c8f07f9b05e2b0d017bf8c912bf30807d0a72b29aa2b"
+  },
+  "heldOut": true,
+  "heldOutBatch": 8,
+  "supported": true,
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 7,
+  "totals": {},
+  "values": {
+    "cas:75-28-5": "25-50",
+    "component:Hydrocarbons, C6-C7, n-alkanes, isoalkanes, cyclics, <5% n-hexane": "25-50",
+    "cas:74-98-6": "10-25",
+    "cas:67-63-0": "1-3",
+    "cas:110-54-3": "1-3",
+    "cas:5593-70-4": "1-3",
+    "cas:71-36-3": "≤0.1"
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "composition_over_100",
+    "cas_check_digit"
+  ],
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a zip and XML read for the workbook) and plain scripts over them, first opening; the reader was not run on this file. WEICON GmbH & Co. KG (Münster, Germany), PTFE-Spray (product code 113000), SDS to REACH Annex II as amended by (EU) 2020/878, version 7.6 of 29/01/2026, 22 pages, media.weicon.de: supported family (EU composition table, identifiers stacked in one cell: 'REACH #:', 'EC:', 'CAS:', 'Index:').",
+    "Section 3.2, seven ingredients: isobutane CAS 75-28-5 ≥25 - ≤50; Hydrocarbons, C6-C7, n-alkanes, isoalkanes, cyclics, <5% n-hexane (no CAS; EC 921-024-6) ≥25 - ≤50; propane 74-98-6 ≥10 - ≤25; isopropyl alcohol 67-63-0 ≥1 - ≤3; n-hexane 110-54-3 ≥1 - <3; titanium tetrabutanolate 5593-70-4 ≥1 - <3; butan-1-ol 71-36-3 ≤0.1. Every CAS check digit valid (script). Lower bounds add to 63%: no 'over 100%' flag."
+  ],
+  "intake": "product"
+}

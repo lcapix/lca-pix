@@ -1,0 +1,35 @@
+{
+  "id": "pairs1-epd-cares-0038",
+  "file": {
+    "root": "corpus",
+    "path": "pairs-1/cares_epd_0038_ezz_suez_rebar.pdf",
+    "sha256": "9cbc9a651a719599da5126d2aca23951666a40f8cfb407efae0ee0536dcbc923"
+  },
+  "heldOut": true,
+  "heldOutBatch": 0,
+  "pairOf": "heldout7-epd-cares-ezz-suez",
+  "kind": "epd",
+  "v2Connector": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "CARES EPD 0038",
+    "declared_unit": "1 t",
+    "standard": "EN 15804+A2",
+    "issue_date": "2025-10-29",
+    "valid_until": "2028-10-28",
+    "gwp_total_a1a3_kg": 1930,
+    "gwp_fossil_a1a3_kg": 1930
+  },
+  "flags": [],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "untiedCount": 0,
+  "worked": [
+    "Worked 2026-11-17 before the pair run, from plain text extractions (pdftotext -layout, pypdf) and plain scripts over them, first opening; the reader was not run on this file. CARES EPD 0038, Al Ezz Flat Steel Suez, carbon steel reinforcing bar (DRI route), 19 pages: the CARES template of the seen CARES EPD 0039 (statement of verification with labels below values; 'EPD Number: CARES EPD 0038'; modules as rows, indicators as columns; three end-of-life scenarios). Date of this Issue 29 October 2025, Expiry Date 28 October 2028; EN 15804:2012 + A2:2019/AC2021; declared unit 1 tonne.",
+    "A1-3: GWP-total 1.93E+03, GWP-fossil 1.93E+03, GWP-biogenic -3.767, GWP-luluc 0.763 kg CO2 eq. Every row of the GWP split (A1 to A5, B, C and D in all three scenarios) ties within printed rounding (script): no untied place."
+  ],
+  "intake": "product",
+  "questions": {}
+}

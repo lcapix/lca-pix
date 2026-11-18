@@ -1,0 +1,32 @@
+{
+  "id": "heldout8-sds-3m-scotch-us",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-8/3m_sds_7000048058.pdf",
+    "sha256": "aafa75fab040cccd3fc3b48d6cd26912ea8277a7750512f0b7cba394bdc3404b"
+  },
+  "heldOut": true,
+  "heldOutBatch": 8,
+  "supported": true,
+  "v2Connector": "sds",
+  "kind": "sds",
+  "lines": 4,
+  "totals": {},
+  "values": {
+    "cas:78-93-3": "40-60",
+    "cas:9010-88-2": "15-30",
+    "cas:32650-26-3": "5-20",
+    "cas:67-64-1": "1-10"
+  },
+  "questions": {},
+  "flags": [],
+  "notFlags": [
+    "composition_over_100",
+    "cas_check_digit"
+  ],
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a zip and XML read for the workbook) and plain scripts over them, first opening; the reader was not run on this file. 3M Company (St. Paul, MN, USA), Scotch Maximum Strength Adhesive, SDS document group 31-4377-3, version 3.01, issue date 12/27/17, 11 pages: supported family (US; a composition table: Ingredient, C.A.S. No., % by Wt).",
+    "Section 3, four ingredients: methyl ethyl ketone 78-93-3 40 - 60 ('Trade Secret *'); ethyl acrylate-methyl methacrylate polymer (the name wraps) 9010-88-2 15 - 30; copolymer of vinyl chloride 32650-26-3 5 - 20; acetone 67-64-1 1 - 10 ('Trade Secret *', on page 2 after a page footer and header). Every CAS check digit valid (script). Exact identities or percentages withheld as a trade secret. Lower bounds add to 61%: no 'over 100%' flag."
+  ],
+  "intake": "product"
+}

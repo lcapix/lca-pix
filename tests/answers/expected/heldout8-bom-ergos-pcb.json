@@ -1,0 +1,37 @@
+{
+  "id": "heldout8-bom-ergos-pcb",
+  "file": {
+    "root": "corpus",
+    "path": "heldout-8/ergos_pcb_bom.xlsx",
+    "sha256": "1c4466acffaa72c49a9388d656ebe573fbde62710977e7bf8e33cc2a07567297"
+  },
+  "heldOut": true,
+  "heldOutBatch": 8,
+  "supported": false,
+  "v2Connector": "bom",
+  "kind": "bom",
+  "lines": 55,
+  "totals": {
+    "units": 150
+  },
+  "values": {},
+  "questions": {},
+  "flags": [],
+  "notFlags": [],
+  "confirmColumns": {
+    "kind": "bom",
+    "roles": {
+      "Name": "name",
+      "Description": "description",
+      "Designator": "reference_designators",
+      "Quantity": "quantity",
+      "Manufacturer Part Number 1": "manufacturer_part_number"
+    }
+  },
+  "worked": [
+    "Worked 2026-11-17 before the run, from plain text extractions (pdftotext -layout, pypdf, a zip and XML read for the workbook) and plain scripts over them, first opening; the reader was not run on this file. Bryanh002/ERGOS-Dynamic-Humanoid-Platform (GitHub, commit 16277d0, Electrical/PCB_Project/PCB_BOM.xlsx): one sheet, PCB_BOM; header Line #, Name, Description, Designator, Quantity, Manufacturer 1, Manufacturer Part Number 1; 55 part rows. The same project as batch 7's robot BOM, a different file and layout (an electronics BOM export): new.",
+    "55 lines, 150 parts; every Quantity equals its count of designators (script). The Line # column is empty; one stray '2' sits in an unheaded column (H11) and is not data. 15 rows have no manufacturer part number; no prices: none may be invented.",
+    "The person's answer to confirm_columns, worked before the run: kind bom; Name the name (a part number used as the name), Description the description, Designator the reference designators, Quantity the quantity, Manufacturer Part Number 1 the manufacturer's part number; Line # and Manufacturer 1 left unplaced."
+  ],
+  "intake": "product"
+}

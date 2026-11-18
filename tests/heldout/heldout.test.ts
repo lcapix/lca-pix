@@ -45,6 +45,7 @@ const BATCHES: Record<number, string[]> = {
   5: ['heldout5-bom-contact-printer', 'heldout5-epd-australasia-galvaspan', 'heldout5-epd-scs-door-frame', 'heldout5-sds-loctite243-eu', 'heldout5-sds-loctite243-us'],
   6: ['heldout6-bom-lg-yeet-keyboard', 'heldout6-epd-aenor-gonvarri', 'heldout6-epd-epddanmark-gsy-beam', 'heldout6-sds-crc-brakleen-us', 'heldout6-sds-sika-sikaseal140-gb'],
   7: ['heldout7-bom-ergos-robot', 'heldout7-epd-cares-ezz-suez', 'heldout7-epd-epditaly-olifer', 'heldout7-sds-liquimoly-engine-flush-eu', 'heldout7-sds-rustoleum-chalked-us'],
+  8: ['heldout8-bom-ergos-pcb', 'heldout8-epd-epdireland-partel', 'heldout8-epd-smartepd-cisca', 'heldout8-sds-3m-scotch-us', 'heldout8-sds-weicon-ptfe-eu'],
 }
 const fileOf = (e: Expected) => path.join(e.file.root === 'repo' ? ROOT : CORPUS, e.file.path)
 

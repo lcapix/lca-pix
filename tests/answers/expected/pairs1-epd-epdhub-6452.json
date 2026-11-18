@@ -1,0 +1,35 @@
+{
+  "id": "pairs1-epd-epdhub-6452",
+  "file": {
+    "root": "corpus",
+    "path": "pairs-1/epdhub_7960.pdf",
+    "sha256": "117bc53a1a8ec5c485af66434609f37722f097d2152d6046a932d53c8b05a855"
+  },
+  "heldOut": true,
+  "heldOutBatch": 0,
+  "pairOf": "heldout4-epd-epdhub-reisser",
+  "kind": "epd",
+  "v2Connector": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "HUB-6452",
+    "declared_unit": "1 t",
+    "standard": "EN 15804+A2",
+    "issue_date": "2026-05-25",
+    "valid_until": "2031-05-25",
+    "gwp_total_a1a3_kg": 390,
+    "gwp_fossil_a1a3_kg": 337
+  },
+  "flags": [],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "untiedCount": 0,
+  "worked": [
+    "Worked 2026-11-17 before the pair run, from plain text extractions (pdftotext -layout, pypdf) and plain scripts over them, first opening; the reader was not run on this file. EPD Hub HUB-6452, Reinforcement Solutions Limited, fabricated steel reinforcement, 15 pages: the EPD Hub template of the seen REISSER EPD (HUB-6600). 'Published on 25.05.2026, last updated on 25.05.2026, valid until 25.05.2031'; EN 15804:2012+A2:2019/AC:2021; declared unit 1 Tonne of fabricated reinforced steel product (1000 kg).",
+    "Core indicators (EN 15804+A2, EF 3.1): A1-A3 GWP-total 3.90E+02, GWP-fossil 3.37E+02, GWP-biogenic 5.25E+01, GWP-LULUC 4.18E-01 kg CO2e (the summary page prints 390 and 337 too). A separate GWP-GHG table gives 3.38E+02 for A1-A3: not GWP-total. Every column ties within printed rounding (script): no untied place."
+  ],
+  "intake": "product",
+  "questions": {}
+}

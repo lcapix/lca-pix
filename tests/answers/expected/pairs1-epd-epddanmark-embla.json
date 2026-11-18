@@ -1,0 +1,35 @@
+{
+  "id": "pairs1-epd-epddanmark-embla",
+  "file": {
+    "root": "corpus",
+    "path": "pairs-1/epddanmark_embla_thermowood.pdf",
+    "sha256": "7b271e79408cb014ec075106f98e31b14fcb4764bc7bd9cfd5d01a34b44bf677"
+  },
+  "heldOut": true,
+  "heldOutBatch": 0,
+  "pairOf": "heldout6-epd-epddanmark-gsy-beam",
+  "kind": "epd",
+  "v2Connector": "epd",
+  "lines": null,
+  "totals": {},
+  "values": {
+    "declaration_number": "MD-23014-EN_rev1",
+    "declared_unit": "1 m3",
+    "standard": "EN 15804+A2",
+    "issue_date": "2023-01-27",
+    "valid_until": "2028-01-27",
+    "gwp_total_a1a3_kg": -465,
+    "gwp_fossil_a1a3_kg": 272
+  },
+  "flags": [],
+  "notFlags": [
+    "module_totals_do_not_tie"
+  ],
+  "untiedCount": 0,
+  "worked": [
+    "Worked 2026-11-17 before the pair run, from plain text extractions (pdftotext -layout, pypdf) and plain scripts over them, first opening; the reader was not run on this file. EPD Danmark MD-23014-EN_rev1, Frøslev Træ A/S, Embla ThermoWood, 11 pages: the EPD Danmark template of the seen GSY Beam EPD (Owner / No. / Issued / Valid to on the cover, 'VERIFIED ENVIRONMENTAL PRODUCT DECLARATION | ISO 14025 & EN 15804', decimal commas). Issued 27-01-2023, Revised 03-02-2023, Valid to 27-01-2028: day first, written with dashes (GSY Beam's were dotted); the issue date is the issued one. Developed to EN 15804+A2. Declared unit: 1 m3. One product, one results table.",
+    "Page 5, environmental impacts per m3: A1-A3 GWP-total -4,65E+02 (negative: carbon stored in the wood), GWP-fossil 2,72E+02, GWP-biogenic -7,36E+02, GWP-luluc 6,98E-01 kg CO2 eq. Every column ties within printed rounding (script): no untied place."
+  ],
+  "intake": "product",
+  "questions": {}
+}
