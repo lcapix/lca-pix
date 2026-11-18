@@ -1,0 +1,156 @@
+'use client'
+
+// The redesign's screens (finish plan M1 to M7): the shell with its sidebar (Site, Products, Plan, Forecast, Records,
+// Reports, then Library), the calls to /api/w, and the small pieces every screen uses: the question with its
+// answer, a number with its trace, a quantity field where Enter never saves. Minimal, model-first; Kavish restyles.
+
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { AuthGuard } from '@/components/auth-guard'
+import { PixelMark } from '@/components/lcapix/shell/shell-icons'
+
+const token = () => (typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null)
+const headers = (json = true): Record<string, string> => ({ ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token() ? { Authorization: `Bearer ${token()}` } : {}) })
+
+async function read(res: Response) {
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body?.error || `${res.status}`)
+  return body
+}
+export const ws = {
+  get: (path: string) => fetch(`/api/w${path}`, { headers: headers(), credentials: 'include' }).then(read),
+  post: (path: string, body: unknown = {}) => fetch(`/api/w${path}`, { method: 'POST', headers: headers(), credentials: 'include', body: JSON.stringify(body) }).then(read),
+  upload: (file: File) => { const f = new FormData(); f.append('file', file); return fetch('/api/w/files', { method: 'POST', headers: headers(false), credentials: 'include', body: f }).then(read) },
+  /** Open an export (a file download, or HTML in a new tab). */
+  async download(path: string, filename: string) {
+    const res = await fetch(`/api/w${path}`, { headers: headers(false), credentials: 'include' })
+    if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || `${res.status}`)
+    const blob = await res.blob()
+    const url = URL.createObjectURL(blob)
+    if (blob.type.startsWith('text/html')) window.open(url, '_blank')
+    else { const a = document.createElement('a'); a.href = url; a.download = filename; a.click() }
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
+  },
+  saveJson(doc: unknown, filename: string) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' }))
+    const a = document.createElement('a'); a.href = url; a.download = filename; a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
+  },
+}
+
+/** Load a path; reload on demand. */
+export function useWs<T = any>(path: string | null) {
+  const [data, setData] = useState<T | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const load = useCallback(() => {
+    if (path == null) return
+    ws.get(path).then((d) => { setData(d); setError(null) }).catch((e) => setError(e.message))
+  }, [path])
+  useEffect(load, [load])
+  return { data, setData, error, setError, reload: load }
+}
+
+const PLACES: Array<{ href: string; label: string }> = [
+  { href: '/w/site', label: 'Site' },
+  { href: '/w/products', label: 'Products' },
+  { href: '/w/plan', label: 'Plan' },
+  { href: '/w/forecast', label: 'Forecast' },
+  { href: '/w/records', label: 'Records' },
+  { href: '/w/reports', label: 'Reports' },
+]
+
+export function WsShell({ children }: { children: ReactNode }) {
+  const path = usePathname() ?? ''
+  const { data } = useWs<{ company: { name: string }; needsYou: number }>('')
+  const item = (p: { href: string; label: string }) => (
+    <Link key={p.href} href={p.href} className="ds-nav-item" aria-current={path.startsWith(p.href) ? 'page' : undefined}>
+      {p.label}
+      {p.href === '/w/records' && data?.needsYou ? <span className="ds-count" style={{ marginLeft: 'auto' }}>{data.needsYou}</span> : null}
+    </Link>
+  )
+  return (
+    <AuthGuard requireAuth={true}>
+      <div className="ds-page">
+        <div className="ds-shell">
+          <nav className="ds-sidebar" aria-label="Main">
+            <Link href="/w/products" className="ds-brand">
+              <PixelMark />
+              <span>
+                <span className="ds-brand-name" style={{ display: 'block' }}>LCAPIX</span>
+                <span className="ds-brand-sub">{data?.company.name ?? 'Cost and carbon'}</span>
+              </span>
+            </Link>
+            <div className="ds-nav">{PLACES.map(item)}</div>
+            <div className="ds-divider" />
+            <div className="ds-nav">{item({ href: '/w/library', label: 'Library' })}</div>
+          </nav>
+          <main id="main" className="ds-main" tabIndex={-1}>{children}</main>
+        </div>
+      </div>
+    </AuthGuard>
+  )
+}
+
+/** Every screen opens with its question and the answer. */
+export function Question({ q, children, actions }: { q: string; children?: ReactNode; actions?: ReactNode }) {
+  return (
+    <header className="ds-header" style={{ alignItems: 'flex-start' }}>
+      <div className="ds-header-titles">
+        <div className="ds-breadcrumb">{q}</div>
+        <div style={{ marginTop: 6 }}>{children}</div>
+      </div>
+      {actions && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{actions}</div>}
+    </header>
+  )
+}
+
+/** A number with its trace one hover (or one tap) away. */
+export function Num({ v, unit, dp, trace, big }: { v: string | number | null | undefined; unit?: string; dp?: number; trace?: string | null; big?: boolean }) {
+  const [open, setOpen] = useState(false)
+  if (v == null || v === '') return <span style={{ color: 'var(--ds-text-3)' }}>not known</span>
+  const n = Number(v)
+  const shown = dp != null && Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp }) : String(v)
+  return (
+    <span style={{ position: 'relative', whiteSpace: 'nowrap' }}>
+      <span className="ds-num" style={big ? { fontSize: 28, fontWeight: 700 } : undefined} title={trace ?? undefined} onClick={() => trace && setOpen((o) => !o)}>
+        {unit === '$' ? `$${shown}` : shown}{unit && unit !== '$' ? <span style={{ fontSize: big ? 14 : undefined, color: 'var(--ds-text-2)' }}> {unit}</span> : null}
+      </span>
+      {open && trace && <span className="ds-popover" style={{ position: 'absolute', top: '100%', left: 0, zIndex: 20, width: 360, whiteSpace: 'normal', padding: 10, fontSize: 12 }}>{trace}</span>}
+    </span>
+  )
+}
+
+/** A text field whose Enter never saves (05: explicit Save). */
+export function Field({ label, value, onChange, width = 140, placeholder }: { label?: string; value: string; onChange: (v: string) => void; width?: number; placeholder?: string }) {
+  return (
+    <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
+      {label}
+      <input className="ds-input" style={{ width }} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} />
+    </label>
+  )
+}
+
+export function Problem({ error, onClose }: { error: string | null; onClose?: () => void }) {
+  if (!error) return null
+  return (
+    <div className="ds-callout" role="alert" style={{ margin: '12px 0' }}>
+      <span style={{ flex: 1 }}>{error}</span>
+      {onClose && <button type="button" className="ds-link" onClick={onClose}>Close</button>}
+    </div>
+  )
+}
+
+export function Table({ head, rows, empty }: { head: ReactNode[]; rows: ReactNode[][]; empty?: string }) {
+  if (!rows.length) return <p style={{ color: 'var(--ds-text-2)', fontSize: 13 }}>{empty ?? 'Nothing yet.'}</p>
+  return (
+    <div className="ds-table-wrap">
+      <table className="ds-table">
+        <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+        <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  )
+}
+
+export const Pad = ({ children }: { children: ReactNode }) => <div className="ds-content" style={{ padding: '16px 24px 48px' }}>{children}</div>

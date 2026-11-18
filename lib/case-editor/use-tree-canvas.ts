@@ -21,7 +21,14 @@ import {
   type NodePos,
 } from './tree-layout'
 
-export function useTreeCanvas({ root, onSelect }: { root: CaseTreeNode; onSelect: (id: string) => void }) {
+export function useTreeCanvas({ root, onSelect, saved, onMoved }: {
+  root: CaseTreeNode
+  onSelect: (id: string) => void
+  /** Positions the person saved before, by node id (the redesign keeps them with the product). */
+  saved?: Record<string, NodePos>
+  /** Called when a drag ends with the node's new position. */
+  onMoved?: (id: string, pos: NodePos) => void
+}) {
   // 1. Initial positions via a tidy-ish top-to-bottom tree layout.
   const { initialPositions, nodes, bounds } = useMemo(() => layoutTree(root), [root])
 
@@ -31,11 +38,12 @@ export function useTreeCanvas({ root, onSelect }: { root: CaseTreeNode; onSelect
   const rollup = useMemo(() => rollupTree(root), [root])
 
   // 2. Live positions map (so user can drag nodes)
-  const [positions, setPositions] = useState<Record<string, NodePos>>(initialPositions)
+  const [positions, setPositions] = useState<Record<string, NodePos>>(() => ({ ...initialPositions, ...(saved ?? {}) }))
 
   // Re-sync when tree shape changes
   useEffect(() => {
-    setPositions((prev) => resyncPositions(prev, nodes, initialPositions))
+    setPositions((prev) => resyncPositions({ ...(saved ?? {}), ...prev }, nodes, initialPositions))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPositions, nodes])
 
   // 3. Viewport transform (pan + zoom)
@@ -158,6 +166,7 @@ export function useTreeCanvas({ root, onSelect }: { root: CaseTreeNode; onSelect
     if (wasDrag && !moved && dragId) {
       onSelect(dragId)
     }
+    if (wasDrag && moved && dragId && onMoved && positions[dragId]) onMoved(dragId, positions[dragId])
   }
 
   const onMouseLeave = () => {

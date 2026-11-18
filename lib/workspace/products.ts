@@ -1,0 +1,278 @@
+/**
+ * Products (stage D, M1 and M2 of the finish plan): a product is built from confirmed files (a parts list with its
+ * spec records, Odoo's exports, the site's ITAC record) or started blank and built in the editor. Its answer is the
+ * engine's (cost, carbon, mass, what is not counted and why). The editor's actions collect in a draft shown before and
+ * after; Save makes the next version, Discard drops it; nothing saves on its own. A confirmed document's figure (an
+ * EPD's GWP) becomes a Library item's supplier factor, and every product using the item gets a new version with it.
+ */
+import Decimal from 'decimal.js'
+import { applyChanges, checkModel, evaluate, explode } from '@/lib/model/engine'
+import type { Change, FactorValue, Input, Item, Model, Operation, ProductResult } from '@/lib/model/types'
+import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
+import { fileById, statedResult, WorkspaceError } from './files'
+import type { ItacRecord } from './itac'
+import { SITE_FACTORS } from './library'
+import type { Product, Workspace } from './types'
+
+export const today = () => new Date().toISOString().slice(0, 10)
+const now = () => new Date().toISOString()
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'product'
+
+export const productById = (ws: Workspace, id: string): Product => {
+  const p = ws.products.find((x) => x.id === id)
+  if (!p) throw new WorkspaceError(`no product ${id} in this workspace`)
+  return p
+}
+export const latestModel = (p: Product): Model => p.versions[p.versions.length - 1].model
+const uniqueId = (ws: Workspace, want: string) => {
+  let id = slug(want), n = 2
+  while (ws.products.some((p) => p.id === id)) id = `${slug(want)}-${n++}`
+  return id
+}
+function addProduct(ws: Workspace, p: Omit<Product, 'draft' | 'positions'>): Product {
+  checkModel(latestModel(p as Product))
+  const product: Product = { ...p, draft: [], positions: {} }
+  ws.products.push(product)
+  for (const fid of p.files) fileById(ws, fid).usedBy.push(product.id)
+  return product
+}
+
+/** The product's answer as of a date: the saved version's, and with the open draft applied (before and after). */
+export function productAnswer(p: Product, asOf = today()): { saved: ProductResult; draft: ProductResult | null; unitsPerYear?: string } {
+  const model = latestModel(p)
+  const saved = evaluate(model, p.itemId, { asOf })
+  const draft = p.draft.length ? evaluate(model, p.itemId, { asOf, changes: p.draft }) : null
+  return { saved, draft, ...(p.unitsPerYear ? { unitsPerYear: p.unitsPerYear } : {}) }
+}
+
+/** Every input not counted, inside made components too (the rover's motors sit in its sub-assemblies). */
+export function notCountedAll(res: ProductResult, under: string[] = []): Array<{ label: string; why: string; under: string | null; massKg: string | null }> {
+  const out: Array<{ label: string; why: string; under: string | null; massKg: string | null }> = []
+  for (const o of res.operations) for (const i of o.inputs) {
+    if (i.made) out.push(...notCountedAll(i.made, [...under, i.label]))
+    else if (i.notCounted.length) out.push({ label: i.label, why: i.notCounted.join('; '), under: under.length ? under.join(' > ') : null, massKg: i.massKg })
+  }
+  for (const i of res.unallocated) if (i.notCounted.length) out.push({ label: i.label, why: i.notCounted.join('; '), under: under.length ? under.join(' > ') : null, massKg: i.massKg })
+  return out
+}
+
+/** Pieces and purchases as the recipe explodes (the Recipe view: the rover's 792 pieces in 172 purchases). */
+export function productExplosion(p: Product, asOf = today()) {
+  const model = latestModel(p)
+  const ex = explode(model, p.itemId, asOf)
+  let purchases = new Decimal(0), pieces = new Decimal(0)
+  const rows = Object.entries(ex.items).map(([id, v]) => {
+    const it = model.items[id]
+    const per = v.unit === 'pack' ? it.perPurchase ?? null : '1'
+    purchases = purchases.plus(v.quantity)
+    if (per) pieces = pieces.plus(new Decimal(v.quantity).times(per))
+    return { itemId: id, name: it.name, quantity: String(v.quantity), unit: v.unit, piecesPerPurchase: per }
+  })
+  return { rows, purchases: purchases.toFixed(), pieces: pieces.toFixed() }
+}
+
+// ── Building a product ──────────────────────────────────────────────────────
+
+/** A parts list (confirmed) and, if dropped, its spec records with the person's answers about pages that moved. */
+export function productFromPartsList(ws: Workspace, opts: { listFileId: string; specsFileId?: string; name: string }): Product {
+  const list = statedResult(ws, opts.listFileId)
+  const listFile = fileById(ws, opts.listFileId)
+  if (list.read.lines.length === 0) throw new WorkspaceError(`${listFile.name} has no lines read: confirm its columns first`)
+  const packAsked = list.asked.some((q) => q.code === 'pack')
+  const pack = listFile.answers.pack ?? (packAsked ? undefined : 'packs')
+  if (!pack) throw new WorkspaceError(`${listFile.name} asks whether its quantities count packs or pieces: answer that first`)
+  const id = uniqueId(ws, opts.name)
+  let model = partsListModel(list, { pack }, { id, name: opts.name })
+  const files = [opts.listFileId]
+  const answers: Record<string, unknown> = { pack }
+  if (opts.specsFileId) {
+    const specsFile = fileById(ws, opts.specsFileId)
+    const moved = specsFile.answers.moved_page ? (JSON.parse(specsFile.answers.moved_page) as Record<string, MovedAnswer>) : {}
+    model = applySpecs(model, list, specsFile.result, { moved_page: moved }, ws.classFactors)
+    files.push(opts.specsFileId)
+    answers.moved_page = moved
+  }
+  return addProduct(ws, { id, name: opts.name, itemId: id, versions: [{ version: 1, savedAt: now(), note: `built from ${files.map((f) => fileById(ws, f).name).join(' and ')}`, model }], files, answers })
+}
+
+/** Odoo's four exports (BoMs, operations, work centres, products): one product per finished made item. */
+export function productsFromOdoo(ws: Workspace, opts: { boms: string; operations: string; workCentres: string; items: string; allocate?: string }): Product[] {
+  const model = odooModel({ boms: statedResult(ws, opts.boms) as any, operations: statedResult(ws, opts.operations) as any, workCentres: statedResult(ws, opts.workCentres) as any, items: statedResult(ws, opts.items) as any }, { allocate: opts.allocate ?? 'the first operation' })
+  const made = Object.values(model.items).filter((i) => i.category === 'made')
+  const usedAsInput = new Set(Object.values(model.recipes).flatMap((r) => r.operations.flatMap((o) => o.inputs.map((i) => i.itemId))))
+  const finished = made.filter((i) => !usedAsInput.has(i.id))
+  const files = [opts.boms, opts.operations, opts.workCentres, opts.items]
+  return finished.map((it) => addProduct(ws, { id: uniqueId(ws, it.id), name: it.name, itemId: it.id, versions: [{ version: 1, savedAt: now(), note: "built from Odoo's exports", model: structuredClone(model) }], files, answers: { allocate: opts.allocate ?? 'the first operation' } }))
+}
+
+/** A product started blank: a made item and an empty first recipe, built in the editor. */
+export function newProduct(ws: Workspace, opts: { name: string }): Product {
+  const id = uniqueId(ws, opts.name)
+  const model: Model = {
+    items: { [id]: { id, name: opts.name, category: 'made', recipeId: `${id}-r1`, prices: [], factors: [] } },
+    recipes: { [`${id}-r1`]: { id: `${id}-r1`, itemId: id, version: '1', validFrom: today(), baseQuantity: '1', operations: [], unallocated: [] } },
+  }
+  return addProduct(ws, { id, name: opts.name, itemId: id, versions: [{ version: 1, savedAt: now(), note: 'started blank', model }], files: [], answers: {} })
+}
+
+const itacSource = (rec: ItacRecord, what: string) => ({ label: `DOE ITAC ${rec.plant.id} FY${rec.plant.fiscalYear.value}, ${what}`, kind: 'record' as const, year: Number(rec.plant.fiscalYear.value) || undefined })
+
+/**
+ * The site's one product from its ITAC record: one operation drawing the year's energy, per unit of its production. The
+ * FY record's recipe holds from the start of that year until a newer record replaces it (no end date).
+ */
+export function productFromSite(ws: Workspace): Product {
+  const rec = ws.site.itac
+  if (!rec) throw new WorkspaceError('the site has no ITAC record yet: drop the ITAC workbook and answer which plant it is')
+  const stream = (code: string) => rec.streams.find((s) => s.code === code)
+  const paid = (code: string) => {
+    const s = stream(code)!
+    return new Decimal(s.costCents!).div(100).div(s.usage!).toDecimalPlaces(8).toFixed()
+  }
+  const units = String(rec.plant.productionLevel.value)
+  const items: Record<string, Item> = {}
+  const inputs: Input[] = []
+  const ec = stream('EC'), ed = stream('ED'), e2 = stream('E2'), ef = stream('EF')
+  if (ec?.usage) {
+    items.electricity = { id: 'electricity', name: 'Electricity', category: 'energy', prices: [{ value: paid('EC'), perUnit: 'kWh', source: itacSource(rec, `electricity paid ($${ec.costCents! / 100} / ${ec.usage} kWh)`) }], factors: [{ ...SITE_FACTORS.gridLocation, rule: 'global' }] }
+    inputs.push({ id: 'i-ec', itemId: 'electricity', label: 'Electricity', kind: 'driver', quantity: String(ec.usage), unit: 'kWh', source: itacSource(rec, `electricity used (${ec.usageCell})`) })
+  }
+  if (ed?.usage) {
+    items.demand = { id: 'demand', name: 'Electricity demand', category: 'charge', prices: [{ value: paid('ED'), perUnit: 'kW-month', source: itacSource(rec, `demand paid ($${ed.costCents! / 100} / ${ed.usage} kW-months)`) }], factors: [] }
+    inputs.push({ id: 'i-ed', itemId: 'demand', label: 'Electricity demand', kind: 'driver', quantity: String(ed.usage), unit: 'kW-month', source: itacSource(rec, `demand billed (${ed.usageCell})`) })
+  }
+  if (ef?.costCents) {
+    items.fees = { id: 'fees', name: 'Electricity fees', category: 'charge', prices: [{ value: new Decimal(ef.costCents).div(100).toFixed(), perUnit: 'year', source: itacSource(rec, `electricity fees (${ef.costCell})`) }], factors: [] }
+    inputs.push({ id: 'i-fee', itemId: 'fees', label: 'Electricity fees', kind: 'driver', quantity: '1', unit: 'year', source: itacSource(rec, 'one year of fees') })
+  }
+  if (e2?.usage) {
+    items.gas = { id: 'gas', name: 'Natural gas', category: 'energy', prices: [{ value: paid('E2'), perUnit: 'MMBtu', source: itacSource(rec, `natural gas paid ($${e2.costCents! / 100} / ${e2.usage} MMBtu)`) }], factors: [{ ...SITE_FACTORS.naturalGas, rule: 'global' }] }
+    inputs.push({ id: 'i-e2', itemId: 'gas', label: 'Natural gas', kind: 'driver', quantity: String(e2.usage), unit: 'MMBtu', source: itacSource(rec, `natural gas used (${e2.usageCell})`) })
+  }
+  const id = uniqueId(ws, `${rec.plant.id} unit`)
+  items[id] = { id, name: `${rec.plant.id} unit (ITAC does not say what a unit is)`, category: 'made', recipeId: `${id}-fy`, prices: [], factors: [] }
+  const fy = String(rec.plant.fiscalYear.value)
+  const model: Model = {
+    items,
+    recipes: { [`${id}-fy`]: { id: `${id}-fy`, itemId: id, version: `FY${fy}`, validFrom: `${fy}-01-01`, baseQuantity: units, unallocated: [], operations: [{ id: 'site', seq: 10, name: `${rec.plant.products.value ?? 'Production'} (whole site energy, FY${fy} records)`, group: 'Site', inputs }] } },
+  }
+  return addProduct(ws, { id, name: `${rec.plant.id} unit`, itemId: id, versions: [{ version: 1, savedAt: now(), note: `built from the ITAC record (${rec.source.file})`, model }], files: ws.site.itacFile ? [ws.site.itacFile] : [], answers: {}, unitsPerYear: units })
+}
+
+// ── The editor: a draft of changes, Save makes a version ────────────────────
+
+const recipeOf = (p: Product) => latestModel(p).items[p.itemId].recipeId!
+const nextId = (p: Product, prefix: string) => `${prefix}-${p.versions.length}-${p.draft.length + 1}-${Math.random().toString(36).slice(2, 6)}`
+
+/** Add a change to the draft, after checking it applies to the latest version with the draft so far. */
+function addChange(p: Product, ...changes: Change[]): Product {
+  const model = applyChanges(latestModel(p), [...p.draft, ...changes])
+  checkModel(model)
+  p.draft.push(...changes)
+  return p
+}
+
+export const editor = {
+  addOperation(p: Product, o: { name: string; seq: number; group?: string; workCentre?: string }) {
+    const op: Operation = { id: nextId(p, 'op'), seq: o.seq, name: o.name, ...(o.group ? { group: o.group } : {}), ...(o.workCentre ? { workCentre: o.workCentre } : {}), inputs: [] }
+    return addChange(p, { kind: 'operation.add', recipeId: recipeOf(p), operation: op, note: `add operation ${o.seq} ${o.name}` })
+  },
+  updateOperation(p: Product, operationId: string, patch: { name?: string; seq?: number; group?: string; workCentre?: string; remark?: string }) {
+    return addChange(p, { kind: 'operation.update', operationId, patch, note: `change operation ${operationId}` })
+  },
+  removeOperation(p: Product, operationId: string) {
+    return addChange(p, { kind: 'operation.remove', operationId, note: `remove operation ${operationId}` })
+  },
+  addFromLibrary(ws: Workspace, p: Product, o: { itemId: string; operationId: string; quantity: string | null; unit: string; label?: string; kind?: Input['kind'] }) {
+    const item = ws.library[o.itemId]
+    if (!item) throw new WorkspaceError(`no Library item ${o.itemId}`)
+    if (o.quantity != null && !(new Decimal(o.quantity).gte(0))) throw new WorkspaceError('a quantity is a number of zero or more')
+    const model = applyChanges(latestModel(p), p.draft)
+    const changes: Change[] = []
+    if (!model.items[o.itemId]) changes.push({ kind: 'item.add', item, note: `bring ${item.name} from the Library` })
+    const kind = o.kind ?? (['energy', 'labour', 'charge'].includes(item.category) ? 'driver' : 'component')
+    const input: Input = { id: nextId(p, 'in'), itemId: o.itemId, label: o.label ?? item.name, kind, quantity: o.quantity, unit: o.unit, source: { label: 'entered in the editor', kind: 'typed' } }
+    changes.push({ kind: 'input.add', operationId: o.operationId, input, note: `add ${o.quantity ?? '?'} ${o.unit} of ${item.name}` })
+    return addChange(p, ...changes)
+  },
+  setQuantity(p: Product, inputId: string, quantity: string | null) {
+    if (quantity != null && !(new Decimal(quantity).gte(0))) throw new WorkspaceError('a quantity is a number of zero or more')
+    return addChange(p, { kind: 'input.quantity', inputId, quantity, note: `quantity of ${inputId} to ${quantity ?? 'not known'}` })
+  },
+  moveInput(p: Product, inputId: string, operationId: string) {
+    return addChange(p, { kind: 'input.move', inputId, operationId, note: `move ${inputId} to ${operationId}` })
+  },
+  removeInput(p: Product, inputId: string) {
+    return addChange(p, { kind: 'input.remove', inputId, note: `remove ${inputId}` })
+  },
+  /** Group operations into a made sub-item: they move to its own recipe, and one operation consumes one of it. */
+  groupIntoSubItem(p: Product, o: { operationIds: string[]; name: string }) {
+    if (p.draft.length) throw new WorkspaceError('save or discard the open draft before grouping operations')
+    const model = structuredClone(latestModel(p))
+    const parent = model.recipes[recipeOf(p)]
+    const picked = parent.operations.filter((op) => o.operationIds.includes(op.id))
+    if (!picked.length || picked.length !== o.operationIds.length) throw new WorkspaceError('choose operations of this product to group')
+    const subId = `${slug(o.name)}-${p.versions.length + 1}`
+    model.items[subId] = { id: subId, name: o.name, category: 'made', recipeId: `${subId}-r1`, prices: [], factors: [] }
+    model.recipes[`${subId}-r1`] = { id: `${subId}-r1`, itemId: subId, version: '1', validFrom: today(), baseQuantity: '1', operations: picked, unallocated: [] }
+    parent.operations = parent.operations.filter((op) => !o.operationIds.includes(op.id))
+    const seq = Math.min(...picked.map((op) => op.seq))
+    parent.operations.push({ id: `${subId}-use`, seq, name: `Make ${o.name}`, inputs: [{ id: `${subId}-in`, itemId: subId, label: o.name, kind: 'component', quantity: '1', unit: 'piece', source: { label: 'grouped in the editor', kind: 'typed' } }] })
+    parent.operations.sort((a, b) => a.seq - b.seq)
+    checkModel(model)
+    p.versions.push({ version: p.versions.length + 1, savedAt: now(), note: `grouped ${picked.map((op) => op.name).join(', ')} into ${o.name}`, model })
+    return p
+  },
+}
+
+/** Save the draft as the next version (explicit; nothing saves on its own). */
+export function saveDraft(p: Product, note?: string): Product {
+  if (!p.draft.length) throw new WorkspaceError('there is no draft to save')
+  const model = applyChanges(latestModel(p), p.draft)
+  checkModel(model)
+  p.versions.push({ version: p.versions.length + 1, savedAt: now(), note: note?.trim() || p.draft.map((c) => c.note).join('; '), model })
+  p.draft = []
+  return p
+}
+export function discardDraft(p: Product): Product {
+  p.draft = []
+  return p
+}
+
+// ── A confirmed document's figure on a Library item ─────────────────────────
+
+/**
+ * Put a confirmed EPD's GWP figure on a Library item as its supplier factor (per the EPD's declared unit), and give
+ * every product that uses the item a new version with it. A held document is refused: it is not stated yet.
+ */
+export function attachDocumentFactor(ws: Workspace, o: { fileId: string; figure: string; itemId: string }): { factor: FactorValue; products: string[] } {
+  const r = statedResult(ws, o.fileId)
+  const f = fileById(ws, o.fileId)
+  if (r.kind.value !== 'epd') throw new WorkspaceError(`${f.name} is not an EPD`)
+  const value = r.read.values[o.figure]
+  if (typeof value !== 'number' || !o.figure.startsWith('gwp_')) throw new WorkspaceError(`${f.name} has no stated figure ${o.figure}`)
+  const formula = f.answers.which_formula?.trim()
+  const figureFormula = o.figure.includes(':') ? o.figure.slice(o.figure.indexOf(':') + 1) : null
+  if (formula && figureFormula && figureFormula.toLowerCase() !== formula.toLowerCase()) throw new WorkspaceError(`${f.name}: you said the company buys ${formula}, and ${o.figure} is another formula's figure`)
+  const unit = String(r.read.values.declared_unit ?? '')
+  const m = /^(\d+(?:\.\d+)?)\s*(\S+)$/.exec(unit)
+  if (!m) throw new WorkspaceError(`${f.name} has no stated declared unit, so its figure cannot be put per unit`)
+  const per = new Decimal(value).div(m[1])
+  const item = ws.library[o.itemId]
+  if (!item) throw new WorkspaceError(`no Library item ${o.itemId}`)
+  const perUnit = m[2] === 't' ? 'kg' : m[2]
+  const perValue = m[2] === 't' ? per.div(1000) : per
+  const number = r.read.values.declaration_number ? `${r.read.values.declaration_number}, ` : ''
+  const factor: FactorValue = { value: perValue.toFixed(), perUnit, rule: 'supplier', source: { label: `${number}${f.name}, ${o.figure}${r.read.refs?.[o.figure] ? ` (${r.read.refs[o.figure]})` : ''}, confirmed`, kind: 'record', ...(typeof r.read.values.issue_date === 'string' ? { year: Number(r.read.values.issue_date.slice(0, 4)) } : {}) } }
+  item.factors = [factor, ...item.factors.filter((x) => x.rule !== 'supplier')]
+  const touched: string[] = []
+  for (const p of ws.products) {
+    if (!latestModel(p).items[o.itemId]) continue
+    if (p.draft.length) throw new WorkspaceError(`${p.name} has an open draft: save or discard it first`)
+    p.draft = [{ kind: 'item.factor', itemId: o.itemId, factor, note: `${item.name}: factor from ${f.name}` }]
+    saveDraft(p)
+    touched.push(p.id)
+  }
+  f.usedBy.push(...touched.filter((t) => !f.usedBy.includes(t)))
+  return { factor, products: touched }
+}

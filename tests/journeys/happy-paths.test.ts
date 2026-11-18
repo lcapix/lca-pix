@@ -1,0 +1,232 @@
+/**
+ * The finish plan's happy paths (06, 2026-11-17), each end to end through the workspace layer the API calls: a company
+ * starts empty, drops real files, answers what it is asked, and gets the answers 03b worked by hand.
+ *
+ *   pnpm test:journeys   (needs ../corpus and the local services for documents)
+ */
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import Decimal from 'decimal.js'
+import { MemoryWorkspaces, newWorkspace } from '@/lib/workspace/store'
+import { addFile, answerFile } from '@/lib/workspace/files'
+import { editor, latestModel, newProduct, productAnswer, productFromPartsList, saveDraft } from '@/lib/workspace/products'
+import { bracketModel } from '../acceptance/cases/bracket'
+import type { ProductResult } from '@/lib/model/types'
+
+const ROOT = process.cwd()
+const CORPUS = process.env.ANSWERS_CORPUS_DIR ?? path.resolve(ROOT, '..', 'corpus')
+const ORG = 1
+const r = (x: string | Decimal, dp: number) => new Decimal(x).toDecimalPlaces(dp).toFixed(dp)
+const AS_OF = '2026-11-13'
+/** The six 25-pack pages that moved, as 03b records them read from their parent pages on 2026-11-11 (all steel). */
+const MOVED_03B: Record<string, string> = { '2801-0004-0008': '0.29', '2812-0004-0007': '0.78', '2800-0004-0008': '1.7', '2800-0004-0010': '1.8', '2800-0004-0012': '2.0', '2800-0004-0016': '2.3' }
+
+function uncounted(res: ProductResult, times = new Decimal(1)): Decimal {
+  let m = new Decimal(0)
+  for (const o of res.operations) for (const i of o.inputs) {
+    if (i.made) m = m.plus(uncounted(i.made, times.times(i.quantity!)))
+    else if (!i.factor && i.massKg) m = m.plus(new Decimal(i.massKg).times(times))
+  }
+  return m
+}
+
+describe('happy path 1: the rover from its parts list and spec records', () => {
+  it('drop, confirm the columns, answer packs and the moved pages: 9.284 kg, 26.69 to 32.92 kg CO2e, motors uncounted', async () => {
+    const store = new MemoryWorkspaces()
+    const ws = newWorkspace('Rover company')
+    const list = await addFile(ws, store, ORG, readFileSync(path.join(ROOT, 'tests/fixtures/import/nasa-jpl-osr/parts_list.csv')), 'parts_list.csv')
+    // A layout new to the company: held, its columns asked once, with the pack question it raises.
+    expect([list.result.status, list.result.asked.map((q) => q.code)]).toEqual(['held', ['confirm_columns', 'pack']])
+    await answerFile(ws, store, ORG, list.id, { confirm_columns: list.result.asked[0].proposed, pack: 'packs' })
+    expect([list.result.status, list.result.asked.length, list.result.read.lines.length]).toEqual(['stated', 0, 60])
+
+    const specs = await addFile(ws, store, ORG, readFileSync(path.join(CORPUS, 'bom/nasa-jpl-osr-gobilda/gobilda-specs-2026-11-11.jsonl')), 'gobilda-specs-2026-11-11.jsonl')
+    expect(specs.result.asked.map((q) => q.code)).toEqual(['moved_page'])
+    const urlOf = new Map(list.result.read.lines.map((l) => [String(l.fields.part_number), String(l.fields.url)]))
+    const moved = Object.fromEntries(Object.entries(MOVED_03B).map(([sku, g]) => [urlOf.get(sku)!, { weight_g: g, material: 'Steel', source: 'read from the parent product page on 2026-11-11' }]))
+    await answerFile(ws, store, ORG, specs.id, { moved_page: JSON.stringify(moved) })
+
+    const rover = productFromPartsList(ws, { listFileId: list.id, specsFileId: specs.id, name: 'Open Source Rover' })
+    const { saved } = productAnswer(rover, AS_OF)
+    expect(r(saved.massKg, 3)).toBe('9.284')
+    expect(r(new Decimal(saved.kgByRule.supplier).plus(saved.kgByRule.industry).plus(saved.kgByRule.global), 2)).toBe('26.69')
+    expect(r(saved.kg, 2)).toBe('32.92')
+    expect(r(uncounted(saved), 3)).toBe('3.130')
+    // The workspace survives a save and a load.
+    await store.save(ORG, ws)
+    expect((await store.load(ORG)).products[0].versions[0].model.items[rover.itemId].name).toBe('Open Source Rover')
+  })
+})
+
+describe('happy path 2: the bracket built in the editor from the Library, then changed', () => {
+  it('built operation by operation: $2.5367 and 1.908 kg; adding 0.05 kg of steel at welding adds 0.096 kg and $0.0639, saved as version 3', () => {
+    const ws = newWorkspace('Bracket company')
+    const p = newProduct(ws, { name: 'Painted steel bracket' })
+    const caseRecipe = bracketModel().recipes['bracket-v1']
+    const ids: Record<string, string> = {}
+    for (const op of caseRecipe.operations) {
+      editor.addOperation(p, { name: op.name, seq: op.seq, group: op.group, workCentre: op.workCentre })
+      ids[op.id] = (p.draft[p.draft.length - 1] as { operation: { id: string } }).operation.id
+    }
+    for (const op of caseRecipe.operations) for (const i of op.inputs) editor.addFromLibrary(ws, p, { itemId: i.itemId, operationId: ids[op.id], quantity: i.quantity, unit: i.unit, label: i.label, kind: i.kind })
+    // Before Save, the saved version is still blank and the draft shows the bracket.
+    const before = productAnswer(p)
+    expect([r(before.saved.cost, 4), r(before.draft!.cost, 4), r(before.draft!.kg, 3)]).toEqual(['0.0000', '2.5367', '1.908'])
+    saveDraft(p, 'built from the bracket study')
+    const v2 = productAnswer(p).saved
+    expect([p.versions.length, r(v2.cost, 4), r(v2.kg, 3)]).toEqual([2, '2.5367', '1.908'])
+    // The tab and the tape have no quantity: not counted, and asked.
+    expect(v2.notCounted.map((i) => i.label).sort()).toEqual(['Packaging tape', 'Tab (steel)'])
+
+    editor.addFromLibrary(ws, p, { itemId: 'steel', operationId: ids.op20, quantity: '0.05', unit: 'kg', label: 'Steel, gusset' })
+    const d = productAnswer(p)
+    expect([r(new Decimal(d.draft!.kg).minus(d.saved.kg), 3), r(new Decimal(d.draft!.cost).minus(d.saved.cost), 4)]).toEqual(['0.096', '0.0639'])
+    saveDraft(p)
+    expect([p.versions.length, p.draft.length, r(productAnswer(p).saved.kg, 3)]).toEqual([3, 0, '2.004'])
+    expect(latestModel(p).items.steel.factors[0].source.label).toContain('worldsteel')
+  })
+})
+
+// ── Happy paths 3 to 6 go through the workspace API (lib/workspace/api), the function the HTTP route calls ──────
+
+import { handle, type ApiCtx } from '@/lib/workspace/api'
+import { validatePact } from '@/lib/workspace/reports'
+
+const call = async (ctx: ApiCtx, method: 'GET' | 'POST', p: string, body?: unknown) => {
+  const [route, qs] = p.split('?')
+  const res = await handle(ctx, { method, path: route.split('/').filter(Boolean), body, query: Object.fromEntries(new URLSearchParams(qs ?? '')) })
+  return res
+}
+const drop = async (ctx: ApiCtx, file: string, name = path.basename(file)) => {
+  const res = await handle(ctx, { method: 'POST', path: ['files'], file: { buf: readFileSync(file), name } })
+  expect(res.status, JSON.stringify(res.json)).toBe(200)
+  return (res.json as any).file.id as string
+}
+const ok = (res: Awaited<ReturnType<typeof handle>>) => { expect(res.status, JSON.stringify(res.json)).toBe(200); return res.json as any }
+
+/** The bracket built through the API as a person builds it on As made: operations, then each input from the Library. */
+async function bracketThroughApi(ctx: ApiCtx): Promise<string> {
+  const id = ok(await call(ctx, 'POST', '/products', { from: 'blank', name: 'Painted steel bracket' })).products[0].id
+  const caseRecipe = bracketModel().recipes['bracket-v1']
+  const opIds: Record<string, string> = {}
+  for (const op of caseRecipe.operations) {
+    const d = ok(await call(ctx, 'POST', `/products/${id}/edit`, { action: 'addOperation', args: { name: op.name, seq: op.seq, group: op.group, workCentre: op.workCentre } }))
+    opIds[op.id] = d.model.recipes[d.recipeId].operations.find((o: any) => o.seq === op.seq).id
+  }
+  for (const op of caseRecipe.operations) for (const i of op.inputs) ok(await call(ctx, 'POST', `/products/${id}/edit`, { action: 'addFromLibrary', args: { itemId: i.itemId, operationId: opIds[op.id], quantity: i.quantity, unit: i.unit, label: i.label } }))
+  ok(await call(ctx, 'POST', `/products/${id}/save`, { note: 'built from the bracket study' }))
+  return id
+}
+
+describe('happy path 3: an EPD confirmed, its figure on the powder, the bracket gets a new version', () => {
+  it('held until confirmed; the formula the company buys; 0.03 kg x (5.33 - 4.90) = +0.0129 kg on the bracket', async () => {
+    const ctx: ApiCtx = { ws: newWorkspace('Bracket company'), store: new MemoryWorkspaces(), orgId: ORG }
+    const bracket = await bracketThroughApi(ctx)
+    const before = ok(await call(ctx, 'GET', `/products/${bracket}`))
+    expect([r(before.answer.saved.kg, 3), before.versions.length]).toEqual(['1.908', 2])
+
+    const epd = await drop(ctx, path.join(CORPUS, 'epd-heldout/sherwin_williams_powdura_3000_epd11149.pdf'))
+    let f = ok(await call(ctx, 'GET', `/files/${epd}`))
+    expect([f.result.status, f.result.asked.map((q: any) => q.code)]).toEqual(['held', ['confirm_reading', 'which_formula']])
+    // Not usable while held.
+    expect((await call(ctx, 'POST', '/library/factor', { fileId: epd, figure: 'gwp_a1a3_kg:RBS8-00002', itemId: 'powder' })).status).toBe(400)
+
+    ok(await call(ctx, 'POST', `/files/${epd}/answers`, { answers: { which_formula: 'RBS8-00002' } }))
+    f = ok(await call(ctx, 'POST', `/files/${epd}/answers`, { answers: { confirm_reading: 'confirm' } }))
+    expect([f.result.status, f.result.asked.length]).toEqual(['stated', 0])
+    // The other formula's figure is refused: the company said it buys Jet Black.
+    expect((await call(ctx, 'POST', '/library/factor', { fileId: epd, figure: 'gwp_a1a3_kg:RWS8-00005', itemId: 'powder' })).status).toBe(400)
+    const set = ok(await call(ctx, 'POST', '/library/factor', { fileId: epd, figure: 'gwp_a1a3_kg:RBS8-00002', itemId: 'powder' }))
+    expect([set.factor.value, set.factor.rule, set.products]).toEqual(['5.33', 'supplier', [bracket]])
+
+    const after = ok(await call(ctx, 'GET', `/products/${bracket}`))
+    expect(after.versions.length).toBe(3)
+    expect(r(new Decimal(after.answer.saved.kg).minus(before.answer.saved.kg), 4)).toBe('0.0129')
+    const powder = after.answer.saved.operations.flatMap((o: any) => o.inputs).find((i: any) => i.itemId === 'powder')
+    expect(powder.factor.source.label).toMatch(/EPD11149.*confirmed/)
+  })
+})
+
+describe('happy path 4: the site from its DOE ITAC record', () => {
+  it('drop the workbook, say which plant: scope 1 204.2 t, scope 2 194.0 / 194.4 t, 1,593.7 MWh, $101,150 (5.06%), the three costs per unit', async () => {
+    const ctx: ApiCtx = { ws: newWorkspace('WV company'), store: new MemoryWorkspaces(), orgId: ORG }
+    const id = await drop(ctx, path.join(CORPUS, 'itac/ITAC_Database_20260830.xlsx'))
+    expect(ok(await call(ctx, 'GET', `/files/${id}`)).result.asked.map((q: any) => q.code)).toEqual(['plant'])
+    expect(ok(await call(ctx, 'GET', '/site')).empty).toBeTruthy()
+    ok(await call(ctx, 'POST', `/files/${id}/answers`, { answers: { plant: 'WV0661' } }))
+    const s = ok(await call(ctx, 'GET', '/site'))
+    expect([r(new Decimal(s.emissions.scope1Kg).div(1000), 1), r(new Decimal(s.emissions.scope2LocationKg).div(1000), 1), r(new Decimal(s.emissions.scope2MarketKg).div(1000), 1)]).toEqual(['204.2', '194.0', '194.4'])
+    expect([s.energy.totalMWh, s.cost.energy, s.cost.shareOfSales]).toEqual(['1593.7', '101150.00', '5.06'])
+    expect([s.perUnit.paid.value, s.perUnit.shouldCost.value, s.perUnit.charged.value]).toEqual(['19.4519', '11.4721', '10.8122'])
+    expect(s.peers.plants).toBeGreaterThan(0)
+    // The site's product carries the records' energy: nothing left unallocated.
+    ok(await call(ctx, 'POST', '/products', { from: 'site' }))
+    const s2 = ok(await call(ctx, 'GET', '/site'))
+    expect([s2.reconciliation.allocated, s2.reconciliation.notAllocated]).toEqual(['101150.00', '0.00'])
+    ;(globalThis as any).__wv = ctx
+  }, 300000)
+})
+
+describe('happy path 5: the plan and the forecast from the site record', () => {
+  it('33.8 t open; within $20k by money #2+#3 (saves $9,714), by carbon #1+#6 (20.28 t); 7 done; year 1: 450,238 kWh, 3,311 MMBtu, $95,381, 362.92 t', async () => {
+    const ctx: ApiCtx = (globalThis as any).__wv
+    expect(ctx, 'happy path 4 runs first').toBeTruthy()
+    const p = ok(await call(ctx, 'GET', '/plan?budget=20000'))
+    expect(r(p.open.avoidsTPerYear, 1)).toBe('33.8')
+    const num = (ids: string[]) => ids.map((i) => p.options.find((o: any) => o.id === i).number).sort((a: number, b: number) => a - b)
+    // 03b, L2: by money #2 + #3 cost $19,444, save $9,714 a year, avoid 13.48 t; by carbon #1 + #6 cost $19,614, save $7,633, avoid 20.28 t.
+    expect([num(p.byMoney.best.ids), r(p.byMoney.best.cost, 0), r(p.byMoney.best.savesPerYear, 0), r(p.byMoney.best.avoidsTPerYear, 2)]).toEqual([[2, 3], '19444', '9714', '13.48'])
+    expect([num(p.byCarbon.best.ids), r(p.byCarbon.best.cost, 0), r(p.byCarbon.best.savesPerYear, 0), r(p.byCarbon.best.avoidsTPerYear, 2)]).toEqual([[1, 6], '19614', '7633', '20.28'])
+    expect([p.done.count, r(p.done.savesPerYear, 0), r(p.done.avoidsTPerYear, 2), r(p.money.spent, 0)]).toEqual([7, '5769', '35.27', '16677'])
+    // A person approves #2: it is committed money, and it leaves the open set the chooser searches only when done.
+    const p2 = ok(await call(ctx, 'POST', '/plan/status?budget=20000', { id: p.byMoney.best.ids[0], status: 'approved' }))
+    expect(p2.options.find((o: any) => o.id === p.byMoney.best.ids[0]).status).toBe('approved')
+    expect((await call(ctx, 'POST', '/plan/status', { id: 'itac-999', status: 'done' })).status).toBe(400)
+
+    const f = ok(await call(ctx, 'GET', '/forecast'))
+    const y1 = f.rows[0]
+    expect([r(y1.kwh, 0), r(y1.mmbtu, 0), y1.cost.reference, y1.carbonT]).toEqual(['450238', '3311', '95381', '362.92'])
+    expect(f.prices).toMatch(/flat/)
+    const f2 = ok(await call(ctx, 'GET', `/forecast?chosen=${p.byCarbon.best.ids.join(',')}`))
+    expect(new Decimal(f2.rows[1].withPlan.carbonT).lt(f2.rows[1].carbonT)).toBe(true)
+  })
+})
+
+describe('happy path 6: reports from what the workspace holds', () => {
+  it('the bracket report in five formats; its PACT v3.0.3 footprint asks first, then validates with pCF = the product answer; the site unit is refused for its mass', async () => {
+    const ctx: ApiCtx = { ws: newWorkspace('Bracket company'), store: new MemoryWorkspaces(), orgId: ORG }
+    const bracket = await bracketThroughApi(ctx)
+    const answer = ok(await call(ctx, 'GET', `/products/${bracket}`)).answer.saved
+    const cat = ok(await call(ctx, 'GET', '/reports')).reports
+    expect(cat.find((x: any) => x.id === `pact:${bracket}`).ready).toBe(true)
+    expect(cat.find((x: any) => x.id === 'site').ready).toBe(false)
+
+    const json = ok(await call(ctx, 'GET', `/reports/product/${bracket}`))
+    expect([json.impact.kg, json.inventory.length, json.interpretation.notCounted.map((n: any) => n.input).sort()]).toEqual([answer.kg, bracketModel().recipes['bracket-v1'].operations.flatMap((o) => o.inputs).length, ['Packaging tape', 'Tab (steel)']])
+    for (const [format, type, starts] of [['html', 'text/html', '<!doctype html>'], ['csv', 'text/csv', 'operation,input'], ['pdf', 'application/pdf', '%PDF'], ['pptx', 'application/vnd.openxmlformats', 'PK']] as const) {
+      const res = await call(ctx, 'GET', `/reports/product/${bracket}?format=${format}`)
+      expect([res.status, String(res.type).startsWith(type), String(res.body!.slice(0, 16)).startsWith(starts)]).toEqual([200, true, true])
+    }
+
+    // Nothing stated: the export names what only the company can state, and makes nothing.
+    const asked = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated: {} }))
+    expect([asked.doc, asked.needs.map((n: any) => n.field).sort()]).toEqual([null, ['crossSectoralStandards', 'exemptedEmissionsPercent', 'fossilCarbonContent', 'ipccCharacterizationFactors']])
+    // Stated (the bracket study's statements are illustrative, as its quantities are): a valid PACT document.
+    const out = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated: { fossilCarbonContent: '0', ipccCharacterizationFactors: ['AR6'], crossSectoralStandards: ['ISO14067'], exemptedEmissionsPercent: '0' } }))
+    expect([out.errors, validatePact(out.doc), out.doc.pcf.pcfExcludingBiogenicUptake, out.doc.pcf.productMassPerDeclaredUnit, out.doc.specVersion]).toEqual([[], [], new Decimal(answer.kg).toFixed(), new Decimal(answer.massKg).toFixed(), '3.0.3'])
+    expect(out.doc.comment).toMatch(/Tab \(steel\).*Packaging tape|Packaging tape.*Tab \(steel\)/)
+    // The same version exports the same id.
+    const again = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated: { fossilCarbonContent: '0', ipccCharacterizationFactors: ['AR6'], crossSectoralStandards: ['ISO14067'], exemptedEmissionsPercent: '0' } }))
+    expect(again.doc.id).toBe(out.doc.id)
+
+    // The site's unit has no mass (ITAC does not say what a unit is): refused, with the reason.
+    const wv: ApiCtx = (globalThis as any).__wv
+    const unit = wv.ws.products[0].id
+    const site = ok(await call(wv, 'POST', `/reports/pact/${unit}`, { stated: { fossilCarbonContent: '0', ipccCharacterizationFactors: ['AR6'], crossSectoralStandards: ['ISO14067'] } }))
+    expect([site.doc, site.needs.map((n: any) => n.why)]).toEqual([null, [expect.stringMatching(/^needs product mass/)]])
+    expect(ok(await call(wv, 'GET', '/reports')).reports.find((x: any) => x.id === 'site').ready).toBe(true)
+    const csv = await call(wv, 'GET', '/reports/forecast?format=csv')
+    expect(String(csv.body).split('\n')[0]).toBe('year,kwh,mmbtu,cost,costLow,costHigh,carbonT,withPlanCost,withPlanCarbonT')
+  })
+})

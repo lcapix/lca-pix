@@ -28,6 +28,11 @@ export interface TreeCanvasProps {
   onSelect: (id: string) => void
   view?: CanvasView
   highlightQuery?: string
+  /** Saved node positions, and where a moved node goes (the redesign's product canvas). */
+  saved?: Record<string, { x: number; y: number }>
+  onMoved?: (id: string, pos: { x: number; y: number }) => void
+  /** The tier legend; off on the redesign's canvas, whose tiers are the model's. */
+  legend?: boolean
 }
 
 // Tier legend: what each of the 5 hierarchy tiers means, top to bottom, and
@@ -44,12 +49,12 @@ const TIER_GUIDE: Array<{ id: HierarchyNodeType; blurb: string }> = [
   { id: 'Task', blurb: 'An optional finer sub-step: only when you split an operation.' },
 ]
 
-export function TreeCanvas({ root, flat, selected, onSelect, view = 'Tree', highlightQuery }: TreeCanvasProps) {
+export function TreeCanvas({ root, flat, selected, onSelect, view = 'Tree', highlightQuery, saved, onMoved, legend = true }: TreeCanvasProps) {
   if (view === 'List') return <ListView flat={flat} selected={selected} onSelect={onSelect} />
   if (view === 'Graph') return <GraphView flat={flat} selected={selected} onSelect={onSelect} />
 
   return (
-    <PlaygroundCanvas root={root} selected={selected} onSelect={onSelect} highlightQuery={highlightQuery} />
+    <PlaygroundCanvas root={root} selected={selected} onSelect={onSelect} highlightQuery={highlightQuery} saved={saved} onMoved={onMoved} legend={legend} />
   )
 }
 
@@ -58,9 +63,12 @@ interface PlaygroundProps {
   selected: string | null
   onSelect: (id: string) => void
   highlightQuery?: string
+  saved?: Record<string, { x: number; y: number }>
+  onMoved?: (id: string, pos: { x: number; y: number }) => void
+  legend?: boolean
 }
 
-function PlaygroundCanvas({ root, selected, onSelect, highlightQuery }: PlaygroundProps) {
+function PlaygroundCanvas({ root, selected, onSelect, highlightQuery, saved, onMoved, legend = true }: PlaygroundProps) {
   const normalizedQuery = (highlightQuery ?? '').trim().toLowerCase()
   const {
     viewportRef,
@@ -79,7 +87,7 @@ function PlaygroundCanvas({ root, selected, onSelect, highlightQuery }: Playgrou
     zoomIn,
     fitToView,
     resetLayout,
-  } = useTreeCanvas({ root, onSelect })
+  } = useTreeCanvas({ root, onSelect, saved, onMoved })
 
   return (
     <div
@@ -137,7 +145,7 @@ function PlaygroundCanvas({ root, selected, onSelect, highlightQuery }: Playgrou
       </div>
 
       {/* Hierarchy legend — teaches the 5 tiers + where impacts/costs attach */}
-      <CanvasLegend tiers={TIER_GUIDE} />
+      {legend && <CanvasLegend tiers={TIER_GUIDE} />}
 
       {/* Zoom controls overlay */}
       <ZoomControls

@@ -112,6 +112,11 @@ export type Change =
   | { kind: 'item.price'; itemId: string; price: DatedValue; note: string }
   | { kind: 'item.factor'; itemId: string; factor: FactorValue; note: string }
   | { kind: 'operation.add'; recipeId: string; operation: Operation; note: string }
+  /** An item brought into the product from the company's Library (the editor's "add from the Library"). */
+  | { kind: 'item.add'; item: Item; note: string }
+  /** An operation's name, sequence, line or work centre changed (the editor's operation drawer). */
+  | { kind: 'operation.update'; operationId: string; patch: Partial<Pick<Operation, 'name' | 'seq' | 'group' | 'workCentre' | 'remark'>>; note: string }
+  | { kind: 'operation.remove'; operationId: string; note: string }
 
 export interface InputResult {
   inputId: string

@@ -1,0 +1,206 @@
+/**
+ * The workspace API (finish plan M1 to M6), one dispatcher for /api/w/...: the HTTP route (app/api/w) loads the
+ * company's workspace, calls this, and saves it when it changed. The journeys call it directly on a memory store,
+ * so what they check is what the screens get.
+ */
+import { applyChanges, evaluate, ModelError } from '@/lib/model/engine'
+import { HeldReadingError } from '@/lib/intake/map'
+import { productTree } from './canvas'
+import { addFile, answerFile, fileById, fileState, WorkspaceError } from './files'
+import { forecastAnswer } from './forecast'
+import { planAnswer, setStatus } from './plan'
+import { attachDocumentFactor, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveDraft, today } from './products'
+import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated } from './reports'
+import { productReportPdf, productReportPptx } from './report-files'
+import { siteAnswer } from './site'
+import type { WorkspaceStore } from './store'
+import type { PlanStatus, Workspace, WsFile } from './types'
+
+export interface ApiCtx { ws: Workspace; store: WorkspaceStore; orgId: number }
+export interface ApiRequest { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; path: string[]; body?: any; query?: Record<string, string>; file?: { buf: Buffer; name: string } }
+export interface ApiResponse { status: number; json?: unknown; body?: Buffer | string; type?: string; filename?: string; changed: boolean }
+
+const ok = (json: unknown, changed = false): ApiResponse => ({ status: 200, json, changed })
+const fail = (status: number, error: string): ApiResponse => ({ status, json: { error }, changed: false })
+const download = (body: Buffer | string, type: string, filename: string): ApiResponse => ({ status: 200, body, type, filename, changed: false })
+const STATUSES: PlanStatus[] = ['idea', 'candidate', 'approved', 'in progress', 'done', 'verified']
+
+/** A file as the Records list shows it. */
+export const fileRow = (f: WsFile) => ({
+  id: f.id, name: f.name, bytes: f.bytes, addedAt: f.addedAt, state: fileState(f), status: f.result.status,
+  kind: f.result.kind.value, kindReason: f.result.kind.reason ?? null, layout: f.result.layout, message: f.result.message,
+  asked: f.result.asked, lines: f.result.read.lines.length, values: Object.keys(f.result.read.values).length, usedBy: f.usedBy,
+})
+
+/** Everything the product page shows: header answer, canvas, the model being edited, versions, explosion. */
+export function productDetail(ws: Workspace, id: string, asOf = today()) {
+  const p = productById(ws, id)
+  const answer = productAnswer(p, asOf)
+  const shown = answer.draft ?? answer.saved
+  const model = applyChanges(latestModel(p), p.draft)
+  const versions = p.versions.map((v) => {
+    const res = (() => { try { return evaluate(v.model, p.itemId, { asOf }) } catch { try { const r = v.model.recipes[v.model.items[p.itemId].recipeId!]; return evaluate(v.model, p.itemId, { asOf: r.validFrom ?? asOf }) } catch { return null } } })()
+    return { version: v.version, savedAt: v.savedAt, note: v.note, cost: res?.cost ?? null, kg: res?.kg ?? null }
+  })
+  return {
+    product: { id: p.id, name: p.name, itemId: p.itemId, files: p.files.map((f) => ({ id: f, name: fileById(ws, f).name })), unitsPerYear: p.unitsPerYear ?? null, positions: p.positions, draft: p.draft.map((c) => c.note) },
+    question: `What does one ${p.name} cost and emit, and why?`,
+    answer, notCounted: notCountedAll(shown), canvas: productTree(p.name, shown), model, recipeId: model.items[p.itemId].recipeId, versions,
+    explosion: (() => { try { return productExplosion(p, asOf) } catch { return null } })(),
+    library: Object.values(ws.library).map((i) => ({ id: i.id, name: i.name, category: i.category, unit: i.prices[0]?.perUnit ?? i.factors[0]?.perUnit ?? null })),
+  }
+}
+
+function productRow(ws: Workspace, id: string) {
+  const p = productById(ws, id)
+  try {
+    const a = productAnswer(p)
+    return { id: p.id, name: p.name, version: p.versions.length, cost: a.saved.cost, kg: a.saved.kg, massKg: a.saved.massKg, notCounted: notCountedAll(a.saved).length, draft: p.draft.length > 0 }
+  } catch (e) {
+    return { id: p.id, name: p.name, version: p.versions.length, cost: null, kg: null, massKg: null, notCounted: 0, draft: p.draft.length > 0, error: (e as Error).message }
+  }
+}
+
+export function summary(ws: Workspace) {
+  return {
+    company: ws.company, files: ws.files.map(fileRow), products: ws.products.map((p) => productRow(ws, p.id)),
+    site: ws.site.itac ? { plant: ws.site.itac.plant.id, file: ws.site.itacFile } : null,
+    needsYou: ws.files.filter((f) => fileState(f) === 'needs you').length,
+  }
+}
+
+async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
+  const { ws, store, orgId } = ctx
+  const [a, b, c] = req.path
+  const body = req.body ?? {}
+  const q = req.query ?? {}
+  const asOf = q.asOf || today()
+  const GET = req.method === 'GET', POST = req.method === 'POST' || req.method === 'PUT'
+
+  if (!a && GET) return ok(summary(ws))
+  if (a === 'company' && POST) {
+    if (!String(body.name ?? '').trim()) return fail(400, 'a company has a name')
+    ws.company.name = String(body.name).trim().slice(0, 120)
+    return ok(summary(ws), true)
+  }
+
+  // ── Records: files ──
+  if (a === 'files') {
+    if (!b && GET) return ok({ question: 'What records do we have, and what do they need from you?', files: ws.files.map(fileRow) })
+    if (!b && POST) {
+      if (!req.file) return fail(400, 'drop a file')
+      const f = await addFile(ws, store, orgId, req.file.buf, req.file.name)
+      return ok({ file: fileRow(f), result: f.result }, true)
+    }
+    if (b && !c && GET) { const f = fileById(ws, b); return ok({ file: fileRow(f), result: f.result, answers: f.answers }) }
+    if (b && c === 'answers' && POST) {
+      const answers = body.answers
+      if (!answers || typeof answers !== 'object') return fail(400, 'answers is an object of question code to answer')
+      const f = await answerFile(ws, store, orgId, b, Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)])))
+      return ok({ file: fileRow(f), result: f.result }, true)
+    }
+  }
+
+  // ── Library ──
+  if (a === 'library') {
+    if (!b && GET) return ok({ items: Object.values(ws.library), classFactors: ws.classFactors })
+    if (b === 'factor' && POST) {
+      const r = attachDocumentFactor(ws, { fileId: String(body.fileId), figure: String(body.figure), itemId: String(body.itemId) })
+      return ok(r, true)
+    }
+  }
+
+  // ── Products ──
+  if (a === 'products') {
+    if (!b && GET) return ok({ question: 'What do our products cost and emit?', products: ws.products.map((p) => productRow(ws, p.id)) })
+    if (!b && POST) {
+      const from = String(body.from ?? '')
+      if (from === 'parts-list') { const p = productFromPartsList(ws, { listFileId: String(body.listFileId), specsFileId: body.specsFileId ? String(body.specsFileId) : undefined, name: String(body.name || 'New product') }); return ok({ products: [productRow(ws, p.id)] }, true) }
+      if (from === 'odoo') { const ps = productsFromOdoo(ws, body); return ok({ products: ps.map((p) => productRow(ws, p.id)) }, true) }
+      if (from === 'blank') { const p = newProduct(ws, { name: String(body.name || 'New product') }); return ok({ products: [productRow(ws, p.id)] }, true) }
+      if (from === 'site') { const p = productFromSite(ws); return ok({ products: [productRow(ws, p.id)] }, true) }
+      return fail(400, 'from is parts-list, odoo, blank or site')
+    }
+    if (b && !c && GET) return ok(productDetail(ws, b, asOf))
+    if (b && c === 'edit' && POST) {
+      const p = productById(ws, b)
+      const x = body.args ?? {}
+      switch (body.action) {
+        case 'addOperation': editor.addOperation(p, { name: String(x.name ?? '').trim() || 'Operation', seq: Number(x.seq) || 10, group: x.group || undefined, workCentre: x.workCentre || undefined }); break
+        case 'updateOperation': editor.updateOperation(p, String(x.operationId), x.patch ?? {}); break
+        case 'removeOperation': editor.removeOperation(p, String(x.operationId)); break
+        case 'addFromLibrary': editor.addFromLibrary(ws, p, { itemId: String(x.itemId), operationId: String(x.operationId), quantity: x.quantity === '' || x.quantity == null ? null : String(x.quantity), unit: String(x.unit ?? ''), label: x.label || undefined }); break
+        case 'setQuantity': editor.setQuantity(p, String(x.inputId), x.quantity === '' || x.quantity == null ? null : String(x.quantity)); break
+        case 'moveInput': editor.moveInput(p, String(x.inputId), String(x.operationId)); break
+        case 'removeInput': editor.removeInput(p, String(x.inputId)); break
+        case 'groupIntoSubItem': editor.groupIntoSubItem(p, { operationIds: (x.operationIds ?? []).map(String), name: String(x.name ?? '').trim() || 'Sub-assembly' }); break
+        default: return fail(400, `no editor action ${body.action}`)
+      }
+      return ok(productDetail(ws, b, asOf), true)
+    }
+    if (b && c === 'save' && POST) { saveDraft(productById(ws, b), body.note); return ok(productDetail(ws, b, asOf), true) }
+    if (b && c === 'discard' && POST) { discardDraft(productById(ws, b)); return ok(productDetail(ws, b, asOf), true) }
+    if (b && c === 'positions' && POST) {
+      const p = productById(ws, b)
+      if (typeof body.nodeId !== 'string' || !Number.isFinite(body.x) || !Number.isFinite(body.y)) return fail(400, 'a position is nodeId, x and y')
+      p.positions[body.nodeId] = { x: Math.round(body.x), y: Math.round(body.y) }
+      return ok({ positions: p.positions }, true)
+    }
+  }
+
+  // ── Site, plan, forecast ──
+  if (a === 'site' && GET) return ok(siteAnswer(ws) ?? { question: 'What does this site cost and emit, and what are we missing?', empty: 'Drop the site\'s DOE ITAC workbook on Records and say which plant it is.' })
+  if (a === 'plan') {
+    if (!b && GET) return ok(ws.site.itac ? planAnswer(ws, q.budget || '20000') : { question: 'What should we change, and what will it cost and save?', empty: 'The plan starts from the site\'s recommendations: drop its ITAC workbook on Records.' })
+    if (b === 'status' && POST) {
+      if (!STATUSES.includes(body.status)) return fail(400, `a status is one of ${STATUSES.join(', ')}`)
+      setStatus(ws, String(body.id), body.status)
+      return ok(planAnswer(ws, q.budget || '20000'), true)
+    }
+  }
+  if (a === 'forecast' && GET) {
+    const chosen = (q.chosen ?? '').split(',').filter(Boolean)
+    return ok(forecastAnswer(ws, { chosen, years: q.years ? Number(q.years) : undefined }) ?? { question: 'What will the coming years cost and emit?', empty: 'The forecast starts from the site\'s record: drop its ITAC workbook on Records.' })
+  }
+
+  // ── Reports ──
+  if (a === 'reports') {
+    if (!b && GET) return ok({ question: 'What can I hand to someone else?', reports: reportCatalogue(ws) })
+    if (b === 'product' && c && GET) {
+      const r = productReport(ws, c, asOf)
+      const name = `${c}-v${r.product.version}`
+      switch (q.format ?? 'json') {
+        case 'html': return download(productReportHtml(r), 'text/html; charset=utf-8', `${name}.html`)
+        case 'csv': return download(productReportCsv(r), 'text/csv; charset=utf-8', `${name}.csv`)
+        case 'pdf': return download(await productReportPdf(r), 'application/pdf', `${name}.pdf`)
+        case 'pptx': return download(await productReportPptx(r), 'application/vnd.openxmlformats-officedocument.presentationml.presentation', `${name}.pptx`)
+        default: return ok(r)
+      }
+    }
+    if (b === 'pact' && c && POST) {
+      const out = pactFootprint(ws, c, (body.stated ?? {}) as PactStated, { asOf })
+      return ok(out)
+    }
+    if ((b === 'site' || b === 'plan' || b === 'forecast') && GET) {
+      const data: any = b === 'site' ? siteAnswer(ws) : b === 'plan' ? (ws.site.itac ? planAnswer(ws, q.budget || '20000') : null) : forecastAnswer(ws, { chosen: (q.chosen ?? '').split(',').filter(Boolean) })
+      if (!data) return fail(400, 'drop the site\'s ITAC workbook on Records first')
+      if (q.format === 'csv') {
+        const rows = b === 'site' ? data.cost.byKind : b === 'plan' ? data.options.map((o: any) => ({ ...o, saved: undefined, kwh: o.saved.kwh, mmbtu: o.saved.mmbtu })) : data.rows.map((r: any) => ({ year: r.year, kwh: r.kwh, mmbtu: r.mmbtu, cost: r.cost.reference, costLow: r.cost.low, costHigh: r.cost.high, carbonT: r.carbonT, withPlanCost: r.withPlan?.cost ?? '', withPlanCarbonT: r.withPlan?.carbonT ?? '' }))
+        return download(tableCsv(rows), 'text/csv; charset=utf-8', `${b}.csv`)
+      }
+      return ok(data)
+    }
+  }
+  return fail(404, `no ${req.method} /api/w/${req.path.join('/')}`)
+}
+
+/** Run one request; a person's mistake comes back as a 400 with a sentence, never as a crash. */
+export async function handle(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
+  try {
+    return await route(ctx, req)
+  } catch (e) {
+    if (e instanceof WorkspaceError || e instanceof ModelError || e instanceof HeldReadingError) return fail(400, e.message)
+    if ((e as Error)?.message?.startsWith('[DecimalError]')) return fail(400, 'a number was not a number')
+    throw e
+  }
+}

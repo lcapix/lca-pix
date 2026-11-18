@@ -106,7 +106,8 @@ export function convert(q: Dec, from: string, to: string, item: Item): Converted
   return { problem: `${from} cannot be expressed in ${to}` }
 }
 
-function applyChanges(model: Model, changes: Change[]): Model {
+/** The model with a change list applied (a copy; the base is never edited). Saving a draft makes this the next version. */
+export function applyChanges(model: Model, changes: Change[]): Model {
   if (!changes.length) return model
   const m: Model = structuredClone(model)
   const findInput = (id: string) => {
@@ -133,7 +134,8 @@ function applyChanges(model: Model, changes: Change[]): Model {
       const [moved] = op.inputs.splice(i, 1)
       findOp(c.operationId).inputs.push(moved)
     } else if (c.kind === 'input.add') {
-      findOp(c.operationId).inputs.push(c.input)
+      // Copies: a change is applied again and again (every draft preview), and must never be edited by its own apply.
+      findOp(c.operationId).inputs.push(structuredClone(c.input))
     } else if (c.kind === 'input.remove') {
       const { op, i } = findInput(c.inputId)
       op.inputs.splice(i, 1)
@@ -145,7 +147,20 @@ function applyChanges(model: Model, changes: Change[]): Model {
       const it = m.items[c.itemId]
       it.factors = [c.factor, ...it.factors.filter((f) => f.rule !== c.factor.rule)]
     } else if (c.kind === 'operation.add') {
-      m.recipes[c.recipeId].operations.push(c.operation)
+      m.recipes[c.recipeId].operations.push(structuredClone(c.operation))
+      m.recipes[c.recipeId].operations.sort((a, b) => a.seq - b.seq)
+    } else if (c.kind === 'item.add') {
+      if (!m.items[c.item.id]) m.items[c.item.id] = structuredClone(c.item)
+    } else if (c.kind === 'operation.update') {
+      Object.assign(findOp(c.operationId), c.patch)
+      for (const r of Object.values(m.recipes)) r.operations.sort((a, b) => a.seq - b.seq)
+    } else if (c.kind === 'operation.remove') {
+      for (const r of Object.values(m.recipes)) {
+        const i = r.operations.findIndex((o) => o.id === c.operationId)
+        if (i < 0) continue
+        if (r.operations[i].inputs.length) throw new ModelError(`operation ${c.operationId} still consumes inputs: move or remove them first`)
+        r.operations.splice(i, 1)
+      }
     }
   }
   return m
