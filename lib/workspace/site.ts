@@ -1,8 +1,10 @@
 /**
- * Site (stage E, M3 of the finish plan): "What does this site cost and emit, and what are we missing?" From the site's
- * ITAC record: emissions by scope (scope 2 by location and by market, side by side), energy by carrier, cost by kind
- * and its share of sales, coverage with what each gap blocks, peers of the same industry in the ITAC database, and
- * reconciliation of the records against what the products carry, with a named "not allocated" line.
+ * Site (stage E, M3 of the finish plan; on Books since plan 08's P2): "What does this site cost and emit, and what are
+ * we missing?" From the year's posted utility bills (ws.site.record, built by lib/workspace/site-books.ts) and V2's
+ * emission run (ws.site.emissions): emissions by scope (scope 2 by location and by market, side by side), energy by
+ * carrier, cost by kind and its share of sales, coverage with what each gap blocks, peers of the same industry, and
+ * reconciliation of the records against what the products carry, with a named "not allocated" line. An ITAC record,
+ * when the company has one, is only evidence: the plant facts no bill states (sales, production level and hours).
  */
 import Decimal from 'decimal.js'
 import { priceSheet } from '@/lib/costing/should-cost'
@@ -18,14 +20,32 @@ const money = (cents: number | null) => D(cents ?? 0).div(100)
 
 export interface Peers { naics: number | string | null; plants: number; energyShareOfSalesMedian: string | null; source: string }
 
+/**
+ * The site's factors as V2's emission run applied them (its kg over the year's kWh and MMBtu): grid electricity
+ * location-based and market-based, and natural gas. With no run yet (no bills), the cited site factors.
+ */
+export function siteFactors(ws: Workspace) {
+  const rec = ws.site.record, em = ws.site.emissions
+  const s = (code: string) => rec?.streams.find((x) => x.code === code)
+  const kwh = D(s('EC')?.usage ?? 0), mmbtu = D(s('E2')?.usage ?? 0)
+  const per = (kg: string | undefined, q: Decimal) => (kg != null && q.gt(0) ? D(kg).div(q) : null)
+  return {
+    grid: { value: per(em?.scope2LocationKg, kwh) ?? D(SITE_FACTORS.gridLocation.value), label: em?.sources.scope2Location ?? SITE_FACTORS.gridLocation.source.label },
+    market: { value: per(em?.scope2MarketKg, kwh) ?? D(SITE_FACTORS.gridResidual.value), label: em?.sources.scope2Market ?? SITE_FACTORS.gridResidual.source.label },
+    gas: { value: per(em?.scope1Kg, mmbtu) ?? D(SITE_FACTORS.naturalGas.value), label: em?.sources.scope1 ?? SITE_FACTORS.naturalGas.source.label },
+  }
+}
+
 export function siteAnswer(ws: Workspace) {
-  const rec = ws.site.itac
+  const rec = ws.site.record
   if (!rec) return null
   const s = (code: string) => rec.streams.find((x) => x.code === code)
   const kwh = D(s('EC')?.usage ?? 0), mmbtu = D(s('E2')?.usage ?? 0)
-  const scope1 = mmbtu.times(SITE_FACTORS.naturalGas.value)
-  const scope2Location = kwh.times(SITE_FACTORS.gridLocation.value)
-  const scope2Market = kwh.times(SITE_FACTORS.gridResidual.value)
+  const f = siteFactors(ws)
+  const em = ws.site.emissions
+  const scope1 = em ? D(em.scope1Kg) : mmbtu.times(f.gas.value)
+  const scope2Location = em ? D(em.scope2LocationKg) : kwh.times(f.grid.value)
+  const scope2Market = em ? D(em.scope2MarketKg) : kwh.times(f.market.value)
   const energyCost = rec.streams.reduce((a, x) => a.plus(money(x.costCents)), D(0))
   const sales = money(Number(rec.plant.salesCents.value ?? 0))
   const mwhGas = mmbtu.times(KWH_PER_MMBTU).div(1000)
@@ -37,11 +57,13 @@ export function siteAnswer(ws: Workspace) {
       scope1Kg: scope1.toFixed(1), scope2LocationKg: scope2Location.toFixed(1), scope2MarketKg: scope2Market.toFixed(1),
       totalLocationT: scope1.plus(scope2Location).div(1000).toFixed(2),
       trace: {
-        scope1: `${mmbtu} MMBtu natural gas (${s('E2')?.usageCell}) x ${SITE_FACTORS.naturalGas.value} kg/MMBtu (${SITE_FACTORS.naturalGas.source.label})`,
-        scope2Location: `${kwh} kWh (${s('EC')?.usageCell}) x ${SITE_FACTORS.gridLocation.value} kg/kWh (${SITE_FACTORS.gridLocation.source.label})`,
-        scope2Market: `${kwh} kWh x ${SITE_FACTORS.gridResidual.value} kg/kWh (${SITE_FACTORS.gridResidual.source.label}; no contracts, so the residual mix)`,
+        scope1: `${mmbtu} MMBtu natural gas (${s('E2')?.usageCell ?? 'no gas bills'}): ${f.gas.label}`,
+        scope2Location: `${kwh} kWh (${s('EC')?.usageCell ?? 'no electricity bills'}): ${f.grid.label}`,
+        scope2Market: `${kwh} kWh: ${f.market.label}`,
       },
       scope3: 'not counted: no purchases, waste or travel records yet',
+      // Never a silent zero: what V2's run could not count, and why (a bill line with no factor for its region, say).
+      uncounted: em?.uncounted ?? [],
     },
     energy: {
       electricityMWh: kwh.div(1000).toFixed(1), gasMWh: mwhGas.toFixed(1), totalMWh: kwh.div(1000).plus(mwhGas).toFixed(1),
@@ -53,6 +75,8 @@ export function siteAnswer(ws: Workspace) {
     },
     coverage: [
       { what: 'Energy (electricity, demand, fees, gas)', status: 'yes', from: rec.source.file },
+      ...(Number(rec.plant.salesCents.value ?? 0) > 0 ? [] : [{ what: 'Sales and production', status: 'missing', blocks: 'energy as a share of sales, and the costs per unit' }]),
+      ...((em?.uncounted ?? []).length ? [{ what: `Carbon of ${em!.uncounted.length} bill line(s)`, status: 'missing', blocks: em!.uncounted.map((u) => `${u.what}: ${u.reason}`).join('; ') }] : []),
       { what: 'Materials and purchases', status: 'missing', blocks: 'product carbon beyond energy; scope 3 purchased goods' },
       { what: 'Labour', status: 'missing', blocks: 'cost per unit beyond energy' },
       { what: 'Waste', status: 'missing', blocks: 'scope 3 waste' },
@@ -118,8 +142,9 @@ export interface SiteChange {
 }
 
 export function siteWhatIf(ws: Workspace, change: SiteChange) {
-  const rec = ws.site.itac
+  const rec = ws.site.record
   if (!rec) return null
+  const f = siteFactors(ws)
   const s = (code: string) => rec.streams.find((x) => x.code === code)
   const num = (v: string | undefined, what: string) => {
     if (v == null || String(v).trim() === '') return null
@@ -133,11 +158,13 @@ export function siteWhatIf(ws: Workspace, change: SiteChange) {
   const gPrice = num(change.gasPerMMBtu, 'the gas price')
   const units0 = D(rec.plant.productionLevel.value ?? 0)
   const units1 = num(change.unitsPerYear, 'units a year') ?? units0
-  if (units1.lte(0) || units0.lte(0)) throw new WorkspaceError('units a year must be more than zero')
+  // A tariff or supplier what-if needs no production figure; a volume what-if scales from the record's (no bill states it).
+  if (change.unitsPerYear != null && units0.lte(0)) throw new WorkspaceError('the site states no production level, so a volume what-if has nothing to scale from')
+  if (change.unitsPerYear != null && units1.lte(0)) throw new WorkspaceError('units a year must be more than zero')
   const fValue = num(change.electricityFactor?.value, 'the supplier factor')
   const fSource = change.electricityFactor?.source?.trim()
   if (fValue && !fSource) throw new WorkspaceError('a supplier factor needs where it comes from (its contract or certificate)')
-  const scale = units1.div(units0)
+  const scale = units0.gt(0) ? units1.div(units0) : D(1)
   const q = { kwh: D(s('EC')?.usage ?? 0), kwMonths: D(s('ED')?.usage ?? 0), mmbtu: D(s('E2')?.usage ?? 0) }
   const paid = (code: string) => { const x = s(code); return x?.usage ? money(x.costCents).div(x.usage) : D(0) }
   const side = (prices: { e: Decimal; d: Decimal; g: Decimal }, k: Decimal, factor: Decimal) => {
@@ -145,14 +172,14 @@ export function siteWhatIf(ws: Workspace, change: SiteChange) {
     const cost = kwh.times(prices.e).plus(kwm.times(prices.d)).plus(mmbtu.times(prices.g)).plus(money(s('EF')?.costCents ?? 0))
     const units = units0.times(k)
     return {
-      units: units.toFixed(0), kwh: kwh.toFixed(0), mmbtu: mmbtu.toFixed(0), cost: cost.toFixed(2), perUnit: cost.div(units).toFixed(4),
-      scope1T: mmbtu.times(SITE_FACTORS.naturalGas.value).div(1000).toFixed(2),
-      scope2LocationT: kwh.times(SITE_FACTORS.gridLocation.value).div(1000).toFixed(2),
+      units: units.toFixed(0), kwh: kwh.toFixed(0), mmbtu: mmbtu.toFixed(0), cost: cost.toFixed(2), perUnit: units.gt(0) ? cost.div(units).toFixed(4) : null,
+      scope1T: mmbtu.times(f.gas.value).div(1000).toFixed(2),
+      scope2LocationT: kwh.times(f.grid.value).div(1000).toFixed(2),
       scope2MarketT: kwh.times(factor).div(1000).toFixed(2),
     }
   }
   const now = { e: paid('EC'), d: paid('ED'), g: paid('E2') }
-  const residual = D(SITE_FACTORS.gridResidual.value)
+  const residual = f.market.value
   const before = side(now, D(1), residual)
   const after = side({ e: ePrice ?? now.e, d: dPrice ?? now.d, g: gPrice ?? now.g }, scale, fValue ?? residual)
   const changes: string[] = []

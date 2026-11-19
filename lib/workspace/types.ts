@@ -12,6 +12,7 @@ import type { ClassFactors } from '@/lib/intake/map'
 import type { Change, Item, Model } from '@/lib/model/types'
 import type { ItacRecord } from './itac'
 import type { Peers } from './site'
+import type { SiteEmissions } from './site-books'
 
 export interface WsFile {
   id: string
@@ -25,6 +26,8 @@ export interface WsFile {
   answers: Record<string, string>
   /** Products and records built from it. */
   usedBy: string[]
+  /** A file V2's readers know is held in the books as V2's own draft (a bill, credit memo or utility bill) until approved. */
+  books?: { becomes: string; status: string; postedId: number | null }
 }
 
 export interface ProductVersion {
@@ -61,15 +64,21 @@ export type PlanStatus = 'candidate' | 'approved' | 'in_progress' | 'completed' 
 
 export interface Workspace {
   version: 1
-  company: { name: string; plantId?: string }
+  company: { name: string; plantId?: string; discountRate?: string }
   files: WsFile[]
   library: Record<string, Item>
   classFactors: ClassFactors
   products: Product[]
-  site: { itac?: ItacRecord; itacFile?: string; peers?: Peers }
+  /**
+   * The site. record and emissions come from Books each load (lib/workspace/site-books.ts: the year's utility bills and V2's
+   * emission run); itac is the ITAC record kept as evidence with its reading (plant facts, recommendations), when there is one.
+   */
+  site: { itac?: ItacRecord; itacFile?: string; peers?: Peers; record?: ItacRecord; emissions?: SiteEmissions; year?: number }
   /** Plan statuses set by people, by option id (ITAC recommendations start at their recorded status). */
-  plan: { status: Record<string, PlanStatus> }
-  forecast: { years: number; outlook: 'reference' | 'low' | 'high' }
+  /** initiatives: V2's initiative summaries (listInitiatives), loaded each request; status: what people set, by option id. */
+  plan: { status: Record<string, PlanStatus>; initiatives?: any[] }
+  /** months: V2's next twelve months from the books (with the plan's changes done as a scenario), loaded for the forecast. */
+  forecast: { years: number; outlook: 'reference' | 'low' | 'high'; months?: any }
   /** Intake's per-layout answers (AnswerMemory), keyed company|layout|code. */
   memory: Record<string, string>
 }

@@ -218,13 +218,22 @@ export async function keepAndHold(
     read = null
   }
   if (!read) return { ...saved, draft: null }
+  const draft = await holdRead(conn, orgId, saved.document.document_id, read)
+  return { document: (await getOriginal(conn, orgId, saved.document.document_id))!, duplicate: false, draft }
+}
+
+/**
+ * Hold the draft a reader made of a kept document: the vendor matched by tax id then name, the document's total kept
+ * beside the lines (keepAndHold's second half; plan 08 P2 has the /w area hold its ledger files the same way).
+ */
+export async function holdRead(conn: Conn, orgId: number, documentId: number, read: NonNullable<ReturnType<typeof draftFrom>>): Promise<DraftRow> {
   const parties = await listParties(conn, orgId, 'vendor')
   const chosen = chooseVendor(
     parties.map((p) => ({ vendor_id: p.id, vendor_name: p.name, tax_id: p.tax_id })),
     { name: read.supplier_name, tax_id: read.supplier_tax_id },
   )
-  const draft = await holdDraft(conn, orgId, {
-    documentId: saved.document.document_id,
+  return holdDraft(conn, orgId, {
+    documentId,
     becomes: read.becomes,
     reader: read.reader,
     vendor_id: chosen.vendor_id,
@@ -242,7 +251,6 @@ export async function keepAndHold(
     },
     lines: read.lines,
   })
-  return { document: (await getOriginal(conn, orgId, saved.document.document_id))!, duplicate: false, draft }
 }
 
 /** One draft with its lines and what the document is, for the review screen. Null when it is not in these books. */

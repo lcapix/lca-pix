@@ -62,7 +62,7 @@ export function coverageGrid(ws: Workspace) {
     row.set(m, [...(row.get(m) ?? []), what])
   }
   const centres = new Set<string>([SITE, ...centreRates(ws).keys()])
-  const rec = ws.site.itac
+  const rec = ws.site.record
   const annual = new Set<string>()
   if (rec) {
     const fy = Number(rec.plant.fiscalYear.value)
@@ -117,7 +117,7 @@ export function ties(ws: Workspace) {
   // Item: what the records say one costs, against the model's roll.
   const recorded = new Map<string, { cost: number; ref: string }>()
   for (const f of stated(ws, 'item_master')) for (const l of f.result.read.lines) recorded.set(String(l.fields.name), { cost: Number(l.fields.unit_cost), ref: l.ref })
-  const site = ws.site.itac ? siteAnswer(ws) : null
+  const site = ws.site.record ? siteAnswer(ws) : null
   // Prices carry 8 places: a remainder under half the last place shown is no difference.
   const gap = (a: Decimal, b: Decimal) => { const d = a.minus(b); return d.abs().lt('0.00005') ? '0.0000' : d.toFixed(4) }
   const items = ws.products.map((p) => {
@@ -152,7 +152,7 @@ export function ties(ws: Workspace) {
 
   // Plant: every record against what the products carry.
   const plant: Array<{ what: string; records: string; model: string; notExplained: string; basis: string }> = []
-  if (site) plant.push({ what: 'Energy', records: site.reconciliation.records, model: site.reconciliation.allocated, notExplained: site.reconciliation.notAllocated, basis: `the ${ws.site.itac!.source.file} record against what the products carry for the year` })
+  if (site) plant.push({ what: 'Energy', records: site.reconciliation.records, model: site.reconciliation.allocated, notExplained: site.reconciliation.notAllocated, basis: `${ws.site.record!.source.file} against what the products carry for the year` })
   const withRates = centres.filter((c) => c.logged != null && c.model != null)
   if (withRates.length) {
     const sum = (k: 'logged' | 'model') => withRates.reduce((a, c) => a.plus(c[k] ?? 0), D(0))

@@ -255,11 +255,11 @@ export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
     out.push({ id: `pact:${p.id}`, productId: p.id, title: `${p.name}: PACT v${PACT_SPEC.version} footprint`, about: 'The product footprint a customer\'s system reads (PACT data exchange); asks what only you can state', formats: ['json'], ready: blocking.length === 0, needs: blocking })
   }
   const site = safe(() => siteAnswer(ws))
-  out.push({ id: 'site', title: 'Site: emissions, energy and cost', about: 'Scope 1 and 2 (location and market), energy by carrier, cost per unit, coverage', formats: ['json', 'csv'], ready: !!site, needs: site ? [] : ['the site\'s ITAC record (drop the ITAC workbook on Records)'] })
+  out.push({ id: 'site', title: 'Site: emissions, energy and cost', about: 'Scope 1 and 2 (location and market), energy by carrier, cost per unit, coverage', formats: ['json', 'csv'], ready: !!site, needs: site ? [] : ['the site\'s utility bills (drop them, or an ITAC workbook, on Records and post them)'] })
   const plan = safe(() => planAnswer(ws))
   out.push({ id: 'plan', title: 'Plan: changes, cost and savings', about: 'Every option with its status, payback, carbon and the budget choice', formats: ['json', 'csv'], ready: !!plan && plan.options.length > 0, needs: plan && plan.options.length ? [] : ['recommendations to plan from (the site\'s ITAC record)'] })
   const fc = safe(() => forecastAnswer(ws))
-  out.push({ id: 'forecast', title: 'Forecast: the coming years', about: 'Cost and carbon by year, with and without the chosen plan', formats: ['json', 'csv'], ready: !!fc, needs: fc ? [] : ['the site\'s ITAC record'] })
+  out.push({ id: 'forecast', title: 'Forecast: the coming years', about: 'Cost and carbon by year, with and without the chosen plan', formats: ['json', 'csv'], ready: !!fc, needs: fc ? [] : ['the site\'s utility bills in the books'] })
   return out
 }
 function safe<T>(f: () => T): T | null { try { return f() } catch (e) { if (e instanceof WorkspaceError) return null; throw e } }

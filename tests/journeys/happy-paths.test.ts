@@ -184,6 +184,14 @@ describe('happy path 4: the site from its DOE ITAC record', () => {
     expect(ok(await call(ctx, 'GET', `/files/${id}`)).result.asked.map((q: any) => q.code)).toEqual(['plant'])
     expect(ok(await call(ctx, 'GET', '/site')).empty).toBeTruthy()
     ok(await call(ctx, 'POST', `/files/${id}/answers`, { answers: { plant: 'WV0661' } }))
+    // ITAC is one importer (plan 08 P2): the year's energy is in Books as V2's utility bills on the facility's meters,
+    // $101,150 in all, linked to the workbook; the eleven recommendations are initiatives, the seven implemented completed.
+    const [books] = await query(ctx, `SELECT (SELECT count(*) FROM bills WHERE org_id = ? AND document_id IS NOT NULL) AS bills,
+                                             (SELECT sum(total) FROM bills WHERE org_id = ?) AS total,
+                                             (SELECT count(*) FROM meters WHERE org_id = ?) AS meters,
+                                             (SELECT count(*) FROM initiatives WHERE org_id = ?) AS initiatives,
+                                             (SELECT count(*) FROM initiatives WHERE org_id = ? AND status = 'completed') AS done`, Array(5).fill(ctx.orgId))
+    expect([Number(books.bills), Number(books.total).toFixed(2), Number(books.meters), Number(books.initiatives), Number(books.done)]).toEqual([2, '101150.00', 2, 11, 7])
     const s = ok(await call(ctx, 'GET', '/site'))
     expect([r(new Decimal(s.emissions.scope1Kg).div(1000), 1), r(new Decimal(s.emissions.scope2LocationKg).div(1000), 1), r(new Decimal(s.emissions.scope2MarketKg).div(1000), 1)]).toEqual(['204.2', '194.0', '194.4'])
     expect([s.energy.totalMWh, s.cost.energy, s.cost.shareOfSales]).toEqual(['1593.7', '101150.00', '5.06'])
@@ -225,14 +233,29 @@ describe('happy path 5: the plan and the forecast from the site record', () => {
 
     const f = ok(await call(ctx, 'GET', '/forecast'))
     const y1 = f.rows[0]
-    expect([r(y1.kwh, 0), r(y1.mmbtu, 0), y1.cost.reference, y1.carbonT]).toEqual(['450238', '3311', '95381', '362.92'])
+    // V2's method (Shreya, 2026-11-18): the seven done take their saved kWh, kW-months and MMBtu off the drivers at the
+    // plant's paid rates. V2's next twelve months from the books, with them as V2's own scenario: $95,386.32 and 362.92 t;
+    // year 1 is the same. The assessors' dollar savings ($5,769) would give $95,381. V2's forecast first gave $97,256.32:
+    // it repeated the changes' one-time implementation cost ($1,870, posted against their initiatives) every year (fixed).
+    const v2 = f.nextTwelveMonths
+    expect([v2.asOf, v2.scenario.initiatives, v2.scenario.notModelled.length, r(new Decimal(v2.year.kg_co2e).div(1000), 2), v2.year.cost]).toEqual(['2025-01-01', 7, 0, '362.92', '95386.32'])
+    expect([r(y1.kwh, 0), r(y1.mmbtu, 0), y1.cost.reference, y1.carbonT]).toEqual(['450238', '3311', r(v2.year.cost, 0), '362.92'])
     expect(f.prices).toMatch(/Annual Energy Outlook 2026/)
-    // Year 2 by hand from AEO2026 Table 3: the FY2024 cost after the done changes, its electricity share (EC + ED + EF
-    // over all energy: 78,053 / 101,150) moved by electricity 2026/2025 and the rest by natural gas 2026/2025.
-    const t = (c: 'reference' | 'low' | 'high', k: 'electricity' | 'gas', y: number) => new Decimal((aeo as any)[c][k][String(y)]).div((aeo as any).reference[k]['2025'])
-    const share = new Decimal(78053).div(101150), after = new Decimal(101150).minus(5769)
+    // By hand, from the site's streams and the plan's done changes: each carrier after them (electricity EC + ED + EF less
+    // saved kWh and kW-months at their paid rates; gas E2 less saved MMBtu at its rate), moved by its own AEO2026 Table 3
+    // index, year 2 (2026) over the reference's 2025.
+    const site = ok(await call(ctx, 'GET', '/site'))
+    const k = (code: string) => site.cost.byKind.find((x: any) => x.code === code)
+    const paid = (code: string) => new Decimal(k(code).cost).div(k(code).usage)
+    const doneOpts = p.options.filter((o: any) => o.status === 'completed')
+    const saved = (key: 'kwh' | 'kwMonths' | 'mmbtu') => doneOpts.reduce((a: Decimal, o: any) => a.plus(o.saved[key]), new Decimal(0))
+    const elec = ['EC', 'ED', 'EF'].reduce((a, c) => a.plus(k(c).cost), new Decimal(0)).minus(saved('kwh').times(paid('EC'))).minus(saved('kwMonths').times(paid('ED')))
+    const gas = new Decimal(k('E2').cost).minus(saved('mmbtu').times(paid('E2')))
+    // V2 rounds each month to the cent before adding them: the year by hand is within 12 half-cents ($0.06) of it.
+    expect(elec.plus(gas).minus(v2.year.cost).abs().lte('0.06'), `by hand ${elec.plus(gas).toFixed(4)} against V2's ${v2.year.cost}`).toBe(true)
+    const t = (c: 'reference' | 'low' | 'high', kind: 'electricity' | 'gas', y: number) => new Decimal((aeo as any)[c][kind][String(y)]).div((aeo as any).reference[kind]['2025'])
     for (const c of ['reference', 'low', 'high'] as const) {
-      const byHand = after.times(share.times(t(c, 'electricity', 2026)).plus(new Decimal(1).minus(share).times(t(c, 'gas', 2026))))
+      const byHand = elec.times(t(c, 'electricity', 2026)).plus(gas.times(t(c, 'gas', 2026)))
       expect([c, f.rows[1].cost[c]]).toEqual([c, byHand.toFixed(0)])
     }
     const f2 = ok(await call(ctx, 'GET', `/forecast?chosen=${p.byCarbon.best.ids.join(',')}`))
@@ -321,5 +344,26 @@ describe('happy path 8: the stage Z EPD, read whole and confirmed as read, puts 
     expect([set.factor.value, set.factor.perUnit, set.factor.rule]).toEqual(['1.4', 'kg', 'supplier'])
     const after = ok(await call(ctx, 'GET', `/products/${bracket}`)).answer.saved
     expect([r(new Decimal(before.kg).minus(after.kg), 3), after.cost]).toEqual(['0.416', before.cost])
+  })
+})
+
+describe('happy path 9 (plan 08 P2): a company with no ITAC record, its site from its bills', () => {
+  it("the Green Button bill is held as V2's utility-bill draft, posted on approval to the meter the person names: $68.27 for 347 kWh", async () => {
+    const ctx = await company('Bills only company')
+    const id = await drop(ctx, path.join(ROOT, 'tests/fixtures/standards/green-button-usage-summary-example.xml'))
+    const held = ok(await call(ctx, 'GET', `/files/${id}`)).file
+    expect([held.kind, held.books]).toEqual(['utility_bill', { becomes: 'utility_bill', status: 'held', postedId: null }])
+    // V2's approve wants the meter the bill is for; nothing is posted until the person says.
+    expect((await call(ctx, 'POST', `/files/${id}/post`, {})).status).toBe(400)
+    const posted = ok(await call(ctx, 'POST', `/files/${id}/post`, { vendor: 'Green Button example utility', meter: { service_kind: 'electricity', unit: 'kWh' } }))
+    expect(posted.file.books.status).toBe('approved')
+    const [bill] = await query(ctx, `SELECT b.total, (SELECT sum(quantity) FROM bill_lines l WHERE l.bill_id = b.bill_id AND l.unit = 'kWh') AS kwh FROM bills b WHERE b.org_id = ?`, [ctx.orgId])
+    expect([Number(bill.total).toFixed(2), Number(bill.kwh)]).toEqual(['68.27', 347])
+    // Site from the bill alone (no ITAC record): energy and cost from Books, emissions from V2's run.
+    const s = ok(await call(ctx, 'GET', '/site'))
+    expect([s.cost.energy, s.energy.electricityMWh, s.cost.byKind.map((k: any) => `${k.code} ${k.cost}`)]).toEqual(['68.27', '0.3', ['EC 56.52', 'EF 11.75']])
+    // The site has no grid region yet, so V2's run leaves its kWh uncounted, and Site says so: never a silent zero.
+    expect(s.emissions.uncounted.length).toBeGreaterThan(0)
+    expect(s.coverage.find((c: any) => /^Carbon of/.test(c.what))?.status).toBe('missing')
   })
 })

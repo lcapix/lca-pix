@@ -19,11 +19,23 @@
  */
 import Decimal from 'decimal.js'
 import type { PoolConnection } from '@/lib/db'
+import { keepOriginal } from '@/lib/books/document-store'
+import { approveDraft, holdRead } from '@/lib/books/drafts'
+import { draftFrom } from '@/lib/books/read-invoice'
+import { setUpBooks } from '@/lib/ledger/setup'
+import { fiscalYearOf, openFiscalYear } from '@/lib/ledger/books'
+import { runEmissions } from '@/lib/carbon/emissions'
+import { addParty } from '@/lib/ledger/payables'
 import { seedSite } from '@/lib/ledger/sites'
 import { OPEN_START } from '@/lib/model/store'
 import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
-import { handle, type ApiRequest, type ApiResponse } from './api'
+import { handle, type ApiRequest, type ApiResponse, type BooksHooks } from './api'
 import { fileState, WorkspaceError } from './files'
+import { importItac, superIdOf } from './itac-import'
+import { listInitiatives } from '@/lib/projects/initiatives'
+import { scenarioFromInitiatives } from '@/lib/forecast/plans'
+import { forecast as v2Forecast } from '@/lib/forecast/project'
+import { siteFromBooks } from './site-books'
 import { CLASS_FACTORS, LIBRARY_ITEMS } from './library'
 import type { WorkspaceStore } from './store'
 import type { PlanStatus, Product, ProductVersion, Workspace, WsFile } from './types'
@@ -85,10 +97,6 @@ const recipeKey = (r: Recipe) =>
 const inputKey = (i: Input) => [i.id, i.itemId, i.label, i.kind, num(i.quantity), i.unit, i.source, i.placed ?? null]
 
 const KIND_DOC: Record<string, string> = { utility_bill: 'utility_bill', bank_statement: 'bank_statement', waste_manifest: 'manifest' }
-const MEDIA: Record<string, string> = {
-  pdf: 'application/pdf', csv: 'text/csv', json: 'application/json', jsonl: 'application/jsonl', xml: 'application/xml', txt: 'text/plain',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
-}
 
 // ---- what a load knows about the rows behind the view --------------------------------------------------------------
 
@@ -99,21 +107,29 @@ interface RecipeRow { recipeId: number; content: string; createdOn: string; from
 interface ProductMeta { itemId: number; revision: number; scenarioId: number | null; items: Map<string, ItemRow>; recipes: Map<string, RecipeRow> }
 export interface Meta {
   library: Map<string, ItemRow>
-  files: Map<string, { documentId: number; draftId: number; reading: string; status: string }>
+  /** ledger: the row is V2's own draft (a bill, credit memo or utility bill); its status is V2's (held until approved). */
+  files: Map<string, { documentId: number; draftId: number; reading: string; status: string; ledger: boolean }>
   products: Map<string, ProductMeta>
 }
 
 // ---- loading -----------------------------------------------------------------------------------------------------
 
-/** A company's first visit: its settings row and the cited Library (as /w always started). */
+/**
+ * A company's first visit: its books set up as V2 sets them up (setUpBooks: chart, site, accounts, factors, this
+ * year's periods) and the cited Library, as /w always started.
+ */
 async function ensureCompany(conn: Conn, orgId: number) {
   await conn.query(`INSERT INTO org_settings (org_id) VALUES (?) ON CONFLICT (org_id) DO NOTHING`, [orgId])
-  const seeded = async () => Number((await q(conn, `SELECT count(*) AS n FROM stock_items WHERE org_id = ? AND library`, [orgId]))[0].n) > 0
-  if (await seeded()) return
-  // A first visit's page and layout ask at once: one seeds the Library, the other waits for it (a lock held to commit).
+  const ready = async () =>
+    Number((await q(conn, `SELECT (SELECT count(*) FROM stock_items WHERE org_id = ? AND library) * (SELECT count(*) FROM gl_accounts WHERE org_id = ?) AS n`, [orgId, orgId]))[0].n) > 0
+  if (await ready()) return
+  // A first visit's page and layout ask at once: one sets the company up, the other waits for it (a lock held to commit).
   await conn.query(`SELECT pg_advisory_xact_lock(7235, ?)`, [orgId])
-  if (await seeded()) return
-  for (const item of Object.values(LIBRARY_ITEMS)) await insertItem(conn, orgId, item.id, item, true)
+  if (await ready()) return
+  await setUpBooks(conn as any, orgId)
+  if (!Number((await q(conn, `SELECT count(*) AS n FROM stock_items WHERE org_id = ? AND library`, [orgId]))[0].n)) {
+    for (const item of Object.values(LIBRARY_ITEMS)) await insertItem(conn, orgId, item.id, item, true)
+  }
 }
 
 interface ItemsLoaded {
@@ -265,7 +281,7 @@ function productModel(key: string, items: ItemsLoaded, recipes: RecipesLoaded, o
 /** The company's view, and what the rows behind it are. `history` names the product whose earlier versions to work out. */
 export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?: string } = {}): Promise<{ ws: Workspace; meta: Meta }> {
   await ensureCompany(conn, orgId)
-  const [org] = await q(conn, `SELECT o.org_name, s.forecast_years, s.outlook_case, s.itac_plant FROM organizations o JOIN org_settings s ON s.org_id = o.org_id WHERE o.org_id = ?`, [orgId])
+  const [org] = await q(conn, `SELECT o.org_name, s.forecast_years, s.outlook_case, s.itac_plant, s.discount_rate::text AS discount_rate FROM organizations o JOIN org_settings s ON s.org_id = o.org_id WHERE o.org_id = ?`, [orgId])
   const items = await loadItems(conn, orgId)
   const recipes = await loadRecipes(conn, orgId)
   const meta: Meta = { library: new Map(), files: new Map(), products: new Map() }
@@ -288,8 +304,8 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   )
   for (const r of await q(
     conn,
-    `SELECT d.document_id, d.content_hash, d.file_name, d.received_at, f.size_bytes, r.draft_id, r.status, r.reading
-       FROM documents d JOIN document_drafts r ON r.document_id = d.document_id AND r.org_id = d.org_id AND r.becomes = 'reading'
+    `SELECT d.document_id, d.content_hash, d.file_name, d.received_at, f.size_bytes, r.draft_id, r.status, r.reading, r.becomes, r.posted_id
+       FROM documents d JOIN document_drafts r ON r.document_id = d.document_id AND r.org_id = d.org_id AND r.reading IS NOT NULL
        LEFT JOIN document_files f ON f.document_id = d.document_id AND f.org_id = d.org_id
       WHERE d.org_id = ? ORDER BY d.document_id`,
     [orgId],
@@ -300,10 +316,15 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
       id, name: r.file_name ?? id, sha256: r.content_hash, bytes: Number(r.size_bytes ?? 0), addedAt: iso(r.received_at), result: reading.result,
       answers: answers.get(Number(r.draft_id)) ?? {},
       usedBy: [...new Set(uses.filter((u) => Number(u.document_id) === Number(r.document_id)).map((u) => u.product_key as string))],
+      ...(r.becomes !== 'reading' ? { books: { becomes: r.becomes, status: r.status, postedId: r.posted_id == null ? null : Number(r.posted_id) } } : {}),
     })
     if (reading.itac) site = { itac: reading.itac, itacFile: id, ...(reading.peers ? { peers: reading.peers } : {}) }
-    meta.files.set(id, { documentId: Number(r.document_id), draftId: Number(r.draft_id), reading: JSON.stringify(reading), status: r.status })
+    meta.files.set(id, { documentId: Number(r.document_id), draftId: Number(r.draft_id), reading: JSON.stringify(reading), status: r.status, ledger: r.becomes !== 'reading' })
   }
+
+  // The site from Books: the year's posted utility bills and V2's emission run (ITAC, when there is one, only as evidence).
+  const books = await siteFromBooks(conn, orgId, site.itac ?? null)
+  if (books) site = { ...site, record: books.record, emissions: books.emissions, year: books.year }
 
   // Products: their own models, versions, drafts, positions, files and answers.
   const products: Product[] = []
@@ -338,16 +359,21 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
     meta.products.set(key, { itemId, revision: Number(r.revision), scenarioId: scenario ? Number(scenario.scenario_id) : null, ...latest.meta })
   }
 
+  // Plan statuses: the initiatives' (V2's), keyed back to the plan's option ids (itac-<number>) for the site's plant.
   const status: Record<string, PlanStatus> = {}
-  for (const i of await q(conn, `SELECT itac_ref, status FROM initiatives WHERE org_id = ? AND itac_ref IS NOT NULL`, [orgId])) status[i.itac_ref] = i.status
+  const plant = site.itac?.plant.id ?? org.itac_plant ?? null
+  for (const i of await q(conn, `SELECT itac_ref, status FROM initiatives WHERE org_id = ? AND itac_ref IS NOT NULL`, [orgId])) {
+    const ref = String(i.itac_ref)
+    status[plant && ref.startsWith(plant) && /^\d+$/.test(ref.slice(plant.length)) ? `itac-${Number(ref.slice(plant.length))}` : ref] = i.status
+  }
   const memory: Record<string, string> = {}
   for (const m of await q(conn, `SELECT layout, code, answer FROM intake_layout_answers WHERE org_id = ?`, [orgId])) memory[`company|${m.layout}|${m.code}`] = m.answer
 
   const ws: Workspace = {
     version: 1,
-    company: { name: org.org_name, ...(org.itac_plant ? { plantId: org.itac_plant } : {}) },
+    company: { name: org.org_name, ...(org.itac_plant ? { plantId: org.itac_plant } : {}), ...(org.discount_rate != null ? { discountRate: num(org.discount_rate)! } : {}) },
     files, library, classFactors: structuredClone(CLASS_FACTORS), products, site,
-    plan: { status }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, memory,
+    plan: { status, initiatives: await listInitiatives(conn as any, orgId, today()) }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, memory,
   }
   return { ws, meta }
 }
@@ -732,6 +758,20 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
     let known = meta.files.get(f.id)
     if (!known) {
       const documentId = docId(f.id)
+      // A file V2's own readers know (Green Button, UBL, Peppol, Factur-X) is held as V2's draft, posted by V2's approve.
+      const [kept] = await q(conn, `SELECT recognised, bytes FROM document_files WHERE org_id = ? AND document_id = ?`, [orgId, documentId])
+      let read: ReturnType<typeof draftFrom> = null
+      try { read = kept ? draftFrom(kept.recognised, Buffer.from(kept.bytes)) : null } catch { read = null }
+      if (read) {
+        const held = await holdRead(conn as any, orgId, documentId, read)
+        await conn.query(`UPDATE document_drafts SET intake_kind = ?, reading = ? WHERE org_id = ? AND draft_id = ?`, [String(f.result.kind.value).slice(0, 24), reading, orgId, held.draft_id])
+        known = { documentId, draftId: Number(held.draft_id), reading, status: 'held', ledger: true }
+        meta.files.set(f.id, known)
+        f.books = { becomes: read.becomes, status: 'held', postedId: null }
+      }
+    }
+    if (!known) {
+      const documentId = docId(f.id)
       const draftId = await ins(
         conn,
         `INSERT INTO document_drafts (org_id, document_id, becomes, status, reader, intake_kind, reading, decided_by, decided_at)
@@ -740,8 +780,10 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
       )
       const kind = KIND_DOC[String(f.result.kind.value)]
       if (kind) await conn.query(`UPDATE documents SET doc_kind = ? WHERE org_id = ? AND document_id = ?`, [kind, orgId, documentId])
-      known = { documentId, draftId, reading: '', status: '' }
+      known = { documentId, draftId, reading: '', status: '', ledger: false }
       meta.files.set(f.id, known)
+    } else if (known.ledger) {
+      if (known.reading !== reading) await conn.query(`UPDATE document_drafts SET intake_kind = ?, reading = ? WHERE org_id = ? AND draft_id = ?`, [String(f.result.kind.value).slice(0, 24), reading, orgId, known.draftId])
     } else if (known.reading !== reading || known.status !== status) {
       await conn.query(
         `UPDATE document_drafts SET status = ?, intake_kind = ?, reading = ?,
@@ -759,6 +801,17 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
          ON CONFLICT (draft_id, code) DO UPDATE SET answer = EXCLUDED.answer, answered_by = EXCLUDED.answered_by, answered_at = now()`,
         [known.draftId, orgId, code.slice(0, 60), answer, userId],
       )
+    }
+  }
+
+  // ITAC is one importer (P2): the first time a confirmed record is in the view, it goes into Books once (facility,
+  // meters, the year's utility bills, the recommendations as initiatives); its reading's draft records what it posted.
+  if (after.site.itac && after.site.itacFile) {
+    const known = meta.files.get(after.site.itacFile)
+    const [draft] = known ? await q(conn, `SELECT posted_id FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId]) : []
+    if (known && draft && draft.posted_id == null) {
+      const out = await importItac(conn, orgId, userId, after.site.itac, known.documentId)
+      await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [out.facilityId, orgId, known.draftId])
     }
   }
 
@@ -786,15 +839,18 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
   const rec = after.site.itac
   for (const [ref, status] of Object.entries(after.plan.status)) {
     if (before.plan.status[ref] === status) continue
+    if (/^i\d+$/.test(ref)) { await conn.query(`UPDATE initiatives SET status = ? WHERE org_id = ? AND initiative_id = ?`, [status, orgId, Number(ref.slice(1))]); continue }
     const n = ref.replace(/^itac-/, '')
     const r = rec?.recommendations.find((x) => String(x.number) === n)
     const plant = rec?.plant.id ?? after.company.plantId ?? 'site'
+    // The recommendation is an initiative V2's loadItac made on import (itac_ref is ITAC's own id); its status is set.
+    const superId = rec ? superIdOf(rec.plant.id, Number(n)) : ref
+    if (await run(conn, `UPDATE initiatives SET status = ? WHERE org_id = ? AND itac_ref = ?`, [status, orgId, superId.slice(0, 20)])) continue
     await conn.query(
       `INSERT INTO initiatives (org_id, facility_id, initiative_name, kind, status, source, itac_ref, description, created_by)
-       VALUES (?, ?, ?, 'improvement', ?, ?, ?, ?, ?)
-       ON CONFLICT (org_id, itac_ref) DO UPDATE SET status = EXCLUDED.status`,
+       VALUES (?, ?, ?, 'improvement', ?, ?, ?, ?, ?)`,
       [orgId, await firstFacility(conn, orgId), `ITAC ${plant} recommendation ${n}`.slice(0, 200), status, `DOE ITAC ${plant}, recommendation ${n}`.slice(0, 255),
-       ref.slice(0, 20), r ? `ARC ${r.arc}`.slice(0, 500) : null, userId],
+       superId.slice(0, 20), r ? `ARC ${r.arc}`.slice(0, 500) : null, userId],
     )
   }
 }
@@ -803,14 +859,11 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
 
 export function sqlStore(conn: Conn, orgId: number, userId: number): WorkspaceStore {
   return {
-    async putBytes(org: number, sha256: string, name: string, bytes: Buffer) {
-      if ((await q(conn, `SELECT 1 AS ok FROM documents WHERE org_id = ? AND content_hash = ?`, [org, sha256])).length) {
-        throw new WorkspaceError(`${name}: this exact file is in the company's records already, and nothing is counted twice`)
-      }
-      const id = await ins(conn, `INSERT INTO documents (org_id, doc_kind, content_hash, file_name, uploaded_by) VALUES (?, 'other', ?, ?, ?)`, [org, sha256, name.slice(0, 255), userId])
-      const ext = name.toLowerCase().split('.').pop() ?? ''
-      await conn.query(`INSERT INTO document_files (document_id, org_id, media_type, size_bytes, bytes) VALUES (?, ?, ?, ?, ?)`, [id, org, MEDIA[ext] ?? 'application/octet-stream', bytes.length, bytes])
-      return `d${id}`
+    // The bytes are kept as V2 keeps any original (keepOriginal: recognised, hashed, one document per content).
+    async putBytes(org: number, _sha256: string, name: string, bytes: Buffer) {
+      const kept = await keepOriginal(conn as any, org, userId, { name, bytes })
+      if (kept.duplicate) throw new WorkspaceError(`${name}: this exact file is in the company's records already, and nothing is counted twice`)
+      return `d${kept.document.document_id}`
     },
     async getBytes(org: number, sha256: string) {
       const [r] = await q(conn, `SELECT f.bytes FROM document_files f JOIN documents d ON d.document_id = f.document_id AND d.org_id = f.org_id WHERE d.org_id = ? AND d.content_hash = ?`, [org, sha256])
@@ -826,8 +879,53 @@ export function sqlStore(conn: Conn, orgId: number, userId: number): WorkspaceSt
 export async function serveWorkspace(conn: Conn, orgId: number, userId: number, req: ApiRequest): Promise<ApiResponse> {
   const history = req.path[0] === 'products' && req.path[1] ? req.path[1] : undefined
   const { ws, meta } = await loadWorkspace(conn, orgId, { history })
+  // The forecast's next twelve months are V2's (lib/forecast/project.ts) from the books, after the year the site's
+  // records cover, with the plan's changes done as one scenario of V2's (their planned savings lower the drivers).
+  if (ws.site.year != null && (req.path[0] === 'forecast' || (req.path[0] === 'reports' && req.path[1] === 'forecast'))) {
+    const done = (ws.plan.initiatives ?? []).filter((i: any) => i.status === 'completed').map((i: any) => Number(i.initiative_id))
+    const sc = await scenarioFromInitiatives(conn as any, orgId, userId, {
+      initiative_ids: done, scenario_name: 'Plan: the changes done', description: "The plan's completed initiatives' planned savings, kept in step with their statuses (lib/workspace/sql.ts)",
+    })
+    const asOf = `${ws.site.year + 1}-01-01`
+    const f = await v2Forecast(conn as any, orgId, { as_of: asOf, scenario_id: sc.scenario_id })
+    ws.forecast.months = {
+      asOf, history: f.history, note: f.note, months: f.totals.months, year: f.totals.year, byAccount: f.by_account,
+      scenario: { id: sc.scenario_id, name: 'Plan: the changes done', initiatives: done.length, notModelled: sc.not_modelled },
+    }
+  }
   const before = structuredClone(ws)
-  const out = await handle({ ws, store: sqlStore(conn, orgId, userId), orgId }, req)
+  const books: BooksHooks = {
+    async post(fileId, body) {
+      const known = meta.files.get(fileId)
+      if (!known?.ledger) throw new WorkspaceError(`${fileId} is not a bill the books hold for approval`)
+      const [d] = await q(conn, `SELECT becomes, status, vendor_id, meter_id, header_from FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
+      if (d.status !== 'held') throw new WorkspaceError(`${fileId} is ${d.status} already`)
+      if (d.vendor_id == null) {
+        const header = typeof d.header_from === 'string' ? JSON.parse(d.header_from) : d.header_from ?? {}
+        const name = String(body?.vendor ?? header?.supplier?.text ?? '').trim().slice(0, 200)
+        if (!name) throw new WorkspaceError('say who the bill is from (a vendor name)')
+        const [v] = await q(conn, `SELECT vendor_id FROM vendors WHERE org_id = ? AND vendor_name = ?`, [orgId, name])
+        const vendorId = v ? Number(v.vendor_id) : Number((await addParty(conn as any, orgId, 'vendor', { name })).id)
+        await conn.query(`UPDATE document_drafts SET vendor_id = ? WHERE org_id = ? AND draft_id = ?`, [vendorId, orgId, known.draftId])
+      }
+      if (d.becomes === 'utility_bill' && d.meter_id == null) {
+        const kind = String(body?.meter?.service_kind ?? '').trim(), unit = String(body?.meter?.unit ?? '').trim()
+        if (!kind || !unit) throw new WorkspaceError('say which meter the bill is for: its service (electricity, naturalGas, water) and unit (kWh, MMBtu, m3)')
+        const facility = await firstFacility(conn, orgId)
+        const [m] = await q(conn, `SELECT meter_id FROM meters WHERE org_id = ? AND facility_id = ? AND service_kind = ? AND unit = ?`, [orgId, facility, kind, unit])
+        const meterId = m ? Number(m.meter_id) : await ins(conn, `INSERT INTO meters (org_id, facility_id, service_kind, unit) VALUES (?, ?, ?, ?)`, [orgId, facility, kind.slice(0, 40), unit.slice(0, 20)])
+        await conn.query(`UPDATE document_drafts SET meter_id = ? WHERE org_id = ? AND draft_id = ?`, [meterId, orgId, known.draftId])
+      }
+      // A bill from a past year posts into that year: its periods are opened as V2 opens any (a closed year stays closed).
+      const [dated] = await q(conn, `SELECT bill_date::text AS d FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
+      if (dated?.d) await openFiscalYear(conn as any, orgId, await fiscalYearOf(conn as any, orgId, new Date(`${dated.d}T12:00:00Z`)))
+      const out = await approveDraft(conn as any, orgId, userId, known.draftId)
+      // A posted utility bill's emissions are run for its year (V2's run is incremental).
+      if (d.becomes === 'utility_bill' && dated?.d) await runEmissions(conn as any, orgId, userId, { period_from: `${dated.d.slice(0, 4)}-01-01`, period_to: `${dated.d.slice(0, 4)}-12-31` })
+      return { postedId: Number(out.posted_id) }
+    },
+  }
+  const out = await handle({ ws, store: sqlStore(conn, orgId, userId), orgId, books }, req)
   if (out.status >= 400) throw new WorkspaceRollback(out)
   if (out.changed) await persistWorkspace(conn, orgId, userId, before, ws, meta)
   return out

@@ -1,0 +1,101 @@
+/**
+ * The site from Books (plan 08, P2 step 4): what Site, the site what-ifs, Records' ties and the forecast read, built
+ * from the utility bills the company posted (an ITAC import's year, a Green Button bill, any other) and from V2's own
+ * carbon engine. Nothing here reads ITAC for energy, cost or carbon.
+ *   - The year: the latest year with utility bills (a person picks another on Site in P4).
+ *   - Streams: the year's bill lines by meter service and charge type, coded as ITAC codes them (EC electricity used,
+ *     ED demand, EF electricity fees and fixed charges, E2 natural gas), so the site's answer reads the same either way.
+ *   - Emissions: V2's facilityInventory over the year (scope 1; scope 2 location-based at the facility's eGRID region
+ *     and market-based at its residual mix or instruments), from the emissions V2 posted (runEmissions on import and
+ *     on each posted bill).
+ *   - Plant facts no bill states (sales, production level and hours, products): the ITAC record's, when the company
+ *     has one (kept as evidence with its reading); otherwise unknown, and Site says what that blocks.
+ */
+import type { PoolConnection } from '@/lib/db'
+import { facilityInventory } from '@/lib/carbon/emissions'
+import type { ItacFact, ItacRecord, ItacStream } from './itac'
+
+type Conn = PoolConnection
+
+async function q(conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> {
+  const [r] = await conn.query(sql, params)
+  return r as any[]
+}
+
+export interface SiteEmissions {
+  scope1Kg: string
+  scope2LocationKg: string
+  scope2MarketKg: string
+  /** Where V2's run took each figure from (factor sets and regions), as its inventory states them. */
+  sources: { scope1: string; scope2Location: string; scope2Market: string }
+  /** What has no carbon behind it, and why (V2's inventory: "never zero"). */
+  uncounted: Array<{ what: string; quantity: string | null; unit: string | null; reason: string }>
+}
+
+export interface SiteBooks {
+  year: number
+  /** The bills behind the year, for the trace. */
+  bills: number
+  record: ItacRecord
+  emissions: SiteEmissions
+}
+
+const CODE: Record<string, Record<string, string>> = {
+  electricity: { energy: 'EC', demand: 'ED', fee: 'EF', fixed: 'EF', tax: 'EF', other: 'EF', credit: 'EF' },
+  naturalGas: { energy: 'E2' },
+}
+const LABEL: Record<string, string> = { EC: 'Electricity used', ED: 'Electricity demand', EF: 'Electricity fees and fixed charges', E2: 'Natural gas' }
+
+/** The site's year from its posted utility bills, or null when it has none. */
+export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRecord | null): Promise<SiteBooks | null> {
+  const [latest] = await q(conn, `SELECT max(extract(year FROM bill_date))::int AS y FROM bills WHERE org_id = ? AND meter_id IS NOT NULL AND NOT is_void`, [orgId])
+  const year = latest?.y == null ? null : Number(latest.y)
+  if (year == null) return null
+  const from = `${year}-01-01`, to = `${year}-12-31`
+  const rows = await q(
+    conn,
+    `SELECT m.service_kind, coalesce(l.charge_type, 'other') AS charge_type, sum(l.amount)::text AS amount, sum(l.quantity) AS quantity, max(l.unit) AS unit,
+            count(DISTINCT b.bill_id)::int AS bills
+       FROM bills b JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
+       JOIN bill_lines l ON l.bill_id = b.bill_id AND l.org_id = b.org_id
+      WHERE b.org_id = ? AND NOT b.is_void AND b.bill_date BETWEEN ?::date AND ?::date
+      GROUP BY 1, 2 ORDER BY 1, 2`,
+    [orgId, from, to],
+  )
+  const [{ n: bills }] = await q(conn, `SELECT count(*)::int AS n FROM bills WHERE org_id = ? AND meter_id IS NOT NULL AND NOT is_void AND bill_date BETWEEN ?::date AND ?::date`, [orgId, from, to])
+  const byCode = new Map<string, ItacStream>()
+  for (const r of rows) {
+    const code = CODE[r.service_kind]?.[r.charge_type] ?? `${r.service_kind}:${r.charge_type}`
+    const s = byCode.get(code) ?? { code, label: LABEL[code] ?? `${r.service_kind} ${r.charge_type}`, costCents: 0, costCell: '', usage: null, usageUnit: null, usageCell: null }
+    s.costCents = Math.round((s.costCents ?? 0) + Number(r.amount) * 100)
+    const counted = code !== 'EF' && r.quantity != null
+    if (counted) { s.usage = (s.usage ?? 0) + Number(r.quantity); s.usageUnit = r.unit; s.usageCell = `${r.bills} bill(s) of ${year}, ${r.service_kind} ${r.charge_type}` }
+    s.costCell = `${r.bills} bill(s) of ${year}, ${r.service_kind} ${r.charge_type}`
+    byCode.set(code, s)
+  }
+  const [facility] = await q(conn, `SELECT facility_id, facility_name, naics_code, region_code FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
+  const fact = (value: number | string | null, unit = ''): ItacFact => ({ value, unit, cell: 'not in the books' })
+  const plant: ItacRecord['plant'] = evidence?.plant ?? {
+    id: facility?.facility_name ?? 'Site', fiscalYear: fact(year), naics: fact(facility?.naics_code ?? null), state: fact(null), products: fact(null),
+    salesCents: fact(null), employees: fact(null), plantAreaSqFt: fact(null), productionLevel: fact(null), productionHours: fact(null),
+  }
+  const record: ItacRecord = {
+    source: { name: 'Books: posted utility bills', url: '', file: evidence ? `${evidence.source.file}, entered as ${bills} utility bill(s)` : `${bills} utility bill(s) of ${year}` },
+    plant: { ...plant, fiscalYear: { ...plant.fiscalYear, value: year } },
+    streams: [...byCode.values()],
+    recommendations: evidence?.recommendations ?? [],
+  }
+  const inv = await facilityInventory(conn as any, orgId, { from, to })
+  const loc = inv.scope_2_location_based as any, mkt = inv.scope_2_market_based as any
+  const facLoc = (loc?.by_facility ?? [])[0], facMkt = (mkt?.by_facility ?? [])[0]
+  const emissions: SiteEmissions = {
+    scope1Kg: String(inv.scope_1.kg_co2e), scope2LocationKg: String(loc.kg_co2e), scope2MarketKg: String(mkt.kg_co2e),
+    sources: {
+      scope1: `V2's emission run for ${year}: fuels on the bills at the factor library's factors`,
+      scope2Location: `V2's emission run for ${year}: grid electricity at eGRID ${facLoc?.region ?? facility?.region_code ?? 'region not set'}`,
+      scope2Market: `V2's inventory for ${year}: ${facMkt?.rest?.basis ?? 'instruments and the residual mix'}${facMkt?.rest?.source ? ` (${facMkt.rest.source})` : ''}`,
+    },
+    uncounted: ((inv as any).uncounted ?? []).map((u: any) => ({ what: String(u.what), quantity: u.quantity == null ? null : String(u.quantity), unit: u.unit ?? null, reason: String(u.reason) })),
+  }
+  return { year, bills: Number(bills), record, emissions }
+}

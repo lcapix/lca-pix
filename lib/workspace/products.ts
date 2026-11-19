@@ -12,7 +12,7 @@ import type { Change, FactorValue, Input, Item, Model, Operation, ProductResult 
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
 import { fileById, statedResult, WorkspaceError } from './files'
 import type { ItacRecord } from './itac'
-import { SITE_FACTORS } from './library'
+import { siteFactors } from './site'
 import type { Product, Workspace } from './types'
 
 export const today = () => new Date().toISOString().slice(0, 10)
@@ -131,8 +131,12 @@ const itacSource = (rec: ItacRecord, what: string) => ({ label: `DOE ITAC ${rec.
  * FY record's recipe holds from the start of that year until a newer record replaces it (no end date).
  */
 export function productFromSite(ws: Workspace): Product {
-  const rec = ws.site.itac
-  if (!rec) throw new WorkspaceError('the site has no ITAC record yet: drop the ITAC workbook and answer which plant it is')
+  const rec = ws.site.record
+  if (!rec) throw new WorkspaceError('the site has no utility bills in the books yet: drop its bills or ITAC workbook on Records')
+  if (!(Number(rec.plant.productionLevel.value) > 0)) throw new WorkspaceError('the site states no production level (units a year), so there is no unit to put its energy on')
+  // The site's own factors as V2's run applied them, to the six places the cited factors keep.
+  const f = siteFactors(ws)
+  const factor = (x: { value: Decimal; label: string }, perUnit: string) => ({ value: x.value.toDecimalPlaces(6).toFixed(), perUnit, source: { label: x.label, kind: 'published' as const }, rule: 'global' as const })
   const stream = (code: string) => rec.streams.find((s) => s.code === code)
   const paid = (code: string) => {
     const s = stream(code)!
@@ -143,7 +147,7 @@ export function productFromSite(ws: Workspace): Product {
   const inputs: Input[] = []
   const ec = stream('EC'), ed = stream('ED'), e2 = stream('E2'), ef = stream('EF')
   if (ec?.usage) {
-    items.electricity = { id: 'electricity', name: 'Electricity', category: 'energy', prices: [{ value: paid('EC'), perUnit: 'kWh', source: itacSource(rec, `electricity paid ($${ec.costCents! / 100} / ${ec.usage} kWh)`) }], factors: [{ ...SITE_FACTORS.gridLocation, rule: 'global' }] }
+    items.electricity = { id: 'electricity', name: 'Electricity', category: 'energy', prices: [{ value: paid('EC'), perUnit: 'kWh', source: itacSource(rec, `electricity paid ($${ec.costCents! / 100} / ${ec.usage} kWh)`) }], factors: [factor(f.grid, 'kWh')] }
     inputs.push({ id: 'i-ec', itemId: 'electricity', label: 'Electricity', kind: 'driver', quantity: String(ec.usage), unit: 'kWh', source: itacSource(rec, `electricity used (${ec.usageCell})`) })
   }
   if (ed?.usage) {
@@ -155,7 +159,7 @@ export function productFromSite(ws: Workspace): Product {
     inputs.push({ id: 'i-fee', itemId: 'fees', label: 'Electricity fees', kind: 'driver', quantity: '1', unit: 'year', source: itacSource(rec, 'one year of fees') })
   }
   if (e2?.usage) {
-    items.gas = { id: 'gas', name: 'Natural gas', category: 'energy', prices: [{ value: paid('E2'), perUnit: 'MMBtu', source: itacSource(rec, `natural gas paid ($${e2.costCents! / 100} / ${e2.usage} MMBtu)`) }], factors: [{ ...SITE_FACTORS.naturalGas, rule: 'global' }] }
+    items.gas = { id: 'gas', name: 'Natural gas', category: 'energy', prices: [{ value: paid('E2'), perUnit: 'MMBtu', source: itacSource(rec, `natural gas paid ($${e2.costCents! / 100} / ${e2.usage} MMBtu)`) }], factors: [factor(f.gas, 'MMBtu')] }
     inputs.push({ id: 'i-e2', itemId: 'gas', label: 'Natural gas', kind: 'driver', quantity: String(e2.usage), unit: 'MMBtu', source: itacSource(rec, `natural gas used (${e2.usageCell})`) })
   }
   const id = uniqueId(ws, `${rec.plant.id} unit`)

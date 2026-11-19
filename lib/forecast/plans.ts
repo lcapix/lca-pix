@@ -143,10 +143,13 @@ export const FromInitiativeBody = z.object({ initiative_id: id, scenario_name: z
  * carry it (in proportion to what each carried, when several do). A saving
  * with no quantity, or no line to land on, is listed as not modelled.
  */
-export async function scenarioFromInitiative(conn: Conn, orgId: number, userId: number, b: z.infer<typeof FromInitiativeBody>) {
-  const [i] = await rowsOf(conn, `SELECT initiative_name FROM initiatives WHERE initiative_id = ? AND org_id = ?`, [b.initiative_id, orgId])
-  if (!i) return null
-  const savings = await rowsOf(conn, `SELECT resource, quantity, unit, method FROM initiative_savings WHERE org_id = ? AND initiative_id = ? AND kind = 'planned' ORDER BY saving_id`, [orgId, b.initiative_id])
+/**
+ * The overrides an initiative's planned savings make: each saved quantity lowers its driver, a year at a time, on the
+ * account and centre whose utility lines carry it (in proportion, when several do); a saving with no quantity, or no
+ * line to land on, is listed as not modelled. scenarioFromInitiative's rule, shared (plan 08 P2: the plan's changes done).
+ */
+export async function initiativeOverrides(conn: Conn, orgId: number, initiativeId: number) {
+  const savings = await rowsOf(conn, `SELECT resource, quantity, unit, method FROM initiative_savings WHERE org_id = ? AND initiative_id = ? AND kind = 'planned' ORDER BY saving_id`, [orgId, initiativeId])
   const overrides: Array<z.infer<typeof Override>> = []
   const notModelled: Array<{ resource: string; reason: string }> = []
   for (const sv of savings) {
@@ -176,6 +179,31 @@ export async function scenarioFromInitiative(conn: Conn, orgId: number, userId: 
       })
     }
   }
+  return { overrides, notModelled }
+}
+
+export async function scenarioFromInitiative(conn: Conn, orgId: number, userId: number, b: z.infer<typeof FromInitiativeBody>) {
+  const [i] = await rowsOf(conn, `SELECT initiative_name FROM initiatives WHERE initiative_id = ? AND org_id = ?`, [b.initiative_id, orgId])
+  if (!i) return null
+  const { overrides, notModelled } = await initiativeOverrides(conn, orgId, b.initiative_id)
   const scenarioId = await addScenario(conn, orgId, userId, { scenario_name: b.scenario_name ?? `${i.initiative_name}: planned savings`, initiative_id: b.initiative_id, overrides })
+  return { scenario_id: scenarioId, overrides, not_modelled: notModelled }
+}
+
+/**
+ * One scenario from several initiatives' planned savings (the plan's changes done, say), by its name, its overrides
+ * replaced in full each time so it follows the initiatives' statuses.
+ */
+export async function scenarioFromInitiatives(conn: Conn, orgId: number, userId: number, b: { initiative_ids: number[]; scenario_name: string; description?: string }) {
+  const [known] = await rowsOf(conn, `SELECT scenario_id FROM scenarios WHERE org_id = ? AND scenario_name = ? AND item_id IS NULL`, [orgId, b.scenario_name])
+  const scenarioId = known ? Number(known.scenario_id) : await addScenario(conn, orgId, userId, { scenario_name: b.scenario_name, description: b.description ?? null, overrides: [] })
+  if (known) await conn.query(`DELETE FROM scenario_overrides WHERE org_id = ? AND scenario_id = ?`, [orgId, scenarioId])
+  const overrides: Array<z.infer<typeof Override>> = []
+  const notModelled: Array<{ initiative_id: number; resource: string; reason: string }> = []
+  for (const id of b.initiative_ids) {
+    const one = await initiativeOverrides(conn, orgId, id)
+    for (const o of one.overrides) { await addOverride(conn, orgId, scenarioId, o); overrides.push(o) }
+    for (const n of one.notModelled) notModelled.push({ initiative_id: id, ...n })
+  }
   return { scenario_id: scenarioId, overrides, not_modelled: notModelled }
 }

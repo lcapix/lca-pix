@@ -164,7 +164,9 @@ export async function forecast(conn: Conn, orgId: number, q: z.infer<typeof Fore
     for (const p of spread(amount, qty, String(u.posting_date), s(u.ss), s(u.se))) slot(r, p.month, p.amount, p.qty)
   }
 
-  // Everything else on expense accounts: not a job's, not a transfer, not carbon alone, not an opening balance.
+  // Everything else on expense accounts: not a job's, not a transfer, not carbon alone, not an opening balance, and not
+  // spent on an initiative (a project's one-time cost, as ITAC's implemented changes post theirs; repeating it as a
+  // monthly cost added WV0661's $1,870 of implementation cost to every coming year: found in plan 08's P2).
   const other = await rowsOf(
     conn,
     `SELECT l.line_id, l.facility_id, l.cost_center_id, l.account_id, e.posting_date::text AS posting_date, l.debit - l.credit AS amount, l.quantity, l.unit,
@@ -172,7 +174,7 @@ export async function forecast(conn: Conn, orgId: number, q: z.infer<typeof Fore
        FROM journal_lines l JOIN journal_entries e ON e.entry_id = l.entry_id AND e.org_id = l.org_id
        JOIN gl_accounts a ON a.account_id = l.account_id AND a.org_id = l.org_id
       WHERE l.org_id = ? AND a.account_type = 'expense' AND e.posting_date BETWEEN ?::date AND ?::date AND NOT e.is_opening
-        AND l.job_id IS NULL AND l.account_id <> ALL(?::integer[]) AND (l.debit > 0 OR l.credit > 0)
+        AND l.job_id IS NULL AND l.initiative_id IS NULL AND l.account_id <> ALL(?::integer[]) AND (l.debit > 0 OR l.credit > 0)
         AND (?::integer IS NULL OR l.facility_id = ?::integer)`,
     [orgId, histFrom, histTo, transfers, fac, fac],
   )

@@ -17,8 +17,11 @@ import { siteAnswer, siteWhatIf } from './site'
 import { coverageGrid, ties } from './records'
 import type { WorkspaceStore } from './store'
 import type { PlanStatus, Workspace, WsFile } from './types'
+import { BooksError } from '@/lib/ledger/books'
 
-export interface ApiCtx { ws: Workspace; store: WorkspaceStore; orgId: number }
+/** What a request may do in the books themselves (given by serveWorkspace, on the caller's own transaction). */
+export interface BooksHooks { post(fileId: string, body: any): Promise<{ postedId: number }> }
+export interface ApiCtx { ws: Workspace; store: WorkspaceStore; orgId: number; books?: BooksHooks }
 export interface ApiRequest { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; path: string[]; body?: any; query?: Record<string, string>; file?: { buf: Buffer; name: string } }
 export interface ApiResponse { status: number; json?: unknown; body?: Buffer | string; type?: string; filename?: string; changed: boolean }
 
@@ -32,6 +35,7 @@ export const fileRow = (f: WsFile) => ({
   id: f.id, name: f.name, bytes: f.bytes, addedAt: f.addedAt, state: fileState(f), status: f.result.status,
   kind: f.result.kind.value, kindReason: f.result.kind.reason ?? null, layout: f.result.layout, message: f.result.message,
   asked: f.result.asked, lines: f.result.read.lines.length, values: Object.keys(f.result.read.values).length, usedBy: f.usedBy,
+  books: f.books ?? null,
 })
 
 /** Everything the product page shows: header answer, canvas, the model being edited, versions, explosion. */
@@ -67,7 +71,7 @@ function productRow(ws: Workspace, id: string) {
 export function summary(ws: Workspace) {
   return {
     company: ws.company, files: ws.files.map(fileRow), products: ws.products.map((p) => productRow(ws, p.id)),
-    site: ws.site.itac ? { plant: ws.site.itac.plant.id, file: ws.site.itacFile } : null,
+    site: ws.site.record ? { plant: ws.site.record.plant.id, year: ws.site.year ?? null, file: ws.site.itacFile ?? null } : null,
     needsYou: ws.files.filter((f) => fileState(f) === 'needs you').length,
   }
 }
@@ -96,6 +100,15 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       return ok({ file: fileRow(f), result: f.result }, true)
     }
     if (b && !c && GET) { const f = fileById(ws, b); return ok({ file: fileRow(f), result: f.result, answers: f.answers }) }
+    // A bill, credit memo or utility bill the books hold: approved, it is posted by V2's own code (approveDraft).
+    if (b && c === 'post' && POST) {
+      if (!ctx.books) return fail(400, 'posting to the books needs the database (the HTTP route or a journey on it)')
+      const f = fileById(ws, b)
+      if (!f.books) return fail(400, `${f.name} is not a bill the books hold for approval`)
+      const out = await ctx.books.post(b, body)
+      f.books = { ...f.books, status: 'approved', postedId: out.postedId }
+      return ok({ file: fileRow(f), posted: out }, true)
+    }
     if (b && c === 'answers' && POST) {
       const answers = body.answers
       if (!answers || typeof answers !== 'object') return fail(400, 'answers is an object of question code to answer')
@@ -161,9 +174,9 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   if (a === 'ties' && GET) return ok(ties(ws))
   if (a === 'site' && b === 'what-if' && POST) {
     const out = siteWhatIf(ws, body ?? {})
-    return out ? ok(out) : fail(400, "drop the site's ITAC workbook on Records first")
+    return out ? ok(out) : fail(400, "the site has no utility bills in the books yet: drop its bills or ITAC workbook on Records")
   }
-  if (a === 'site' && GET) return ok(siteAnswer(ws) ?? { question: 'What does this site cost and emit, and what are we missing?', empty: 'Drop the site\'s DOE ITAC workbook on Records and say which plant it is.' })
+  if (a === 'site' && GET) return ok(siteAnswer(ws) ?? { question: 'What does this site cost and emit, and what are we missing?', empty: 'Drop the site\'s utility bills (or a DOE ITAC workbook) on Records and post them.' })
   if (a === 'plan') {
     if (!b && GET) return ok(ws.site.itac ? planAnswer(ws, q.budget || '20000') : { question: 'What should we change, and what will it cost and save?', empty: 'The plan starts from the site\'s recommendations: drop its ITAC workbook on Records.' })
     if (b === 'status' && POST) {
@@ -174,7 +187,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   }
   if (a === 'forecast' && GET) {
     const chosen = (q.chosen ?? '').split(',').filter(Boolean)
-    return ok(forecastAnswer(ws, { chosen, years: q.years ? Number(q.years) : undefined }) ?? { question: 'What will the coming years cost and emit?', empty: 'The forecast starts from the site\'s record: drop its ITAC workbook on Records.' })
+    return ok(forecastAnswer(ws, { chosen, years: q.years ? Number(q.years) : undefined }) ?? { question: 'What will the coming years cost and emit?', empty: 'The forecast starts from the site\'s utility bills in the books: drop and post them on Records.' })
   }
 
   // ── Reports ──
@@ -197,7 +210,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     }
     if ((b === 'site' || b === 'plan' || b === 'forecast') && GET) {
       const data: any = b === 'site' ? siteAnswer(ws) : b === 'plan' ? (ws.site.itac ? planAnswer(ws, q.budget || '20000') : null) : forecastAnswer(ws, { chosen: (q.chosen ?? '').split(',').filter(Boolean) })
-      if (!data) return fail(400, 'drop the site\'s ITAC workbook on Records first')
+      if (!data) return fail(400, 'the site has no utility bills in the books yet (or no recommendations, for the plan)')
       if (q.format === 'csv') {
         const rows = b === 'site' ? data.cost.byKind : b === 'plan' ? data.options.map((o: any) => ({ ...o, saved: undefined, kwh: o.saved.kwh, mmbtu: o.saved.mmbtu })) : data.rows.map((r: any) => ({ year: r.year, kwh: r.kwh, mmbtu: r.mmbtu, cost: r.cost.reference, costLow: r.cost.low, costHigh: r.cost.high, carbonT: r.carbonT, withPlanCost: r.withPlan?.cost ?? '', withPlanCarbonT: r.withPlan?.carbonT ?? '' }))
         return download(tableCsv(rows), 'text/csv; charset=utf-8', `${b}.csv`)
@@ -213,7 +226,7 @@ export async function handle(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse>
   try {
     return await route(ctx, req)
   } catch (e) {
-    if (e instanceof WorkspaceError || e instanceof ModelError || e instanceof HeldReadingError) return fail(400, e.message)
+    if (e instanceof WorkspaceError || e instanceof ModelError || e instanceof HeldReadingError || e instanceof BooksError) return fail(400, e.message)
     if ((e as Error)?.message?.startsWith('[DecimalError]')) return fail(400, 'a number was not a number')
     throw e
   }
