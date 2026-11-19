@@ -66,6 +66,38 @@ export function sapKey(entity: string, r: Record<string, unknown>): string | nul
 export interface SapDocument { service: string; entity: string; records: Array<Record<string, unknown>> }
 
 /** An OData document of one SAP entity we read: v2 ({d: {results}} with __metadata.type) or v4 ({value} with @odata.context). */
+/**
+ * An OData answer as JSON. Some SAP gateways write a field that has no value as nothing at all ("FixedQuantity":,),
+ * which is not JSON: seen on the S/4HANA Cloud sandbox's A_BillOfMaterialItem (2026-11-19, Stage Z). Only an OData
+ * answer is repaired, and only that: each value-less field outside a string is read as null (no value) and counted by
+ * field, so the person is told. Anything else that is not JSON stays unread.
+ */
+export function parseOData(text: string): { doc: any; empties: Record<string, number> } | null {
+  try { return { doc: JSON.parse(text), empties: {} } } catch { /* repaired below when it is an OData answer */ }
+  if (!/^\s*\{\s*"(d|@odata\.context)"/.test(text.slice(0, 200))) return null
+  const empties: Record<string, number> = {}
+  const out: string[] = []
+  let inStr = false, esc = false, key = '', cur = '', prev = '', from = 0
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (inStr) {
+      if (esc) esc = false
+      else if (c === '\\') esc = true
+      else if (c === '"') { inStr = false; key = cur; prev = '"' }
+      else cur += c
+      continue
+    }
+    if (c === '"') { inStr = true; cur = ''; continue }
+    if ((c === ',' || c === '}') && prev === ':') { out.push(text.slice(from, i), 'null'); from = i; empties[key] = (empties[key] ?? 0) + 1 }
+    if (c !== ' ' && c !== '\n' && c !== '\r' && c !== '\t') prev = c
+  }
+  out.push(text.slice(from))
+  try { return { doc: JSON.parse(out.join('')), empties } } catch { return null }
+}
+
+/** What a repair read as no value, in words: "FixedQuantity 2,140". */
+export const emptiesSaid = (e: Record<string, number>) => Object.entries(e).map(([k, n]) => `${k} ${n.toLocaleString('en-US')}`).join(', ')
+
 export function sapDocument(doc: any): SapDocument | null {
   const v2 = Array.isArray(doc?.d?.results) ? doc.d.results : Array.isArray(doc?.d) ? doc.d : null
   if (v2 && v2.length) {

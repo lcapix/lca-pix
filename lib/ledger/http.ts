@@ -62,14 +62,14 @@ export function booksError(error: any, what: string): NextResponse {
   if (state === '23503') return bad('An account, period or document in the request is not in these books.')
   if (state === '23001' || state === '23P01') return bad(String(error.message), 409)
   if (state === '23514') {
+    // Which rule refused it, for whoever reads the server's log (names only: no values from the request).
+    console.error(`[books] ${what}: check ${error.constraint ?? '(unnamed)'} on ${error.table ?? '(unknown table)'} refused the write`)
     if (error.constraint === 'gl_accounts__cost_category') {
       return bad('A cost category belongs on an income or expense account, and it is one of the books\' categories.')
     }
-    return bad(
-      error.constraint
-        ? 'A line is a debit or a credit, not both, and a line with no amount carries kg CO2e; a quantity needs its unit.'
-        : String(error.message),
-    )
+    // The journal's line rules have their sentence; any other table's rule is named, so a refusal is never misread.
+    if (error.table === 'journal_lines') return bad('A line is a debit or a credit, not both, and a line with no amount carries kg CO2e; a quantity needs its unit.')
+    return bad(error.constraint ? `A value broke a rule of the ${String(error.table ?? 'books').replace(/_/g, ' ')} (${error.constraint}).` : String(error.message))
   }
   if (state === '22P02' || state === '22007' || state === '22008') return bad('A date or number in the request is not valid.')
   return internalError('books', `Could not ${what}`, error)

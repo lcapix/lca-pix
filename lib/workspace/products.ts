@@ -7,7 +7,7 @@
  * EPD's GWP) becomes a Library item's supplier factor, and every product using the item gets a new version with it.
  */
 import Decimal from 'decimal.js'
-import { applyChanges, checkModel, evaluate, explode, inForce } from '@/lib/model/engine'
+import { applyChanges, checkModel, evaluate, explode, inForce, ModelError, modelOf } from '@/lib/model/engine'
 import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, ProductResult } from '@/lib/model/types'
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
 import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
@@ -45,6 +45,14 @@ export function productAnswer(p: Product, asOf = today()): { saved: ProductResul
   const saved = evaluate(model, p.itemId, { asOf })
   const draft = p.draft.length ? evaluate(model, p.itemId, { asOf, changes: p.draft }) : null
   return { saved, draft, ...(p.unitsPerYear ? { unitsPerYear: p.unitsPerYear } : {}) }
+}
+
+/**
+ * The saved answer, or why the product cannot be computed (a recipe that makes itself, say): a list of products (ties,
+ * coverage, the report catalogue) goes on without it and says why, as the products list does.
+ */
+export function savedOrWhy(p: Product, asOf = today()): { res: ProductResult; why: null } | { res: null; why: string } {
+  try { return { res: productAnswer(p, asOf).saved, why: null } } catch (e) { if (e instanceof ModelError) return { res: null, why: e.message }; throw e }
 }
 
 /** How many of a made part one use of it stands for (the engine multiplies the part's own result by it). */
@@ -112,7 +120,7 @@ export function productsFromOdoo(ws: Workspace, opts: { boms: string; operations
   const usedAsInput = new Set(Object.values(model.recipes).flatMap((r) => r.operations.flatMap((o) => o.inputs.map((i) => i.itemId))))
   const finished = made.filter((i) => !usedAsInput.has(i.id))
   const files = [opts.boms, opts.operations, opts.workCentres, opts.items]
-  return finished.map((it) => addProduct(ws, { id: uniqueId(ws, it.id), name: it.name, itemId: it.id, versions: [{ version: 1, savedAt: now(), note: "built from Odoo's exports", model: structuredClone(model) }], files, answers: { allocate: opts.allocate ?? 'the first operation' } }))
+  return finished.map((it) => addProduct(ws, { id: uniqueId(ws, it.id), name: it.name, itemId: it.id, versions: [{ version: 1, savedAt: now(), note: "built from Odoo's exports", model: modelOf(model, it.id) }], files, answers: { allocate: opts.allocate ?? 'the first operation' } }))
 }
 
 /**
@@ -125,17 +133,23 @@ export function productsFromSap(ws: Workspace, opts: { files: string[] }): Produ
   const order = (id: string) => ws.files.findIndex((x) => x.id === id)
   const results = [...new Set(opts.files ?? [])].sort((a, b) => order(a) - order(b)).map((f) => statedResult(ws, f)).filter((r) => r.read.values.sap_entity)
   if (!results.length) throw new WorkspaceError('choose the SAP files to build from (products, BOMs, routings, work centres)')
-  const { model, notes, centres } = sapModel(sapEntities(results))
+  const { model, notes, noteAbout, centres, plants } = sapModel(sapEntities(results))
   for (const c of centres) if (!ws.library[c.id]) ws.library[c.id] = structuredClone(c)
   for (const it of Object.values(model.items)) if (it.id.startsWith('wc-') && ws.library[it.id]) model.items[it.id] = structuredClone(ws.library[it.id])
   const usedAsInput = new Set(Object.values(model.recipes).flatMap((r) => r.operations.flatMap((o) => o.inputs.map((i) => i.itemId))))
   const finished = Object.values(model.items).filter((i) => i.category === 'made' && !usedAsInput.has(i.id))
   if (!finished.length) throw new WorkspaceError('the SAP files hold no finished material with a BOM')
   const files = [...new Set(opts.files.filter((f) => statedResult(ws, f).read.values.sap_entity))]
-  return finished.map((it) => addProduct(ws, {
-    id: uniqueId(ws, it.name), name: it.name, itemId: it.id, files, answers: notes.length ? { sap_notes: notes } : {},
-    versions: [{ version: 1, savedAt: now(), note: `built from SAP's products, BOMs, routings and work centres (${files.length} files)`, model: structuredClone(model) }],
-  }))
+  // Each product keeps only its own tree, and the notes about its own items.
+  return finished.map((it) => {
+    const own = modelOf(model, it.id)
+    const said = notes.filter((_, k) => own.items[noteAbout[k]])
+    return addProduct(ws, {
+      // The plant whose BOM makes it: the ties take SAP's standard price there.
+      id: uniqueId(ws, it.name), name: it.name, itemId: it.id, files, answers: { ...(said.length ? { sap_notes: said } : {}), ...(plants[it.id] ? { sap_plant: plants[it.id] } : {}) },
+      versions: [{ version: 1, savedAt: now(), note: `built from SAP's products, BOMs, routings and work centres (${files.length} files)`, model: own }],
+    })
+  })
 }
 
 /**

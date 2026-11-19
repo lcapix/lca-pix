@@ -357,6 +357,29 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
   }
 }
 
+/**
+ * The part of a model one product uses: its item, every recipe version of each made item it reaches (all dates, so a
+ * dated version stays), and every item those recipes name. A company model holds every product; a product's version
+ * holds only its own tree (a big company's SAP has hundreds of products sharing thousands of items).
+ */
+export function modelOf(model: Model, itemId: string): Model {
+  const byItem = new Map<string, Recipe[]>()
+  for (const r of Object.values(model.recipes)) byItem.set(r.itemId, [...(byItem.get(r.itemId) ?? []), r])
+  const items: Record<string, Item> = {}, recipes: Record<string, Recipe> = {}
+  const todo = [itemId]
+  while (todo.length) {
+    const id = todo.pop()!
+    if (items[id] || !model.items[id]) continue
+    items[id] = model.items[id]
+    for (const r of byItem.get(id) ?? []) {
+      recipes[r.id] = r
+      for (const op of r.operations) for (const i of op.inputs) todo.push(i.itemId)
+      for (const i of r.unallocated) todo.push(i.itemId)
+    }
+  }
+  return structuredClone({ items, recipes })
+}
+
 /** The recipe version of an item in force on a date. */
 export function recipeFor(model: Model, itemId: string, asOf: string): Recipe {
   const live = Object.values(model.recipes)

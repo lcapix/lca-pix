@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import Decimal from 'decimal.js'
 import { pullEntity, sapConnectionFromEnv, SapPullError, type SapConnection } from '@/lib/connectors/sap/pull'
-import { readSapDocument, sapDocument, sapKey } from '@/lib/connectors/sap/odata'
+import { parseOData, readSapDocument, sapDocument, sapKey } from '@/lib/connectors/sap/odata'
 import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
 import { evaluate } from '@/lib/model/engine'
 
@@ -21,7 +21,7 @@ function server(answer: (url: URL) => { status?: number; body: unknown }) {
     const url = new URL(u)
     calls.push({ url, headers: init?.headers ?? {} })
     const a = answer(url)
-    return { ok: (a.status ?? 200) < 400, status: a.status ?? 200, text: async () => JSON.stringify(a.body) }
+    return { ok: (a.status ?? 200) < 400, status: a.status ?? 200, text: async () => (typeof a.body === 'string' ? a.body : JSON.stringify(a.body)) }
   }) as unknown as typeof fetch
   return { f, calls }
 }
@@ -77,11 +77,47 @@ describe('the SAP pull', () => {
     await expect(pullEntity(SANDBOX, 'MARA', { fetch: s.f })).rejects.toThrow(/not an SAP entity/)
   })
 
+  it('orders come from a date on their planned start; master data ignores it and is pulled whole', async () => {
+    const s = server(() => ({ body: { d: { results: [] } } }))
+    const orders = await pullEntity(SANDBOX, 'A_ProductionOrder_2', { from: '2025-11-19', since: '2026-11-01', fetch: s.f })
+    // Orders have no usable change field, so only the window applies.
+    expect(s.calls[0].url.searchParams.get('$filter')).toBe("MfgOrderPlannedStartDate ge datetime'2025-11-19T00:00:00'")
+    expect([orders.from, orders.since, orders.fileName]).toEqual(['2025-11-19', null, 'API_PRODUCTION_ORDER_2_SRV.A_ProductionOrder_2.from-2025-11-19.json'])
+    const bom = await pullEntity(SANDBOX, 'A_BillOfMaterial', { from: '2025-11-19', fetch: s.f })
+    expect([s.calls[1].url.searchParams.has('$filter'), bom.from, bom.fileName]).toEqual([false, null, 'API_BILL_OF_MATERIAL_SRV.A_BillOfMaterial.json'])
+    // Both on one entity are joined: a product changed since a date (no window on products, so the change field only).
+    await pullEntity(SANDBOX, 'A_Product', { from: '2025-11-19', since: '2026-11-01', fetch: s.f })
+    expect(s.calls[2].url.searchParams.get('$filter')).toBe("LastChangeDateTime ge datetimeoffset'2026-11-01T00:00:00Z'")
+    await expect(pullEntity(SANDBOX, 'A_ProductionOrder_2', { from: '19/11/2025', fetch: s.f })).rejects.toThrow(/YYYY-MM-DD/)
+  })
+
   it('the connection comes from the company\'s secrets, or not at all', () => {
     expect(sapConnectionFromEnv({})).toBeNull()
     expect(sapConnectionFromEnv({ SAP_BASE_URL: 'https://x' })).toBeNull()
     expect(sapConnectionFromEnv({ SAP_BASE_URL: 'https://x/', SAP_USER: 'U', SAP_PASSWORD: 'P', SAP_CLIENT: '100', SAP_PATH_WorkCenterHeader: '/wc' }))
       .toEqual({ baseUrl: 'https://x', auth: { kind: 'basic', user: 'U', password: 'P' }, client: '100', paths: { WorkCenterHeader: '/wc' } })
+  })
+})
+
+describe("SAP's value-less fields", () => {
+  // As the S/4HANA Cloud sandbox answered A_BillOfMaterialItem (Stage Z, 2026-11-19): a field with nothing after its colon.
+  const raw = (n: number) => `{"d":{"results":[${Array.from({ length: n }, (_, i) => `{"__metadata":{"type":"API_BILL_OF_MATERIAL_SRV.A_BillOfMaterialItemType"},"BillOfMaterialItemUUID":"u${i}","ComponentDescription":"Bolt, M8: zinc","FixedQuantity":,"IsSubItem":false,"Note":}`).join(',')}]}}`
+
+  it('are read as no value, counted by field, in a pull; text inside a string is left as it is', async () => {
+    const s = server(() => ({ body: raw(3) }))
+    const got = await pullEntity(SANDBOX, 'A_BillOfMaterialItem', { fetch: s.f })
+    expect([got.records, got.empties]).toEqual([3, { FixedQuantity: 3, Note: 3 }])
+    const rec = (got.document as any).d.results[1]
+    expect([rec.FixedQuantity, rec.Note, rec.ComponentDescription, rec.IsSubItem]).toEqual([null, null, 'Bolt, M8: zinc', false])
+    // What the pull writes is JSON again, and reads as SAP's entity.
+    expect(sapDocument(JSON.parse(JSON.stringify(got.document)))?.records.length).toBe(3)
+  })
+
+  it('only an OData answer is repaired, and only its value-less fields (forced red: anything else stays unread)', () => {
+    expect(parseOData(raw(1))?.empties).toEqual({ FixedQuantity: 1, Note: 1 })
+    expect(parseOData('{"d":{"results":[{"A":1,,"B":2}]}}')).toBeNull()
+    expect(parseOData('{"rows":[{"A":,"B":2}]}')).toBeNull()
+    expect(parseOData('{"d":{"results":[]}}')).toEqual({ doc: { d: { results: [] } }, empties: {} })
   })
 })
 
@@ -98,6 +134,51 @@ describe('records seen again', () => {
     expect(e.A_BillOfMaterialItem.map((l) => l.fields.BillOfMaterialItemQuantity)).toEqual(['3'])
     expect(sapKey('A_BillOfMaterialItem', { BillOfMaterialItemUUID: 'u', BillOfMaterial: '1' })).toBe('BillOfMaterialItemUUID=u')
     expect(sapKey('A_Product', {})).toBeNull()
+  })
+})
+
+describe('which BOM makes a product', () => {
+  // As SAP keeps them (the sandbox's shape, Stage Z 2026-11-19): a BOM per plant and usage, and a BOM number that is
+  // unique only within its category, so an equipment BOM can carry the same number as a material BOM.
+  const result = (entity: string, records: Array<Record<string, unknown>>) => ({ read: readSapDocument({ service: 'S', entity, records }, `${entity}.json`) }) as any
+  const head = (bom: string, plant: string, usage: string) => ({ BillOfMaterial: bom, BillOfMaterialCategory: 'M', BillOfMaterialVariant: '1', BillOfMaterialVersion: '', Material: 'FG', Plant: plant, BillOfMaterialVariantUsage: usage, BOMHeaderQuantityInBaseUnit: '1', BOMHeaderBaseUnit: 'PC' })
+  const item = (cat: string, bom: string, node: string, comp: string, end = '/Date(253402214400000)/', qty = '2') => ({ BillOfMaterialItemUUID: `${cat}${bom}${node}`, BillOfMaterialCategory: cat, BillOfMaterial: bom, BillOfMaterialVariant: '1', BillOfMaterialVersion: '', BillOfMaterialItemNodeNumber: node, BillOfMaterialComponent: comp, BillOfMaterialItemQuantity: qty, BillOfMaterialItemUnit: 'PC', BillOfMaterialItemCategory: 'L', ValidityStartDate: '/Date(1136073600000)/', ValidityEndDate: end })
+  const build = (assigned: string) => sapModel(sapEntities([
+    result('A_BillOfMaterial', [head('00000076', '', '2'), head('00000001', '1010', '1'), head('00000010', '1710', '1')]),
+    result('A_BillOfMaterialItem', [
+      item('M', '00000001', '1', 'RM1'), item('E', '00000001', '1', 'SPARE'), item('M', '00000001', '2', 'OLD', '/Date(1262217600000)/'),
+      item('M', '00000010', '1', 'RM2'), item('M', '00000010', '2', 'BYPRODUCT', undefined, '-0.5'), item('M', '00000010', '3', 'FG'), item('M', '00000076', '1', 'DESIGN'),
+    ]),
+    result('ProductionRoutingMatlAssgmt', [{ Product: 'FG', Plant: assigned, ProductionRoutingGroup: 'G', ProductionRouting: '1' }]),
+    // As the sandbox values Bike R10's first part: at its plant, and at a company-level area at another price.
+    result('A_ProductValuation', [
+      { Product: 'RM2', ValuationArea: '1710', StandardPrice: '0.10', PriceUnitQty: '1', Currency: 'USD' },
+      { Product: 'RM2', ValuationArea: 'US10', StandardPrice: '1.00', PriceUnitQty: '1', Currency: 'USD' },
+      { Product: 'RM1', ValuationArea: 'US10', StandardPrice: '2.00', PriceUnitQty: '1', Currency: 'USD' },
+      { Product: 'FG', ValuationArea: '1010', StandardPrice: '9.00', PriceUnitQty: '1', Currency: 'USD' },
+      { Product: 'FG', ValuationArea: '1710', StandardPrice: '7.00', PriceUnitQty: '1', Currency: 'USD' },
+    ]),
+  ]))
+  const inputs = (m: ReturnType<typeof build>) => Object.values(m.model.recipes).flatMap((r: any) => r.operations.flatMap((o: any) => o.inputs.map((i: any) => i.itemId)))
+
+  it('one production BOM, in the plant whose routing makes it; an equipment BOM of the same number and an ended item stay out', () => {
+    const m = build('1710')
+    expect([Object.keys(m.model.recipes), inputs(m)]).toEqual([['FG-bom00000010'], ['RM2']])
+    // A negative quantity is given back (a by-product): named, never an input (the books refuse a negative input).
+    expect(m.notes.join(' | ')).toMatch(/FG BOM 00000010 item 2 \(BYPRODUCT\) is -0.5 PC: given back by the process, not counted as an input/)
+    // Priced at the plant whose BOM uses it, whatever order SAP lists the valuations in; the other price is named.
+    expect([m.model.items.RM2.prices[0].value, m.standardPrices.FG.value, m.plants.FG]).toEqual(['0.1', '7', '1710'])
+    expect(m.notes.join(' | ')).toMatch(/RM2 is priced at valuation area 1710 \(0.1\); its other standard prices: US10 1/)
+    // A recursive item (FG in FG's own BOM) is named, not opened into itself.
+    expect(m.notes.join(' | ')).toMatch(/FG BOM 00000010 item 3 is FG itself \(a recursive item\): named, not counted/)
+    const at1010 = build('1010')
+    // Forced red: before the BOM key had its category, the equipment BOM's item 1 was this BOM's item 1 too ("counted twice").
+    expect([Object.keys(at1010.model.recipes), inputs(at1010)]).toEqual([['FG-bom00000001'], ['RM1']])
+    expect(at1010.notes.join(' | ')).toMatch(/FG: BOM 00000001\/1 plant 1010 usage 1 is modelled; its other BOMs are named, not counted: 00000076\/1 usage 2; 00000010\/1 plant 1710 usage 1/)
+    expect(at1010.notes.join(' | ')).toMatch(/FG BOM 00000001 item 2 is valid 2006-01-01 to 2009-12-31: not in the BOM today/)
+    // No valuation at the BOM's plant: the material's own is used, and said.
+    expect([at1010.model.items.RM1.prices[0].value, at1010.standardPrices.FG.value]).toEqual(['2', '9'])
+    expect(at1010.notes.join(' | ')).toMatch(/RM1 has no standard price at plant 1010, where its BOMs use it: valuation area US10's \(2\) is used/)
   })
 })
 
@@ -128,5 +209,25 @@ describe.skipIf(!existsSync(DIR))('forced red (plan 08 P3): one routing operatio
     expect(op.StandardWorkQuantityUnit1).toBe('MIN')
     expect(before.minus(after).toFixed(4)).toBe(new Decimal(String(op.StandardWorkQuantity1)).div(String(op.OperationReferenceQuantity)).div(60).times(rate).toFixed(4))
     expect(after.lt(before)).toBe(true)
+  })
+})
+
+describe('a product that cannot be computed', () => {
+  // Two recipes that make each other (a loop no single BOM shows): the lists go on without the product and say why.
+  it('is named with why in the ties and the report catalogue, and the other products still answer', async () => {
+    const { ties } = await import('@/lib/workspace/records')
+    const { reportCatalogue } = await import('@/lib/workspace/reports')
+    const src = { label: 'test', kind: 'record' as const }
+    const item = (id: string, recipeId?: string) => ({ id, name: id, category: recipeId ? 'made' as const : 'part' as const, ...(recipeId ? { recipeId } : {}), prices: recipeId ? [] : [{ value: '2', perUnit: 'piece', source: src }], factors: [] })
+    const recipe = (id: string, itemId: string, comp: string) => ({ id, itemId, version: id, baseQuantity: '1', operations: [{ id: `${id}-op`, seq: 10, name: 'op', inputs: [{ id: `${id}-i`, itemId: comp, label: comp, kind: 'component' as const, quantity: '1', unit: 'piece', source: src }] }], unallocated: [] })
+    const product = (id: string, model: any) => ({ id, name: id, itemId: id, files: [], positions: {}, draft: [], answers: {}, versions: [{ version: 1, savedAt: '2026-11-19', note: 'test', model }] })
+    const loop = { items: { X: item('X', 'rX'), Y: item('Y', 'rY') }, recipes: { rX: recipe('rX', 'X', 'Y'), rY: recipe('rY', 'Y', 'X') } }
+    const fine = { items: { OK: item('OK', 'rOK'), P: item('P') }, recipes: { rOK: recipe('rOK', 'OK', 'P') } }
+    const ws: any = { company: { name: 'Test' }, files: [], library: {}, site: {}, plan: {}, forecast: {}, products: [product('X', loop), product('OK', fine)] }
+    const t = ties(ws)
+    expect(t.items.map((i: any) => [i.item, i.model, i.basis.slice(0, 22)])).toEqual([['X', null, 'cannot be computed: re'], ['OK', '2.0000', 'no separate record of ']])
+    const cat = reportCatalogue(ws).filter((e) => e.id.startsWith('product:'))
+    expect(cat.map((e) => [e.id, e.ready])).toEqual([['product:X', false], ['product:OK', true]])
+    expect(cat[0].needs[0]).toMatch(/^it cannot be computed: recipe r[XY] makes itself/)
   })
 })

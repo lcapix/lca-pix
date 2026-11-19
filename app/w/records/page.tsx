@@ -22,14 +22,18 @@ export default function RecordsPage() {
   }
   // SAP by its OData APIs (plan 08 P3): read-only, with the company's communication user from its secrets; each entity
   // arrives as a file, read as a dropped extract would be.
+  // Orders grow without end: they come from a date (12 months back unless the person picks another); master data whole.
   const [pulled, setPulled] = useState<string | null>(null)
+  const [ordersFrom, setOrdersFrom] = useState(() => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toISOString().slice(0, 10) })
   const pullSap = async () => {
     setBusy(true); setPulled(null)
     try {
-      const r = await apiRequest('/api/w/connect/sap', { method: 'POST', body: JSON.stringify({}) })
+      const r = await apiRequest('/api/w/connect/sap', { method: 'POST', body: JSON.stringify(ordersFrom ? { from: ordersFrom } : {}) })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(j.error ?? `SAP did not answer (${r.status})`)
-      setPulled(`${j.pulled.length} SAP entities pulled, ${j.pulled.reduce((n: number, p: any) => n + p.records, 0)} records`)
+      // Fields SAP sent with no value at all (not JSON) were read as no value: said, never hidden.
+      const empties = j.pulled.flatMap((p: any) => Object.entries(p.empties ?? {}).map(([k, n]) => `${p.entity}.${k} ${n}`))
+      setPulled(`${j.pulled.length} SAP entities pulled, ${j.pulled.reduce((n: number, p: any) => n + p.records, 0)} records${empties.length ? `; SAP sent fields with no value, read as no value: ${empties.join(', ')}` : ''}`)
       setError(null)
     } catch (e: any) { setError(e.message) } finally { setBusy(false); reload() }
   }
@@ -37,7 +41,10 @@ export default function RecordsPage() {
   const waiting = files.filter((f) => f.state === 'needs you').length
   return (
     <>
-      <Question q="What records do we have, and what do they need from you?" actions={<Button busy={busy} onClick={pullSap}>Pull from SAP</Button>}>
+      <Question q="What records do we have, and what do they need from you?" actions={<span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <label style={{ fontSize: 13 }}>SAP orders planned from <input className="ds-input" type="date" value={ordersFrom} onChange={(e) => setOrdersFrom(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} /></label>
+        <Button busy={busy} onClick={pullSap}>Pull from SAP</Button>
+      </span>}>
         <span style={{ fontSize: 18, fontWeight: 600 }}>{files.length} file{files.length === 1 ? '' : 's'}; {waiting ? `${waiting} need${waiting === 1 ? 's' : ''} you` : 'nothing waiting on you'}</span>
       </Question>
       <Pad>

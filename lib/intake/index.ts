@@ -23,7 +23,7 @@ import { classifyDocument, compareLayers, readDocument } from './documents'
 import { proposeValues, type Chooser } from './propose'
 import { ocrPdf } from '@/lib/services/client'
 import { readSpecRecords, specRecords } from './specs'
-import { readSapDocument, SAP_ENTITIES, sapDocument } from '@/lib/connectors/sap/odata'
+import { emptiesSaid, parseOData, readSapDocument, SAP_ENTITIES, sapDocument } from '@/lib/connectors/sap/odata'
 import { pactFootprints, readPact } from '@/lib/connectors/pact'
 import { isOdooFormat, proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
 import {
@@ -440,8 +440,9 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
       }
     }
   } else if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    let doc: any = null
-    try { doc = JSON.parse(buf.toString('utf8')) } catch { /* not JSON after all */ }
+    // JSON, or an OData answer whose only fault is fields written with no value (parseOData); else not JSON after all.
+    const parsed = parseOData(buf.toString('utf8'))
+    const doc: any = parsed?.doc ?? null
     const sap = doc ? sapDocument(doc) : null
     const pact = doc ? pactFootprints(doc) : null
     if (pact) {
@@ -461,6 +462,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
       kind = { value: SAP_ENTITIES[sap.entity].kind, reason: `SAP ${sap.service} ${sap.entity}: the service names its records' type`, sure: true }
       layout = `sap-odata:${sap.service}.${sap.entity}`
       read = readSapDocument(sap, file) as Read
+      if (parsed && Object.keys(parsed.empties).length) read.notes = [...(read.notes ?? []), `SAP wrote fields with no value at all (not JSON); read as no value: ${emptiesSaid(parsed.empties)}`]
     }
   } else if (trimmed.startsWith('<')) {
     const seen = await recognise(new Uint8Array(buf))

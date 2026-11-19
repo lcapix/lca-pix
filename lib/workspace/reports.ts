@@ -18,7 +18,7 @@ import type { ProductResult } from '@/lib/model/types'
 import { WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
 import { planAnswer } from './plan'
-import { latestModel, productAnswer, productById, today } from './products'
+import { latestModel, productAnswer, productById, savedOrWhy, today } from './products'
 import { siteAnswer } from './site'
 import type { Product, Workspace } from './types'
 
@@ -249,6 +249,12 @@ export interface CatalogueEntry { id: string; title: string; about: string; form
 export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
   const out: CatalogueEntry[] = []
   for (const p of ws.products) {
+    // A product that cannot be computed is listed with why, not ready; the catalogue goes on.
+    const why = savedOrWhy(p).why
+    if (why) {
+      out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: carbon and cost`, about: 'Goal and scope, inventory, impact and interpretation (ISO 14044 section 5 order)', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: false, needs: [`it cannot be computed: ${why}`] })
+      continue
+    }
     out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: carbon and cost`, about: 'Goal and scope, inventory, impact and interpretation (ISO 14044 section 5 order)', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: true, needs: [] })
     const pact = safe(() => pactFootprint(ws, p.id, { fossilCarbonContent: '0', crossSectoralStandards: ['ISO14067'], ipccCharacterizationFactors: ['AR6'], exemptedEmissionsPercent: '0' }))
     const blocking = pact ? pact.needs.filter((n) => !['fossilCarbonContent', 'crossSectoralStandards', 'ipccCharacterizationFactors', 'exemptedEmissionsPercent'].includes(n.field)).map((n) => n.why) : ['the product cannot be evaluated']

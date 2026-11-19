@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import Decimal from 'decimal.js'
-import { convert, evaluate, inForce } from '@/lib/model/engine'
+import { convert, evaluate, inForce, modelOf } from '@/lib/model/engine'
 import type { Item, Model } from '@/lib/model/types'
 
 const src = { label: 'test', kind: 'typed' as const }
@@ -64,5 +64,28 @@ describe('evaluate', () => {
     const res = evaluate(base, 'top', { asOf: '2026-01-01', changes: [{ kind: 'input.quantity', inputId: 'a', quantity: '2', note: 'double' }] })
     expect(res.kg).toBe('4.5')
     expect(base.recipes['sub-v1'].operations[0].inputs[0].quantity).toBe('1')
+  })
+})
+
+describe("one product's part of a model", () => {
+  const part = (id: string): Item => ({ id, name: id, category: 'part', prices: [{ value: '1', perUnit: 'piece', source: { label: 'test', kind: 'record' } }], factors: [] })
+  const made = (id: string, recipeId: string): Item => ({ ...part(id), category: 'made', recipeId, prices: [] })
+  const input = (id: string, itemId: string) => ({ id, itemId, label: itemId, kind: 'component' as const, quantity: '1', unit: 'piece', source: { label: 'test', kind: 'record' as const } })
+  const recipe = (id: string, itemId: string, inputs: string[], validFrom?: string) => ({ id, itemId, version: id, baseQuantity: '1', ...(validFrom ? { validFrom } : {}), operations: [{ id: `${id}-op`, seq: 10, name: 'op', inputs: inputs.map((i) => input(`${id}-${i}`, i)) }], unallocated: [] })
+  // Two products sharing a sub-assembly, the sub-assembly with a dated second version, and an item nothing uses.
+  const company: Model = {
+    items: { A: made('A', 'rA'), B: made('B', 'rB'), SUB: made('SUB', 'rSUB'), P1: part('P1'), P2: part('P2'), P3: part('P3'), SPARE: part('SPARE') },
+    recipes: { rA: recipe('rA', 'A', ['SUB', 'P1']), rB: recipe('rB', 'B', ['P3']), rSUB: recipe('rSUB', 'SUB', ['P2']), rSUB2: recipe('rSUB2', 'SUB', ['P2', 'P3'], '2026-06-01') },
+  }
+
+  it('holds its own tree, every dated version of what it reaches, and nothing else; it costs the same as the company model', () => {
+    const a = modelOf(company, 'A')
+    expect([Object.keys(a.items).sort(), Object.keys(a.recipes).sort()]).toEqual([['A', 'P1', 'P2', 'P3', 'SUB'], ['rA', 'rSUB', 'rSUB2']])
+    expect(Object.keys(modelOf(company, 'B').items).sort()).toEqual(['B', 'P3'])
+    // Before June the sub-assembly is P2 alone; from June its second version adds P3.
+    expect(['2026-01-01', '2026-07-01'].map((asOf) => [evaluate(a, 'A', { asOf }).cost, evaluate(company, 'A', { asOf }).cost].map(Number))).toEqual([[2, 2], [3, 3]])
+    // A copy: changing the product's part leaves the company model as it was.
+    a.items.P1.prices[0].value = '9'
+    expect(company.items.P1.prices[0].value).toBe('1')
   })
 })

@@ -54,32 +54,36 @@ const kg = (w: unknown, unit: unknown) => {
   return u === 'KG' ? D(n) : u === 'G' ? D(n).div(1000) : u === 'LB' ? D(n).times('0.45359237') : null
 }
 
-export function sapModel(e: Record<string, Lines>): { model: Model; notes: string[]; centres: Item[]; standardPrices: Record<string, { value: string; per: string; currency: string; ref: string }> } {
+export function sapModel(e: Record<string, Lines>): { model: Model; notes: string[]; noteAbout: string[]; centres: Item[]; plants: Record<string, string>; standardPrices: Record<string, { value: string; per: string; currency: string; ref: string }> } {
   const items: Record<string, Item> = {}
   const recipes: Record<string, Recipe> = {}
-  const notes: string[] = []
+  const notes: string[] = [], noteAbout: string[] = []
+  const note = (about: string, text: string) => { notes.push(text); noteAbout.push(about) }
   const name = new Map<string, string>()
   for (const l of e.A_ProductDescription ?? []) if (!name.has(str(l.fields.Product)) || str(l.fields.Language).toUpperCase() === 'EN') name.set(str(l.fields.Product), str(l.fields.ProductDescription))
-  const valuation = new Map<string, Lines[number]>()
-  for (const l of e.A_ProductValuation ?? []) valuation.set(str(l.fields.Product), l)
+  // SAP values stock per valuation area (a plant, or a company code): every valuation of a material is kept, and a
+  // part is priced at the plant whose BOMs use it (below), once all BOMs are read.
+  const valuations = new Map<string, Lines>()
+  for (const l of e.A_ProductValuation ?? []) valuations.set(str(l.fields.Product), [...(valuations.get(str(l.fields.Product)) ?? []), l])
+  const unitPrice = (v: Lines[number]) => (Number(v.fields.StandardPrice) >= 0 && Number(v.fields.PriceUnitQty) > 0 ? D(String(v.fields.StandardPrice)).div(String(v.fields.PriceUnitQty)) : null)
   const products = new Map((e.A_Product ?? []).map((l) => [str(l.fields.Product), l]))
-  const madeBy = new Set((e.A_BillOfMaterial ?? []).map((l) => str(l.fields.Material)))
+  // SAP numbers a BOM within its category (M material, E equipment, ...): only material BOMs make products.
+  const cat = (l: Lines[number]) => str(l.fields.BillOfMaterialCategory || 'M').toUpperCase()
+  const materialBoms = (e.A_BillOfMaterial ?? []).filter((l) => cat(l) === 'M')
+  const madeBy = new Set(materialBoms.map((l) => str(l.fields.Material)))
   const standardPrices: Record<string, { value: string; per: string; currency: string; ref: string }> = {}
 
   const itemFor = (id: string, fallbackName?: string): Item => {
     if (items[id]) return items[id]
-    const p = products.get(id), v = valuation.get(id)
+    const p = products.get(id)
     const w = p ? kg(p.fields.NetWeight ?? p.fields.GrossWeight, p.fields.WeightUnit) : null
-    const base = sapUnit(p?.fields.BaseUnit)
-    const price = v && Number(v.fields.StandardPrice) >= 0 && Number(v.fields.PriceUnitQty) > 0 ? D(String(v.fields.StandardPrice)).div(String(v.fields.PriceUnitQty)) : null
-    if (v && price) standardPrices[id] = { value: price.toFixed(), per: base, currency: str(v.fields.Currency) || 'USD', ref: v.ref }
     items[id] = {
       id, name: name.get(id) || fallbackName || id, category: madeBy.has(id) ? 'made' : 'part', perPurchase: '1',
       ...(w ? { weightKg: w.toFixed(), weightSource: rec(p!, `net weight ${p!.fields.NetWeight ?? p!.fields.GrossWeight} ${p!.fields.WeightUnit}`) } : {}),
-      prices: price && !madeBy.has(id) ? [{ value: price.toFixed(), perUnit: base, source: rec(v!, `standard price ${v!.fields.StandardPrice} ${str(v!.fields.Currency)} per ${v!.fields.PriceUnitQty} ${str(p?.fields.BaseUnit) || 'unit'}`) }] : [],
+      prices: [],
       factors: [],
     }
-    if (!p) notes.push(`${id} is used in a BOM but not in the product master read: kept by its BOM text, unpriced`)
+    if (!p) note(id, `${id} is used in a BOM but not in the product master read: kept by its BOM text, unpriced`)
     return items[id]
   }
 
@@ -93,16 +97,36 @@ export function sapModel(e: Record<string, Lines>): { model: Model; notes: strin
   }
 
   const opsUse = (k: string) => (e.ProductionRoutingOperation ?? []).some((o) => str(o.fields.WorkCenterInternalID) === k)
-  const heads = (e.A_BillOfMaterial ?? []).filter((h) => str(h.fields.BillOfMaterialVariant || '1') === '1' || !(e.A_BillOfMaterial ?? []).some((x) => str(x.fields.Material) === str(h.fields.Material) && str(x.fields.BillOfMaterialVariant || '1') === '1'))
-  for (const h of e.A_BillOfMaterial ?? []) if (!heads.includes(h)) notes.push(`${str(h.fields.Material)} has an alternative BOM ${str(h.fields.BillOfMaterial)}/${str(h.fields.BillOfMaterialVariant)}: the first alternative is modelled`)
+  // A material has a BOM per plant and per usage, and alternatives within them. One is modelled, by SAP's own fields:
+  // the first alternative; a production BOM before a universal one, then a costing one, then any other usage; in a plant
+  // whose routing makes the material; else the lowest plant. Every other BOM of the material is named in the notes.
+  const variantOf = (l: Lines[number]) => str(l.fields.BillOfMaterialVariant || '1')
+  const plantOf = (l: Lines[number]) => str(l.fields.Plant)
+  const USAGE = ['1', '3', '6']
+  const usageRank = (h: Lines[number]) => { const i = USAGE.indexOf(str(h.fields.BillOfMaterialVariantUsage || '1')); return i < 0 ? USAGE.length : i }
+  const routedIn = (m: string, plant: string) => (e.ProductionRoutingMatlAssgmt ?? []).some((a) => str(a.fields.Product) === m && (!plant || !plantOf(a) || plantOf(a) === plant))
+  const byMaterial = new Map<string, Lines>()
+  for (const h of materialBoms) byMaterial.set(str(h.fields.Material), [...(byMaterial.get(str(h.fields.Material)) ?? []), h])
+  const heads: Lines = []
+  for (const [m, hs] of byMaterial) {
+    const order = (h: Lines[number]) => [variantOf(h) === '1' ? 0 : 1, usageRank(h), routedIn(m, plantOf(h)) ? 0 : 1] as const
+    const pick = [...hs].sort((a, b) => { const x = order(a), y = order(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || plantOf(a).localeCompare(plantOf(b)) || str(a.fields.BillOfMaterial).localeCompare(str(b.fields.BillOfMaterial)) })[0]
+    heads.push(pick)
+    const others = hs.filter((h) => h !== pick)
+    const said = (h: Lines[number]) => `${str(h.fields.BillOfMaterial)}/${variantOf(h)}${plantOf(h) ? ` plant ${plantOf(h)}` : ''}${h.fields.BillOfMaterialVariantUsage ? ` usage ${str(h.fields.BillOfMaterialVariantUsage)}` : ''}`
+    if (others.length) note(m, `${m}: BOM ${said(pick)} is modelled; its other BOMs are named, not counted: ${others.map(said).join('; ')}`)
+  }
+  const ITEM_KEY = ['BillOfMaterialCategory', 'BillOfMaterial', 'BillOfMaterialVariant', 'BillOfMaterialVersion'] as const
+  const sameBom = (x: Lines[number], h: Lines[number]) => ITEM_KEY.every((k) => (k === 'BillOfMaterialCategory' ? cat(x) === cat(h) : k === 'BillOfMaterialVariant' ? variantOf(x) === variantOf(h) : str(x.fields[k]) === str(h.fields[k])))
+  const today = new Date().toISOString().slice(0, 10)
   for (const h of heads) {
-    const material = str(h.fields.Material), bom = str(h.fields.BillOfMaterial), variant = str(h.fields.BillOfMaterialVariant || '1')
+    const material = str(h.fields.Material), bom = str(h.fields.BillOfMaterial), variant = variantOf(h), plant = plantOf(h)
     const made = itemFor(material)
     made.category = 'made'
     const rid = `${material}-bom${bom}`
     made.recipeId = rid
     const base = D(String(h.fields.BOMHeaderQuantityInBaseUnit ?? '1') || '1')
-    const assigned = (e.ProductionRoutingMatlAssgmt ?? []).find((a) => str(a.fields.Product) === material)
+    const assigned = (e.ProductionRoutingMatlAssgmt ?? []).find((a) => str(a.fields.Product) === material && (!plant || !plantOf(a) || plantOf(a) === plant))
     const group = assigned ? str(assigned.fields.ProductionRoutingGroup) : null, counter = assigned ? str(assigned.fields.ProductionRouting) : null
     const opRows = (e.ProductionRoutingOperation ?? []).filter((o) => group && str(o.fields.ProductionRoutingGroup) === group && str(o.fields.ProductionRouting) === counter)
       .sort((a, b) => Number(a.fields.Operation) - Number(b.fields.Operation))
@@ -124,12 +148,21 @@ export function sapModel(e: Record<string, Lines>): { model: Model; notes: strin
     const routed = operations.length > 0
     if (!routed) operations.push({ id: `${rid}-no-routing`, seq: 10, name: 'No routing in the record', remark: 'no routing is assigned to this material', inputs: [] })
     const first = operations[0]
-    for (const it of (e.A_BillOfMaterialItem ?? []).filter((x) => str(x.fields.BillOfMaterial) === bom && str(x.fields.BillOfMaterialVariant || '1') === variant)) {
+    for (const it of (e.A_BillOfMaterialItem ?? []).filter((x) => sameBom(x, h))) {
+      // An item whose validity has ended, or not begun, is not in the BOM today (SAP keeps its change states).
+      const vFrom = sapDate(it.fields.ValidityStartDate), vTo = sapDate(it.fields.ValidityEndDate)
+      if ((vTo && vTo < today) || (vFrom && vFrom > today)) { note(material, `${material} BOM ${bom} item ${str(it.fields.BillOfMaterialItemNumber) || str(it.fields.BillOfMaterialItemNodeNumber)} is valid ${vFrom ?? ''} to ${vTo ?? ''}: not in the BOM today`); continue }
       // Text and document items (categories T and D) carry no quantity to make with: named, not counted.
-      if (['T', 'D'].includes(str(it.fields.BillOfMaterialItemCategory).toUpperCase())) { notes.push(`${material} BOM ${bom} item ${str(it.fields.BillOfMaterialItemNumber) || str(it.fields.BillOfMaterialItemNodeNumber)} is a ${str(it.fields.BillOfMaterialItemCategory).toUpperCase() === 'T' ? 'text' : 'document'} item: not a quantity`); continue }
+      if (['T', 'D'].includes(str(it.fields.BillOfMaterialItemCategory).toUpperCase())) { note(material, `${material} BOM ${bom} item ${str(it.fields.BillOfMaterialItemNumber) || str(it.fields.BillOfMaterialItemNodeNumber)} is a ${str(it.fields.BillOfMaterialItemCategory).toUpperCase() === 'T' ? 'text' : 'document'} item: not a quantity`); continue }
+      // A recursive item (the material in its own BOM, which SAP allows with its recursive indicator) cannot be opened
+      // into itself: named, not counted.
+      if (str(it.fields.BillOfMaterialComponent) === material) { note(material, `${material} BOM ${bom} item ${str(it.fields.BillOfMaterialItemNumber) || str(it.fields.BillOfMaterialItemNodeNumber)} is ${material} itself (a recursive item): named, not counted`); continue }
+      // A negative quantity is something the process gives back (a by-product, a return): named, not counted as an
+      // input, and no credit taken for it (crediting it is an allocation choice, not the BOM's).
+      if (D(String(it.fields.BillOfMaterialItemQuantity ?? '0') || '0').lt(0)) { note(material, `${material} BOM ${bom} item ${str(it.fields.BillOfMaterialItemNumber) || str(it.fields.BillOfMaterialItemNodeNumber)} (${str(it.fields.BillOfMaterialComponent)}) is ${it.fields.BillOfMaterialItemQuantity} ${str(it.fields.BillOfMaterialItemUnit)}: given back by the process, not counted as an input`); continue }
       const scrap = D(String(it.fields.ComponentScrapInPercent ?? '0') || '0')
       const qty = D(String(it.fields.BillOfMaterialItemQuantity ?? '0') || '0').times(D(1).plus(scrap.div(100)))
-      const alloc = (e.ProductionRoutingOpCompAlloc ?? []).find((a) => str(a.fields.BillOfMaterial) === bom && str(a.fields.BillOfMaterialVariant || '1') === variant && str(a.fields.BillOfMaterialItemNodeNumber) === str(it.fields.BillOfMaterialItemNodeNumber))
+      const alloc = (e.ProductionRoutingOpCompAlloc ?? []).find((a) => str(a.fields.BillOfMaterial) === bom && (!a.fields.BillOfMaterialCategory || cat(a) === cat(h)) && variantOf(a) === variant && str(a.fields.BillOfMaterialItemNodeNumber) === str(it.fields.BillOfMaterialItemNodeNumber))
       const at = alloc ? operations[opRows.findIndex((o) => str(o.fields.ProductionRoutingOpIntID) === str(alloc.fields.ProductionRoutingOpIntID) && str(o.fields.ProductionRoutingGroup) === str(alloc.fields.ProductionRoutingGroup))] : undefined
       const component = str(it.fields.BillOfMaterialComponent)
       const input: Input = {
@@ -144,8 +177,39 @@ export function sapModel(e: Record<string, Lines>): { model: Model; notes: strin
     const from = sapDate(h.fields.HeaderValidityStartDate), to = sapDate(h.fields.HeaderValidityEndDate)
     recipes[rid] = { id: rid, itemId: material, version: `BOM ${bom}/${variant}`, ...(from ? { validFrom: from } : {}), ...(to && to < '9999-12-31' ? { validTo: to } : {}), baseQuantity: base.toFixed(), operations, unallocated: [] }
   }
+  // Prices, now every modelled BOM is known. A part takes the standard price of the plant whose modelled BOMs use it
+  // (the plant using it most when several do; the other plants' prices are named); with no valuation at that plant,
+  // the material's first valuation, said. A made item carries no price of its own (its BOM is its cost); its standard
+  // price, at its BOM's plant, is kept for the ties.
+  const plantOfRecipe = new Map(heads.map((h) => [`${str(h.fields.Material)}-bom${str(h.fields.BillOfMaterial)}`, plantOf(h)]))
+  const usedAt = new Map<string, Map<string, number>>()
+  for (const r of Object.values(recipes)) {
+    const plant = plantOfRecipe.get(r.id) ?? ''
+    for (const o of r.operations) for (const i of o.inputs) {
+      const m = usedAt.get(i.itemId) ?? usedAt.set(i.itemId, new Map()).get(i.itemId)!
+      m.set(plant, (m.get(plant) ?? 0) + 1)
+    }
+  }
+  const plants: Record<string, string> = {}
+  for (const h of heads) plants[str(h.fields.Material)] = plantOf(h)
+  for (const it of Object.values(items)) {
+    const vs = valuations.get(it.id)
+    if (!vs?.length || it.id.startsWith('wc-')) continue
+    const made = it.category === 'made'
+    const order = made ? [plants[it.id] ?? ''] : [...(usedAt.get(it.id) ?? new Map()).entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([pl]) => pl)
+    const at = order.find((pl) => pl && vs.some((v) => str(v.fields.ValuationArea) === pl && unitPrice(v)))
+    const v = (at ? vs.find((x) => str(x.fields.ValuationArea) === at && unitPrice(x)) : vs.find((x) => unitPrice(x)))!
+    if (!v) continue
+    const price = unitPrice(v)!, base = sapUnit(products.get(it.id)?.fields.BaseUnit)
+    standardPrices[it.id] = { value: price.toFixed(), per: base, currency: str(v.fields.Currency) || 'USD', ref: v.ref }
+    if (made) continue
+    it.prices = [{ value: price.toFixed(), perUnit: base, source: rec(v, `standard price ${v.fields.StandardPrice} ${str(v.fields.Currency)} per ${v.fields.PriceUnitQty} ${str(products.get(it.id)?.fields.BaseUnit) || 'unit'} at valuation area ${str(v.fields.ValuationArea)}`) }]
+    const others = vs.filter((x) => x !== v && unitPrice(x) && !unitPrice(x)!.eq(price))
+    if (!at && order.some(Boolean)) note(it.id, `${it.id} has no standard price at plant ${order.filter(Boolean).join(', ')}, where its BOMs use it: valuation area ${str(v.fields.ValuationArea)}'s (${price.toFixed()}) is used`)
+    if (others.length) note(it.id, `${it.id} is priced at valuation area ${str(v.fields.ValuationArea)} (${price.toFixed()}); its other standard prices: ${others.map((x) => `${str(x.fields.ValuationArea)} ${unitPrice(x)!.toFixed()}`).join(', ')}`)
+  }
   // Every work centre is the company's to rate, routed or not (a centre no routing uses yet is still in the Library).
   const centres = [...centre.keys()].map((k) => structuredClone(items[`wc-${k}`] ?? centreItem(k).item))
   for (const k of centre.keys()) if (!opsUse(k)) delete items[`wc-${k}`]
-  return { model: { items, recipes }, notes, centres, standardPrices }
+  return { model: { items, recipes }, notes, noteAbout, centres, standardPrices, plants }
 }

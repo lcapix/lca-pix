@@ -17,7 +17,7 @@ export default function ProductsPage() {
   const products: any[] = data?.products ?? []
   const files: any[] = (data?.files ?? []).filter((f: any) => f.state === 'stated')
   const sapFiles = files.filter((f) => String(f.layout ?? '').startsWith('sap-odata:'))
-  const make = async (body: Record<string, string>) => {
+  const make = async (body: Record<string, unknown>) => {
     setBusy(true)
     try { await ws.post('/products', body); setMode(null); setForm({}); setError(null); reload() } catch (e: any) { setError(e.message) } finally { setBusy(false) }
   }
@@ -35,7 +35,7 @@ export default function ProductsPage() {
       <Question q="What do our products cost and emit?" actions={<>
         <Button onClick={() => setMode('parts-list')}>From a parts list</Button>
         <Button onClick={() => setMode('odoo')}>From Odoo exports</Button>
-        {sapFiles.length ? <Button busy={busy} onClick={() => ws.post('/products', { from: 'sap', files: sapFiles.map((f) => f.id) }).then(() => { setError(null); reload() }).catch((e) => setError(e.message))}>From SAP ({sapFiles.length} files)</Button> : null}
+        {sapFiles.length ? <Button busy={busy} onClick={() => make({ from: 'sap', files: sapFiles.map((f) => f.id) })}>From SAP ({sapFiles.length} files)</Button> : null}
         {data?.site && <Button busy={busy} onClick={() => make({ from: 'site' })}>From the site record</Button>}
         <Button variant="primary" onClick={() => setMode('blank')}>New product</Button>
       </>}>
