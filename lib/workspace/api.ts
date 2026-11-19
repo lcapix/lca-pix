@@ -10,7 +10,7 @@ import { hotspots, howSure } from './insight'
 import { addFile, answerFile, fileById, fileState, WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
 import { planAnswer, setStatus } from './plan'
-import { attachDocumentFactor, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveDraft, today, productsFromSap, setLibraryPrice } from './products'
+import { attachDocumentFactor, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveDraft, today, productsFromSap, setLibraryPrice, addLibraryItem, setSpendFactor, boughtItems } from './products'
 import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated } from './reports'
 import { productReportPdf, productReportPptx } from './report-files'
 import { siteAnswer, siteWhatIf } from './site'
@@ -24,6 +24,8 @@ export interface BooksHooks {
   post(fileId: string, body: any): Promise<{ postedId: number; becomes?: string }>
   /** A facility's grid region, NAICS code or name, through V2's own facility patch; the year's emissions run again. */
   facility(body: any): Promise<{ facilityId: number; region: string | null }>
+  /** EPA's Supply Chain GHG Emission Factor for a 2017 NAICS code (V2's spend_factors, v1.3), or null. */
+  spendFactor(naics: string): Promise<{ naics: string; title: string; kgPerUsd: string } | null>
 }
 export interface ApiCtx { ws: Workspace; store: WorkspaceStore; orgId: number; books?: BooksHooks }
 export interface ApiRequest { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; path: string[]; body?: any; query?: Record<string, string>; file?: { buf: Buffer; name: string } }
@@ -123,10 +125,19 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
 
   // ── Library ──
   if (a === 'library') {
-    if (!b && GET) return ok({ items: Object.values(ws.library), classFactors: ws.classFactors })
+    if (!b && GET) return ok({ items: Object.values(ws.library), bought: boughtItems(ws), classFactors: ws.classFactors })
+    if (b === 'items' && POST) return ok({ item: addLibraryItem(ws, { name: String(body.name ?? ''), category: body.category ? String(body.category) : undefined }) }, true)
     if (b === 'price' && POST) {
       const r = setLibraryPrice(ws, { itemId: String(body.itemId), value: String(body.value ?? ''), perUnit: String(body.perUnit ?? ''), source: String(body.source ?? ''), validFrom: body.validFrom ? String(body.validFrom) : undefined })
       return ok(r, true)
+    }
+    if (b === 'spend' && POST) {
+      if (!ctx.books) return fail(400, "a spend-based factor needs V2's spend factors (the database)")
+      const naics = String(body.naics ?? '').trim()
+      if (!/^\d{6}$/.test(naics)) return fail(400, 'a six-digit 2017 NAICS code')
+      const sf = await ctx.books.spendFactor(naics)
+      if (!sf) return fail(400, `NAICS ${naics} is not in EPA's Supply Chain GHG Emission Factors v1.3`)
+      return ok(setSpendFactor(ws, { itemId: String(body.itemId ?? ''), ...sf }), true)
     }
     if (b === 'factor' && POST) {
       const r = attachDocumentFactor(ws, { fileId: String(body.fileId), figure: String(body.figure), itemId: String(body.itemId) })

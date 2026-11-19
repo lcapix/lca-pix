@@ -993,6 +993,10 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       const [f] = await q(conn, `SELECT region_code FROM facilities WHERE facility_id = ? AND org_id = ?`, [facilityId, orgId])
       return { facilityId, region: f?.region_code ?? null }
     },
+    async spendFactor(naics) {
+      const [r] = await q(conn, `SELECT naics_code, naics_title, kg_per_usd::text AS kg FROM spend_factors WHERE naics_code = ?`, [naics])
+      return r ? { naics: String(r.naics_code), title: String(r.naics_title), kgPerUsd: String(r.kg) } : null
+    },
     async post(fileId, body) {
       const known = meta.files.get(fileId)
       // A waste manifest (EPA e-Manifest) is V2's manifest once it has shipped: tracking number and shipped date from the

@@ -7,7 +7,7 @@
  * EPD's GWP) becomes a Library item's supplier factor, and every product using the item gets a new version with it.
  */
 import Decimal from 'decimal.js'
-import { applyChanges, checkModel, evaluate, explode } from '@/lib/model/engine'
+import { applyChanges, checkModel, evaluate, explode, inForce } from '@/lib/model/engine'
 import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, ProductResult } from '@/lib/model/types'
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
 import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
@@ -139,6 +139,24 @@ export function productsFromSap(ws: Workspace, opts: { files: string[] }): Produ
 }
 
 /**
+ * A Library item the person adds (a material, part or energy the company buys), priced and factored later; its unit is
+ * each price's, factor's and input's own.
+ */
+export function addLibraryItem(ws: Workspace, o: { name: string; category?: string }): Item {
+  const name = String(o.name ?? '').trim()
+  if (!name) throw new WorkspaceError('a Library item has a name')
+  if (name.length > 200) throw new WorkspaceError('a Library item name is at most 200 characters')
+  const category = (['material', 'consumable', 'packaging', 'energy', 'labour', 'charge', 'part'] as const).find((c) => c === o.category)
+  if (o.category && !category) throw new WorkspaceError('a Library item is a material, consumable, packaging, energy, labour, charge or part')
+  if (Object.values(ws.library).some((i) => i.name.toLowerCase() === name.toLowerCase())) throw new WorkspaceError(`the Library has ${name} already`)
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'item'
+  let id = base
+  for (let k = 2; ws.library[id]; k++) id = `${base}-${k}`
+  ws.library[id] = { id, name, category: category ?? 'part', prices: [], factors: [] }
+  return ws.library[id]
+}
+
+/**
  * A Library item's rate (an hour at a work centre, say), as the person states it with where it comes from; every
  * product using the item takes it in a new version (as a document's factor does).
  */
@@ -165,6 +183,59 @@ export function setLibraryPrice(ws: Workspace, o: { itemId: string; value: strin
     touched.push(p.id)
   }
   return { price, products: touched }
+}
+
+/** Whether a product consumes an item, anywhere down its recipes (a model may hold items it does not use). */
+export function consumes(p: Product, itemId: string, asOf = today()): boolean {
+  try { return explode(latestModel(p), p.itemId, asOf).items[itemId] != null } catch { return false }
+}
+
+/**
+ * The items the company buys that its products hold but the Library does not (a material from SAP, say): where a
+ * supplier's figure or a spend-based factor can go, item by item, with the products that use each.
+ */
+export function boughtItems(ws: Workspace) {
+  const out = new Map<string, { id: string; name: string; category: string; products: string[]; price: DatedValue | null; factor: FactorValue | null }>()
+  for (const p of ws.products) {
+    const m = latestModel(p)
+    for (const it of Object.values(m.items)) {
+      if (ws.library[it.id] || it.category === 'made' || it.category === 'labour' || it.id.startsWith('wc-') || !consumes(p, it.id)) continue
+      const row = out.get(it.id) ?? { id: it.id, name: it.name, category: it.category, products: [], price: it.prices[0] ?? null, factor: it.factors[0] ?? null }
+      if (!row.products.includes(p.name)) row.products.push(p.name)
+      out.set(it.id, row)
+    }
+  }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/**
+ * A spend-based factor (plan 08 P3d; V2's method for spend, lib/carbon/spend.ts): the item's price times EPA's Supply
+ * Chain GHG Emission Factor for the NAICS code the person names, as a proxy: the engine takes a supplier, industry or
+ * global factor before it, and the answer shows how much of a product is counted this way. The item's price is the
+ * one in force (SAP's standard price, a rate card); EPA's factors are per 2022 US dollar, with margins.
+ */
+export function setSpendFactor(ws: Workspace, o: { itemId: string; naics: string; title: string; kgPerUsd: string }): { factor: FactorValue; products: string[] } {
+  const lib = ws.library[o.itemId]
+  const inProducts = ws.products.map((p) => latestModel(p).items[o.itemId]).find(Boolean)
+  const item = lib ?? inProducts
+  if (!item) throw new WorkspaceError(`no Library item or bought item ${o.itemId}`)
+  const price = inForce(item.prices, today())[0]
+  if (!price) throw new WorkspaceError(`${item.name} has no price, so a spend-based factor cannot be put on it: give it a price first`)
+  const value = new Decimal(price.value).times(o.kgPerUsd)
+  const factor: FactorValue = {
+    value: value.toFixed(), perUnit: price.perUnit, rule: 'proxy',
+    source: { label: `spend-based: EPA Supply Chain GHG Emission Factors v1.3, NAICS ${o.naics} (${o.title}), ${o.kgPerUsd} kg CO2e per 2022 USD with margins, on ${price.value} per ${price.perUnit} (${price.source.label})`.slice(0, 255), kind: 'published', year: 2022 },
+  }
+  if (lib) lib.factors = [...lib.factors.filter((x) => x.rule !== 'proxy'), factor]
+  const touched: string[] = []
+  for (const p of ws.products) {
+    if (!latestModel(p).items[o.itemId] || !consumes(p, o.itemId)) continue
+    if (p.draft.length) throw new WorkspaceError(`${p.name} has an open draft: save or discard it first`)
+    p.draft = [{ kind: 'item.factor', itemId: o.itemId, factor, note: `${item.name}: spend-based factor, NAICS ${o.naics}` }]
+    saveDraft(p)
+    touched.push(p.id)
+  }
+  return { factor, products: touched }
 }
 
 /** A product started blank: a made item and an empty first recipe, built in the editor. */
@@ -333,7 +404,7 @@ export function discardDraft(p: Product): Product {
 export function attachDocumentFactor(ws: Workspace, o: { fileId: string; figure: string; itemId: string }): { factor: FactorValue; products: string[] } {
   const r = statedResult(ws, o.fileId)
   const f = fileById(ws, o.fileId)
-  if (r.kind.value !== 'epd') throw new WorkspaceError(`${f.name} is not an EPD`)
+  if (r.kind.value !== 'epd' && r.kind.value !== 'supplier_pcf') throw new WorkspaceError(`${f.name} is not an EPD or a supplier's footprint`)
   const value = r.read.values[o.figure]
   if (typeof value !== 'number' || !o.figure.startsWith('gwp_')) throw new WorkspaceError(`${f.name} has no stated figure ${o.figure}`)
   const formula = f.answers.which_formula?.trim()
@@ -343,18 +414,21 @@ export function attachDocumentFactor(ws: Workspace, o: { fileId: string; figure:
   const m = /^(\d+(?:\.\d+)?)\s*(\S+)$/.exec(unit)
   if (!m) throw new WorkspaceError(`${f.name} has no stated declared unit, so its figure cannot be put per unit`)
   const per = new Decimal(value).div(m[1])
+  // The item is the company's Library item, or a bought item its products hold (a material from SAP, say).
   const item = ws.library[o.itemId]
-  if (!item) throw new WorkspaceError(`no Library item ${o.itemId}`)
+  const inProducts = ws.products.map((p) => latestModel(p).items[o.itemId]).find(Boolean)
+  if (!item && !inProducts) throw new WorkspaceError(`no Library item or bought item ${o.itemId}`)
+  const named = item ?? inProducts!
   const perUnit = m[2] === 't' ? 'kg' : m[2]
   const perValue = m[2] === 't' ? per.div(1000) : per
   const number = r.read.values.declaration_number ? `${r.read.values.declaration_number}, ` : ''
   const factor: FactorValue = { value: perValue.toFixed(), perUnit, rule: 'supplier', source: { label: `${number}${f.name}, ${o.figure}${r.read.refs?.[o.figure] ? ` (${r.read.refs[o.figure]})` : ''}, confirmed`, kind: 'record', ...(typeof r.read.values.issue_date === 'string' ? { year: Number(r.read.values.issue_date.slice(0, 4)) } : {}) } }
-  item.factors = [factor, ...item.factors.filter((x) => x.rule !== 'supplier')]
+  if (item) item.factors = [factor, ...item.factors.filter((x) => x.rule !== 'supplier')]
   const touched: string[] = []
   for (const p of ws.products) {
     if (!latestModel(p).items[o.itemId]) continue
     if (p.draft.length) throw new WorkspaceError(`${p.name} has an open draft: save or discard it first`)
-    p.draft = [{ kind: 'item.factor', itemId: o.itemId, factor, note: `${item.name}: factor from ${f.name}` }]
+    p.draft = [{ kind: 'item.factor', itemId: o.itemId, factor, note: `${named.name}: factor from ${f.name}` }]
     saveDraft(p)
     touched.push(p.id)
   }

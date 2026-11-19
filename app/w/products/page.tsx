@@ -1,7 +1,8 @@
 'use client'
 
 // Products: "What do our products cost and emit?" The list with each product's answer, and the ways to start one:
-// from a confirmed parts list (with its spec records), from Odoo's four exports, from the site's ITAC record, or blank.
+// from a confirmed parts list (with its spec records), from Odoo's four exports, from SAP's entities (dropped or pulled:
+// every stated SAP file is read together), from the site's ITAC record, or blank.
 
 import Link from 'next/link'
 import { useState } from 'react'
@@ -15,6 +16,7 @@ export default function ProductsPage() {
   const [busy, setBusy] = useState(false)
   const products: any[] = data?.products ?? []
   const files: any[] = (data?.files ?? []).filter((f: any) => f.state === 'stated')
+  const sapFiles = files.filter((f) => String(f.layout ?? '').startsWith('sap-odata:'))
   const make = async (body: Record<string, string>) => {
     setBusy(true)
     try { await ws.post('/products', body); setMode(null); setForm({}); setError(null); reload() } catch (e: any) { setError(e.message) } finally { setBusy(false) }
@@ -33,6 +35,7 @@ export default function ProductsPage() {
       <Question q="What do our products cost and emit?" actions={<>
         <Button onClick={() => setMode('parts-list')}>From a parts list</Button>
         <Button onClick={() => setMode('odoo')}>From Odoo exports</Button>
+        {sapFiles.length ? <Button busy={busy} onClick={() => ws.post('/products', { from: 'sap', files: sapFiles.map((f) => f.id) }).then(() => { setError(null); reload() }).catch((e) => setError(e.message))}>From SAP ({sapFiles.length} files)</Button> : null}
         {data?.site && <Button busy={busy} onClick={() => make({ from: 'site' })}>From the site record</Button>}
         <Button variant="primary" onClick={() => setMode('blank')}>New product</Button>
       </>}>

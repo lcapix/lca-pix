@@ -4,6 +4,7 @@
 // layout shows its reading to confirm (or correct value by value); nothing from it is used until then.
 
 import { useState } from 'react'
+import { apiRequest } from '@/lib/api-client'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
 
@@ -19,11 +20,24 @@ export default function RecordsPage() {
       setError(null)
     } catch (e: any) { setError(e.message) } finally { setBusy(false); reload() }
   }
+  // SAP by its OData APIs (plan 08 P3): read-only, with the company's communication user from its secrets; each entity
+  // arrives as a file, read as a dropped extract would be.
+  const [pulled, setPulled] = useState<string | null>(null)
+  const pullSap = async () => {
+    setBusy(true); setPulled(null)
+    try {
+      const r = await apiRequest('/api/w/connect/sap', { method: 'POST', body: JSON.stringify({}) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(j.error ?? `SAP did not answer (${r.status})`)
+      setPulled(`${j.pulled.length} SAP entities pulled, ${j.pulled.reduce((n: number, p: any) => n + p.records, 0)} records`)
+      setError(null)
+    } catch (e: any) { setError(e.message) } finally { setBusy(false); reload() }
+  }
   const files: any[] = data?.files ?? []
   const waiting = files.filter((f) => f.state === 'needs you').length
   return (
     <>
-      <Question q="What records do we have, and what do they need from you?">
+      <Question q="What records do we have, and what do they need from you?" actions={<Button busy={busy} onClick={pullSap}>Pull from SAP</Button>}>
         <span style={{ fontSize: 18, fontWeight: 600 }}>{files.length} file{files.length === 1 ? '' : 's'}; {waiting ? `${waiting} need${waiting === 1 ? 's' : ''} you` : 'nothing waiting on you'}</span>
       </Question>
       <Pad>
@@ -33,9 +47,10 @@ export default function RecordsPage() {
           style={{ display: 'block', border: '1.5px dashed var(--ds-border)', borderRadius: 10, padding: 28, textAlign: 'center', cursor: 'pointer', marginBottom: 16 }}
         >
           <input type="file" multiple hidden onChange={(e) => drop(e.target.files)} data-testid="drop-input" />
-          {busy ? 'Reading...' : 'Drop files here, or click to choose: parts lists, spec records, EPDs, bills, Odoo exports, the DOE ITAC workbook'}
+          {busy ? 'Reading...' : 'Drop files here, or click to choose: parts lists, spec records, EPDs, supplier footprints (PACT), bills, Odoo exports, SAP extracts, the DOE ITAC workbook'}
         </label>
         <Problem error={error} onClose={() => setError(null)} />
+        {pulled ? <p role="status" style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{pulled}</p> : null}
         <Table
           head={['File', 'Read as', 'State', 'Read', 'Used by', '']}
           rows={files.map((f) => [

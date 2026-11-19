@@ -441,6 +441,18 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     expect(g.gaps.map((x: any) => `${x.centre}|${x.month}|${x.what}`).sort()).toEqual(['Assembly 1|2026-10|time logged', 'Assembly 1|2026-11|time logged', 'Assembly 2|null|any record', 'Drill 1|2026-10|time logged', 'Drill 1|2026-11|time logged', 'Whole site|null|energy'])
     const jobs = await query(ctx, `SELECT job_number FROM jobs WHERE org_id = ? ORDER BY job_number`, [ctx.orgId])
     expect(jobs.map((j: any) => j.job_number)).toEqual(['WH/MO/00001', 'WH/MO/00003', 'WH/MO/00004', 'WH/MO/00005', 'WH/MO/00006'])
+    // Carbon (P3d): SAP's materials carry no footprint, so the Table's carbon is not counted until a factor is put on
+    // its bought items. With no supplier's figure, the person names each item's NAICS code and its SAP standard price
+    // is counted at EPA's Supply Chain GHG Emission Factor (V2's spend_factors, a proxy the engine takes last):
+    // 6 ply layers x $10 x 0.208 + 2 wear layers x $10 x 0.208 + 4 legs x $10 x 0.164 + 4 bolts x $0.50 x 0.248
+    // + 10 screws x $0.10 x 0.248 = 12.48 + 4.16 + 6.56 + 0.496 + 0.248 = 23.944 kg CO2e.
+    const bought = ok(await call(ctx, 'GET', '/library')).bought
+    expect(bought.filter((b: any) => b.products.includes('Table')).map((b: any) => b.name).sort()).toEqual(['Bolt', 'Ply Layer', 'Screw', 'Table Leg', 'Wear Layer'])
+    const naics: Record<string, string> = { 'Ply Layer': '321211', 'Wear Layer': '321211', 'Table Leg': '321999', Bolt: '332722', Screw: '332722' }
+    for (const [name, code] of Object.entries(naics)) ok(await call(ctx, 'POST', '/library/spend', { itemId: bought.find((b: any) => b.name === name).id, naics: code }))
+    const carbon = ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.name === 'Table')
+    expect([r(carbon.kg, 3), r(carbon.cost, 2)]).toEqual(['23.944', '223.68'])
+    expect((await call(ctx, 'POST', '/library/spend', { itemId: bought[0].id, naics: '999999' })).status).toBe(400)
   })
 
   it('the same eleven entities by the OData pull (a stand-in SAP server paging them 7 at a time): the same five products, each file stated', async () => {
@@ -467,5 +479,40 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     const built = ok(await call(ctx, 'POST', '/products', { from: 'sap', files: ids })).products
     expect(built.map((p: any) => p.name).sort()).toEqual(['Desk Combination', 'Drawer', 'Plastic Laminate', 'Table', 'Table Kit'])
     expect(r(built.find((p: any) => p.name === 'Table').cost, 2)).toBe('123.00')
+  })
+})
+
+describe('happy path 13 (plan 08 P5): a supplier footprint in PACT, onto the item the company buys', () => {
+  it("PACT's published example (bioethanol, 0.384 kg CO2e per kg excluding biogenic uptake) is stated as read, goes on the company's bioethanol, and 2 kg of it in a product is 0.768 kg CO2e", async () => {
+    const ctx = await company('PACT supplier company')
+    const item = ok(await call(ctx, 'POST', '/library/items', { name: 'Bioethanol 98%, sugar beet feedstock', category: 'material' })).item
+    const id = await drop(ctx, path.join(ROOT, 'lib/workspace/pact/example-1.json'), 'supplier-footprint.json')
+    const f = ok(await call(ctx, 'GET', `/files/${id}`))
+    expect([f.result.kind.value, f.result.read.questions, f.result.read.values.gwp_excl_biogenic, f.result.read.values.declared_unit]).toEqual(['supplier_pcf', [], 0.384, '1 kg'])
+    expect([f.result.read.values.gwp_incl_biogenic, f.result.read.values.gwp_fossil, f.result.read.values.gwp_luluc]).toEqual([-1.23, 0.35, 0])
+    const put = ok(await call(ctx, 'POST', '/library/factor', { fileId: id, figure: 'gwp_excl_biogenic', itemId: item.id }))
+    expect([put.factor.value, put.factor.perUnit, put.factor.rule]).toEqual(['0.384', 'kg', 'supplier'])
+    expect(put.factor.source.label).toContain('PACT 12345678-9abc-def0-1234-567812345678')
+    const pid = ok(await call(ctx, 'POST', '/products', { from: 'blank', name: 'Fuel blend' })).products[0].id
+    const op = ok(await call(ctx, 'POST', `/products/${pid}/edit`, { action: 'addOperation', args: { name: 'Blending', seq: 10 } }))
+    const opId = op.model.recipes[op.recipeId].operations[0].id
+    ok(await call(ctx, 'POST', `/products/${pid}/edit`, { action: 'addFromLibrary', args: { itemId: item.id, operationId: opId, quantity: '2', unit: 'kg', label: 'Bioethanol' } }))
+    const saved = ok(await call(ctx, 'POST', `/products/${pid}/save`, { note: 'two kilograms of the supplier\'s bioethanol' }))
+    expect(r(saved.answer.saved.kg, 3)).toBe('0.768')
+  })
+
+  it('forced red: a footprint its supplier marks Deprecated is held and asked about; its figure goes on nothing until the person answers', async () => {
+    const ctx = await company('PACT deprecated company')
+    const item = ok(await call(ctx, 'POST', '/library/items', { name: 'Bioethanol 98%, sugar beet feedstock', category: 'material' })).item
+    const doc = JSON.parse(readFileSync(path.join(ROOT, 'lib/workspace/pact/example-1.json'), 'utf8'))
+    const res = await request(ctx, { method: 'POST', path: ['files'], file: { buf: Buffer.from(JSON.stringify({ ...doc, status: 'Deprecated' })), name: 'old-footprint.json' } })
+    const id = (res.json as any).file.id
+    const f = ok(await call(ctx, 'GET', `/files/${id}`))
+    expect(f.result.read.questions.map((q: any) => q.code)).toEqual(['pact_status'])
+    const put = await call(ctx, 'POST', '/library/factor', { fileId: id, figure: 'gwp_excl_biogenic', itemId: item.id })
+    expect([put.status, (put.json as any).error]).toEqual([400, 'old-footprint.json is waiting for its confirmation; nothing from it is used until then'])
+    // The person answers (use it anyway): the file is stated, and the figure goes on.
+    expect(ok(await call(ctx, 'POST', `/files/${id}/answers`, { answers: { pact_status: 'yes' } })).result.status).toBe('stated')
+    expect(ok(await call(ctx, 'POST', '/library/factor', { fileId: id, figure: 'gwp_excl_biogenic', itemId: item.id })).factor.value).toBe('0.384')
   })
 })

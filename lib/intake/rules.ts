@@ -10,7 +10,7 @@ import type { ColumnProfile, Table } from './table'
 export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time'
   | 'energy_assessment' | 'utility_bill' | 'invoice' | 'credit_note' | 'bank_statement' | 'waste_manifest'
-  | 'epd' | 'sds' | 'spec_sheet' | 'unknown'
+  | 'epd' | 'supplier_pcf' | 'sds' | 'spec_sheet' | 'unknown'
 
 export interface Proposal<T> {
   value: T

@@ -24,6 +24,7 @@ import { proposeValues, type Chooser } from './propose'
 import { ocrPdf } from '@/lib/services/client'
 import { readSpecRecords, specRecords } from './specs'
 import { readSapDocument, SAP_ENTITIES, sapDocument } from '@/lib/connectors/sap/odata'
+import { pactFootprints, readPact } from '@/lib/connectors/pact'
 import { isOdooFormat, proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
 import {
   readItems, readOdooBoms, readOperations, readOrder, readOrders, readPartsList, readTimeLogs, readWorkCentres,
@@ -392,6 +393,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
   let message: string | null = null
   /** A new layout's reading, held until the person confirms it (C2.11). */
   let held = false
+  let heldUntilAnswered = false
   let signature: string[] | undefined
   let layoutId: string | undefined
   const head = buf.subarray(0, 8).toString('latin1')
@@ -441,7 +443,16 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
     let doc: any = null
     try { doc = JSON.parse(buf.toString('utf8')) } catch { /* not JSON after all */ }
     const sap = doc ? sapDocument(doc) : null
-    if (doc && Array.isArray(doc.wastes) && (doc.generator || doc.designatedFacility || doc.manifestTrackingNumber || doc.transporters)) {
+    const pact = doc ? pactFootprints(doc) : null
+    if (pact) {
+      // A supplier's footprint in PACT's exchange format (WBCSD): stated when it validates against PACT's schema.
+      const { sure, ...r } = readPact(pact, file)
+      kind = { value: 'supplier_pcf', reason: `PACT ${pact[0].specVersion} ProductFootprint${pact.length > 1 ? 's' : ''}: the exchange format names itself (specVersion, pcf)`, sure }
+      layout = `pact:${pact[0].specVersion}`
+      read = r
+      // Held while a question about it is open (an unknown unit, a schema failure, a footprint its supplier replaced).
+      heldUntilAnswered = !sure
+    } else if (doc && Array.isArray(doc.wastes) && (doc.generator || doc.designatedFacility || doc.manifestTrackingNumber || doc.transporters)) {
       kind = { value: 'waste_manifest', reason: "EPA e-Manifest JSON: 'wastes' with generator, transporters and designated facility", sure: true }
       layout = 'epa-emanifest-json'
       read = readManifest(doc, file)
@@ -520,7 +531,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
     if (answer !== undefined) remembered.push({ question: q, answer })
     else asked.push(q)
   }
-  return { ...base, duplicate: false, kind, roles, layout, read, asked, remembered, message, status: held ? 'held' : 'stated', ...(signature ? { signature } : {}), ...(layoutId ? { layoutId } : {}) }
+  return { ...base, duplicate: false, kind, roles, layout, read, asked, remembered, message, status: held || (heldUntilAnswered && asked.length) ? 'held' : 'stated', ...(signature ? { signature } : {}), ...(layoutId ? { layoutId } : {}) }
 }
 
 /** Keep a person's answers for this company and layout: the next file of the layout asks nothing. */
