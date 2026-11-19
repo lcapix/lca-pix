@@ -309,6 +309,9 @@ describe('happy path 7: the Odoo company, its records against the model by centr
     for (const f of ['bills_of_materials.csv', 'operations.csv', 'work_centers.csv', 'products.csv', 'manufacturing_orders.csv', 'work_center_time_logs.csv']) id[f] = await drop(ctx, path.join(dir, f))
     expect(ok(await call(ctx, 'GET', `/files/${id['work_center_time_logs.csv']}`)).result.kind.value).toBe('work_center_time')
     ok(await call(ctx, 'POST', '/products', { from: 'odoo', boms: id['bills_of_materials.csv'], operations: id['operations.csv'], workCentres: id['work_centers.csv'], items: id['products.csv'] }))
+    // Records into Books (plan 08 P2): Odoo's five confirmed and done orders are V2's jobs (the draft one is not a job yet).
+    const jobs = await query(ctx, `SELECT job_number FROM jobs WHERE org_id = ? ORDER BY job_number`, [ctx.orgId])
+    expect(jobs.map((j: any) => j.job_number)).toHaveLength(5)
     // A second company the store was not built on (plan 08 P1 gate): an ERP's made items, routings and work centres,
     // stored as rows and read back; the Table rolls to B2's $223.68 (Wood Panels $40.00 into a $113.56 Table Top).
     const table = ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.name === 'Table')
@@ -366,4 +369,25 @@ describe('happy path 9 (plan 08 P2): a company with no ITAC record, its site fro
     expect(s.emissions.uncounted.length).toBeGreaterThan(0)
     expect(s.coverage.find((c: any) => /^Carbon of/.test(c.what))?.status).toBe('missing')
   })
+})
+
+describe('happy path 10 (plan 08 P2): a scanned supplier invoice into the books', () => {
+  it('the Grainger scan, read by the intake, is held as a V2 bill on its own review row and posts once the vendor and account are named: $439.55', async () => {
+    const ctx = await company('Scanned bills company')
+    const id = await drop(ctx, path.join(CORPUS, 'bills/hingham-grainger/3H-Beals-Cove-Road---Grainger-Invoice.pdf'))
+    let f = ok(await call(ctx, 'GET', `/files/${id}`))
+    if (f.result.status === 'held') ok(await call(ctx, 'POST', `/files/${id}/answers`, { answers: { confirm_reading: 'confirm' } }))
+    // The bill is held when the reading is stated (on the request that confirms it); the next read shows it.
+    f = ok(await call(ctx, 'GET', `/files/${id}`))
+    expect([f.file.kind, f.file.books]).toEqual(['invoice', { becomes: 'bill', status: 'held', postedId: null }])
+    const [held] = await query(ctx, `SELECT d.becomes, d.bill_number, d.bill_date::text AS bill_date, d.stated_total, (SELECT count(*) FROM document_draft_lines l WHERE l.draft_id = d.draft_id) AS lines
+                                       FROM document_drafts d WHERE d.org_id = ? AND d.reading IS NOT NULL`, [ctx.orgId])
+    expect([held.becomes, held.bill_number, held.bill_date, Number(held.stated_total).toFixed(2), Number(held.lines)]).toEqual(['bill', '9485733381', '2025-04-24', '439.55', 1])
+    // Nothing is posted until the person names who it is from and the account its line goes to.
+    expect((await call(ctx, 'POST', `/files/${id}/post`, { vendor: 'Grainger' })).status).toBe(400)
+    const posted = ok(await call(ctx, 'POST', `/files/${id}/post`, { vendor: 'Grainger', account: '5700' }))
+    expect(posted.file.books.status).toBe('approved')
+    const [bill] = await query(ctx, `SELECT total, bill_number FROM bills WHERE org_id = ?`, [ctx.orgId])
+    expect([Number(bill.total).toFixed(2), bill.bill_number]).toEqual(['439.55', '9485733381'])
+  }, 300000)
 })

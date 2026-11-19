@@ -198,6 +198,27 @@ export async function holdDraft(conn: Conn, orgId: number, input: HoldDraftInput
 }
 
 /**
+ * Hold, on a review row that so far keeps only the intake's reading (plan 08 P2: a PDF or scanned bill V2's own readers
+ * do not read), the bill that reading states: its head and lines filled as holdDraft fills a new draft, the reading kept
+ * beside them as evidence, held until a person approves it.
+ */
+export async function holdOnReading(conn: Conn, orgId: number, draftId: number, input: Omit<HoldDraftInput, 'documentId'>): Promise<DraftRow> {
+  const utility = input.becomes === 'utility_bill'
+  const memory = input.vendor_id ? await vendorMemory(conn, orgId, input.vendor_id, { utility }) : null
+  const [r] = await conn.query(
+    `UPDATE document_drafts SET becomes = ?, status = 'held', reader = ?, vendor_id = ?, bill_number = ?, bill_date = ?, due_date = ?, currency = ?, memo = ?,
+            header_from = ?::jsonb, checks = ?::jsonb, stated_total = ?, meter_id = ?, service_start = ?, service_end = ?, decided_by = NULL, decided_at = NULL
+      WHERE org_id = ? AND draft_id = ? AND becomes = 'reading'`,
+    [input.becomes, input.reader.slice(0, 40), input.vendor_id ?? null, input.bill_number ?? null, input.bill_date ?? null, input.due_date ?? null,
+      input.currency ?? null, input.memo ?? null, JSON.stringify(input.header_from ?? {}), JSON.stringify(input.checks ?? []), input.stated_total ?? null,
+      input.meter_id ?? (utility ? memory?.meter_id ?? null : null), input.service_start ?? null, input.service_end ?? null, orgId, draftId],
+  )
+  if (!Number((r as any).affectedRows ?? (r as any).rowCount ?? 0)) throw new BooksError('That review row is not a reading waiting to become a bill.')
+  await insertLines(conn, orgId, draftId, utility ? input.lines : suggestLines(input.lines, memory))
+  return oneRow(conn, orgId, draftId)
+}
+
+/**
  * Keep a file, and when a reader knows its kind, hold the draft it reads as:
  * the vendor matched by tax id then name, the document's total kept beside
  * the lines. The same bytes again are the document already kept, with no

@@ -20,9 +20,10 @@
 import Decimal from 'decimal.js'
 import type { PoolConnection } from '@/lib/db'
 import { keepOriginal } from '@/lib/books/document-store'
-import { approveDraft, holdRead } from '@/lib/books/drafts'
+import { approveDraft, holdOnReading, holdRead } from '@/lib/books/drafts'
 import { draftFrom } from '@/lib/books/read-invoice'
 import { setUpBooks } from '@/lib/ledger/setup'
+import { addHours, addJob } from '@/lib/costing/jobs'
 import { fiscalYearOf, openFiscalYear } from '@/lib/ledger/books'
 import { runEmissions } from '@/lib/carbon/emissions'
 import { addParty } from '@/lib/ledger/payables'
@@ -815,6 +816,70 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
     }
   }
 
+  // A stated bill the intake read (a PDF or a scan V2's own readers do not read) becomes a held V2 bill on its own row:
+  // the reading's number, date, currency, total and lines; the vendor, accounts and (for a utility) the meter are asked
+  // when it is posted. V2's checks hold it if its lines do not come to the stated total.
+  const BECOMES: Record<string, 'bill' | 'credit_memo' | 'utility_bill'> = { invoice: 'bill', credit_note: 'credit_memo', utility_bill: 'utility_bill' }
+  for (const f of after.files) {
+    const becomes = BECOMES[String(f.result.kind.value)]
+    const known = meta.files.get(f.id)
+    if (!becomes || !known || known.ledger || fileState(f) !== 'stated' || !f.result.read.lines.length) continue
+    const v = f.result.read.values as Record<string, unknown>, t = f.result.read.totals as Record<string, unknown>
+    const dated = (x: unknown) => (/^\d{4}-\d{2}-\d{2}/.test(String(x ?? '')) ? String(x).slice(0, 10) : null)
+    await holdOnReading(conn as any, orgId, known.draftId, {
+      becomes, reader: 'intake', bill_number: v.number ? String(v.number).slice(0, 60) : null, bill_date: dated(v.issue_date),
+      currency: typeof v.currency === 'string' && /^[A-Z]{3}$/.test(v.currency) ? v.currency : null,
+      stated_total: t.payable != null ? String(t.payable) : t.amount != null ? String(t.amount) : null,
+      checks: (f.result.read.flags ?? []).filter((x: any) => x.code === 'totals_do_not_tie').map((x: any) => String(x.text)),
+      lines: f.result.read.lines.map((l) => {
+        const x = l.fields as Record<string, unknown>
+        // The books keep a quantity only with its unit; a line that states none posts its amount (the reading keeps the rest).
+        const unit = x.unit ? String(x.unit).slice(0, 20) : null
+        return { description: String(x.description ?? x.name ?? '').slice(0, 500) || null, amount: x.amount != null ? String(x.amount) : null, quantity: unit && x.quantity != null ? Number(x.quantity) : null, unit, source_text: l.ref.slice(0, 500) } as any
+      }),
+    })
+    known.ledger = true
+    f.books = { becomes, status: 'held', postedId: null }
+  }
+
+  // Records into Books (P2 step 3b): a stated export of manufacturing orders makes V2's jobs (confirmed and done ones; a
+  // draft order is not a job yet), and a time log that names its order makes V2's job hours at its work centre (the
+  // productive ones; a centre's time with no order stays as the reading's evidence). Once per file, by order number.
+  for (const f of after.files) {
+    const kind = String(f.result.kind.value)
+    if ((kind !== 'production_orders' && kind !== 'work_center_time') || fileState(f) !== 'stated') continue
+    const known = meta.files.get(f.id)
+    if (!known || known.ledger) continue
+    const [d] = await q(conn, `SELECT posted_id FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
+    if (!d || d.posted_id != null) continue
+    let first: number | null = null
+    for (const l of f.result.read.lines) {
+      const x = l.fields as Record<string, unknown>
+      if (kind === 'production_orders') {
+        const state = String(x.state ?? '').trim().toLowerCase()
+        if (!x.reference || state === 'draft' || state === 'cancelled') continue
+        const number = String(x.reference).slice(0, 40)
+        const [had] = await q(conn, `SELECT job_id FROM jobs WHERE org_id = ? AND job_number = ?`, [orgId, number])
+        const qty = Number(x.quantity)
+        const id = had ? Number(had.job_id) : await addJob(conn as any, orgId, {
+          job_number: number, description: `${x.product ?? 'an order'} (${x.state ?? 'state not given'} in ${f.name}, ${l.ref})`.slice(0, 255),
+          quantity: qty > 0 ? qty : null, unit: qty > 0 ? 'units' : null, opened_on: String(x.start ?? '').slice(0, 10) || day,
+        })
+        first ??= id
+      } else {
+        if (!x.work_order || String(x.category ?? '').toLowerCase() !== 'productive' || !(Number(x.minutes) > 0)) continue
+        const [job] = await q(conn, `SELECT job_id FROM jobs WHERE org_id = ? AND job_number = ?`, [orgId, String(x.work_order).split(' - ')[0].trim().slice(0, 40)])
+        if (!job) continue
+        const id = await addHours(conn as any, orgId, userId, {
+          job_id: Number(job.job_id), cost_center_id: await workCentreId(conn, orgId, String(x.work_centre)), work_date: String(x.start ?? '').slice(0, 10) || day,
+          quantity: Number(x.minutes) / 60, source: `${f.name}, ${l.ref}: ${x.minutes} min logged`.slice(0, 255),
+        })
+        first ??= id
+      }
+    }
+    if (first != null) await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [first, orgId, known.draftId])
+  }
+
   // Products: new ones whole; changed ones under the revision check.
   for (const p of after.products) {
     const b = before.products.find((x) => x.id === p.id)
@@ -915,6 +980,12 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         const [m] = await q(conn, `SELECT meter_id FROM meters WHERE org_id = ? AND facility_id = ? AND service_kind = ? AND unit = ?`, [orgId, facility, kind, unit])
         const meterId = m ? Number(m.meter_id) : await ins(conn, `INSERT INTO meters (org_id, facility_id, service_kind, unit) VALUES (?, ?, ?, ?)`, [orgId, facility, kind.slice(0, 40), unit.slice(0, 20)])
         await conn.query(`UPDATE document_drafts SET meter_id = ? WHERE org_id = ? AND draft_id = ?`, [meterId, orgId, known.draftId])
+      }
+      // Lines with no account take the one the person names (by its number in the chart, 5000 for materials, say).
+      if (d.becomes !== 'utility_bill' && body?.account) {
+        const [a] = await q(conn, `SELECT account_id FROM gl_accounts WHERE org_id = ? AND account_number = ?`, [orgId, String(body.account)])
+        if (!a) throw new WorkspaceError(`no account ${body.account} in the chart`)
+        await conn.query(`UPDATE document_draft_lines SET account_id = ? WHERE org_id = ? AND draft_id = ? AND account_id IS NULL`, [Number(a.account_id), orgId, known.draftId])
       }
       // A bill from a past year posts into that year: its periods are opened as V2 opens any (a closed year stays closed).
       const [dated] = await q(conn, `SELECT bill_date::text AS d FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
