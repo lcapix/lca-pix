@@ -8,7 +8,9 @@
 // answer is shown: its refusal in its words, or what was done. Only the button
 // sends the form; Enter in a field does not.
 
-import { useId, useMemo, useState, type ReactNode } from 'react'
+import { useContext, useId, useMemo, useState, type ReactNode } from 'react'
+import { erpLocked } from '@/lib/ledger/erp-lock'
+import { BooksErpContext } from './books-frame'
 import { Button, SavedLine } from '@/components/lcapix/ds'
 import { apiRequest } from '@/lib/api-client'
 import { useBooksAction } from './use-books-action'
@@ -83,7 +85,7 @@ function build(fields: FieldDef[], values: Values, where = ''): { body: Record<s
 
 const initialOf = (fields: FieldDef[]): Values => Object.fromEntries(fields.map((f) => [f.name, f.initial ?? '']))
 
-export function ActionForm({
+function ActionFormBody({
   title,
   fields,
   lines,
@@ -377,4 +379,14 @@ export function useOptions<T>(url: string | null, key: string, opt: (x: T) => Op
   const r = useBooksApi<Record<string, T[]>>(url)
   const options = useMemo(() => ((r.data?.[key] as T[] | undefined) ?? []).map(opt), [r.data, key]) // eslint-disable-line react-hooks/exhaustive-deps
   return { options, reload: r.reload, data: r.data }
+}
+
+/**
+ * A change the books take through one of their routes. A company that keeps its books in an ERP makes the ERP's
+ * changes there (plan 08 P4, lib/ledger/erp-lock.ts): the form says so instead of being offered.
+ */
+export function ActionForm(props: Parameters<typeof ActionFormBody>[0]) {
+  const erp = useContext(BooksErpContext)
+  if (erp && erpLocked(props.url)) return <p className="ds-hint" style={{ margin: '8px 0' }}>{props.title ? <>{props.title}: </> : null}made in {erp}, read here.</p>
+  return <ActionFormBody {...props} />
 }

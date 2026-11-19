@@ -15,6 +15,7 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { checkPlaces } from './places.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const args = process.argv.slice(2)
@@ -194,6 +195,8 @@ for (const [k, r] of old) {
   if (!STAGES.includes(r.stage)) problems.push(`stage "${r.stage}" not one of ${STAGES.join(', ')}: ${k}`)
   if (r.stage === 'retire' && !r.note) problems.push(`retired without its replacement named: ${k}`)
 }
+// P4: every P4 screen carried by a place of the new screens, every P4 route called by a carried screen.
+problems.push(...checkPlaces(ROOT, JSON.parse(read(path.join(ROOT, 'lib/workspace/places.json'))), old))
 const placed = [...old.values()].filter((r) => r.where && STAGES.includes(r.stage)).length
 console.log(`${want.size} routes and screens; ${old.size} rows; ${placed} placed`)
 if (problems.length) {

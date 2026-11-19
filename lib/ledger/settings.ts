@@ -31,6 +31,9 @@ export const SettingsBody = z
     closed_period_role: z.enum(['owner', 'admin', 'accountant']).optional(),
     wage_roles: z.array(z.enum(['owner', 'admin', 'accountant'])).min(1).max(3).optional(),
     payroll_detail: z.enum(['lines', 'totals']).optional(),
+    // Where the books are kept (plan 08 P4): in LCAPIX, or in an ERP the person names (its ledger screens read-only here).
+    books_kept_in: z.enum(['lcapix', 'erp']).optional(),
+    books_erp: z.string().trim().min(1).max(60).nullable().optional(),
   })
   .strict()
 
@@ -38,7 +41,7 @@ export async function booksSettings(conn: Conn, orgId: number) {
   const [s] = await rowsOf(
     conn,
     `SELECT allow_negative_stock, grni_account_id, stock_adjustment_account_id, wip_account_id, default_cost_center_id, capitalization_threshold, fiscal_year_start_month,
-            budget_check_po, budget_check_actual, budget_check_cumulative, closed_period_role, wage_roles, payroll_detail
+            budget_check_po, budget_check_actual, budget_check_cumulative, closed_period_role, wage_roles, payroll_detail, books_kept_in, books_erp
        FROM org_settings WHERE org_id = ?`,
     [orgId],
   )
@@ -55,6 +58,8 @@ export async function booksSettings(conn: Conn, orgId: number) {
     closed_period_role: String(s?.closed_period_role ?? 'owner'),
     wage_roles: (Array.isArray(s?.wage_roles) ? s.wage_roles : ['owner', 'admin']).map(String) as string[],
     payroll_detail: String(s?.payroll_detail ?? 'lines') as 'lines' | 'totals',
+    books_kept_in: String(s?.books_kept_in ?? 'lcapix') as 'lcapix' | 'erp',
+    books_erp: s?.books_erp == null ? null : String(s.books_erp),
   }
 }
 
@@ -78,6 +83,7 @@ export async function hideWageDetail<T extends { entry_id: number; lines: Array<
 export async function setBooksSettings(conn: Conn, orgId: number, b: z.infer<typeof SettingsBody>) {
   let threshold: string | null = null
   if (b.wage_roles !== undefined && !b.wage_roles.includes('owner')) throw new BooksError('wage_roles: the owner always sees wages.')
+  if (b.books_kept_in === 'erp' && !b.books_erp) throw new BooksError('books_erp: name the ERP the books are kept in (SAP S/4HANA, say).')
   if (b.capitalization_threshold !== undefined) {
     let m
     try {
@@ -100,12 +106,15 @@ export async function setBooksSettings(conn: Conn, orgId: number, b: z.infer<typ
        budget_check_cumulative = coalesce(?::text, budget_check_cumulative),
        closed_period_role = coalesce(?::text, closed_period_role),
        wage_roles = coalesce(?::text[], wage_roles),
-       payroll_detail = coalesce(?::text, payroll_detail)
+       payroll_detail = coalesce(?::text, payroll_detail),
+       books_kept_in = coalesce(?::text, books_kept_in),
+       books_erp = CASE WHEN ?::text = 'lcapix' THEN NULL ELSE coalesce(?::text, books_erp) END
      WHERE org_id = ?`,
     [
       b.allow_negative_stock ?? null, b.grni_account_id ?? null, b.stock_adjustment_account_id ?? null, b.wip_account_id ?? null, threshold,
       b.budget_check_po ?? null, b.budget_check_actual ?? null, b.budget_check_cumulative ?? null,
-      b.closed_period_role ?? null, b.wage_roles ? [...new Set(b.wage_roles)] : null, b.payroll_detail ?? null, orgId,
+      b.closed_period_role ?? null, b.wage_roles ? [...new Set(b.wage_roles)] : null, b.payroll_detail ?? null,
+      b.books_kept_in ?? null, b.books_kept_in ?? null, b.books_erp ?? null, orgId,
     ],
   )
 }

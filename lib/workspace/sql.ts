@@ -505,11 +505,19 @@ async function insertFactor(conn: Conn, orgId: number, itemId: number, item: Ite
   await conn.query(`INSERT INTO item_factors (org_id, item_id, factor_id, rule, source_kind, source_year) VALUES (?, ?, ?, ?, ?, ?)`, [orgId, itemId, factorId, f.rule, f.source.kind, f.source.year ?? null])
 }
 
-/** End a row on the day before `day`, or, if it was written on `day` (D1: the same day's version), remove it. */
-async function retire(conn: Conn, row: ValueRow, day: string, end: (to: string) => Promise<unknown>, drop: () => Promise<unknown>) {
-  if (row.to && row.to < day) return
-  if (row.createdOn === day || (row.from && row.from >= day)) await drop()
-  else await end(dayBefore(day))
+/**
+ * End a row on the day before `until` (the day the value replacing it starts; today when it gives no date), or, if it
+ * was written today (D1: the same day's version) or starts on or after `until`, remove it.
+ */
+async function retire(conn: Conn, row: ValueRow, day: string, end: (to: string) => Promise<unknown>, drop: () => Promise<unknown>, until = day) {
+  if (row.to && row.to < until) return
+  if (row.createdOn === day || (row.from && row.from >= until)) await drop()
+  else await end(dayBefore(until))
+}
+/** The day a removed row's replacement starts: the new value with the same unit and its own start date, if any. */
+const replacedFrom = (r: ValueRow, added: DatedValue[], day: string) => {
+  const unit = r.key.split('|')[1]
+  return added.find((v) => v.perUnit === unit && v.validFrom)?.validFrom ?? day
 }
 
 /** Write an item's changes: its own facts, and its prices and factors as dated rows. */
@@ -523,22 +531,27 @@ async function writeItem(conn: Conn, orgId: number, meta: ItemRow, item: Item, d
   }
   const priceKeys = new Set(item.prices.map(valueKey))
   const removedPrice = meta.prices.filter((r) => !priceKeys.has(r.key))
+  const hadPrice = new Set(meta.prices.map((r) => r.key))
+  const addedPrices = item.prices.filter((p) => !hadPrice.has(valueKey(p)))
   for (const r of removedPrice) {
     await retire(conn, r, day,
       (to) => conn.query(`UPDATE item_prices SET valid_to = ? WHERE org_id = ? AND price_id = ?`, [to, orgId, r.id]),
-      () => conn.query(`DELETE FROM item_prices WHERE org_id = ? AND price_id = ?`, [orgId, r.id]))
+      () => conn.query(`DELETE FROM item_prices WHERE org_id = ? AND price_id = ?`, [orgId, r.id]),
+      replacedFrom(r, addedPrices, day))
   }
-  const hadPrice = new Set(meta.prices.map((r) => r.key))
   for (const p of item.prices) if (!hadPrice.has(valueKey(p))) await insertPrice(conn, orgId, meta.itemId, p, p.validFrom ?? (removedPrice.length ? day : null))
   const factorKeys = new Set(item.factors.map(valueKey))
   const removedFactor = meta.factors.filter((r) => !factorKeys.has(r.key))
+  const hadFactorKeys = new Set(meta.factors.map((r) => r.key))
+  const addedFactors = item.factors.filter((f) => !hadFactorKeys.has(valueKey(f)))
   for (const r of removedFactor) {
     await retire(conn, r, day,
       (to) => conn.query(`UPDATE ghg_factors SET valid_to = ? WHERE org_id = ? AND factor_id = ?`, [to, orgId, r.factorId]),
       async () => {
         await conn.query(`DELETE FROM item_factors WHERE org_id = ? AND link_id = ?`, [orgId, r.id])
         await conn.query(`DELETE FROM ghg_factors WHERE org_id = ? AND factor_id = ?`, [orgId, r.factorId])
-      })
+      },
+      replacedFrom(r, addedFactors, day))
   }
   const hadFactor = new Set(meta.factors.map((r) => r.key))
   let n = 0

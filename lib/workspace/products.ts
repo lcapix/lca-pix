@@ -151,6 +151,9 @@ export function setLibraryPrice(ws: Workspace, o: { itemId: string; value: strin
   if (!String(o.perUnit ?? '').trim()) throw new WorkspaceError('a rate says what it is per (h, min, kg, piece)')
   if (!String(o.source ?? '').trim()) throw new WorkspaceError('a rate needs where it comes from (a rate card, a contract, a payroll figure)')
   if (o.validFrom && !/^\d{4}-\d{2}-\d{2}$/.test(o.validFrom)) throw new WorkspaceError('a rate starts on a date as YYYY-MM-DD')
+  // A rate dated before the one in force would erase it; the books keep both, so a new rate starts on or after it.
+  const inForce = item.prices.find((p) => p.perUnit === o.perUnit.trim() && p.validFrom && (!o.validFrom || p.validFrom > o.validFrom))
+  if (inForce && o.validFrom) throw new WorkspaceError(`${item.name}'s rate per ${inForce.perUnit} in force starts on ${inForce.validFrom}: a new rate starts on or after that day`)
   const price: DatedValue = { value: value.toFixed(), perUnit: o.perUnit.trim(), ...(o.validFrom ? { validFrom: o.validFrom } : {}), source: { label: o.source.trim().slice(0, 255), kind: 'typed' } }
   item.prices = [price, ...item.prices.filter((p) => p.perUnit !== price.perUnit)]
   const touched: string[] = []

@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { AuthGuard } from '@/components/auth-guard'
 import { apiRequest } from '@/lib/api-client'
 import { PixelMark } from '@/components/lcapix/shell/shell-icons'
+import { PlaceTabs } from './places'
 
 // Calls go through the app's client: it sends the sign-in and, on a 401, ends the session and goes to the sign-in page.
 async function read(res: Response) {
@@ -82,9 +83,9 @@ export function WsShell({ children }: { children: ReactNode }) {
             </Link>
             <div className="ds-nav">{PLACES.map(item)}</div>
             <div className="ds-divider" />
-            <div className="ds-nav">{item({ href: '/w/library', label: 'Library' })}</div>
+            <div className="ds-nav">{item({ href: '/w/library', label: 'Library' })}{item({ href: '/w/settings', label: 'Settings' })}</div>
           </nav>
-          <main id="main" className="ds-main" tabIndex={-1}>{children}</main>
+          <main id="main" className="ds-main" tabIndex={-1}><PlaceTabs path={path} />{children}</main>
         </div>
       </div>
     </AuthGuard>

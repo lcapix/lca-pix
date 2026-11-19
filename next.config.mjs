@@ -1,4 +1,14 @@
+import { readFileSync } from 'node:fs'
+
 const isDev = process.env.NODE_ENV === 'development'
+
+// V2's screens open in the new screens (plan 08 P4): each V2 address a place carries (lib/workspace/places.json)
+// opens that place, so a link inside a V2 screen keeps the person in the /w frame. A dynamic address (a study's
+// screens) is not a place's own and stays where it is.
+const PLACES = JSON.parse(readFileSync(new URL('./lib/workspace/places.json', import.meta.url), 'utf8'))
+const placeRedirects = PLACES.screens.flatMap((s) => s.places
+  .filter((p) => p.v2 && !p.v2.includes('['))
+  .map((p) => ({ source: p.v2, destination: `${s.href}/${p.slug}`, permanent: false })))
 
 // Content Security Policy, enforced. The browser talks only to this origin
 // and Google Fonts (every third-party API is called from the server). A later step is per-request nonces via middleware so
@@ -36,6 +46,10 @@ const nextConfig = {
 
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }]
+  },
+
+  async redirects() {
+    return placeRedirects
   },
 
   // Type and lint errors don't block `next build`; CI runs a tsc ratchet

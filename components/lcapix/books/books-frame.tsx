@@ -5,10 +5,14 @@
 // carbon and plans, setting up), and the states a read can end in (loading,
 // refused, error).
 
-import type { ReactNode } from 'react'
+import { createContext, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { ErrorCard, PageHeader } from '@/components/lcapix/ds'
+import { Callout, ErrorCard, PageHeader } from '@/components/lcapix/ds'
+import { useBooksApi } from './use-books-api'
+
+/** The ERP the company keeps its books in, inside the /w frame (null: kept here). V2's action forms read it. */
+export const BooksErpContext = createContext<string | null>(null)
 
 /** The Books pages, in the order a plant works through them (Phases 2 to 8; Phase 10a's interim entry screens). */
 export const BOOKS_GROUPS = [
@@ -78,10 +82,20 @@ export function BooksFrame({
   children?: ReactNode
 }) {
   const pathname = usePathname() ?? ''
+  // Inside the new screens (plan 08 P4) the /w frame carries the navigation, and a company that keeps its books in
+  // an ERP is told its ledger is read here, changed there (the routes refuse the changes: lib/ledger/http.ts).
+  const inW = pathname.startsWith('/w/')
+  const settings = useBooksApi<{ settings: { books_kept_in: string; books_erp: string | null } }>(inW ? '/api/books/settings' : null)
+  const erp = settings.data?.settings?.books_kept_in === 'erp' ? settings.data.settings.books_erp : null
   return (
-    <>
-      <PageHeader title={title} meta={meta} actions={actions} breadcrumb={<Link href="/books">Books</Link>} />
-      <nav aria-label="Books pages" className="ds-content" style={{ paddingBottom: 0, gap: 6 }}>
+    <BooksErpContext.Provider value={erp}>
+      <PageHeader title={title} meta={meta} actions={actions} breadcrumb={inW ? undefined : <Link href="/books">Books</Link>} />
+      {erp ? (
+        <div className="ds-content" style={{ paddingBottom: 0 }}>
+          <Callout>The books are kept in {erp}. Entries, accounts, bank, payments, opening balances and the period close are changed there and read here.</Callout>
+        </div>
+      ) : null}
+      {inW ? null : <nav aria-label="Books pages" className="ds-content" style={{ paddingBottom: 0, gap: 6 }}>
         {BOOKS_GROUPS.map((g) => (
           <div key={g.label} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
             <span className="ds-section-label" style={{ flex: '0 0 150px' }}>
@@ -102,7 +116,7 @@ export function BooksFrame({
             </div>
           </div>
         ))}
-      </nav>
+      </nav>}
       <div className="ds-content">
         {refused ? (
           <div className="ds-card ds-card-pad" role="status">
@@ -118,6 +132,6 @@ export function BooksFrame({
           children
         )}
       </div>
-    </>
+    </BooksErpContext.Provider>
   )
 }

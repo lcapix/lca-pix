@@ -1,10 +1,6 @@
-'use client'
+import { redirect } from 'next/navigation'
 
-// Home: Continue, Needs attention and your projects. The layout (SignedIn)
-// already guards the page.
-
-import { EduHome } from '@/components/lcapix/home/edu-home'
-
+// Home is the new screens (plan 08 P4): /home opens /w/products. V2's studies are on Products: Studies.
 export default function HomePage() {
-  return <EduHome />
+  redirect('/w/products')
 }

@@ -16,7 +16,9 @@ import { requireAuth } from '@/lib/auth'
 import { internalError } from '@/lib/http'
 import { ensureOrg, type OrgMembership } from '@/lib/org'
 import { isAuthError } from '@/lib/route-guard'
-import { BooksError } from './books'
+import { BooksError, withBooks } from './books'
+import { booksSettings } from './settings'
+import { erpLocked as isErpLocked } from './erp-lock'
 
 export const ONLY_BOOKS_ROLES = "Only the organisation's owner, an admin or its accountant can open its books"
 export const ONLY_OWNER_OR_ADMIN = "Only the organisation's owner or an admin can do this"
@@ -31,7 +33,18 @@ export async function booksCaller(request: NextRequest, roles: readonly BooksRol
     const books = (BOOKS_ROLES as readonly string[]).includes(org.org_role)
     return { response: NextResponse.json({ error: books ? ONLY_OWNER_OR_ADMIN : ONLY_BOOKS_ROLES }, { status: 403 }) }
   }
+  const locked = await erpLocked(request, userId, org.org_id)
+  if (locked) return { response: NextResponse.json({ error: locked }, { status: 409 }) }
   return { userId, org }
+}
+
+/** A change the company makes in its ERP, refused here when it keeps its books there (lib/ledger/erp-lock.ts). */
+async function erpLocked(request: NextRequest, userId: number, orgId: number): Promise<string | null> {
+  if (request.method === 'GET' || request.method === 'HEAD') return null
+  const path = request.nextUrl?.pathname ?? new URL(request.url).pathname
+  if (!isErpLocked(path)) return null
+  const s = await withBooks(userId, orgId, (c) => booksSettings(c, orgId))
+  return s?.books_kept_in === 'erp' ? `The books are kept in ${s.books_erp}: this is changed there, and read here` : null
 }
 
 export const bad = (error: string, status = 400) => NextResponse.json({ error }, { status })
