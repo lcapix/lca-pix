@@ -7,7 +7,7 @@
  *   pnpm test:journeys   (needs ../corpus, the local Postgres and the local services for documents)
  */
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import Decimal from 'decimal.js'
 import { bracketModel } from '../acceptance/cases/bracket'
@@ -15,6 +15,7 @@ import type { ProductResult } from '@/lib/model/types'
 import type { ApiResponse } from '@/lib/workspace/api'
 import { validatePact } from '@/lib/workspace/reports'
 import aeo from '@/lib/workspace/aeo2026-industrial.json'
+import { pullSap } from '@/lib/connectors/sap/pull'
 import { company, query, request, type Company } from './support'
 
 const ROOT = process.cwd()
@@ -403,4 +404,68 @@ describe('happy path 10 (plan 08 P2): a scanned supplier invoice into the books'
     const [bill] = await query(ctx, `SELECT total, bill_number FROM bills WHERE org_id = ?`, [ctx.orgId])
     expect([Number(bill.total).toFixed(2), bill.bill_number]).toEqual(['439.55', '9485733381'])
   }, 300000)
+})
+
+describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities', () => {
+  it("eleven SAP entity files (Odoo's demo in SAP's layout): products from BOMs and routings, the centres rated by the person, the Table at $223.68 against SAP's $290 standard price, five released orders as jobs", async () => {
+    const ctx = await company('SAP layout company')
+    const dir = path.join(CORPUS, 'sap-converted')
+    const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
+    expect(files).toHaveLength(11)
+    const ids: string[] = []
+    for (const f of files) ids.push(await drop(ctx, path.join(dir, f)))
+    // Each is SAP's own document: its service names the entity, so it is stated with nothing asked.
+    for (const [i, id] of ids.entries()) {
+      const file = ok(await call(ctx, 'GET', `/files/${id}`))
+      expect(file.result.read.values.sap_entity, files[i]).toBe(files[i].split('.')[1])
+      expect(file.result.questions ?? [], files[i]).toEqual([])
+    }
+    const built = ok(await call(ctx, 'POST', '/products', { from: 'sap', files: ids })).products
+    // Finished materials (made, used in no other BOM) are the products; the Table at materials only before any rate.
+    expect(built.map((p: any) => p.name).sort()).toEqual(['Desk Combination', 'Drawer', 'Plastic Laminate', 'Table', 'Table Kit'])
+    expect(r(built.find((p: any) => p.name === 'Table').cost, 2)).toBe('123.00')
+    const lib = ok(await call(ctx, 'GET', '/library')).items.filter((i: any) => i.id.startsWith('wc-'))
+    expect(lib.map((i: any) => [i.name, i.prices.length])).toEqual([['Assembly 1 time', 0], ['Drill 1 time', 0], ['Assembly 2 time', 0]])
+    // The centres' time has no price until the person rates it: SAP prices activities in cost accounting, not these APIs.
+    const rate = (itemId: string, value: string) => call(ctx, 'POST', '/library/price', { itemId, value, perUnit: 'h', source: "the company's rate card (Odoo work_centers.csv, Cost per hour)" })
+    ok(await rate('wc-00000001', '33.56')); ok(await rate('wc-00000002', '31.34')); ok(await rate('wc-00000003', '33.56'))
+    const table = ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.name === 'Table')
+    expect(table && r(table.cost, 2)).toBe('223.68')
+    const t = ok(await call(ctx, 'GET', '/ties'))
+    expect(t.items.find((i: any) => i.item === 'Table')).toMatchObject({ model: '223.6800', recorded: '290.0000', notExplained: '66.3200' })
+    // The centres from SAP's done orders (5 + 3 + 5 Drawers), at the person's rates: the same model as the Odoo company's.
+    const c = (name: string) => t.centres.find((x: any) => x.centre === name)
+    expect([c('Assembly 1').modelMinutes, c('Assembly 1').model, c('Drill 1').modelMinutes, c('Drill 1').model]).toEqual(['3120', '1745.12', '390', '203.71'])
+    // No confirmations were read, so the time logged is the gap, by centre and month; Assembly 2 has nothing at all.
+    const g = ok(await call(ctx, 'GET', '/coverage'))
+    expect(g.gaps.map((x: any) => `${x.centre}|${x.month}|${x.what}`).sort()).toEqual(['Assembly 1|2026-10|time logged', 'Assembly 1|2026-11|time logged', 'Assembly 2|null|any record', 'Drill 1|2026-10|time logged', 'Drill 1|2026-11|time logged', 'Whole site|null|energy'])
+    const jobs = await query(ctx, `SELECT job_number FROM jobs WHERE org_id = ? ORDER BY job_number`, [ctx.orgId])
+    expect(jobs.map((j: any) => j.job_number)).toEqual(['WH/MO/00001', 'WH/MO/00003', 'WH/MO/00004', 'WH/MO/00005', 'WH/MO/00006'])
+  })
+
+  it('the same eleven entities by the OData pull (a stand-in SAP server paging them 7 at a time): the same five products, each file stated', async () => {
+    const ctx = await company('SAP pull company')
+    const dir = path.join(CORPUS, 'sap-converted')
+    const docs = new Map(readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => [f.split('.')[1], JSON.parse(readFileSync(path.join(dir, f), 'utf8'))]))
+    // The stand-in answers each entity's path with that entity's records, a page at a time ($top/$skip), as SAP's gateway does.
+    const sapServer = (async (u: string) => {
+      const url = new URL(u), entity = url.pathname.split('/').at(-1)!, d = docs.get(entity)
+      const skip = Number(url.searchParams.get('$skip') ?? 0), top = Number(url.searchParams.get('$top'))
+      const body = !d ? { error: { message: { value: `no ${entity}` } } } : d.d ? { d: { results: d.d.results.slice(skip, skip + top) } } : { ...d, value: d.value.slice(skip, skip + top) }
+      return { ok: !!d, status: d ? 200 : 404, text: async () => JSON.stringify(body) }
+    }) as unknown as typeof fetch
+    const pulled = await pullSap({ baseUrl: 'https://sap.example.test', auth: { kind: 'basic', user: 'COMM', password: 'x' }, paths: { WorkCenterHeader: '/sap/opu/odata4/WorkCenterHeader' } }, { pageSize: 7, fetch: sapServer })
+    expect(pulled).toHaveLength(11)
+    for (const p of pulled) expect(p.records, p.entity).toBe((docs.get(p.entity).d?.results ?? docs.get(p.entity).value).length)
+    expect(pulled.find((p) => p.entity === 'A_Product')!.pages).toBe(Math.floor(42 / 7) + 1)
+    const ids: string[] = []
+    for (const p of pulled) {
+      const res = await request(ctx, { method: 'POST', path: ['files'], file: { buf: Buffer.from(JSON.stringify(p.document)), name: p.fileName } })
+      expect(res.status, JSON.stringify(res.json)).toBe(200)
+      ids.push((res.json as any).file.id)
+    }
+    const built = ok(await call(ctx, 'POST', '/products', { from: 'sap', files: ids })).products
+    expect(built.map((p: any) => p.name).sort()).toEqual(['Desk Combination', 'Drawer', 'Plastic Laminate', 'Table', 'Table Kit'])
+    expect(r(built.find((p: any) => p.name === 'Table').cost, 2)).toBe('123.00')
+  })
 })

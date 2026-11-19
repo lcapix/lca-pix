@@ -23,6 +23,7 @@ import { classifyDocument, compareLayers, readDocument } from './documents'
 import { proposeValues, type Chooser } from './propose'
 import { ocrPdf } from '@/lib/services/client'
 import { readSpecRecords, specRecords } from './specs'
+import { readSapDocument, SAP_ENTITIES, sapDocument } from '@/lib/connectors/sap/odata'
 import { isOdooFormat, proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
 import {
   readItems, readOdooBoms, readOperations, readOrder, readOrders, readPartsList, readTimeLogs, readWorkCentres,
@@ -439,10 +440,16 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
   } else if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     let doc: any = null
     try { doc = JSON.parse(buf.toString('utf8')) } catch { /* not JSON after all */ }
+    const sap = doc ? sapDocument(doc) : null
     if (doc && Array.isArray(doc.wastes) && (doc.generator || doc.designatedFacility || doc.manifestTrackingNumber || doc.transporters)) {
       kind = { value: 'waste_manifest', reason: "EPA e-Manifest JSON: 'wastes' with generator, transporters and designated facility", sure: true }
       layout = 'epa-emanifest-json'
       read = readManifest(doc, file)
+    } else if (sap) {
+      // SAP S/4HANA's own OData: the service names its records' type, so the entity (and what it becomes) is stated.
+      kind = { value: SAP_ENTITIES[sap.entity].kind, reason: `SAP ${sap.service} ${sap.entity}: the service names its records' type`, sure: true }
+      layout = `sap-odata:${sap.service}.${sap.entity}`
+      read = readSapDocument(sap, file) as Read
     }
   } else if (trimmed.startsWith('<')) {
     const seen = await recognise(new Uint8Array(buf))

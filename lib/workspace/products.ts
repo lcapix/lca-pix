@@ -8,8 +8,9 @@
  */
 import Decimal from 'decimal.js'
 import { applyChanges, checkModel, evaluate, explode } from '@/lib/model/engine'
-import type { Change, FactorValue, Input, Item, Model, Operation, ProductResult } from '@/lib/model/types'
+import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, ProductResult } from '@/lib/model/types'
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
+import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
 import { fileById, statedResult, WorkspaceError } from './files'
 import type { ItacRecord } from './itac'
 import { siteFactors } from './site'
@@ -112,6 +113,55 @@ export function productsFromOdoo(ws: Workspace, opts: { boms: string; operations
   const finished = made.filter((i) => !usedAsInput.has(i.id))
   const files = [opts.boms, opts.operations, opts.workCentres, opts.items]
   return finished.map((it) => addProduct(ws, { id: uniqueId(ws, it.id), name: it.name, itemId: it.id, versions: [{ version: 1, savedAt: now(), note: "built from Odoo's exports", model: structuredClone(model) }], files, answers: { allocate: opts.allocate ?? 'the first operation' } }))
+}
+
+/**
+ * SAP's own entities (plan 08 P3; lib/connectors/sap): one product per finished made material. A work centre's time is
+ * the company's Library item (its rate is the company's: SAP prices activities in cost accounting, not these entities);
+ * a centre the Library already rates is taken at that rate.
+ */
+export function productsFromSap(ws: Workspace, opts: { files: string[] }): Product[] {
+  // Oldest first (the order the files came in), so a later pull or extract replaces what it repeats.
+  const order = (id: string) => ws.files.findIndex((x) => x.id === id)
+  const results = [...new Set(opts.files ?? [])].sort((a, b) => order(a) - order(b)).map((f) => statedResult(ws, f)).filter((r) => r.read.values.sap_entity)
+  if (!results.length) throw new WorkspaceError('choose the SAP files to build from (products, BOMs, routings, work centres)')
+  const { model, notes, centres } = sapModel(sapEntities(results))
+  for (const c of centres) if (!ws.library[c.id]) ws.library[c.id] = structuredClone(c)
+  for (const it of Object.values(model.items)) if (it.id.startsWith('wc-') && ws.library[it.id]) model.items[it.id] = structuredClone(ws.library[it.id])
+  const usedAsInput = new Set(Object.values(model.recipes).flatMap((r) => r.operations.flatMap((o) => o.inputs.map((i) => i.itemId))))
+  const finished = Object.values(model.items).filter((i) => i.category === 'made' && !usedAsInput.has(i.id))
+  if (!finished.length) throw new WorkspaceError('the SAP files hold no finished material with a BOM')
+  const files = [...new Set(opts.files.filter((f) => statedResult(ws, f).read.values.sap_entity))]
+  return finished.map((it) => addProduct(ws, {
+    id: uniqueId(ws, it.name), name: it.name, itemId: it.id, files, answers: notes.length ? { sap_notes: notes } : {},
+    versions: [{ version: 1, savedAt: now(), note: `built from SAP's products, BOMs, routings and work centres (${files.length} files)`, model: structuredClone(model) }],
+  }))
+}
+
+/**
+ * A Library item's rate (an hour at a work centre, say), as the person states it with where it comes from; every
+ * product using the item takes it in a new version (as a document's factor does).
+ */
+export function setLibraryPrice(ws: Workspace, o: { itemId: string; value: string; perUnit: string; source: string; validFrom?: string }): { price: DatedValue; products: string[] } {
+  const item = ws.library[o.itemId]
+  if (!item) throw new WorkspaceError(`no Library item ${o.itemId}`)
+  let value: Decimal
+  try { value = new Decimal(String(o.value)) } catch { throw new WorkspaceError('a rate is a number of zero or more') }
+  if (!value.isFinite() || value.lt(0)) throw new WorkspaceError('a rate is a number of zero or more')
+  if (!String(o.perUnit ?? '').trim()) throw new WorkspaceError('a rate says what it is per (h, min, kg, piece)')
+  if (!String(o.source ?? '').trim()) throw new WorkspaceError('a rate needs where it comes from (a rate card, a contract, a payroll figure)')
+  if (o.validFrom && !/^\d{4}-\d{2}-\d{2}$/.test(o.validFrom)) throw new WorkspaceError('a rate starts on a date as YYYY-MM-DD')
+  const price: DatedValue = { value: value.toFixed(), perUnit: o.perUnit.trim(), ...(o.validFrom ? { validFrom: o.validFrom } : {}), source: { label: o.source.trim().slice(0, 255), kind: 'typed' } }
+  item.prices = [price, ...item.prices.filter((p) => p.perUnit !== price.perUnit)]
+  const touched: string[] = []
+  for (const p of ws.products) {
+    if (!latestModel(p).items[o.itemId]) continue
+    if (p.draft.length) throw new WorkspaceError(`${p.name} has an open draft: save or discard it first`)
+    p.draft = [{ kind: 'item.price', itemId: o.itemId, price, note: `${item.name}: ${price.value} per ${price.perUnit} (${price.source.label})` }]
+    saveDraft(p)
+    touched.push(p.id)
+  }
+  return { price, products: touched }
 }
 
 /** A product started blank: a made item and an empty first recipe, built in the editor. */

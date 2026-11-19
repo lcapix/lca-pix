@@ -8,6 +8,7 @@ import { withBooks } from '@/lib/ledger/books'
 import { RATE_LIMITS, enforceRateLimit } from '@/lib/rate-limit'
 import type { ApiRequest, ApiResponse } from '@/lib/workspace/api'
 import { serveWorkspace, WorkspaceConflict, WorkspaceRollback } from '@/lib/workspace/sql'
+import { pullSap, sapConnectionFromEnv, SapPullError } from '@/lib/connectors/sap/pull'
 
 export const runtime = 'nodejs'
 /** The DOE ITAC workbook is about 17 MB; a company's files are kept whole (local demo, finish plan). */
@@ -42,6 +43,29 @@ async function serve(request: NextRequest, method: ApiRequest['method'], params:
         const text = await request.text()
         try { req.body = text ? JSON.parse(text) : {} } catch { return bad('Invalid JSON body') }
       }
+    }
+    // Pull from SAP (plan 08 P3b): read-only, with the company's own communication user from its secrets. The pull runs
+    // before any transaction; each document it gets is then dropped as a file, as an extract would be, in one transaction.
+    if (method === 'POST' && path[0] === 'connect' && path[1] === 'sap' && path.length === 2) {
+      const conn = sapConnectionFromEnv()
+      if (!conn) return bad('SAP is not connected: set SAP_BASE_URL with SAP_API_KEY, or SAP_USER and SAP_PASSWORD, in the secrets', 400)
+      const limited = await enforceRateLimit(RATE_LIMITS.uploads, [caller.userId])
+      if (limited) return limited
+      const entities = Array.isArray(req.body?.entities) ? req.body.entities.map(String) : undefined
+      const since = req.body?.since ? String(req.body.since) : undefined
+      let pulled
+      try { pulled = await pullSap(conn, { entities, since }) } catch (e) { if (e instanceof SapPullError) return bad(e.message, 502); throw e }
+      const files = await withBooks(caller.userId, caller.org.org_id, async (c) => {
+        const out: unknown[] = []
+        for (const p of pulled!) {
+          const r = await serveWorkspace(c, caller.org.org_id, caller.userId, { method: 'POST', path: ['files'], file: { buf: Buffer.from(JSON.stringify(p.document)), name: p.fileName } })
+          if (r.status !== 200) throw new WorkspaceRollback(r)
+          out.push({ entity: p.entity, records: p.records, pages: p.pages, since: p.since, file: (r.json as any).file })
+        }
+        return out
+      }).catch((e) => { if (e instanceof WorkspaceRollback) return e; throw e })
+      if (files instanceof WorkspaceRollback) return NextResponse.json(files.response.json, { status: files.response.status })
+      return NextResponse.json({ pulled: files })
     }
     let res: ApiResponse
     try {

@@ -10,7 +10,7 @@ import { hotspots, howSure } from './insight'
 import { addFile, answerFile, fileById, fileState, WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
 import { planAnswer, setStatus } from './plan'
-import { attachDocumentFactor, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveDraft, today } from './products'
+import { attachDocumentFactor, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveDraft, today, productsFromSap, setLibraryPrice } from './products'
 import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated } from './reports'
 import { productReportPdf, productReportPptx } from './report-files'
 import { siteAnswer, siteWhatIf } from './site'
@@ -124,6 +124,10 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   // ── Library ──
   if (a === 'library') {
     if (!b && GET) return ok({ items: Object.values(ws.library), classFactors: ws.classFactors })
+    if (b === 'price' && POST) {
+      const r = setLibraryPrice(ws, { itemId: String(body.itemId), value: String(body.value ?? ''), perUnit: String(body.perUnit ?? ''), source: String(body.source ?? ''), validFrom: body.validFrom ? String(body.validFrom) : undefined })
+      return ok(r, true)
+    }
     if (b === 'factor' && POST) {
       const r = attachDocumentFactor(ws, { fileId: String(body.fileId), figure: String(body.figure), itemId: String(body.itemId) })
       return ok(r, true)
@@ -139,7 +143,8 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       if (from === 'odoo') { const ps = productsFromOdoo(ws, body); return ok({ products: ps.map((p) => productRow(ws, p.id)) }, true) }
       if (from === 'blank') { const p = newProduct(ws, { name: String(body.name || 'New product') }); return ok({ products: [productRow(ws, p.id)] }, true) }
       if (from === 'site') { const p = productFromSite(ws); return ok({ products: [productRow(ws, p.id)] }, true) }
-      return fail(400, 'from is parts-list, odoo, blank or site')
+      if (from === 'sap') { const ps = productsFromSap(ws, { files: (body.files ?? []).map(String) }); return ok({ products: ps.map((p) => productRow(ws, p.id)) }, true) }
+      return fail(400, 'from is parts-list, odoo, sap, blank or site')
     }
     if (b && !c && GET) return ok(productDetail(ws, b, asOf))
     if (b && (c === 'edit' || c === 'save' || c === 'discard') && POST) {

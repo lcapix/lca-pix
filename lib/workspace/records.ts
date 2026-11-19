@@ -34,7 +34,14 @@ function timeLogs(ws: Workspace): Log[] {
 }
 function centreRates(ws: Workspace): Map<string, { rate: Decimal; ref: string }> {
   const m = new Map<string, { rate: Decimal; ref: string }>()
-  for (const f of stated(ws, 'work_centers')) for (const l of f.result.read.lines) m.set(String(l.fields.work_centre), { rate: D(l.fields.rate_per_hour as number), ref: l.ref })
+  for (const f of stated(ws, 'work_centers')) for (const l of f.result.read.lines) {
+    // An export that carries the centre's rate (Odoo's Cost per hour); else SAP's centre (WorkCenterHeader), rated by the
+    // person on its Library item (SAP prices activities in cost accounting, not in the work-centre API).
+    if (l.fields.rate_per_hour != null && l.fields.rate_per_hour !== '') { m.set(String(l.fields.work_centre), { rate: D(String(l.fields.rate_per_hour)), ref: l.ref }); continue }
+    const lib = l.fields.WorkCenterInternalID != null ? ws.library[`wc-${String(l.fields.WorkCenterInternalID).trim()}`] : undefined
+    const hourly = lib?.prices.find((p) => p.perUnit === 'h')
+    if (lib && hourly) m.set(String(l.fields.WorkCenterDesc || l.fields.WorkCenter), { rate: D(hourly.value), ref: `${lib.name}: ${hourly.source.label}` })
+  }
   return m
 }
 
@@ -49,7 +56,8 @@ function minutesByCentre(res: ProductResult, scale = D(1), out = new Map<string,
   }
   return out
 }
-const productNamed = (ws: Workspace, name: string) => ws.products.find((p) => p.name === name)
+/** An order names its product by name (an export) or by its material number (SAP). */
+const productNamed = (ws: Workspace, name: string) => ws.products.find((p) => p.name === name) ?? ws.products.find((p) => p.itemId === name)
 
 // ── S6: coverage by centre and month ───────────────────────────────────────
 
@@ -116,13 +124,18 @@ export function ties(ws: Workspace) {
 
   // Item: what the records say one costs, against the model's roll.
   const recorded = new Map<string, { cost: number; ref: string }>()
-  for (const f of stated(ws, 'item_master')) for (const l of f.result.read.lines) recorded.set(String(l.fields.name), { cost: Number(l.fields.unit_cost), ref: l.ref })
+  for (const f of stated(ws, 'item_master')) for (const l of f.result.read.lines) {
+    // SAP's standard price per price unit (A_ProductValuation), keyed by the material number; an export's stored cost by name.
+    if (f.result.read.values.sap_entity === 'A_ProductValuation') {
+      if (Number(l.fields.PriceUnitQty) > 0) recorded.set(String(l.fields.Product), { cost: Number(new Decimal(String(l.fields.StandardPrice)).div(String(l.fields.PriceUnitQty))), ref: `${l.ref}, SAP standard price` })
+    } else if (f.result.read.values.sap_entity == null) recorded.set(String(l.fields.name), { cost: Number(l.fields.unit_cost), ref: l.ref })
+  }
   const site = ws.site.record ? siteAnswer(ws) : null
   // Prices carry 8 places: a remainder under half the last place shown is no difference.
   const gap = (a: Decimal, b: Decimal) => { const d = a.minus(b); return d.abs().lt('0.00005') ? '0.0000' : d.toFixed(4) }
   const items = ws.products.map((p) => {
     const model = D(productAnswer(p).saved.cost)
-    const r = recorded.get(p.name)
+    const r = recorded.get(p.name) ?? recorded.get(p.itemId)
     if (r) return { item: p.name, model: model.toFixed(4), recorded: D(r.cost).toFixed(4), notExplained: gap(D(r.cost), model), basis: `the item's stored cost (${r.ref}) against the model's roll` }
     if (p.unitsPerYear && site?.perUnit) return { item: p.name, model: model.toFixed(4), recorded: D(site.perUnit.paid.value).toFixed(4), notExplained: gap(D(site.perUnit.paid.value), model), basis: 'energy paid per unit in the site record against the model' }
     return { item: p.name, model: model.toFixed(4), recorded: null, notExplained: null, basis: 'no separate record of what one cost: the model\'s prices are the ones on its files' }
