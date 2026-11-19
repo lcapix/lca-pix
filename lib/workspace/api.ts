@@ -20,7 +20,11 @@ import type { PlanStatus, Workspace, WsFile } from './types'
 import { BooksError } from '@/lib/ledger/books'
 
 /** What a request may do in the books themselves (given by serveWorkspace, on the caller's own transaction). */
-export interface BooksHooks { post(fileId: string, body: any): Promise<{ postedId: number }> }
+export interface BooksHooks {
+  post(fileId: string, body: any): Promise<{ postedId: number; becomes?: string }>
+  /** A facility's grid region, NAICS code or name, through V2's own facility patch; the year's emissions run again. */
+  facility(body: any): Promise<{ facilityId: number; region: string | null }>
+}
 export interface ApiCtx { ws: Workspace; store: WorkspaceStore; orgId: number; books?: BooksHooks }
 export interface ApiRequest { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; path: string[]; body?: any; query?: Record<string, string>; file?: { buf: Buffer; name: string } }
 export interface ApiResponse { status: number; json?: unknown; body?: Buffer | string; type?: string; filename?: string; changed: boolean }
@@ -104,9 +108,9 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     if (b && c === 'post' && POST) {
       if (!ctx.books) return fail(400, 'posting to the books needs the database (the HTTP route or a journey on it)')
       const f = fileById(ws, b)
-      if (!f.books) return fail(400, `${f.name} is not a bill the books hold for approval`)
+      if (!f.books && f.result.kind.value !== 'waste_manifest') return fail(400, `${f.name} is not a bill or manifest the books take`)
       const out = await ctx.books.post(b, body)
-      f.books = { ...f.books, status: 'approved', postedId: out.postedId }
+      f.books = { becomes: f.books?.becomes ?? out.becomes ?? 'manifest', status: 'approved', postedId: out.postedId }
       return ok({ file: fileRow(f), posted: out }, true)
     }
     if (b && c === 'answers' && POST) {
@@ -172,6 +176,10 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   // ── Site, plan, forecast ──
   if (a === 'coverage' && GET) return ok(coverageGrid(ws))
   if (a === 'ties' && GET) return ok(ties(ws))
+  if (a === 'site' && b === 'facility' && POST) {
+    if (!ctx.books) return fail(400, 'a facility is changed in the books (the HTTP route or a journey on the database)')
+    return ok({ facility: await ctx.books.facility(body) }, true)
+  }
   if (a === 'site' && b === 'what-if' && POST) {
     const out = siteWhatIf(ws, body ?? {})
     return out ? ok(out) : fail(400, "the site has no utility bills in the books yet: drop its bills or ITAC workbook on Records")

@@ -136,7 +136,7 @@ export function productFromSite(ws: Workspace): Product {
   if (!(Number(rec.plant.productionLevel.value) > 0)) throw new WorkspaceError('the site states no production level (units a year), so there is no unit to put its energy on')
   // The site's own factors as V2's run applied them, to the six places the cited factors keep.
   const f = siteFactors(ws)
-  const factor = (x: { value: Decimal; label: string }, perUnit: string) => ({ value: x.value.toDecimalPlaces(6).toFixed(), perUnit, source: { label: x.label, kind: 'published' as const }, rule: 'global' as const })
+  const factor = (x: { value: Decimal | null; label: string }, perUnit: string) => (x.value ? [{ value: x.value.toDecimalPlaces(6).toFixed(), perUnit, source: { label: x.label, kind: 'published' as const }, rule: 'global' as const }] : [])
   const stream = (code: string) => rec.streams.find((s) => s.code === code)
   const paid = (code: string) => {
     const s = stream(code)!
@@ -147,7 +147,7 @@ export function productFromSite(ws: Workspace): Product {
   const inputs: Input[] = []
   const ec = stream('EC'), ed = stream('ED'), e2 = stream('E2'), ef = stream('EF')
   if (ec?.usage) {
-    items.electricity = { id: 'electricity', name: 'Electricity', category: 'energy', prices: [{ value: paid('EC'), perUnit: 'kWh', source: itacSource(rec, `electricity paid ($${ec.costCents! / 100} / ${ec.usage} kWh)`) }], factors: [factor(f.grid, 'kWh')] }
+    items.electricity = { id: 'electricity', name: 'Electricity', category: 'energy', prices: [{ value: paid('EC'), perUnit: 'kWh', source: itacSource(rec, `electricity paid ($${ec.costCents! / 100} / ${ec.usage} kWh)`) }], factors: factor(f.grid, 'kWh') }
     inputs.push({ id: 'i-ec', itemId: 'electricity', label: 'Electricity', kind: 'driver', quantity: String(ec.usage), unit: 'kWh', source: itacSource(rec, `electricity used (${ec.usageCell})`) })
   }
   if (ed?.usage) {
@@ -159,7 +159,7 @@ export function productFromSite(ws: Workspace): Product {
     inputs.push({ id: 'i-fee', itemId: 'fees', label: 'Electricity fees', kind: 'driver', quantity: '1', unit: 'year', source: itacSource(rec, 'one year of fees') })
   }
   if (e2?.usage) {
-    items.gas = { id: 'gas', name: 'Natural gas', category: 'energy', prices: [{ value: paid('E2'), perUnit: 'MMBtu', source: itacSource(rec, `natural gas paid ($${e2.costCents! / 100} / ${e2.usage} MMBtu)`) }], factors: [factor(f.gas, 'MMBtu')] }
+    items.gas = { id: 'gas', name: 'Natural gas', category: 'energy', prices: [{ value: paid('E2'), perUnit: 'MMBtu', source: itacSource(rec, `natural gas paid ($${e2.costCents! / 100} / ${e2.usage} MMBtu)`) }], factors: factor(f.gas, 'MMBtu') }
     inputs.push({ id: 'i-e2', itemId: 'gas', label: 'Natural gas', kind: 'driver', quantity: String(e2.usage), unit: 'MMBtu', source: itacSource(rec, `natural gas used (${e2.usageCell})`) })
   }
   const id = uniqueId(ws, `${rec.plant.id} unit`)

@@ -184,6 +184,11 @@ describe('happy path 4: the site from its DOE ITAC record', () => {
     expect(ok(await call(ctx, 'GET', `/files/${id}`)).result.asked.map((q: any) => q.code)).toEqual(['plant'])
     expect(ok(await call(ctx, 'GET', '/site')).empty).toBeTruthy()
     ok(await call(ctx, 'POST', `/files/${id}/answers`, { answers: { plant: 'WV0661' } }))
+    // The grid region is the person's to say (eGRID follows the utility, not the state): until then the kWh are not counted.
+    const unset = ok(await call(ctx, 'GET', '/site'))
+    expect([unset.emissions.scope2LocationKg, unset.emissions.uncounted.length > 0]).toEqual(['0.0', true])
+    expect((await call(ctx, 'POST', '/site/facility', { region_code: 'NOPE' })).status).toBe(400)
+    ok(await call(ctx, 'POST', '/site/facility', { region_code: 'RFCW' }))
     // ITAC is one importer (plan 08 P2): the year's energy is in Books as V2's utility bills on the facility's meters,
     // $101,150 in all, linked to the workbook; the eleven recommendations are initiatives, the seven implemented completed.
     const [books] = await query(ctx, `SELECT (SELECT count(*) FROM bills WHERE org_id = ? AND document_id IS NOT NULL) AS bills,
@@ -196,7 +201,9 @@ describe('happy path 4: the site from its DOE ITAC record', () => {
     expect([r(new Decimal(s.emissions.scope1Kg).div(1000), 1), r(new Decimal(s.emissions.scope2LocationKg).div(1000), 1), r(new Decimal(s.emissions.scope2MarketKg).div(1000), 1)]).toEqual(['204.2', '194.0', '194.4'])
     expect([s.energy.totalMWh, s.cost.energy, s.cost.shareOfSales]).toEqual(['1593.7', '101150.00', '5.06'])
     expect([s.perUnit.paid.value, s.perUnit.shouldCost.value, s.perUnit.charged.value]).toEqual(['19.4519', '11.4721', '10.8122'])
-    expect(s.peers.plants).toBeGreaterThan(0)
+    // Peers by V2's benchmark, and the company view: one facility, its year's bills.
+    expect(s.peers.metrics.some((m: any) => m.beside.some((b: any) => b.plants > 0))).toBe(true)
+    expect(s.facilities.map((x: any) => [x.bills, x.cost])).toEqual([[2, '101150.00']])
     // L3, site what-ifs by hand. Electricity at EIA's industrial $0.0862/kWh: 466,871 x 0.0862 = 40,244.28, plus demand
     // 21,279, gas 23,097 and fees 8,580 = 93,200.28. Twice the units: energy doubles, fees stay: 2 x 92,570 + 8,580 =
     // 193,720, or 18.6269 a unit over 10,400. A supplier at 0 kg/kWh: market-based scope 2 is 0, location-based stays.
@@ -368,6 +375,12 @@ describe('happy path 9 (plan 08 P2): a company with no ITAC record, its site fro
     // The site has no grid region yet, so V2's run leaves its kWh uncounted, and Site says so: never a silent zero.
     expect(s.emissions.uncounted.length).toBeGreaterThan(0)
     expect(s.coverage.find((c: any) => /^Carbon of/.test(c.what))?.status).toBe('missing')
+    // A waste manifest is V2's manifest once it has shipped. EPA's scheduled example has its tracking number but no
+    // shipped date: posting it is refused with that reason, and nothing is put in the books.
+    const manifest = await drop(ctx, path.join(CORPUS, 'e-manifest/Scenario-1-emanifest-update-valid-Full-Electronic-example.json'))
+    const refused = await call(ctx, 'POST', `/files/${manifest}/post`, {})
+    expect([refused.status, (refused.json as any).error]).toEqual([400, expect.stringMatching(/scheduled, not shipped/)])
+    expect((await query(ctx, `SELECT 1 FROM waste_manifests WHERE org_id = ?`, [ctx.orgId])).length).toBe(0)
   })
 })
 

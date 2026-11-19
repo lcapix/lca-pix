@@ -23,7 +23,9 @@ import { keepOriginal } from '@/lib/books/document-store'
 import { approveDraft, holdOnReading, holdRead } from '@/lib/books/drafts'
 import { draftFrom } from '@/lib/books/read-invoice'
 import { setUpBooks } from '@/lib/ledger/setup'
+import { FacilityPatch } from '@/lib/ledger/sites'
 import { addHours, addJob } from '@/lib/costing/jobs'
+import { addManifest, CONTAINER_TYPES, MANIFEST_UNITS } from '@/lib/ledger/manifests'
 import { fiscalYearOf, openFiscalYear } from '@/lib/ledger/books'
 import { runEmissions } from '@/lib/carbon/emissions'
 import { addParty } from '@/lib/ledger/payables'
@@ -325,7 +327,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
 
   // The site from Books: the year's posted utility bills and V2's emission run (ITAC, when there is one, only as evidence).
   const books = await siteFromBooks(conn, orgId, site.itac ?? null)
-  if (books) site = { ...site, record: books.record, emissions: books.emissions, year: books.year }
+  if (books) site = { ...site, record: books.record, emissions: books.emissions, year: books.year, facilities: books.facilities }
 
   // Products: their own models, versions, drafts, positions, files and answers.
   const products: Product[] = []
@@ -960,8 +962,59 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
   }
   const before = structuredClone(ws)
   const books: BooksHooks = {
+    async facility(body) {
+      const patch: Record<string, unknown> = {}
+      for (const k of ['facility_name', 'naics_code', 'region_code'] as const) if (body?.[k] != null) patch[k] = body[k]
+      const parsed = FacilityPatch.safeParse(patch)
+      if (!parsed.success || !Object.keys(patch).length) throw new WorkspaceError(parsed.success ? 'say what to change: region_code, naics_code or facility_name' : parsed.error.issues[0].message)
+      if (parsed.data.region_code) {
+        const regions = (await q(conn, `SELECT DISTINCT region_code FROM ghg_factors WHERE org_id = ? AND activity = 'electricity' AND region_code IS NOT NULL ORDER BY 1`, [orgId])).map((r) => String(r.region_code))
+        if (!regions.includes(parsed.data.region_code)) throw new WorkspaceError(`${parsed.data.region_code} is not a grid region the factor library has (it has ${regions.slice(0, 30).join(', ')}${regions.length > 30 ? ', ...' : ''})`)
+      }
+      const facilityId = body?.facility_id ? Number(body.facility_id) : await firstFacility(conn, orgId)
+      const set = Object.entries(parsed.data).filter(([, v]) => v !== undefined)
+      const moved = await run(conn, `UPDATE facilities SET ${set.map(([k]) => `${k} = ?`).join(', ')} WHERE facility_id = ? AND org_id = ?`, [...set.map(([, v]) => v), facilityId, orgId])
+      if (!moved) throw new WorkspaceError(`no facility ${facilityId} in this company`)
+      // The year's lines that waited for a factor are counted now (V2's run is incremental).
+      if (ws.site.year != null) await runEmissions(conn as any, orgId, userId, { period_from: `${ws.site.year}-01-01`, period_to: `${ws.site.year}-12-31` })
+      const [f] = await q(conn, `SELECT region_code FROM facilities WHERE facility_id = ? AND org_id = ?`, [facilityId, orgId])
+      return { facilityId, region: f?.region_code ?? null }
+    },
     async post(fileId, body) {
       const known = meta.files.get(fileId)
+      // A waste manifest (EPA e-Manifest) is V2's manifest once it has shipped: tracking number and shipped date from the
+      // file, or from the person when the file is a scheduled one (EPA assigns the number; the date is when it left).
+      const file = ws.files.find((x) => x.id === fileId)
+      if (known && !known.ledger && String(file?.result.kind.value) === 'waste_manifest') {
+        const [d] = await q(conn, `SELECT posted_id FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
+        if (d?.posted_id != null) throw new WorkspaceError(`${file!.name} is in the books already`)
+        const [kept] = await q(conn, `SELECT bytes FROM document_files WHERE org_id = ? AND document_id = ?`, [orgId, known.documentId])
+        let doc: any
+        try { doc = JSON.parse(Buffer.from(kept.bytes).toString('utf8')) } catch { throw new WorkspaceError(`${file!.name} is not an e-Manifest the books can read`) }
+        const tracking = String(doc.manifestTrackingNumber ?? body?.tracking_number ?? '').trim()
+        const shipped = String(doc.shippedDate ?? body?.shipped_on ?? '').slice(0, 10)
+        if (!/^\d{9}[A-Z]{3}$/.test(tracking)) throw new WorkspaceError(`${file!.name} has no manifest tracking number yet (EPA assigns it): give the one on the shipped manifest`)
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(shipped)) throw new WorkspaceError(`${file!.name} is scheduled, not shipped: give the date it shipped`)
+        const lines = (doc.wastes ?? []).map((w: any) => {
+          const unit = String(w?.quantity?.unitOfMeasurement?.code ?? ''), type = String(w?.quantity?.containerType?.code ?? '')
+          const codes = (w?.hazardousWaste?.federalWasteCodes ?? []).map((c: any) => String(c.code)).filter(Boolean).slice(0, 6)
+          if (!(MANIFEST_UNITS as readonly string[]).includes(unit)) throw new WorkspaceError(`${file!.name} line ${w.lineNumber}: unit ${unit || 'none'} is not one of the manifest's (Table II)`)
+          if (!codes.length) throw new WorkspaceError(`${file!.name} line ${w.lineNumber} has no federal waste code; the books keep hazardous waste manifests`)
+          return {
+            description: String(w?.dotInformation?.printedDotInformation ?? w?.wasteDescription ?? `waste line ${w.lineNumber}`).slice(0, 500),
+            containers: Number.isInteger(w?.quantity?.containerNumber) && w.quantity.containerNumber > 0 ? w.quantity.containerNumber : null,
+            container_type: (CONTAINER_TYPES as readonly string[]).includes(type) ? (type as any) : null,
+            quantity: Math.max(1, Math.round(Number(w?.quantity?.quantity))), unit: unit as any, waste_codes: codes,
+          }
+        })
+        if (!lines.length) throw new WorkspaceError(`${file!.name} lists no wastes`)
+        const id = await addManifest(conn as any, orgId, userId, {
+          facility_id: await firstFacility(conn, orgId), tracking_number: tracking, generator_epa_id: doc?.generator?.epaSiteId ? String(doc.generator.epaSiteId).slice(0, 12) : null,
+          shipped_on: shipped, transporter: doc?.transporters?.[0]?.name ? String(doc.transporters[0].name).slice(0, 200) : null, document_id: known.documentId, lines: lines.slice(0, 4),
+        })
+        await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [id, orgId, known.draftId])
+        return { postedId: id, becomes: 'manifest' }
+      }
       if (!known?.ledger) throw new WorkspaceError(`${fileId} is not a bill the books hold for approval`)
       const [d] = await q(conn, `SELECT becomes, status, vendor_id, meter_id, header_from FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
       if (d.status !== 'held') throw new WorkspaceError(`${fileId} is ${d.status} already`)

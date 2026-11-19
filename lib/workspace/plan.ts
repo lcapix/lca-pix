@@ -62,7 +62,8 @@ export function planOptions(ws: Workspace): PlanOption[] {
       const id = n != null ? `itac-${n}` : `i${i.initiative_id}`
       const qty = (code: string) => (i.savings?.lines ?? []).filter((l: any) => l.kind === 'planned' && l.resource === code).reduce((a: Decimal, l: any) => a.plus(l.quantity ?? 0), D(0))
       const saves = D(i.savings?.planned_per_year ?? 0)
-      const kg = qty('EC').times(f.grid.value).plus(qty('E2').times(f.gas.value))
+      // A carrier V2 could not count adds no carbon avoided (Plan's note says why); never a zero factor taken as known.
+      const kg = qty('EC').times(f.grid.value ?? 0).plus(qty('E2').times(f.gas.value ?? 0))
       const cost = D(i.budget?.total ?? i.latest_revision?.total ?? 0)
       const arc = i.arc_code == null ? null : Number(i.arc_code)
       const category = arc == null ? null : ARC.find(([p]) => String(arc).startsWith(p))?.[1] ?? 'other'
@@ -86,7 +87,7 @@ export function planOptions(ws: Workspace): PlanOption[] {
     const id = `itac-${r.number}`
     const conserved = (code: string) => D(r.resources.find((x) => x.code === code)?.conserved ?? 0)
     const saves = r.resources.reduce((a, x) => a.plus(D(x.savedCents ?? 0).div(100)), D(0))
-    const kg = conserved('EC').times(f.grid.value).plus(conserved('E2').times(f.gas.value))
+    const kg = conserved('EC').times(f.grid.value ?? 0).plus(conserved('E2').times(f.gas.value ?? 0))
     const cost = D(r.costCents ?? 0).div(100)
     const annuity = D(1).minus(D(1).plus(NPV_RATE).pow(-NPV_YEARS)).div(NPV_RATE)
     const category = ARC.find(([p]) => String(r.arc ?? '').startsWith(p))?.[1] ?? 'other'
@@ -151,6 +152,7 @@ export function planAnswer(ws: Workspace, budget = '20000') {
   const sum = (os: PlanOption[], k: 'cost' | 'savesPerYear' | 'avoidsTPerYear') => k === 'avoidsTPerYear' ? os.reduce((a, o) => a.plus(o.avoidsKgPerYear), D(0)).div(1000).toFixed(2) : os.reduce((a, o) => a.plus(o[k]), D(0)).toFixed(2)
   return {
     question: 'What should we change, and what will it cost and save?',
+    ...(siteFactors(ws).grid.value ? {} : { carbonNote: `electricity's carbon avoided is ${siteFactors(ws).grid.label}` }),
     options,
     open: { count: open.length, avoidsTPerYear: sum(open, 'avoidsTPerYear'), savesPerYear: sum(open, 'savesPerYear') },
     done: { count: done.length, savesPerYear: sum(done, 'savesPerYear'), avoidsTPerYear: sum(done, 'avoidsTPerYear') },

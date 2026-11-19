@@ -51,7 +51,8 @@ export function forecastAnswer(ws: Workspace, opts: { years?: number; chosen?: s
     kwMonths: D(s('ED')?.usage ?? 0).minus(minus(done, 'kwMonths')),
     mmbtu: D(s('E2')?.usage ?? 0).minus(minus(done, 'mmbtu')),
   }
-  const carbonT = (kwh: Decimal, mmbtu: Decimal) => kwh.times(f.grid.value).plus(mmbtu.times(f.gas.value)).div(1000)
+  // A carrier V2 could not count adds no carbon here, and the forecast says so (f.grid.label); never a zero factor.
+  const carbonT = (kwh: Decimal, mmbtu: Decimal) => kwh.times(f.grid.value ?? 0).plus(mmbtu.times(f.gas.value ?? 0)).div(1000)
   const index = (kind: 'electricity' | 'gas', y: number, c: Case) => {
     const t = PRICE_OUTLOOK[c][kind]
     const last = Math.max(...Object.keys(t).map(Number))
@@ -81,7 +82,7 @@ export function forecastAnswer(ws: Workspace, opts: { years?: number; chosen?: s
     basis: `${fy}'s drivers less the ${done.length} changes done (${done.map((o) => (o.number != null ? `#${o.number}` : o.name)).join(', ')}): each saved kWh, kW-month and MMBtu off its driver at the plant's paid rate, as V2's forecast prices it (year 1 is V2's next twelve months); ${rec.plant.productionLevel.value ?? 'the records\''} volume`,
     prices: `${fy}'s paid rates taken as ${PRICE_OUTLOOK.base}'s, then each carrier (electricity, and gas with the rest) moved year by year by ${PRICE_OUTLOOK.source}. The range: low is the High Oil and Gas Supply case, high the Low Oil and Gas Supply case. In 2025 dollars; quantities stay at the year's`,
     outlook: { base: PRICE_OUTLOOK.base, files: PRICE_OUTLOOK.files },
-    grid: `${f.grid.value.toDecimalPlaces(6).toFixed()} kg/kWh every year (${f.grid.label}); year-by-year grid factors come later`,
+    grid: f.grid.value ? `${f.grid.value.toDecimalPlaces(6).toFixed()} kg/kWh every year (${f.grid.label}); year-by-year grid factors come later` : `electricity's carbon ${f.grid.label}`,
     rows,
     chosen: chosen.map((o) => o.id),
     committed: committed.toFixed(2),

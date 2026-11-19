@@ -9,7 +9,8 @@
  *     actuals on the year's last day (capital to 1500, the rest to 5700, paid from 1000), so they are completed.
  * Nothing else reads ITAC for energy, cost or carbon: Site, Plan and Forecast read Books. Sales and production level
  * stay with the record (the reading kept as evidence) for the ratios that need them.
- * The grid region is RFC West (RFCW), as /w's site factors were; the person changes it on the facility (P4).
+ * The grid region is the person's to say (eGRID subregions follow the utility, not the state): until they do, Site
+ * names the kWh as not counted, and POST /api/w/site/facility sets it and runs the year's emissions again.
  */
 import type { PoolConnection } from '@/lib/db'
 import { openFiscalYear } from '@/lib/ledger/books'
@@ -44,7 +45,7 @@ export async function importItac(conn: Conn, orgId: number, userId: number, rec:
   const naics = String(rec.plant.naics.value ?? '').trim()
   await conn.query(
     `UPDATE facilities SET facility_name = CASE WHEN facility_name = 'Main site' THEN ? ELSE facility_name END,
-            naics_code = coalesce(naics_code, ?), region_code = coalesce(region_code, 'RFCW') WHERE org_id = ? AND facility_id = ?`,
+            naics_code = coalesce(naics_code, ?) WHERE org_id = ? AND facility_id = ?`,
     [`${plant} (DOE ITAC)`.slice(0, 160), /^\d{6}$/.test(naics) ? naics : null, orgId, facilityId],
   )
 

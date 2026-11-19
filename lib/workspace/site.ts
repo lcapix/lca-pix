@@ -22,17 +22,29 @@ export interface Peers { naics: number | string | null; plants: number; energySh
 
 /**
  * The site's factors as V2's emission run applied them (its kg over the year's kWh and MMBtu): grid electricity
- * location-based and market-based, and natural gas. With no run yet (no bills), the cited site factors.
+ * location-based and market-based, and natural gas. Null when V2's run could not count that carrier (no grid region set,
+ * say): never a zero. With no run yet (no bills), the cited site factors.
  */
 export function siteFactors(ws: Workspace) {
   const rec = ws.site.record, em = ws.site.emissions
   const s = (code: string) => rec?.streams.find((x) => x.code === code)
   const kwh = D(s('EC')?.usage ?? 0), mmbtu = D(s('E2')?.usage ?? 0)
-  const per = (kg: string | undefined, q: Decimal) => (kg != null && q.gt(0) ? D(kg).div(q) : null)
+  const uncounted = (activity: RegExp) => (em?.uncounted ?? []).some((u) => activity.test(u.what))
+  const per = (kg: string | undefined, q: Decimal, activity: RegExp, fallback: string): Decimal | null => {
+    if (!em) return D(fallback)
+    if (q.lte(0)) return D(fallback)
+    if (uncounted(activity) && D(kg ?? 0).lte(0)) return null
+    return D(kg ?? 0).div(q)
+  }
+  const elec = /electric/i, gas = /gas/i
+  const why = 'not counted: V2\'s run has no factor for it (set the facility\'s grid region on Site)'
+  const grid = per(em?.scope2LocationKg, kwh, elec, SITE_FACTORS.gridLocation.value)
+  const market = per(em?.scope2MarketKg, kwh, elec, SITE_FACTORS.gridResidual.value)
+  const fuel = per(em?.scope1Kg, mmbtu, gas, SITE_FACTORS.naturalGas.value)
   return {
-    grid: { value: per(em?.scope2LocationKg, kwh) ?? D(SITE_FACTORS.gridLocation.value), label: em?.sources.scope2Location ?? SITE_FACTORS.gridLocation.source.label },
-    market: { value: per(em?.scope2MarketKg, kwh) ?? D(SITE_FACTORS.gridResidual.value), label: em?.sources.scope2Market ?? SITE_FACTORS.gridResidual.source.label },
-    gas: { value: per(em?.scope1Kg, mmbtu) ?? D(SITE_FACTORS.naturalGas.value), label: em?.sources.scope1 ?? SITE_FACTORS.naturalGas.source.label },
+    grid: { value: grid, label: grid ? em?.sources.scope2Location ?? SITE_FACTORS.gridLocation.source.label : why },
+    market: { value: market, label: market ? em?.sources.scope2Market ?? SITE_FACTORS.gridResidual.source.label : why },
+    gas: { value: fuel, label: fuel ? em?.sources.scope1 ?? SITE_FACTORS.naturalGas.source.label : why },
   }
 }
 
@@ -43,9 +55,9 @@ export function siteAnswer(ws: Workspace) {
   const kwh = D(s('EC')?.usage ?? 0), mmbtu = D(s('E2')?.usage ?? 0)
   const f = siteFactors(ws)
   const em = ws.site.emissions
-  const scope1 = em ? D(em.scope1Kg) : mmbtu.times(f.gas.value)
-  const scope2Location = em ? D(em.scope2LocationKg) : kwh.times(f.grid.value)
-  const scope2Market = em ? D(em.scope2MarketKg) : kwh.times(f.market.value)
+  const scope1 = em ? D(em.scope1Kg) : mmbtu.times(f.gas.value ?? 0)
+  const scope2Location = em ? D(em.scope2LocationKg) : kwh.times(f.grid.value ?? 0)
+  const scope2Market = em ? D(em.scope2MarketKg) : kwh.times(f.market.value ?? 0)
   const energyCost = rec.streams.reduce((a, x) => a.plus(money(x.costCents)), D(0))
   const sales = money(Number(rec.plant.salesCents.value ?? 0))
   const mwhGas = mmbtu.times(KWH_PER_MMBTU).div(1000)
@@ -83,7 +95,10 @@ export function siteAnswer(ws: Workspace) {
       { what: 'Monthly bills', status: 'missing', blocks: 'month-by-month coverage and the forecast backtest' },
     ],
     perUnit: unitCosts(rec, units),
-    peers: ws.site.peers ?? null,
+    // The company view: each facility's year, and the first facility's peers by V2's benchmark (ITAC plants of its
+    // industry, counts and quartiles shipped with V2); the ITAC workbook's own peer median only when there is no benchmark.
+    facilities: ws.site.facilities ?? [],
+    peers: ws.site.facilities?.[0]?.peers ?? ws.site.peers ?? null,
     reconciliation: reconcile(ws, energyCost),
   }
 }
@@ -167,15 +182,15 @@ export function siteWhatIf(ws: Workspace, change: SiteChange) {
   const scale = units0.gt(0) ? units1.div(units0) : D(1)
   const q = { kwh: D(s('EC')?.usage ?? 0), kwMonths: D(s('ED')?.usage ?? 0), mmbtu: D(s('E2')?.usage ?? 0) }
   const paid = (code: string) => { const x = s(code); return x?.usage ? money(x.costCents).div(x.usage) : D(0) }
-  const side = (prices: { e: Decimal; d: Decimal; g: Decimal }, k: Decimal, factor: Decimal) => {
+  const side = (prices: { e: Decimal; d: Decimal; g: Decimal }, k: Decimal, factor: Decimal | null) => {
     const kwh = q.kwh.times(k), kwm = q.kwMonths.times(k), mmbtu = q.mmbtu.times(k)
     const cost = kwh.times(prices.e).plus(kwm.times(prices.d)).plus(mmbtu.times(prices.g)).plus(money(s('EF')?.costCents ?? 0))
     const units = units0.times(k)
     return {
       units: units.toFixed(0), kwh: kwh.toFixed(0), mmbtu: mmbtu.toFixed(0), cost: cost.toFixed(2), perUnit: units.gt(0) ? cost.div(units).toFixed(4) : null,
-      scope1T: mmbtu.times(f.gas.value).div(1000).toFixed(2),
-      scope2LocationT: kwh.times(f.grid.value).div(1000).toFixed(2),
-      scope2MarketT: kwh.times(factor).div(1000).toFixed(2),
+      scope1T: f.gas.value ? mmbtu.times(f.gas.value).div(1000).toFixed(2) : null,
+      scope2LocationT: f.grid.value ? kwh.times(f.grid.value).div(1000).toFixed(2) : null,
+      scope2MarketT: factor ? kwh.times(factor).div(1000).toFixed(2) : null,
     }
   }
   const now = { e: paid('EC'), d: paid('ED'), g: paid('E2') }

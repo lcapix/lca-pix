@@ -13,6 +13,7 @@
  */
 import type { PoolConnection } from '@/lib/db'
 import { facilityInventory } from '@/lib/carbon/emissions'
+import { facilityBenchmark } from '@/lib/checks/benchmarks'
 import type { ItacFact, ItacRecord, ItacStream } from './itac'
 
 type Conn = PoolConnection
@@ -32,8 +33,17 @@ export interface SiteEmissions {
   uncounted: Array<{ what: string; quantity: string | null; unit: string | null; reason: string }>
 }
 
+/** One facility's year (the company view): its bills' cost, its scopes, and where it sits among DOE-assessed peers. */
+export interface SiteFacility {
+  id: number; name: string; naics: string | null; region: string | null; bills: number; cost: string
+  scope1Kg: string; scope2LocationKg: string; scope2MarketKg: string
+  /** V2's facilityBenchmark: the facility's figures beside ITAC plants of its industry (counts and quartiles). */
+  peers: unknown
+}
+
 export interface SiteBooks {
   year: number
+  facilities: SiteFacility[]
   /** The bills behind the year, for the trace. */
   bills: number
   record: ItacRecord
@@ -97,5 +107,25 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
     },
     uncounted: ((inv as any).uncounted ?? []).map((u: any) => ({ what: String(u.what), quantity: u.quantity == null ? null : String(u.quantity), unit: u.unit ?? null, reason: String(u.reason) })),
   }
-  return { year, bills: Number(bills), record, emissions }
+  // The company view: every facility with bills in the year, its own figures and its peers (V2's benchmark; the plant's
+  // production hours from the ITAC record when there is one, for kWh per production hour).
+  const facilities: SiteFacility[] = []
+  for (const fx of await q(
+    conn,
+    `SELECT f.facility_id, f.facility_name, f.naics_code, f.region_code, count(DISTINCT b.bill_id)::int AS bills, sum(b.total)::text AS cost
+       FROM facilities f JOIN meters m ON m.facility_id = f.facility_id AND m.org_id = f.org_id
+       JOIN bills b ON b.meter_id = m.meter_id AND b.org_id = m.org_id
+      WHERE f.org_id = ? AND NOT b.is_void AND b.bill_date BETWEEN ?::date AND ?::date
+      GROUP BY f.facility_id ORDER BY f.facility_id`,
+    [orgId, from, to],
+  )) {
+    const one = await facilityInventory(conn as any, orgId, { from, to, facility_id: Number(fx.facility_id) })
+    const hours = evidence ? Number(evidence.plant.productionHours.value) || null : null
+    facilities.push({
+      id: Number(fx.facility_id), name: fx.facility_name, naics: fx.naics_code ?? null, region: fx.region_code ?? null, bills: Number(fx.bills), cost: Number(fx.cost).toFixed(2),
+      scope1Kg: String(one.scope_1.kg_co2e), scope2LocationKg: String((one.scope_2_location_based as any).kg_co2e), scope2MarketKg: String((one.scope_2_market_based as any).kg_co2e),
+      peers: await facilityBenchmark(conn as any, orgId, { facility_id: Number(fx.facility_id), from, to, production_hours: hours }),
+    })
+  }
+  return { year, facilities, bills: Number(bills), record, emissions }
 }
