@@ -301,7 +301,9 @@ export function DraftReview({ draftId, onClose, onDecided }: { draftId: number; 
     ['unit', { name: 'unit', label: 'Unit', width: 80 }],
   ]
   const ties = d.stated_total === null || (total !== null && money(total)!.equals(money(d.stated_total)!))
-  const canApprove = held && !dirty && d.checks.length === 0
+  // What the books need before posting (lib/books/drafts.ts approveDraft), said before the button is pressed.
+  const missing = head ? (['vendor_id', 'bill_number', 'bill_date'] as const).filter((k) => !head[k]).map((k) => ({ vendor_id: 'the vendor', bill_number: 'the number', bill_date: 'the date' })[k]) : []
+  const canApprove = held && !dirty && d.checks.length === 0 && missing.length === 0
 
   return (
     <section aria-label={`Review ${d.document.file_name ?? `document ${d.document_id}`}`} style={{ marginTop: 12 }}>
@@ -392,7 +394,7 @@ export function DraftReview({ draftId, onClose, onDecided }: { draftId: number; 
               </Button>
               <Button onClick={() => setRejecting((v) => !v)}>Reject…</Button>
               <span id={`approve-why-${draftId}`} style={{ fontSize: 12, color: 'var(--ds-text-3)', alignSelf: 'center' }}>
-                {dirty ? 'Save the changes first.' : d.checks.length ? 'A check holds it back.' : 'Posts it to the books.'}
+                {dirty ? 'Save the changes first.' : d.checks.length ? 'A check holds it back.' : missing.length ? `Needs ${missing.join(', ')}${missing.includes('the vendor') ? ' (no vendor yet? add one under Bills and payments)' : ''}.` : 'Posts it to the books.'}
               </span>
             </div>
           )}

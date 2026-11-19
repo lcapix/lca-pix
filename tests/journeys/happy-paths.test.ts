@@ -17,6 +17,8 @@ import { validatePact } from '@/lib/workspace/reports'
 import aeo from '@/lib/workspace/aeo2026-industrial.json'
 import { pullSap } from '@/lib/connectors/sap/pull'
 import { company, query, request, type Company } from './support'
+import { withBooks } from '@/lib/ledger/books'
+import { addInitiative } from '@/lib/projects/initiatives'
 
 const ROOT = process.cwd()
 const CORPUS = process.env.ANSWERS_CORPUS_DIR ?? path.resolve(ROOT, '..', 'corpus')
@@ -376,6 +378,13 @@ describe('happy path 9 (plan 08 P2): a company with no ITAC record, its site fro
     // The site has no grid region yet, so V2's run leaves its kWh uncounted, and Site says so: never a silent zero.
     expect(s.emissions.uncounted.length).toBeGreaterThan(0)
     expect(s.coverage.find((c: any) => /^Carbon of/.test(c.what))?.status).toBe('missing')
+    // Plan without an ITAC record (found by Stage Z on SAP): empty until the company names a change, and the message
+    // says where; then the company's own initiatives (V2's, added under Plan, Projects) are the plan.
+    const none = ok(await call(ctx, 'GET', '/plan'))
+    expect(none.empty).toMatch(/add one under Plan, Projects/)
+    await withBooks(ctx.userId, ctx.orgId, (conn) => addInitiative(conn as any, ctx.orgId, ctx.userId, { initiative_name: 'Compressed air leak survey', source: 'the plant engineer', kind: 'improvement' }))
+    const plan = ok(await call(ctx, 'GET', '/plan'))
+    expect([plan.empty, plan.options.map((o: any) => [o.name, o.status, o.cost, o.savesPerYear])]).toEqual([undefined, [['Compressed air leak survey', 'candidate', '0.00', '0.00']]])
     // A waste manifest is V2's manifest once it has shipped. EPA's scheduled example has its tracking number but no
     // shipped date: posting it is refused with that reason, and nothing is put in the books.
     const manifest = await drop(ctx, path.join(CORPUS, 'e-manifest/Scenario-1-emanifest-update-valid-Full-Electronic-example.json'))

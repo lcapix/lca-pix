@@ -67,6 +67,8 @@ export function booksError(error: any, what: string): NextResponse {
     if (error.constraint === 'gl_accounts__cost_category') {
       return bad('A cost category belongs on an income or expense account, and it is one of the books\' categories.')
     }
+    // A posting dated before (or after) the open years: say where the year is opened.
+    if (/^no fiscal period covers/.test(String(error.message))) return bad(`${error.message}: open that year under Records, Months and history, then post again.`)
     // The journal's line rules have their sentence; any other table's rule is named, so a refusal is never misread.
     if (error.table === 'journal_lines') return bad('A line is a debit or a credit, not both, and a line with no amount carries kg CO2e; a quantity needs its unit.')
     return bad(error.constraint ? `A value broke a rule of the ${String(error.table ?? 'books').replace(/_/g, ' ')} (${error.constraint}).` : String(error.message))

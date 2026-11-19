@@ -93,6 +93,8 @@ export function HistoryPage() {
   const list = periods.data?.periods ?? []
   const years = [...new Set(list.map((p) => p.starts_on.slice(0, 4)))]
   const nextYear = years.length ? Number(years[years.length - 1]) + 1 : new Date().getUTCFullYear()
+  // Older records (a bill from before the books began, the history a forecast backtests on) need the year before.
+  const earlierYear = years.length ? Number(years[0]) - 1 : null
   const events = [...(history.data?.events ?? []), ...older]
 
   const reload = async () => {
@@ -139,9 +141,16 @@ export function HistoryPage() {
       <BooksSection
         title="Months"
         end={
-          <Button size="small" busy={action.busy} onClick={async () => (await action.run('/api/books/periods', 'POST', { year: nextYear })).ok && reload()}>
-            Open {nextYear}
-          </Button>
+          <span style={{ display: 'flex', gap: 8 }}>
+            {earlierYear ? (
+              <Button size="small" busy={action.busy} onClick={async () => (await action.run('/api/books/periods', 'POST', { year: earlierYear })).ok && reload()}>
+                Open {earlierYear}, for older records
+              </Button>
+            ) : null}
+            <Button size="small" busy={action.busy} onClick={async () => (await action.run('/api/books/periods', 'POST', { year: nextYear })).ok && reload()}>
+              Open {nextYear}
+            </Button>
+          </span>
         }
       >
         <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '4px 0 8px' }}>
