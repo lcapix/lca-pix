@@ -7,7 +7,7 @@ import { applyChanges, evaluate, ModelError } from '@/lib/model/engine'
 import { HeldReadingError } from '@/lib/intake/map'
 import { productTree } from './canvas'
 import { hotspots, howSure } from './insight'
-import { addFile, answerFile, fileById, fileState, WorkspaceError } from './files'
+import { addFile, answerFile, fileById, fileState, lineCount, WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
 import { planAnswer, setStatus } from './plan'
 import { attachDocumentFactor, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveDraft, today, productsFromSap, setLibraryPrice, addLibraryItem, setSpendFactor, boughtItems } from './products'
@@ -40,7 +40,7 @@ const STATUSES: PlanStatus[] = ['candidate', 'approved', 'in_progress', 'complet
 export const fileRow = (f: WsFile) => ({
   id: f.id, name: f.name, bytes: f.bytes, addedAt: f.addedAt, state: fileState(f), status: f.result.status,
   kind: f.result.kind.value, kindReason: f.result.kind.reason ?? null, layout: f.result.layout, message: f.result.message,
-  asked: f.result.asked, lines: f.result.read.lines.length, values: Object.keys(f.result.read.values).length, usedBy: f.usedBy,
+  asked: f.result.asked, lines: lineCount(f), values: Object.keys(f.result.read.values).length, usedBy: f.usedBy,
   books: f.books ?? null,
 })
 

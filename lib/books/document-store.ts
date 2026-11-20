@@ -131,8 +131,13 @@ export async function getOriginal(conn: Conn, orgId: number, documentId: number)
   return row ? present(row) : null
 }
 
+/**
+ * The books' documents: what is kept for the books (a bill, a statement, an original kept as it came). A file the
+ * workspace only reads (an SAP entity, an export, an EPD: its draft becomes 'reading') is not the books' to post, so it
+ * is listed on Records with its reading, not here.
+ */
 export async function listOriginals(conn: Conn, orgId: number): Promise<KeptDocument[]> {
-  const rows = await rowsOf(conn, `${LIST_SQL} WHERE d.org_id = ? ORDER BY d.document_id`, [orgId])
+  const rows = await rowsOf(conn, `${LIST_SQL} WHERE d.org_id = ? AND dr.becomes IS DISTINCT FROM 'reading' ORDER BY d.document_id`, [orgId])
   return rows.map((row) => present(row))
 }
 

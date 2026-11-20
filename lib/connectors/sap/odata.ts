@@ -7,6 +7,7 @@
  *   API_PRODUCT_SRV (v2)            A_Product                      item_master                Product, ProductType, BaseUnit, GrossWeight, NetWeight, WeightUnit, ProductGroup
  *                                   A_ProductDescription           item_master                Product, Language, ProductDescription
  *                                   A_ProductValuation             item_master                Product, ValuationArea, StandardPrice, PriceUnitQty, MovingAveragePrice, InventoryValuationProcedure, Currency
+ *                                   A_ProductPlantCosting          item_master                Product, Plant, CostingLotSize, BaseUnit (the lot SAP's standard cost spreads a setup over; read from the sandbox 2026-11-19)
  *   API_BILL_OF_MATERIAL_SRV (v2)   A_BillOfMaterial               bom                        BillOfMaterial, BillOfMaterialVariant, Material, Plant, BOMHeaderQuantityInBaseUnit, BOMHeaderBaseUnit, HeaderValidityStartDate, HeaderValidityEndDate
  *                                   A_BillOfMaterialItem           bom                        BillOfMaterial, BillOfMaterialVariant, BillOfMaterialItemNodeNumber, BillOfMaterialComponent, ComponentDescription, BillOfMaterialItemQuantity, BillOfMaterialItemUnit, ComponentScrapInPercent
  *   API_PRODUCTION_ROUTING (v2)     ProductionRoutingHeader        routing                    ProductionRoutingGroup, ProductionRouting, Plant, BillOfOperationsDesc
@@ -26,6 +27,7 @@ export const SAP_ENTITIES: Record<string, { service: string; kind: Kind }> = {
   A_Product: { service: 'API_PRODUCT_SRV', kind: 'item_master' },
   A_ProductDescription: { service: 'API_PRODUCT_SRV', kind: 'item_master' },
   A_ProductValuation: { service: 'API_PRODUCT_SRV', kind: 'item_master' },
+  A_ProductPlantCosting: { service: 'API_PRODUCT_SRV', kind: 'item_master' },
   A_BillOfMaterial: { service: 'API_BILL_OF_MATERIAL_SRV', kind: 'bom' },
   A_BillOfMaterialItem: { service: 'API_BILL_OF_MATERIAL_SRV', kind: 'bom' },
   ProductionRoutingHeader: { service: 'API_PRODUCTION_ROUTING', kind: 'routing' },
@@ -44,6 +46,7 @@ export const SAP_KEYS: Record<string, string[][]> = {
   A_Product: [['Product']],
   A_ProductDescription: [['Product', 'Language']],
   A_ProductValuation: [['Product', 'ValuationArea', 'ValuationType']],
+  A_ProductPlantCosting: [['Product', 'Plant']],
   A_BillOfMaterial: [['BillOfMaterialHeaderUUID'], ['BillOfMaterial', 'BillOfMaterialCategory', 'BillOfMaterialVariant', 'Material', 'Plant']],
   A_BillOfMaterialItem: [['BillOfMaterialItemUUID'], ['BillOfMaterial', 'BillOfMaterialCategory', 'BillOfMaterialVariant', 'Material', 'Plant', 'BillOfMaterialItemNodeNumber']],
   ProductionRoutingHeader: [['ProductionRoutingGroup', 'ProductionRouting', 'ProductionRoutingInternalVers']],

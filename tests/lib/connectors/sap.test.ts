@@ -212,6 +212,38 @@ describe.skipIf(!existsSync(DIR))('forced red (plan 08 P3): one routing operatio
   })
 })
 
+describe('setup, once per production lot', () => {
+  // Bike R10's routing as the sandbox holds it (Stage Z, 2026-11-19): per 100 PC, standard values 30 MIN setup, 60 MIN
+  // machine and 30 MIN labour, at a centre on SAP's key SAP1 (setup formula SAP001). SAP costs the bike at a lot of 100.
+  const result = (entity: string, records: Array<Record<string, unknown>>) => ({ read: readSapDocument({ service: 'S', entity, records }, `${entity}.json`) }) as any
+  const build = (o: { key?: string; lot?: string }) => sapModel(sapEntities([
+    result('A_BillOfMaterial', [{ BillOfMaterial: '00000037', BillOfMaterialCategory: 'M', BillOfMaterialVariant: '1', Material: 'FG', Plant: '1710', BillOfMaterialVariantUsage: '1', BOMHeaderQuantityInBaseUnit: '1', BOMHeaderBaseUnit: 'PC' }]),
+    result('ProductionRoutingMatlAssgmt', [{ Product: 'FG', Plant: '1710', ProductionRoutingGroup: 'G', ProductionRouting: '1' }]),
+    result('ProductionRoutingOperation', [{ ProductionRoutingGroup: 'G', ProductionRouting: '1', ProductionRoutingOpIntID: '1', Operation: '0010', OperationText: 'Assembly', WorkCenterInternalID: 'W1', OperationReferenceQuantity: '100', OperationUnit: 'PC',
+      StandardWorkQuantity1: '30', StandardWorkQuantityUnit1: 'MIN', StandardWorkQuantity2: '60', StandardWorkQuantityUnit2: 'MIN', StandardWorkQuantity3: '30', StandardWorkQuantityUnit3: 'MIN' }]),
+    result('WorkCenterHeader', [{ WorkCenterInternalID: 'W1', WorkCenterTypeCode: 'A', WorkCenter: 'ASM', WorkCenterDesc: 'Assembly (R10)', Plant: '1710', StandardWorkFormulaParamGroup: o.key ?? 'SAP1', WrkCtrSetupSchedgFmla: 'SAP001' }]),
+    ...(o.lot ? [result('A_ProductPlantCosting', [{ Product: 'FG', Plant: '1710', CostingLotSize: o.lot, BaseUnit: 'PC' }, { Product: 'FG', Plant: '1010', CostingLotSize: '7', BaseUnit: 'PC' }])] : []),
+  ]))
+  const minutes = (m: ReturnType<typeof build>) => m.model.recipes['FG-bom00000037'].operations[0].inputs.map((i: any) => `${i.id.split('-').at(-1)}:${i.quantity}`)
+
+  it('is spread over the costing lot size at the BOM\'s plant; machine and labour stay per the reference quantity', () => {
+    // 30 / 50 = 0.6 min of setup a piece; 60 / 100 = 0.6 machine; 30 / 100 = 0.3 labour: 1.5 min a piece.
+    expect(minutes(build({ lot: '50' }))).toEqual(['sv1:0.6', 'sv2:0.6', 'sv3:0.3'])
+    // At a lot of 100 (Bike R10's), the setup a piece is what the reference quantity gave: 0.3, the bike's cost unchanged.
+    expect(minutes(build({ lot: '100' }))).toEqual(['sv1:0.3', 'sv2:0.6', 'sv3:0.3'])
+    expect(build({ lot: '50' }).model.recipes['FG-bom00000037'].operations[0].inputs[0].source.label).toMatch(/setup \(standard value 1, key SAP1\): 30 MIN per production lot, over FG's costing lot size of 50/)
+  })
+
+  it('is named, not counted, where SAP states no lot size; a company\'s own key is counted per the reference quantity and named', () => {
+    const none = build({})
+    expect(minutes(none)).toEqual(['sv2:0.6', 'sv3:0.3'])
+    expect(none.notes.join(' | ')).toMatch(/FG operation 0010 at Assembly \(R10\): its setup, 30 MIN per production lot \(standard value key SAP1\), is not counted: SAP states no costing lot size for FG at plant 1710/)
+    const own = build({ key: 'YBP1', lot: '50' })
+    expect(minutes(own)).toEqual(['sv1:0.3', 'sv2:0.6', 'sv3:0.3'])
+    expect(own.notes.join(' | ')).toMatch(/standard value key YBP1 is the company's own, so each standard value is counted per 100 PC/)
+  })
+})
+
 describe('a product that cannot be computed', () => {
   // Two recipes that make each other (a loop no single BOM shows): the lists go on without the product and say why.
   it('is named with why in the ties and the report catalogue, and the other products still answer', async () => {

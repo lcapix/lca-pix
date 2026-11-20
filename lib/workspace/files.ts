@@ -26,6 +26,31 @@ const memoryOf = (ws: Workspace): AnswerMemory => ({
 })
 export const contextOf = (ws: Workspace, kept = new Set<string>()): IntakeContext => ({ company: COMPANY, memory: memoryOf(ws), kept, ...(ws.company.plantId ? { plantId: ws.company.plantId } : {}) })
 
+/**
+ * A file loaded without its lines (lib/workspace/sql.ts: a request loads a file's lines only when it uses them, since a
+ * big company's records run to tens of megabytes): how many lines it has, kept beside the reading it came with. A
+ * reading read again or replaced is not in the map, so its own lines count.
+ */
+const LINES_NOT_LOADED = new WeakMap<object, { count: number; name: string }>()
+
+/** Load a file without its lines: the count is kept, and reading the lines throws (a request that needs them names them). */
+export function withoutLines(f: WsFile, count: number): WsFile {
+  const read = f.result.read as unknown as Record<string, unknown>
+  LINES_NOT_LOADED.set(read, { count, name: f.name })
+  Object.defineProperty(read, 'lines', {
+    enumerable: false, configurable: true,
+    get() { throw new Error(`internal: ${f.name}'s lines were not loaded for this request (name the request in linesFor, lib/workspace/sql.ts)`) },
+    set(v) { LINES_NOT_LOADED.delete(read); Object.defineProperty(read, 'lines', { value: v, enumerable: true, writable: true, configurable: true }) },
+  })
+  return f
+}
+
+/** Whether a file came without its lines (see withoutLines). */
+export const linesLoaded = (f: WsFile): boolean => !LINES_NOT_LOADED.has(f.result.read)
+
+/** How many lines a file's reading has, loaded or not. */
+export const lineCount = (f: WsFile): number => LINES_NOT_LOADED.get(f.result.read)?.count ?? f.result.read.lines.length
+
 export const fileById = (ws: Workspace, id: string): WsFile => {
   const f = ws.files.find((x) => x.id === id)
   if (!f) throw new WorkspaceError(`no file ${id} in this workspace`)
@@ -37,7 +62,7 @@ export function fileState(f: WsFile): 'needs you' | 'stated' | 'nothing read' {
   if (f.result.asked.length) return 'needs you'
   if (f.result.status === 'held') return 'needs you'
   const r = f.result.read
-  return r.lines.length || Object.keys(r.values).length || Object.keys(r.totals).length || f.result.kind.value === 'energy_assessment' ? 'stated' : 'nothing read'
+  return lineCount(f) || Object.keys(r.values).length || Object.keys(r.totals).length || f.result.kind.value === 'energy_assessment' ? 'stated' : 'nothing read'
 }
 
 function afterRead(ws: Workspace, f: WsFile, buf: Buffer) {

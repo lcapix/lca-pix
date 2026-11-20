@@ -8,7 +8,10 @@
  *              A_BillOfMaterialItem quantities with component scrap (quantity x (1 + scrap %))
  *   operations ProductionRoutingOperation of the routing ProductionRoutingMatlAssgmt assigns to the material, in
  *              operation order; each standard value (StandardWorkQuantity1-6, per OperationReferenceQuantity) is a
- *              driver on its work centre's time
+ *              driver on its work centre's time. At a centre on SAP's delivered standard value key SAP1 (normal
+ *              production: 1 setup, 2 machine, 3 labour; its setup formula SAP001 reads parameter 1), the setup is one
+ *              per production lot: spread over the material's costing lot size at the plant (A_ProductPlantCosting),
+ *              as SAP's standard cost spreads it, and named, not counted, where SAP states no lot size
  *   placement  a component on the operation ProductionRoutingOpCompAlloc names; else the first operation, the ERP
  *              convention (placed 'first-operation', counted and asked about)
  *   rates      a work centre's time is a Library item ("<centre> time") the company rates; with no rate it is not priced
@@ -88,6 +91,12 @@ export function sapModel(e: Record<string, Lines>): { model: Model; notes: strin
   }
 
   const centre = new Map((e.WorkCenterHeader ?? []).map((l) => [str(l.fields.WorkCenterInternalID), l]))
+  // The lot SAP's own standard cost spreads a setup over: the material's costing lot size at a plant.
+  const costingLot = new Map<string, Decimal>()
+  for (const l of e.A_ProductPlantCosting ?? []) if (Number(l.fields.CostingLotSize) > 0) costingLot.set(`${str(l.fields.Product)}@${str(l.fields.Plant)}`, D(String(l.fields.CostingLotSize)))
+  const lotOf = (material: string, plant: string): Decimal | null =>
+    costingLot.get(`${material}@${plant}`) ?? (plant ? null : [...costingLot].find(([k]) => k.startsWith(`${material}@`))?.[1] ?? null)
+  const keyOf = (internalId: string) => str(centre.get(internalId)?.fields.StandardWorkFormulaParamGroup).toUpperCase()
   const centreItem = (internalId: string): { item: Item; label: string } => {
     const c = centre.get(internalId)
     const label = c ? str(c.fields.WorkCenterDesc) || str(c.fields.WorkCenter) : `work centre ${internalId}`
@@ -133,16 +142,30 @@ export function sapModel(e: Record<string, Lines>): { model: Model; notes: strin
     const operations: Operation[] = opRows.map((o) => {
       const { item, label } = centreItem(str(o.fields.WorkCenterInternalID))
       const ref = D(String(o.fields.OperationReferenceQuantity ?? '1') || '1')
+      const key = keyOf(str(o.fields.WorkCenterInternalID))
       const drivers: Input[] = []
       for (let n = 1; n <= 6; n++) {
         const q = Number(o.fields[`StandardWorkQuantity${n}`])
         if (!(q > 0)) continue
+        const unit = str(o.fields[`StandardWorkQuantityUnit${n}`])
+        if (n === 1 && key === 'SAP1') {
+          // Setup: one per production lot, whatever its size (SAP001), so per the lot SAP costs the material at.
+          const lot = lotOf(material, plant ?? '')
+          if (!lot) { note(material, `${material} operation ${str(o.fields.Operation)} at ${label}: its setup, ${q} ${unit} per production lot (standard value key SAP1), is not counted: SAP states no costing lot size for ${material}${plant ? ` at plant ${plant}` : ''} (A_ProductPlantCosting)`); continue }
+          drivers.push({
+            id: `${rid}-op${str(o.fields.Operation)}-sv${n}`, itemId: item.id, label: `${label} time`, kind: 'driver',
+            quantity: D(q).times(base).div(lot).toFixed(), unit: sapUnit(o.fields[`StandardWorkQuantityUnit${n}`]),
+            source: rec(o, `setup (standard value 1, key SAP1): ${q} ${unit} per production lot, over ${material}'s costing lot size of ${lot} (A_ProductPlantCosting${plant ? `, plant ${plant}` : ''})`),
+          })
+          continue
+        }
         drivers.push({
           id: `${rid}-op${str(o.fields.Operation)}-sv${n}`, itemId: item.id, label: `${label} time`, kind: 'driver',
           quantity: D(q).times(base).div(ref.gt(0) ? ref : 1).toFixed(), unit: sapUnit(o.fields[`StandardWorkQuantityUnit${n}`]),
           source: rec(o, `standard value ${n}: ${q} ${str(o.fields[`StandardWorkQuantityUnit${n}`])} per ${ref} ${str(o.fields.OperationUnit) || 'unit'}`),
         })
       }
+      if (key && key !== 'SAP1' && drivers.length) note(material, `${material} operation ${str(o.fields.Operation)} at ${label}: standard value key ${key} is the company's own, so each standard value is counted per ${ref} ${str(o.fields.OperationUnit) || 'unit'} (a setup in it is not told apart)`)
       return { id: `${rid}-op${str(o.fields.Operation)}`, seq: Number(o.fields.Operation), name: str(o.fields.OperationText) || `Operation ${str(o.fields.Operation)}`, workCentre: label, group: label, inputs: drivers }
     })
     const routed = operations.length > 0

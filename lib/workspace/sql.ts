@@ -33,7 +33,7 @@ import { seedSite } from '@/lib/ledger/sites'
 import { OPEN_START } from '@/lib/model/store'
 import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
 import { handle, type ApiRequest, type ApiResponse, type BooksHooks } from './api'
-import { fileState, WorkspaceError } from './files'
+import { fileState, lineCount, linesLoaded, WorkspaceError, withoutLines } from './files'
 import { importItac, superIdOf } from './itac-import'
 import { listInitiatives } from '@/lib/projects/initiatives'
 import { scenarioFromInitiatives } from '@/lib/forecast/plans'
@@ -111,7 +111,7 @@ interface ProductMeta { itemId: number; revision: number; scenarioId: number | n
 export interface Meta {
   library: Map<string, ItemRow>
   /** ledger: the row is V2's own draft (a bill, credit memo or utility bill); its status is V2's (held until approved). */
-  files: Map<string, { documentId: number; draftId: number; reading: string; status: string; ledger: boolean }>
+  files: Map<string, { documentId: number; draftId: number; reading: string; status: string; ledger: boolean; light?: boolean }>
   products: Map<string, ProductMeta>
 }
 
@@ -281,8 +281,39 @@ function productModel(key: string, items: ItemsLoaded, recipes: RecipesLoaded, o
   return { model, meta: { items: metaItems, recipes: metaRecipes } }
 }
 
+/** A file loaded without its lines, given them from its row (persist posts a file's lines the first time it is stated). */
+async function ensureLines(conn: Conn, orgId: number, draftId: number, f: WsFile) {
+  if (linesLoaded(f)) return
+  const [r] = await q(conn, `SELECT COALESCE(reading #> '{result,read,lines}', '[]'::jsonb) AS lines FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, draftId])
+  f.result.read.lines = (typeof r?.lines === 'string' ? JSON.parse(r.lines) : r?.lines ?? []) as WsFile['result']['read']['lines']
+}
+
+/** Which files' lines a request loads: all of them, some by id, or those of some kinds (see linesFor). */
+export interface LinesWanted { all?: boolean; ids?: string[]; kinds?: string[] }
+
+// The kinds of file whose lines Coverage and Ties read (lib/workspace/records.ts).
+const COVERAGE_KINDS = ['work_centers', 'utility_bill', 'invoice', 'credit_note', 'waste_manifest', 'production_orders', 'work_center_time']
+const TIES_KINDS = ['work_centers', 'production_orders', 'work_center_time', 'item_master']
+
+/**
+ * The files whose lines a request reads. A file's lines are nearly all of its reading (a big company's SAP records run
+ * to tens of megabytes), and most requests read none: the rest come with a count, and reading them throws, so a
+ * request left off this list fails loudly instead of answering from no lines.
+ */
+export function linesFor(req: ApiRequest): LinesWanted {
+  const [a, b, c] = req.path
+  const body = (req.body ?? {}) as Record<string, unknown>
+  if (a === 'files' && b) return { ids: [b] }
+  if (a === 'coverage') return { kinds: COVERAGE_KINDS }
+  if (a === 'ties') return { kinds: TIES_KINDS }
+  // Products built from files (SAP, Odoo, a parts list) read the files they are built from.
+  if (a === 'products' && !b && req.method !== 'GET') return { all: true }
+  if (a === 'library' && b === 'factor' && !c) return { ids: [String(body.fileId ?? '')] }
+  return {}
+}
+
 /** The company's view, and what the rows behind it are. `history` names the product whose earlier versions to work out. */
-export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?: string } = {}): Promise<{ ws: Workspace; meta: Meta }> {
+export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?: string; lines?: LinesWanted } = {}): Promise<{ ws: Workspace; meta: Meta }> {
   await ensureCompany(conn, orgId)
   const [org] = await q(conn, `SELECT o.org_name, s.forecast_years, s.outlook_case, s.itac_plant, s.discount_rate::text AS discount_rate FROM organizations o JOIN org_settings s ON s.org_id = o.org_id WHERE o.org_id = ?`, [orgId])
   const items = await loadItems(conn, orgId)
@@ -305,24 +336,42 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
       WHERE d.org_id = ? ORDER BY p.created_at, p.item_id, d.seq`,
     [orgId],
   )
-  for (const r of await q(
+  // Each reading without its lines (with their count); the lines of the files the request reads come after.
+  const fileRows = await q(
     conn,
-    `SELECT d.document_id, d.content_hash, d.file_name, d.received_at, f.size_bytes, r.draft_id, r.status, r.reading, r.becomes, r.posted_id
+    `SELECT d.document_id, d.content_hash, d.file_name, d.received_at, f.size_bytes, r.draft_id, r.status, r.becomes, r.posted_id,
+            r.reading #- '{result,read,lines}' AS reading, jsonb_array_length(COALESCE(r.reading #> '{result,read,lines}', '[]'::jsonb)) AS line_count
        FROM documents d JOIN document_drafts r ON r.document_id = d.document_id AND r.org_id = d.org_id AND r.reading IS NOT NULL
        LEFT JOIN document_files f ON f.document_id = d.document_id AND f.org_id = d.org_id
       WHERE d.org_id = ? ORDER BY d.document_id`,
     [orgId],
-  )) {
-    const reading = typeof r.reading === 'string' ? JSON.parse(r.reading) : r.reading
+  )
+  const parse = (x: unknown) => (typeof x === 'string' ? JSON.parse(x) : x)
+  const wanted = (id: string, reading: any) =>
+    !!(opts.lines?.all || opts.lines?.ids?.includes(id) || opts.lines?.kinds?.includes(String(reading?.result?.kind?.value)))
+  const wantedDrafts = fileRows.filter((r) => wanted(`d${r.document_id}`, parse(r.reading))).map((r) => Number(r.draft_id))
+  const lines = new Map<number, unknown[]>()
+  if (wantedDrafts.length) {
+    for (const l of await q(conn, `SELECT draft_id, COALESCE(reading #> '{result,read,lines}', '[]'::jsonb) AS lines FROM document_drafts WHERE org_id = ? AND draft_id IN (${wantedDrafts.map(() => '?').join(', ')})`, [orgId, ...wantedDrafts])) {
+      lines.set(Number(l.draft_id), parse(l.lines) as unknown[])
+    }
+  }
+  for (const r of fileRows) {
+    const reading = parse(r.reading)
     const id = `d${r.document_id}`
-    files.push({
+    const f: WsFile = {
       id, name: r.file_name ?? id, sha256: r.content_hash, bytes: Number(r.size_bytes ?? 0), addedAt: iso(r.received_at), result: reading.result,
       answers: answers.get(Number(r.draft_id)) ?? {},
       usedBy: [...new Set(uses.filter((u) => Number(u.document_id) === Number(r.document_id)).map((u) => u.product_key as string))],
       ...(r.becomes !== 'reading' ? { books: { becomes: r.becomes, status: r.status, postedId: r.posted_id == null ? null : Number(r.posted_id) } } : {}),
-    })
+    }
+    const full = lines.get(Number(r.draft_id))
+    if (full) f.result.read.lines = full as WsFile['result']['read']['lines']
+    else withoutLines(f, Number(r.line_count))
+    files.push(f)
     if (reading.itac) site = { itac: reading.itac, itacFile: id, ...(reading.peers ? { peers: reading.peers } : {}) }
-    meta.files.set(id, { documentId: Number(r.document_id), draftId: Number(r.draft_id), reading: JSON.stringify(reading), status: r.status, ledger: r.becomes !== 'reading' })
+    // What was read, as persist will compare it (without the lines, for a file loaded without them).
+    meta.files.set(id, { documentId: Number(r.document_id), draftId: Number(r.draft_id), reading: JSON.stringify(reading), status: r.status, ledger: r.becomes !== 'reading', ...(full ? {} : { light: true }) })
   }
 
   // The site from Books: the year's posted utility bills and V2's emission run (ITAC, when there is one, only as evidence).
@@ -766,7 +815,9 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
     else if (!same(before.library[item.id], item)) await writeItem(conn, orgId, row, item, day)
   }
 
-  // Files: each reading (the site's record with the ITAC file's), its status and the person's answers.
+  // Files: each reading (the site's record with the ITAC file's), its status and the person's answers. A file loaded
+  // without its lines is written with the lines it has in the table (they were not read, so they did not change).
+  const KEEP_LINES = `jsonb_set(?::jsonb, '{result,read,lines}', COALESCE(reading #> '{result,read,lines}', '[]'::jsonb))`
   for (const f of after.files) {
     const reading = JSON.stringify({ result: f.result, ...(after.site.itacFile === f.id && after.site.itac ? { itac: after.site.itac, peers: after.site.peers ?? null } : {}) })
     const status = fileState(f) === 'needs you' ? 'held' : 'approved'
@@ -799,10 +850,10 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
       known = { documentId, draftId, reading: '', status: '', ledger: false }
       meta.files.set(f.id, known)
     } else if (known.ledger) {
-      if (known.reading !== reading) await conn.query(`UPDATE document_drafts SET intake_kind = ?, reading = ? WHERE org_id = ? AND draft_id = ?`, [String(f.result.kind.value).slice(0, 24), reading, orgId, known.draftId])
+      if (known.reading !== reading) await conn.query(`UPDATE document_drafts SET intake_kind = ?, reading = ${linesLoaded(f) ? '?' : KEEP_LINES} WHERE org_id = ? AND draft_id = ?`, [String(f.result.kind.value).slice(0, 24), reading, orgId, known.draftId])
     } else if (known.reading !== reading || known.status !== status) {
       await conn.query(
-        `UPDATE document_drafts SET status = ?, intake_kind = ?, reading = ?,
+        `UPDATE document_drafts SET status = ?, intake_kind = ?, reading = ${linesLoaded(f) ? '?' : KEEP_LINES},
                 decided_by = CASE WHEN ? = 'approved' AND decided_at IS NULL THEN ? ELSE decided_by END,
                 decided_at = CASE WHEN ? = 'approved' AND decided_at IS NULL THEN now() ELSE decided_at END
           WHERE org_id = ? AND draft_id = ?`,
@@ -838,7 +889,8 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
   for (const f of after.files) {
     const becomes = BECOMES[String(f.result.kind.value)]
     const known = meta.files.get(f.id)
-    if (!becomes || !known || known.ledger || fileState(f) !== 'stated' || !f.result.read.lines.length) continue
+    if (!becomes || !known || known.ledger || fileState(f) !== 'stated' || !lineCount(f)) continue
+    await ensureLines(conn, orgId, known.draftId, f)
     const v = f.result.read.values as Record<string, unknown>, t = f.result.read.totals as Record<string, unknown>
     const dated = (x: unknown) => (/^\d{4}-\d{2}-\d{2}/.test(String(x ?? '')) ? String(x).slice(0, 10) : null)
     await holdOnReading(conn as any, orgId, known.draftId, {
@@ -868,6 +920,7 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
     const [d] = await q(conn, `SELECT posted_id FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
     if (!d || d.posted_id != null) continue
     let first: number | null = null
+    await ensureLines(conn, orgId, known.draftId, f)
     for (const l of f.result.read.lines) {
       const x = l.fields as Record<string, unknown>
       if (kind === 'production_orders') {
@@ -958,7 +1011,7 @@ export function sqlStore(conn: Conn, orgId: number, userId: number): WorkspaceSt
  */
 export async function serveWorkspace(conn: Conn, orgId: number, userId: number, req: ApiRequest): Promise<ApiResponse> {
   const history = req.path[0] === 'products' && req.path[1] ? req.path[1] : undefined
-  const { ws, meta } = await loadWorkspace(conn, orgId, { history })
+  const { ws, meta } = await loadWorkspace(conn, orgId, { history, lines: linesFor(req) })
   // The forecast's next twelve months are V2's (lib/forecast/project.ts) from the books, after the year the site's
   // records cover, with the plan's changes done as one scenario of V2's (their planned savings lower the drivers).
   if (ws.site.year != null && (req.path[0] === 'forecast' || (req.path[0] === 'reports' && req.path[1] === 'forecast'))) {

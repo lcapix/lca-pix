@@ -19,6 +19,7 @@ import { pullSap } from '@/lib/connectors/sap/pull'
 import { company, query, request, type Company } from './support'
 import { withBooks } from '@/lib/ledger/books'
 import { addInitiative } from '@/lib/projects/initiatives'
+import { listOriginals } from '@/lib/books/document-store'
 
 const ROOT = process.cwd()
 const CORPUS = process.env.ANSWERS_CORPUS_DIR ?? path.resolve(ROOT, '..', 'corpus')
@@ -372,6 +373,9 @@ describe('happy path 9 (plan 08 P2): a company with no ITAC record, its site fro
     expect(posted.file.books.status).toBe('approved')
     const [bill] = await query(ctx, `SELECT b.total, (SELECT sum(quantity) FROM bill_lines l WHERE l.bill_id = b.bill_id AND l.unit = 'kWh') AS kwh FROM bills b WHERE b.org_id = ?`, [ctx.orgId])
     expect([Number(bill.total).toFixed(2), Number(bill.kwh)]).toEqual(['68.27', 347])
+    // The bill is the books' document, on their Documents inbox as V2 lists it.
+    const inbox = await withBooks(ctx.userId, ctx.orgId, (conn) => listOriginals(conn as any, ctx.orgId))
+    expect(inbox.map((d) => [d.file_name, d.becomes, d.status])).toEqual([['green-button-usage-summary-example.xml', 'utility_bill', 'approved']])
     // Site from the bill alone (no ITAC record): energy and cost from Books, emissions from V2's run.
     const s = ok(await call(ctx, 'GET', '/site'))
     expect([s.cost.energy, s.energy.electricityMWh, s.cost.byKind.map((k: any) => `${k.code} ${k.cost}`)]).toEqual(['68.27', '0.3', ['EC 56.52', 'EF 11.75']])
@@ -424,8 +428,10 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     const ids: string[] = []
     for (const f of files) ids.push(await drop(ctx, path.join(dir, f)))
     // Each is SAP's own document: its service names the entity, so it is stated with nothing asked.
+    const linesRead: Record<string, number> = {}
     for (const [i, id] of ids.entries()) {
       const file = ok(await call(ctx, 'GET', `/files/${id}`))
+      linesRead[id] = file.result.read.lines.length
       expect(file.result.read.values.sap_entity, files[i]).toBe(files[i].split('.')[1])
       expect(file.result.questions ?? [], files[i]).toEqual([])
     }
@@ -462,6 +468,17 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     const carbon = ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.name === 'Table')
     expect([r(carbon.kg, 3), r(carbon.cost, 2)]).toEqual(['23.944', '223.68'])
     expect((await call(ctx, 'POST', '/library/spend', { itemId: bought[0].id, naics: '999999' })).status).toBe(400)
+    // The SAP files are Records' readings, not the books' documents: the books' Documents inbox does not list them.
+    expect((await withBooks(ctx.userId, ctx.orgId, (conn) => listOriginals(conn as any, ctx.orgId))).map((d) => d.file_name)).toEqual([])
+    // A request loads a file's lines only when it reads them (linesFor, lib/workspace/sql.ts): the listing counts them
+    // without loading them, and none of the writes above (products built, rates, spend factors) lost any.
+    const stored = await query(ctx, `SELECT document_id, jsonb_array_length(reading #> '{result,read,lines}') AS n FROM document_drafts WHERE org_id = ? AND reading IS NOT NULL`, [ctx.orgId])
+    const listed = ok(await call(ctx, 'GET', '/files')).files
+    for (const id of ids) {
+      expect(Number(stored.find((x: any) => `d${x.document_id}` === id).n), id).toBe(linesRead[id])
+      expect(listed.find((f: any) => f.id === id).lines, id).toBe(linesRead[id])
+    }
+    expect(Object.values(linesRead).every((n) => n > 0)).toBe(true)
   })
 
   it('the same eleven entities by the OData pull (a stand-in SAP server paging them 7 at a time): the same five products, each file stated', async () => {
@@ -469,6 +486,8 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     const dir = path.join(CORPUS, 'sap-converted')
     const docs = new Map(readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => [f.split('.')[1], JSON.parse(readFileSync(path.join(dir, f), 'utf8'))]))
     // The stand-in answers each entity's path with that entity's records, a page at a time ($top/$skip), as SAP's gateway does.
+    // The converted company has no costing records (Odoo keeps no costing lot size): that entity answers an empty list.
+    docs.set('A_ProductPlantCosting', { d: { results: [] } })
     const sapServer = (async (u: string) => {
       const url = new URL(u), entity = url.pathname.split('/').at(-1)!, d = docs.get(entity)
       const skip = Number(url.searchParams.get('$skip') ?? 0), top = Number(url.searchParams.get('$top'))
@@ -476,7 +495,7 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
       return { ok: !!d, status: d ? 200 : 404, text: async () => JSON.stringify(body) }
     }) as unknown as typeof fetch
     const pulled = await pullSap({ baseUrl: 'https://sap.example.test', auth: { kind: 'basic', user: 'COMM', password: 'x' }, paths: { WorkCenterHeader: '/sap/opu/odata4/WorkCenterHeader' } }, { pageSize: 7, fetch: sapServer })
-    expect(pulled).toHaveLength(11)
+    expect(pulled).toHaveLength(12)
     for (const p of pulled) expect(p.records, p.entity).toBe((docs.get(p.entity).d?.results ?? docs.get(p.entity).value).length)
     expect(pulled.find((p) => p.entity === 'A_Product')!.pages).toBe(Math.floor(42 / 7) + 1)
     const ids: string[] = []
