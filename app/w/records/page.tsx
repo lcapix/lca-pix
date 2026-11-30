@@ -132,7 +132,8 @@ function PostBills({ id, r, posted, onDone }: { id: string; r: any; posted: any;
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  if (posted) return <p style={{ fontSize: 13, margin: '0 0 12px' }} role="status">Posted to the books: {r.read.values.bills} bills from this log.</p>
+  // Once posted, what the post said stays (the rows V2 refused, if any); a later visit shows the log as posted.
+  if (posted) return <p style={{ fontSize: 13, margin: '0 0 12px' }} role="status">{said ?? `Posted to the books: the bills from this log (${r.read.values.bills} rows).`}</p>
   const post = async () => {
     setBusy(true)
     try {

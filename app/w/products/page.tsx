@@ -15,7 +15,9 @@ export default function ProductsPage() {
   const [form, setForm] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const products: any[] = data?.products ?? []
-  const files: any[] = (data?.files ?? []).filter((f: any) => f.state === 'stated')
+  // Any reading a product can be built from: stated, or answered but still asking (Odoo's BOMs always ask which of a
+  // product's BOMs is in force); never one held for its columns to be confirmed, or one with nothing read.
+  const files: any[] = (data?.files ?? []).filter((f: any) => f.status !== 'held' && f.state !== 'nothing read')
   const sapFiles = files.filter((f) => String(f.layout ?? '').startsWith('sap-odata:'))
   const make = async (body: Record<string, unknown>) => {
     setBusy(true)
