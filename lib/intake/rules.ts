@@ -10,7 +10,7 @@ import type { ColumnProfile, Table } from './table'
 export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time'
   | 'energy_assessment' | 'utility_bill' | 'invoice' | 'credit_note' | 'bank_statement' | 'waste_manifest'
-  | 'epd' | 'supplier_pcf' | 'sds' | 'spec_sheet' | 'unknown'
+  | 'epd' | 'supplier_pcf' | 'sds' | 'spec_sheet' | 'workbook' | 'unknown'
 
 export interface Proposal<T> {
   value: T
@@ -51,6 +51,39 @@ export function isOdooFormat(t: Table): boolean {
   return isOdooExport(t) || (hs.has('work center') && hs.has('cost per hour'))
 }
 
+/**
+ * A log of bills (Excel fix 2): one bill a row, as a utility's or a portal's export keeps them (NYC Housing Authority's
+ * electric bills, Green Button's Download My Data CSV): its service period or bill date, a quantity, and its charges.
+ * Each column's role from its header words; a quantity's unit from its header (consumption_kwh) when no column gives it.
+ */
+export function billLogRoles(headers: string[]): Record<string, Proposal<string>> {
+  const out: Record<string, Proposal<string>> = {}
+  const words = (h: string) => low(h).replace(/[^a-z0-9]+/g, ' ').trim()
+  const RULES: Array<[string, RegExp, string]> = [
+    ['period_start', /^(service )?(period )?(start|from|begin)( date)?$|^service start( date)?$|^start date$|^from date$/, 'header names the start of the service period'],
+    ['period_end', /^(service )?(period )?(end|to|through|thru)( date)?$|^service end( date)?$|^end date$|^to date$/, 'header names the end of the service period'],
+    ['bill_date', /^(bill|statement|invoice) date$|^date$/, 'header names the bill date'],
+    ['bill_number', /^(umis )?(bill|invoice|statement) (id|number|no)$|^bill (id|number|no)$|^umis bill id$/, 'header names the bill number'],
+    ['vendor', /^(vendor|utility|supplier|provider)( name)?$/, 'header names the utility'],
+    ['meter_number', /^meter (number|no|id)$|^meter$/, 'header names the meter'],
+    ['energy_amount', /^(kwh|energy|usage|consumption) (charges?|cost|amount)$/, 'header names the energy charge'],
+    ['demand_kw', /^(consumption |billed |peak )?(demand )?kw$|^demand$/, 'header names the demand in kW'],
+    ['demand_amount', /^(kw|demand) (charges?|cost|amount)$/, 'header names the demand charge'],
+    ['other_amount', /^(other|fixed|delivery|service) (charges?|fees?)$|^(fees|taxes|other)$/, 'header names the other charges'],
+    ['amount', /^(current|total|bill) (charges?|amount|cost)$|^(amount|cost|total|charges?)( due)?$/, 'header names the bill total'],
+    ['quantity', /^(consumption|usage|use|quantity)( (kwh|therms?|mmbtu|ccf|m3|gallons?))?$|^(kwh|therms?|mmbtu|ccf)( used)?$/, 'header names the quantity used'],
+    ['unit', /^(units?|uom)$/, 'header names the unit'],
+    ['estimated', /^estimated( read)?$/, 'header says whether the reading was estimated'],
+  ]
+  const taken = new Set<string>()
+  for (const h of headers) {
+    const w = words(h)
+    const hit = RULES.find(([role, re]) => !taken.has(role) && re.test(w))
+    if (hit) { out[h] = { value: hit[0], reason: hit[2], sure: false }; taken.add(hit[0]) }
+  }
+  return out
+}
+
 export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind> {
   const hs = new Set(t.headers.map(low))
   const has = (...names: string[]) => names.every((n) => hs.has(n))
@@ -78,11 +111,16 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
     return { value: 'bom', reason: 'a parts list: a part-number column and a quantity column on every line', sure: named.has('unit_price') || named.has('group') }
   }
   if (named.has('operation') && (named.has('minutes') || named.has('work_centre'))) return { value: 'routing', reason: 'operations with times or work centres', sure: false }
+  const bill = new Set(Object.values(billLogRoles(t.headers)).map((r) => r.value))
+  if ((bill.has('period_end') || bill.has('bill_date')) && bill.has('quantity') && (bill.has('amount') || bill.has('energy_amount'))) {
+    return { value: 'utility_bill', reason: 'a log of bills: a service period or bill date, a quantity and charges on every row', sure: false }
+  }
   return { value: 'unknown', reason: 'no rule recognised this table', sure: false }
 }
 
 /** Each column's role, with the reason; columns no rule names are left out (kept as data). */
 export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<string, Proposal<string>> {
+  if (kind === 'utility_bill') return billLogRoles(t.headers)
   const out: Record<string, Proposal<string>> = {}
   if (isOdooExport(t) || ['routing', 'work_centers', 'item_master', 'production_orders', 'work_center_time'].includes(kind) && t.headers.some((h) => ODOO[low(h)])) {
     for (const h of t.headers) {

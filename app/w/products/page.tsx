@@ -21,20 +21,24 @@ export default function ProductsPage() {
     setBusy(true)
     try { await ws.post('/products', body); setMode(null); setForm({}); setError(null); reload() } catch (e: any) { setError(e.message) } finally { setBusy(false) }
   }
-  const pick = (key: string, label: string) => (
-    <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
-      {label}
-      <select className="ds-input" value={form[key] ?? ''} onChange={(e) => setForm({ ...form, [key]: e.target.value })}>
-        <option value="">Choose a file</option>
-        {files.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-      </select>
-    </label>
-  )
+  // A file of the kind each place takes (a confirmed BOM, operations, work centres, item prices); any file when none is.
+  const pick = (key: string, label: string, kind?: string) => {
+    const fit = kind ? files.filter((f) => f.kind === kind) : files
+    return (
+      <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
+        {label}
+        <select className="ds-input" value={form[key] ?? ''} onChange={(e) => setForm({ ...form, [key]: e.target.value })}>
+          <option value="">{kind && !fit.length ? `No ${kind.replace(/_/g, ' ')} file yet` : 'Choose a file'}</option>
+          {(fit.length ? fit : files).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+        </select>
+      </label>
+    )
+  }
   return (
     <>
       <Question q="What do our products cost and emit?" actions={<>
         <Button onClick={() => setMode('parts-list')}>From a parts list</Button>
-        <Button onClick={() => setMode('odoo')}>From Odoo exports</Button>
+        <Button onClick={() => setMode('odoo')}>From BOMs and routings</Button>
         {sapFiles.length ? <Button busy={busy} onClick={() => make({ from: 'sap', files: sapFiles.map((f) => f.id) })}>From SAP ({sapFiles.length} files)</Button> : null}
         {data?.site && <Button busy={busy} onClick={() => make({ from: 'site' })}>From the site record</Button>}
         <Button variant="primary" onClick={() => setMode('blank')}>New product</Button>
@@ -47,7 +51,8 @@ export default function ProductsPage() {
           <div className="ds-card ds-card-pad" style={{ marginBottom: 16, display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <Field label="Name" value={form.name ?? ''} onChange={(v) => setForm({ ...form, name: v })} width={240} />
             {mode === 'parts-list' && <>{pick('listFileId', 'Parts list (confirmed)')}{pick('specsFileId', 'Spec records (optional)')}</>}
-            {mode === 'odoo' && <>{pick('boms', 'BoMs')}{pick('operations', 'Operations')}{pick('workCentres', 'Work centres')}{pick('items', 'Products')}</>}
+            {mode === 'odoo' && <>{pick('boms', 'BOMs (with a product column)', 'bom')}{pick('operations', 'Operations (optional)', 'routing')}{pick('workCentres', 'Work centre rates (optional)', 'work_centers')}{pick('items', 'Item prices (optional)', 'item_master')}
+              <p style={{ fontSize: 12, color: 'var(--ds-text-2)', width: '100%', margin: 0 }}>An ERP's exports (Odoo's four) or the plant's own sheets, once their columns are confirmed on Records. Without operations the time is not counted; without rates or prices it is not priced, and each product says so.</p></>}
             <Button variant="primary" busy={busy} onClick={() => make({ from: mode, ...form })}>Make the product</Button>
             <Button onClick={() => { setMode(null); setForm({}) }}>Cancel</Button>
             {mode !== 'blank' && !files.length && <p style={{ fontSize: 12, color: 'var(--ds-text-2)', width: '100%' }}>Drop and confirm the files on Records first.</p>}

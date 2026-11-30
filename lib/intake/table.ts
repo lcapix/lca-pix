@@ -45,28 +45,72 @@ export const toNumber = (v: string | undefined): number | null => {
   return Number(t)
 }
 
-/** The rows of the first sheet that holds a table: every cell as the text it shows. */
+/** A date cell's value as YYYY-MM-DD (and its time when it has one), whatever format the sheet shows it in. */
+const isoDate = (serial: number): string => {
+  const p = XLSX.SSF.parse_date_code(serial)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const day = `${p.y}-${pad(p.m)}-${pad(p.d)}`
+  return p.H || p.M || p.S ? `${day} ${pad(p.H)}:${pad(p.M)}:${pad(p.S)}` : day
+}
+const isDateCell = (cell: XLSX.CellObject | undefined) => cell?.t === 'n' && typeof cell.v === 'number' && !!cell.z && XLSX.SSF.is_date(cell.z as string)
+
+/** The rows of the first sheet that holds a table: every cell as the text it shows (a number by its value, a date as ISO). */
 export function readRows(buf: Buffer, name: string): { sheet: string; rows: string[][] } {
   const isCsv = /\.(csv|tsv|txt)$/i.test(name) || !(buf[0] === 0x50 && buf[1] === 0x4b)
   const wb = isCsv
     ? XLSX.read(buf.toString('utf8').replace(/^﻿/, ''), { type: 'string', raw: true })
-    : XLSX.read(buf, { type: 'buffer', cellText: true, cellDates: false })
+    : XLSX.read(buf, { type: 'buffer', cellText: true, cellDates: false, cellNF: true })
   for (const sheet of wb.SheetNames) {
     const ws = wb.Sheets[sheet]
     const rows = XLSX.utils.sheet_to_json<string[]>(ws, { header: 1, raw: false, defval: '', blankrows: true })
       .map((r) => r.map((c) => String(c ?? '').trim()))
     // A spreadsheet's number is read by its value, not by the rounding its format shows (C2.11: ERGOS's 146.84 shows
-    // as 147); a date keeps the text it shows.
+    // as 147); a date by its value too, as ISO (Excel keeps a date as a number with a date format: read without its
+    // format, 28 Oct 2026 09:19 came through as 46323.39).
     if (!isCsv && ws['!ref']) {
       const at = XLSX.utils.decode_range(ws['!ref']).s
       for (let r = 0; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) {
         const cell = ws[XLSX.utils.encode_cell({ r: r + at.r, c: c + at.c })] as XLSX.CellObject | undefined
-        if (cell?.t === 'n' && typeof cell.v === 'number' && !(cell.z && XLSX.SSF.is_date(cell.z))) rows[r][c] = String(cell.v)
+        if (isDateCell(cell)) rows[r][c] = isoDate(cell!.v as number)
+        else if (cell?.t === 'n' && typeof cell.v === 'number') rows[r][c] = String(cell.v)
       }
     }
     if (rows.some((r) => r.some((c) => c))) return { sheet, rows }
   }
   return { sheet: wb.SheetNames[0] ?? 'Sheet1', rows: [] }
+}
+
+/** A cell as readRows reads it: a date as ISO, a number by its value, anything else as the text it shows. */
+const cellText = (cell: XLSX.CellObject | undefined): string =>
+  !cell ? '' : isDateCell(cell) ? isoDate(cell.v as number) : cell.t === 'n' && typeof cell.v === 'number' ? String(cell.v) : String(cell.w ?? cell.v ?? '').trim()
+const csvCell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
+
+/**
+ * A workbook's tabs that hold a table (a header and at least one line), each as its own CSV: every value as readRows
+ * reads it, at the sheet's own row numbers (the CSV starts at row 1 whatever the sheet's range), so a line's reference
+ * names the row a person sees in the workbook. Null for a CSV, a workbook with one such tab, or the DOE ITAC workbook
+ * (read whole by its own reader).
+ */
+export function workbookTabs(buf: Buffer, name: string): Array<{ sheet: string; csv: string }> | null {
+  if (/\.(csv|tsv|txt)$/i.test(name) || !(buf[0] === 0x50 && buf[1] === 0x4b)) return null
+  let wb: XLSX.WorkBook
+  try { wb = XLSX.read(buf, { type: 'buffer', cellText: true, cellDates: false, cellNF: true }) } catch { return null }
+  if (wb.SheetNames.includes('ASSESS') && wb.SheetNames.includes('RECC')) return null
+  const tabs: Array<{ sheet: string; csv: string }> = []
+  for (const sheet of wb.SheetNames) {
+    const ws = wb.Sheets[sheet]
+    if (!ws?.['!ref']) continue
+    const end = XLSX.utils.decode_range(ws['!ref']).e
+    const rows: string[][] = []
+    for (let r = 0; r <= end.r; r++) {
+      const row: string[] = []
+      for (let c = 0; c <= end.c; c++) row.push(cellText(ws[XLSX.utils.encode_cell({ r, c })] as XLSX.CellObject | undefined))
+      rows.push(row)
+    }
+    if (rows.filter((r) => r.filter((c) => c).length >= 2).length < 2) continue
+    tabs.push({ sheet, csv: rows.map((r) => r.map(csvCell).join(',')).join('\n') + '\n' })
+  }
+  return tabs.length >= 2 ? tabs : null
 }
 
 /**

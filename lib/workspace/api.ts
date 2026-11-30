@@ -21,7 +21,7 @@ import { BooksError } from '@/lib/ledger/books'
 
 /** What a request may do in the books themselves (given by serveWorkspace, on the caller's own transaction). */
 export interface BooksHooks {
-  post(fileId: string, body: any): Promise<{ postedId: number; becomes?: string }>
+  post(fileId: string, body: any): Promise<{ postedId: number; becomes?: string; posted?: number; refused?: string[] }>
   /** A facility's grid region, NAICS code or name, through V2's own facility patch; the year's emissions run again. */
   facility(body: any): Promise<{ facilityId: number; region: string | null }>
   /** EPA's Supply Chain GHG Emission Factor for a 2017 NAICS code (V2's spend_factors, v1.3), or null. */
@@ -110,7 +110,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     if (b && c === 'post' && POST) {
       if (!ctx.books) return fail(400, 'posting to the books needs the database (the HTTP route or a journey on it)')
       const f = fileById(ws, b)
-      if (!f.books && f.result.kind.value !== 'waste_manifest') return fail(400, `${f.name} is not a bill or manifest the books take`)
+      if (!f.books && f.result.kind.value !== 'waste_manifest' && !f.result.read.values.bill_log) return fail(400, `${f.name} is not a bill or manifest the books take`)
       const out = await ctx.books.post(b, body)
       f.books = { becomes: f.books?.becomes ?? out.becomes ?? 'manifest', status: 'approved', postedId: out.postedId }
       return ok({ file: fileRow(f), posted: out }, true)
@@ -234,7 +234,8 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       return ok(out)
     }
     if ((b === 'site' || b === 'plan' || b === 'forecast') && GET) {
-      const data: any = b === 'site' ? siteAnswer(ws) : b === 'plan' ? (ws.site.itac ? planAnswer(ws, q.budget || '20000') : null) : forecastAnswer(ws, { chosen: (q.chosen ?? '').split(',').filter(Boolean) })
+      // The plan's report from the company's own initiatives or an ITAC record, as the Plan screen answers (Stage Z part 2).
+      const data: any = b === 'site' ? siteAnswer(ws) : b === 'plan' ? (ws.site.itac || ws.plan.initiatives?.length ? planAnswer(ws, q.budget || '20000') : null) : forecastAnswer(ws, { chosen: (q.chosen ?? '').split(',').filter(Boolean) })
       if (!data) return fail(400, 'the site has no utility bills in the books yet (or no recommendations, for the plan)')
       if (q.format === 'csv') {
         const rows = b === 'site' ? data.cost.byKind : b === 'plan' ? data.options.map((o: any) => ({ ...o, saved: undefined, kwh: o.saved.kwh, mmbtu: o.saved.mmbtu })) : data.rows.map((r: any) => ({ year: r.year, kwh: r.kwh, mmbtu: r.mmbtu, cost: r.cost.reference, costLow: r.cost.low, costHigh: r.cost.high, carbonT: r.carbonT, withPlanCost: r.withPlan?.cost ?? '', withPlanCarbonT: r.withPlan?.carbonT ?? '' }))

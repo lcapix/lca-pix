@@ -171,16 +171,22 @@ export function readOrder(t: Table, roles: Roles, file: string): Read {
 export function readOdooBoms(t: Table, roles: Roles, file: string): Read {
   const out = empty()
   const prod = column(roles, 'product')!, base = column(roles, 'product_quantity'), comp = column(roles, 'name')
-  const qty = column(roles, 'quantity'), op = column(roles, 'operation')
-  const boms: Array<{ product: string; ref: string; base: string; lines: Array<{ ref: string; component: string; op: string }> }> = []
+  const qty = column(roles, 'quantity'), op = column(roles, 'operation'), unit = column(roles, 'unit'), refCol = column(roles, 'reference')
+  const boms: Array<{ product: string; reference: string; ref: string; base: string; lines: Array<{ ref: string; component: string; op: string }> }> = []
   for (const r of t.rows) {
-    if (r.cells[prod]) boms.push({ product: r.cells[prod], ref: `${file} row ${r.row}`, base: base ? r.cells[base] : '1', lines: [] })
+    // Odoo writes the product on a BOM's first row only; a sheet kept by hand repeats it on every row. A row that names
+    // the product of the BOM above (and no other BOM reference) is one more line of it, not a second BOM.
+    const last = boms[boms.length - 1]
+    const reference = refCol ? r.cells[refCol] : ''
+    if (r.cells[prod] && !(last && last.product === r.cells[prod] && (!reference || reference === last.reference))) {
+      boms.push({ product: r.cells[prod], reference, ref: `${file} row ${r.row}`, base: base ? r.cells[base] || '1' : '1', lines: [] })
+    }
     const bom = boms[boms.length - 1]
     const q = qty ? toNumber(r.cells[qty]) : null
     if (!bom || !comp || !r.cells[comp] || q === null) continue
     const ref = `${file} row ${r.row}`
     bom.lines.push({ ref, component: r.cells[comp], op: op ? r.cells[op] : '' })
-    out.lines.push({ ref, fields: { product: bom.product, bom: bom.ref, component: r.cells[comp], quantity: q, base: bom.base, operation: op ? r.cells[op] : '' } })
+    out.lines.push({ ref, fields: { product: bom.product, bom: bom.ref, component: r.cells[comp], quantity: q, base: bom.base, operation: op ? r.cells[op] : '', ...(unit && r.cells[unit] ? { unit: r.cells[unit] } : {}) } })
   }
   out.values.boms = boms.length
   // Two BOMs for one product: only one can be in force on a date.
@@ -303,5 +309,91 @@ export function readTimeLogs(t: Table, roles: Roles, file: string): Read {
     if (category.toLowerCase() === 'productive') out.values[`productive_minutes:${r.cells[wc]}`] = Number(out.values[`productive_minutes:${r.cells[wc]}`] ?? 0) + m
   }
   out.totals.minutes = total
+  return out
+}
+
+/** A day as YYYY-MM-DD from ISO text (2024-01-23T00:00:00.000) or a slashed date whose order the column settles. */
+function dayReader(values: string[]): { day: (v: string) => string | null; ambiguous: boolean } {
+  const slashed = values.map((v) => /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/.exec(v.trim())).filter(Boolean) as RegExpExecArray[]
+  // A column of slashed dates is month first or day first: the one whose first or second part goes past 12 says which.
+  const dayFirst = slashed.some((m) => Number(m[1]) > 12), monthFirst = slashed.some((m) => Number(m[2]) > 12)
+  const ambiguous = slashed.length > 0 && dayFirst === monthFirst
+  const day = (v: string): string | null => {
+    const t = v.trim()
+    const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(t)
+    if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`
+    const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/.exec(t)
+    if (!m || ambiguous) return null
+    const [d, mo] = dayFirst ? [m[1], m[2]] : [m[2], m[1]]
+    const y = m[3].length === 2 ? `20${m[3]}` : m[3]
+    return `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`
+  }
+  return { day, ambiguous }
+}
+
+/** A quantity's unit from its column header when no column states it (consumption_kwh, Usage (therms)). */
+function unitFromHeader(h: string | undefined): string | null {
+  const w = String(h ?? '').toLowerCase()
+  if (/kwh/.test(w)) return 'kWh'
+  if (/mmbtu/.test(w)) return 'MMBtu'
+  if (/therm/.test(w)) return 'therm'
+  if (/\bccf\b/.test(w)) return 'ccf'
+  if (/\bmcf\b/.test(w)) return 'Mcf'
+  if (/\bm3\b|cubic met/.test(w)) return 'm3'
+  if (/gallon|\bgal\b/.test(w)) return 'gal'
+  return null
+}
+
+/**
+ * A log of bills (Excel fix 2): one bill a row, its date (the bill date, else the end of its service period), service
+ * period, quantity and unit, and its charges (energy, demand, other, or a total). Posted as one bill a row once the person
+ * names the meter (POST /files/:id/post). A row whose charges do not add up to its total, or whose date cannot be read, is
+ * flagged; nothing is guessed.
+ */
+export function readBillLog(t: Table, roles: Roles, file: string): Read {
+  const out = empty()
+  const col = (r: string) => column(roles, r)
+  const start = col('period_start'), end = col('period_end'), date = col('bill_date'), num = col('bill_number'), vendor = col('vendor'), meter = col('meter_number')
+  const qty = col('quantity'), unit = col('unit'), kw = col('demand_kw'), eAmt = col('energy_amount'), dAmt = col('demand_amount'), oAmt = col('other_amount'), total = col('amount'), est = col('estimated')
+  const dates = [start, end, date].filter(Boolean).flatMap((c) => t.rows.map((r) => r.cells[c!]))
+  const { day, ambiguous } = dayReader(dates)
+  if (ambiguous) out.flags.push({ code: 'dates_ambiguous', text: 'every slashed date reads both ways (month first or day first): give the dates as YYYY-MM-DD, or say which' })
+  const headerUnit = unitFromHeader(qty)
+  let quantity = 0, amount = 0
+  const unpaired: string[] = [], undated: string[] = []
+  for (const r of t.rows) {
+    const q = qty ? toNumber(r.cells[qty]) : null
+    const parts = { energy: eAmt ? toNumber(r.cells[eAmt]) : null, demand: dAmt ? toNumber(r.cells[dAmt]) : null, other: oAmt ? toNumber(r.cells[oAmt]) : null }
+    const stated = total ? toNumber(r.cells[total]) : null
+    const sum = [parts.energy, parts.demand, parts.other].some((x) => x !== null) ? Math.round(((parts.energy ?? 0) + (parts.demand ?? 0) + (parts.other ?? 0)) * 100) / 100 : null
+    const a = stated ?? sum
+    if (q === null && a === null) continue
+    const ref = `${file} row ${r.row}`
+    const periodStart = start ? day(r.cells[start]) : null, periodEnd = end ? day(r.cells[end]) : null
+    const billDate = (date ? day(r.cells[date]) : null) ?? periodEnd
+    if (!billDate) undated.push(ref)
+    if (stated !== null && sum !== null && Math.abs(stated - sum) > 0.01) unpaired.push(`${ref}: ${sum} against ${stated}`)
+    const u = (unit && r.cells[unit]) || headerUnit
+    const demandKw = kw ? toNumber(r.cells[kw]) : null
+    if (q !== null) quantity += q
+    if (a !== null) amount += a
+    out.lines.push({ ref, fields: {
+      ...(billDate ? { bill_date: billDate } : {}), ...(periodStart && periodEnd ? { period_start: periodStart, period_end: periodEnd } : {}),
+      ...(num && r.cells[num] ? { bill_number: r.cells[num] } : {}), ...(vendor && r.cells[vendor] ? { vendor: r.cells[vendor] } : {}),
+      ...(meter && r.cells[meter] ? { meter_number: r.cells[meter] } : {}),
+      ...(q !== null ? { quantity: q } : {}), ...(u ? { unit: u } : {}),
+      ...(demandKw !== null ? { demand_kw: demandKw } : {}),
+      ...(parts.energy !== null ? { energy_amount: parts.energy } : {}), ...(parts.demand !== null ? { demand_amount: parts.demand } : {}),
+      ...(parts.other !== null ? { other_amount: parts.other } : {}), ...(a !== null ? { amount: a } : {}),
+      ...(est ? { estimated: /^(y|yes|true|1|e|estimated)$/i.test(r.cells[est].trim()) ? 'yes' : 'no' } : {}),
+    } })
+  }
+  if (unpaired.length) out.flags.push({ code: 'charges_do_not_add_up', text: `${unpaired.length} bill(s) whose charges do not add up to the total: ${unpaired.slice(0, 5).join('; ')}` })
+  if (undated.length) out.flags.push({ code: 'undated', text: `${undated.length} bill(s) with no date read: ${undated.slice(0, 5).join('; ')}` })
+  out.values.bill_log = 'yes'
+  out.values.bills = out.lines.length
+  if (headerUnit || unit) out.values.unit = headerUnit ?? 'per row'
+  out.totals.quantity = Math.round(quantity * 1000) / 1000
+  out.totals.amount = Math.round(amount * 100) / 100
   return out
 }

@@ -118,7 +118,46 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
       {r.asked.some((q: any) => q.code !== 'confirm_reading') && (
         <Button variant="primary" busy={saving} disabled={!Object.keys(answers).length} onClick={() => send(answers)}>Save answers</Button>
       )}
+      {!r.asked.length && r.read.values?.bill_log && <PostBills id={id} r={r} posted={data.file.books} onDone={(out) => { setData({ ...data, ...out }); onDone() }} />}
       {!r.asked.length && <ReadingTable r={r} />}
+    </div>
+  )
+}
+
+/** A log of bills (one a row): posted as one V2 utility bill a row once the person names the meter (and the utility, when the log does not). */
+function PostBills({ id, r, posted, onDone }: { id: string; r: any; posted: any; onDone: (out: any) => void }) {
+  const unit = r.read.values.unit && r.read.values.unit !== 'per row' ? String(r.read.values.unit) : ''
+  const named = (r.read.lines ?? []).every((l: any) => l.fields.vendor)
+  const [form, setForm] = useState({ service_kind: unit === 'kWh' ? 'electricity' : '', unit, vendor: '' })
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  if (posted) return <p style={{ fontSize: 13, margin: '0 0 12px' }} role="status">Posted to the books: {r.read.values.bills} bills from this log.</p>
+  const post = async () => {
+    setBusy(true)
+    try {
+      const out = await ws.post(`/files/${id}/post`, { meter: { service_kind: form.service_kind, unit: form.unit }, ...(named ? {} : { vendor: form.vendor }) })
+      setSaid(`Posted ${out.posted.posted} bills.${out.posted.refused?.length ? ` Not posted: ${out.posted.refused.join('; ')}` : ''}`)
+      setError(null)
+      onDone(out)
+    } catch (e: any) { setError(e.message) } finally { setBusy(false) }
+  }
+  const SERVICES = ['electricity', 'naturalGas', 'propane', 'fuelOil2', 'lpg', 'water', 'sewerage', 'refuse', 'steam', 'heat', 'air', 'other']
+  return (
+    <div style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0', display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+      <p style={{ width: '100%', margin: '0 0 4px', fontWeight: 600 }}>A log of {r.read.values.bills} bills: post them to the books, one bill a row.</p>
+      <Problem error={error} onClose={() => setError(null)} />
+      <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
+        Meter service
+        <select className="ds-input" value={form.service_kind} onChange={(e) => setForm({ ...form, service_kind: e.target.value })}>
+          <option value="">Choose</option>
+          {SERVICES.map((k) => <option key={k} value={k}>{k}</option>)}
+        </select>
+      </label>
+      <Field label="Unit the bills read in" value={form.unit} onChange={(v) => setForm({ ...form, unit: v })} width={140} />
+      {!named && <Field label="Utility (the log names none)" value={form.vendor} onChange={(v) => setForm({ ...form, vendor: v })} width={260} />}
+      <Button variant="primary" busy={busy} disabled={!form.service_kind || !form.unit || (!named && !form.vendor.trim())} onClick={post}>Post {r.read.values.bills} bills</Button>
+      {said && <p role="status" style={{ width: '100%', fontSize: 13, margin: '4px 0 0' }}>{said}</p>}
     </div>
   )
 }

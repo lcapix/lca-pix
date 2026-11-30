@@ -6,6 +6,7 @@
  */
 import { createHash } from 'node:crypto'
 import { answer, confirmReading, intake, type AnswerMemory, type IntakeContext, type IntakeResult } from '@/lib/intake'
+import { workbookTabs } from '@/lib/intake/table'
 import { readItacPeerRows, readItacRecord } from './itac'
 import { peersFrom } from './site'
 import type { WorkspaceStore } from './store'
@@ -76,10 +77,38 @@ function afterRead(ws: Workspace, f: WsFile, buf: Buffer) {
   }
 }
 
+/**
+ * A workbook with several tabs that hold tables (Excel fix 1): the workbook is kept whole as the original, and each tab
+ * is read as its own record ("Book.xlsx › Routing.csv": the tab's values at its own row numbers). A tab whose values were
+ * kept before (an unchanged tab in next month's workbook) is not read again, and the workbook says so.
+ */
+async function addWorkbook(ws: Workspace, store: WorkspaceStore, orgId: number, buf: Buffer, name: string, sha256: string, tabs: Array<{ sheet: string; csv: string }>): Promise<WsFile> {
+  const kept = await store.putBytes(orgId, sha256, name, buf)
+  const result: IntakeResult = {
+    file: name, sha256, bytes: buf.length, duplicate: false, roles: {}, asked: [], remembered: [], layout: `workbook:${tabs.length}`, status: 'stated',
+    kind: { value: 'workbook', reason: `a workbook of ${tabs.length} tabs that hold tables: each is read as its own record`, sure: true },
+    read: { lines: [], totals: { tabs: tabs.length }, values: { tabs: tabs.map((t) => t.sheet).join(', ') }, questions: [], flags: [] },
+    message: null,
+  }
+  const book: WsFile = { id: typeof kept === 'string' ? kept : `f${ws.files.length + 1}`, name, sha256, bytes: buf.length, addedAt: new Date().toISOString(), result, answers: {}, usedBy: [] }
+  ws.files.push(book)
+  const read: string[] = [], same: string[] = []
+  for (const t of tabs) {
+    const bytes = Buffer.from(t.csv, 'utf8')
+    if (ws.files.some((f) => f.sha256 === createHash('sha256').update(bytes).digest('hex'))) { same.push(t.sheet); continue }
+    await addFile(ws, store, orgId, bytes, `${name} › ${t.sheet}.csv`)
+    read.push(t.sheet)
+  }
+  result.message = `Read as ${tabs.length} records, one a tab${read.length ? `: ${read.join(', ')}` : ''}.${same.length ? ` Unchanged since a file kept before, so not read again: ${same.join(', ')}.` : ''}`
+  return book
+}
+
 /** Drop a file: read it, keep its bytes, and add it to the workspace (refused if the same bytes were kept before). */
 export async function addFile(ws: Workspace, store: WorkspaceStore, orgId: number, buf: Buffer, name: string): Promise<WsFile> {
   const sha256 = createHash('sha256').update(buf).digest('hex')
   if (ws.files.some((f) => f.sha256 === sha256)) throw new WorkspaceError(`${name}: this exact file was kept before, and nothing is counted twice`)
+  const tabs = workbookTabs(buf, name)
+  if (tabs) return addWorkbook(ws, store, orgId, buf, name, sha256, tabs)
   const result = await intake(buf, name, contextOf(ws))
   const kept = await store.putBytes(orgId, sha256, name, buf)
   const f: WsFile = { id: typeof kept === 'string' ? kept : `f${ws.files.length + 1}`, name, sha256, bytes: buf.length, addedAt: new Date().toISOString(), result, answers: {}, usedBy: [] }

@@ -29,6 +29,8 @@ import { addManifest, CONTAINER_TYPES, MANIFEST_UNITS } from '@/lib/ledger/manif
 import { fiscalYearOf, openFiscalYear } from '@/lib/ledger/books'
 import { runEmissions } from '@/lib/carbon/emissions'
 import { addParty } from '@/lib/ledger/payables'
+import { enterUtilityBill } from '@/lib/ledger/utility-bills'
+import { SERVICE_KINDS } from '@/lib/ledger/sites'
 import { seedSite } from '@/lib/ledger/sites'
 import { OPEN_START } from '@/lib/model/store'
 import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
@@ -364,6 +366,8 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
       answers: answers.get(Number(r.draft_id)) ?? {},
       usedBy: [...new Set(uses.filter((u) => Number(u.document_id) === Number(r.document_id)).map((u) => u.product_key as string))],
       ...(r.becomes !== 'reading' ? { books: { becomes: r.becomes, status: r.status, postedId: r.posted_id == null ? null : Number(r.posted_id) } } : {}),
+      // A log of bills posted as one bill a row (Excel fix 2): its reading's draft records the first bill.
+      ...(r.becomes === 'reading' && reading?.result?.read?.values?.bill_log && r.posted_id != null ? { books: { becomes: 'utility_bill', status: 'approved', postedId: Number(r.posted_id) } } : {}),
     }
     const full = lines.get(Number(r.draft_id))
     if (full) f.result.read.lines = full as WsFile['result']['read']['lines']
@@ -889,7 +893,8 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
   for (const f of after.files) {
     const becomes = BECOMES[String(f.result.kind.value)]
     const known = meta.files.get(f.id)
-    if (!becomes || !known || known.ledger || fileState(f) !== 'stated' || !lineCount(f)) continue
+    // A log of bills is posted a bill a row when the person names its meter (books.post), never held as one bill.
+    if (!becomes || !known || known.ledger || fileState(f) !== 'stated' || !lineCount(f) || f.result.read.values.bill_log) continue
     await ensureLines(conn, orgId, known.draftId, f)
     const v = f.result.read.values as Record<string, unknown>, t = f.result.read.totals as Record<string, unknown>
     const dated = (x: unknown) => (/^\d{4}-\d{2}-\d{2}/.test(String(x ?? '')) ? String(x).slice(0, 10) : null)
@@ -1084,6 +1089,67 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         })
         await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [id, orgId, known.draftId])
         return { postedId: id, becomes: 'manifest' }
+      }
+      // A log of bills (Excel fix 2): one V2 utility bill a row, to the meter the person names, through V2's own
+      // enterUtilityBill. Each row posts in its own savepoint, so a row V2's checks refuse is listed and the others still
+      // post; each bill's fiscal year is opened as V2 opens any (a closed year stays closed); then each year's emissions run.
+      if (known && !known.ledger && file?.result.read.values.bill_log) {
+        const [done] = await q(conn, `SELECT posted_id FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
+        if (done?.posted_id != null) throw new WorkspaceError(`${file.name} is in the books already`)
+        if (file.result.status === 'held') throw new WorkspaceError(`${file.name} is waiting for its columns to be confirmed`)
+        await ensureLines(conn, orgId, known.draftId, file)
+        const kind = String(body?.meter?.service_kind ?? '').trim()
+        const stated = String(file.result.read.values.unit ?? '')
+        const unit = String(body?.meter?.unit ?? (stated && stated !== 'per row' ? stated : '')).trim()
+        if (!(SERVICE_KINDS as readonly string[]).includes(kind) || !unit) throw new WorkspaceError(`say which meter the bills are for: its service (${SERVICE_KINDS.join(', ')}) and the unit they read in (kWh, therm, MMBtu)`)
+        const facility = await firstFacility(conn, orgId)
+        const [m] = await q(conn, `SELECT meter_id FROM meters WHERE org_id = ? AND facility_id = ? AND service_kind = ? AND unit = ?`, [orgId, facility, kind, unit])
+        const meterId = m ? Number(m.meter_id) : await ins(conn, `INSERT INTO meters (org_id, facility_id, service_kind, unit) VALUES (?, ?, ?, ?)`, [orgId, facility, kind.slice(0, 40), unit.slice(0, 20)])
+        const vendors = new Map<string, number>()
+        const vendorId = async (name: string) => {
+          if (!vendors.has(name)) {
+            const [v] = await q(conn, `SELECT vendor_id FROM vendors WHERE org_id = ? AND vendor_name = ?`, [orgId, name])
+            vendors.set(name, v ? Number(v.vendor_id) : Number((await addParty(conn as any, orgId, 'vendor', { name })).id))
+          }
+          return vendors.get(name)!
+        }
+        const money = (x: unknown) => (x == null || Number(x) === 0 ? null : String(x))
+        const posted: number[] = [], refused: string[] = [], years = new Set<number>()
+        for (const l of file.result.read.lines) {
+          const x = l.fields as Record<string, any>
+          const vendor = String(x.vendor ?? body?.vendor ?? '').trim().slice(0, 200)
+          if (!vendor) throw new WorkspaceError(`${file.name} names no utility: say who the bills are from (a vendor name)`)
+          if (!x.bill_date) { refused.push(`${l.ref}: no bill date was read`); continue }
+          const lines: any[] = []
+          const q1 = x.quantity != null ? Number(x.quantity) : null
+          if (money(x.energy_amount)) lines.push({ charge_type: 'energy', amount: money(x.energy_amount), quantity: q1, unit: q1 != null ? unit : null, description: `energy (${l.ref})`.slice(0, 500) })
+          if (money(x.demand_amount)) lines.push({ charge_type: 'demand', amount: money(x.demand_amount), quantity: x.demand_kw ?? null, unit: x.demand_kw != null ? 'kW' : null, description: `demand (${l.ref})`.slice(0, 500) })
+          if (money(x.other_amount)) lines.push({ charge_type: 'other', amount: money(x.other_amount), description: `other charges (${l.ref})`.slice(0, 500) })
+          // A log that states only a total: one energy line carries it, with the quantity.
+          if (!lines.length && money(x.amount)) lines.push({ charge_type: 'energy', amount: money(x.amount), quantity: q1, unit: q1 != null ? unit : null, description: `bill total (${l.ref})`.slice(0, 500) })
+          if (!lines.length) { refused.push(`${l.ref}: no charges were read`); continue }
+          const vid = await vendorId(vendor)
+          await conn.query('SAVEPOINT bill_row')
+          try {
+            await openFiscalYear(conn as any, orgId, await fiscalYearOf(conn as any, orgId, new Date(`${x.bill_date}T12:00:00Z`)))
+            const id = await enterUtilityBill(conn as any, orgId, userId, {
+              vendor_id: vid, meter_id: meterId, bill_number: String(x.bill_number ?? `${file.name} ${l.ref}`).slice(0, 60), bill_date: x.bill_date,
+              ...(x.period_start && x.period_end ? { service_start: x.period_start, service_end: x.period_end } : {}),
+              ...(x.estimated ? { estimated_read: x.estimated === 'yes' } : {}),
+              document_id: known.documentId, memo: `${file.name}, ${l.ref}`.slice(0, 500), lines,
+            })
+            await conn.query('RELEASE SAVEPOINT bill_row')
+            posted.push(id)
+            years.add(Number(String(x.bill_date).slice(0, 4)))
+          } catch (e) {
+            await conn.query('ROLLBACK TO SAVEPOINT bill_row')
+            refused.push(`${l.ref}: ${(e as Error).message}`)
+          }
+        }
+        if (!posted.length) throw new WorkspaceError(`no bill in ${file.name} could be posted: ${refused.slice(0, 3).join('; ')}`)
+        await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [posted[0], orgId, known.draftId])
+        for (const y of [...years].sort()) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
+        return { postedId: posted[0], becomes: 'utility_bill', posted: posted.length, refused }
       }
       if (!known?.ledger) throw new WorkspaceError(`${fileId} is not a bill the books hold for approval`)
       const [d] = await q(conn, `SELECT becomes, status, vendor_id, meter_id, header_from FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])

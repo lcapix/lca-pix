@@ -263,7 +263,7 @@ export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
   const site = safe(() => siteAnswer(ws))
   out.push({ id: 'site', title: 'Site: emissions, energy and cost', about: 'Scope 1 and 2 (location and market), energy by carrier, cost per unit, coverage', formats: ['json', 'csv'], ready: !!site, needs: site ? [] : ['the site\'s utility bills (drop them, or an ITAC workbook, on Records and post them)'] })
   const plan = safe(() => planAnswer(ws))
-  out.push({ id: 'plan', title: 'Plan: changes, cost and savings', about: 'Every option with its status, payback, carbon and the budget choice', formats: ['json', 'csv'], ready: !!plan && plan.options.length > 0, needs: plan && plan.options.length ? [] : ['recommendations to plan from (the site\'s ITAC record)'] })
+  out.push({ id: 'plan', title: 'Plan: changes, cost and savings', about: 'Every option with its status, payback, carbon and the budget choice', formats: ['json', 'csv'], ready: !!plan && plan.options.length > 0, needs: plan && plan.options.length ? [] : ['a change to plan (add one under Plan, Projects, or drop a DOE ITAC workbook for its recommendations)'] })
   const fc = safe(() => forecastAnswer(ws))
   out.push({ id: 'forecast', title: 'Forecast: the coming years', about: 'Cost and carbon by year, with and without the chosen plan', formats: ['json', 'csv'], ready: !!fc, needs: fc ? [] : ['the site\'s utility bills in the books'] })
   return out

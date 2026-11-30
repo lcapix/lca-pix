@@ -389,6 +389,9 @@ describe('happy path 9 (plan 08 P2): a company with no ITAC record, its site fro
     await withBooks(ctx.userId, ctx.orgId, (conn) => addInitiative(conn as any, ctx.orgId, ctx.userId, { initiative_name: 'Compressed air leak survey', source: 'the plant engineer', kind: 'improvement' }))
     const plan = ok(await call(ctx, 'GET', '/plan'))
     expect([plan.empty, plan.options.map((o: any) => [o.name, o.status, o.cost, o.savesPerYear])]).toEqual([undefined, [['Compressed air leak survey', 'candidate', '0.00', '0.00']]])
+    // Its report downloads too (the catalogue said ready; the route asked for an ITAC record until 2026-11-30).
+    expect(ok(await call(ctx, 'GET', '/reports')).reports.find((x: any) => x.id === 'plan').ready).toBe(true)
+    expect((await call(ctx, 'GET', '/reports/plan?format=csv')).status).toBe(200)
     // A waste manifest is V2's manifest once it has shipped. EPA's scheduled example has its tracking number but no
     // shipped date: posting it is refused with that reason, and nothing is put in the books.
     const manifest = await drop(ctx, path.join(CORPUS, 'e-manifest/Scenario-1-emanifest-update-valid-Full-Electronic-example.json'))
@@ -542,5 +545,92 @@ describe('happy path 13 (plan 08 P5): a supplier footprint in PACT, onto the ite
     // The person answers (use it anyway): the file is stated, and the figure goes on.
     expect(ok(await call(ctx, 'POST', `/files/${id}/answers`, { answers: { pact_status: 'yes' } })).result.status).toBe('stated')
     expect(ok(await call(ctx, 'POST', '/library/factor', { fileId: id, figure: 'gwp_excl_biogenic', itemId: item.id })).factor.value).toBe('0.384')
+  })
+})
+
+describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel', () => {
+  // The Odoo demo company's six real exports saved as the tabs of one workbook (corpus/erp-odoo, made by
+  // scripts/corpus/odoo-tabs.mjs: numbers as numbers, dates as Excel dates): the same records as happy path 7.
+  const TABS = ['bills_of_materials', 'operations', 'work_centers', 'products', 'manufacturing_orders', 'work_center_time_logs']
+
+  it("one workbook of six tabs: each tab its own record, read as happy path 7's files are; the same Table, ties, jobs and months", async () => {
+    const ctx = await company('Excel plant')
+    const name = 'odoo-demo-exports-as-tabs.xlsx'
+    const bytes = readFileSync(path.join(CORPUS, 'erp-odoo', name))
+    const book = ok(await request(ctx, { method: 'POST', path: ['files'], file: { buf: bytes, name } })).file
+    expect([book.kind, book.state]).toEqual(['workbook', 'stated'])
+    const files = ok(await call(ctx, 'GET', '/files')).files
+    const tab = (t: string) => files.find((f: any) => f.name === `${name} › ${t}.csv`)
+    // The BOMs ask what the Odoo export itself asks (the Drawer's two BOMs: which is in force? lines that name no
+    // operation: consumed at the first one?): the tab reads exactly as the CSV does (8 BOMs, 17 lines).
+    expect(TABS.map((t) => [t, tab(t)?.kind, tab(t)?.state])).toEqual([
+      ['bills_of_materials', 'bom', 'needs you'], ['operations', 'routing', 'stated'], ['work_centers', 'work_centers', 'stated'],
+      ['products', 'item_master', 'stated'], ['manufacturing_orders', 'production_orders', 'stated'], ['work_center_time_logs', 'work_center_time', 'stated'],
+    ])
+    expect(tab('bills_of_materials').asked.map((q: any) => q.code)).toEqual(['bom_version', 'allocate'])
+    expect([tab('bills_of_materials').lines, tab('operations').lines, tab('manufacturing_orders').lines]).toEqual([17, 5, 6])
+    // A line keeps the row a person sees in the workbook's tab.
+    const orders = ok(await call(ctx, 'GET', `/files/${tab('manufacturing_orders').id}`)).result.read.lines
+    expect(orders[0].ref).toBe(`${name} › manufacturing_orders.csv row 2`)
+    // Dates as dates (Excel keeps 28 Oct 2026 09:19:18 as 46323.39 with a date format).
+    expect(orders.find((l: any) => l.fields.reference === 'WH/MO/00005').fields.start).toBe('2026-10-28 09:19:18')
+    ok(await call(ctx, 'POST', '/products', { from: 'odoo', boms: tab('bills_of_materials').id, operations: tab('operations').id, workCentres: tab('work_centers').id, items: tab('products').id }))
+    const table = ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.name === 'Table')
+    expect(table && r(table.cost, 2)).toBe('223.68')
+    expect((await query(ctx, `SELECT job_number FROM jobs WHERE org_id = ?`, [ctx.orgId])).length).toBe(5)
+    const t = ok(await call(ctx, 'GET', '/ties'))
+    const c = (n: string) => t.centres.find((x: any) => x.centre === n)
+    expect([c('Assembly 1').modelMinutes, c('Assembly 1').loggedMinutes, c('Assembly 1').notExplained, c('Drill 1').notExplained]).toEqual(['3120', '4320', '671.20', '1300.61'])
+    const g = ok(await call(ctx, 'GET', '/coverage'))
+    expect(g.months).toEqual(['2026-10', '2026-11'])
+    // The same workbook again is refused: nothing is counted twice.
+    expect((await request(ctx, { method: 'POST', path: ['files'], file: { buf: bytes, name } })).status).toBe(400)
+  })
+
+  it('a BOM kept by hand repeats its product on every row: still one BOM a product, read as Odoo writes it', async () => {
+    // Odoo writes the product on a BOM's first row; a sheet kept by hand fills it down. The same lines, the same BOMs.
+    const { intake, answer } = await import('@/lib/intake')
+    const csv = readFileSync(path.join(CORPUS, 'erp-odoo', 'bills_of_materials.csv'), 'utf8').trim().split('\n')
+    let product = '', reference = ''
+    const filled = [csv[0], ...csv.slice(1).map((l) => {
+      const cells = l.split(',')
+      if (cells[0]) { product = cells[0]; reference = cells[1] } else { cells[0] = product; cells[1] = reference }
+      return cells.join(',')
+    })].join('\n')
+    const mem = new Map<string, string>()
+    const ctx = { company: 'c', kept: new Set<string>(), memory: { get: (a: string, b: string, q: string) => mem.get(`${a}|${b}|${q}`), set: (a: string, b: string, q: string, v: string) => void mem.set(`${a}|${b}|${q}`, v) } }
+    const odoo = await intake(readFileSync(path.join(CORPUS, 'erp-odoo', 'bills_of_materials.csv')), 'boms.csv', ctx)
+    const byHand = await intake(Buffer.from(filled), 'boms-filled.csv', { ...ctx, kept: new Set() })
+    const q = byHand.asked.find((x) => x.code === 'confirm_columns')
+    if (q) answer(ctx, byHand, { confirm_columns: q.proposed })
+    const read = q ? await intake(Buffer.from(filled), 'boms-filled.csv', { ...ctx, kept: new Set() }) : byHand
+    expect(read.read.values.boms).toBe(odoo.read.values.boms)
+    expect(read.read.lines.map((l) => [l.fields.product, l.fields.component, l.fields.quantity])).toEqual(odoo.read.lines.map((l) => [l.fields.product, l.fields.component, l.fields.quantity]))
+  })
+
+  it("a log of bills (NYCHA's 12 electricity bills, 2024): confirmed once, posted as twelve V2 utility bills; the site's year is 2024 and its scope 2 at NYCW", async () => {
+    const ctx = await company('Bill log company')
+    const id = await drop(ctx, path.join(CORPUS, 'bills', 'nycha-electric-bills-holmes-towers-2024.csv'))
+    const f = ok(await call(ctx, 'GET', `/files/${id}`))
+    expect([f.result.kind.value, f.result.status]).toEqual(['utility_bill', 'held'])
+    const q = f.result.asked.find((x: any) => x.code === 'confirm_columns')
+    ok(await call(ctx, 'POST', `/files/${id}/answers`, { answers: { confirm_columns: q.proposed } }))
+    // The log is not held as one bill: nothing is in the books until the person names its meter.
+    expect((await query(ctx, `SELECT 1 FROM document_drafts WHERE org_id = ? AND becomes <> 'reading'`, [ctx.orgId])).length).toBe(0)
+    expect((await call(ctx, 'POST', `/files/${id}/post`, {})).status).toBe(400)
+    const posted = ok(await call(ctx, 'POST', `/files/${id}/post`, { meter: { service_kind: 'electricity', unit: 'kWh' } }))
+    expect([posted.posted.posted, posted.posted.refused, posted.file.books.status]).toEqual([12, [], 'approved'])
+    const [b] = await query(ctx, `SELECT count(*)::int AS n, sum(total)::text AS total FROM bills WHERE org_id = ?`, [ctx.orgId])
+    const [k] = await query(ctx, `SELECT sum(l.quantity)::float AS kwh FROM bill_lines l WHERE l.org_id = ? AND l.unit = 'kWh'`, [ctx.orgId])
+    expect([b.n, Number(b.total).toFixed(2), k.kwh]).toEqual([12, '272765.48', 1669416])
+    expect((await call(ctx, 'POST', `/files/${id}/post`, { meter: { service_kind: 'electricity', unit: 'kWh' } })).status).toBe(400)
+    // The site's year is 2024 (eleven bills), not 2025 (the last bill alone, dated 23 Jan 2025): $251,542.42.
+    let s = ok(await call(ctx, 'GET', '/site'))
+    expect([s.plant.fiscalYear.value, s.cost.energy]).toEqual([2024, '251542.42'])
+    // NYCW (New York City): 1,532,613 kWh in 2024 at eGRID2023's NYCW rate as EPA's Hub 2025 Table 6 gives it (974.656 lb
+    // CO2, 0.025 CH4, 0.003 N2O per MWh; AR6) is 678,601.5 kg by hand; the app keeps the rate as 974.7 (678,632.1 kg).
+    ok(await call(ctx, 'POST', '/site/facility', { region_code: 'NYCW' }))
+    s = ok(await call(ctx, 'GET', '/site'))
+    expect(Number(s.emissions.scope2LocationKg) / 1000).toBeCloseTo(678.6, 1)
   })
 })

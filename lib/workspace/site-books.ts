@@ -58,8 +58,11 @@ const LABEL: Record<string, string> = { EC: 'Electricity used', ED: 'Electricity
 
 /** The site's year from its posted utility bills, or null when it has none. */
 export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRecord | null): Promise<SiteBooks | null> {
-  const [latest] = await q(conn, `SELECT max(extract(year FROM bill_date))::int AS y FROM bills WHERE org_id = ? AND meter_id IS NOT NULL AND NOT is_void`, [orgId])
-  const year = latest?.y == null ? null : Number(latest.y)
+  // The latest year with utility bills, unless it is plainly partial: fewer bills than the year before it (a log of a
+  // year's bills whose last one is dated in January makes a next year of one bill).
+  const years = await q(conn, `SELECT extract(year FROM bill_date)::int AS y, count(*)::int AS n FROM bills WHERE org_id = ? AND meter_id IS NOT NULL AND NOT is_void GROUP BY 1 ORDER BY 1 DESC LIMIT 2`, [orgId])
+  const [last, before] = years.map((r) => ({ y: Number(r.y), n: Number(r.n) }))
+  const year = !last ? null : before && before.y === last.y - 1 && before.n > last.n ? before.y : last.y
   if (year == null) return null
   const from = `${year}-01-01`, to = `${year}-12-31`
   const rows = await q(

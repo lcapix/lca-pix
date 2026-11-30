@@ -113,14 +113,22 @@ export function productFromPartsList(ws: Workspace, opts: { listFileId: string; 
   return addProduct(ws, { id, name: opts.name, itemId: id, versions: [{ version: 1, savedAt: now(), note: `built from ${files.map((f) => fileById(ws, f).name).join(' and ')}`, model }], files, answers })
 }
 
-/** Odoo's four exports (BoMs, operations, work centres, products): one product per finished made item. */
-export function productsFromOdoo(ws: Workspace, opts: { boms: string; operations: string; workCentres: string; items: string; allocate?: string }): Product[] {
-  const model = odooModel({ boms: statedResult(ws, opts.boms) as any, operations: statedResult(ws, opts.operations) as any, workCentres: statedResult(ws, opts.workCentres) as any, items: statedResult(ws, opts.items) as any }, { allocate: opts.allocate ?? 'the first operation' })
+/**
+ * BOMs and their routing (Odoo's four exports, or a plant's own confirmed sheets: BOMs with a product column, and any of
+ * operations, work-centre rates and item prices): one product per finished made item. Only the BOMs are needed.
+ */
+export function productsFromOdoo(ws: Workspace, opts: { boms: string; operations?: string; workCentres?: string; items?: string; allocate?: string }): Product[] {
+  if (!opts.boms) throw new WorkspaceError('choose the BOMs file (a confirmed BOM with a product column)')
+  const boms = statedResult(ws, opts.boms)
+  if (boms.kind.value !== 'bom' || !boms.read.lines.some((l) => l.fields.product)) throw new WorkspaceError(`${fileById(ws, opts.boms).name} is not a BOM with a product column: confirm its columns (product, component, quantity) on Records`)
+  const optional = (id?: string) => (id ? (statedResult(ws, id) as any) : undefined)
+  const model = odooModel({ boms: boms as any, operations: optional(opts.operations), workCentres: optional(opts.workCentres), items: optional(opts.items) }, { allocate: opts.allocate ?? 'the first operation' })
   const made = Object.values(model.items).filter((i) => i.category === 'made')
   const usedAsInput = new Set(Object.values(model.recipes).flatMap((r) => r.operations.flatMap((o) => o.inputs.map((i) => i.itemId))))
   const finished = made.filter((i) => !usedAsInput.has(i.id))
-  const files = [opts.boms, opts.operations, opts.workCentres, opts.items]
-  return finished.map((it) => addProduct(ws, { id: uniqueId(ws, it.id), name: it.name, itemId: it.id, versions: [{ version: 1, savedAt: now(), note: "built from Odoo's exports", model: modelOf(model, it.id) }], files, answers: { allocate: opts.allocate ?? 'the first operation' } }))
+  const files = [opts.boms, opts.operations, opts.workCentres, opts.items].filter((f): f is string => !!f)
+  const note = `built from ${files.map((f) => fileById(ws, f).name).join(', ')}`.slice(0, 255)
+  return finished.map((it) => addProduct(ws, { id: uniqueId(ws, it.id), name: it.name, itemId: it.id, versions: [{ version: 1, savedAt: now(), note, model: modelOf(model, it.id) }], files, answers: { allocate: opts.allocate ?? 'the first operation' } }))
 }
 
 /**

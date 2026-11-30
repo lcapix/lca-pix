@@ -82,27 +82,36 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
 }
 
 /**
- * Odoo's exports together: products (items and their cost), work centres (an hour of each, priced), BOMs (recipes;
- * the first BOM of a product unless answers.bom_version says otherwise) and operations. answers.allocate: a line
- * naming no operation on a routed BOM is consumed at the first operation when it is 'the first operation', else held.
+ * BOMs and their routing from an ERP's exports or a plant's own sheets (Odoo's four exports, or any confirmed BOM,
+ * operations, work-centre and item-price tables: the readers give the same fields): products (items and their cost),
+ * work centres (an hour of each, priced), BOMs (recipes; the first BOM of a product unless answers.bom_version says
+ * otherwise) and operations. Only the BOMs are needed: with no operations the time is not counted, with no rates the
+ * time is not priced, with no item prices the parts are not priced, each named as not counted. A BOM line's unit and an
+ * item's price unit are kept (2.5 kg of steel at $1.20 a kg), and an item's weight unless the reader flagged the weights
+ * as placeholders. answers.allocate: a line naming no operation on a routed BOM is consumed at the first operation
+ * when it is 'the first operation', else held.
  */
-export function odooModel(set: { boms: IntakeResult; operations: IntakeResult; workCentres: IntakeResult; items: IntakeResult }, answers: { allocate?: string }): Model {
-  for (const r of Object.values(set)) usable(r)
+export function odooModel(set: { boms: IntakeResult; operations?: IntakeResult; workCentres?: IntakeResult; items?: IntakeResult }, answers: { allocate?: string }): Model {
+  for (const r of Object.values(set)) if (r) usable(r)
   const items: Record<string, Item> = {}
   const recipes: Record<string, Recipe> = {}
+  const itemLines = set.items?.read.lines ?? []
+  const placeholderWeights = (set.items?.read.flags ?? []).some((f) => f.code === 'implausible_weights')
   const itemFor = (name: string): Item => {
     const id = slug(name)
     if (!items[id]) {
-      const p = set.items.read.lines.find((l) => l.fields.name === name)
+      const p = itemLines.find((l) => l.fields.name === name)
+      const kg = p && !placeholderWeights && Number(p.fields.weight_kg) > 0 ? String(p.fields.weight_kg) : null
       items[id] = {
         id, name, category: 'part', perPurchase: '1',
-        prices: p ? [{ value: String(p.fields.unit_cost), perUnit: 'piece', source: rec(`${p.ref}, Cost`) }] : [],
+        prices: p ? [{ value: String(p.fields.unit_cost), perUnit: p.fields.unit ? String(p.fields.unit) : 'piece', source: rec(`${p.ref}, Cost`) }] : [],
         factors: [],
+        ...(kg ? { weightKg: kg, weightSource: rec(`${p!.ref}, weight`) } : {}),
       }
     }
     return items[id]
   }
-  for (const w of set.workCentres.read.lines) {
+  for (const w of set.workCentres?.read.lines ?? []) {
     const id = `wc-${slug(String(w.fields.work_centre))}`
     items[id] = { id, name: `${w.fields.work_centre} time`, category: 'labour', prices: [{ value: String(w.fields.rate_per_hour), perUnit: 'h', source: rec(`${w.ref}, Cost per hour`) }], factors: [] }
   }
@@ -120,7 +129,7 @@ export function odooModel(set: { boms: IntakeResult; operations: IntakeResult; w
     const made = itemFor(product)
     made.category = 'made'
     const rid = `${made.id}-v1`
-    const operations: Operation[] = set.operations.read.lines
+    const operations: Operation[] = (set.operations?.read.lines ?? [])
       .filter((o) => o.fields.product === product)
       .map((o) => ({
         id: `${rid}-${slug(String(o.fields.operation))}`, seq: Number(o.fields.sequence ?? 0), name: String(o.fields.operation),
@@ -135,7 +144,7 @@ export function odooModel(set: { boms: IntakeResult; operations: IntakeResult; w
       const named = l.fields.operation ? operations.find((o) => o.name === l.fields.operation) : undefined
       const input: Input = {
         id: `${rid}-${l.ref}`, itemId: itemFor(String(l.fields.component)).id, label: String(l.fields.component), kind: 'component',
-        quantity: String(l.fields.quantity), unit: 'piece', source: rec(l.ref), placed: named || !routed ? 'named' : 'first-operation',
+        quantity: String(l.fields.quantity), unit: l.fields.unit ? String(l.fields.unit) : 'piece', source: rec(l.ref), placed: named || !routed ? 'named' : 'first-operation',
       }
       if (named || !routed) (named ?? first).inputs.push(input)
       else if (answers.allocate === 'the first operation') first.inputs.push(input)
