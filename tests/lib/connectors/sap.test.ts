@@ -248,7 +248,13 @@ describe('setup, once per production lot', () => {
     expect(minutes(build({ lot: '50' }))).toEqual(['sv1:0.6', 'sv2:0.6', 'sv3:0.3'])
     // At a lot of 100 (Bike R10's), the setup a piece is what the reference quantity gave: 0.3, the bike's cost unchanged.
     expect(minutes(build({ lot: '100' }))).toEqual(['sv1:0.3', 'sv2:0.6', 'sv3:0.3'])
-    expect(build({ lot: '50' }).model.recipes['FG-bom00000037'].operations[0].inputs[0].source.label).toMatch(/setup \(standard value 1, key SAP1\): 30 MIN per production lot, over FG's costing lot size of 50/)
+    const inputs = build({ lot: '50' }).model.recipes['FG-bom00000037'].operations[0].inputs
+    // LANG-6: each row named by what SAP1 says the value is, not three rows of one name.
+    expect(inputs.map((i: any) => i.label)).toEqual(['Assembly (R10) setup', 'Assembly (R10) machine time', 'Assembly (R10) labour time'])
+    // LANG-1: the source in plain words; the file and the record's place in it are behind the link, never in the words.
+    expect(inputs[0].source.label).toBe('SAP routing of FG, operation 0010 at Assembly (R10): setup 30 MIN per production lot, spread over the costing lot size of 50 at plant 1710')
+    expect(inputs[0].source.url).toBe(`/w/records?file=${encodeURIComponent('ProductionRoutingOperation.json')}&record=${encodeURIComponent('ProductionRoutingOperation.json ProductionRoutingOperation[0]')}`)
+    expect(inputs.every((i: any) => !/\[\d+\]/.test(i.source.label))).toBe(true)
   })
 
   it('is named, not counted, where SAP states no lot size; a company\'s own key is counted per the reference quantity and named', () => {
@@ -257,6 +263,8 @@ describe('setup, once per production lot', () => {
     expect(none.notes.join(' | ')).toMatch(/FG operation 0010 at Assembly \(R10\): its setup, 30 MIN per production lot \(standard value key SAP1\), is not counted: SAP states no costing lot size for FG at plant 1710/)
     const own = build({ key: 'YBP1', lot: '50' })
     expect(minutes(own)).toEqual(['sv1:0.3', 'sv2:0.6', 'sv3:0.3'])
+    // A company's own key: SAP does not say which value is setup, so each is named by its number.
+    expect(own.model.recipes['FG-bom00000037'].operations[0].inputs.map((i: any) => i.label)).toEqual(['Assembly (R10) time (standard value 1)', 'Assembly (R10) time (standard value 2)', 'Assembly (R10) time (standard value 3)'])
     expect(own.notes.join(' | ')).toMatch(/standard value key YBP1 is the company's own, so each standard value is counted per 100 PC/)
   })
 })
@@ -276,7 +284,8 @@ describe('a product that cannot be computed', () => {
     const t = ties(ws)
     expect(t.items.map((i: any) => [i.item, i.model, i.basis.slice(0, 22)])).toEqual([['X', null, 'cannot be computed: re'], ['OK', '2.0000', 'no separate record of ']])
     const cat = reportCatalogue(ws).filter((e) => e.id.startsWith('product:'))
-    expect(cat.map((e) => [e.id, e.ready])).toEqual([['product:X', false], ['product:OK', true]])
+    // OK answers; its part P carries no carbon, so its report waits on the share left out, stated at export (TR-1).
+    expect(cat.map((e) => [e.id, e.ready, !!e.stateable])).toEqual([['product:X', false, false], ['product:OK', false, true]])
     expect(cat[0].needs[0]).toMatch(/^it cannot be computed: recipe r[XY] makes itself/)
   })
 })

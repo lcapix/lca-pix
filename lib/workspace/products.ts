@@ -6,8 +6,9 @@
  * its own. A confirmed document's figure (an
  * EPD's GWP) becomes a Library item's supplier factor, and every product using the item gets a new version with it.
  */
+import { clip } from '@/lib/text/clip'
 import Decimal from 'decimal.js'
-import { applyChanges, checkModel, evaluate, explode, inForce, ModelError, modelOf } from '@/lib/model/engine'
+import { applyChanges, checkModel, evaluate, explode, inForce, isPack, isPiece, ModelError, modelOf } from '@/lib/model/engine'
 import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, ProductResult } from '@/lib/model/types'
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
 import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
@@ -74,19 +75,40 @@ export function notCountedAll(res: ProductResult, under: string[] = [], scale = 
   return out
 }
 
-/** Pieces and purchases as the recipe explodes (the Recipe view: the rover's 792 pieces in 172 purchases). */
+/** Time, energy and charges are what making it takes, not what it is made of: the Recipe view leaves them out (LANG-7). */
+const NOT_A_COMPONENT = new Set(['labour', 'energy', 'charge'])
+
+/**
+ * The Recipe view (LANG-7): the components one product explodes into, pieces and purchases counted only over what comes
+ * in pieces or packs (never minutes added to pieces), and the BOM it comes from: its number, valid from, base quantity,
+ * plant and levels. The rover's 792 pieces in 172 purchases.
+ */
 export function productExplosion(p: Product, asOf = today()) {
   const model = latestModel(p)
   const ex = explode(model, p.itemId, asOf)
   let purchases = new Decimal(0), pieces = new Decimal(0)
-  const rows = Object.entries(ex.items).map(([id, v]) => {
+  const rows = Object.entries(ex.items).filter(([id]) => !NOT_A_COMPONENT.has(model.items[id]?.category)).map(([id, v]) => {
     const it = model.items[id]
-    const per = v.unit === 'pack' ? it.perPurchase ?? null : '1'
-    purchases = purchases.plus(v.quantity)
+    // Pieces however the records spell them (piece, pc, Units, each); a pack by its pieces per pack.
+    const counted = isPack(v.unit) || isPiece(v.unit)
+    const per = isPack(v.unit) ? it.perPurchase ?? null : isPiece(v.unit) ? '1' : null
+    if (counted) purchases = purchases.plus(v.quantity)
     if (per) pieces = pieces.plus(new Decimal(v.quantity).times(per))
-    return { itemId: id, name: it.name, quantity: String(v.quantity), unit: v.unit, piecesPerPurchase: per }
+    return { itemId: id, name: it.name, code: it.code ?? null, quantity: String(v.quantity), unit: v.unit, piecesPerPurchase: per, byQuantity: !counted }
   })
-  return { rows, purchases: purchases.toFixed(), pieces: pieces.toFixed() }
+  const recipe = model.recipes[model.items[p.itemId].recipeId ?? '']
+  // Levels: the product's own BOM is one; each made part inside adds its own below it.
+  const depth = (itemId: string, seen: string[]): number => {
+    const r = model.recipes[model.items[itemId]?.recipeId ?? '']
+    if (!r || seen.includes(r.id)) return 0
+    const inner = [...r.operations.flatMap((o) => o.inputs), ...r.unallocated].filter((i) => model.items[i.itemId]?.recipeId).map((i) => depth(i.itemId, [...seen, r.id]))
+    return 1 + Math.max(0, ...inner)
+  }
+  const plant = typeof p.answers?.sap_plant === 'string' ? p.answers.sap_plant : null
+  return {
+    rows, purchases: purchases.toFixed(), pieces: pieces.toFixed(), byQuantity: rows.filter((r) => r.byQuantity).length,
+    bom: recipe ? { version: recipe.version, validFrom: recipe.validFrom ?? null, baseQuantity: recipe.baseQuantity, plant, levels: depth(p.itemId, []) } : null,
+  }
 }
 
 // ── Building a product ──────────────────────────────────────────────────────
@@ -194,7 +216,7 @@ export function setLibraryPrice(ws: Workspace, o: { itemId: string; value: strin
   // A rate dated before the one in force would erase it; the books keep both, so a new rate starts on or after it.
   const inForce = item.prices.find((p) => p.perUnit === o.perUnit.trim() && p.validFrom && (!o.validFrom || p.validFrom > o.validFrom))
   if (inForce && o.validFrom) throw new WorkspaceError(`${item.name}'s rate per ${inForce.perUnit} in force starts on ${inForce.validFrom}: a new rate starts on or after that day`)
-  const price: DatedValue = { value: value.toFixed(), perUnit: o.perUnit.trim(), ...(o.validFrom ? { validFrom: o.validFrom } : {}), source: { label: o.source.trim().slice(0, 255), kind: 'typed' } }
+  const price: DatedValue = { value: value.toFixed(), perUnit: o.perUnit.trim(), ...(o.validFrom ? { validFrom: o.validFrom } : {}), source: { label: clip(o.source.trim(), 255), kind: 'typed' } }
   item.prices = [price, ...item.prices.filter((p) => p.perUnit !== price.perUnit)]
   const touched: string[] = []
   for (const p of ws.products) {
@@ -246,7 +268,7 @@ export function setSpendFactor(ws: Workspace, o: { itemId: string; naics: string
   const value = new Decimal(price.value).times(o.kgPerUsd)
   const factor: FactorValue = {
     value: value.toFixed(), perUnit: price.perUnit, rule: 'proxy',
-    source: { label: `spend-based: EPA Supply Chain GHG Emission Factors v1.3, NAICS ${o.naics} (${o.title}), ${o.kgPerUsd} kg CO2e per 2022 USD with margins, on ${price.value} per ${price.perUnit} (${price.source.label})`.slice(0, 255), kind: 'published', year: 2022 },
+    source: { label: clip(`spend-based: EPA Supply Chain GHG Emission Factors v1.3, NAICS ${o.naics} (${o.title}), ${o.kgPerUsd} kg CO2e per 2022 USD with margins, on ${price.value} per ${price.perUnit} (${price.source.label})`, 255), kind: 'published', year: 2022 },
   }
   if (lib) lib.factors = [...lib.factors.filter((x) => x.rule !== 'proxy'), factor]
   const touched: string[] = []
@@ -322,6 +344,16 @@ export function productFromSite(ws: Workspace): Product {
 
 const recipeOf = (p: Product) => latestModel(p).items[p.itemId].recipeId!
 
+/** An input as the open draft has it: its operation and recipe, for notes in words and quantities per one product. */
+function inputAt(p: Product, inputId: string) {
+  const model = applyChanges(latestModel(p), p.draft)
+  for (const recipe of Object.values(model.recipes)) for (const op of recipe.operations) {
+    const input = op.inputs.find((i) => i.id === inputId)
+    if (input) return { model, recipe, op, input }
+  }
+  throw new WorkspaceError('that input is not in the product (it may have been removed in the draft)')
+}
+
 /**
  * Keep a model as the product's version (D1, Shreya 2026-11-18: one save per day). A save on the day the latest version
  * was saved replaces it, keeping its number; a save on a later day makes the next version. The store logs a replacement.
@@ -372,12 +404,20 @@ export const editor = {
     changes.push({ kind: 'input.add', operationId: o.operationId, input, note: `add ${o.quantity ?? '?'} ${o.unit} of ${item.name}` })
     return addChange(p, ...changes)
   },
-  setQuantity(p: Product, inputId: string, quantity: string | null) {
-    if (quantity != null && !(new Decimal(quantity).gte(0))) throw new WorkspaceError('a quantity is a number of zero or more')
-    return addChange(p, { kind: 'input.quantity', inputId, quantity, note: `quantity of ${inputId} to ${quantity ?? 'not known'}` })
+  /** perOne (LANG-6): the quantity a person typed is for one product; it is stored for the recipe's base quantity. */
+  setQuantity(p: Product, inputId: string, quantity: string | null, perOne = false) {
+    let typed: Decimal | null = null
+    try { typed = quantity == null ? null : new Decimal(quantity) } catch { throw new WorkspaceError('a quantity is a number of zero or more') }
+    if (typed != null && !(typed.isFinite() && typed.gte(0))) throw new WorkspaceError('a quantity is a number of zero or more')
+    const at = inputAt(p, inputId)
+    const stored = typed == null ? null : perOne ? typed.times(at.recipe.baseQuantity || '1').toFixed() : typed.toFixed()
+    return addChange(p, { kind: 'input.quantity', inputId, quantity: stored, note: `${at.input.label}: ${typed == null ? 'not known' : `${typed.toFixed()} ${at.input.unit}${perOne ? ` per ${p.name}` : ''}`}` })
   },
   moveInput(p: Product, inputId: string, operationId: string) {
-    return addChange(p, { kind: 'input.move', inputId, operationId, note: `move ${inputId} to ${operationId}` })
+    const at = inputAt(p, inputId)
+    const to = Object.values(at.model.recipes).flatMap((r) => r.operations).find((o) => o.id === operationId)
+    if (!to) throw new WorkspaceError('that operation is not in the product')
+    return addChange(p, { kind: 'input.move', inputId, operationId, note: to.id === at.op.id ? `${at.input.label} stays at ${to.seq} ${to.name}` : `${at.input.label} moved to ${to.seq} ${to.name}` })
   },
   removeInput(p: Product, inputId: string) {
     return addChange(p, { kind: 'input.remove', inputId, note: `remove ${inputId}` })

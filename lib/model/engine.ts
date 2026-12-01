@@ -52,8 +52,8 @@ function factorOf(item: Item, asOf: string): FactorValue | null {
 }
 
 const PIECE_UNITS = new Set(['piece', 'pieces', 'pc', 'pcs', 'ea', 'each', 'unit', 'units'])
-const isPiece = (u: string) => PIECE_UNITS.has(u.trim().toLowerCase())
-const isPack = (u: string) => u.trim().toLowerCase() === 'pack'
+export const isPiece = (u: string) => PIECE_UNITS.has(u.trim().toLowerCase())
+export const isPack = (u: string) => u.trim().toLowerCase() === 'pack'
 
 type Converted = { value: Dec } | { problem: string; question?: string }
 
@@ -132,7 +132,8 @@ export function applyChanges(model: Model, changes: Change[]): Model {
     } else if (c.kind === 'input.move') {
       const { op, i } = findInput(c.inputId)
       const [moved] = op.inputs.splice(i, 1)
-      findOp(c.operationId).inputs.push(moved)
+      // A person placed it (LANG-2): its "which operation uses it?" question is answered, even when they keep it where it was.
+      findOp(c.operationId).inputs.push({ ...moved, placed: 'named' })
     } else if (c.kind === 'input.add') {
       // Copies: a change is applied again and again (every draft preview), and must never be edited by its own apply.
       findOp(c.operationId).inputs.push(structuredClone(c.input))

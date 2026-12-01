@@ -97,9 +97,31 @@ export interface PactStated {
   ipccCharacterizationFactors?: string[]
   /** The standards the person followed, e.g. ["ISO14067"]. */
   crossSectoralStandards?: string[]
-  /** The share of emissions left out, when some inputs are not counted. */
+  /** The share of emissions left out, when some inputs are not counted (never pre-filled: TR-1). */
   exemptedEmissionsPercent?: string
+  /** Why they are left out, in the person's words; written into the footprint's comment. */
+  exemptedWhy?: string
+  /** The code the customer knows the product by, when the records give none (D-B): used for this export, not saved. */
+  productCode?: string
 }
+
+/**
+ * Every input whose carbon is not counted, made parts' included (TR-1): a footprint or report with any of these is not
+ * ready until the person states the share they leave out and why.
+ */
+export function carbonLeftOut(res: ProductResult, under: string[] = []): Array<{ label: string; under: string | null; why: string }> {
+  const out: Array<{ label: string; under: string | null; why: string }> = []
+  const at = under.length ? under.join(' > ') : null
+  for (const o of res.operations) for (const i of o.inputs) {
+    if (i.made) out.push(...carbonLeftOut(i.made, [...under, i.label]))
+    else if (i.kg == null) out.push({ label: i.label, under: at, why: i.notCounted.join('; ') || 'no carbon factor' })
+  }
+  for (const i of res.unallocated) if (i.kg == null) out.push({ label: i.label, under: at, why: i.notCounted.join('; ') || 'not allocated to an operation' })
+  return out
+}
+const listed = (xs: Array<{ label: string; under: string | null }>) => `${xs.slice(0, 3).map((x) => (x.under ? `${x.label} in ${x.under}` : x.label)).join(', ')}${xs.length > 3 ? `, and ${xs.length - 3} more` : ''}`
+/** A share as the person states it: a number from 0 to 100. */
+const isShare = (v: unknown) => typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) && Number(v) <= 100
 export interface PactNeed { field: string; why: string }
 
 /** A stable UUID for a product version (SHA-1 name-based, version 5 bits), so the same version exports the same id. */
@@ -135,13 +157,21 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
   if (!ipcc) needs.push({ field: 'ipccCharacterizationFactors', why: 'not every factor\'s source names its IPCC report: state which (AR6 is the current one)' })
   else if (!stated.ipccCharacterizationFactors?.length) assumptions.push(`IPCC report ${ipcc.join(', ')}: named by every factor's source`)
   if (!stated.crossSectoralStandards?.length) needs.push({ field: 'crossSectoralStandards', why: 'the standards you followed (ISO14067, GHGP-Product, PACT-3.0, ...): only you can say' })
-  let exempted = stated.exemptedEmissionsPercent
-  if (exempted == null) {
-    if (res.notCounted.length) needs.push({ field: 'exemptedEmissionsPercent', why: `${res.notCounted.length} input(s) are not counted (${res.notCounted.slice(0, 3).map((i) => i.label).join(', ')}): give them factors, or state the share of emissions they leave out` })
-    else { exempted = '0'; assumptions.push('nothing in the recipe is left uncounted, so 0% exempted') }
-  }
-  if (res.notCounted.length) assumptions.push(`not in the footprint or the mass: ${res.notCounted.map((i) => `${i.label} (${i.notCounted.join('; ')})`).join(', ')}`)
-  const said = (['fossilCarbonContent', 'ipccCharacterizationFactors', 'crossSectoralStandards', 'exemptedEmissionsPercent'] as const).filter((k) => stated[k] != null)
+  // TR-1: with inputs left out, the share and why are the person's to state; nothing is pre-filled. With none left out, 0%.
+  const left = carbonLeftOut(res)
+  let exempted = stated.exemptedEmissionsPercent?.trim()
+  const exemptedWhy = stated.exemptedWhy?.trim()
+  if (left.length) {
+    if (!isShare(exempted)) needs.push({ field: 'exemptedEmissionsPercent', why: `${left.length} input${left.length === 1 ? ' is' : 's are'} not counted (${listed(left)}): state the share of the footprint ${left.length === 1 ? 'it leaves' : 'they leave'} out, or give ${left.length === 1 ? 'it a factor' : 'them factors'}` })
+    if (!exemptedWhy) needs.push({ field: 'exemptedWhy', why: 'say why they are left out (no supplier figure yet, below your cut-off, ...): it is written into the footprint\'s comment' })
+    else if (isShare(exempted)) assumptions.push(`left out, as ${ws.company.name} states: ${exempted}% of emissions, ${exemptedWhy}`)
+    assumptions.push(`not in the footprint: ${left.map((i) => `${i.label}${i.under ? ` (in ${i.under})` : ''}: ${i.why}`).join('; ')}`)
+  } else if (exempted == null || exempted === '') { exempted = '0'; assumptions.push('nothing in the recipe is left uncounted, so 0% exempted') }
+  // TR-5: the product id is the company's own code (D-B: stated for this export when the records give none, not saved).
+  const code = model.items[p.itemId]?.code ?? (stated.productCode?.trim() || null)
+  if (!code) needs.push({ field: 'productCode', why: `the records give no code for ${p.name}: state the code your customer knows it by (used for this export only, not saved)` })
+  else if (!model.items[p.itemId]?.code) assumptions.push(`product code ${code}: stated by ${ws.company.name} on export (the records give none)`)
+  const said = (['fossilCarbonContent', 'ipccCharacterizationFactors', 'crossSectoralStandards', 'exemptedEmissionsPercent', 'exemptedWhy', 'productCode'] as const).filter((k) => stated[k] != null && stated[k] !== '')
   if (said.length) assumptions.push(`stated by ${ws.company.name} on export: ${said.join(', ')}`)
   assumptions.push('the factors give one cradle-to-gate figure per input, not split into fossil and biogenic: all of it is reported as fossil, and biogenic uptake is not modelled (including = excluding)')
   if (p.draft.length) assumptions.push(`the saved version ${version} is exported; the open draft is not`)
@@ -150,14 +180,15 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
   if (needs.length) return { doc: null, needs, assumptions, errors: [] as string[] }
   const kg = D(res.kg).toFixed()
   const doc = {
-    id: versionUuid(slug(ws.company.name), p.id, String(version)),
+    id: '',
     specVersion: PACT_SPEC.version,
     created: opts.created ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     status: 'Active',
     companyName: ws.company.name,
     companyIds: [`urn:lcapix:company:${slug(ws.company.name)}`],
     productDescription: `${p.name}, version ${version} (${p.versions[p.versions.length - 1].note})`,
-    productIds: [`urn:lcapix:product:${slug(ws.company.name)}:${p.id}`],
+    // PACT's own URN form (urn:pact:<company>:product-id:<id>), with the company's code for the product.
+    productIds: [`urn:pact:${slug(ws.company.name)}:product-id:${encodeURIComponent(code!)}`],
     productNameCompany: p.name,
     comment: assumptions.join('\n'),
     pcf: {
@@ -177,14 +208,28 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
       exemptedEmissionsPercent: exempted!,
     },
   }
+  // TR-5: the id follows the footprint's content (product, figures, period, boundary, what was stated), so the same
+  // footprint keeps its id and a changed one gets a new id, whatever the version number.
+  doc.id = versionUuid(slug(ws.company.name), JSON.stringify({ productIds: doc.productIds, pcf: doc.pcf, comment: doc.comment }))
   return { doc, needs, assumptions, errors: validatePact(doc) }
 }
 
 // ── The product report (ISO 14044 section 5 order) ──────────────────────────
 
-export function productReport(ws: Workspace, productId: string, asOf = today()) {
+/** What the person states about inputs left out of a report (TR-1): the share and why. */
+export interface ReportStated { leftOut?: string; why?: string }
+
+/** Why a product report is not ready (TR-1): inputs left out with no share and why stated; null when it is ready. */
+export function reportNeeds(ws: Workspace, productId: string, stated: ReportStated = {}, asOf = today()): string | null {
+  const left = carbonLeftOut(productAnswer(productById(ws, productId), asOf).saved)
+  if (!left.length || (isShare(stated.leftOut) && stated.why?.trim())) return null
+  return `${left.length} input${left.length === 1 ? ' is' : 's are'} not counted (${listed(left)}): state the share of the footprint they leave out and why, or give them factors`
+}
+
+export function productReport(ws: Workspace, productId: string, asOf = today(), stated: ReportStated = {}) {
   const p = productById(ws, productId)
   const res = productAnswer(p, asOf).saved
+  const left = carbonLeftOut(res)
   const model = latestModel(p)
   const v = p.versions[p.versions.length - 1]
   const inputs = res.operations.flatMap((o) => o.inputs.map((i) => ({ ...i, operation: `${o.seq} ${o.name}` }))).concat(res.unallocated.map((i) => ({ ...i, operation: 'not allocated to an operation' })))
@@ -200,7 +245,9 @@ export function productReport(ws: Workspace, productId: string, asOf = today()) 
       goal: `The cradle-to-gate carbon (kg CO2e) and cost of one ${p.name}, to compare versions and choices.`,
       declaredUnit: '1 piece',
       boundary: 'Cradle to gate: the materials, energy, consumables and labour each operation uses. Use, end of life and transport to the customer are outside.',
-      cutOff: res.notCounted.length ? `${res.notCounted.length} input(s) are not counted (listed under interpretation)` : 'nothing in the recipe is left out',
+      cutOff: left.length
+        ? `${left.length} input${left.length === 1 ? ' is' : 's are'} not counted (listed under interpretation)${isShare(stated.leftOut) && stated.why?.trim() ? `; ${ws.company.name} states they leave out ${stated.leftOut!.trim()}% of the footprint, ${stated.why.trim()}` : ''}`
+        : 'nothing in the recipe is left out',
       allocation: 'Per piece: each operation\'s inputs over the recipe\'s base quantity',
       impactCategory: 'Climate change, GWP100 (kg CO2e), as each factor\'s source states it',
     },
@@ -209,7 +256,7 @@ export function productReport(ws: Workspace, productId: string, asOf = today()) 
     impact: { kg: res.kg, cost: res.cost, massKg: res.massKg, kgByRule: res.kgByRule, costByCategory: res.costByCategory },
     interpretation: {
       contributions: byOp.map((o) => ({ operation: `${o.seq} ${o.name}`, kg: D(o.kg).toFixed(4), share: total.gt(0) ? D(o.kg).div(total).times(100).toFixed(1) : null })),
-      notCounted: res.notCounted.map((i) => ({ input: i.label, why: i.notCounted.join('; ') })),
+      notCounted: left.map((i) => ({ input: i.under ? `${i.label} (in ${i.under})` : i.label, why: i.why })),
       dataQuality: `${Object.entries(res.kgByRule).filter(([, kg]) => D(kg).gt(0)).map(([rule, kg]) => `${rule} factors ${D(kg).toFixed(3)} kg`).join('; ') || 'no carbon counted'}`,
       limitations: ['One figure per input from each factor\'s source: fossil and biogenic are not split.', 'Prices and factors carry their sources and years; the oldest set the data\'s age.'],
     },
@@ -244,7 +291,8 @@ export function productReportCsv(r: ReturnType<typeof productReport>): string {
 
 // ── The catalogue ────────────────────────────────────────────────────────────
 
-export interface CatalogueEntry { id: string; title: string; about: string; formats: string[]; ready: boolean; needs: string[]; productId?: string; warnings?: string[] }
+/** stateable: not ready, but what it waits on is the person's to state at export (the share left out, a code). */
+export interface CatalogueEntry { id: string; title: string; about: string; formats: string[]; ready: boolean; needs: string[]; productId?: string; warnings?: string[]; stateable?: boolean }
 
 export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
   const out: CatalogueEntry[] = []
@@ -255,10 +303,16 @@ export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
       out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: carbon and cost`, about: 'Goal and scope, inventory, impact and interpretation (ISO 14044 section 5 order)', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: false, needs: [`it cannot be computed: ${why}`] })
       continue
     }
-    out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: carbon and cost`, about: 'Goal and scope, inventory, impact and interpretation (ISO 14044 section 5 order)', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: true, needs: [] })
-    const pact = safe(() => pactFootprint(ws, p.id, { fossilCarbonContent: '0', crossSectoralStandards: ['ISO14067'], ipccCharacterizationFactors: ['AR6'], exemptedEmissionsPercent: '0' }))
-    const blocking = pact ? pact.needs.filter((n) => !['fossilCarbonContent', 'crossSectoralStandards', 'ipccCharacterizationFactors', 'exemptedEmissionsPercent'].includes(n.field)).map((n) => n.why) : ['the product cannot be evaluated']
-    out.push({ id: `pact:${p.id}`, productId: p.id, title: `${p.name}: PACT v${PACT_SPEC.version} footprint`, about: 'The product footprint a customer\'s system reads (PACT data exchange); asks what only you can state', formats: ['json'], ready: blocking.length === 0, needs: blocking })
+    // TR-1: not ready while inputs are left out; the person can still state the share and why when downloading.
+    const leftNeed = reportNeeds(ws, p.id)
+    out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: carbon and cost`, about: 'Goal and scope, inventory, impact and interpretation (ISO 14044 section 5 order)', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: !leftNeed, needs: leftNeed ? [leftNeed] : [], stateable: !!leftNeed })
+    // What only the person can state at export (fossil carbon, the standards, the IPCC report) is asked there; what the
+    // records lack (mass) blocks; inputs left out and a missing code make it not ready, stated at export (TR-1, TR-5).
+    const pact = safe(() => pactFootprint(ws, p.id, { fossilCarbonContent: '0', crossSectoralStandards: ['ISO14067'], ipccCharacterizationFactors: ['AR6'] }))
+    const STATED_AT_EXPORT = ['exemptedEmissionsPercent', 'exemptedWhy', 'productCode']
+    const needs = pact ? pact.needs.filter((n) => !['fossilCarbonContent', 'crossSectoralStandards', 'ipccCharacterizationFactors', 'exemptedWhy'].includes(n.field)) : []
+    const blocking = pact ? needs.filter((n) => !STATED_AT_EXPORT.includes(n.field)).map((n) => n.why) : ['the product cannot be evaluated']
+    out.push({ id: `pact:${p.id}`, productId: p.id, title: `${p.name}: PACT v${PACT_SPEC.version} footprint`, about: 'The product footprint a customer\'s system reads (PACT data exchange); asks what only you can state', formats: ['json'], ready: needs.length === 0 && !!pact, needs: pact ? needs.map((n) => n.why) : blocking, stateable: !!pact && blocking.length === 0 && needs.length > 0 })
   }
   const site = safe(() => siteAnswer(ws))
   // The grid region's one verdict (SITE-5), as Site and Readiness give it: none = scope 2 not counted, so not ready;

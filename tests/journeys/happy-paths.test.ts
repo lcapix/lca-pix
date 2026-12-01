@@ -258,7 +258,9 @@ describe('happy path 5: the plan and the forecast from the site record', () => {
     // saved kWh and kW-months at their paid rates; gas E2 less saved MMBtu at its rate), moved by its own AEO2026 Table 3
     // index, year 2 (2026) over the reference's 2025.
     const site = ok(await call(ctx, 'GET', '/site'))
-    const k = (code: string) => site.cost.byKind.find((x: any) => x.code === code)
+    // Site shows each charge on its own row (SITE-4) and demand as peaks (SITE-3); the year's kW-months stay with demand.
+    const CHARGE: Record<string, string> = { EC: 'electricity:energy', ED: 'electricity:demand', EF: 'electricity:fee', E2: 'naturalGas:energy' }
+    const k = (code: string) => { const x = site.cost.byKind.find((y: any) => y.code === CHARGE[code]); return { cost: x.cost, usage: code === 'ED' ? site.demand.kwMonths : x.usage } }
     const paid = (code: string) => new Decimal(k(code).cost).div(k(code).usage)
     const doneOpts = p.options.filter((o: any) => o.status === 'completed')
     const saved = (key: 'kwh' | 'kwMonths' | 'mmbtu') => doneOpts.reduce((a: Decimal, o: any) => a.plus(o.saved[key]), new Decimal(0))
@@ -281,32 +283,47 @@ describe('happy path 6: reports from what the workspace holds', () => {
     const ctx = await company('Bracket company')
     const bracket = await bracketThroughApi(ctx)
     const answer = ok(await call(ctx, 'GET', `/products/${bracket}`)).answer.saved
+    // TR-1: two inputs carry no carbon (Packaging tape, Tab (steel)), so neither the report nor the PACT footprint is
+    // ready; both wait on what only the company can state (the share they leave out and why), and can be exported then.
     const cat = ok(await call(ctx, 'GET', '/reports')).reports
-    expect(cat.find((x: any) => x.id === `pact:${bracket}`).ready).toBe(true)
-    expect(cat.find((x: any) => x.id === 'site').ready).toBe(false)
-
-    const json = ok(await call(ctx, 'GET', `/reports/product/${bracket}`))
+    expect([`product:${bracket}`, `pact:${bracket}`, 'site'].map((id) => { const x = cat.find((y: any) => y.id === id); return [x.ready, !!x.stateable] })).toEqual([[false, true], [false, true], [false, false]])
+    expect(cat.find((x: any) => x.id === `product:${bracket}`).needs[0]).toMatch(/^2 inputs are not counted \(Tab \(steel\), Packaging tape|^2 inputs are not counted \(Packaging tape, Tab \(steel\)/)
+    const refused = await call(ctx, 'GET', `/reports/product/${bracket}?format=html`)
+    expect([refused.status, (refused.json as any).error]).toEqual([400, expect.stringMatching(/state the share of the footprint they leave out and why/)])
+    // The company's statement (illustrative, as the bracket study's quantities are) goes into the cut-off.
+    const said = 'leftOut=0.5&why=' + encodeURIComponent('no supplier figure yet; both under 1% of the mass')
+    const json = ok(await call(ctx, 'GET', `/reports/product/${bracket}?${said}`))
     expect([json.impact.kg, json.inventory.length, json.interpretation.notCounted.map((n: any) => n.input).sort()]).toEqual([answer.kg, bracketModel().recipes['bracket-v1'].operations.flatMap((o) => o.inputs).length, ['Packaging tape', 'Tab (steel)']])
+    expect(json.goalAndScope.cutOff).toMatch(/^2 inputs are not counted \(listed under interpretation\); .+ states they leave out 0\.5% of the footprint, no supplier figure yet; both under 1% of the mass$/)
     for (const [format, type, starts] of [['html', 'text/html', '<!doctype html>'], ['csv', 'text/csv', 'operation,input'], ['pdf', 'application/pdf', '%PDF'], ['pptx', 'application/vnd.openxmlformats', 'PK']] as const) {
-      const res = await call(ctx, 'GET', `/reports/product/${bracket}?format=${format}`)
+      const res = await call(ctx, 'GET', `/reports/product/${bracket}?format=${format}&${said}`)
       expect([res.status, String(res.type).startsWith(type), String(res.body!.slice(0, 16)).startsWith(starts)]).toEqual([200, true, true])
     }
 
-    // Nothing stated: the export names what only the company can state, and makes nothing.
+    // Nothing stated: the export names what only the company can state, and makes nothing; no share is pre-filled (TR-1),
+    // and the bracket, built in the editor, has no code in any record (TR-5: asked for this export, not saved).
     const asked = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated: {} }))
-    expect([asked.doc, asked.needs.map((n: any) => n.field).sort()]).toEqual([null, ['crossSectoralStandards', 'exemptedEmissionsPercent', 'fossilCarbonContent', 'ipccCharacterizationFactors']])
-    // Stated (the bracket study's statements are illustrative, as its quantities are): a valid PACT document.
-    const out = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated: { fossilCarbonContent: '0', ipccCharacterizationFactors: ['AR6'], crossSectoralStandards: ['ISO14067'], exemptedEmissionsPercent: '0' } }))
-    expect([out.errors, validatePact(out.doc), out.doc.pcf.pcfExcludingBiogenicUptake, out.doc.pcf.productMassPerDeclaredUnit, out.doc.specVersion]).toEqual([[], [], new Decimal(answer.kg).toFixed(), new Decimal(answer.massKg).toFixed(), '3.0.3'])
+    expect([asked.doc, asked.needs.map((n: any) => n.field).sort()]).toEqual([null, ['crossSectoralStandards', 'exemptedEmissionsPercent', 'exemptedWhy', 'fossilCarbonContent', 'ipccCharacterizationFactors', 'productCode']])
+    // Stated (illustrative): a valid PACT document, the product id the company's code in PACT's own URN form.
+    const stated = { fossilCarbonContent: '0', ipccCharacterizationFactors: ['AR6'], crossSectoralStandards: ['ISO14067'], exemptedEmissionsPercent: '0.5', exemptedWhy: 'no supplier figure yet; both under 1% of the mass', productCode: 'BRK-100' }
+    const out = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated }))
+    expect([out.errors, validatePact(out.doc), out.doc.pcf.pcfExcludingBiogenicUptake, out.doc.pcf.productMassPerDeclaredUnit, out.doc.specVersion, out.doc.pcf.exemptedEmissionsPercent]).toEqual([[], [], new Decimal(answer.kg).toFixed(), new Decimal(answer.massKg).toFixed(), '3.0.3', '0.5'])
+    expect(out.doc.productIds).toEqual([expect.stringMatching(/^urn:pact:[a-z0-9-]+:product-id:BRK-100$/)])
+    expect(out.doc.comment).toMatch(/left out, as .+ states: 0\.5% of emissions, no supplier figure yet/)
     expect(out.doc.comment).toMatch(/Tab \(steel\).*Packaging tape|Packaging tape.*Tab \(steel\)/)
-    // The same version exports the same id.
-    const again = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated: { fossilCarbonContent: '0', ipccCharacterizationFactors: ['AR6'], crossSectoralStandards: ['ISO14067'], exemptedEmissionsPercent: '0' } }))
+    // TR-5: the same footprint exports the same id; a changed footprint (the steel's quantity, saved) gets a new one.
+    const again = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated }))
     expect(again.doc.id).toBe(out.doc.id)
+    const steel = ok(await call(ctx, 'GET', `/products/${bracket}`)).answer.saved.operations.flatMap((o: any) => o.inputs).find((i: any) => i.kg != null && Number(i.kg) > 0)
+    ok(await call(ctx, 'POST', `/products/${bracket}/edit`, { action: 'setQuantity', args: { inputId: steel.inputId, quantity: new Decimal(steel.quantity).times(2).toFixed(), perOne: true } }))
+    ok(await call(ctx, 'POST', `/products/${bracket}/save`, { note: 'twice the steel' }))
+    const changed = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated }))
+    expect([changed.doc.id === out.doc.id, changed.doc.pcf.pcfExcludingBiogenicUptake === out.doc.pcf.pcfExcludingBiogenicUptake]).toEqual([false, false])
 
     // The site's unit has no mass (ITAC does not say what a unit is): refused, with the reason.
     const wv: Company = (globalThis as any).__wv
     const unit = ok(await call(wv, 'GET', '/products')).products[0].id
-    const site = ok(await call(wv, 'POST', `/reports/pact/${unit}`, { stated: { fossilCarbonContent: '0', ipccCharacterizationFactors: ['AR6'], crossSectoralStandards: ['ISO14067'] } }))
+    const site = ok(await call(wv, 'POST', `/reports/pact/${unit}`, { stated: { fossilCarbonContent: '0', ipccCharacterizationFactors: ['AR6'], crossSectoralStandards: ['ISO14067'], productCode: 'WV0661-UNIT' } }))
     expect([site.doc, site.needs.map((n: any) => n.why)]).toEqual([null, [expect.stringMatching(/^needs product mass/)]])
     expect(ok(await call(wv, 'GET', '/reports')).reports.find((x: any) => x.id === 'site').ready).toBe(true)
     const csv = await call(wv, 'GET', '/reports/forecast?format=csv')
@@ -452,6 +469,20 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     ok(await rate('wc-00000001', '33.56')); ok(await rate('wc-00000002', '31.34')); ok(await rate('wc-00000003', '33.56'))
     const table = ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.name === 'Table')
     expect(table && r(table.cost, 2)).toBe('223.68')
+    // LANG-7: the Recipe view holds what one Table is made of (no minutes added to pieces) and the BOM it comes from.
+    const td = ok(await call(ctx, 'GET', `/products/${table.id}`))
+    expect([td.explosion.bom, td.explosion.pieces, td.explosion.purchases, td.explosion.rows.map((x: any) => `${x.name} ${x.quantity} ${x.unit}`)]).toEqual([
+      { version: 'BOM 00000008/1', validFrom: null, baseQuantity: '1', plant: 'ODOO', levels: 3 }, '26', '26', ['Ply Layer 6 piece', 'Wear Layer 2 piece', 'Table Leg 4 piece', 'Bolt 4 piece', 'Screw 10 piece'],
+    ])
+    // LANG-2: a line SAP placed at no operation is a question about that input, answered by choosing its operation;
+    // keeping it where it is answers it too, and the draft says so in words (no ids).
+    const asked = td.answer.saved.questions.filter((q: string) => q.startsWith('allocate:'))
+    expect(asked).toHaveLength(4)
+    const bolt = td.answer.saved.operations[0].inputs.find((i: any) => i.label === 'Bolt')
+    expect(asked).toContain(`allocate:${bolt.inputId}`)
+    const kept = ok(await call(ctx, 'POST', `/products/${table.id}/edit`, { action: 'moveInput', args: { inputId: bolt.inputId, operationId: bolt.operationId } }))
+    expect([kept.answer.draft.questions.length, kept.product.draft]).toEqual([3, [`Bolt stays at 10 ${td.answer.saved.operations[0].name}`]])
+    ok(await call(ctx, 'POST', `/products/${table.id}/discard`, {}))
     const t = ok(await call(ctx, 'GET', '/ties'))
     expect(t.items.find((i: any) => i.item === 'Table')).toMatchObject({ model: '223.6800', recorded: '290.0000', notExplained: '66.3200' })
     // The centres from SAP's done orders (5 + 3 + 5 Drawers), at the person's rates: the same model as the Odoo company's.
@@ -589,6 +620,11 @@ describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel',
     ok(await call(ctx, 'POST', '/products', { from: 'odoo', boms: tab('bills_of_materials').id, operations: tab('operations').id, workCentres: tab('work_centers').id, items: tab('products').id }))
     const table = ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.name === 'Table')
     expect(table && r(table.cost, 2)).toBe('223.68')
+    // ID-4: each product carries the company's own code, read from the item master's Internal Reference, and stores it as
+    // the item's sku; an item the records give no code for keeps none (never the model's slug).
+    expect(ok(await call(ctx, 'GET', '/products')).products.map((p: any) => [p.name, p.code]).sort()).toEqual([['Desk Combination', 'FURN_7800'], ['Drawer', 'FURN_8855'], ['Plastic Laminate', 'FURN_8621'], ['Table Kit', 'FURN_78236'], ['Table', 'FURN_9666']])
+    const skus = Object.fromEntries((await query(ctx, `SELECT item_name, sku FROM stock_items WHERE org_id = ? AND item_key IS NOT NULL AND item_name IN ('Table', 'Assembly 1 time')`, [ctx.orgId])).map((x: any) => [x.item_name, x.sku]))
+    expect(skus).toEqual({ Table: 'FURN_9666', 'Assembly 1 time': null })
     expect((await query(ctx, `SELECT job_number FROM jobs WHERE org_id = ?`, [ctx.orgId])).length).toBe(5)
     const t = ok(await call(ctx, 'GET', '/ties'))
     const c = (n: string) => t.centres.find((x: any) => x.centre === n)

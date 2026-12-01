@@ -40,6 +40,8 @@ export type ItemCategory = 'material' | 'consumable' | 'packaging' | 'energy' | 
 export interface Item {
   id: string
   name: string
+  /** The company's own code for it (its spreadsheet's part number, or SAP's material number); none when its records give none. */
+  code?: string | null
   category: ItemCategory
   /** Pieces in one purchase unit (a pack). Null when unknown: a question for a person. */
   perPurchase?: string | null

@@ -12,7 +12,7 @@ import { addFile, answerFile, fileById, fileState, lineCount, WorkspaceError } f
 import { forecastAnswer } from './forecast'
 import { planAnswer, setStatus } from './plan'
 import { attachDocumentFactor, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveDraft, today, productsFromSap, setLibraryPrice, addLibraryItem, setSpendFactor, boughtItems } from './products'
-import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated } from './reports'
+import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated, reportNeeds } from './reports'
 import { productReportPdf, productReportPptx } from './report-files'
 import { siteAnswer, siteWhatIf } from './site'
 import { coverageGrid, ties } from './records'
@@ -58,7 +58,7 @@ export function productDetail(ws: Workspace, id: string, asOf = today()) {
     return { version: v.version, savedAt: v.savedAt, note: v.note, cost: res?.cost ?? null, kg: res?.kg ?? null }
   })
   return {
-    product: { id: p.id, name: p.name, itemId: p.itemId, files: p.files.map((f) => ({ id: f, name: fileById(ws, f).name })), unitsPerYear: p.unitsPerYear ?? null, positions: p.positions, draft: p.draft.map((c) => c.note), revision: p.revision ?? 0 },
+    product: { id: p.id, name: p.name, code: model.items[p.itemId]?.code ?? null, itemId: p.itemId, files: p.files.map((f) => ({ id: f, name: fileById(ws, f).name })), unitsPerYear: p.unitsPerYear ?? null, positions: p.positions, draft: p.draft.map((c) => c.note), revision: p.revision ?? 0 },
     question: `What does one ${p.name} cost and emit, and why?`,
     answer, notCounted: notCountedAll(shown), hotspots: hotspots(shown), howSure: howSure(answer.saved), canvas: productTree(p.name, shown), model, recipeId: model.items[p.itemId].recipeId, versions,
     explosion: (() => { try { return productExplosion(p, asOf) } catch { return null } })(),
@@ -68,11 +68,13 @@ export function productDetail(ws: Workspace, id: string, asOf = today()) {
 
 function productRow(ws: Workspace, id: string) {
   const p = productById(ws, id)
+  // The company's own code for the product (ID-4): its sheet's reference or SAP's material number; null when none is given.
+  const code = p.versions[p.versions.length - 1]?.model.items[p.itemId]?.code ?? null
   try {
     const a = productAnswer(p)
-    return { id: p.id, name: p.name, version: p.versions.length, cost: a.saved.cost, kg: a.saved.kg, massKg: a.saved.massKg, notCounted: notCountedAll(a.saved).length, draft: p.draft.length > 0 }
+    return { id: p.id, name: p.name, code, version: p.versions.length, cost: a.saved.cost, kg: a.saved.kg, massKg: a.saved.massKg, notCounted: notCountedAll(a.saved).length, draft: p.draft.length > 0 }
   } catch (e) {
-    return { id: p.id, name: p.name, version: p.versions.length, cost: null, kg: null, massKg: null, notCounted: 0, draft: p.draft.length > 0, error: (e as Error).message }
+    return { id: p.id, name: p.name, code, version: p.versions.length, cost: null, kg: null, massKg: null, notCounted: 0, draft: p.draft.length > 0, error: (e as Error).message }
   }
 }
 
@@ -179,7 +181,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
         case 'updateOperation': editor.updateOperation(p, String(x.operationId), x.patch ?? {}); break
         case 'removeOperation': editor.removeOperation(p, String(x.operationId)); break
         case 'addFromLibrary': editor.addFromLibrary(ws, p, { itemId: String(x.itemId), operationId: String(x.operationId), quantity: x.quantity === '' || x.quantity == null ? null : String(x.quantity), unit: String(x.unit ?? ''), label: x.label || undefined }); break
-        case 'setQuantity': editor.setQuantity(p, String(x.inputId), x.quantity === '' || x.quantity == null ? null : String(x.quantity)); break
+        case 'setQuantity': editor.setQuantity(p, String(x.inputId), x.quantity === '' || x.quantity == null ? null : String(x.quantity), x.perOne === true); break
         case 'moveInput': editor.moveInput(p, String(x.inputId), String(x.operationId)); break
         case 'removeInput': editor.removeInput(p, String(x.inputId)); break
         case 'groupIntoSubItem': editor.groupIntoSubItem(p, { operationIds: (x.operationIds ?? []).map(String), name: String(x.name ?? '').trim() || 'Sub-assembly' }); break
@@ -227,7 +229,11 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   if (a === 'reports') {
     if (!b && GET) return ok({ question: 'What can I hand to someone else?', reports: reportCatalogue(ws) })
     if (b === 'product' && c && GET) {
-      const r = productReport(ws, c, asOf)
+      // TR-1: with inputs left out, the person states the share and why (it goes into the cut-off); never a silent 0%.
+      const stated = { leftOut: q.leftOut, why: q.why }
+      const need = reportNeeds(ws, c, stated, asOf)
+      if (need) return fail(400, need)
+      const r = productReport(ws, c, asOf, stated)
       const name = `${c}-v${r.product.version}`
       switch (q.format ?? 'json') {
         case 'html': return download(productReportHtml(r), 'text/html; charset=utf-8', `${name}.html`)

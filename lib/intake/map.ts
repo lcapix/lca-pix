@@ -45,6 +45,7 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     if (!items[id]) {
       items[id] = {
         id, name: String(l.fields.description ?? l.fields.name ?? id), category: 'part',
+        ...(l.fields.part_number ? { code: String(l.fields.part_number) } : {}),
         perPurchase: size ?? '1',
         prices: l.fields.unit_price !== undefined ? [{ value: String(l.fields.unit_price), perUnit: size ? 'pack' : 'piece', source: rec(`${l.ref}, price per purchase unit`) }] : [],
         factors: [],
@@ -104,6 +105,8 @@ export function odooModel(set: { boms: IntakeResult; operations?: IntakeResult; 
       const kg = p && !placeholderWeights && Number(p.fields.weight_kg) > 0 ? String(p.fields.weight_kg) : null
       items[id] = {
         id, name, category: 'part', perPurchase: '1',
+        // The company's own code: the item master's reference (Odoo's Internal Reference), when it gives one.
+        ...(p?.fields.part_number ? { code: String(p.fields.part_number) } : {}),
         prices: p ? [{ value: String(p.fields.unit_cost), perUnit: p.fields.unit ? String(p.fields.unit) : 'piece', source: rec(`${p.ref}, Cost`) }] : [],
         factors: [],
         ...(kg ? { weightKg: kg, weightSource: rec(`${p!.ref}, weight`) } : {}),

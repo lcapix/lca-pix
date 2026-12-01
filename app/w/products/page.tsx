@@ -9,12 +9,43 @@ import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
 
+const NO_CODE = 'no code in the records'
+type SortKey = 'name' | 'code' | 'cost' | 'kg'
+
+/** The list as a person sees it, as a CSV file (ID-4): one row a product, the numbers as stored. */
+function downloadCsv(rows: any[]) {
+  const q = (v: unknown) => { const t = String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t }
+  const head = ['code', 'product', 'version', 'cost_per_piece_usd', 'kg_co2e_per_piece', 'mass_kg', 'inputs_not_counted']
+  const csv = [head.join(','), ...rows.map((p) => [p.code ?? '', p.name, p.version, p.cost ?? '', p.notCounted && Number(p.kg ?? 0) === 0 ? '' : p.kg ?? '', p.massKg ?? '', p.notCounted].map(q).join(','))].join('\n') + '\n'
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+  a.download = 'products.csv'
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
 export default function ProductsPage() {
   const { data, reload, error, setError } = useWs<any>('')
   const [mode, setMode] = useState<null | 'parts-list' | 'odoo' | 'blank'>(null)
   const [form, setForm] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
-  const products: any[] = data?.products ?? []
+  const [find, setFind] = useState('')
+  const [sort, setSort] = useState<{ key: SortKey; up: boolean }>({ key: 'name', up: true })
+  const all: any[] = data?.products ?? []
+  // Search by name or code, sort by any column the header offers (ID-4).
+  const needle = find.trim().toLowerCase()
+  const products = all
+    .filter((p) => !needle || p.name.toLowerCase().includes(needle) || String(p.code ?? '').toLowerCase().includes(needle))
+    .sort((a, b) => {
+      const k = sort.key
+      const x = k === 'cost' || k === 'kg' ? Number(a[k] ?? Infinity) - Number(b[k] ?? Infinity) : String(a[k] ?? '\uffff').localeCompare(String(b[k] ?? '\uffff'), 'en', { numeric: true })
+      return sort.up ? x : -x
+    })
+  const by = (key: SortKey, label: string) => (
+    <button type="button" className="ds-link" style={{ font: 'inherit', textTransform: 'inherit', letterSpacing: 'inherit' }} onClick={() => setSort((s) => ({ key, up: s.key === key ? !s.up : true }))} aria-label={`Sort by ${label}`}>
+      {label}{sort.key === key ? (sort.up ? ' ▲' : ' ▼') : ''}
+    </button>
+  )
   // Any reading a product can be built from: stated, or answered but still asking (Odoo's BOMs always ask which of a
   // product's BOMs is in force); never one held for its columns to be confirmed, or one with nothing read.
   const files: any[] = (data?.files ?? []).filter((f: any) => f.status !== 'held' && f.state !== 'nothing read')
@@ -60,14 +91,26 @@ export default function ProductsPage() {
             {mode !== 'blank' && !files.length && <p style={{ fontSize: 12, color: 'var(--ds-text-2)', width: '100%' }}>Drop and confirm the files on Records first.</p>}
           </div>
         )}
+        {all.length > 0 && (
+          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', margin: '0 0 10px' }}>
+            <Field label="Find a product by name or code" value={find} onChange={setFind} width={260} />
+            <span style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{products.length === all.length ? `${all.length} products` : `${products.length} of ${all.length} products`}</span>
+            <Button size="small" onClick={() => downloadCsv(products)}>Download the list (CSV)</Button>
+          </div>
+        )}
         <Table
-          head={['Product', 'Version', 'Cost per piece', 'kg CO2e per piece', 'Mass', 'Not counted', '']}
+          head={[by('code', 'Code'), by('name', 'Product'), 'Version', by('cost', 'Cost per piece'), by('kg', 'kg CO2e per piece'), 'Mass', 'Not counted', '']}
           rows={products.map((p) => [
+            p.code ?? <span key="x" style={{ color: 'var(--ds-text-3)' }}>{NO_CODE}</span>,
             <Link key="n" className="ds-link" href={`/w/products/${p.id}`}>{p.name}</Link>, `v${p.version}${p.draft ? ' (draft open)' : ''}`,
-            <Num key="c" v={p.cost} unit="$" dp={4} />, <Num key="k" v={p.kg} dp={3} />, <Num key="m" v={p.massKg} unit="kg" dp={3} />,
+            // Money in cents, four places only for a per-piece amount under a dollar (LANG-4).
+            <Num key="c" v={p.cost} unit="$" dp={p.cost != null && Math.abs(Number(p.cost)) < 1 ? 4 : 2} />,
+            // Never a silent zero (TR-2): carbon with inputs left out says so instead of a 0.000 that reads as none.
+            p.notCounted && (p.kg == null || Number(p.kg) === 0) ? <span key="k" style={{ color: 'var(--ds-text-2)' }}>not counted</span> : <Num key="k" v={p.kg} dp={3} />,
+            Number(p.massKg) > 0 ? <Num key="m" v={p.massKg} unit="kg" dp={3} /> : <span key="m" style={{ color: 'var(--ds-text-3)' }}>not known</span>,
             p.notCounted ? `${p.notCounted} input${p.notCounted === 1 ? '' : 's'}` : 'nothing', p.error ?? '',
           ])}
-          empty="Drop a parts list on Records, or start a new product and build it from the Library."
+          empty={all.length ? 'No product matches that name or code.' : 'Drop a parts list on Records, or start a new product and build it from the Library.'}
         />
       </Pad>
     </>

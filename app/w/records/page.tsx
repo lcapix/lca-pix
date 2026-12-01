@@ -3,7 +3,7 @@
 // Records (stage E's drop zone): drop files, see what each was read as, answer what each asks. A document of a new
 // layout shows its reading to confirm (or correct value by value); nothing from it is used until then.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { apiRequest } from '@/lib/api-client'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
@@ -12,6 +12,14 @@ export default function RecordsPage() {
   const { data, reload, error, setError } = useWs<any>('/files')
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
+  // A source's link (LANG-1) opens the file it names, and says which record in it: /w/records?file=...&record=...
+  const [record, setRecord] = useState<string | null>(null)
+  const linked = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('file')
+  useEffect(() => {
+    if (!linked || !data?.files) return
+    const f = [...data.files].reverse().find((x: any) => x.name === linked)
+    if (f) { setOpen(f.id); setRecord(new URLSearchParams(window.location.search).get('record')) }
+  }, [linked, data?.files])
   const drop = async (files: FileList | null) => {
     if (!files?.length) return
     setBusy(true)
@@ -67,6 +75,7 @@ export default function RecordsPage() {
           ])}
           empty="No files yet. Drop the first one above."
         />
+        {open && record && <p role="note" style={{ fontSize: 13, margin: '16px 0 0' }}>The record the source names: <span className="ds-mono">{record}</span></p>}
         {open && <FilePanel id={open} onDone={reload} key={open} />}
         <Coverage key={`c${files.length}${waiting}`} />
         <Ties key={`t${files.length}${waiting}`} />

@@ -107,6 +107,146 @@ async function site() {
   })
 }
 
+/** SAP's sandbox pulled twice (ID-6: the second says what was unchanged), then the products built from it (MOD-1). */
+async function sap() {
+  await go('/w/records')
+  const said = page.getByRole('status').filter({ hasText: /SAP entit/ })
+  const pull = async (name) => {
+    await page.getByRole('button', { name: 'Pull from SAP' }).click()
+    await said.or(page.locator('.ds-callout[role=alert]')).first().waitFor({ timeout: 1500000 })
+    await shot(name, { said: (await said.count()) ? (await said.first().innerText()).trim() : null, problem: await problem() })
+  }
+  await pull('first pull from SAP')
+  await pull('second pull from SAP')
+  await go('/w/products')
+  const build = page.getByRole('button', { name: /^From SAP/ })
+  await build.waitFor({ timeout: 120000 })
+  await build.click()
+  await page.locator('tr', { hasText: 'FIN228' }).or(page.locator('.ds-callout[role=alert]')).first().waitFor({ timeout: 1500000 })
+  const fin = page.locator('tr', { hasText: 'FIN228' }).first()
+  await shot('products from SAP', { fin228: (await fin.count()) ? (await fin.innerText()).replace(/\s+/g, ' ') : null, problem: await problem() })
+}
+
+/** Products from the Odoo workbook's tabs, then the list (code, search, sort, CSV) and the Table's page. */
+async function products() {
+  await go('/w/records')
+  if (!(await page.locator('tr', { hasText: 'odoo-demo-exports-as-tabs.xlsx' }).count())) await page.locator('[data-testid=drop-input]').setInputFiles([BOOK])
+  await page.locator('tr', { hasText: 'odoo-demo-exports-as-tabs.xlsx › work_center_time_logs.csv' }).first().waitFor({ timeout: 120000 })
+  await go('/w/products')
+  if (!(await page.getByRole('link', { name: 'Table', exact: true }).count())) {
+    await page.getByRole('button', { name: 'From BOMs and routings' }).click()
+    const pick = async (label, tab) => {
+      const sel = page.locator('label', { hasText: label }).locator('select')
+      await sel.selectOption(await sel.locator('option', { hasText: `› ${tab}.csv` }).getAttribute('value'))
+    }
+    await pick('BOMs', 'bills_of_materials'); await pick('Operations', 'operations'); await pick('Work centre rates', 'work_centers'); await pick('Item prices', 'products')
+    await page.getByRole('button', { name: 'Make the product' }).click()
+    await page.getByRole('link', { name: 'Table', exact: true }).waitFor({ timeout: 120000 })
+  }
+  await shot('product list with codes', { rows: (await page.locator('tbody tr').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ')) })
+  await page.getByLabel('Find a product by name or code').fill('FURN_96')
+  await shot('product list searched by code', { rows: (await page.locator('tbody tr').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ')) })
+  await page.getByLabel('Find a product by name or code').fill('')
+  await page.getByRole('button', { name: 'Sort by Cost per piece' }).click()
+  await page.getByRole('button', { name: 'Sort by Cost per piece' }).click()
+  await shot('product list by cost, highest first', { rows: (await page.locator('tbody tr').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ')) })
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download the list (CSV)' }).click()])
+  const csv = fs.readFileSync(await download.path(), 'utf8')
+  fs.writeFileSync(path.join(OUT, 'products.csv'), csv)
+  log.steps.push({ name: 'product list as CSV', file: 'products.csv', lines: csv.trim().split('\n').slice(0, 3) })
+  await page.getByRole('link', { name: 'Table', exact: true }).click()
+  await page.locator('[data-testid=how-sure]').waitFor({ timeout: 120000 })
+  await productTabs('Table')
+}
+
+/** A product's page: its title, header, Results with its questions, Drivers and Recipe. */
+async function productTabs(name) {
+  await page.waitForTimeout(800)
+  await shot(`${name}: header`, { title: await page.title(), header: await text('header.ds-header') })
+  await page.getByRole('tab', { name: 'Results' }).click()
+  await page.waitForTimeout(500)
+  const q = page.locator('[data-testid=questions]')
+  await shot(`${name}: results and questions`, { questions: (await q.count()) ? (await q.innerText()).replace(/\s+/g, ' ') : null })
+  if (await q.count()) {
+    await q.getByRole('button', { name: 'Answer' }).first().click()
+    await page.locator('[data-testid=draft-bar]').waitFor({ timeout: 60000 })
+    await shot(`${name}: a question answered, in the draft`, { draft: await text('[data-testid=draft-bar]'), questions: (await q.count()) ? (await q.innerText()).replace(/\s+/g, ' ').slice(0, 300) : 'none left' })
+    await page.getByRole('button', { name: 'Discard' }).click()
+    await page.waitForTimeout(800)
+  }
+  await page.getByRole('tab', { name: 'Drivers' }).click()
+  await page.waitForTimeout(500)
+  await shot(`${name}: drivers`, { rows: (await page.locator('tbody tr').allInnerTexts()).slice(0, 8).map((r) => r.replace(/\s+/g, ' ')) })
+  await page.getByRole('tab', { name: 'Recipe' }).click()
+  await page.waitForTimeout(500)
+  await shot(`${name}: recipe`, { recipe: (await page.locator('main, body').first().innerText()).split('Recipe').pop().replace(/\s+/g, ' ').slice(0, 700) })
+}
+
+/** SAP's own files (pulled earlier) dropped on a fresh company, products built, Bike R10's page and a source link. */
+async function sapFiles(dir) {
+  await go('/w/records')
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => path.join(dir, f))
+  if (!(await page.locator('tr', { hasText: 'A_BillOfMaterialItem' }).count())) {
+    for (const f of files) {
+      await page.locator('[data-testid=drop-input]').setInputFiles([f])
+      await page.locator('tr', { hasText: path.basename(f) }).first().waitFor({ timeout: 600000 })
+    }
+  }
+  await go('/w/products')
+  const build = page.getByRole('button', { name: /^From SAP/ })
+  if (!(await page.getByRole('link', { name: 'Bike R10', exact: true }).count())) {
+    await build.click()
+    await page.getByRole('link', { name: 'Bike R10', exact: true }).waitFor({ timeout: 1500000 })
+  }
+  await page.getByLabel('Find a product by name or code').fill('R10')
+  await shot('SAP products searched', { rows: (await page.locator('tbody tr').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ')) })
+  await page.getByRole('link', { name: 'Bike R10', exact: true }).click()
+  await page.locator('[data-testid=how-sure]').waitFor({ timeout: 120000 })
+  await productTabs('Bike R10')
+  await page.getByRole('tab', { name: 'Drivers' }).click()
+  const link = page.locator('tbody a.ds-link').first()
+  const label = await link.innerText()
+  await link.click()
+  await page.getByTestId('file-panel').waitFor({ timeout: 120000 })
+  await shot('a source link opens its record', { label, note: (await page.locator('[role=note]').count()) ? await text('[role=note]') : null, file: await text('[data-testid=file-panel] h2') })
+}
+
+/** Reports for one product (TR-1, TR-5): the catalogue's state, the left-out statement, and the PACT export. */
+async function reports(name) {
+  await go('/w/reports')
+  const row = (t) => page.locator('tr', { hasText: t }).first()
+  await row(`${name}: carbon and cost`).waitFor({ timeout: 120000 })
+  await shot('reports catalogue', { header: await text('header.ds-header'), report: (await row(`${name}: carbon and cost`).innerText()).replace(/\s+/g, ' '), pact: (await row(`${name}: PACT`).innerText()).replace(/\s+/g, ' ') })
+  await row(`${name}: carbon and cost`).getByRole('button', { name: 'State what is left out' }).click()
+  const form = page.locator('[data-testid=left-out-report]')
+  await form.getByLabel('Share of the footprint left out %').fill('2')
+  await form.getByLabel(/^Why/).fill('no supplier figures for the bought parts yet')
+  const [dl] = await Promise.all([page.waitForEvent('download'), form.getByRole('button', { name: 'JSON' }).click()])
+  const rep = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'))
+  fs.writeFileSync(path.join(OUT, 'product-report.json'), JSON.stringify(rep, null, 2))
+  await shot('product report stated and downloaded', { cutOff: rep.goalAndScope?.cutOff ?? null, notCounted: rep.interpretation?.notCounted?.length ?? null })
+  await row(`${name}: PACT`).getByRole('button', { name: 'Export' }).click()
+  const pact = page.locator('[data-testid=pact-export]')
+  await pact.getByRole('button', { name: 'Check and make it' }).click()
+  await page.waitForTimeout(1500)
+  await shot('PACT asks first', { asked: (await pact.innerText()).replace(/\s+/g, ' ').slice(0, 900) })
+  await pact.getByLabel('Fossil carbon in one piece (kg C)').fill('0')
+  await pact.getByLabel('IPCC report(s), e.g. AR6').fill('AR6')
+  await pact.getByLabel('Standards followed, e.g. ISO14067').fill('ISO14067')
+  await pact.getByLabel('Share left out % (if inputs are not counted)').fill('2')
+  await pact.getByLabel('Why they are left out').fill('no supplier figures for the bought parts yet')
+  await pact.getByRole('button', { name: 'Check and make it' }).click()
+  await page.waitForTimeout(1500)
+  const got = pact.getByRole('button', { name: 'Download JSON' })
+  let doc = null
+  if (await got.count()) {
+    const [d] = await Promise.all([page.waitForEvent('download'), got.click()])
+    doc = JSON.parse(fs.readFileSync(await d.path(), 'utf8'))
+    fs.writeFileSync(path.join(OUT, 'pact.json'), JSON.stringify(doc, null, 2))
+  }
+  await shot('PACT made', { text: (await pact.innerText()).replace(/\s+/g, ' ').slice(0, 500), productIds: doc?.productIds ?? null, id: doc?.id ?? null, exempted: doc?.pcf?.exemptedEmissionsPercent ?? null })
+}
+
 /** The grid region set where the Site warning says (Books, Carbon), the year run, then Site, Reports and Readiness agree. */
 async function region(code) {
   await go('/books/carbon')
@@ -142,6 +282,10 @@ async function region(code) {
 try {
   await signIn()
   if (STEPS.has('site')) await site()
+  if (STEPS.has('sap')) await sap()
+  if (STEPS.has('products')) await products()
+  if (STEPS.has('sapfiles')) await sapFiles(arg('files'))
+  if (STEPS.has('reports')) await reports(arg('product', 'Table'))
   if (arg('region')) await region(arg('region'))
 } catch (e) {
   log.error = String(e?.stack ?? e)

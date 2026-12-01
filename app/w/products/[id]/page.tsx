@@ -7,7 +7,7 @@
 
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Button, Segmented, Tabs } from '@/components/lcapix/ds'
 import { TreeCanvas } from '@/components/lcapix/case/tree-canvas'
 import { Field, Num, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
@@ -26,6 +26,8 @@ export default function ProductPage() {
     try { setData(await ws.post(`/products/${id}${path}`, { ...body, rev: data?.product?.revision })); setError(null) } catch (e: any) { setError(e.message) } finally { setBusy(false) }
   }
   const edit = (action: string, args: Record<string, unknown>) => act('/edit', { action, args })
+  // The browser tab names the product (UI-2).
+  useEffect(() => { if (data?.product?.name) document.title = `${data.product.name} · LCAPIX` }, [data?.product?.name])
   if (!data) return <Pad><Problem error={error} /></Pad>
   const { saved, draft } = data.answer
   const shown = draft ?? saved
@@ -36,14 +38,17 @@ export default function ProductPage() {
     <>
       <Question q={data.question} actions={<Link className="ds-link" href="/w/reports">Reports</Link>}>
         <div style={{ display: 'flex', gap: 32, alignItems: 'baseline', flexWrap: 'wrap' }}>
-          <span><Num v={saved.cost} unit="$" dp={4} big /> <span style={{ color: 'var(--ds-text-2)' }}>per piece</span></span>
-          <span><Num v={saved.kg} unit="kg CO2e" dp={3} big /></span>
-          <span style={{ color: 'var(--ds-text-2)' }}>mass <Num v={saved.massKg} unit="kg" dp={3} />; {data.notCounted.length ? `${data.notCounted.length} input(s) not counted (Results says why)` : 'everything counted'}; {data.product.name}, v{data.versions.length}</span>
+          <span><Num v={saved.cost} unit="$" dp={cents(saved.cost)} big /> <span style={{ color: 'var(--ds-text-2)' }}>per piece</span></span>
+          {/* Never a silent zero (TR-2): no carbon counted with inputs left out reads "not counted", not 0.000. */}
+          {data.notCounted.length && Number(saved.kg) === 0
+            ? <span><span style={{ fontSize: 28, fontWeight: 700 }}>Not counted</span> <span style={{ color: 'var(--ds-text-2)' }}>kg CO2e: {data.notCounted.length} input{data.notCounted.length === 1 ? '' : 's'} with no factor</span></span>
+            : <span><Num v={saved.kg} unit="kg CO2e" dp={3} big />{data.notCounted.length ? <span style={{ color: 'var(--ds-text-2)' }}> counted so far</span> : null}</span>}
+          <span style={{ color: 'var(--ds-text-2)' }}>mass {Number(saved.massKg) > 0 ? <Num v={saved.massKg} unit="kg" dp={3} /> : 'not known (no weights in the records)'}; {data.notCounted.length ? `${data.notCounted.length} input${data.notCounted.length === 1 ? '' : 's'} not counted (Results says why)` : 'everything counted'}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}</span>
         </div>
         <p style={{ margin: '8px 0 0', fontSize: 13 }} data-testid="how-sure">
           <strong>How sure: </strong>
           {data.howSure.shares.filter((s: any) => Number(s.share) > 0).map((s: any) => `${s.share}% on ${s.rule} figures`).join(', ') || 'no carbon counted yet'}
-          {data.howSure.notCounted.count ? `; ${data.howSure.notCounted.count} input(s) not counted (${data.howSure.notCounted.massKg} kg)` : ''}.
+          {data.howSure.notCounted.count ? `; ${data.howSure.notCounted.count} input${data.howSure.notCounted.count === 1 ? '' : 's'} not counted${Number(data.howSure.notCounted.massKg) > 0 ? ` (${data.howSure.notCounted.massKg} kg)` : ''}` : ''}.
           {data.howSure.improveFirst && <> <strong>Improve first:</strong> {data.howSure.improveFirst.input}{data.howSure.improveFirst.under ? ` (in ${data.howSure.improveFirst.under})` : ''}: {data.howSure.improveFirst.why}.</>}
         </p>
       </Question>
@@ -52,7 +57,7 @@ export default function ProductPage() {
         {draft && (
           <div className="ds-callout ds-callout--info" style={{ marginBottom: 12, alignItems: 'center' }} data-testid="draft-bar">
             <span style={{ flex: 1 }}>
-              <strong>Draft, not saved: </strong>{data.product.draft.length} change(s). Before <Num v={saved.cost} unit="$" dp={4} /> and <Num v={saved.kg} unit="kg" dp={3} />; after <Num v={draft.cost} unit="$" dp={4} /> and <Num v={draft.kg} unit="kg" dp={3} />.
+              <strong>Draft, not saved: </strong>{data.product.draft.length} change(s). Before <Num v={saved.cost} unit="$" dp={cents(saved.cost)} /> and <Num v={saved.kg} unit="kg" dp={3} />; after <Num v={draft.cost} unit="$" dp={cents(draft.cost)} /> and <Num v={draft.kg} unit="kg" dp={3} />.
               <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>{data.product.draft.join('; ')}</span>
             </span>
             <Field value={note} onChange={setNote} placeholder="What changed (optional)" width={220} />
@@ -66,9 +71,9 @@ export default function ProductPage() {
         <div style={{ marginTop: 16 }}>
           {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} onMoved={(nodeId, pos) => ws.post(`/products/${id}/positions`, { nodeId, ...pos }).catch((e) => setError(e.message))} />}
           {tab === 'drivers' && <Drivers shown={shown} busy={busy} edit={edit} />}
-          {tab === 'results' && <><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} /></>}
-          {tab === 'recipe' && <Recipe ex={data.explosion} />}
-          {tab === 'history' && <Table head={['Version', 'Saved', 'Cost per piece', 'kg CO2e', 'What changed']} rows={[...data.versions].reverse().map((v: any) => [`v${v.version}`, new Date(v.savedAt).toLocaleString(), <Num key="c" v={v.cost} unit="$" dp={4} />, <Num key="k" v={v.kg} dp={3} />, v.note])} />}
+          {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} /></>}
+          {tab === 'recipe' && <Recipe ex={data.explosion} name={data.product.name} />}
+          {tab === 'history' && <Table head={['Version', 'Saved', 'Cost per piece', 'kg CO2e', 'What changed']} rows={[...data.versions].reverse().map((v: any) => [`v${v.version}`, when(v.savedAt), <Num key="c" v={v.cost} unit="$" dp={4} />, <Num key="k" v={v.kg} dp={3} />, v.note])} />}
         </div>
       </Pad>
     </>
@@ -98,7 +103,7 @@ function AsMade({ data, shown, busy, edit, onMoved }: { data: any; shown: any; b
       </div>
       <aside className="ds-card ds-card-pad" style={{ alignSelf: 'start' }}>
         {op ? (
-          <OperationEditor key={op.id} op={op} ops={ops} library={data.library} result={shown.operations.find((o: any) => o.operationId === op.id)} busy={busy} edit={edit} />
+          <OperationEditor key={op.id} op={op} ops={ops} library={data.library} result={findOperation(shown, op.id)} productName={madeBy(data.model, op.id) ?? data.product.name} busy={busy} edit={edit} />
         ) : (
           <>
             <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>Add an operation</h3>
@@ -130,7 +135,36 @@ function AsMade({ data, shown, busy, edit, onMoved }: { data: any; shown: any; b
   )
 }
 
-function OperationEditor({ op, ops, library, result, busy, edit }: { op: any; ops: any[]; library: any[]; result: any; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void }) {
+/** What an operation's recipe makes: the product, or a made part inside it (its quantities are per one of that). */
+function madeBy(model: any, opId: string): string | null {
+  const r: any = Object.values(model.recipes).find((x: any) => x.operations.some((o: any) => o.id === opId))
+  return r ? model.items[r.itemId]?.name ?? null : null
+}
+
+/** An operation's result anywhere in the product, a made part's included. */
+function findOperation(res: any, id: string): any {
+  for (const o of res.operations) {
+    if (o.operationId === id) return o
+    for (const i of o.inputs) if (i.made) { const f = findOperation(i.made, id); if (f) return f }
+  }
+  return null
+}
+
+/** Money in cents; four places only for an amount under a dollar a piece (LANG-4). */
+const cents = (v: unknown) => (v != null && Math.abs(Number(v)) < 1 ? 4 : 2)
+/** Inputs with nothing counted anywhere inside a result, its made parts' included (TR-2). */
+const uncountedIn = (res: any): number => res.notCounted.length + res.operations.reduce((n: number, o: any) => n + o.inputs.reduce((m: number, i: any) => m + (i.made ? uncountedIn(i.made) : 0), 0), 0)
+
+/** One date format on every screen (LANG-4): 1 Dec 2026, 17:04. */
+const when = (iso: string) => { const d = new Date(iso); return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` }
+
+/** A source in words, its record behind the link when it has one (LANG-1). */
+function SourceLink({ s }: { s: any }) {
+  if (!s) return null
+  return s.url ? <a className="ds-link" href={s.url} title="Open the record this was read from">{s.label}</a> : <>{s.label}</>
+}
+
+function OperationEditor({ op, ops, library, result, productName, busy, edit }: { op: any; ops: any[]; library: any[]; result: any; productName: string; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void }) {
   const [name, setName] = useState(op.name)
   const [seq, setSeq] = useState(String(op.seq))
   const [add, setAdd] = useState({ itemId: '', quantity: '', unit: '' })
@@ -153,10 +187,11 @@ function OperationEditor({ op, ops, library, result, busy, edit }: { op: any; op
               <span>{i.label}</span>
               <span><Num v={r?.kg} dp={3} trace={r?.trace} /> kg</span>
             </div>
+            {/* LANG-6: each quantity per one product, in its own unit; the record's per-batch figure is in its source. */}
             <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 4 }}>
-              <Field value={qty[i.id] ?? (i.quantity ?? '')} onChange={(v) => setQty({ ...qty, [i.id]: v })} width={80} placeholder="not known" />
-              <span style={{ fontSize: 12, alignSelf: 'center' }}>{i.unit}</span>
-              <Button size="small" busy={busy} disabled={qty[i.id] == null || qty[i.id] === (i.quantity ?? '')} onClick={() => edit('setQuantity', { inputId: i.id, quantity: qty[i.id] })}>Set</Button>
+              <Field value={qty[i.id] ?? (r?.quantity ?? '')} onChange={(v) => setQty({ ...qty, [i.id]: v })} width={80} placeholder="not known" />
+              <span style={{ fontSize: 12, alignSelf: 'center' }}>{i.unit} per {productName}</span>
+              <Button size="small" busy={busy} disabled={qty[i.id] == null || qty[i.id] === (r?.quantity ?? '')} onClick={() => edit('setQuantity', { inputId: i.id, quantity: qty[i.id], perOne: true })}>Set</Button>
               <select className="ds-input" style={{ width: 110 }} value="" onChange={(e) => e.target.value && edit('moveInput', { inputId: i.id, operationId: e.target.value })}>
                 <option value="">Move to...</option>
                 {ops.filter((o) => o.id !== op.id).map((o) => <option key={o.id} value={o.id}>{o.seq} {o.name}</option>)}
@@ -189,13 +224,15 @@ function Drivers({ shown, busy, edit }: { shown: any; busy: boolean; edit: (a: s
   const rows = shown.operations.flatMap((o: any) => o.inputs.map((i: any) => ({ op: `${o.seq} ${o.name}`, ...i })))
   return (
     <Table
-      head={['Operation', 'Input', 'Quantity', '', 'Cost $', 'kg CO2e', 'Price from', 'Factor from']}
+      head={['Operation', 'Input', 'Quantity per piece', '', 'Cost', 'kg CO2e', 'Price from', 'Factor from']}
       rows={rows.map((i: any) => [
         i.op, i.label,
         <span key="q" style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><Field value={qty[i.inputId] ?? (i.quantity ?? '')} onChange={(v) => setQty({ ...qty, [i.inputId]: v })} width={80} placeholder="not known" /> {i.unit}</span>,
-        <Button key="s" size="small" busy={busy} disabled={qty[i.inputId] == null || qty[i.inputId] === (i.quantity ?? '')} onClick={() => edit('setQuantity', { inputId: i.inputId, quantity: qty[i.inputId] })}>Set</Button>,
-        <Num key="c" v={i.cost} dp={4} trace={i.trace} />, <Num key="k" v={i.kg} dp={4} trace={i.trace} />,
-        i.price?.source?.label ?? <span style={{ color: 'var(--ds-text-3)' }}>{i.notCounted?.join('; ') || 'none'}</span>, i.factor ? `${i.factor.source.label} (${i.factor.rule})` : <span style={{ color: 'var(--ds-text-3)' }}>none</span>,
+        <Button key="s" size="small" busy={busy} disabled={qty[i.inputId] == null || qty[i.inputId] === (i.quantity ?? '')} onClick={() => edit('setQuantity', { inputId: i.inputId, quantity: qty[i.inputId], perOne: true })}>Set</Button>,
+        <Num key="c" v={i.cost} unit="$" dp={cents(i.cost)} trace={i.trace} />,
+        // A made part whose own inputs are not counted shows that, never a 0 (TR-2).
+        i.made && uncountedIn(i.made) && Number(i.kg ?? 0) === 0 ? <span key="k" style={{ color: 'var(--ds-text-2)' }}>not counted ({uncountedIn(i.made)} input{uncountedIn(i.made) === 1 ? '' : 's'})</span> : <Num key="k" v={i.kg} dp={4} trace={i.trace} />,
+        i.price?.source ? <SourceLink key="p" s={i.price.source} /> : <span key="p" style={{ color: 'var(--ds-text-3)' }}>{i.notCounted?.join('; ') || 'none'}</span>, i.factor ? <span key="f"><SourceLink s={i.factor.source} /> ({i.factor.rule})</span> : <span key="f" style={{ color: 'var(--ds-text-3)' }}>none</span>,
       ])}
       empty="No inputs yet: add operations and what they use on As made."
     />
@@ -226,17 +263,71 @@ function Results({ r, notCounted }: { r: any; notCounted: any[] }) {
         <Table head={['Cost category', '$']} rows={Object.entries(r.costByCategory).map(([k, v]) => [k, <Num key="c" v={v as string} dp={4} />])} />
       </div>
       <Table head={['Not counted', 'In', 'Mass kg', 'Why']} rows={notCounted.map((i: any) => [i.label, i.under ?? 'the product', i.massKg ?? '', i.why])} empty="Everything in the recipe is counted." />
-      {r.questions.length > 0 && <Table head={['Open question']} rows={r.questions.map((q: string) => [q])} />}
+
     </div>
   )
 }
 
-function Recipe({ ex }: { ex: any }) {
+/** LANG-7: what one product is made of (components only; time and energy are on Drivers) and the BOM it comes from. */
+function Recipe({ ex, name }: { ex: any; name: string }) {
   if (!ex) return <p>The recipe cannot be exploded for this date.</p>
+  const b = ex.bom
+  const facts: Array<[string, string]> = b ? [
+    ['BOM', b.version], ...(b.validFrom ? [['Valid from', new Date(`${b.validFrom}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })] as [string, string]] : []),
+    ['Base quantity', `${Number(b.baseQuantity).toLocaleString('en-US')} (the BOM's quantities are for this many)`], ...(b.plant ? [['Plant', b.plant] as [string, string]] : []),
+    ['Levels', `${b.levels} (${b.levels === 1 ? 'no made parts inside' : `${b.levels - 1} level${b.levels === 2 ? '' : 's'} of made parts inside`})`],
+  ] : []
   return (
     <>
-      <p style={{ fontSize: 14 }}><strong>{ex.pieces}</strong> pieces in <strong>{ex.purchases}</strong> purchases.</p>
-      <Table head={['Item', 'Quantity', 'Unit', 'Pieces per purchase']} rows={ex.rows.map((r: any) => [r.name, r.quantity, r.unit, r.piecesPerPurchase ?? 'not known'])} />
+      {facts.length > 0 && <Table head={['', '']} rows={facts.map(([k, v]) => [k, v])} />}
+      <p style={{ fontSize: 14 }}>One {name}: <strong>{Number(ex.pieces).toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong> pieces in <strong>{Number(ex.purchases).toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong> purchases{ex.byQuantity ? `, and ${ex.byQuantity} component${ex.byQuantity === 1 ? '' : 's'} by weight, length or volume` : ''}.</p>
+      <Table head={['Component', 'Code', 'Quantity', 'Unit', 'Pieces per purchase']} rows={ex.rows.map((r: any) => [r.name, r.code ?? '', Number(r.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 }), r.unit, r.byQuantity ? '' : r.piecesPerPurchase ?? 'not known'])} />
     </>
   )
+}
+
+/**
+ * The product's open questions as questions with an answer (LANG-2), never ids: which operation uses an input the
+ * record placed nowhere (moving it there answers it; keeping it where it is too), and how much of an input goes in.
+ */
+function Questions({ data, shown, busy, edit }: { data: any; shown: any; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void }) {
+  const [pick, setPick] = useState<Record<string, string>>({})
+  const inputs = new Map<string, { i: any; recipeId: string; op: any }>()
+  const walk = (res: any) => { for (const o of res.operations) for (const i of o.inputs) { inputs.set(i.inputId, { i, recipeId: res.recipeId, op: o }); if (i.made) walk(i.made) } }
+  walk(shown)
+  const asked = [...new Set<string>(shown.questions)]
+  if (!asked.length) return null
+  const rows = asked.map((q) => {
+    const at = q.indexOf(':'), kind = q.slice(0, at), ref = q.slice(at + 1)
+    const x = inputs.get(ref)
+    const item = data.model.items[ref]
+    if (kind === 'allocate' && x) {
+      const ops = data.model.recipes[x.recipeId]?.operations ?? []
+      return [
+        `Which operation uses ${x.i.label}? The record names none, so it is counted at ${x.op.seq} ${x.op.name} for now.`,
+        <span key="a" style={{ display: 'inline-flex', gap: 6 }}>
+          <select className="ds-input" aria-label={`Operation for ${x.i.label}`} value={pick[ref] ?? x.op.operationId} onChange={(e) => setPick({ ...pick, [ref]: e.target.value })}>
+            {ops.map((o: any) => <option key={o.id} value={o.id}>{o.seq} {o.name}</option>)}
+          </select>
+          <Button size="small" busy={busy} onClick={() => edit('moveInput', { inputId: ref, operationId: pick[ref] ?? x.op.operationId })}>Answer</Button>
+        </span>,
+      ]
+    }
+    if (kind === 'quantity' && x) return [`How much ${x.i.label} goes into one ${data.product.name}?`, <QuantityAnswer key="q" unit={x.i.unit} busy={busy} onSet={(v) => edit('setQuantity', { inputId: ref, quantity: v, perOne: true })} />]
+    if (kind === 'pack' && item) return [`How many pieces come in one pack of ${item.name}?`, 'answer it on Records, on the parts list that names the pack']
+    if (kind === 'weight' && item) return [`What does one ${item.name} weigh?`, 'add its weight in the Library, or drop its spec sheet on Records']
+    return [`A question about ${x?.i.label ?? item?.name ?? 'an input'}`, '']
+  })
+  return (
+    <div style={{ marginBottom: 24 }} data-testid="questions">
+      <strong style={{ fontSize: 14 }}>{asked.length} question{asked.length === 1 ? '' : 's'} for you</strong>
+      <Table head={['Question', 'Answer']} rows={rows} />
+      <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>An answer goes in the draft, shown before and after; Save keeps it.</p>
+    </div>
+  )
+}
+
+function QuantityAnswer({ unit, busy, onSet }: { unit: string; busy: boolean; onSet: (v: string) => void }) {
+  const [v, setV] = useState('')
+  return <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Field value={v} onChange={setV} width={80} placeholder="quantity" /> {unit} <Button size="small" busy={busy} disabled={!v.trim()} onClick={() => onSet(v.trim())}>Answer</Button></span>
 }

@@ -47,9 +47,20 @@ export function sapEntities(results: IntakeResult[]): Record<string, Lines> {
   return out
 }
 
-const rec = (l: Lines[number], what: string): Source => ({
-  label: `SAP ${l.ref}, ${what}${l.fields.__converted_from ? ` (converted from ${l.fields.__converted_from})` : ''}`, kind: 'record',
-})
+/**
+ * Where a SAP value was read, in plain words (LANG-1): "SAP standard price, material RM120, plant 1010: 1.25 EUR per 1 PC".
+ * The technical record (the file and the record's place in it) is behind the link, never in the words.
+ */
+const rec = (l: Lines[number], what: string): Source => {
+  const file = l.ref.includes(' ') ? l.ref.slice(0, l.ref.lastIndexOf(' ')) : l.ref
+  return {
+    label: `SAP ${what}${l.fields.__converted_from ? ` (converted from ${l.fields.__converted_from})` : ''}`,
+    url: `/w/records?file=${encodeURIComponent(file)}&record=${encodeURIComponent(l.ref)}`,
+    kind: 'record',
+  }
+}
+/** What SAP's standard value key SAP1 (normal production) calls its first three values (LANG-6). */
+const SAP1_VALUES: Record<number, string> = { 1: 'setup', 2: 'machine time', 3: 'labour time' }
 const str = (v: unknown) => (v == null ? '' : String(v).trim())
 const kg = (w: unknown, unit: unknown) => {
   const u = str(unit).toUpperCase(), n = Number(w)
@@ -81,8 +92,8 @@ export function sapModel(e: Record<string, Lines>): { model: Model; notes: strin
     const p = products.get(id)
     const w = p ? kg(p.fields.NetWeight ?? p.fields.GrossWeight, p.fields.WeightUnit) : null
     items[id] = {
-      id, name: name.get(id) || fallbackName || id, category: madeBy.has(id) ? 'made' : 'part', perPurchase: '1',
-      ...(w ? { weightKg: w.toFixed(), weightSource: rec(p!, `net weight ${p!.fields.NetWeight ?? p!.fields.GrossWeight} ${p!.fields.WeightUnit}`) } : {}),
+      id, name: name.get(id) || fallbackName || id, code: id, category: madeBy.has(id) ? 'made' : 'part', perPurchase: '1',
+      ...(w ? { weightKg: w.toFixed(), weightSource: rec(p!, `material ${id}: net weight ${p!.fields.NetWeight ?? p!.fields.GrossWeight} ${p!.fields.WeightUnit}`) } : {}),
       prices: [],
       factors: [],
     }
@@ -159,16 +170,18 @@ export function sapModel(e: Record<string, Lines>): { model: Model; notes: strin
           const lot = lotOf(material, plant ?? '')
           if (!lot) { note(material, `${material} operation ${str(o.fields.Operation)} at ${label}: its setup, ${q} ${unit} per production lot (standard value key SAP1), is not counted: SAP states no costing lot size for ${material}${plant ? ` at plant ${plant}` : ''} (A_ProductPlantCosting)`); continue }
           drivers.push({
-            id: `${rid}-op${str(o.fields.Operation)}-sv${n}`, itemId: item.id, label: `${label} time`, kind: 'driver',
+            id: `${rid}-op${str(o.fields.Operation)}-sv${n}`, itemId: item.id, label: `${label} setup`, kind: 'driver',
             quantity: D(q).times(base).div(lot).toFixed(), unit: sapUnit(o.fields[`StandardWorkQuantityUnit${n}`]),
-            source: rec(o, `setup (standard value 1, key SAP1): ${q} ${unit} per production lot, over ${material}'s costing lot size of ${lot} (A_ProductPlantCosting${plant ? `, plant ${plant}` : ''})`),
+            source: rec(o, `routing of ${material}, operation ${str(o.fields.Operation)} at ${label}: setup ${q} ${unit} per production lot, spread over the costing lot size of ${lot}${plant ? ` at plant ${plant}` : ''}`),
           })
           continue
         }
+        // Named by what SAP's key says the value is: setup, machine or labour under SAP1; the company's own key by its number.
+        const what = key === 'SAP1' && SAP1_VALUES[n] ? SAP1_VALUES[n] : `time (standard value ${n})`
         drivers.push({
-          id: `${rid}-op${str(o.fields.Operation)}-sv${n}`, itemId: item.id, label: `${label} time`, kind: 'driver',
+          id: `${rid}-op${str(o.fields.Operation)}-sv${n}`, itemId: item.id, label: `${label} ${what}`, kind: 'driver',
           quantity: D(q).times(base).div(ref.gt(0) ? ref : 1).toFixed(), unit: sapUnit(o.fields[`StandardWorkQuantityUnit${n}`]),
-          source: rec(o, `standard value ${n}: ${q} ${str(o.fields[`StandardWorkQuantityUnit${n}`])} per ${ref} ${str(o.fields.OperationUnit) || 'unit'}`),
+          source: rec(o, `routing of ${material}, operation ${str(o.fields.Operation)} at ${label}: ${what} ${q} ${str(o.fields[`StandardWorkQuantityUnit${n}`])} per ${ref} ${str(o.fields.OperationUnit) || 'unit'}`),
         })
       }
       if (key && key !== 'SAP1' && drivers.length) note(material, `${material} operation ${str(o.fields.Operation)} at ${label}: standard value key ${key} is the company's own, so each standard value is counted per ${ref} ${str(o.fields.OperationUnit) || 'unit'} (a setup in it is not told apart)`)
@@ -197,7 +210,7 @@ export function sapModel(e: Record<string, Lines>): { model: Model; notes: strin
       const input: Input = {
         id: `${rid}-item${str(it.fields.BillOfMaterialItemNodeNumber)}`, itemId: itemFor(component, str(it.fields.ComponentDescription)).id, label: str(it.fields.ComponentDescription) || name.get(component) || component,
         kind: 'component', quantity: qty.toFixed(), unit: sapUnit(it.fields.BillOfMaterialItemUnit),
-        source: rec(it, `quantity ${it.fields.BillOfMaterialItemQuantity} ${str(it.fields.BillOfMaterialItemUnit)}${scrap.gt(0) ? ` with ${scrap}% component scrap` : ''} per ${base} ${str(h.fields.BOMHeaderBaseUnit)}`),
+        source: rec(it, `BOM ${bom} of ${material}${plant ? ` at plant ${plant}` : ''}, item ${str(it.fields.BillOfMaterialItemNumber) || str(it.fields.BillOfMaterialItemNodeNumber)} (${component}): ${it.fields.BillOfMaterialItemQuantity} ${str(it.fields.BillOfMaterialItemUnit)}${scrap.gt(0) ? ` with ${scrap}% component scrap` : ''} per ${base} ${str(h.fields.BOMHeaderBaseUnit)}`),
         placed: at || !routed ? 'named' : 'first-operation',
       }
       ;(at ?? first).inputs.push(input)
@@ -232,7 +245,7 @@ export function sapModel(e: Record<string, Lines>): { model: Model; notes: strin
     const price = unitPrice(v)!, base = sapUnit(products.get(it.id)?.fields.BaseUnit)
     standardPrices[it.id] = { value: price.toFixed(), per: base, currency: str(v.fields.Currency) || 'USD', ref: v.ref }
     if (made) continue
-    it.prices = [{ value: price.toFixed(), perUnit: base, source: rec(v, `standard price ${v.fields.StandardPrice} ${str(v.fields.Currency)} per ${v.fields.PriceUnitQty} ${str(products.get(it.id)?.fields.BaseUnit) || 'unit'} at valuation area ${str(v.fields.ValuationArea)}`) }]
+    it.prices = [{ value: price.toFixed(), perUnit: base, source: rec(v, `standard price, material ${it.id}, plant ${str(v.fields.ValuationArea)}: ${v.fields.StandardPrice} ${str(v.fields.Currency)} per ${v.fields.PriceUnitQty} ${str(products.get(it.id)?.fields.BaseUnit) || 'unit'}`) }]
     const others = vs.filter((x) => x !== v && unitPrice(x) && !unitPrice(x)!.eq(price))
     if (!at && order.some(Boolean)) note(it.id, `${it.id} has no standard price at plant ${order.filter(Boolean).join(', ')}, where its BOMs use it: valuation area ${str(v.fields.ValuationArea)}'s (${price.toFixed()}) is used`)
     if (others.length) note(it.id, `${it.id} is priced at valuation area ${str(v.fields.ValuationArea)} (${price.toFixed()}); its other standard prices: ${others.map((x) => `${str(x.fields.ValuationArea)} ${unitPrice(x)!.toFixed()}`).join(', ')}`)

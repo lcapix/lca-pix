@@ -17,6 +17,7 @@
  *   settings   org_settings (forecast years and case, the ITAC plant); intake's layout answers
  * A product row carries a revision; a write made from an older one is refused (WorkspaceConflict, HTTP 409).
  */
+import { clip } from '@/lib/text/clip'
 import Decimal from 'decimal.js'
 import type { PoolConnection } from '@/lib/db'
 import { keepOriginal } from '@/lib/books/document-store'
@@ -87,7 +88,7 @@ const dayBefore = (d: string) => {
 const num = (v: unknown): string | null => (v == null ? null : new Decimal(String(v)).toFixed())
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString())
 const nn = <T>(v: T | undefined): T | null => (v === undefined ? null : v)
-const sourceCols = (s: Source) => [s.label.slice(0, 255), s.url ?? null, s.kind, s.year ?? null]
+const sourceCols = (s: Source) => [clip(s.label, 255), s.url?.slice(0, 500) ?? null, s.kind, s.year ?? null]
 const sourceOf = (label: string, kind: Source['kind'], url: string | null, year: number | null): Source => ({
   label, kind, ...(url ? { url } : {}), ...(year != null ? { year: Number(year) } : {}),
 })
@@ -148,6 +149,7 @@ async function loadItems(conn: Conn, orgId: number): Promise<ItemsLoaded> {
     const perPurchase = r.per_purchase_state === 'unknown' ? null : r.per_purchase_state === 'unset' ? undefined : num(r.stock_per_purchase) ?? '1'
     const item: Item = {
       id: r.item_key, name: r.item_name, category: r.category ?? 'part',
+      ...(r.sku != null ? { code: r.sku } : {}),
       ...(perPurchase !== undefined ? { perPurchase } : {}),
       ...(r.weight_kg != null ? { weightKg: num(r.weight_kg) } : {}),
       ...(r.weight_source ? { weightSource: sourceOf(r.weight_source, r.weight_source_kind ?? 'published', r.weight_source_url, r.weight_source_year) } : {}),
@@ -472,7 +474,7 @@ function changeOf(c: any, library: Record<string, Item>): Change {
 
 /** The typed columns of one change, in the order of CHANGE_COLUMNS. */
 function changeRow(c: Change): Record<string, unknown> {
-  const src = (s: Source) => ({ source_label: s.label.slice(0, 255), source_kind: s.kind, source_url: s.url ?? null, source_year: s.year ?? null })
+  const src = (s: Source) => ({ source_label: clip(s.label, 255), source_kind: s.kind, source_url: s.url?.slice(0, 500) ?? null, source_year: s.year ?? null })
   const dated = (v: DatedValue) => ({ value: v.value, per_unit: v.perUnit, valid_from: v.validFrom ?? null, valid_to: v.validTo ?? null, ...src(v.source) })
   switch (c.kind) {
     case 'input.quantity': return { input_ref: c.inputId, quantity: c.quantity }
@@ -521,7 +523,8 @@ function itemCols(item: Item) {
   const state = item.perPurchase === null ? 'unknown' : item.perPurchase === undefined ? 'unset' : null
   const ws = item.weightSource
   return [
-    item.name.slice(0, 200), item.id.slice(0, 60), stockUnit(item), pack ? 'pack' : null, pack, state, item.category,
+    // sku is the company's own code (ID-4), never the model's key.
+    item.name.slice(0, 200), item.code ? item.code.slice(0, 60) : null, stockUnit(item), pack ? 'pack' : null, pack, state, item.category,
     item.weightKg ?? null, item.weightKg != null ? (ws?.label ?? 'not stated').slice(0, 500) : null, item.weightKg != null && ws ? ws.kind : null,
     item.weightKg != null ? ws?.url ?? null : null, item.weightKg != null ? ws?.year ?? null : null, item.material ?? null, item.recipeId ?? null,
   ]
@@ -553,7 +556,7 @@ async function insertFactor(conn: Conn, orgId: number, itemId: number, item: Ite
     conn,
     `INSERT INTO ghg_factors (org_id, activity, scope, scope3_category, unit, co2e_kg, valid_from, valid_to, source, source_url, factor_set)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, `i${itemId}f${Number(c) + n}`.slice(0, 20), scope, cat, f.perUnit.slice(0, 20), f.value, from ?? OPEN_START, f.validTo ?? null, f.source.label.slice(0, 255), f.source.url ?? null, f.source.label.slice(0, 120)],
+    [orgId, `i${itemId}f${Number(c) + n}`.slice(0, 20), scope, cat, f.perUnit.slice(0, 20), f.value, from ?? OPEN_START, f.validTo ?? null, clip(f.source.label, 255), f.source.url?.slice(0, 500) ?? null, clip(f.source.label, 120)],
   )
   await conn.query(`INSERT INTO item_factors (org_id, item_id, factor_id, rule, source_kind, source_year) VALUES (?, ?, ?, ?, ?, ?)`, [orgId, itemId, factorId, f.rule, f.source.kind, f.source.year ?? null])
 }
