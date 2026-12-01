@@ -21,6 +21,7 @@ import { withBooks } from '@/lib/ledger/books'
 import { addInitiative } from '@/lib/projects/initiatives'
 import { listOriginals } from '@/lib/books/document-store'
 import { readiness } from '@/lib/checks/readiness'
+import { filePulled, pulledSaid } from '@/lib/workspace/sap-pull'
 
 const ROOT = process.cwd()
 const CORPUS = process.env.ANSWERS_CORPUS_DIR ?? path.resolve(ROOT, '..', 'corpus')
@@ -503,15 +504,24 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     expect(pulled).toHaveLength(12)
     for (const p of pulled) expect(p.records, p.entity).toBe((docs.get(p.entity).d?.results ?? docs.get(p.entity).value).length)
     expect(pulled.find((p) => p.entity === 'A_Product')!.pages).toBe(Math.floor(42 / 7) + 1)
-    const ids: string[] = []
-    for (const p of pulled) {
-      const res = await request(ctx, { method: 'POST', path: ['files'], file: { buf: Buffer.from(JSON.stringify(p.document)), name: p.fileName } })
-      expect(res.status, JSON.stringify(res.json)).toBe(200)
-      ids.push((res.json as any).file.id)
-    }
+    // Filed as the route files them: each entity a file, in one go.
+    const refused = (res: ApiResponse): never => { throw new Error(JSON.stringify(res.json)) }
+    const first = await filePulled((q) => request(ctx, q), pulled, refused)
+    expect(first.map((f) => f.state)).toEqual(Array(12).fill('new'))
+    const ids = first.map((f) => (f.file as any).id as string)
     const built = ok(await call(ctx, 'POST', '/products', { from: 'sap', files: ids })).products
     expect(built.map((p: any) => p.name).sort()).toEqual(['Desk Combination', 'Drawer', 'Plastic Laminate', 'Table', 'Table Kit'])
     expect(r(built.find((p: any) => p.name === 'Table').cost, 2)).toBe('123.00')
+    // ID-6: the same pull again takes nothing twice and refuses nothing; it says every entity is unchanged.
+    const again = await filePulled((q) => request(ctx, q), await pullSap({ baseUrl: 'https://sap.example.test', auth: { kind: 'basic', user: 'COMM', password: 'x' }, paths: { WorkCenterHeader: '/sap/opu/odata4/WorkCenterHeader' } }, { pageSize: 7, fetch: sapServer }), refused)
+    expect([again.map((f) => f.state), again.map((f) => (f.file as any).id)]).toEqual([Array(12).fill('unchanged'), ids])
+    expect(pulledSaid(again)).toMatch(/^12 SAP entities pulled, .* records; 12 unchanged since the last pull, not read again: /)
+    // One entity SAP now sends differently (its last order no longer planned in range): only it comes in, as a new file.
+    const orders = docs.get('A_ProductionOrder_2')
+    docs.set('A_ProductionOrder_2', { d: { results: orders.d.results.slice(0, -1) } })
+    const changed = await filePulled((q) => request(ctx, q), await pullSap({ baseUrl: 'https://sap.example.test', auth: { kind: 'basic', user: 'COMM', password: 'x' }, paths: { WorkCenterHeader: '/sap/opu/odata4/WorkCenterHeader' } }, { pageSize: 7, fetch: sapServer }), refused)
+    expect(changed.filter((f) => f.state === 'new').map((f) => f.entity)).toEqual(['A_ProductionOrder_2'])
+    expect(ok(await call(ctx, 'GET', '/files')).files.length).toBe(13)
   })
 })
 

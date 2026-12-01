@@ -126,7 +126,13 @@ export function sapModel(e: Record<string, Lines>): { model: Model; notes: strin
     if (others.length) note(m, `${m}: BOM ${said(pick)} is modelled; its other BOMs are named, not counted: ${others.map(said).join('; ')}`)
   }
   const ITEM_KEY = ['BillOfMaterialCategory', 'BillOfMaterial', 'BillOfMaterialVariant', 'BillOfMaterialVersion'] as const
-  const sameBom = (x: Lines[number], h: Lines[number]) => ITEM_KEY.every((k) => (k === 'BillOfMaterialCategory' ? cat(x) === cat(h) : k === 'BillOfMaterialVariant' ? variantOf(x) === variantOf(h) : str(x.fields[k]) === str(h.fields[k])))
+  // SAP shares one BOM number across the materials and plants it is assigned to (MOD-1: FIN228's 9 parts came in once
+  // for each of 9 headers of its number, 81 lines). An item line that names its material and plant joins only the BOM
+  // of that material and plant; a line that names neither joins by the BOM key alone, as before.
+  const sameBom = (x: Lines[number], h: Lines[number]) =>
+    ITEM_KEY.every((k) => (k === 'BillOfMaterialCategory' ? cat(x) === cat(h) : k === 'BillOfMaterialVariant' ? variantOf(x) === variantOf(h) : str(x.fields[k]) === str(h.fields[k])))
+    && (!str(x.fields.Material) || str(x.fields.Material) === str(h.fields.Material))
+    && (!plantOf(x) || !plantOf(h) || plantOf(x) === plantOf(h))
   const today = new Date().toISOString().slice(0, 10)
   for (const h of heads) {
     const material = str(h.fields.Material), bom = str(h.fields.BillOfMaterial), variant = variantOf(h), plant = plantOf(h)

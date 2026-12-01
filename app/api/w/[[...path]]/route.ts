@@ -8,6 +8,7 @@ import { withBooks } from '@/lib/ledger/books'
 import { RATE_LIMITS, enforceRateLimit } from '@/lib/rate-limit'
 import type { ApiRequest, ApiResponse } from '@/lib/workspace/api'
 import { serveWorkspace, WorkspaceConflict, WorkspaceRollback } from '@/lib/workspace/sql'
+import { filePulled, pulledSaid } from '@/lib/workspace/sap-pull'
 import { pullSap, sapConnectionFromEnv, SapPullError } from '@/lib/connectors/sap/pull'
 
 export const runtime = 'nodejs'
@@ -56,17 +57,12 @@ async function serve(request: NextRequest, method: ApiRequest['method'], params:
       const from = req.body?.from ? String(req.body.from) : undefined
       let pulled
       try { pulled = await pullSap(conn, { entities, since, from }) } catch (e) { if (e instanceof SapPullError) return bad(e.message, 502); throw e }
-      const files = await withBooks(caller.userId, caller.org.org_id, async (c) => {
-        const out: unknown[] = []
-        for (const p of pulled!) {
-          const r = await serveWorkspace(c, caller.org.org_id, caller.userId, { method: 'POST', path: ['files'], file: { buf: Buffer.from(JSON.stringify(p.document)), name: p.fileName } })
-          if (r.status !== 200) throw new WorkspaceRollback(r)
-          out.push({ entity: p.entity, records: p.records, pages: p.pages, since: p.since, from: p.from, empties: p.empties, file: (r.json as any).file })
-        }
-        return out
-      }).catch((e) => { if (e instanceof WorkspaceRollback) return e; throw e })
+      // An entity SAP sent exactly as last time is kept as it was and said, not refused (ID-6).
+      const files = await withBooks(caller.userId, caller.org.org_id, (c) =>
+        filePulled((r) => serveWorkspace(c, caller.org.org_id, caller.userId, r), pulled!, (r) => { throw new WorkspaceRollback(r) }),
+      ).catch((e) => { if (e instanceof WorkspaceRollback) return e; throw e })
       if (files instanceof WorkspaceRollback) return NextResponse.json(files.response.json, { status: files.response.status })
-      return NextResponse.json({ pulled: files })
+      return NextResponse.json({ pulled: files, said: pulledSaid(files) })
     }
     let res: ApiResponse
     try {

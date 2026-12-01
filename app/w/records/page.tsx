@@ -33,7 +33,7 @@ export default function RecordsPage() {
       if (!r.ok) throw new Error(j.error ?? `SAP did not answer (${r.status})`)
       // Fields SAP sent with no value at all (not JSON) were read as no value: said, never hidden.
       const empties = j.pulled.flatMap((p: any) => Object.entries(p.empties ?? {}).map(([k, n]) => `${p.entity}.${k} ${n}`))
-      setPulled(`${j.pulled.length} SAP entities pulled, ${j.pulled.reduce((n: number, p: any) => n + p.records, 0)} records${empties.length ? `; SAP sent fields with no value, read as no value: ${empties.join(', ')}` : ''}`)
+      setPulled(`${j.said}${empties.length ? `; SAP sent fields with no value, read as no value: ${empties.join(', ')}` : ''}`)
       setError(null)
     } catch (e: any) { setError(e.message) } finally { setBusy(false); reload() }
   }

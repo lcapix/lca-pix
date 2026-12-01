@@ -182,6 +182,23 @@ describe('which BOM makes a product', () => {
   })
 })
 
+describe('a BOM number SAP shares across materials and plants (MOD-1)', () => {
+  // As the sandbox keeps FIN228's BOM: one BOM number assigned to several materials and plants, each item line naming
+  // the material and plant whose BOM it belongs to. Each line counts once, in its own material's BOM.
+  const result = (entity: string, records: Array<Record<string, unknown>>) => ({ read: readSapDocument({ service: 'S', entity, records }, `${entity}.json`) }) as any
+  const head = (material: string, plant: string) => ({ BillOfMaterial: '00000099', BillOfMaterialCategory: 'M', BillOfMaterialVariant: '1', BillOfMaterialVersion: '', Material: material, Plant: plant, BillOfMaterialVariantUsage: '1', BOMHeaderQuantityInBaseUnit: '1', BOMHeaderBaseUnit: 'PC' })
+  const item = (material: string, plant: string, node: string, comp: string) => ({ BillOfMaterialItemUUID: `${material}${plant}${node}`, BillOfMaterialCategory: 'M', BillOfMaterial: '00000099', BillOfMaterialVariant: '1', BillOfMaterialVersion: '', BillOfMaterialItemNodeNumber: node, BillOfMaterialComponent: comp, BillOfMaterialItemQuantity: '1', BillOfMaterialItemUnit: 'PC', BillOfMaterialItemCategory: 'L', Material: material, Plant: plant, ValidityStartDate: '/Date(1136073600000)/', ValidityEndDate: '/Date(253402214400000)/' })
+  const m = sapModel(sapEntities([
+    result('A_BillOfMaterial', [head('FIN-A', '1710'), head('FIN-B', '1710'), head('FIN-C', '1010')]),
+    result('A_BillOfMaterialItem', [item('FIN-A', '1710', '1', 'PART-1'), item('FIN-A', '1710', '2', 'PART-2'), item('FIN-B', '1710', '1', 'PART-3'), item('FIN-C', '1010', '1', 'PART-4')]),
+  ]))
+  const parts = (material: string) => Object.values(m.model.recipes).filter((r: any) => r.id.startsWith(`${material}-`)).flatMap((r: any) => r.operations.flatMap((o: any) => o.inputs.map((i: any) => i.itemId)))
+
+  it("each item line counts once, in its own material and plant's BOM (forced red: by BOM number alone, FIN-A took all four)", () => {
+    expect([parts('FIN-A'), parts('FIN-B'), parts('FIN-C')]).toEqual([['PART-1', 'PART-2'], ['PART-3'], ['PART-4']])
+  })
+})
+
 const DIR = path.join(process.env.ANSWERS_CORPUS_DIR ?? path.resolve(process.cwd(), '..', 'corpus'), 'sap-converted')
 describe.skipIf(!existsSync(DIR))('forced red (plan 08 P3): one routing operation dropped from the extract', () => {
   const load = (drop?: (entity: string, r: Record<string, unknown>) => boolean) => {

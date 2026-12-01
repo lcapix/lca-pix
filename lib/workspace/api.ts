@@ -3,6 +3,7 @@
  * company's workspace, calls this, and saves it when it changed. The journeys call it directly on a memory store,
  * so what they check is what the screens get.
  */
+import { createHash } from 'node:crypto'
 import { applyChanges, evaluate, ModelError } from '@/lib/model/engine'
 import { HeldReadingError } from '@/lib/intake/map'
 import { productTree } from './canvas'
@@ -28,7 +29,8 @@ export interface BooksHooks {
   spendFactor(naics: string): Promise<{ naics: string; title: string; kgPerUsd: string } | null>
 }
 export interface ApiCtx { ws: Workspace; store: WorkspaceStore; orgId: number; books?: BooksHooks }
-export interface ApiRequest { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; path: string[]; body?: any; query?: Record<string, string>; file?: { buf: Buffer; name: string } }
+/** file.skipIfKept: a pulled document whose exact bytes the company already keeps is answered as unchanged, not refused (ID-6). */
+export interface ApiRequest { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; path: string[]; body?: any; query?: Record<string, string>; file?: { buf: Buffer; name: string; skipIfKept?: boolean } }
 export interface ApiResponse { status: number; json?: unknown; body?: Buffer | string; type?: string; filename?: string; changed: boolean }
 
 const ok = (json: unknown, changed = false): ApiResponse => ({ status: 200, json, changed })
@@ -102,6 +104,12 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     if (!b && GET) return ok({ question: 'What records do we have, and what do they need from you?', files: ws.files.map(fileRow) })
     if (!b && POST) {
       if (!req.file) return fail(400, 'drop a file')
+      if (req.file.skipIfKept) {
+        // A pull that got exactly what it got before: the kept file stands, nothing is read or counted twice.
+        const sha256 = createHash('sha256').update(req.file.buf).digest('hex')
+        const kept = ws.files.find((x) => x.sha256 === sha256)
+        if (kept) return ok({ file: fileRow(kept), unchanged: true })
+      }
       const f = await addFile(ws, store, orgId, req.file.buf, req.file.name)
       return ok({ file: fileRow(f), result: f.result }, true)
     }
