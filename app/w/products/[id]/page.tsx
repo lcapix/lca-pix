@@ -43,7 +43,7 @@ export default function ProductPage() {
           {data.notCounted.length && Number(saved.kg) === 0
             ? <span><span style={{ fontSize: 28, fontWeight: 700 }}>Not counted</span> <span style={{ color: 'var(--ds-text-2)' }}>kg CO2e: {data.notCounted.length} input{data.notCounted.length === 1 ? '' : 's'} with no factor</span></span>
             : <span><Num v={saved.kg} unit="kg CO2e" dp={3} big />{data.notCounted.length ? <span style={{ color: 'var(--ds-text-2)' }}> counted so far</span> : null}</span>}
-          <span style={{ color: 'var(--ds-text-2)' }}>mass {Number(saved.massKg) > 0 ? <Num v={saved.massKg} unit="kg" dp={3} /> : 'not known (no weights in the records)'}; {data.notCounted.length ? `${data.notCounted.length} input${data.notCounted.length === 1 ? '' : 's'} not counted (Results says why)` : 'everything counted'}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}</span>
+          <span style={{ color: 'var(--ds-text-2)' }}>mass {Number(saved.massKg) > 0 ? <Num v={saved.massKg} unit="kg" dp={3} /> : 'not known (no weights in the records)'}; {data.notCounted.length ? `${data.notCounted.length} input${data.notCounted.length === 1 ? '' : 's'} not counted (Results says why)` : 'everything counted'}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}{(data.product.notes ?? []).some((n: string) => / is flagged: /.test(n)) ? '; its SAP BOM is flagged (Recipe says why)' : ''}</span>
         </div>
         <p style={{ margin: '8px 0 0', fontSize: 13 }} data-testid="how-sure">
           <strong>How sure: </strong>
@@ -72,7 +72,7 @@ export default function ProductPage() {
           {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} onMoved={(nodeId, pos) => ws.post(`/products/${id}/positions`, { nodeId, ...pos }).catch((e) => setError(e.message))} />}
           {tab === 'drivers' && <Drivers shown={shown} busy={busy} edit={edit} />}
           {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} /></>}
-          {tab === 'recipe' && <Recipe ex={data.explosion} name={data.product.name} />}
+          {tab === 'recipe' && <Recipe ex={data.explosion} name={data.product.name} notes={data.product.notes ?? []} />}
           {tab === 'history' && <Table head={['Version', 'Saved', 'Cost per piece', 'kg CO2e', 'What changed']} rows={[...data.versions].reverse().map((v: any) => [`v${v.version}`, when(v.savedAt), <Num key="c" v={v.cost} unit="$" dp={4} />, <Num key="k" v={v.kg} dp={3} />, v.note])} />}
         </div>
       </Pad>
@@ -269,8 +269,10 @@ function Results({ r, notCounted }: { r: any; notCounted: any[] }) {
 }
 
 /** LANG-7: what one product is made of (components only; time and energy are on Drivers) and the BOM it comes from. */
-function Recipe({ ex, name }: { ex: any; name: string }) {
+function Recipe({ ex, name, notes }: { ex: any; name: string; notes: string[] }) {
   if (!ex) return <p>The recipe cannot be exploded for this date.</p>
+  // MOD-1: what the build did with SAP's records, flagged BOMs first (every line counted: check them in SAP).
+  const flagged = notes.filter((n) => / is flagged: /.test(n)), rest = notes.filter((n) => !/ is flagged: /.test(n))
   const b = ex.bom
   const facts: Array<[string, string]> = b ? [
     ['BOM', b.version], ...(b.validFrom ? [['Valid from', new Date(`${b.validFrom}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })] as [string, string]] : []),
@@ -282,6 +284,12 @@ function Recipe({ ex, name }: { ex: any; name: string }) {
       {facts.length > 0 && <Table head={['', '']} rows={facts.map(([k, v]) => [k, v])} />}
       <p style={{ fontSize: 14 }}>One {name}: <strong>{Number(ex.pieces).toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong> pieces in <strong>{Number(ex.purchases).toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong> purchases{ex.byQuantity ? `, and ${ex.byQuantity} component${ex.byQuantity === 1 ? '' : 's'} by weight, length or volume` : ''}.</p>
       <Table head={['Component', 'Code', 'Quantity', 'Unit', 'Pieces per purchase']} rows={ex.rows.map((r: any) => [r.name, r.code ?? '', Number(r.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 }), r.unit, r.byQuantity ? '' : r.piecesPerPurchase ?? 'not known'])} />
+      {notes.length > 0 && (
+        <div style={{ marginTop: 16 }} data-testid="sap-notes">
+          <strong style={{ fontSize: 14 }}>What the SAP records said</strong>
+          <ul style={{ fontSize: 13, margin: '6px 0 0' }}>{[...flagged, ...rest].map((n) => <li key={n} style={/ is flagged: /.test(n) ? { color: 'var(--ds-rust, #a0522d)' } : undefined}>{n}</li>)}</ul>
+        </div>
+      )}
     </>
   )
 }

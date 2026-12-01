@@ -68,7 +68,41 @@ const kg = (w: unknown, unit: unknown) => {
   return u === 'KG' ? D(n) : u === 'G' ? D(n).div(1000) : u === 'LB' ? D(n).times('0.45359237') : null
 }
 
-export function sapModel(e: Record<string, Lines>): { model: Model; notes: string[]; noteAbout: string[]; centres: Item[]; plants: Record<string, string>; standardPrices: Record<string, { value: string; per: string; currency: string; ref: string }> } {
+/**
+ * One BOM's item lines with SAP's exact copies counted once (MOD-1, decided 2026-12-01): two lines are one only when
+ * every business field matches (the item number, component, quantity, unit, item category, valid from and to, and change
+ * number; the BOM header is the same by then). Node number, UUID, creation date and change count do not count; the latest
+ * created copy is kept. When lines share an item number but any business field differs, every line is kept and the BOM
+ * is flagged: nothing is guessed. Lines with no item number are each their own.
+ */
+export function bomLinesOnce(lines: Lines): { kept: Lines; collapsed: Array<{ item: string; component: string; copies: number; quantity: string; unit: string }>; flagged: Array<{ item: string; lines: number; differ: string[] }> } {
+  const FIELDS = ['BillOfMaterialComponent', 'BillOfMaterialItemQuantity', 'BillOfMaterialItemUnit', 'BillOfMaterialItemCategory', 'ValidityStartDate', 'ValidityEndDate', 'EngineeringChangeDocument'] as const
+  const created = (l: Lines[number]) => Number(/\((-?\d+)/.exec(String(l.fields.BOMItemRecordCreationDate ?? ''))?.[1] ?? 0)
+  const byItem = new Map<string, Lines>()
+  const kept: Lines = []
+  for (const l of lines) {
+    const n = str(l.fields.BillOfMaterialItemNumber)
+    if (!n) { kept.push(l); continue }
+    byItem.set(n, [...(byItem.get(n) ?? []), l])
+  }
+  const collapsed: Array<{ item: string; component: string; copies: number; quantity: string; unit: string }> = []
+  const flagged: Array<{ item: string; lines: number; differ: string[] }> = []
+  for (const [item, group] of byItem) {
+    if (group.length === 1) { kept.push(group[0]); continue }
+    const differ = FIELDS.filter((f) => new Set(group.map((l) => str(l.fields[f]))).size > 1)
+    if (differ.length) { kept.push(...group); flagged.push({ item, lines: group.length, differ: [...differ] }); continue }
+    const latest = [...group].sort((a, b) => created(b) - created(a) || Number(str(b.fields.BillOfMaterialItemNodeNumber)) - Number(str(a.fields.BillOfMaterialItemNodeNumber)))[0]
+    kept.push(latest)
+    collapsed.push({ item, component: str(latest.fields.BillOfMaterialComponent), copies: group.length, quantity: str(latest.fields.BillOfMaterialItemQuantity), unit: str(latest.fields.BillOfMaterialItemUnit) })
+  }
+  // In the order SAP sent them, as before.
+  const keep = new Set(kept)
+  return { kept: lines.filter((l) => keep.has(l)), collapsed, flagged }
+}
+
+const FIELD_WORDS: Record<string, string> = { BillOfMaterialComponent: 'parts', BillOfMaterialItemQuantity: 'quantities', BillOfMaterialItemUnit: 'units', BillOfMaterialItemCategory: 'item categories', ValidityStartDate: 'valid-from dates', ValidityEndDate: 'valid-to dates', EngineeringChangeDocument: 'change numbers' }
+
+export function sapModel(e: Record<string, Lines>, opts: { exactCopiesOnce?: boolean } = {}): { model: Model; notes: string[]; noteAbout: string[]; centres: Item[]; plants: Record<string, string>; standardPrices: Record<string, { value: string; per: string; currency: string; ref: string }> } {
   const items: Record<string, Item> = {}
   const recipes: Record<string, Recipe> = {}
   const notes: string[] = [], noteAbout: string[] = []
@@ -190,7 +224,14 @@ export function sapModel(e: Record<string, Lines>): { model: Model; notes: strin
     const routed = operations.length > 0
     if (!routed) operations.push({ id: `${rid}-no-routing`, seq: 10, name: 'No routing in the record', remark: 'no routing is assigned to this material', inputs: [] })
     const first = operations[0]
-    for (const it of (e.A_BillOfMaterialItem ?? []).filter((x) => sameBom(x, h))) {
+    // MOD-1: SAP's exact copies of a line counted once, said in the product's notes; a BOM whose repeated item numbers
+    // differ in any business field keeps every line and is flagged.
+    const lines = (e.A_BillOfMaterialItem ?? []).filter((x) => sameBom(x, h))
+    // exactCopiesOnce: false reads every line as SAP lists it (only for measuring what the rule changes).
+    const once = opts.exactCopiesOnce === false ? { kept: lines, collapsed: [], flagged: [] } : bomLinesOnce(lines)
+    for (const c of once.collapsed) note(material, `${material} BOM ${bom}: SAP lists ${c.component} ${c.copies} times under item ${c.item} with identical quantity (${c.quantity} ${c.unit}); counted once, as SAP's own standard cost does`)
+    for (const f of once.flagged) note(material, `${material} BOM ${bom} is flagged: item ${f.item} appears ${f.lines} times with different ${f.differ.map((d) => FIELD_WORDS[d] ?? d).join(', ')}; every line is counted, so check the BOM in SAP`)
+    for (const it of once.kept) {
       // An item whose validity has ended, or not begun, is not in the BOM today (SAP keeps its change states).
       const vFrom = sapDate(it.fields.ValidityStartDate), vTo = sapDate(it.fields.ValidityEndDate)
       if ((vTo && vTo < today) || (vFrom && vFrom > today)) { note(material, `${material} BOM ${bom} item ${str(it.fields.BillOfMaterialItemNumber) || str(it.fields.BillOfMaterialItemNodeNumber)} is valid ${vFrom ?? ''} to ${vTo ?? ''}: not in the BOM today`); continue }

@@ -197,6 +197,31 @@ describe('a BOM number SAP shares across materials and plants (MOD-1)', () => {
   it("each item line counts once, in its own material and plant's BOM (forced red: by BOM number alone, FIN-A took all four)", () => {
     expect([parts('FIN-A'), parts('FIN-B'), parts('FIN-C')]).toEqual([['PART-1', 'PART-2'], ['PART-3'], ['PART-4']])
   })
+
+  // As the sandbox keeps FG228's BOM 00000265 at plant 1010 (pulled 2026-12-01): no material or plant on the lines, and
+  // SG21 under item 0010 three of its nine times, identical but for node number, UUID, creation date and change count.
+  const sandboxLine = (node: string, created: string, over: Record<string, unknown> = {}) => ({
+    BillOfMaterialItemUUID: `uuid-${node}`, BillOfMaterialCategory: 'M', BillOfMaterial: '00000265', BillOfMaterialVariant: '1', BillOfMaterialVersion: '', BillOfMaterialItemNodeNumber: node,
+    BillOfMaterialItemNumber: '0010', BillOfMaterialComponent: 'SG21', BillOfMaterialItemQuantity: '100', BillOfMaterialItemUnit: 'PC', BillOfMaterialItemCategory: 'L', EngineeringChangeDocument: '',
+    ValidityStartDate: '/Date(1167609600000)/', ValidityEndDate: '/Date(253402214400000)/', BOMItemRecordCreationDate: `/Date(${created})/`, BOMItemInternalChangeCount: node, ...over,
+  })
+  const fg228 = (lines: Array<Record<string, unknown>>) => sapModel(sapEntities([
+    result('A_BillOfMaterial', [{ BillOfMaterial: '00000265', BillOfMaterialCategory: 'M', BillOfMaterialVariant: '1', BillOfMaterialVersion: '', Material: 'FG228', Plant: '1010', BillOfMaterialVariantUsage: '1', BOMHeaderQuantityInBaseUnit: '100', BOMHeaderBaseUnit: 'PC' }]),
+    result('A_BillOfMaterialItem', lines),
+  ]))
+  const sg21 = (m: ReturnType<typeof fg228>) => Object.values(m.model.recipes).flatMap((r: any) => r.operations.flatMap((o: any) => o.inputs)).filter((i: any) => i.itemId === 'SG21')
+
+  it("SAP's exact copies of a line count once, the latest created kept and said in the notes (forced red: three times)", () => {
+    const m = fg228([sandboxLine('1', '1533513600000'), sandboxLine('28', '1535068800000'), sandboxLine('10', '1533600000000')])
+    expect(sg21(m).map((i: any) => [i.id, i.quantity])).toEqual([['FG228-bom00000265-item28', '100']])
+    expect(m.notes).toContain("FG228 BOM 00000265: SAP lists SG21 3 times under item 0010 with identical quantity (100 PC); counted once, as SAP's own standard cost does")
+  })
+
+  it('lines sharing an item number that differ in any business field are all kept, and the BOM is flagged: nothing is guessed', () => {
+    const m = fg228([sandboxLine('1', '1533513600000'), sandboxLine('28', '1535068800000', { BillOfMaterialItemQuantity: '200' })])
+    expect(sg21(m).map((i: any) => i.quantity)).toEqual(['100', '200'])
+    expect(m.notes).toContain('FG228 BOM 00000265 is flagged: item 0010 appears 2 times with different quantities; every line is counted, so check the BOM in SAP')
+  })
 })
 
 const DIR = path.join(process.env.ANSWERS_CORPUS_DIR ?? path.resolve(process.cwd(), '..', 'corpus'), 'sap-converted')

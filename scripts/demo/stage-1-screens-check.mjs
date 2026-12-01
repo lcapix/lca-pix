@@ -276,6 +276,35 @@ async function appWide() {
   await shot('library', { first: (await page.locator('tbody tr').allInnerTexts()).slice(0, 4).map((r) => r.replace(/\s+/g, ' ')) })
 }
 
+/** MOD-1 on screen: SAP's files on a fresh company, FIN228 with each part once and the notes; a flagged BOM's header. */
+async function mod1(dir) {
+  await go('/w/records')
+  if (!(await page.locator('tr', { hasText: 'A_BillOfMaterialItem' }).count())) {
+    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json')).map((x) => path.join(dir, x))) {
+      await page.locator('[data-testid=drop-input]').setInputFiles([f])
+      await page.locator('tr', { hasText: path.basename(f) }).first().waitFor({ timeout: 600000 })
+    }
+  }
+  await go('/w/products')
+  if (!(await page.getByRole('link', { name: 'FIN228,MTO,PD,Fifo', exact: true }).count())) {
+    await page.getByRole('button', { name: /^From SAP/ }).click()
+    await page.getByRole('link', { name: 'FIN228,MTO,PD,Fifo', exact: true }).waitFor({ timeout: 1500000 })
+  }
+  await page.getByLabel('Find a product by name or code').fill('FG228')
+  await shot('FIN228 on the list', { rows: (await page.locator('tbody tr').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ')) })
+  for (const name of ['FIN228,MTO,PD,Fifo', 'Bike R10']) {
+    await page.getByLabel('Find a product by name or code').fill(name)
+    await page.getByRole('link', { name, exact: true }).click()
+    await page.locator('[data-testid=how-sure]').waitFor({ timeout: 120000 })
+    const header = await text('header.ds-header')
+    await page.getByRole('tab', { name: 'Recipe' }).click()
+    await page.waitForTimeout(600)
+    const notes = page.locator('[data-testid=sap-notes]')
+    await shot(`${name}: recipe and SAP notes`, { header, components: (await page.locator('tbody').last().locator('tr').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ')), notes: (await notes.count()) ? (await notes.innerText()).replace(/\s+/g, ' ').slice(0, 1200) : null })
+    await go('/w/products')
+  }
+}
+
 /** The grid region set where the Site warning says (Books, Carbon), the year run, then Site, Reports and Readiness agree. */
 async function region(code) {
   await go('/books/carbon')
@@ -317,6 +346,7 @@ try {
   if (STEPS.has('reports')) await reports(arg('product', 'Table'))
   if (STEPS.has('records')) await recordsAndForecast()
   if (STEPS.has('appwide')) await appWide()
+  if (STEPS.has('mod1')) await mod1(arg('files'))
   if (arg('region')) await region(arg('region'))
 } catch (e) {
   log.error = String(e?.stack ?? e)
