@@ -20,6 +20,7 @@ import { company, query, request, type Company } from './support'
 import { withBooks } from '@/lib/ledger/books'
 import { addInitiative } from '@/lib/projects/initiatives'
 import { listOriginals } from '@/lib/books/document-store'
+import { readiness } from '@/lib/checks/readiness'
 
 const ROOT = process.cwd()
 const CORPUS = process.env.ANSWERS_CORPUS_DIR ?? path.resolve(ROOT, '..', 'corpus')
@@ -378,7 +379,8 @@ describe('happy path 9 (plan 08 P2): a company with no ITAC record, its site fro
     expect(inbox.map((d) => [d.file_name, d.becomes, d.status])).toEqual([['green-button-usage-summary-example.xml', 'utility_bill', 'approved']])
     // Site from the bill alone (no ITAC record): energy and cost from Books, emissions from V2's run.
     const s = ok(await call(ctx, 'GET', '/site'))
-    expect([s.cost.energy, s.energy.electricityMWh, s.cost.byKind.map((k: any) => `${k.code} ${k.cost}`)]).toEqual(['68.27', '0.3', ['EC 56.52', 'EF 11.75']])
+    // Each charge its own row, named by its type (SITE-4): the $11.75 once shown as "fees" is $6.70 of fees and $5.05 of tax.
+    expect([s.cost.energy, s.energy.electricityMWh, s.cost.byKind.map((k: any) => `${k.label} ${k.cost}`)]).toEqual(['68.27', '0.3', ['Electricity used 56.52', 'Electricity fees 6.70', 'Electricity taxes 5.05']])
     // The site has no grid region yet, so V2's run leaves its kWh uncounted, and Site says so: never a silent zero.
     expect(s.emissions.uncounted.length).toBeGreaterThan(0)
     expect(s.coverage.find((c: any) => /^Carbon of/.test(c.what))?.status).toBe('missing')
@@ -627,10 +629,49 @@ describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel',
     // The site's year is 2024 (eleven bills), not 2025 (the last bill alone, dated 23 Jan 2025): $251,542.42.
     let s = ok(await call(ctx, 'GET', '/site'))
     expect([s.plant.fiscalYear.value, s.cost.energy]).toEqual([2024, '251542.42'])
+    // SITE-3: demand as each month's peak and the year's highest, by hand from consumption_kw: eleven bills dated in
+    // 2024 (Feb to Dec), the highest 384.16 kW on the bill dated 22 Jul; never their 2,954.72 sum.
+    expect([s.demand.unit, s.demand.months.length, s.demand.peakKw, s.demand.peakMonth]).toEqual(['kW', 11, '384.16', '2024-07'])
+    expect(s.cost.byKind.find((k: any) => k.code === 'electricity:demand').usage).toBeNull()
+    // SITE-4: each charge named by its own type and traced to the log's own column.
+    expect(s.cost.byKind.map((k: any) => k.label)).toEqual(['Electricity demand', 'Electricity used', 'Electricity other charges'])
+    expect(s.cost.byKind.find((k: any) => k.code === 'electricity:other').cell).toMatch(/column "other_charges"/)
+    // SITE-6: what we have and what is missing, from the records: no bill is dated January; no purchases, labour or waste.
+    const cov = Object.fromEntries(s.coverage.map((c: any) => [c.what, c]))
+    expect([cov['Monthly bills'].status, cov['Monthly bills'].from]).toEqual(['partial', '11 of 12 months of 2024'])
+    expect(cov['Monthly bills'].blocks).toMatch(/no bill dated Jan:/)
+    expect([cov['Materials and purchases'].status, cov.Labour.status, cov.Waste.status]).toEqual(['missing', 'missing', 'missing'])
+    // TR-2: never a silent zero. No fuel bills: scope 1 not counted; no grid region yet: scope 2 not counted; scope 3 says why.
+    expect([s.emissions.status.scope1.counted, s.emissions.status.scope2Location.counted, s.emissions.status.scope3.counted]).toEqual([false, false, false])
+    expect(s.emissions.status.scope1.note).toMatch(/no fuel bills for 2024/)
+    expect(s.emissions.scope3).toBe('not counted: no purchase, waste or travel records for 2024')
+    // SITE-5: one verdict on the grid region for Site, Readiness and Reports. None: not counted, and the site report waits.
+    const verdicts = async (ctx: Company) => {
+      const site = ok(await call(ctx, 'GET', '/site'))
+      const report = ok(await call(ctx, 'GET', '/reports')).reports.find((x: any) => x.id === 'site')
+      const field = await withBooks(ctx.userId, ctx.orgId, async (conn) => (await readiness(conn as any, ctx.orgId, { from: '2024-01-01', to: '2024-12-31' })).fields.find((f: any) => f.field === 'facility.region_code'))
+      return { site, report, field }
+    }
+    let v = await verdicts(ctx)
+    expect([v.site.grid.status, v.report.ready, v.report.needs.join(' ')]).toEqual(['none', false, expect.stringMatching(/No grid subregion is set/)])
     // NYCW (New York City): 1,532,613 kWh in 2024 at eGRID2023's NYCW rate as EPA's Hub 2025 Table 6 gives it (974.656 lb
     // CO2, 0.025 CH4, 0.003 N2O per MWh; AR6) is 678,601.5 kg by hand; the app keeps the rate as 974.7 (678,632.1 kg).
     ok(await call(ctx, 'POST', '/site/facility', { region_code: 'NYCW' }))
     s = ok(await call(ctx, 'GET', '/site'))
     expect(Number(s.emissions.scope2LocationKg) / 1000).toBeCloseTo(678.6, 1)
+    // The subregion: counted, no warning anywhere, usable in Readiness.
+    v = await verdicts(ctx)
+    expect([v.site.grid.warning, v.report.ready, v.report.warnings, v.field?.verdict]).toEqual([null, true, undefined, 'usable'])
+    // The US average (a second company with the same log; a region changed after posting keeps its first postings, an
+    // open finding): counted, with the same warning on Site and Reports, and partial in Readiness.
+    const us = await company('US average company')
+    const log = await drop(us, path.join(CORPUS, 'bills', 'nycha-electric-bills-holmes-towers-2024.csv'))
+    const qq = ok(await call(us, 'GET', `/files/${log}`)).result.asked.find((x: any) => x.code === 'confirm_columns')
+    ok(await call(us, 'POST', `/files/${log}/answers`, { answers: { confirm_columns: qq.proposed } }))
+    ok(await call(us, 'POST', `/files/${log}/post`, { meter: { service_kind: 'electricity', unit: 'kWh' } }))
+    ok(await call(us, 'POST', '/site/facility', { region_code: 'US' }))
+    v = await verdicts(us)
+    expect([v.site.grid.status, v.site.emissions.status.scope2Location.counted, v.report.ready, v.field?.verdict]).toEqual(['national', true, true, 'partial'])
+    expect([v.site.grid.warning, v.report.warnings[0], v.site.emissions.status.scope2Location.note].every((w: string) => /US national average/.test(w))).toBe(true)
   })
 })

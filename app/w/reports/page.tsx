@@ -22,7 +22,7 @@ export default function ReportsPage() {
         <Table
           head={['Report', 'What it holds', 'State', 'Make it']}
           rows={reports.map((r) => [
-            r.title, r.about, r.ready ? 'ready' : `not yet: ${r.needs.join('; ')}`,
+            r.title, r.about, r.ready ? (r.warnings?.length ? `ready, with a warning: ${r.warnings.join('; ')}` : 'ready') : `not yet: ${r.needs.join('; ')}`,
             <span key="m" style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
               {r.id.startsWith('pact:') ? <Button size="small" disabled={!r.ready} onClick={() => setPact(r.productId)}>Export</Button>
                 : r.id.startsWith('product:') ? r.formats.map((f: string) => <Button key={f} size="small" onClick={() => get(`/reports/product/${r.productId}?format=${f}`, `${r.productId}.${f}`)}>{f.toUpperCase()}</Button>)

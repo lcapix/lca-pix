@@ -380,7 +380,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
 
   // The site from Books: the year's posted utility bills and V2's emission run (ITAC, when there is one, only as evidence).
   const books = await siteFromBooks(conn, orgId, site.itac ?? null)
-  if (books) site = { ...site, record: books.record, emissions: books.emissions, year: books.year, facilities: books.facilities }
+  if (books) site = { ...site, record: books.record, emissions: books.emissions, year: books.year, facilities: books.facilities, charges: books.charges, demand: books.demand, records: books.records, region: books.region }
 
   // Products: their own models, versions, drafts, positions, files and answers.
   const products: Product[] = []
@@ -1114,6 +1114,9 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
           return vendors.get(name)!
         }
         const money = (x: unknown) => (x == null || Number(x) === 0 ? null : String(x))
+        // Each line names the log's own column it came from (SITE-4), so Site traces a charge to its column.
+        const header = (role: string) => Object.entries((file.result as any).roles ?? {}).find(([, p]: any) => (p?.value ?? p) === role)?.[0]
+        const from = (role: string, words: string, ref: string) => (header(role) ? `${words}, column "${header(role)}" (${ref})` : `${words} (${ref})`).slice(0, 500)
         const posted: number[] = [], refused: string[] = [], years = new Set<number>()
         for (const l of file.result.read.lines) {
           const x = l.fields as Record<string, any>
@@ -1122,9 +1125,9 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
           if (!x.bill_date) { refused.push(`${l.ref}: no bill date was read`); continue }
           const lines: any[] = []
           const q1 = x.quantity != null ? Number(x.quantity) : null
-          if (money(x.energy_amount)) lines.push({ charge_type: 'energy', amount: money(x.energy_amount), quantity: q1, unit: q1 != null ? unit : null, description: `energy (${l.ref})`.slice(0, 500) })
-          if (money(x.demand_amount)) lines.push({ charge_type: 'demand', amount: money(x.demand_amount), quantity: x.demand_kw ?? null, unit: x.demand_kw != null ? 'kW' : null, description: `demand (${l.ref})`.slice(0, 500) })
-          if (money(x.other_amount)) lines.push({ charge_type: 'other', amount: money(x.other_amount), description: `other charges (${l.ref})`.slice(0, 500) })
+          if (money(x.energy_amount)) lines.push({ charge_type: 'energy', amount: money(x.energy_amount), quantity: q1, unit: q1 != null ? unit : null, description: from('energy_amount', 'energy', l.ref) })
+          if (money(x.demand_amount)) lines.push({ charge_type: 'demand', amount: money(x.demand_amount), quantity: x.demand_kw ?? null, unit: x.demand_kw != null ? 'kW' : null, description: from('demand_amount', 'demand', l.ref) })
+          if (money(x.other_amount)) lines.push({ charge_type: 'other', amount: money(x.other_amount), description: from('other_amount', 'other charges', l.ref) })
           // A log that states only a total: one energy line carries it, with the quantity.
           if (!lines.length && money(x.amount)) lines.push({ charge_type: 'energy', amount: money(x.amount), quantity: q1, unit: q1 != null ? unit : null, description: `bill total (${l.ref})`.slice(0, 500) })
           if (!lines.length) { refused.push(`${l.ref}: no charges were read`); continue }

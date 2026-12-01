@@ -30,7 +30,8 @@
 
 import { money, toDb, type Money } from '@/lib/exact-money'
 import { type Conn } from '@/lib/ledger/books'
-import { DEFINED_UNITS, EGRID_2023, EPA_FUELS_2025 } from '@/lib/carbon/factors'
+import { DEFINED_UNITS, EPA_FUELS_2025 } from '@/lib/carbon/factors'
+import { gridVerdict } from '@/lib/carbon/grid-verdict'
 import { PEERS, peerGroups } from './benchmarks'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
@@ -253,13 +254,16 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
     })
   }
   {
-    const codes = new Set(EGRID_2023.filter((r) => r.region !== 'US').map((r) => r.region))
+    // One verdict with Site and Reports (SITE-5): a subregion is usable; the US average is counted but partial, warned.
     const present = facilities.filter((f) => f.region_code !== null)
-    const ok = (f: any) => f.region_code !== null && codes.has(String(f.region_code).toUpperCase())
+    const ok = (f: any) => gridVerdict(f.region_code).status === 'subregion'
     const usable = facilities.filter(ok).length
+    const national = facilities.filter((f) => gridVerdict(f.region_code).status === 'national').length
+    const counted = facilities.filter((f) => gridVerdict(f.region_code).counted).length
+    const v = verdictOf(facilities.length, present.length, counted, [])
     fields.push({
       field: 'facility.region_code',
-      verdict: verdictOf(facilities.length, present.length, usable, []),
+      verdict: national && v === 'usable' ? 'partial' : national && v === 'dead' ? 'partial' : v,
       records: facilities.length,
       present: present.length,
       usable,
@@ -267,7 +271,7 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
       groups: grouped(facilities, (f) => String(f.facility_name), ok),
       checks: {
         C1: "The facility's eGRID subregion (EPA's Power Profiler, by ZIP code).",
-        C2: `${present.length - usable} not an eGRID2023 subregion code.`,
+        C2: `${present.length - usable} not an eGRID2023 subregion code${national ? ` (${national} at the US national average: counted, with a warning on Site and Reports)` : ''}.`,
         C3: 'A code, no range.',
         C4: `${facilities.length - present.length} with none: their electricity is not counted in scope 2 until it is set.`,
         C5: 'None known.',

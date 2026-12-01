@@ -9,6 +9,7 @@
 import Decimal from 'decimal.js'
 import { priceSheet } from '@/lib/costing/should-cost'
 import { ELECTRICITY_INDUSTRIAL, NATURAL_GAS_BTU_PER_FT3, NATURAL_GAS_INDUSTRIAL } from '@/lib/costs/rate-book'
+import { gridVerdict } from '@/lib/carbon/grid-verdict'
 import { KWH_PER_MMBTU, SITE_FACTORS } from './library'
 import type { ItacRecord } from './itac'
 import { WorkspaceError } from './files'
@@ -16,6 +17,8 @@ import { productAnswer } from './products'
 import type { Workspace } from './types'
 
 const D = (x: Decimal.Value) => new Decimal(x)
+/** A quantity in words on screen: thousands separated, no float noise (LANG-4). */
+const grouped = (x: Decimal) => x.toNumber().toLocaleString('en-US', { maximumFractionDigits: 1 })
 const money = (cents: number | null) => D(cents ?? 0).div(100)
 
 export interface Peers { naics: number | string | null; plants: number; energyShareOfSalesMedian: string | null; source: string }
@@ -62,6 +65,9 @@ export function siteAnswer(ws: Workspace) {
   const sales = money(Number(rec.plant.salesCents.value ?? 0))
   const mwhGas = mmbtu.times(KWH_PER_MMBTU).div(1000)
   const units = D(rec.plant.productionLevel.value ?? 0)
+  const grid = gridVerdict(ws.site.region ?? ws.site.facilities?.[0]?.region ?? null)
+  const charges = ws.site.charges ?? []
+  const status = scopeStatus(ws, scope1, scope2Location, scope2Market, grid.warning)
   return {
     plant: rec.plant,
     question: 'What does this site cost and emit, and what are we missing?',
@@ -69,31 +75,33 @@ export function siteAnswer(ws: Workspace) {
       scope1Kg: scope1.toFixed(1), scope2LocationKg: scope2Location.toFixed(1), scope2MarketKg: scope2Market.toFixed(1),
       totalLocationT: scope1.plus(scope2Location).div(1000).toFixed(2),
       trace: {
-        scope1: `${mmbtu} MMBtu natural gas (${s('E2')?.usageCell ?? 'no gas bills'}): ${f.gas.label}`,
-        scope2Location: `${kwh} kWh (${s('EC')?.usageCell ?? 'no electricity bills'}): ${f.grid.label}`,
-        scope2Market: `${kwh} kWh: ${f.market.label}`,
+        scope1: `${grouped(mmbtu)} MMBtu natural gas (${s('E2')?.usageCell ?? 'no gas bills'}): ${f.gas.label}`,
+        scope2Location: `${grouped(kwh)} kWh (${s('EC')?.usageCell ?? 'no electricity bills'}): ${f.grid.label}`,
+        scope2Market: `${grouped(kwh)} kWh: ${f.market.label}`,
       },
-      scope3: 'not counted: no purchases, waste or travel records yet',
-      // Never a silent zero: what V2's run could not count, and why (a bill line with no factor for its region, say).
+      scope3: status.scope3.note,
+      scope3Kg: status.scope3.counted ? D(em?.scope3Kg ?? 0).toFixed(1) : null,
+      // Never a silent zero (TR-2): each scope says whether it is counted, and what is not, in plain words.
+      status,
+      // Never a silent zero: what the emission run could not count, and why (a bill line with no factor for its region, say).
       uncounted: em?.uncounted ?? [],
     },
+    // One verdict on the grid region, the same Readiness and Reports give (SITE-5).
+    grid,
     energy: {
-      electricityMWh: kwh.div(1000).toFixed(1), gasMWh: mwhGas.toFixed(1), totalMWh: kwh.div(1000).plus(mwhGas).toFixed(1),
+      electricityMWh: kwh.div(1000).toFixed(1), gasMWh: s('E2') ? mwhGas.toFixed(1) : null, totalMWh: kwh.div(1000).plus(mwhGas).toFixed(1),
       renewable: 'unknown: no contracts or certificates in the records',
     },
     cost: {
       energy: energyCost.toFixed(2), shareOfSales: sales.gt(0) ? energyCost.div(sales).times(100).toFixed(2) : null, sales: sales.toFixed(2),
-      byKind: rec.streams.map((x) => ({ code: x.code, label: x.label, cost: money(x.costCents).toFixed(2), usage: x.usage, unit: x.usageUnit, cell: x.costCell })),
+      // Each charge on its own row, named by its type (SITE-4); a record with no bill lines falls back to its streams.
+      byKind: charges.length
+        ? charges.map((c) => ({ code: `${c.service}:${c.charge}`, label: c.label, cost: c.cost, usage: c.charge === 'demand' ? null : c.quantity, unit: c.charge === 'demand' ? null : c.unit, cell: c.cell }))
+        : rec.streams.map((x) => ({ code: x.code, label: x.label, cost: money(x.costCents).toFixed(2), usage: x.usage == null ? null : String(x.usage), unit: x.usageUnit, cell: x.costCell })),
     },
-    coverage: [
-      { what: 'Energy (electricity, demand, fees, gas)', status: 'yes', from: rec.source.file },
-      ...(Number(rec.plant.salesCents.value ?? 0) > 0 ? [] : [{ what: 'Sales and production', status: 'missing', blocks: 'energy as a share of sales, and the costs per unit' }]),
-      ...((em?.uncounted ?? []).length ? [{ what: `Carbon of ${em!.uncounted.length} bill line(s)`, status: 'missing', blocks: em!.uncounted.map((u) => `${u.what}: ${u.reason}`).join('; ') }] : []),
-      { what: 'Materials and purchases', status: 'missing', blocks: 'product carbon beyond energy; scope 3 purchased goods' },
-      { what: 'Labour', status: 'missing', blocks: 'cost per unit beyond energy' },
-      { what: 'Waste', status: 'missing', blocks: 'scope 3 waste' },
-      { what: 'Monthly bills', status: 'missing', blocks: 'month-by-month coverage and the forecast backtest' },
-    ],
+    // Demand as peaks (SITE-3): each month's peak kW and the year's highest, or the record's yearly kW-months.
+    demand: ws.site.demand ?? null,
+    coverage: coverage(ws, rec, em),
     perUnit: unitCosts(rec, units),
     // The company view: each facility's year, and the first facility's peers by V2's benchmark (ITAC plants of its
     // industry, counts and quartiles shipped with V2); the ITAC workbook's own peer median only when there is no benchmark.
@@ -101,6 +109,82 @@ export function siteAnswer(ws: Workspace) {
     peers: ws.site.facilities?.[0]?.peers ?? ws.site.peers ?? null,
     reconciliation: reconcile(ws, energyCost),
   }
+}
+
+type Status = { counted: boolean; note: string | null }
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+/**
+ * Whether each scope is counted (TR-2): a scope with nothing behind it says "not counted" and why, never 0.0; a scope
+ * counted with lines left out says how many.
+ */
+function scopeStatus(ws: Workspace, kg1: Decimal, kg2Location: Decimal, kg2Market: Decimal, gridWarning: string | null): { scope1: Status; scope2Location: Status; scope2Market: Status; scope3: Status } {
+  const rec = ws.site.record!, em = ws.site.emissions, year = ws.site.year ?? rec.plant.fiscalYear.value
+  const charges = ws.site.charges ?? []
+  const left = em?.uncounted ?? []
+  const elecLeft = left.filter((u) => /electric/i.test(u.what)), fuelLeft = left.filter((u) => !/electric/i.test(u.what))
+  const fuels = charges.length ? charges.some((c) => c.service !== 'electricity' && c.service !== 'water') : rec.streams.some((x) => x.code === 'E2')
+  const power = charges.length ? charges.some((c) => c.service === 'electricity') : rec.streams.some((x) => x.code === 'EC')
+  const of = (n: number, what: string) => `${plural(n, 'bill line')} ${what}`
+  const scope1: Status = !fuels
+    ? { counted: false, note: `not counted: no fuel bills for ${year} in the records (natural gas, propane, oil)` }
+    : kg1.lte(0) && fuelLeft.length
+      ? { counted: false, note: `not counted (${of(fuelLeft.length, 'with no factor')}): ${fuelLeft.map((u) => `${u.what}, ${u.reason}`).join('; ')}` }
+      : { counted: true, note: fuelLeft.length ? `${of(fuelLeft.length, 'not counted')}: ${fuelLeft.map((u) => `${u.what}, ${u.reason}`).join('; ')}` : null }
+  const two = (kg: Decimal): Status => !power
+    ? { counted: false, note: `not counted: no electricity bills for ${year} in the records` }
+    : kg.lte(0) && elecLeft.length
+      ? { counted: false, note: `not counted (${of(elecLeft.length, 'with no factor')}): ${gridWarning ?? elecLeft.map((u) => u.reason).join('; ')}` }
+      : { counted: true, note: [gridWarning, elecLeft.length ? `${of(elecLeft.length, 'not counted')}` : null].filter(Boolean).join(' ') || null }
+  const recs = ws.site.records
+  const s3 = D(em?.scope3Kg ?? 0)
+  const scope3: Status = s3.gt(0)
+    ? { counted: true, note: 'purchased goods received with their carbon or by spend, and waste bills; travel and other categories not counted' }
+    : { counted: false, note: recs && recs.purchases > 0
+        ? `not counted: ${plural(recs.purchases, 'purchase bill')} of ${year} in the records, none with a carbon factor yet`
+        : `not counted: no purchase, waste or travel records for ${year}` }
+  return { scope1, scope2Location: two(kg2Location), scope2Market: two(kg2Market), scope3 }
+}
+
+const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** What the records hold and what is missing (SITE-6), worked out from the company's own records, not a fixed list. */
+function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissions']) {
+  const year = Number(ws.site.year ?? rec.plant.fiscalYear.value)
+  const recs = ws.site.records
+  const charges = ws.site.charges ?? []
+  const out: Array<{ what: string; status: 'yes' | 'partial' | 'missing'; from?: string; blocks?: string }> = []
+  const services = [...new Set(charges.map((c) => c.service))]
+  const energyFrom = charges.length
+    ? `${plural(ws.site.facilities?.reduce((a, f) => a + f.bills, 0) ?? 0, 'utility bill')} of ${year}: ${services.map((x) => (x === 'naturalGas' ? 'natural gas' : x)).join(', ')}`
+    : rec.source.file
+  out.push({ what: 'Energy bills', status: 'yes', from: energyFrom })
+  // Bills month by month: a year of monthly bills, or which months have none.
+  const months = (recs?.billMonths ?? []).filter((m) => m.startsWith(`${year}-`)).map((m) => Number(m.slice(5)))
+  const missingMonths = MONTH.filter((_, i) => !months.includes(i + 1))
+  if (months.length >= 12) out.push({ what: 'Monthly bills', status: 'yes', from: `a bill in every month of ${year}` })
+  else if (months.length > 1) out.push({ what: 'Monthly bills', status: 'partial', from: `${months.length} of 12 months of ${year}`, blocks: `no bill dated ${missingMonths.join(', ')}: those months are missing from the month-by-month view` })
+  else out.push({ what: 'Monthly bills', status: 'missing', blocks: `the year's energy is ${months.length === 1 ? 'on bills of one month' : 'not by month'}: no month-by-month view or forecast backtest` })
+  if (!(Number(rec.plant.salesCents.value ?? 0) > 0)) out.push({ what: 'Sales and production', status: 'missing', blocks: 'energy as a share of sales, and the costs per unit' })
+  if ((em?.uncounted ?? []).length) {
+    // One line per reason, not one per bill line: "11 electricity bill lines: the facility has no grid region ...".
+    const by = new Map<string, number>()
+    for (const u of em!.uncounted) { const k = `${u.what.split(',')[0]}|${u.reason}`; by.set(k, (by.get(k) ?? 0) + 1) }
+    out.push({ what: `Carbon of ${plural(em!.uncounted.length, 'bill line')}`, status: 'missing', blocks: [...by].map(([k, n]) => { const [kind, reason] = k.split('|'); return `${plural(n, `${kind} bill line`)}: ${reason}` }).join('; ') })
+  }
+  const latest = (p: Workspace['products'][number]) => p.versions[p.versions.length - 1]?.model
+  const priced = (cats: string[]) => ws.products.filter((p) => Object.values(latest(p)?.items ?? {}).some((i) => cats.includes(i.category) && i.prices.length > 0)).length
+  const materials = priced(['material', 'consumable', 'packaging', 'part'])
+  if (recs && recs.purchases > 0) out.push({ what: 'Materials and purchases', status: 'yes', from: `${plural(recs.purchases, 'purchase bill')} of ${year}` })
+  else if (materials) out.push({ what: 'Materials and purchases', status: 'partial', from: `prices on ${plural(materials, 'product')}' parts`, blocks: 'no purchase bills: scope 3 purchased goods is not counted' })
+  else out.push({ what: 'Materials and purchases', status: 'missing', blocks: 'product carbon beyond energy; scope 3 purchased goods' })
+  const rates = priced(['labour'])
+  if (recs && (recs.payroll > 0 || recs.hoursLogged > 0)) out.push({ what: 'Labour', status: 'yes', from: [recs.payroll ? plural(recs.payroll, 'payroll run') : null, recs.hoursLogged ? plural(recs.hoursLogged, 'logged time entry', 'logged time entries') : null].filter(Boolean).join(', ') + ` in ${year}` })
+  else if (rates) out.push({ what: 'Labour', status: 'partial', from: `work-centre rates on ${plural(rates, 'product')}`, blocks: 'no payroll or logged hours: labour actuals cannot be checked against the rates' })
+  else out.push({ what: 'Labour', status: 'missing', blocks: 'cost per unit beyond energy' })
+  if (recs && recs.wasteManifests > 0) out.push({ what: 'Waste', status: 'yes', from: `${plural(recs.wasteManifests, 'waste manifest')} shipped in ${year}` })
+  else out.push({ what: 'Waste', status: 'missing', blocks: 'scope 3 waste' })
+  return out
 }
 
 /** The three costs per unit and why they differ (05, decision 5). */
