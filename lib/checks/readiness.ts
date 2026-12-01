@@ -437,7 +437,7 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
       field: 'bill.service_period',
       check: 'readiness: history',
       what: `${monthsOfBills} month${monthsOfBills === 1 ? '' : 's'} of utility bills between ${q.from} and ${q.to}.`,
-      why: `A forecast model is fitted and tested on ${MODEL_MONTHS} months or more of the plant's own history (FORECASTING.md 4); with less, V2 shows the projection, labelled as one.`,
+      why: `A forecast model is fitted and tested on ${MODEL_MONTHS} months or more of the plant's own history (FORECASTING.md 4); with less, LCAPIX shows the projection, labelled as one.`,
       fix: `Bring in the earlier bills (a utility's Green Button download or the paper bills), back to ${MODEL_MONTHS} months.`,
       waits: ['forecast_model'],
     })
@@ -458,7 +458,7 @@ const GAP_WORDS: Record<FieldName, (f: FieldReport) => { what: string; why: stri
     fix: "Enter the kWh, therms or ccf from the bill's usage line, in the unit it prints; check a price flagged far from the peers against the paper bill.",
   }),
   'facility.naics_code': (f) => ({
-    what: f.records ? `${f.usable} of ${f.records} facilities have a NAICS code with ITAC peers.` : 'No facility is set up.',
+    what: f.records ? `${f.usable} of ${f.records} facilities have a NAICS code with industry peers in the DOE plant assessments.` : 'No facility is set up.',
     why: 'Peers are plants of the same industry; without a code a facility is set beside all 6,227 plants, which says little.',
     fix: "Set each facility's six-digit NAICS code (the plant's tax return names its principal business activity code).",
   }),
@@ -470,7 +470,7 @@ const GAP_WORDS: Record<FieldName, (f: FieldReport) => { what: string; why: stri
   'income.by_facility': (f) => ({
     what: `${f.usable} of ${f.records} facility-months (${pct(f)}) have sales on the books.`,
     why: 'Energy per sales needs the sales of the same months.',
-    fix: 'Enter customer invoices in V2, or post the month\'s sales from the old system as an entry.',
+    fix: 'Enter customer invoices in the books, or post the month\'s sales from the old system as an entry.',
   }),
   'payroll.hours': (f) => ({
     what: f.records ? `${f.usable} of ${f.records} payroll journals (${pct(f)}) carry hours on every production labour line.` : 'No payroll journal in the period.',

@@ -318,9 +318,9 @@ export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
   // The grid region's one verdict (SITE-5), as Site and Readiness give it: none = scope 2 not counted, so not ready;
   // the US average = ready, with its warning.
   const gridNeeds = site && !site.grid.counted && site.emissions.status.scope2Location.counted === false && site.grid.warning ? [site.grid.warning] : []
-  out.push({ id: 'site', title: 'Site: emissions, energy and cost', about: 'Scope 1 and 2 (location and market), energy by carrier, cost per unit, coverage', formats: ['json', 'csv'], ready: !!site && !gridNeeds.length, needs: site ? gridNeeds : ['the site\'s utility bills (drop them, or an ITAC workbook, on Records and post them)'], ...(site?.grid.counted && site.grid.warning ? { warnings: [site.grid.warning] } : {}) })
+  out.push({ id: 'site', title: 'Site: emissions, energy and cost', about: 'Scope 1 and 2 (location and market), energy by carrier, cost per unit, coverage', formats: ['json', 'csv'], ready: !!site && !gridNeeds.length, needs: site ? gridNeeds : ['the site\'s utility bills (drop them, or an energy assessment, on Records and post them)'], ...(site?.grid.counted && site.grid.warning ? { warnings: [site.grid.warning] } : {}) })
   const plan = safe(() => planAnswer(ws))
-  out.push({ id: 'plan', title: 'Plan: changes, cost and savings', about: 'Every option with its status, payback, carbon and the budget choice', formats: ['json', 'csv'], ready: !!plan && plan.options.length > 0, needs: plan && plan.options.length ? [] : ['a change to plan (add one under Plan, Projects, or drop a DOE ITAC workbook for its recommendations)'] })
+  out.push({ id: 'plan', title: 'Plan: changes, cost and savings', about: 'Every option with its status, payback, carbon and the budget choice', formats: ['json', 'csv'], ready: !!plan && plan.options.length > 0, needs: plan && plan.options.length ? [] : ['a change to plan (add one under Plan, Projects, or drop an energy assessment on Records for its recommendations)'] })
   const fc = safe(() => forecastAnswer(ws))
   out.push({ id: 'forecast', title: 'Forecast: the coming years', about: 'Cost and carbon by year, with and without the chosen plan', formats: ['json', 'csv'], ready: !!fc, needs: fc ? [] : ['the site\'s utility bills in the books'] })
   return out

@@ -14,7 +14,9 @@ export async function GET(request: NextRequest) {
   try {
     const caller = await booksCaller(request);
     if ('response' in caller) return caller.response;
-    const items = await withBooks(caller.userId, caller.org.org_id, (conn) => listItems(conn, caller.org.org_id));
+    // ?stocked=1: only what the plant keeps in stock (UI-1); without it, every item (a receipt can bring any into stock).
+    const stockedOnly = new URL(request.url).searchParams.get('stocked') === '1';
+    const items = await withBooks(caller.userId, caller.org.org_id, (conn) => listItems(conn, caller.org.org_id, undefined, { stockedOnly }));
     return NextResponse.json({ success: true, items });
   } catch (error: any) {
     return booksError(error, 'read the stock items');

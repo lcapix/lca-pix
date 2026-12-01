@@ -259,6 +259,23 @@ async function recordsAndForecast() {
   await shot('books forecast', { year: (await page.getByText(/^Covers \d+ of the 12 months/).count()) ? await text('text=/^Covers \\d+ of the 12 months/') : 'no coverage line', months: (await byMonth.locator('tbody tr').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ')) })
 }
 
+/** App-wide words and numbers (LANG-4, LANG-5, UI-1): Carbon's factors by name, Stock's items, the Library's prices. */
+async function appWide() {
+  const tableAfter = async (heading) => {
+    const h = page.locator('h2, h3, [class*=section-label]', { hasText: heading }).first()
+    const t = h.locator('xpath=following::table[1]')
+    return (await t.count()) ? (await t.locator('tbody tr').allInnerTexts()).slice(0, 8).map((r) => r.replace(/\s+/g, ' ')) : null
+  }
+  await go('/w/site/carbon')
+  await shot('carbon: factors used here', { factors: await tableAfter('Factors used here') })
+  await go('/w/site/stock')
+  const all = await page.locator('main').first().innerText()
+  const at = all.search(/\n\s*Items\s*\n/i)
+  await shot('stock: items', { items: at >= 0 ? all.slice(at, at + 700).replace(/\s+/g, ' ') : null })
+  await go('/w/library')
+  await shot('library', { first: (await page.locator('tbody tr').allInnerTexts()).slice(0, 4).map((r) => r.replace(/\s+/g, ' ')) })
+}
+
 /** The grid region set where the Site warning says (Books, Carbon), the year run, then Site, Reports and Readiness agree. */
 async function region(code) {
   await go('/books/carbon')
@@ -299,6 +316,7 @@ try {
   if (STEPS.has('sapfiles')) await sapFiles(arg('files'))
   if (STEPS.has('reports')) await reports(arg('product', 'Table'))
   if (STEPS.has('records')) await recordsAndForecast()
+  if (STEPS.has('appwide')) await appWide()
   if (arg('region')) await region(arg('region'))
 } catch (e) {
   log.error = String(e?.stack ?? e)

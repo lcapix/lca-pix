@@ -7,7 +7,7 @@
 import type React from 'react'
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
-import { Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
+import { Pad, Problem, Question, Table, ws, useWs, usd } from '@/components/lcapix/workspace/ws'
 
 export default function LibraryPage() {
   const { data, reload, error, setError } = useWs<any>('/library')
@@ -80,7 +80,7 @@ export default function LibraryPage() {
         <Table
           head={['Item', 'Kind', 'Price', 'Price source', 'Factor kg CO2e', 'Rule', 'Factor source']}
           rows={data.items.map((i: any) => [
-            i.name, i.category, i.prices[0] ? `$${i.prices[0].value} / ${i.prices[0].perUnit}` : 'none', i.prices[0]?.source.label ?? '',
+            i.name, i.category, i.prices[0] ? `${usd(i.prices[0].value)} / ${i.prices[0].perUnit}` : 'none', i.prices[0]?.source.label ?? '',
             i.factors[0] ? `${i.factors[0].value} / ${i.factors[0].perUnit}` : i.category === 'labour' || i.category === 'charge' ? 'none needed' : 'none', i.factors[0]?.rule ?? '', i.factors[0]?.source.label ?? '',
           ])}
         />
@@ -88,7 +88,7 @@ export default function LibraryPage() {
           <div style={{ marginTop: 16 }}>
             <Table
               head={['Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'Rule', 'Factor source']}
-              rows={bought.map((i: any) => [i.name, i.category, i.products.join(', '), i.price ? `$${i.price.value} / ${i.price.perUnit}` : 'none', i.factor ? `${i.factor.value} / ${i.factor.perUnit}` : 'none: not counted', i.factor?.rule ?? '', i.factor?.source.label ?? ''])}
+              rows={bought.map((i: any) => [i.name, i.category, i.products.join(', '), i.price ? `${usd(i.price.value)} / ${i.price.perUnit}` : 'none', i.factor ? `${i.factor.value} / ${i.factor.perUnit}` : 'none: not counted', i.factor?.rule ?? '', i.factor?.source.label ?? ''])}
             />
           </div>
         ) : null}

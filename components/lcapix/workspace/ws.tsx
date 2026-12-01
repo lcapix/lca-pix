@@ -110,7 +110,10 @@ export function Num({ v, unit, dp, trace, big }: { v: string | number | null | u
   const [open, setOpen] = useState(false)
   if (v == null || v === '') return <span style={{ color: 'var(--ds-text-3)' }}>not known</span>
   const n = Number(v)
-  const shown = dp != null && Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp }) : String(v)
+  // LANG-4: thousands separated and no float noise, also when no places are asked for (1,532,960 kWh, not 1532960).
+  const shown = !Number.isFinite(n) || String(v).trim() === '' ? String(v)
+    : dp != null ? n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })
+    : n.toLocaleString('en-US', Math.abs(n) >= 1 || n === 0 ? { maximumFractionDigits: 3 } : { maximumSignificantDigits: 4 })
   return (
     <span style={{ position: 'relative', whiteSpace: 'nowrap' }}>
       <span className="ds-num" style={big ? { fontSize: 28, fontWeight: 700 } : undefined} title={trace ?? undefined} onClick={() => trace && setOpen((o) => !o)}>
@@ -119,6 +122,16 @@ export function Num({ v, unit, dp, trace, big }: { v: string | number | null | u
       {open && trace && <span className="ds-popover" style={{ position: 'absolute', top: '100%', left: 0, zIndex: 20, width: 360, whiteSpace: 'normal', padding: 10, fontSize: 12 }}>{trace}</span>}
     </span>
   )
+}
+
+/** Money in cents; four places only for an amount under a dollar a unit (LANG-4): $1.28, $0.1000. */
+export const usd = (v: string | number | null | undefined) => {
+  if (v == null || v === '') return 'not known'
+  const n = Number(v)
+  if (!Number.isFinite(n)) return String(v)
+  const dp = Math.abs(n) < 1 && n !== 0 ? 4 : 2
+  const s = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })
+  return `${n < 0 ? '-' : ''}$${s}`
 }
 
 /** A text field whose Enter never saves (05: explicit Save). */

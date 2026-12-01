@@ -106,13 +106,17 @@ export async function addItem(conn: Conn, orgId: number, b: z.infer<typeof ItemB
   return Number((r as any).insertId)
 }
 
-export async function listItems(conn: Conn, orgId: number, itemId?: number) {
+/**
+ * The plant's items. stockedOnly (UI-1): what the plant keeps in stock, the items the books added and the product items
+ * stock has moved; not the starter Library or a product's parts that never came into stock (they stay for a receipt).
+ */
+export async function listItems(conn: Conn, orgId: number, itemId?: number, opts: { stockedOnly?: boolean } = {}) {
   const rows = await rowsOf(
     conn,
     `SELECT item_id, item_name, sku, stock_unit, purchase_unit, stock_per_purchase, owner, customer_id, inventory_account_id, consumption_account_id,
             kg_co2e_per_unit, carbon_source, is_active
-       FROM stock_items WHERE org_id = ? AND (?::integer IS NULL OR item_id = ?::integer) ORDER BY item_name`,
-    [orgId, itemId ?? null, itemId ?? null],
+       FROM stock_items WHERE org_id = ? AND (?::integer IS NULL OR item_id = ?::integer) AND (NOT ?::boolean OR item_key IS NULL OR stocked) ORDER BY item_name`,
+    [orgId, itemId ?? null, itemId ?? null, !!opts.stockedOnly],
   )
   const n = (v: unknown) => (v === null ? null : Number(v))
   return rows.map((r) => ({

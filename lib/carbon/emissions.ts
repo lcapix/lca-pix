@@ -92,7 +92,7 @@ export async function seedFactors(conn: Conn, orgId: number): Promise<number> {
       await conn.query(
         `INSERT INTO ghg_factors (org_id, activity, scope, region_code, unit, co2_kg, valid_from, source, source_url, factor_set, gwp_set, basis)
          VALUES (?, 'electricity', 2, ?, 'kWh', ?, ?, ?, ?, ?, 'AR6', 'market')`,
-        [orgId, r.region, toDb(perKwh, 18), GREEN_E_2025.valid_from, `${GREEN_E_2025.title}: ${r.region} ${r.co2_lb_per_mwh} lb CO2/MWh`, GREEN_E_2025.url, GREEN_E_SET],
+        [orgId, r.region, toDb(perKwh, 18), GREEN_E_2025.valid_from, `${GREEN_E_2025.title}: ${r.region} ${Number(r.co2_lb_per_mwh).toLocaleString('en-US', { maximumFractionDigits: 1 })} lb CO2/MWh`, GREEN_E_2025.url, GREEN_E_SET],
       )
       added++
     }

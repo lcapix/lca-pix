@@ -125,8 +125,8 @@ export async function onboardingStatus(conn: Conn, orgId: number, today = new Da
   steps.push({
     step: 'first_product',
     done: product.jobs > 0 || product.projects > 0,
-    what: `${product.jobs} job${product.jobs === 1 ? '' : 's'} with a quantity, ${product.projects} LCA project${product.projects === 1 ? '' : 's'}.`,
-    next: product.jobs || product.projects ? null : 'Open a job for a product with its quantity (its cost and carbon per unit follow), or start an LCA project.',
+    what: `${product.jobs} job${product.jobs === 1 ? '' : 's'} with a quantity, ${product.projects} stud${product.projects === 1 ? 'y' : 'ies'}.`,
+    next: product.jobs || product.projects ? null : 'Open a job for a product with its quantity (its cost and carbon per unit follow), or start a study.',
   })
 
   const year = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`

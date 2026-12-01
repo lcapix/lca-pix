@@ -19,7 +19,7 @@ import { createAccount } from './support/world';
 import { openFiscalYear, postEntry, reverseEntry, seedChart } from '@/lib/ledger/books';
 import { seedSite } from '@/lib/ledger/sites';
 import { addParty, ensureControlAccounts } from '@/lib/ledger/payables';
-import { addItem, addLocation, ensureStockAccounts, onHand, receiveStock, recordMove } from '@/lib/costing/inventory';
+import { addItem, addLocation, ensureStockAccounts, listItems, onHand, receiveStock, recordMove } from '@/lib/costing/inventory';
 import { addJob, listJobs } from '@/lib/costing/jobs';
 import { setBooksSettings } from '@/lib/ledger/settings';
 import { runAllocation } from '@/lib/costing/runs';
@@ -272,5 +272,17 @@ describe('the rules hold in the database', () => {
     const accountsRead = new Set(run.lines.map((l: any) => l.account_id));
     expect(accountsRead.has(acct['1200'])).toBe(false);
     expect(accountsRead.has(acct['1210'])).toBe(false);
+  });
+});
+
+describe('the Stock list (UI-1)', () => {
+  it("lists what the plant keeps in stock, not the starter Library or a product's parts never received; a receipt can still name any", async () => {
+    await item('Stock list: drum of solvent');
+    // As the workspace writes them: a starter Library item and a product's part, keyed, never stocked.
+    for (const [name, key, library] of [['Stock list: starter steel sheet', 'stock-list-steel', true], ['Stock list: bolt of a product', 'stock-list-bolt', false]] as const)
+      await conn.query(`INSERT INTO stock_items (org_id, item_name, stock_unit, category, stocked, item_key, library) VALUES (?, ?, 'piece', 'part', false, ?, ?)`, [orgId, name, key, library]);
+    const names = async (stockedOnly: boolean) => (await inBooks(() => listItems(c(), orgId, undefined, { stockedOnly }))).map((i) => i.item_name).filter((n) => n.startsWith('Stock list:'));
+    expect(await names(true)).toEqual(['Stock list: drum of solvent']);
+    expect(await names(false)).toEqual(['Stock list: bolt of a product', 'Stock list: drum of solvent', 'Stock list: starter steel sheet']);
   });
 });

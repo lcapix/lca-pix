@@ -11,6 +11,7 @@
  *   - Plant facts no bill states (sales, production level and hours, products): the ITAC record's, when the company
  *     has one (kept as evidence with its reading); otherwise unknown, and Site says what that blocks.
  */
+import { tidyNumbers } from '@/lib/text/clip'
 import type { PoolConnection } from '@/lib/db'
 import { facilityInventory } from '@/lib/carbon/emissions'
 import { facilityBenchmark } from '@/lib/checks/benchmarks'
@@ -178,7 +179,7 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
     sources: {
       scope1: `the ${year} emissions from the bills: fuels at the factor library's factors`,
       scope2Location: `the ${year} emissions from the bills: grid electricity at eGRID ${facLoc?.region ?? facility?.region_code ?? '(no grid subregion set)'}`,
-      scope2Market: `the ${year} emissions from the bills: ${facMkt?.rest?.basis ?? 'instruments and the residual mix'}${facMkt?.rest?.source ? ` (${facMkt.rest.source})` : ''}`,
+      scope2Market: `the ${year} emissions from the bills: ${facMkt?.rest?.basis ?? 'instruments and the residual mix'}${facMkt?.rest?.source ? ` (${tidyNumbers(String(facMkt.rest.source))})` : ''}`,
     },
     uncounted: ((inv as any).uncounted ?? []).map((u: any) => ({ what: String(u.what), quantity: u.quantity == null ? null : String(u.quantity), unit: u.unit ?? null, reason: String(u.reason) })),
     scope3Kg: String(Number((inv as any).scope_3?.category_1_purchased_goods?.kg_co2e ?? 0) + Number((inv as any).scope_3?.category_5_waste?.kg_co2e ?? 0)),

@@ -37,10 +37,10 @@ export function ReportsPage() {
         <div className="np pc">
           <ReportsHead projectName={null} />
           <EmptyState
-            line="A report is exported from a case with a run. Start a project first."
+            line="A report is exported from a study with a run. Start a study first."
             action={
               <Link className="ds-btn ds-btn--primary" href="/project/new">
-                + New project
+                + New study
               </Link>
             }
           />
@@ -73,7 +73,7 @@ function ReportsHead({ projectName }: { projectName: string | null }) {
       <div style={{ flex: 1, minWidth: 260 }}>
         {projectName && <p style={{ margin: 0, fontSize: 13, color: 'var(--ds-text-2)' }}>{projectName}</p>}
         <h1 className="ds-title" style={{ margin: '2px 0 0', display: 'flex', alignItems: 'baseline', gap: 14, flexWrap: 'wrap' }}>
-          Reports <span style={{ fontSize: 15, fontWeight: 400, color: 'var(--ds-text-2)' }}>Export a case as a report</span>
+          Reports <span style={{ fontSize: 15, fontWeight: 400, color: 'var(--ds-text-2)' }}>Export a study as a report</span>
         </h1>
       </div>
     </header>

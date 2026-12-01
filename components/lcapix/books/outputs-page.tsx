@@ -211,7 +211,7 @@ export function OutputsPage() {
 function PcfExport() {
   const jobs = useOptions<{ job_id: number; job_number: string; quantity: string | null; unit: string | null }>('/api/books/jobs', 'jobs', (j) => ({
     value: String(j.job_id),
-    label: `${j.job_number}${j.quantity ? ` (${j.quantity} ${j.unit ?? ''})` : ''}`,
+    label: `${j.job_number}${j.quantity ? ` (${Number(j.quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })} ${j.unit ?? ''})` : ''}`,
   }))
   return (
     <BooksSection title="Product footprint (PACT)">

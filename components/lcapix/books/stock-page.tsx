@@ -52,6 +52,8 @@ export function StockPage() {
   const hand = useBooksApi<{ stock: OnHand[]; reconciliation: Recon[] }>('/api/books/stock-on-hand')
   const moves = useBooksApi<{ moves: Move[] }>('/api/books/stock-moves')
   const items = useBooksApi<{ items: Item[] }>('/api/books/stock-items')
+  // The items table lists what the plant keeps in stock (UI-1); the receipt picker still offers every item.
+  const stocked = useBooksApi<{ items: Item[] }>('/api/books/stock-items?stocked=1')
   const locations = useBooksApi<{ locations: Location[] }>('/api/books/stock-locations')
   const jobs = useBooksApi<{ jobs: Job[] }>('/api/books/jobs')
   const names = useBooksNames()
@@ -68,7 +70,7 @@ export function StockPage() {
   }))
   const vendorOpts = useOptions<{ id: number; name: string }>('/api/books/vendors', 'vendors', (v) => ({ value: String(v.id), label: v.name }))
   const customerOpts = useOptions<{ id: number; name: string }>('/api/books/customers', 'customers', (c) => ({ value: String(c.id), label: c.name }))
-  const reloadStock = () => Promise.all([hand.reload(), moves.reload()])
+  const reloadStock = () => Promise.all([hand.reload(), moves.reload(), stocked.reload()])
 
   return (
     <BooksFrame title="Stock" refused={hand.refused} error={hand.error} onRetry={hand.reload} loading={hand.loading && !hand.data}>
@@ -200,7 +202,7 @@ export function StockPage() {
         <BooksTable
           empty="No stock items yet."
           head={['Item', 'Unit', 'Owner', 'Carbon per unit']}
-          rows={(items.data?.items ?? []).map((i) => [
+          rows={(stocked.data?.items ?? []).map((i) => [
             `${i.item_name}${i.sku ? ` (${i.sku})` : ''}${i.is_active ? '' : ' (retired)'}`,
             i.stock_unit,
             i.owner === 'plant' ? 'the plant' : 'a customer',
@@ -233,7 +235,7 @@ export function StockPage() {
               { name: 'carbon_source', label: 'Carbon source', width: 220 },
             ]}
             onDone={async () => {
-              await items.reload()
+              await Promise.all([items.reload(), stocked.reload()])
               return 'Item added.'
             }}
           />

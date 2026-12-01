@@ -27,7 +27,7 @@ type Orgs = { current: { org_id: number; org_name: string; org_role: Role }; org
 const ROLES: Array<{ id: Exclude<Role, 'owner'>; label: string; what: string }> = [
   { id: 'admin', label: 'Admin', what: 'runs the books and manages people' },
   { id: 'accountant', label: 'Accountant', what: 'works in the books and takes the year-end set' },
-  { id: 'member', label: 'Member', what: 'works on the LCA projects; no books' },
+  { id: 'member', label: 'Member', what: 'works on products and studies; no books' },
 ]
 
 export function PeoplePage() {

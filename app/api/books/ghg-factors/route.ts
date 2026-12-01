@@ -18,7 +18,18 @@ export async function GET(request: NextRequest) {
     const orgId = caller.org.org_id;
     const factors = await withBooks(caller.userId, orgId, async (conn) => {
       await seedFactors(conn, orgId);
-      return listFactors(conn, orgId);
+      const all = await listFactors(conn, orgId);
+      // LANG-5: a product item's factor is stored under a key (i<item>f<n>); the screen names the item it is for.
+      const ids = [...new Set(all.map((f: any) => /^i(\d+)f\d+$/i.exec(String(f.activity))?.[1]).filter(Boolean))].map(Number);
+      const names = new Map<number, string>();
+      if (ids.length) {
+        const [rows] = await conn.query(`SELECT item_id, item_name FROM stock_items WHERE org_id = ? AND item_id = ANY(?::integer[])`, [orgId, ids]);
+        for (const r of rows as any[]) names.set(Number(r.item_id), String(r.item_name));
+      }
+      return all.map((f: any) => {
+        const id = /^i(\d+)f\d+$/i.exec(String(f.activity))?.[1];
+        return id && names.has(Number(id)) ? { ...f, item_name: names.get(Number(id)) } : f;
+      });
     });
     return NextResponse.json({ success: true, factors });
   } catch (error: any) {

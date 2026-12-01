@@ -195,14 +195,14 @@ export function SubstancesPage({ embedded = false }: { embedded?: boolean } = {}
             <p style={{ margin: 0 }}>
               A <strong>substance</strong> is a single tracked input or output:
               a kg of steel, a kWh of electricity, a kg of CO₂ emitted. A{' '}
-              <strong>step</strong> in your project is a process step
+              <strong>step</strong> in your product is a process step
               (machining, welding, transport) that <em>uses</em> these
               substances as drivers.
             </p>
             <p style={{ margin: '10px 0 0' }}>
               CAS numbers (where available) link substances to regulatory and
               chemistry databases. The default unit{' '}
-              is what the catalog assumes when a project doesn't override it.
+              is what the catalog assumes when a product doesn't override it.
             </p>
           </div>
 

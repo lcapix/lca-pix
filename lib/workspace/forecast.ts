@@ -79,13 +79,13 @@ export function forecastAnswer(ws: Workspace, opts: { years?: number; chosen?: s
     // V2's projection of the next twelve months from the books (by month and account; committed orders, depreciation
     // and obligations included), with the changes done as a scenario; the years below carry the outlook's range.
     nextTwelveMonths: ws.forecast.months ?? null,
-    basis: `${fy}'s drivers less the ${done.length} changes done (${done.map((o) => (o.number != null ? `#${o.number}` : o.name)).join(', ')}): each saved kWh, kW-month and MMBtu off its driver at the plant's paid rate, as V2's forecast prices it (year 1 is V2's next twelve months); ${rec.plant.productionLevel.value ?? 'the records\''} volume`,
+    basis: `${fy}'s drivers less the ${done.length} changes done (${done.map((o) => (o.number != null ? `#${o.number}` : o.name)).join(', ')}): each saved kWh, kW-month and MMBtu off its driver at the plant's paid rate, as the books' forecast prices it (year 1 is the books' next twelve months); ${rec.plant.productionLevel.value ?? 'the records\''} volume`,
     prices: `${fy}'s paid rates taken as ${PRICE_OUTLOOK.base}'s, then each carrier (electricity, and gas with the rest) moved year by year by ${PRICE_OUTLOOK.source}. The range: low is the High Oil and Gas Supply case, high the Low Oil and Gas Supply case. In 2025 dollars; quantities stay at the year's`,
     outlook: { base: PRICE_OUTLOOK.base, files: PRICE_OUTLOOK.files },
     grid: f.grid.value ? `${f.grid.value.toDecimalPlaces(6).toFixed()} kg/kWh every year (${f.grid.label}); year-by-year grid factors come later` : `electricity's carbon ${f.grid.label}`,
     rows,
     chosen: chosen.map((o) => o.id),
     committed: committed.toFixed(2),
-    backtest: 'needs 24 monthly records: the ITAC record is one year',
+    backtest: ws.site.itac ? 'needs 24 monthly records: the ITAC record is one year' : `needs 24 monthly records: the records hold ${ws.site.records?.billMonths.length ?? 0} month(s) of bills`,
   }
 }

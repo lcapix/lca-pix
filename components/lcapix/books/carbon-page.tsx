@@ -7,6 +7,7 @@
 // (interim, redesigned under D7): a factor added with its source (gas by gas,
 // or one CO2e figure).
 
+import { tidyNumbers } from '@/lib/text/clip'
 import { useMemo, useState } from 'react'
 import { BigValue, Button, Callout, Card, ErrorCard, SavedLine, SectionLabel } from '@/components/lcapix/ds'
 import { booksDate, booksMoney, booksNumber, booksTonnes } from '@/lib/books/format'
@@ -39,7 +40,7 @@ type Inventory = {
   uncounted: Array<{ what: string; quantity: string | null; unit: string | null; reason: string }>
 }
 type Run = { run_id: number; period_from: string; period_to: string; posted: Array<{ kg_co2e: string }>; by_scope: Record<string, string>; uncounted: unknown[] }
-type Factor = { factor_id: number; activity: string; scope: number; region_code: string | null; unit: string; valid_from: string; valid_to: string | null; source: string; basis: 'location' | 'market'; gwp_set: string; kg_co2e_per_unit: string }
+type Factor = { factor_id: number; activity: string; item_name?: string; scope: number; region_code: string | null; unit: string; valid_from: string; valid_to: string | null; source: string; basis: 'location' | 'market'; gwp_set: string; kg_co2e_per_unit: string }
 type Instrument = { instrument_id: number; facility_id: number; kind: string; registry: string | null; certificate_id: string | null; mwh: string | null; co2e_kg_per_mwh: string; generation_year: number | null; period_from: string; period_to: string; source: string }
 type SpendAccount = { account_id: number; account_number: string; account_name: string; naics_code: string | null; naics_title: string | null; kg_co2e_per_usd_2022: string | null; bill_spend: string }
 type Facility = { facility_id: number; facility_name: string; naics_code: string | null; region_code: string | null }
@@ -274,13 +275,14 @@ export function CarbonPage() {
           head={['Activity', 'Basis', 'Region', 'Per', 'kg CO2e', 'In force', 'Source', '']}
           numeric={[4]}
           rows={used.map((f) => [
-            activity(f.activity),
+            f.item_name ?? activity(f.activity),
             f.basis,
             f.region_code ?? 'all',
             f.unit,
-            booksNumber(f.kg_co2e_per_unit, 6),
-            `${booksDate(f.valid_from)}${f.valid_to ? ` to ${booksDate(f.valid_to)}` : ' on'}`,
-            `${f.source} (${f.gwp_set})`,
+            // LANG-4: no trailing zeros (1.92, not 1.920000); LANG-5: a factor with no start date is "always", never 1 Jan 1900.
+            Number(f.kg_co2e_per_unit).toLocaleString('en-US', { maximumFractionDigits: 6 }),
+            f.valid_from <= '1900-01-01' ? (f.valid_to ? `until ${booksDate(f.valid_to)}` : 'always') : `${booksDate(f.valid_from)}${f.valid_to ? ` to ${booksDate(f.valid_to)}` : ' on'}`,
+            `${tidyNumbers(f.source)} (${f.gwp_set})`,
             f.valid_to ? '' : (
               <Button key="e" size="small" onClick={() => setEnding(f)} aria-label={`End ${activity(f.activity)} ${f.region_code ?? ''} ${f.basis}`}>
                 End

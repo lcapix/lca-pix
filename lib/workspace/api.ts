@@ -216,7 +216,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   if (a === 'site' && GET) return ok(siteAnswer(ws) ?? { question: 'What does this site cost and emit, and what are we missing?', empty: 'Drop the site\'s utility bills (or a DOE ITAC workbook) on Records and post them.' })
   if (a === 'plan') {
     // The plan is the company's initiatives (V2's, added under Plan, Projects), or a DOE ITAC workbook's recommendations.
-    if (!b && GET) return ok(ws.site.itac || ws.plan.initiatives?.length ? planAnswer(ws, q.budget || '20000') : { question: 'What should we change, and what will it cost and save?', empty: 'The plan is the changes the company is weighing: add one under Plan, Projects (its cost and what it saves), or drop a DOE ITAC workbook on Records for its recommendations.' })
+    if (!b && GET) return ok(ws.site.itac || ws.plan.initiatives?.length ? planAnswer(ws, q.budget || '20000') : { question: 'What should we change, and what will it cost and save?', empty: 'The plan is the changes the company is weighing: add one under Plan, Projects (its cost and what it saves), or drop an energy assessment on Records for its recommendations.' })
     if (b === 'status' && POST) {
       if (!STATUSES.includes(body.status)) return fail(400, `a status is one of ${STATUSES.join(', ')}`)
       setStatus(ws, String(body.id), body.status)

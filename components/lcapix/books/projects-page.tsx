@@ -435,7 +435,7 @@ function ItacLoad({ accountOpts, onDone }: { accountOpts: Array<{ value: string;
   return (
     <ActionForm
       title="Load an energy assessment's recommendations"
-      note="The recommendations of one DOE ITAC assessment as JSON, as V2's ITAC import gives them; the ones the plant carried out post their cost as actuals on the date and accounts you name."
+      note="The recommendations of one DOE ITAC assessment as JSON, in the layout the ITAC import reads; the ones the plant carried out post their cost as actuals on the date and accounts you name."
       url="/api/books/initiatives/itac"
       submitLabel="Load them"
       fields={[
