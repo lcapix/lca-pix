@@ -247,6 +247,18 @@ async function reports(name) {
   await shot('PACT made', { text: (await pact.innerText()).replace(/\s+/g, ' ').slice(0, 500), productIds: doc?.productIds ?? null, id: doc?.id ?? null, exempted: doc?.pcf?.exemptedEmissionsPercent ?? null })
 }
 
+/** Records (UI-3: kinds in words, no values count; UI-4: orders grouped by product) and the Books forecast (PER-4). */
+async function recordsAndForecast() {
+  await go('/w/records')
+  await page.locator('[data-testid=coverage]').waitFor({ timeout: 300000 })
+  const cov = page.locator('[data-testid=coverage] table').first()
+  await shot('records', { rows: (await page.locator('table').first().locator('tbody tr').allInnerTexts()).slice(0, 8).map((r) => r.replace(/\s+/g, ' ')), coverage: (await cov.count()) ? (await cov.innerText()).replace(/\s+/g, ' ').slice(0, 900) : null })
+  await go('/books/forecast')
+  await page.getByText('By month').first().waitFor({ timeout: 120000 }).catch(() => {})
+  const byMonth = page.locator('table', { hasText: 'Month' }).last()
+  await shot('books forecast', { year: (await page.getByText(/^Covers \d+ of the 12 months/).count()) ? await text('text=/^Covers \\d+ of the 12 months/') : 'no coverage line', months: (await byMonth.locator('tbody tr').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ')) })
+}
+
 /** The grid region set where the Site warning says (Books, Carbon), the year run, then Site, Reports and Readiness agree. */
 async function region(code) {
   await go('/books/carbon')
@@ -286,6 +298,7 @@ try {
   if (STEPS.has('products')) await products()
   if (STEPS.has('sapfiles')) await sapFiles(arg('files'))
   if (STEPS.has('reports')) await reports(arg('product', 'Table'))
+  if (STEPS.has('records')) await recordsAndForecast()
   if (arg('region')) await region(arg('region'))
 } catch (e) {
   log.error = String(e?.stack ?? e)

@@ -105,7 +105,10 @@ describe('the next twelve months after 2024-12-31', () => {
   it("last year's quantities at the rates the plant paid: $101,150.00 and 398,193.777 kg, every figure a projection", async () => {
     const f = await inBooks(() => forecast(c(), orgId, { as_of: '2024-12-31' }));
     expect(f.months[0]).toBe('2025-01');
-    expect(f.totals.year).toEqual({ cost: '101150.00', kg_co2e: '398193.777' });
+    // PER-4: the year's one bill is dated December, so only December has history; the other eleven months say so,
+    // never $0.00, and the year says it covers 1 of 12 months.
+    expect(f.totals.year).toEqual({ cost: '101150.00', kg_co2e: '398193.777', months_with_history: 1 });
+    expect(f.totals.months.filter((m: any) => !m.history).map((m: any) => m.month)).toEqual(['2025-01', '2025-02', '2025-03', '2025-04', '2025-05', '2025-06', '2025-07', '2025-08', '2025-09', '2025-10', '2025-11'])
     expect(year(f, '5200')).toEqual(['48194.00']);
     expect(year(f, '5210')).toEqual(['21279.00']);
     expect(year(f, '5220')).toEqual(['8580.00']);

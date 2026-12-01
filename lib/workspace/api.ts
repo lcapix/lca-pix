@@ -38,11 +38,14 @@ const fail = (status: number, error: string): ApiResponse => ({ status, json: { 
 const download = (body: Buffer | string, type: string, filename: string): ApiResponse => ({ status: 200, body, type, filename, changed: false })
 const STATUSES: PlanStatus[] = ['candidate', 'approved', 'in_progress', 'completed', 'cancelled']
 
+const productNames = (ws: Workspace) => new Map(ws.products.map((p) => [p.id, p.name]))
 /** A file as the Records list shows it. */
-export const fileRow = (f: WsFile) => ({
+export const fileRow = (f: WsFile, names?: Map<string, string>) => ({
   id: f.id, name: f.name, bytes: f.bytes, addedAt: f.addedAt, state: fileState(f), status: f.result.status,
   kind: f.result.kind.value, kindReason: f.result.kind.reason ?? null, layout: f.result.layout, message: f.result.message,
-  asked: f.result.asked, lines: lineCount(f), values: Object.keys(f.result.read.values).length, usedBy: f.usedBy,
+  asked: f.result.asked, lines: lineCount(f), values: Object.keys(f.result.read.values).length,
+  // The products it was used by, by name (UI-3: no ids on screen).
+  usedBy: f.usedBy.map((id) => names?.get(id) ?? id),
   books: f.books ?? null,
 })
 
@@ -80,7 +83,7 @@ function productRow(ws: Workspace, id: string) {
 
 export function summary(ws: Workspace) {
   return {
-    company: ws.company, files: ws.files.map(fileRow), products: ws.products.map((p) => productRow(ws, p.id)),
+    company: ws.company, files: ws.files.map((f) => fileRow(f, productNames(ws))), products: ws.products.map((p) => productRow(ws, p.id)),
     site: ws.site.record ? { plant: ws.site.record.plant.id, year: ws.site.year ?? null, file: ws.site.itacFile ?? null } : null,
     needsYou: ws.files.filter((f) => fileState(f) === 'needs you').length,
   }
@@ -103,19 +106,19 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
 
   // ── Records: files ──
   if (a === 'files') {
-    if (!b && GET) return ok({ question: 'What records do we have, and what do they need from you?', files: ws.files.map(fileRow) })
+    if (!b && GET) return ok({ question: 'What records do we have, and what do they need from you?', files: ws.files.map((f) => fileRow(f, productNames(ws))) })
     if (!b && POST) {
       if (!req.file) return fail(400, 'drop a file')
       if (req.file.skipIfKept) {
         // A pull that got exactly what it got before: the kept file stands, nothing is read or counted twice.
         const sha256 = createHash('sha256').update(req.file.buf).digest('hex')
         const kept = ws.files.find((x) => x.sha256 === sha256)
-        if (kept) return ok({ file: fileRow(kept), unchanged: true })
+        if (kept) return ok({ file: fileRow(kept, productNames(ws)), unchanged: true })
       }
       const f = await addFile(ws, store, orgId, req.file.buf, req.file.name)
-      return ok({ file: fileRow(f), result: f.result }, true)
+      return ok({ file: fileRow(f, productNames(ws)), result: f.result }, true)
     }
-    if (b && !c && GET) { const f = fileById(ws, b); return ok({ file: fileRow(f), result: f.result, answers: f.answers }) }
+    if (b && !c && GET) { const f = fileById(ws, b); return ok({ file: fileRow(f, productNames(ws)), result: f.result, answers: f.answers }) }
     // A bill, credit memo or utility bill the books hold: approved, it is posted by V2's own code (approveDraft).
     if (b && c === 'post' && POST) {
       if (!ctx.books) return fail(400, 'posting to the books needs the database (the HTTP route or a journey on it)')
@@ -123,13 +126,13 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       if (!f.books && f.result.kind.value !== 'waste_manifest' && !f.result.read.values.bill_log) return fail(400, `${f.name} is not a bill or manifest the books take`)
       const out = await ctx.books.post(b, body)
       f.books = { becomes: f.books?.becomes ?? out.becomes ?? 'manifest', status: 'approved', postedId: out.postedId }
-      return ok({ file: fileRow(f), posted: out }, true)
+      return ok({ file: fileRow(f, productNames(ws)), posted: out }, true)
     }
     if (b && c === 'answers' && POST) {
       const answers = body.answers
       if (!answers || typeof answers !== 'object') return fail(400, 'answers is an object of question code to answer')
       const f = await answerFile(ws, store, orgId, b, Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)])))
-      return ok({ file: fileRow(f), result: f.result }, true)
+      return ok({ file: fileRow(f, productNames(ws)), result: f.result }, true)
     }
   }
 

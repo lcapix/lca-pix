@@ -491,6 +491,10 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     // No confirmations were read, so the time logged is the gap, by centre and month; Assembly 2 has nothing at all.
     const g = ok(await call(ctx, 'GET', '/coverage'))
     expect(g.gaps.map((x: any) => `${x.centre}|${x.month}|${x.what}`).sort()).toEqual(['Assembly 1|2026-10|time logged', 'Assembly 1|2026-11|time logged', 'Assembly 2|null|any record', 'Drill 1|2026-10|time logged', 'Drill 1|2026-11|time logged', 'Whole site|null|energy'])
+    // UI-4: orders by product and month, never a line per order.
+    const lines = g.rows.flatMap((x: any) => Object.values(x.cells).flat()) as string[]
+    expect(lines.filter((x) => x.startsWith('production')).every((x) => /^production: (1 order|\d[\d,]* orders) of .+ \([\d,.]+ made\)/.test(x))).toBe(true)
+    expect(lines.some((x) => /WH\/MO\//.test(x))).toBe(false)
     const jobs = await query(ctx, `SELECT job_number FROM jobs WHERE org_id = ? ORDER BY job_number`, [ctx.orgId])
     expect(jobs.map((j: any) => j.job_number)).toEqual(['WH/MO/00001', 'WH/MO/00003', 'WH/MO/00004', 'WH/MO/00005', 'WH/MO/00006'])
     // Carbon (P3d): SAP's materials carry no footprint, so the Table's carbon is not counted until a factor is put on

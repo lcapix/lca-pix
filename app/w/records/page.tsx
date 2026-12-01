@@ -8,6 +8,15 @@ import { apiRequest } from '@/lib/api-client'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
 
+/** What each kind of record is, in words (UI-3). */
+const KIND: Record<string, string> = {
+  bom: 'bill of materials', distributor_order: 'distributor order', routing: 'operations (routing)', work_centers: 'work centres', item_master: 'item list',
+  production_orders: 'production orders', work_center_time: 'work-centre time log', energy_assessment: 'DOE ITAC energy assessment', utility_bill: 'utility bill',
+  invoice: 'supplier invoice', credit_note: 'credit note', bank_statement: 'bank statement', waste_manifest: 'waste manifest', epd: 'EPD',
+  supplier_pcf: 'supplier footprint (PACT)', sds: 'safety data sheet', spec_sheet: 'spec sheet', workbook: 'workbook', unknown: 'not known yet',
+}
+const kindWords = (k: string | null | undefined) => (k ? KIND[k] ?? k.replace(/_/g, ' ') : 'not known yet')
+
 export default function RecordsPage() {
   const { data, reload, error, setError } = useWs<any>('/files')
   const [busy, setBusy] = useState(false)
@@ -69,8 +78,8 @@ export default function RecordsPage() {
         <Table
           head={['File', 'Read as', 'State', 'Read', 'Used by', '']}
           rows={files.map((f) => [
-            f.name, f.kind ?? 'not known', <span key="s" className={`ds-status ${f.state === 'needs you' ? 'ds-status--needs' : 'ds-status--counted'}`}>{f.state}{f.status === 'held' ? ' (confirm the reading)' : ''}</span>,
-            `${f.lines} lines, ${f.values} values`, f.usedBy.join(', ') || 'nothing yet',
+            f.name, kindWords(f.kind), <span key="s" className={`ds-status ${f.state === 'needs you' ? 'ds-status--needs' : 'ds-status--counted'}`}>{f.state}{f.status === 'held' ? ' (confirm the reading)' : ''}</span>,
+            f.lines ? `${Number(f.lines).toLocaleString('en-US')} line${f.lines === 1 ? '' : 's'}` : f.kind === 'workbook' ? 'read as its tabs, below' : 'nothing read', f.usedBy.join(', ') || 'nothing yet',
             <Button key="o" size="small" onClick={() => setOpen(open === f.id ? null : f.id)}>{open === f.id ? 'Close' : f.state === 'needs you' ? 'Answer' : 'Open'}</Button>,
           ])}
           empty="No files yet. Drop the first one above."
@@ -97,7 +106,7 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
   return (
     <div className="ds-card ds-card-pad" style={{ marginTop: 16 }} data-testid="file-panel">
       <h2 style={{ fontSize: 16, margin: '0 0 4px' }}>{data.file.name}</h2>
-      <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 12px' }}>Read as {r.kind.value ?? 'not known'} ({r.kind.reason}). {r.message}</p>
+      <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 12px' }}>Read as {kindWords(r.kind.value)} ({r.kind.reason}). {r.message}</p>
       <Problem error={error} onClose={() => setError(null)} />
       {r.asked.map((q: any) => (
         <div key={q.code} style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}>

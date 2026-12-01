@@ -92,7 +92,8 @@ export interface ForecastRow {
   label: 'projection'
   reason: string
   interval_basis: string
-  months: Array<{ month: string; quantity: string | null; rate: string | null; rate_source: string | null; cost: string; low: string; high: string; kg_co2e: string | null }>
+  /** history: last year's same month (or a schedule, a commitment, a scenario's change) is behind the figure; false is no record at all (PER-4). */
+  months: Array<{ month: string; quantity: string | null; rate: string | null; rate_source: string | null; cost: string; low: string; high: string; kg_co2e: string | null; history: boolean }>
   year: { cost: string; low: string; high: string; kg_co2e: string | null }
 }
 
@@ -300,7 +301,10 @@ export async function forecast(conn: Conn, orgId: number, q: z.infer<typeof Fore
         const got = pick(facts, { activity: r.activity, region: r.region, unit: r.unit ?? '', day: firstDay(m) })
         if (!('reason' in got)) kg = got.qtyFactor(qty).times(got.factor.per_unit)
       }
-      monthsOut.push({ month: m, quantity: r.unit ? toDb(qty, 6) : null, rate: rate === null ? null : toDb(rate), rate_source: r.kind === 'energy' || r.kind === 'demand' || r.kind === 'quantity' ? rateSource : null, cost, kg })
+      // PER-4: a month with nothing behind it (no bill last year that month, no schedule, no change) is no history, not $0.00.
+      const last = r.slots.get(m.slice(5))
+      const history = (!!last && (!last.amount.isZero() || !last.qty.isZero())) || r.fixed.has(m) || overrides.some((x) => String(x.kind).startsWith('driver_per') && applies(x, m))
+      monthsOut.push({ month: m, quantity: r.unit ? toDb(qty, 6) : null, rate: rate === null ? null : toDb(rate), rate_source: r.kind === 'energy' || r.kind === 'demand' || r.kind === 'quantity' ? rateSource : null, cost, kg, history })
     }
     // The interval: the range of the plant's own months, for quantities; a schedule or a commitment is a point.
     const filled = [...r.slots.values()].filter((x) => !x.qty.isZero())
@@ -341,6 +345,7 @@ export async function forecast(conn: Conn, orgId: number, q: z.infer<typeof Fore
         low: toDb(x.cost.times(low), 2)!,
         high: toDb(x.cost.times(high), 2)!,
         kg_co2e: x.kg === null ? null : toDb(x.kg, 3),
+        history: x.history,
       })),
       year: { cost: toDb(yearCost, 2)!, low: toDb(yearCost.times(low), 2)!, high: toDb(yearCost.times(high), 2)!, kg_co2e: yearKg === null ? null : toDb(yearKg, 3) },
     })
@@ -380,6 +385,7 @@ export async function forecast(conn: Conn, orgId: number, q: z.infer<typeof Fore
     month: m,
     cost: toDb(out.reduce((t, r) => t.plus(money(r.months.find((x) => x.month === m)!.cost)!), zero()), 2)!,
     kg_co2e: toDb(out.reduce((t, r) => t.plus(money(r.months.find((x) => x.month === m)!.kg_co2e ?? '0')!), zero()), 3)!,
+    history: out.some((r) => r.months.find((x) => x.month === m)!.history),
   }))
   return {
     as_of: q.as_of,
@@ -391,6 +397,7 @@ export async function forecast(conn: Conn, orgId: number, q: z.infer<typeof Fore
     budget_basis: budget.length ? `the revision of each budget approved strictly before ${q.as_of}` : `no budget approved before ${q.as_of}`,
     rows: out,
     by_account: byAccount,
-    totals: { months: totals, year: { cost: toDb(totals.reduce((t, x) => t.plus(money(x.cost)!), zero()), 2)!, kg_co2e: toDb(totals.reduce((t, x) => t.plus(money(x.kg_co2e)!), zero()), 3)! } },
+    // The year adds only the months with history, and says how many those are (PER-4).
+    totals: { months: totals, year: { cost: toDb(totals.reduce((t, x) => t.plus(money(x.cost)!), zero()), 2)!, kg_co2e: toDb(totals.reduce((t, x) => t.plus(money(x.kg_co2e)!), zero()), 3)!, months_with_history: totals.filter((x) => x.history).length } },
   }
 }

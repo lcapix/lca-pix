@@ -82,14 +82,25 @@ export function coverageGrid(ws: Workspace) {
     for (const l of f.result.read.lines) for (const k of ['start', 'date', 'period_start']) { const m = month(l.fields[k]); if (m) ms.add(m) }
     for (const m of ms) { put(SITE, m, `${kind.replace('_', ' ')}: ${f.name}`); if (kind === 'utility_bill') monthlyEnergy.add(m) }
   }
+  // Orders by product, centre and month (UI-4): "214 orders of MZ-FG-C990 (2,140 made)", not a line per order; the
+  // orders whose product cannot be counted yet say why once, for the product.
   const orders = ordersDone(ws)
+  const grouped = new Map<string, { centre: string; month: string | null; product: string; n: number; qty: Decimal; why: string | null }>()
   for (const o of orders) {
     const p = productNamed(ws, o.product)
     const s = p ? savedOrWhy(p) : null
     const at = s?.res ? [...minutesByCentre(s.res).keys()] : []
-    for (const c of at) { centres.add(c); put(c, o.month, `production: ${o.ref} (${o.quantity} ${o.product})`) }
-    if (!at.length) put(SITE, o.month, `production: ${o.ref} (${o.quantity} ${o.product}; ${s?.why ? `its product cannot be computed: ${s.why}` : 'no product with its routing'})`)
+    const why = at.length ? null : s?.why ? `its product cannot be computed: ${s.why}` : 'no product with its routing yet'
+    for (const c of at.length ? at : [SITE]) {
+      if (at.length) centres.add(c)
+      const k = `${c}|${o.month}|${o.product}`
+      const g = grouped.get(k) ?? { centre: c, month: o.month, product: o.product, n: 0, qty: D(0), why }
+      g.n++
+      if (Number.isFinite(o.quantity)) g.qty = g.qty.plus(D(o.quantity))
+      grouped.set(k, g)
+    }
   }
+  for (const g of grouped.values()) put(g.centre, g.month, `production: ${g.n === 1 ? '1 order' : `${g.n.toLocaleString('en-US')} orders`} of ${g.product} (${g.qty.toNumber().toLocaleString('en-US')} made)${g.why ? `; ${g.why}` : ''}`)
   const logs = timeLogs(ws)
   for (const l of logs) { centres.add(l.centre); put(l.centre, l.month, `time: ${D(l.minutes).toFixed(0)} min ${l.productive ? 'productive' : `lost (${l.loss})`}`) }
   const months = [...new Set([...cells.values()].flatMap((r) => [...r.keys()]))].sort()

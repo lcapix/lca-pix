@@ -36,7 +36,7 @@ type Forecast = {
     interval_basis: string | null
     year: { cost: string; low: string; high: string; kg_co2e: string }
   }>
-  totals: { months: Array<{ month: string; cost: string; kg_co2e: string }>; year: { cost: string; kg_co2e: string } }
+  totals: { months: Array<{ month: string; cost: string; kg_co2e: string; history?: boolean }>; year: { cost: string; kg_co2e: string; months_with_history?: number } }
   model: { ready: boolean; waits_on: string[]; gaps: Gap[] }
 }
 type Scenario = { scenario_id: number; scenario_name: string; overrides: Array<{ source: string | null }> }
@@ -118,11 +118,20 @@ export function ForecastPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginTop: 8 }}>
               <Card>
                 <SectionLabel>Cost</SectionLabel>
-                <BigValue value={booksMoney(f.totals.year.cost)} unit={s ? `${booksMoney(s.totals.year.cost)} with the scenario` : undefined} />
+                {f.totals.year.months_with_history === 0
+                  ? <BigValue value="No history" unit="no records for the year before" />
+                  : <BigValue value={booksMoney(f.totals.year.cost)} unit={s ? `${booksMoney(s.totals.year.cost)} with the scenario` : undefined} />}
+                {f.totals.year.months_with_history != null && f.totals.year.months_with_history > 0 && f.totals.year.months_with_history < 12 && (
+                  <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '6px 0 0' }}>
+                    Covers {f.totals.year.months_with_history} of the 12 months: the others have no history in the records.
+                  </p>
+                )}
               </Card>
               <Card>
                 <SectionLabel>Carbon</SectionLabel>
-                <BigValue value={booksTonnes(f.totals.year.kg_co2e)} unit={s ? `t CO2e; ${booksTonnes(s.totals.year.kg_co2e)} with the scenario` : 't CO2e'} />
+                {f.totals.year.months_with_history === 0
+                  ? <BigValue value="No history" unit="no records for the year before" />
+                  : <BigValue value={booksTonnes(f.totals.year.kg_co2e)} unit={s ? `t CO2e; ${booksTonnes(s.totals.year.kg_co2e)} with the scenario` : 't CO2e'} />}
               </Card>
             </div>
             {picked && (
@@ -152,7 +161,7 @@ export function ForecastPage() {
               empty="No months."
               head={['Month', 'Cost', 'kg CO2e']}
               numeric={[1, 2]}
-              rows={f.totals.months.map((m) => [monthLabel(m.month), booksMoney(m.cost), booksNumber(m.kg_co2e, 0)])}
+              rows={f.totals.months.map((m) => (m.history === false ? [monthLabel(m.month), 'no history', 'no history'] : [monthLabel(m.month), booksMoney(m.cost), booksNumber(m.kg_co2e, 0)]))}
             />
           </BooksSection>
         </>
