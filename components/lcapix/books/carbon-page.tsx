@@ -411,7 +411,9 @@ function FacilityForm({ facility, subregions, onSaved }: { facility: Facility; s
     setDone(null)
     const r = await action.run(`/api/books/facilities/${facility.facility_id}`, 'PUT', { naics_code: naics || null, region_code: region || null })
     if (r.ok) {
-      setDone(`${facility.facility_name} saved.`)
+      // FB-1: a new region re-posts the site's bill lines at its factor; say how many.
+      const n = Number((r.body as any)?.reposted ?? 0)
+      setDone(`${facility.facility_name} saved.${n ? ` ${n} bill ${n === 1 ? 'line' : 'lines'} posted at the old region's factor ${n === 1 ? 'was' : 'were'} posted again at ${region}'s.` : ''}`)
       await onSaved()
     }
   }

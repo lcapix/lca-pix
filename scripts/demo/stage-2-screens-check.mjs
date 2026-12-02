@@ -181,12 +181,86 @@ async function cited() {
   await shot('Library: a cited factor typed for the steel', { before, refused, status: (await page.locator('[role=status]').count()) ? await text('[role=status]') : null, after: await steelRow(), problem: await problem() })
 }
 
+/**
+ * FB-1 and PER-1 on the real screens, from an empty company and NYCHA's real 2024 bill log: posted on Records; the region
+ * set to the US average, then NYCW, on Carbon (inside the shell); Site and Carbon on the same year each time, the second
+ * region re-posting the lines and History saying so; then 2025 picked on the bar and both screens move to it.
+ */
+async function period() {
+  const BILLS = path.resolve(process.cwd(), '..', 'corpus', 'bills', 'nycha-electric-bills-holmes-towers-2024.csv')
+  await go('/w/records')
+  const row = page.locator('tr', { hasText: path.basename(BILLS) }).first()
+  if (!(await row.count())) await page.locator('[data-testid=drop-input]').setInputFiles([BILLS])
+  await row.waitFor({ timeout: 120000 })
+  if (!(await page.getByTestId('file-panel').count())) await row.getByRole('button', { name: /Answer|Open/ }).click()
+  await page.getByTestId('file-panel').waitFor()
+  if (await page.getByRole('button', { name: 'Use the proposal' }).count()) {
+    await page.getByRole('button', { name: 'Use the proposal' }).first().click()
+    await page.getByRole('button', { name: 'Save answers' }).click()
+  }
+  const postButton = page.getByRole('button', { name: /^Post \d+ bills$/ })
+  const postedLine = page.getByRole('status').filter({ hasText: /^Posted/ })
+  await postButton.or(postedLine).first().waitFor({ timeout: 120000 })
+  if (await postButton.count()) { await postButton.click(); await postedLine.first().waitFor({ timeout: 120000 }) }
+  await shot('Records: the NYCHA log posted', { said: (await postedLine.first().innerText()).trim(), problem: await problem() })
+  const bar = async () => (await page.getByRole('region', { name: 'Reporting period' }).count()) ? (await page.getByRole('region', { name: 'Reporting period' }).innerText()).replace(/\s+/g, ' ').trim() : null
+  const barYear = async () => (await page.getByRole('region', { name: 'Reporting period' }).count()) ? await page.getByLabel('Reporting year').inputValue() : null
+  const site = async (label) => {
+    await go('/w/site')
+    await page.locator('h2', { hasText: 'Emissions' }).waitFor({ timeout: 120000 })
+    // The Emissions heading's table: what follows the heading up to the next one.
+    const emissions = (await page.locator('h2', { hasText: 'Emissions' }).first().evaluate((el) => { let t = ''; let x = el.nextElementSibling; while (x && x.tagName !== 'H2') { t += ' ' + x.innerText; x = x.nextElementSibling } return t })).replace(/\s+/g, ' ').trim().slice(0, 700)
+    await shot(`Site: ${label}`, { bar: await bar(), header: await text('header.ds-header'), emissions })
+  }
+  const carbon = async (label, region) => {
+    await go('/w/site/carbon')
+    const sel = page.locator('label', { hasText: 'eGRID subregion' }).locator('xpath=..').locator('select').first()
+    await sel.waitFor({ timeout: 120000 })
+    let saved = null
+    if (region && (await sel.inputValue()) !== region) {
+      await sel.selectOption(region)
+      await page.getByRole('button', { name: 'Save', exact: true }).first().click()
+      await page.getByText(/ saved\./).first().waitFor({ timeout: 120000 })
+      saved = (await page.getByText(/ saved\./).first().innerText()).trim()
+      await page.waitForTimeout(1500)
+    }
+    const ownYearPicker = await page.locator('header.ds-header select').count()
+    await shot(`Carbon: ${label}`, { bar: await bar(), barYear: await barYear(), ownYearPicker, saved, main: (await page.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 900), problem: await problem() })
+  }
+  await carbon('region set to the US average', 'US')
+  await site('at the US average')
+  await carbon('region changed to NYCW', 'NYCW')
+  await site('at NYCW')
+  await go('/w/records/history')
+  await page.waitForTimeout(1500)
+  const rows = (await page.locator('tbody tr').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ').trim()).filter((r) => /settings|Emissions/i.test(r)).slice(0, 8)
+  await shot('History: the region change and the re-post', { rows })
+  // PER-1: 2025 picked on the bar; Site and Carbon both move to it.
+  await go('/w/site')
+  await page.getByLabel('Reporting year').selectOption('2025')
+  await page.getByRole('button', { name: 'Use 2025' }).click()
+  await page.waitForLoadState('networkidle', { timeout: 120000 }).catch(() => {})
+  await page.waitForTimeout(2000)
+  await site('2025 picked on the bar')
+  await carbon('2025 picked on the bar', null)
+  await go('/w/records/history')
+  await page.waitForTimeout(1500)
+  await shot('History: the reporting year picked', { rows: (await page.locator('tbody tr').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ').trim()).filter((r) => /reporting year/i.test(r)).slice(0, 3) })
+  // Back to the year the bills cover.
+  await go('/w/site')
+  await page.getByRole('button', { name: 'Go back to the year the bills cover' }).click()
+  await page.waitForLoadState('networkidle', { timeout: 120000 }).catch(() => {})
+  await page.waitForTimeout(2000)
+  await site('back to the year the bills cover')
+}
+
 try {
   await signIn()
   if (STEPS.has('units')) await units(arg('files'))
   if (STEPS.has('gate')) await gate()
   if (STEPS.has('weight')) await weight()
   if (STEPS.has('cited')) await cited()
+  if (STEPS.has('period')) await period()
 } catch (e) {
   log.error = String(e?.stack ?? e)
   await page.screenshot({ path: path.join(OUT, 'error.png'), fullPage: true }).catch(() => {})

@@ -7,6 +7,7 @@
  * run posts nothing twice.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import Decimal from 'decimal.js';
 import { api, expectStatus } from '../support/api';
 import { createUser, type TestUser } from '../support/users';
 import { streamCents, WV0661 } from '../../fixtures/wv0661';
@@ -53,5 +54,22 @@ describe('F47 facility carbon', () => {
     const inv = expectStatus(await get('/api/books/facility-inventory?from=2024-01-01&to=2024-12-31'), 200, 'inventory').json.inventory;
     expect([inv.scope_1.kg_co2e, inv.scope_2_location_based.kg_co2e]).toEqual(['204224.484', '193969.293']);
     expect(expectStatus(await post('/api/books/emission-runs', { period_from: '2024-01-01', period_to: '2024-12-31' }), 201, 'again').json.run.posted).toEqual([]);
+  });
+
+  it("FB-1: the region changed on the Carbon screen re-posts the electricity at eGRID's RFC East, gas untouched; back at RFC West it is 193,969.293 kg again", async () => {
+    const facility = (await get('/api/books/cost-centers')).json.cost_centers[0].facility_id;
+    const rfce = (await get('/api/books/ghg-factors')).json.factors.find((f: any) => f.activity === 'electricity' && f.region_code === 'RFCE');
+    const inventory = async () => expectStatus(await get('/api/books/facility-inventory?from=2024-01-01&to=2024-12-31'), 200, 'inventory').json.inventory;
+    const east = expectStatus(await api.put(`/api/books/facilities/${facility}`, { token: u.token, json: { region_code: 'RFCE' } }), 200, 'RFCE').json;
+    expect([east.facility.region_code, east.reposted, east.runs.length]).toEqual(['RFCE', 1, 1]);
+    // 466,871 kWh at RFC East's factor, to the gram as the run rounds it.
+    let inv = await inventory();
+    expect([inv.scope_1.kg_co2e, inv.scope_2_location_based.kg_co2e]).toEqual(['204224.484', new Decimal(usage('EC')).times(rfce.kg_co2e_per_unit).toDecimalPlaces(3).toFixed(3)]);
+    const west = expectStatus(await api.put(`/api/books/facilities/${facility}`, { token: u.token, json: { region_code: 'RFCW' } }), 200, 'RFCW').json;
+    expect(west.reposted).toBe(1);
+    inv = await inventory();
+    expect([inv.scope_1.kg_co2e, inv.scope_2_location_based.kg_co2e]).toEqual(['204224.484', '193969.293']);
+    // A name change re-posts nothing.
+    expect(expectStatus(await api.put(`/api/books/facilities/${facility}`, { token: u.token, json: { facility_name: 'WV0661 plant' } }), 200, 'name').json.reposted).toBe(0);
   });
 });

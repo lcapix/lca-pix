@@ -7,6 +7,7 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { fiscalYearOfDate, fiscalYearSpan } from '@/lib/books/fiscal-year'
 import { useBooksApi } from './use-books-api'
+import { usePeriod } from '@/components/lcapix/workspace/period'
 
 type Account = { account_id: number; account_number: string; account_name: string }
 type Centre = { cost_center_id: number; code: string; center_name: string }
@@ -59,6 +60,14 @@ export function useBooksYears(extra: string[] = []) {
     if (year || !years.length || (!entries.data && !entries.error)) return
     setYear(newest && years.includes(newest.slice(0, 4)) ? newest.slice(0, 4) : years[0])
   }, [years, year, newest, entries.data, entries.error])
+  // PER-1: inside the workspace shell the year is the company's reporting year (the shell's bar picks it), never one of
+  // this screen's own; the screen waits for it rather than open on another year first.
+  const shell = usePeriod()
+  if (shell) {
+    const y = shell.period?.year != null ? String(shell.period.year) : null
+    if (!shell.loaded) return { entries, years, year: null, setYear: () => {} }
+    if (y) return { entries, years: years.includes(y) ? years : [y, ...years], year: y, setYear: () => {} }
+  }
   return { entries, years, year, setYear }
 }
 
@@ -71,7 +80,9 @@ function newestPosting(entries: Array<{ posting_date: string }>): string | null 
 
 export function YearSelect({ years, year, onChange, label = 'Year' }: { years: string[]; year: string | null; onChange: (y: string) => void; label?: string }) {
   const id = useId()
-  if (!years.length) return null
+  // PER-1: inside the workspace shell its bar is the one place a year is picked.
+  const shell = usePeriod()
+  if (!years.length || (shell?.period?.year != null)) return null
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       <label htmlFor={id} className="ds-label" style={{ margin: 0 }}>
@@ -142,14 +153,18 @@ export function useFiscalYears() {
     const named = new Set((periods.data?.periods ?? []).map((p) => fiscalYearOfDate(p.starts_on, start)))
     return [...named].sort((a, b) => b - a).map((y) => fiscalYearSpan(y, start))
   }, [periods.data, start])
-  // Opens on the fiscal year of the newest posting, else the latest one.
+  // Opens on the fiscal year of the newest posting, else the latest one. PER-1: inside the workspace shell, on the fiscal
+  // year the reporting year ends in (the same year when the books' year starts in January); statements keep the books'
+  // own fiscal years, so another can still be picked here.
   const newest = useMemo(() => newestPosting(entries.data?.entries ?? []), [entries.data])
+  const shell = usePeriod()
   const [year, setYear] = useState<number | null>(null)
   useEffect(() => {
-    if (year !== null || !years.length || start === null || (!entries.data && !entries.error)) return
-    const fy = newest ? fiscalYearOfDate(newest, start) : null
+    if (year !== null || !years.length || start === null || (!entries.data && !entries.error) || (shell && !shell.loaded)) return
+    const reporting = shell?.period?.year != null ? `${shell.period.year}-12-31` : null
+    const fy = reporting ? fiscalYearOfDate(reporting, start) : newest ? fiscalYearOfDate(newest, start) : null
     setYear(fy !== null && years.some((y) => y.year === fy) ? fy : years[0].year)
-  }, [years, year, newest, start, entries.data, entries.error])
+  }, [years, year, newest, start, entries.data, entries.error, shell])
   return { periods, years, picked: years.find((y) => y.year === year) ?? null, setYear }
 }
 

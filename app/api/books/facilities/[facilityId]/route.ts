@@ -9,6 +9,7 @@ import { parseBody } from '@/lib/ledger/requests';
 import { withBooks } from '@/lib/ledger/books';
 import { bad, booksCaller, booksError } from '@/lib/ledger/http';
 import { FacilityPatch, listFacilities } from '@/lib/ledger/sites';
+import { runFacilityYears } from '@/lib/carbon/emissions';
 
 const NOT_FOUND = 'Facility not found';
 
@@ -24,7 +25,9 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     if (!parsed.ok) return bad(parsed.error);
     const orgId = caller.org.org_id;
     const set = Object.entries(parsed.data).filter(([, v]) => v !== undefined);
-    const row = await withBooks(caller.userId, orgId, async (conn) => {
+    const out = await withBooks(caller.userId, orgId, async (conn) => {
+      const [was] = (await conn.query(`SELECT region_code FROM facilities WHERE facility_id = ? AND org_id = ?`, [id, orgId]))[0] as any[];
+      if (!was) return null;
       if (set.length) {
         await conn.query(`UPDATE facilities SET ${set.map(([k]) => `${k} = ?`).join(', ')} WHERE facility_id = ? AND org_id = ?`, [
           ...set.map(([, v]) => v),
@@ -32,10 +35,14 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
           orgId,
         ]);
       }
-      return (await listFacilities(conn, orgId, id))[0] ?? null;
+      // FB-1: a new grid region counts the site's waiting lines and re-posts the ones posted at the old region's factor.
+      const moved = parsed.data.region_code !== undefined && (parsed.data.region_code ?? null) !== (was.region_code ?? null);
+      const runs = moved && parsed.data.region_code ? await runFacilityYears(conn as any, orgId, caller.userId, id) : [];
+      const facility = (await listFacilities(conn, orgId, id))[0] ?? null;
+      return facility && { facility, reposted: runs.reduce((n, r) => n + r.reposted.length, 0), runs: runs.map((r) => r.run_id) };
     });
-    if (!row) return bad(NOT_FOUND, 404);
-    return NextResponse.json({ success: true, facility: row });
+    if (!out) return bad(NOT_FOUND, 404);
+    return NextResponse.json({ success: true, ...out });
   } catch (error: any) {
     return booksError(error, 'change the facility');
   }

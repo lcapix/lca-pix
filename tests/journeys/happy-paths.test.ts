@@ -21,6 +21,7 @@ import { withBooks } from '@/lib/ledger/books'
 import { addInitiative } from '@/lib/projects/initiatives'
 import { listOriginals } from '@/lib/books/document-store'
 import { readiness } from '@/lib/checks/readiness'
+import { facilityInventory } from '@/lib/carbon/emissions'
 import { filePulled, pulledSaid } from '@/lib/workspace/sap-pull'
 
 const ROOT = process.cwd()
@@ -735,14 +736,18 @@ describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel',
     const atUs = Number(v.site.emissions.scope2LocationKg)
     const postings = async () => (await query(us, `SELECT count(*) FILTER (WHERE reversed_by_run_id IS NULL)::int AS live, count(*) FILTER (WHERE reversed_by_run_id IS NOT NULL)::int AS reversed FROM emission_postings WHERE org_id = ?`, [us.orgId]))[0]
     const first = await postings()
+    const [{ last }] = await query(us, `SELECT max(run_id)::int AS last FROM emission_runs WHERE org_id = ?`, [us.orgId])
     ok(await call(us, 'POST', '/site/facility', { region_code: 'NYCW' }))
     const nyc = ok(await call(us, 'GET', '/site'))
     expect([Number(nyc.emissions.scope2LocationKg) / 1000, nyc.emissions.scope2LocationKg]).toEqual([expect.closeTo(678.6, 1), s.emissions.scope2LocationKg])
     expect(atUs).not.toBe(Number(nyc.emissions.scope2LocationKg))
     const after = await postings()
     expect([after.live, after.reversed]).toEqual([first.live, first.reversed + first.live])
-    const [run] = await query(us, `SELECT e.memo FROM emission_runs r JOIN journal_entries e ON e.entry_id = r.entry_id AND e.org_id = r.org_id WHERE r.org_id = ? ORDER BY r.run_id DESC LIMIT 1`, [us.orgId])
-    expect(run.memo).toMatch(new RegExp(`^Emissions, 2024-01-01 to 2024-12-31 \\(run \\d+\\): ${first.live} bill lines re-posted at the factor that now applies$`))
+    // The switch ran each year the site has bills in (2024, and the log's last bill in January 2025); each run's entry
+    // says how many lines it re-posted, all of them in all.
+    const runs = await query(us, `SELECT r.period_from::text AS y, jsonb_array_length(r.result::jsonb->'reposted')::int AS n, e.memo FROM emission_runs r JOIN journal_entries e ON e.entry_id = r.entry_id AND e.org_id = r.org_id WHERE r.org_id = ? AND r.run_id > ? ORDER BY r.run_id`, [us.orgId, last])
+    expect([runs.map((r: any) => r.y), runs.reduce((t: number, r: any) => t + r.n, 0)]).toEqual([['2024-01-01', '2025-01-01'], first.live])
+    expect(runs[0].memo).toMatch(new RegExp(`^Emissions, 2024-01-01 to 2024-12-31 \\(run \\d+\\): ${runs[0].n} bill lines re-posted at the factor that now applies$`))
     // A site's change names the site (subject); the company's own settings changes name none.
     const events = await query(us, `SELECT details FROM books_events WHERE org_id = ? AND action = 'settings.changed' AND subject_id IS NOT NULL ORDER BY event_id`, [us.orgId])
     expect(events.map((e: any) => Object.values(e.details.changed))).toEqual([[[null, 'US']], [['US', 'NYCW']]])
@@ -750,6 +755,47 @@ describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel',
     // The same region again changes nothing: no event, nothing re-posted.
     ok(await call(us, 'POST', '/site/facility', { region_code: 'NYCW' }))
     expect([await postings(), (await query(us, `SELECT count(*)::int AS n FROM books_events WHERE org_id = ? AND action = 'settings.changed' AND subject_id IS NOT NULL`, [us.orgId]))[0].n]).toEqual([after, 2])
+  })
+})
+
+// Stage 2c (PER-1): one reporting period, a calendar year, chosen in one place (the shell's bar, POST /period) and used by
+// every screen. Before: Site took the year the bills cover (2024) and Carbon the year of the newest posting (2025).
+describe('stage 2c (PER-1): one reporting year, chosen in one place', () => {
+  it("NYCHA's log: Site and Carbon show 2024 until 2025 is picked, then both 2025; a year the records do not cover is refused; the pick is in History", async () => {
+    const ctx = await company('Reporting year company')
+    const id = await drop(ctx, path.join(CORPUS, 'bills', 'nycha-electric-bills-holmes-towers-2024.csv'))
+    const qq = ok(await call(ctx, 'GET', `/files/${id}`)).result.asked.find((x: any) => x.code === 'confirm_columns')
+    ok(await call(ctx, 'POST', `/files/${id}/answers`, { answers: { confirm_columns: qq.proposed } }))
+    ok(await call(ctx, 'POST', `/files/${id}/post`, { meter: { service_kind: 'electricity', unit: 'kWh' } }))
+    ok(await call(ctx, 'POST', '/site/facility', { region_code: 'NYCW' }))
+    // Carbon, inside the shell, reads the shell's year: the facility inventory for that calendar year.
+    const carbon = async (y: number) => withBooks(ctx.userId, ctx.orgId, async (conn) => facilityInventory(conn as any, ctx.orgId, { from: `${y}-01-01`, to: `${y}-12-31` }))
+    const both = async () => {
+      const shell = ok(await call(ctx, 'GET', ''))
+      const site = ok(await call(ctx, 'GET', '/site'))
+      const inv: any = await carbon(shell.period.year)
+      return { period: shell.period, siteYear: site.plant.fiscalYear.value, site: site.emissions.scope2LocationKg, carbon: String(inv.scope_2_location_based.kg_co2e) }
+    }
+    let v = await both()
+    expect(v.period).toEqual({ chosen: null, year: 2024, years: [2025, 2024] })
+    // Site shows kg to one place (678,632.1), the inventory to three (678,632.071): the same figure.
+    expect(v.siteYear).toBe(2024)
+    expect(Number(v.site)).toBeCloseTo(Number(v.carbon), 1)
+    expect(Number(v.site) / 1000).toBeCloseTo(678.6, 1)
+    expect((await call(ctx, 'POST', '/period', { year: 2023 })).status).toBe(400)
+    ok(await call(ctx, 'POST', '/period', { year: 2025 }))
+    v = await both()
+    expect([v.period.chosen, v.period.year, v.siteYear]).toEqual([2025, 2025, 2025])
+    expect(Number(v.site)).toBeCloseTo(Number(v.carbon), 1)
+    // 2025 is the log's last bill alone: 136,803 kWh (1,669,416 in all less 2024's 1,532,613) at the app's NYCW rate
+    // (678,632.1 kg / 1,532,613 kWh = 0.442795 kg a kWh) is 60,575 kg by hand.
+    expect(Number(v.site) / 1000).toBeCloseTo(60.6, 1)
+    // History has the pick, as it has any setting changed.
+    const picks = await query(ctx, `SELECT details FROM books_events WHERE org_id = ? AND action = 'settings.changed' AND subject_id IS NULL AND details->'changed'->'reporting_year' IS NOT NULL ORDER BY event_id`, [ctx.orgId])
+    expect(picks.map((e: any) => e.details.changed.reporting_year)).toEqual([[null, 2025]])
+    // Back to the year the bills cover.
+    ok(await call(ctx, 'POST', '/period', { year: null }))
+    expect((await both()).period).toEqual({ chosen: null, year: 2024, years: [2025, 2024] })
   })
 })
 

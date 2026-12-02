@@ -11,6 +11,7 @@ import { AuthGuard } from '@/components/auth-guard'
 import { apiRequest } from '@/lib/api-client'
 import { PixelMark } from '@/components/lcapix/shell/shell-icons'
 import { PlaceTabs } from './places'
+import { PeriodBar, PeriodContext, type Period } from './period'
 
 // Calls go through the app's client: it sends the sign-in and, on a 401, ends the session and goes to the sign-in page.
 async function read(res: Response) {
@@ -62,7 +63,9 @@ const PLACES: Array<{ href: string; label: string }> = [
 
 export function WsShell({ children }: { children: ReactNode }) {
   const path = usePathname() ?? ''
-  const { data } = useWs<{ company: { name: string }; needsYou: number }>('')
+  const { data, error } = useWs<{ company: { name: string }; needsYou: number; period: Period | null }>('')
+  // PER-1: a year picked is saved, then every screen loads again in it.
+  const savePeriod = async (year: number | null) => { await ws.post('/period', { year }); window.location.reload() }
   const item = (p: { href: string; label: string }) => (
     <Link key={p.href} href={p.href} className="ds-nav-item" aria-current={path.startsWith(p.href) ? 'page' : undefined}>
       {p.label}
@@ -85,7 +88,11 @@ export function WsShell({ children }: { children: ReactNode }) {
             <div className="ds-divider" />
             <div className="ds-nav">{item({ href: '/w/library', label: 'Library' })}{item({ href: '/w/settings', label: 'Settings' })}</div>
           </nav>
-          <main id="main" className="ds-main" tabIndex={-1}><PlaceTabs path={path} />{children}</main>
+          <main id="main" className="ds-main" tabIndex={-1}>
+            <PeriodBar period={data?.period ?? null} onSave={savePeriod} />
+            <PlaceTabs path={path} />
+            <PeriodContext.Provider value={{ loaded: !!data || !!error, period: data?.period ?? null }}>{children}</PeriodContext.Provider>
+          </main>
         </div>
       </div>
     </AuthGuard>

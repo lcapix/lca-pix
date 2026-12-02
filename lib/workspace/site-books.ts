@@ -82,14 +82,35 @@ export function chargeLabel(service: string, charge: string): string {
   return `${s} ${CHARGE[charge] ?? words(charge)}`
 }
 
-/** The site's year from its posted utility bills, or null when it has none. */
-export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRecord | null): Promise<SiteBooks | null> {
-  // The latest year with utility bills, unless it is plainly partial: fewer bills than the year before it (a log of a
-  // year's bills whose last one is dated in January makes a next year of one bill).
+/**
+ * The year the site's utility bills cover: the latest, unless it is plainly partial: fewer bills than the year before it
+ * (a log of a year's bills whose last one is dated in January makes a next year of one bill). Null with no bills.
+ */
+export async function billsYear(conn: Conn, orgId: number): Promise<number | null> {
   const years = await q(conn, `SELECT extract(year FROM bill_date)::int AS y, count(*)::int AS n FROM bills WHERE org_id = ? AND meter_id IS NOT NULL AND NOT is_void GROUP BY 1 ORDER BY 1 DESC LIMIT 2`, [orgId])
   const [last, before] = years.map((r) => ({ y: Number(r.y), n: Number(r.n) }))
-  const year = !last ? null : before && before.y === last.y - 1 && before.n > last.n ? before.y : last.y
-  if (year == null) return null
+  return !last ? null : before && before.y === last.y - 1 && before.n > last.n ? before.y : last.y
+}
+
+/** PER-1: the calendar years the company's records cover (a bill, or anything posted), latest first: the years it can report. */
+export async function recordYears(conn: Conn, orgId: number): Promise<number[]> {
+  const rows = await q(
+    conn,
+    `SELECT y FROM (SELECT extract(year FROM bill_date)::int AS y FROM bills WHERE org_id = ? AND NOT is_void
+                    UNION SELECT extract(year FROM posting_date)::int FROM journal_entries WHERE org_id = ?) t ORDER BY y DESC`,
+    [orgId, orgId],
+  )
+  return rows.map((r) => Number(r.y))
+}
+
+/**
+ * The site in a year from its posted utility bills, or null when it has none. The year is the reporting year the person
+ * chose (PER-1), else the year the bills cover.
+ */
+export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRecord | null, chosen?: number | null): Promise<SiteBooks | null> {
+  const covered = await billsYear(conn, orgId)
+  if (covered == null) return null
+  const year = chosen ?? covered
   const from = `${year}-01-01`, to = `${year}-12-31`
   const rows = await q(
     conn,

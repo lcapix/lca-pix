@@ -523,6 +523,26 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
   return { run_id: runId, entry_id: entryId, period_from: b.period_from, period_to: b.period_to, ...result }
 }
 
+/**
+ * FB-1: after a site's grid region changes, every year the site has energy bills in is run again: lines waiting for a
+ * factor are counted, and lines posted at the old region's factor are taken back and posted at the new one. `also` adds
+ * years to run (the workspace's site year). One run a year, oldest first; repeat-safe.
+ */
+export async function runFacilityYears(conn: Conn, orgId: number, userId: number, facilityId: number, also: number[] = []) {
+  const years = new Set<number>(also)
+  for (const r of await rowsOf(
+    conn,
+    `SELECT DISTINCT EXTRACT(YEAR FROM e.posting_date)::int AS y FROM bills b
+       JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
+       JOIN journal_entries e ON e.entry_id = b.entry_id AND e.org_id = b.org_id
+      WHERE b.org_id = ? AND m.facility_id = ?`,
+    [orgId, facilityId],
+  )) years.add(Number(r.y))
+  const runs = []
+  for (const y of [...years].sort()) runs.push(await runEmissions(conn, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` }))
+  return runs
+}
+
 export async function listEmissionRuns(conn: Conn, orgId: number) {
   const rows = await rowsOf(
     conn,

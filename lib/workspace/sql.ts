@@ -28,7 +28,7 @@ import { FacilityPatch } from '@/lib/ledger/sites'
 import { addHours, addJob } from '@/lib/costing/jobs'
 import { addManifest, CONTAINER_TYPES, MANIFEST_UNITS } from '@/lib/ledger/manifests'
 import { fiscalYearOf, openFiscalYear } from '@/lib/ledger/books'
-import { runEmissions } from '@/lib/carbon/emissions'
+import { runEmissions, runFacilityYears } from '@/lib/carbon/emissions'
 import { addParty } from '@/lib/ledger/payables'
 import { enterUtilityBill } from '@/lib/ledger/utility-bills'
 import { SERVICE_KINDS } from '@/lib/ledger/sites'
@@ -41,7 +41,7 @@ import { importItac, superIdOf } from './itac-import'
 import { listInitiatives } from '@/lib/projects/initiatives'
 import { scenarioFromInitiatives } from '@/lib/forecast/plans'
 import { forecast as v2Forecast } from '@/lib/forecast/project'
-import { siteFromBooks } from './site-books'
+import { recordYears, siteFromBooks } from './site-books'
 import { CLASS_FACTORS, LIBRARY_ITEMS } from './library'
 import type { WorkspaceStore } from './store'
 import type { PlanStatus, Product, ProductVersion, Workspace, WsFile } from './types'
@@ -321,7 +321,7 @@ export function linesFor(req: ApiRequest): LinesWanted {
 /** The company's view, and what the rows behind it are. `history` names the product whose earlier versions to work out. */
 export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?: string; lines?: LinesWanted } = {}): Promise<{ ws: Workspace; meta: Meta }> {
   await ensureCompany(conn, orgId)
-  const [org] = await q(conn, `SELECT o.org_name, s.forecast_years, s.outlook_case, s.itac_plant, s.discount_rate::text AS discount_rate FROM organizations o JOIN org_settings s ON s.org_id = o.org_id WHERE o.org_id = ?`, [orgId])
+  const [org] = await q(conn, `SELECT o.org_name, s.forecast_years, s.outlook_case, s.itac_plant, s.discount_rate::text AS discount_rate, s.reporting_year FROM organizations o JOIN org_settings s ON s.org_id = o.org_id WHERE o.org_id = ?`, [orgId])
   const items = await loadItems(conn, orgId)
   const recipes = await loadRecipes(conn, orgId)
   const meta: Meta = { library: new Map(), files: new Map(), products: new Map() }
@@ -383,7 +383,11 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   }
 
   // The site from Books: the year's posted utility bills and V2's emission run (ITAC, when there is one, only as evidence).
-  const books = await siteFromBooks(conn, orgId, site.itac ?? null)
+  // PER-1: in the reporting year the person chose, else the year the bills cover.
+  const chosen = org.reporting_year == null ? null : Number(org.reporting_year)
+  const books = await siteFromBooks(conn, orgId, site.itac ?? null, chosen)
+  const years = await recordYears(conn, orgId)
+  const period = { chosen, year: chosen ?? books?.year ?? years[0] ?? null, years }
   if (books) site = { ...site, record: books.record, emissions: books.emissions, year: books.year, facilities: books.facilities, charges: books.charges, demand: books.demand, records: books.records, region: books.region }
 
   // Products: their own models, versions, drafts, positions, files and answers.
@@ -433,7 +437,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
     version: 1,
     company: { name: org.org_name, ...(org.itac_plant ? { plantId: org.itac_plant } : {}), ...(org.discount_rate != null ? { discountRate: num(org.discount_rate)! } : {}) },
     files, library, classFactors: structuredClone(CLASS_FACTORS), products, site,
-    plan: { status, initiatives: await listInitiatives(conn as any, orgId, today()) }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, memory,
+    plan: { status, initiatives: await listInitiatives(conn as any, orgId, today()) }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, period, memory,
   }
   return { ws, meta }
 }
@@ -817,6 +821,13 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
       after.company.plantId?.slice(0, 20) ?? null, after.forecast.years, after.forecast.outlook, orgId,
     ])
   }
+  // The reporting year (PER-1); org_settings__event puts the change in the books' history.
+  if ((before.period?.chosen ?? null) !== (after.period?.chosen ?? null)) {
+    const y = after.period?.chosen ?? null
+    await conn.query(`UPDATE org_settings SET reporting_year = ? WHERE org_id = ?`, [y, orgId])
+    // The year's lines not run yet are counted now, so the year picked never shows them as waiting (the run is repeat-safe).
+    if (y != null) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
+  }
   for (const [k, answer] of Object.entries(after.memory)) {
     if (before.memory[k] === answer) continue
     const layout = k.slice(k.indexOf('|') + 1, k.lastIndexOf('|')), code = k.slice(k.lastIndexOf('|') + 1)
@@ -1060,20 +1071,11 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       const set = Object.entries(parsed.data).filter(([, v]) => v !== undefined)
       const moved = await run(conn, `UPDATE facilities SET ${set.map(([k]) => `${k} = ?`).join(', ')} WHERE facility_id = ? AND org_id = ?`, [...set.map(([, v]) => v), facilityId, orgId])
       if (!moved) throw new WorkspaceError(`no facility ${facilityId} in this company`)
-      // The year's lines that waited for a factor are counted now (V2's run is incremental). FB-1: a new grid region
-      // re-posts every year this site has carbon posted in, each line at the region's factor (the run takes back the old).
-      const years = new Set<number>(ws.site.year != null ? [ws.site.year] : [])
-      if (parsed.data.region_code) {
-        for (const r of await q(
-          conn,
-          `SELECT DISTINCT EXTRACT(YEAR FROM e.posting_date)::int AS y FROM emission_postings p
-             JOIN journal_lines jl ON jl.line_id = p.source_line_id AND jl.org_id = p.org_id
-             JOIN journal_entries e ON e.entry_id = jl.entry_id AND e.org_id = jl.org_id
-            WHERE p.org_id = ? AND p.reversed_by_run_id IS NULL AND jl.facility_id = ?`,
-          [orgId, facilityId],
-        )) years.add(Number(r.y))
-      }
-      for (const y of [...years].sort()) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
+      // The lines that waited for a factor are counted now (V2's run is incremental). FB-1: a new grid region counts or
+      // re-posts every year this site has energy bills in, each line at the region's factor (the run takes back the old).
+      const also = ws.site.year != null ? [ws.site.year] : []
+      if (parsed.data.region_code) await runFacilityYears(conn as any, orgId, userId, facilityId, also)
+      else for (const y of also) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
       const [f] = await q(conn, `SELECT region_code FROM facilities WHERE facility_id = ? AND org_id = ?`, [facilityId, orgId])
       return { facilityId, region: f?.region_code ?? null }
     },

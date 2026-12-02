@@ -96,6 +96,7 @@ export function summary(ws: Workspace) {
     company: ws.company, files: ws.files.map((f) => fileRow(f, productNames(ws))), products: productRows(ws),
     site: ws.site.record ? { plant: ws.site.record.plant.id, year: ws.site.year ?? null, file: ws.site.itacFile ?? null } : null,
     needsYou: ws.files.filter((f) => fileState(f) === 'needs you').length,
+    period: ws.period ?? null,
   }
 }
 
@@ -108,6 +109,14 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   const GET = req.method === 'GET', POST = req.method === 'POST' || req.method === 'PUT'
 
   if (!a && GET) return ok(summary(ws))
+  // PER-1: the reporting year, chosen in one place (the bar every screen shows); null goes back to the year the bills cover.
+  if (a === 'period' && POST) {
+    const p = ws.period ?? { chosen: null, year: null, years: [] }
+    const y = body.year == null || body.year === '' ? null : Number(body.year)
+    if (y != null && !p.years.includes(y)) return fail(400, `${body.year} is not a year the records cover (they cover ${p.years.join(', ') || 'no year yet'})`)
+    ws.period = { ...p, chosen: y }
+    return ok({ period: ws.period }, true)
+  }
   if (a === 'company' && POST) {
     if (!String(body.name ?? '').trim()) return fail(400, 'a company has a name')
     ws.company.name = String(body.name).trim().slice(0, 120)

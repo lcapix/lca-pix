@@ -79,6 +79,12 @@ export interface Workspace {
   plan: { status: Record<string, PlanStatus>; initiatives?: any[] }
   /** months: V2's next twelve months from the books (with the plan's changes done as a scenario), loaded for the forecast. */
   forecast: { years: number; outlook: 'reference' | 'low' | 'high'; months?: any }
+  /**
+   * PER-1: the one reporting period, a calendar year, every screen shows. chosen: the year the person picked
+   * (org_settings.reporting_year), null until they pick one; year: the one shown (chosen, else the year the bills
+   * cover, else the latest year with records); years: the years the records cover, latest first.
+   */
+  period?: { chosen: number | null; year: number | null; years: number[] }
   /** Intake's per-layout answers (AnswerMemory), keyed company|layout|code. */
   memory: Record<string, string>
 }
