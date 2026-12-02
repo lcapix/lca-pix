@@ -198,6 +198,9 @@ export function DraftReview({ draftId, onClose, onDecided }: { draftId: number; 
   const [problem, setProblem] = useState<string | null>(null)
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
+  // A vendor the reading did not name (a scanned invoice), typed here: a company that keeps its books elsewhere has no
+  // Bills and payments place to add one first.
+  const [newVendor, setNewVendor] = useState('')
 
   const d = draft.data?.draft
   useEffect(() => {
@@ -263,12 +266,13 @@ export function DraftReview({ draftId, onClose, onDecided }: { draftId: number; 
     if (!r.ok) return
     onDecided(`Rejected: ${d.document.file_name ?? `document ${d.document_id}`}. Nothing was posted.`)
   }
-  const addVendor = async () => {
-    if (!offered) return
-    const r = await action.run('/api/books/vendors', 'POST', { name: offered, ...(taxId ? { tax_id: taxId } : {}) })
+  const addVendor = async (name: string | null = offered) => {
+    if (!name?.trim()) return
+    const r = await action.run('/api/books/vendors', 'POST', { name: name.trim(), ...(name === offered && taxId ? { tax_id: taxId } : {}) })
     if (!r.ok) return
     await vendors.reload()
     setH('vendor_id')(String(r.body.vendor.id))
+    setNewVendor('')
   }
   const close = () => {
     if (dirty && !window.confirm('The changes to this draft are not saved. Close it anyway?')) return
@@ -331,6 +335,14 @@ export function DraftReview({ draftId, onClose, onDecided }: { draftId: number; 
                 Add them as a vendor
               </Button>
             </p>
+          )}
+          {!offered && held && !head.vendor_id && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 8, margin: '0 0 8px' }}>
+              <FieldInput f={{ name: 'new_vendor', label: 'Or a new vendor, named', width: 260 }} value={newVendor} onChange={setNewVendor} />
+              <Button size="small" onClick={() => void addVendor(newVendor)} busy={action.busy} disabled={!newVendor.trim()}>
+                Add the vendor
+              </Button>
+            </div>
           )}
           <fieldset disabled={!held} style={{ border: 0, padding: 0, margin: 0 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 12 }}>
@@ -395,7 +407,7 @@ export function DraftReview({ draftId, onClose, onDecided }: { draftId: number; 
               </Button>
               <Button onClick={() => setRejecting((v) => !v)}>Reject…</Button>
               <span id={`approve-why-${draftId}`} style={{ fontSize: 12, color: 'var(--ds-text-3)', alignSelf: 'center' }}>
-                {dirty ? 'Save the changes first.' : d.checks.length ? 'A check holds it back.' : missing.length ? `Needs ${missing.join(', ')}${missing.includes('the vendor') ? ' (no vendor yet? add one under Bills and payments)' : ''}.` : 'Posts it to the books.'}
+                {dirty ? 'Save the changes first.' : d.checks.length ? 'A check holds it back.' : missing.length ? `Needs ${missing.join(', ')}${missing.includes('the vendor') ? ' (no vendor yet? name one above)' : ''}.` : 'Posts it to the books.'}
               </span>
             </div>
           )}

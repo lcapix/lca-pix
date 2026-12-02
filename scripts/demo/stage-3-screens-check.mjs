@@ -8,6 +8,8 @@
  *   node scripts/demo/stage-3-screens-check.mjs --env .env.stage-3-site.local --out DIR --steps bills
  *   node scripts/demo/stage-3-screens-check.mjs --env .env.stage-3-intake.local --out DIR --steps site,intake
  *   node scripts/demo/stage-3-screens-check.mjs --env .env.stage-2-paints.local --prefix STAGE_2 --out DIR --steps paints
+ *   node scripts/demo/stage-3-screens-check.mjs --env .env.stage-3-j2.local --company "Gate J2 company A" --out DIR \
+ *     --steps site,intake,activity,formulas,grainger,verdicts --cited stage-2-cited.json
  *
  * --prefix names the sign-in keys in the env file (STAGE_3_EMAIL by default); an account made by another stage's check
  * is signed in with its own.
@@ -25,12 +27,18 @@ const COMPANY = arg('company', 'Stage 3 check company')
 const PREFIX = arg('prefix', 'STAGE_3')
 const CORPUS = path.resolve(process.cwd(), '..', 'corpus')
 const BILLS = path.join(CORPUS, 'bills', 'nycha-electric-bills-holmes-towers-2024.csv')
+const FORMULAS = path.resolve('tests', 'fixtures', 'paint-formulas', 'evonik-perfecoat-2024-guide-formulas.csv')
+const GRAINGER = path.join(CORPUS, 'bills', 'hingham-grainger', '3H-Beals-Cove-Road---Grainger-Invoice.pdf')
+const PAINTS = ['Interior matt wall paint', 'Semi-gloss trim paint']
 if (!/\.env[^/]*\.local$/.test(path.basename(ENV_FILE))) throw new Error('--env must be a gitignored .env*.local file')
 fs.mkdirSync(OUT, { recursive: true })
 const log = { steps: [], error: null }
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
 let n = 0
+// A step's words with no page picture (the Grainger invoice names a person: only its vendor, number, dates, line and
+// amount are kept, never its text, and its screens are pictured only where they show none of that).
+const note = (name, data = {}) => { log.steps.push({ name, ...data }); console.log(name, JSON.stringify(data).slice(0, 800)) }
 const shot = async (name, data = {}) => {
   const file = `${String(++n).padStart(2, '0')}-${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`
   await page.screenshot({ path: path.join(OUT, file), fullPage: true })
@@ -278,6 +286,167 @@ async function bookson() {
   await shot('Records after books on', { tabs: (await nav.getByRole('link').allInnerTexts()).map((t) => t.trim()) })
 }
 
+/**
+ * Gate J2, item 2 on company A: Evonik's two guide formulations (one CSV) dropped on Records and built on Products, the
+ * cited USGS prices typed on the Library; then KRONOS 2310 read where it shows: the Library (its rows, its price), Stock
+ * (the items table and the receipt picker) and both paints' pages.
+ */
+const CITED = STEPS.has('formulas') ? JSON.parse(fs.readFileSync(path.resolve(arg('cited', 'stage-2-cited.json')), 'utf8')) : null
+async function formulas() {
+  await go('/w/records')
+  const row = page.locator('tr', { hasText: path.basename(FORMULAS) }).first()
+  if (!(await row.count())) await page.locator('[data-testid=drop-input]').setInputFiles([FORMULAS])
+  await row.waitFor({ timeout: 120000 })
+  await page.waitForTimeout(1000)
+  await shot('Records: the formulations read', { row: await cells(row), problem: await problem() })
+  await go('/w/products')
+  if (!(await page.locator('tbody tr', { hasText: PAINTS[0] }).count())) {
+    await page.getByRole('button', { name: 'From BOMs and routings' }).click()
+    const sel = page.locator('label', { hasText: 'BOMs' }).locator('select')
+    await sel.selectOption(await sel.locator('option', { hasText: path.basename(FORMULAS) }).first().getAttribute('value'))
+    await page.getByRole('button', { name: 'Make the product' }).click()
+    await page.locator('tbody tr', { hasText: PAINTS[0] }).first().waitFor({ timeout: 120000 })
+  }
+  await go('/w/library')
+  for (const c of CITED.prices) {
+    await page.getByLabel('Item for the price').selectOption({ label: c.item })
+    await page.getByLabel('Price ($)').fill(c.value)
+    await page.getByLabel('Price per unit').fill(c.perUnit)
+    await page.getByLabel('Where the price comes from').fill(c.source)
+    await page.getByRole('button', { name: 'Save the rate' }).click()
+    await page.waitForTimeout(1500)
+    log.steps.push({ name: `price typed: ${c.item}`, problem: await problem() })
+  }
+  await go('/w/library')
+  const kronos = (await page.locator('tbody tr', { hasText: 'KRONOS 2310' }).allInnerTexts()).map((r) => r.replace(/\s+/g, ' ').trim())
+  const pickers = await page.locator('select').evaluateAll((els) => els.map((e) => [...e.options].filter((o) => /KRONOS 2310/.test(o.text)).length))
+  await shot('Library: KRONOS 2310', { rows: kronos, inPickers: pickers, problem: await problem() })
+  await go('/w/site/stock')
+  await page.waitForTimeout(1500)
+  const tables = await page.locator('table').evaluateAll((els) => els.map((t) => t.innerText.replace(/\s+/g, ' ')).filter((t) => /KRONOS 2310/.test(t)).map((t) => t.slice(0, 300)))
+  const picker = await page.locator('select').evaluateAll((els) => els.flatMap((e) => [...e.options].map((o) => o.text)).filter((t) => /KRONOS 2310/.test(t)))
+  const headings = (await page.locator('h2, h3').allInnerTexts()).map((t) => t.trim())
+  await shot('Stock: KRONOS 2310', { inTables: tables, inReceiptPicker: picker, headings })
+  for (const name of PAINTS) {
+    await go('/w/products')
+    await page.getByLabel('Find a product by name or code').fill(name)
+    await page.waitForTimeout(600)
+    const listRow = await cells(page.locator('tbody tr', { hasText: name }).first())
+    await page.locator('tbody tr', { hasText: name }).first().getByRole('link').first().click()
+    await page.waitForURL(/\/w\/products\/[^/?#]+/, { timeout: 120000 })
+    await page.locator('[data-testid=how-sure]').waitFor({ timeout: 120000 })
+    await page.waitForTimeout(800)
+    const kronosRow = (await page.locator('tr', { hasText: 'KRONOS 2310' }).allInnerTexts()).map((r) => r.replace(/\s+/g, ' ').trim())
+    await shot(`${name}: its page`, { listRow, header: await text('header.ds-header'), gate: await text('[data-testid=mass-check]'), howSure: await text('[data-testid=how-sure]'), kronos: kronosRow })
+  }
+}
+
+/**
+ * Gate J2, item 3 on company A: Grainger invoice 9485733381 dropped on Records, its reading confirmed, then confirmed on
+ * the Review queue (vendor Grainger, line 1 on account 5700), as a company that keeps its books elsewhere confirms a bill;
+ * Records then asks which item its line is (one question, Grainger's code beside it, no candidates), a new item is made,
+ * and the file is in the numbers.
+ */
+async function grainger() {
+  const name = path.basename(GRAINGER)
+  const stateOf = async () => cells(page.locator('tr', { hasText: name }).first()).then((c) => c.slice(1, 4))
+  await go('/w/records')
+  const row = page.locator('tr', { hasText: name }).first()
+  if (!(await row.count())) await page.locator('[data-testid=drop-input]').setInputFiles([GRAINGER])
+  await row.waitFor({ timeout: 300000 })
+  if (!(await page.getByTestId('file-panel').count())) await row.getByRole('button', { name: /Answer|Open|Go on/ }).click().catch(() => {})
+  await page.getByTestId('file-panel').waitFor({ timeout: 300000 })
+  await page.waitForTimeout(1000)
+  if (await page.getByRole('button', { name: 'Confirm as read' }).count()) {
+    await page.getByRole('button', { name: 'Confirm as read' }).click()
+    await page.waitForLoadState('networkidle', { timeout: 120000 }).catch(() => {})
+    await page.waitForTimeout(1500)
+  }
+  await go('/w/records')
+  note('Grainger: read and held', { state: await stateOf(), problem: await problem() })
+  await go('/w/records/documents')
+  await page.getByRole('button', { name: `Review ${name}` }).click()
+  const review = page.getByRole('region', { name: `Review ${name}` })
+  await review.waitFor({ timeout: 60000 })
+  await page.waitForTimeout(1000)
+  const offered = review.getByRole('button', { name: 'Add them as a vendor' })
+  const vendorOffered = (await offered.count()) ? (await review.locator('p', { has: offered }).locator('strong').first().innerText()).trim() : null
+  if (await offered.count()) { await offered.click(); await page.waitForTimeout(1500) }
+  const vendor = review.getByLabel('Vendor', { exact: true })
+  const known = (await vendor.locator('option').allInnerTexts()).find((t) => /Grainger/.test(t))
+  // The scan's reading names no vendor: a books-elsewhere company types it on the review (no Bills and payments place).
+  const typed = !vendorOffered && !known
+  if (typed) {
+    await review.getByLabel('Or a new vendor, named').fill('Grainger')
+    await review.getByRole('button', { name: 'Add the vendor' }).click()
+    await page.waitForTimeout(1500)
+  } else if (known && !(await vendor.locator('option:checked').innerText()).match(/Grainger/)) await vendor.selectOption({ label: known })
+  const account = review.getByLabel('Line 1, Account')
+  await page.waitForTimeout(500)
+  await account.selectOption({ label: (await account.locator('option').allInnerTexts()).find((t) => /^5700\b/.test(t.trim())) })
+  const head = { vendor: await vendor.locator('option:checked').innerText(), number: await review.getByLabel('Number').inputValue(), date: await review.getByLabel('Date', { exact: true }).inputValue(), due: await review.getByLabel('Due').inputValue() }
+  const line = { amount: await review.getByLabel('Line 1, Amount').inputValue(), quantity: await review.getByLabel('Line 1, Quantity').inputValue(), unit: await review.getByLabel('Line 1, Unit').inputValue(), account: await account.locator('option:checked').innerText() }
+  if (await review.getByRole('button', { name: 'Save', exact: true }).isEnabled()) {
+    await review.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.waitForTimeout(2000)
+  }
+  const why = (await review.locator('[id^=approve-why-]').innerText()).trim()
+  await review.getByRole('button', { name: 'Approve and post' }).click()
+  const done = page.getByText(/^(Confirmed|Approved): bill/).first()
+  await done.waitFor({ timeout: 120000 })
+  note('Grainger: confirmed on the Review queue', { vendorOffered, typed, head, line, why, after: (await done.innerText()).trim() })
+  await go('/w/records')
+  await row.waitFor({ timeout: 60000 })
+  const before = await stateOf()
+  if (!(await page.getByTestId('file-panel').count())) await row.getByRole('button', { name: /Answer|Open|Go on/ }).click().catch(() => {})
+  const which = page.getByTestId('which-item')
+  await which.waitFor({ timeout: 60000 })
+  const waiting = (await which.getByTestId('waiting-name').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())
+  await which.screenshot({ path: path.join(OUT, `${String(++n).padStart(2, '0')}-grainger-which-item.png`) })
+  note('Grainger: which item is this line?', { state: before, question: (await which.locator('p').first().innerText()).trim(), waiting, candidates: await which.getByRole('button', { name: /^It is / }).count() })
+  await which.getByLabel('Or a new item, named').fill('Dehumidifier, 50 pint')
+  await which.getByRole('button', { name: 'Make it a new item' }).click()
+  await page.waitForLoadState('networkidle', { timeout: 120000 }).catch(() => {})
+  await page.waitForTimeout(2000)
+  await go('/w/records')
+  note('Grainger: a new item, and the file', { state: await stateOf(), problem: await problem() })
+  await go('/w/library')
+  note('Library: the new item', { rows: (await page.locator('tbody tr', { hasText: 'Dehumidifier, 50 pint' }).allInnerTexts()).map((r) => r.replace(/\s+/g, ' ').trim()) })
+}
+
+/** Gate J2, item 5 on company A: one verdict per thing, read on every screen that shows it. */
+async function verdicts() {
+  await go('/w/site')
+  const checks = page.getByTestId('site-checks')
+  await shot('Site: the verdict and the year', {
+    checks: (await checks.count()) ? (await checks.innerText()).replace(/\s+/g, ' ').trim() : null,
+    days: await cells(page.locator('tr', { hasText: 'bills, day by day' }).first()),
+    header: (await text('main')).slice(0, 900),
+  })
+  await go('/w/records')
+  const files = {}
+  for (const f of [BILLS, FORMULAS, GRAINGER]) files[path.basename(f)] = await cells(page.locator('tr', { hasText: path.basename(f) }).first()).then((c) => c.slice(1, 4))
+  await shot('Records: each file in one state', { files })
+  await go('/w/records/readiness')
+  await page.getByText('The bills, day by day').first().waitFor({ timeout: 60000 }).catch(() => {})
+  const sec = page.locator('section', { hasText: 'The bills, day by day' }).first()
+  await shot('Readiness', { bills: (await sec.count()) ? (await sec.innerText()).replace(/\s+/g, ' ').trim().slice(0, 900) : null, main: (await text('main')).slice(0, 900) })
+  await go('/w/reports')
+  const reportRows = (await page.locator('tbody tr').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ').trim()).filter((r) => /Site|paint|Evonik/i.test(r))
+  await shot('Reports', { rows: reportRows })
+  await go('/w/reports/checks')
+  await page.waitForTimeout(1500)
+  await shot('Checks', { main: (await text('main')).slice(0, 2500) })
+  await go('/w/products')
+  const head = (await page.locator('thead tr').first().innerText()).replace(/\s+/g, ' | ')
+  const rows = {}
+  for (const name of PAINTS) rows[name] = await cells(page.locator('tbody tr', { hasText: name }).first())
+  await shot('Products: the two paints', { head, rows })
+  await go('/w/site/carbon')
+  await page.waitForTimeout(1500)
+  await shot('Site, Carbon', { main: (await text('main')).slice(0, 1500) })
+}
+
 try {
   await signIn()
   if (STEPS.has('site')) await site()
@@ -287,6 +456,9 @@ try {
   if (STEPS.has('again')) await again()
   if (STEPS.has('bills')) await bills()
   if (STEPS.has('paints')) await paints()
+  if (STEPS.has('formulas')) await formulas()
+  if (STEPS.has('grainger')) await grainger()
+  if (STEPS.has('verdicts')) await verdicts()
 } catch (e) {
   log.error = String(e?.stack ?? e)
   await page.screenshot({ path: path.join(OUT, 'error.png'), fullPage: true }).catch(() => {})

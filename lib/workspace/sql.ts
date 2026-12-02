@@ -882,6 +882,14 @@ async function writeModel(conn: Conn, orgId: number, key: string, productItemId:
     else if (!row && ownItem(item, productItemId)) ids.set(item.id, await insertItem(conn, orgId, `${key}/${item.id}`, item, false, cameFrom(model, item.id)))
     else ids.set(item.id, await shareItem(conn, orgId, meta, item, !!row, `${key}/${item.id}`, cameFrom(model, item.id)))
   }
+  // S7: an input's own spelling of its item's name, with its row. One file's lines that differ only by case and spaces
+  // are one item named as first read (the matt's "ACTICIDE MV", row 16); the trim's "Acticide MV" (row 30) is kept too.
+  const spelt = (t: string) => t.trim().replace(/\s+/g, ' ').toLowerCase()
+  for (const r of Object.values(model.recipes)) for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
+    const item = i.itemId ? model.items[i.itemId] : undefined
+    if (!item || !i.label || i.label === item.name || spelt(i.label) !== spelt(item.name) || !ids.has(item.id)) continue
+    await keepSpelling(conn, orgId, ids.get(item.id)!, { kind: 'formula_name', name: i.label, foundAt: i.source?.label ?? null })
+  }
   const itemIds = (k: string) => {
     const id = ids.get(k)
     if (id == null) throw new Error(`the model names item ${k}, which it does not hold`)

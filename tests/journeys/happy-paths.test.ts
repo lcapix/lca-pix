@@ -867,6 +867,15 @@ describe('stage 2 check: two real paint formulations', () => {
     expect(f.result.read.flags.map((x: any) => x.text)).toEqual(['no quantity stated, so not counted: evonik-perfecoat-2024-guide-formulas.csv row 17: TEGO Viscoplus 3030 ("adjust")'])
     const built = ok(await call(ctx, 'POST', '/products', { from: 'odoo', boms: id })).products
     const matt = built.find((p: any) => p.name.startsWith('Interior matt')), trim = built.find((p: any) => p.name.startsWith('Semi-gloss trim'))
+    // S6, S7: 30 lines name 24 items. The matt says "ACTICIDE MV" (row 16), the trim "Acticide MV" (row 30): one item by
+    // the name rule, both spellings kept, each with its row.
+    expect((await query(ctx, `SELECT count(DISTINCT item_id)::int AS n FROM item_identities WHERE org_id = ? AND kind = 'formula_name'`, [ctx.orgId]))[0].n).toBe(24)
+    const acticide = await query(ctx, `SELECT i.name, i.found_at, i.matched_by, i.rule FROM item_identities i JOIN stock_items s ON s.item_id = i.item_id
+                                        WHERE i.org_id = ? AND s.item_key = 'acticide-mv' AND i.kind = 'formula_name' ORDER BY i.identity_id`, [ctx.orgId])
+    expect(acticide.map((n: any) => [n.name, n.found_at, n.matched_by, n.rule])).toEqual([
+      ['ACTICIDE MV', 'evonik-perfecoat-2024-guide-formulas.csv row 16', 'own', null],
+      ['Acticide MV', 'evonik-perfecoat-2024-guide-formulas.csv row 30', 'rule', 'name'],
+    ])
     // Both batches are 1.0 kg, so each is made per kg, and 1 kg weighs 1 kg.
     expect([matt.unit, matt.massKg, trim.unit, trim.massKg]).toEqual(['kg', '1', 'kg', '1'])
     // The trim's parts sum to 1,000.0 g: it passes. The matt's listed parts also sum to 1,000.0 g, but the thickener has
