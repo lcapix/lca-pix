@@ -2,7 +2,8 @@
  * Held drafts (Phase 11.3). The lines are Peppol BIS Billing 3.0 base-example,
  * the published invoice. Approving posts that bill once, through enterBill.
  * Approving again is refused. Rejecting posts nothing. Another organisation
- * cannot see the draft. The posted lines carry the document id.
+ * cannot see the draft. The posted lines carry the document id. The company keeps
+ * its books in LCAPIX (approval follows the setting, ACT-1).
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -12,6 +13,7 @@ import { createAccount } from './support/world'
 import { openFiscalYear, seedChart } from '@/lib/ledger/books'
 import { BooksError } from '@/lib/ledger/books'
 import { seedSite } from '@/lib/ledger/sites'
+import { setBooksSettings } from '@/lib/ledger/settings'
 import { addParty, ensureControlAccounts } from '@/lib/ledger/payables'
 import { keepOriginal } from '@/lib/books/document-store'
 import { approveDraft, editDraft, getDraft, holdDraft, keepAndHold, rejectDraft } from '@/lib/books/drafts'
@@ -62,6 +64,8 @@ beforeAll(async () => {
     await seedSite(conn as any, orgId)
     await ensureControlAccounts(conn as any, orgId)
     await openFiscalYear(conn as any, orgId, 2017)
+    // Approval follows where the company keeps its books (ACT-1); these drafts post to a ledger kept in LCAPIX.
+    await setBooksSettings(conn as any, orgId, { books_kept_in: 'lcapix' })
   })
   for (const r of await rows(conn, `SELECT account_id, account_number FROM gl_accounts WHERE org_id = ?`, [orgId])) acct[r.account_number] = r.account_id
 })

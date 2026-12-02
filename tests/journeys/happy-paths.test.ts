@@ -421,7 +421,7 @@ describe('happy path 9 (plan 08 P2): a company with no ITAC record, its site fro
 })
 
 describe('happy path 10 (plan 08 P2): a scanned supplier invoice into the books', () => {
-  it('the Grainger scan, read by the intake, is held as a V2 bill on its own review row and posts once the vendor and account are named: $439.55', async () => {
+  it('the Grainger scan, read by the intake, is held as a V2 bill on its own review row and posts once the vendor and account are named: $439.55; its line waits to be matched to an item, then names the new one', async () => {
     const ctx = await company('Scanned bills company')
     const id = await drop(ctx, path.join(CORPUS, 'bills/hingham-grainger/3H-Beals-Cove-Road---Grainger-Invoice.pdf'))
     let f = ok(await call(ctx, 'GET', `/files/${id}`))
@@ -436,8 +436,25 @@ describe('happy path 10 (plan 08 P2): a scanned supplier invoice into the books'
     expect((await call(ctx, 'POST', `/files/${id}/post`, { vendor: 'Grainger' })).status).toBe(400)
     const posted = ok(await call(ctx, 'POST', `/files/${id}/post`, { vendor: 'Grainger', account: '5700' }))
     expect(posted.file.books.status).toBe('approved')
-    const [bill] = await query(ctx, `SELECT total, bill_number FROM bills WHERE org_id = ?`, [ctx.orgId])
-    expect([Number(bill.total).toFixed(2), bill.bill_number]).toEqual(['439.55', '9485733381'])
+    const [bill] = await query(ctx, `SELECT total, bill_number, entry_id FROM bills WHERE org_id = ?`, [ctx.orgId])
+    // A new company keeps its books elsewhere (ACT-1): the bill is a purchase in the numbers, with no journal entry.
+    expect([Number(bill.total).toFixed(2), bill.bill_number, bill.entry_id]).toEqual(['439.55', '9485733381', null])
+    // S8, LNK-6: its one line names no item the company has (no item number, supplier code or name in common), so it
+    // waits for the person, with where it came from; no starter Library item shares a word with it.
+    const line = '802Z52 DEHUMIDIFIER,50 PT,12" D,23-1/4" H,15"'
+    expect([posted.file.stage, posted.file.stageSaid]).toEqual(['needs you', 'in the numbers by its spend; 1 line to match to an item: say which item it is'])
+    const [w] = ok(await call(ctx, 'GET', '/names')).waiting
+    expect([w.name, w.kindWords, w.supplier, w.foundAt, w.lines, w.amount, w.candidates]).toEqual([line, 'text on an invoice line', 'Grainger', 'line 1', 1, '439.55', []])
+    // The person makes it a new item: kept as theirs, the line names it, and the file is in the numbers.
+    const said = ok(await call(ctx, 'POST', `/names/${w.id}`, { newItem: { name: 'Dehumidifier, 50 pint', category: 'part' } }))
+    expect([said.confirmed.bills, said.waiting]).toEqual([1, []])
+    const [named] = await query(ctx, `SELECT s.item_name, s.item_key, i.matched_by, i.confirmed_by FROM bill_lines bl JOIN stock_items s ON s.item_id = bl.item_id
+                                        JOIN item_identities i ON i.item_id = s.item_id AND i.kind = 'invoice_text' WHERE bl.org_id = ?`, [ctx.orgId])
+    expect([named.item_name, named.item_key, named.matched_by, Number(named.confirmed_by)]).toEqual(['Dehumidifier, 50 pint', 'dehumidifier-50-pint', 'person', ctx.userId])
+    const after = ok(await call(ctx, 'GET', `/files/${id}`)).file
+    expect([after.stage, after.stageSaid]).toEqual(['in the numbers', 'in the numbers: its lines are purchases'])
+    // The new item is the Library's, as any item made there.
+    expect(ok(await call(ctx, 'GET', '/library')).items.some((i: any) => i.name === 'Dehumidifier, 50 pint')).toBe(true)
   }, 300000)
 })
 

@@ -26,11 +26,15 @@ import { BooksError } from '@/lib/ledger/books'
 
 /** What a request may do in the books themselves (given by serveWorkspace, on the caller's own transaction). */
 export interface BooksHooks {
-  post(fileId: string, body: any): Promise<{ postedId: number; becomes?: string; posted?: number; refused?: string[]; effect?: { said: string; [k: string]: unknown } }>
+  post(fileId: string, body: any): Promise<{ postedId: number; becomes?: string; posted?: number; refused?: string[]; effect?: { said: string; [k: string]: unknown }; waiting?: number }>
   /** A facility's grid region, NAICS code or name, through V2's own facility patch; the year's emissions run again. */
   facility(body: any): Promise<{ facilityId: number; region: string | null }>
   /** EPA's Supply Chain GHG Emission Factor for a 2017 NAICS code (V2's spend_factors, v1.3), or null. */
   spendFactor(naics: string): Promise<{ naics: string; title: string; kgPerUsd: string } | null>
+  /** S7, LNK-6: the names no rule could match to an item, each with its candidates. */
+  names(): Promise<unknown[]>
+  /** A person says which item a waiting name is (an item's key, or a new Library item); its lines' carbon runs again. */
+  confirmName(id: number, body: any): Promise<{ itemId: number; bills: number }>
 }
 export interface ApiCtx { ws: Workspace; store: WorkspaceStore; orgId: number; books?: BooksHooks }
 /** file.skipIfKept: a pulled document whose exact bytes the company already keeps is answered as unchanged, not refused (ID-6). */
@@ -196,7 +200,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const f = fileById(ws, b)
       if (!f.books && f.result.kind.value !== 'waste_manifest' && !f.result.read.values.bill_log) return fail(400, `${f.name} is not a bill or manifest the books take`)
       const out = await ctx.books.post(b, body)
-      f.books = { becomes: f.books?.becomes ?? out.becomes ?? 'manifest', status: 'approved', postedId: out.postedId }
+      f.books = { becomes: f.books?.becomes ?? out.becomes ?? 'manifest', status: 'approved', postedId: out.postedId, ...(out.waiting ? { waiting: out.waiting } : {}) }
       return ok({ file: fileRow(f, productNames(ws), ws), posted: out }, true)
     }
     if (b && c === 'answers' && POST) {
@@ -204,6 +208,20 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       if (!answers || typeof answers !== 'object') return fail(400, 'answers is an object of question code to answer')
       const f = await answerFile(ws, store, orgId, b, Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)])))
       return ok({ file: fileRow(f, productNames(ws), ws), result: f.result }, true)
+    }
+  }
+
+  // ── The names items go by (S7, LNK-6) ──
+  if (a === 'names') {
+    if (!ctx.books) return fail(400, 'the names items go by are kept in the database')
+    if (!b && GET) return ok({ waiting: await ctx.books.names() })
+    if (b && !c && POST) {
+      const id = Number(b)
+      if (!Number.isInteger(id) || id <= 0) return fail(404, 'Name not found')
+      if (!body?.item && !body?.newItem) return fail(400, 'say which item it is (one of the candidates), or make a new item')
+      const out = await ctx.books.confirmName(id, body)
+      // Written to the item tables directly (a new Library item included), not through the workspace's save.
+      return ok({ confirmed: out, waiting: await ctx.books.names() })
     }
   }
 

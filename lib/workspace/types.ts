@@ -28,7 +28,8 @@ export interface WsFile {
   /** Products and records built from it. */
   usedBy: string[]
   /** A file V2's readers know is held in the books as V2's own draft (a bill, credit memo or utility bill) until approved. */
-  books?: { becomes: string; status: string; postedId: number | null }
+  /** waiting (S8): the posted purchase lines still waiting for a person to say which item each is. */
+  books?: { becomes: string; status: string; postedId: number | null; waiting?: number }
 }
 
 export interface ProductVersion {

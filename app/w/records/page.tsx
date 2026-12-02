@@ -178,8 +178,66 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
         <Button variant="primary" busy={saving} disabled={!Object.keys(answers).length} onClick={() => send(answers)}>Save answers</Button>
       )}
       {!r.asked.length && r.read.values?.bill_log && <PostBills id={id} r={r} posted={data.file.books} site={shell.data?.facility?.name ?? null} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
+      {data.file.books?.waiting ? <WhichItem documentId={Number(String(id).replace(/^d/, ''))} onDone={() => { reload(); onDone() }} /> : null}
       {!r.asked.length && !log && <ReadingTable r={r} />}
       {!r.asked.length && log && <details style={{ marginTop: 8 }}><summary style={{ fontSize: 13, cursor: 'pointer' }}>The bills as read, row by row</summary><ReadingTable r={r} /></details>}
+    </div>
+  )
+}
+
+const CATEGORIES: Array<[string, string]> = [['part', 'a part'], ['material', 'a material'], ['consumable', 'a consumable'], ['packaging', 'packaging'], ['charge', 'a charge or service'], ['energy', 'energy']]
+const dollars = (v: string | null) => (v == null ? '' : `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
+
+/**
+ * S7, LNK-6: a purchase line no rule could match to an item (not the same item number, supplier code or name as any
+ * item the company has) waits for a person: it is one of the candidates (each with why), or a new item. Kept with who
+ * said so and when; every line with the same text from the same supplier takes the item.
+ */
+function WhichItem({ documentId, onDone }: { documentId: number; onDone: () => void }) {
+  const { data, reload, error, setError } = useWs<any>('/names')
+  const [busy, setBusy] = useState<number | null>(null)
+  const [named, setNamed] = useState<Record<number, string>>({})
+  const [kind, setKind] = useState<Record<number, string>>({})
+  const mine: any[] = (data?.waiting ?? []).filter((w: any) => (w.documents ?? []).includes(documentId))
+  if (!data) return <Problem error={error} />
+  if (!mine.length) return null
+  const say = async (id: number, body: unknown) => {
+    setBusy(id)
+    try { await ws.post(`/names/${id}`, body); setError(null); reload(); onDone() } catch (e: any) { setError(e.message) } finally { setBusy(null) }
+  }
+  return (
+    <div style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }} data-testid="which-item">
+      <p style={{ margin: '0 0 4px', fontWeight: 600 }}>Which item is {mine.length === 1 ? 'this line' : 'each line'}?</p>
+      <p style={{ margin: '0 0 10px', fontSize: 12, color: 'var(--ds-text-2)' }}>
+        No rule matched {mine.length === 1 ? 'it' : 'them'} to an item: no item has the same item number, supplier code or name. Until you say, a line counts only by its spend, where its account has an industry code (secondary data).
+      </p>
+      <Problem error={error} onClose={() => setError(null)} />
+      {mine.map((w) => (
+        <div key={w.id} style={{ padding: '8px 0', borderTop: '1px dashed var(--ds-border-subtle)' }} data-testid="waiting-name">
+          <p style={{ margin: '0 0 6px', fontSize: 13 }}>
+            <span className="ds-mono">{w.name}</span> ({w.kindWords}{w.supplier ? ` from ${w.supplier}` : ''}{w.foundAt ? `, ${w.foundAt}` : ''}): {w.lines} line{w.lines === 1 ? '' : 's'}, {dollars(w.amount)}
+          </p>
+          {w.candidates.length ? (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+              {w.candidates.map((c: any) => (
+                <Button key={c.key} size="small" busy={busy === w.id} onClick={() => say(w.id, { item: c.key })}>It is {c.name} ({c.why})</Button>
+              ))}
+            </div>
+          ) : (
+            <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--ds-text-2)' }}>No item the company has shares a word with it.</p>
+          )}
+          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <Field label="Or a new item, named" value={named[w.id] ?? ''} placeholder={w.name} width={320} onChange={(v) => setNamed({ ...named, [w.id]: v })} />
+            <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
+              It is
+              <select className="ds-input" value={kind[w.id] ?? 'part'} onChange={(e) => setKind({ ...kind, [w.id]: e.target.value })}>
+                {CATEGORIES.map(([v, words]) => <option key={v} value={v}>{words}</option>)}
+              </select>
+            </label>
+            <Button size="small" busy={busy === w.id} disabled={!(named[w.id] ?? '').trim()} onClick={() => say(w.id, { newItem: { name: named[w.id].trim(), category: kind[w.id] ?? 'part' } })}>Make it a new item</Button>
+          </div>
+        </div>
+      ))}
     </div>
   )
 }

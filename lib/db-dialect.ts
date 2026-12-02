@@ -120,6 +120,8 @@ export const IDENTITY: Readonly<Record<string, string>> = {
   operations: 'operation_id',
   recipe_inputs: 'input_id',
   product_runs: 'run_id',
+  // The names an item goes by (migrate-245, S7).
+  item_identities: 'identity_id',
   scenario_changes: 'change_id',
   // The /w area on V2's tables (migrate-235).
   product_versions: 'version_id',

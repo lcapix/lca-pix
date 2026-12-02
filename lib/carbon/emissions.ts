@@ -293,6 +293,39 @@ async function spendFactor(conn: Conn, orgId: number, naics: string): Promise<Fa
 
 export const EmissionRunBody = z.object({ period_from: date, period_to: date, override_reason: z.string().trim().min(1).max(500).optional() }).strict()
 
+/** A count stated in these units (or with none) is pieces. */
+const PIECES = ['piece', 'pieces', 'pc', 'pcs', 'each', 'ea', 'unit', 'units']
+
+/**
+ * LNK-4: the factor an item has for a unit on a day, the most specific first (a supplier's, an industry's, a global
+ * one, a proxy), as the item's history holds it (S6). Its scope is the factor's own (an energy item's is 1 or 2).
+ */
+async function itemFactor(conn: Conn, orgId: number, itemId: number, unit: string | null, day: string): Promise<Factor | null> {
+  const piece = unit == null || PIECES.includes(unit.trim().toLowerCase())
+  const [r] = await rowsOf(
+    conn,
+    `SELECT g.factor_id, g.activity, g.scope, g.scope3_category, g.region_code, g.unit, g.co2e_kg::text AS co2e_kg, g.co2_kg::text AS co2_kg, g.ch4_kg::text AS ch4_kg,
+            g.n2o_kg::text AS n2o_kg, g.valid_from::text AS valid_from, g.valid_to::text AS valid_to, g.source, g.factor_set, g.gwp_set, l.rule, s.item_name
+       FROM item_factors l
+       JOIN ghg_factors g ON g.factor_id = l.factor_id AND g.org_id = l.org_id
+       JOIN stock_items s ON s.item_id = l.item_id AND s.org_id = l.org_id
+      WHERE l.org_id = ? AND l.item_id = ? AND (g.unit = ? OR (?::boolean AND lower(g.unit COLLATE "C") = ANY(?::text[])))
+        AND (g.valid_from IS NULL OR g.valid_from <= ?::date) AND (g.valid_to IS NULL OR g.valid_to >= ?::date)
+      ORDER BY CASE l.rule WHEN 'supplier' THEN 1 WHEN 'industry' THEN 2 WHEN 'global' THEN 3 ELSE 4 END, g.valid_from DESC NULLS LAST, g.factor_id DESC
+      LIMIT 1`,
+    [orgId, itemId, unit ?? '', piece, PIECES, day, day],
+  )
+  if (!r) return null
+  const per = r.co2e_kg !== null ? money(String(r.co2e_kg))! : co2e({ co2: s(r.co2_kg), ch4: s(r.ch4_kg), n2o: s(r.n2o_kg) })
+  return {
+    factor_id: Number(r.factor_id), activity: String(r.activity), scope: (Number(r.scope) || 3) as 1 | 2 | 3,
+    scope3_category: r.scope == null || Number(r.scope) === 3 ? (r.scope3_category == null ? 1 : Number(r.scope3_category)) : null,
+    region_code: r.region_code ?? null, unit: String(r.unit), valid_from: String(r.valid_from ?? ''), valid_to: r.valid_to ?? null,
+    source: `${r.source} (${r.rule} factor for ${r.item_name})`, basis: 'location', factor_set: r.factor_set ?? null,
+    gwp_set: (['AR4', 'AR5', 'AR6'].includes(String(r.gwp_set)) ? String(r.gwp_set) : 'AR6') as Factor['gwp_set'], per_unit: per,
+  }
+}
+
 interface Posting { line: ActivityLine; month: string; factor: Factor; activity: string; qty: Money; kg: Money; memo: string }
 interface Reversal { line: ActivityLine; month: string; posting_id: number; kg: Money; ledgered: boolean; memo: string }
 
@@ -369,12 +402,42 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
     if (!notCounted.qty.isZero()) uncounted.push({ source_line_id: l.journal_line_id, bill_line_id: l.bill_line_id, bill_number: l.bill_number, line_no: l.line_no, activity, quantity: toDb(notCounted.qty, 6)!.replace(/\.?0+$/, ''), unit: l.unit!, reason: notCounted.reason })
   }
 
-  // Spend, for bill lines on an account mapped to a NAICS code: in 2022 dollars by the CPI-U, at EPA's factor.
+  // LNK-4: a purchase line that names an item (S8) is counted at the item's factor in force on the bill's date for the
+  // line's unit (a count with no unit is pieces), in the scope the factor is for (scope 3, category 1, for goods). Only
+  // lines on an expense account: goods into stock are counted when received (their stock moves), not twice. A line whose
+  // item has no factor for its unit is counted from its spend, below, as secondary data.
+  const expense = new Set((await rowsOf(conn, `SELECT account_id FROM gl_accounts WHERE org_id = ? AND account_type = 'expense'`, [orgId])).map((r) => Number(r.account_id)))
+  const byItem = new Set<number>()
+  for (const l of every.filter((x) => x.item_id != null && x.meter_id == null && x.entered_kg === null && x.quantity != null && expense.has(x.account_id))) {
+    const factor = await itemFactor(conn, orgId, l.item_id!, l.unit, l.bill_date)
+    if (!factor) continue
+    byItem.add(l.bill_line_id)
+    const mine = live.get(l.bill_line_id) ?? new Map<string, any>()
+    if (l.is_void) {
+      for (const [m, done] of mine) if (!reversals.some((r) => r.posting_id === Number(done.posting_id))) takeBack(l, m, done, `Bill ${l.bill_number} was voided: its carbon taken back`)
+      continue
+    }
+    const wanted = new Set<string>()
+    for (const p of l.months.filter((x) => range(x.month) && x.quantity != null)) {
+      wanted.add(p.month)
+      const qty = money(p.quantity!)!
+      const done = mine.get(p.month)
+      if (done && Number(done.factor_id) === factor.factor_id && sameQty(qty, done.quantity) && !unledgered(l, done)) continue
+      if (done) takeBack(l, p.month, done, `Bill ${l.bill_number} line ${l.line_no}, ${p.month}: counted at its item's factor, ${String(done.kg_co2e)} kg CO2e taken back`)
+      const kg = qty.times(factor.per_unit).toDecimalPlaces(3).times(l.credit ? -1 : 1)
+      const memo = `bought, bill ${l.bill_number} line ${l.line_no}, ${p.month}: ${p.quantity} ${l.unit ?? 'pieces (no unit stated)'} x ${toDb(factor.per_unit, 8)} kg CO2e/${factor.unit} (${factor.source})`
+      postings.push({ line: l, month: p.month, factor, activity: `item:${l.item_id}`, qty, kg, memo: memo.slice(0, 500) })
+    }
+    for (const [m, done] of mine) if (!wanted.has(m)) takeBack(l, m, done, `Bill ${l.bill_number} line ${l.line_no}: ${String(done.kg_co2e)} kg CO2e for ${m} taken back`)
+  }
+
+  // Spend, for bill lines on an account mapped to a NAICS code: in 2022 dollars by the CPI-U, at EPA's factor. Secondary
+  // data (LNK-4): an industry average per dollar, the fallback for a purchase whose item has no factor.
   const naicsOf = new Map<number, string>((await rowsOf(conn, `SELECT account_id, naics_code FROM account_naics WHERE org_id = ?`, [orgId])).map((r) => [Number(r.account_id), String(r.naics_code).trim()]))
   const cpi = new Map<number, Money>(
     (await rowsOf(conn, `SELECT year, value::text AS value FROM price_indexes WHERE series_id = ?`, [CPI])).map((r) => [Number(r.year), money(String(r.value))!]),
   )
-  const spend = every.filter((l) => l.entered_kg === null && naicsOf.has(l.account_id) && !(l.service_kind && ENERGY_SERVICES.includes(l.service_kind)) && !postings.some((p) => p.line.bill_line_id === l.bill_line_id))
+  const spend = every.filter((l) => l.entered_kg === null && naicsOf.has(l.account_id) && !byItem.has(l.bill_line_id) && !(l.service_kind && ENERGY_SERVICES.includes(l.service_kind)) && !postings.some((p) => p.line.bill_line_id === l.bill_line_id))
   for (const l of spend) {
     const mine = live.get(l.bill_line_id) ?? new Map<string, any>()
     const naics = naicsOf.get(l.account_id)!
@@ -405,7 +468,7 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
       if (done && Number(done.factor_id) === factor.factor_id && sameQty(usd2022, done.quantity) && !unledgered(l, done)) continue
       if (done) takeBack(l, p.month, done, `Bill ${l.bill_number} line ${l.line_no}, ${p.month}: ${unledgered(l, done) && sameQty(usd2022, done.quantity) ? 'the bill is in the books now, posted again with its carbon entry' : 'counted by its service period'}, ${String(done.kg_co2e)} kg CO2e taken back`)
       const kg = usd2022.times(factor.per_unit).toDecimalPlaces(3).times(l.credit ? -1 : 1)
-      const memo = `spend on NAICS ${naics}, bill ${l.bill_number} line ${l.line_no}, ${p.month}: ${p.amount} USD of ${year} = ${toDb(usd2022, 2)} 2022 USD (CPI-U ${toDb(cpi.get(2022)!, 3)}/${toDb(cpi.get(year)!, 3)}) x ${toDb(factor.per_unit, 6)} kg CO2e/USD (${factor.source}; AR5)`
+      const memo = `secondary (spend-based): spend on NAICS ${naics}, bill ${l.bill_number} line ${l.line_no}, ${p.month}: ${p.amount} USD of ${year} = ${toDb(usd2022, 2)} 2022 USD (CPI-U ${toDb(cpi.get(2022)!, 3)}/${toDb(cpi.get(year)!, 3)}) x ${toDb(factor.per_unit, 6)} kg CO2e/USD (${factor.source}; AR5)`
       postings.push({ line: l, month: p.month, factor, activity: `spend:${naics}`, qty: usd2022, kg, memo: memo.slice(0, 500) })
     }
     for (const [m, done] of mine) if (!wanted.has(m) && missingYear == null) takeBack(l, m, done, `Bill ${l.bill_number} line ${l.line_no}: counted by its service period, ${String(done.kg_co2e)} kg CO2e for ${m} taken back`)
@@ -722,6 +785,8 @@ export async function facilityInventory(conn: Conn, orgId: number, q: { from: st
   // Posted scope 3 by category: water and spend are category 1; sewer and refuse category 5.
   const postedCat = (c: number) => sum(posted.filter((p) => Number(p.scope) === 3 && Number(p.scope3_category) === c).map((p) => kg(p.kg)))
   const spendCat1 = sum(posted.filter((p) => Number(p.scope) === 3 && String(p.activity).startsWith('spend:')).map((p) => kg(p.kg)))
+  // LNK-4: purchases counted at their item's factor (S8), beside spend, the secondary fallback.
+  const itemsCat1 = sum(posted.filter((p) => Number(p.scope) === 3 && String(p.activity).startsWith('item:')).map((p) => kg(p.kg)))
   const cat1 = receivedCat1.plus(postedCat(1))
   const cat5 = postedCat(5)
   const market = await marketBased(conn, orgId, all, posted, q)
@@ -732,7 +797,7 @@ export async function facilityInventory(conn: Conn, orgId: number, q: { from: st
       gwp: GWP_AR6.source,
       scope2:
         'both, as the GHG Protocol Scope 2 Guidance asks: location-based at the eGRID subregion average; market-based (Table 6.3) from certificates and contracts that pass the quality criteria the records show, then the utility\'s own rate, then the Green-e residual mix, else eGRID (flagged)',
-      scope3_category1: `stock received with its carbon; for the rest, spend on accounts mapped to a NAICS code, in 2022 dollars by the CPI-U, at ${SPEND_SET} (AR5)`,
+      scope3_category1: `stock received with its carbon; purchases that name an item, at the item's factor; for the rest, spend on accounts mapped to a NAICS code, in 2022 dollars by the CPI-U, at ${SPEND_SET} (AR5): secondary data`,
     },
     scope_1: { kg_co2e: toDb(scope1.plus(enteredBy(1)), 3)!, posted: toDb(scope1, 3)!, entered: toDb(enteredBy(1), 3)! },
     scope_2_location_based: { kg_co2e: toDb(scope2.plus(enteredBy(2)), 3)!, posted: toDb(scope2, 3)!, entered: toDb(enteredBy(2), 3)! },
@@ -740,9 +805,11 @@ export async function facilityInventory(conn: Conn, orgId: number, q: { from: st
     scope_3: {
       category_1_purchased_goods: {
         kg_co2e: toDb(cat1, 3)!,
-        from: 'stock received with its carbon (moving average lots), purchased water, and spend by NAICS code',
+        from: 'stock received with its carbon (moving average lots), purchases at their item\'s factor, purchased water, and spend by NAICS code (secondary)',
         received: toDb(receivedCat1, 3)!,
+        from_items: toDb(itemsCat1, 3)!,
         spend_based: toDb(spendCat1, 3)!,
+        spend_said: 'secondary data: an industry average per dollar spent, for purchases whose item has no factor',
         // The roadmap's "share from primary data": what came with its carbon, against estimates from spend.
         share_from_supplier_data: cat1.isZero() ? null : toDb(receivedCat1.div(cat1), 4),
       },

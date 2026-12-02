@@ -11,6 +11,7 @@ import { money, sum, toDb, type Money } from '@/lib/exact-money'
 import { BooksError, cents, fiscalYearOf, openFiscalYear, orgCurrency, postEntry, reverseEntry, type Conn, type LineInput } from './books'
 import { taxDue } from './tax'
 import { budgetCheck, type BudgetFinding } from '@/lib/projects/initiatives'
+import { nameBillLines } from '@/lib/items/identities'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -281,6 +282,8 @@ export async function enterBill(
         l.quantity ?? null, l.quantity == null ? null : l.unit ?? null, l.kg_co2e ?? null, utility?.charge_types[i] ?? null],
     )
   }
+  // S8: a purchase bill's lines name their items (matched by rule, or waiting for a person); a meter's bill is energy.
+  if (!utility) await nameBillLines(conn, orgId, billId)
   // Budget checks at the actual and cumulatively, for each initiative the bill touches (a credit memo only lowers them).
   if (kind === 'bill') {
     for (const initiativeId of new Set(b.lines.map((l) => l.initiative_id).filter((v): v is number => v != null))) {

@@ -85,9 +85,16 @@ export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: s
     const n = f.result.asked.length
     return { stage: 'needs you', said: `${n} question${n === 1 ? '' : 's'} to answer` }
   }
-  if (f.books?.status === 'held') return { stage: 'needs you', said: 'read as a bill: approve it to post it to the books' }
-  if (f.books?.status === 'rejected') return { stage: 'refused', said: 'rejected on review: not in the books' }
-  if (f.books && (f.books.status === 'approved' || f.books.postedId != null)) return { stage: 'in the numbers', said: log ? 'posted: the bills are on Site' : 'posted to the books' }
+  // ACT-1: in a company that keeps its books elsewhere a bill is confirmed into the numbers, never posted to a ledger.
+  const elsewhere = ws.books === 'elsewhere'
+  if (f.books?.status === 'held') return { stage: 'needs you', said: elsewhere ? 'read as a bill: confirm it on the Review queue to put it in the numbers' : 'read as a bill: approve it to post it to the books' }
+  if (f.books?.status === 'rejected') return { stage: 'refused', said: elsewhere ? 'rejected on review: not in the numbers' : 'rejected on review: not in the books' }
+  if (f.books && (f.books.status === 'approved' || f.books.postedId != null)) {
+    // S8, LNK-6: a purchase line no rule could match to an item waits for a person to say which item it is.
+    const n = f.books.waiting ?? 0
+    if (n) return { stage: 'needs you', said: `in the numbers by its spend; ${n} line${n === 1 ? '' : 's'} to match to an item: say which item ${n === 1 ? 'it is' : 'each is'}` }
+    return { stage: 'in the numbers', said: log ? 'posted: the bills are on Site' : elsewhere ? 'in the numbers: its lines are purchases' : 'posted to the books' }
+  }
   if (log) return { stage: 'ready', said: '2 of 3: say what the bills are for, then post them' }
   if (f.usedBy.length) return { stage: 'in the numbers', said: `in ${f.usedBy.length === 1 ? 'a product' : `${f.usedBy.length} products`}` }
   if (ws.site.itacFile === f.id) return { stage: 'in the numbers', said: 'on Site: the energy assessment' }

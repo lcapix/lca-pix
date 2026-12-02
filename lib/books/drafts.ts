@@ -13,6 +13,7 @@ import { BOOK_CURRENCIES, CHARGE_TYPES, enterUtilityBill, type ChargeType } from
 import { getOriginal, keepOriginal, type KeptDocument } from './document-store'
 import { chooseVendor, draftFrom } from './read-invoice'
 import { suggestLines, vendorMemory } from './vendor-memory'
+import { keepsLedger } from '@/lib/ledger/settings'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -474,7 +475,10 @@ export async function editDraft(conn: Conn, orgId: number, userId: number, draft
  * utility bill through enterUtilityBill, in this transaction, and the draft
  * is marked approved with it. A second approval is refused.
  */
-export async function approveDraft(conn: Conn, orgId: number, userId: number, draftId: number, how: { ledger?: boolean } = {}): Promise<{ draft: DraftRow; posted_id: number }> {
+export async function approveDraft(conn: Conn, orgId: number, userId: number, draftId: number, how: { ledger?: boolean } = {}): Promise<{ draft: DraftRow; posted_id: number; ledger: boolean }> {
+  // ACT-1: a company that keeps its books elsewhere confirms a bill as activity, with no journal entry, whichever screen
+  // approves it (the review queue as much as Records).
+  how = { ledger: how.ledger ?? (await keepsLedger(conn, orgId)) }
   const row = await lockHeld(conn, orgId, draftId)
   if (!row) throw new BooksError('Draft not found')
   if (row.becomes !== 'bill' && row.becomes !== 'credit_memo' && row.becomes !== 'utility_bill') {
@@ -551,7 +555,7 @@ export async function approveDraft(conn: Conn, orgId: number, userId: number, dr
     becomes: row.becomes,
     number: row.bill_number,
   })
-  return { draft: await oneRow(conn, orgId, draftId), posted_id: postedId }
+  return { draft: await oneRow(conn, orgId, draftId), posted_id: postedId, ledger: how.ledger !== false }
 }
 
 /** Reject a held draft. Nothing is posted. */

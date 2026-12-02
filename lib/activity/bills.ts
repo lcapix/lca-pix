@@ -43,6 +43,8 @@ export interface ActivityLine {
   account_id: number
   cost_center_id: number | null
   job_id: number | null
+  /** S8: the item a purchase line names (empty until a rule or a person says). */
+  item_id: number | null
   bill_id: number
   bill_number: string
   credit: boolean
@@ -85,7 +87,7 @@ export async function activityLines(conn: Conn, orgId: number, q: ActivityQuery)
   const rows = await rowsOf(
     conn,
     `SELECT bl.bill_line_id, bl.line_no, coalesce(bl.charge_type, 'other') AS charge_type, bl.description, bl.amount::text AS amount, bl.quantity::text AS quantity, bl.unit,
-            bl.kg_co2e::text AS kg_co2e, bl.account_id, bl.cost_center_id, bl.job_id, b.bill_id, b.bill_number, b.kind, b.is_void, b.bill_date::text AS bill_date,
+            bl.kg_co2e::text AS kg_co2e, bl.account_id, bl.cost_center_id, bl.job_id, bl.item_id, b.bill_id, b.bill_number, b.kind, b.is_void, b.bill_date::text AS bill_date,
             b.service_start::text AS service_start, b.service_end::text AS service_end, b.currency, b.entry_id, jl.line_id AS journal_line_id,
             b.meter_id, m.service_kind, coalesce(m.facility_id, cc.facility_id) AS facility_id, f.region_code
        FROM bills b
@@ -125,6 +127,7 @@ export async function activityLines(conn: Conn, orgId: number, q: ActivityQuery)
       account_id: Number(r.account_id),
       cost_center_id: r.cost_center_id == null ? null : Number(r.cost_center_id),
       job_id: r.job_id == null ? null : Number(r.job_id),
+      item_id: r.item_id == null ? null : Number(r.item_id),
       bill_id: Number(r.bill_id),
       bill_number: String(r.bill_number),
       credit: String(r.kind) === 'credit_memo',

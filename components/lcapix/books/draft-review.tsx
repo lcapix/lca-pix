@@ -253,7 +253,8 @@ export function DraftReview({ draftId, onClose, onDecided }: { draftId: number; 
     setProblem(null)
     const r = await action.run(`/api/books/drafts/${draftId}/approve`, 'POST')
     if (!r.ok) return
-    onDecided(`Approved: ${kind} ${d.bill_number ?? ''} posted.`.replace('  ', ' '))
+    // ACT-1: in a company that keeps its books elsewhere the bill is confirmed as activity, with no journal entry.
+    onDecided((r.body?.ledger === false ? `Confirmed: ${kind} ${d.bill_number ?? ''} is in the numbers (no journal entry: the books are kept elsewhere).` : `Approved: ${kind} ${d.bill_number ?? ''} posted.`).replace('  ', ' '))
   }
   const reject = async () => {
     setProblem(null)

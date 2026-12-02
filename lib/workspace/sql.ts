@@ -47,6 +47,7 @@ import { recordYears, siteFromBooks } from './site-books'
 import { CLASS_FACTORS, LIBRARY_ITEMS } from './library'
 import type { WorkspaceStore } from './store'
 import type { PlanStatus, Product, ProductVersion, Workspace, WsFile } from './types'
+import { keepOwnName, waitingNames, confirmName } from '@/lib/items/identities'
 
 type Conn = PoolConnection
 
@@ -411,6 +412,16 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
       lines.set(Number(l.draft_id), parse(l.lines) as unknown[])
     }
   }
+  // S8: a posted purchase bill's lines still waiting for a person to say their item, by the bill's document.
+  const waiting = new Map((await q(
+    conn,
+    `SELECT b.document_id, count(*)::int AS n FROM bill_lines bl JOIN bills b ON b.bill_id = bl.bill_id AND b.org_id = bl.org_id
+      WHERE bl.org_id = ? AND bl.item_id IS NULL AND b.meter_id IS NULL AND NOT b.is_void AND b.document_id IS NOT NULL AND bl.description IS NOT NULL
+        AND EXISTS (SELECT 1 FROM item_identities ii WHERE ii.org_id = bl.org_id AND ii.kind = 'invoice_text' AND ii.item_id IS NULL
+                     AND coalesce(ii.vendor_id, 0) = coalesce(b.vendor_id, 0) AND ii.name_norm = lower(regexp_replace(btrim(bl.description COLLATE "C"), '\\s+', ' ', 'g')))
+      GROUP BY b.document_id`,
+    [orgId],
+  )).map((w) => [Number(w.document_id), Number(w.n)]))
   for (const r of fileRows) {
     const reading = parse(r.reading)
     const id = `d${r.document_id}`
@@ -418,7 +429,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
       id, name: r.file_name ?? id, sha256: r.content_hash, bytes: Number(r.size_bytes ?? 0), addedAt: iso(r.received_at), result: reading.result,
       answers: answers.get(Number(r.draft_id)) ?? {},
       usedBy: [...new Set(uses.filter((u) => Number(u.document_id) === Number(r.document_id)).map((u) => u.product_key as string))],
-      ...(r.becomes !== 'reading' ? { books: { becomes: r.becomes, status: r.status, postedId: r.posted_id == null ? null : Number(r.posted_id) } } : {}),
+      ...(r.becomes !== 'reading' ? { books: { becomes: r.becomes, status: r.status, postedId: r.posted_id == null ? null : Number(r.posted_id), ...(waiting.get(Number(r.document_id)) ? { waiting: waiting.get(Number(r.document_id)) } : {}) } } : {}),
       // A log of bills posted as one bill a row (Excel fix 2): its reading's draft records the first bill.
       ...(r.becomes === 'reading' && reading?.result?.read?.values?.bill_log && r.posted_id != null ? { books: { becomes: 'utility_bill', status: 'approved', postedId: Number(r.posted_id) } } : {}),
     }
@@ -595,7 +606,7 @@ function itemCols(item: Item) {
   ]
 }
 
-async function insertItem(conn: Conn, orgId: number, key: string, item: Item, library: boolean): Promise<number> {
+async function insertItem(conn: Conn, orgId: number, key: string, item: Item, library: boolean, where: string | null = null): Promise<number> {
   const id = await ins(
     conn,
     `INSERT INTO stock_items (org_id, item_name, sku, stock_unit, purchase_unit, stock_per_purchase, per_purchase_state, category, weight_kg, weight_source,
@@ -607,7 +618,28 @@ async function insertItem(conn: Conn, orgId: number, key: string, item: Item, li
   for (const p of item.prices) await insertPrice(conn, orgId, id, p, p.validFrom ?? null)
   let n = 0
   for (const f of item.factors) await insertFactor(conn, orgId, id, item, f, f.validFrom ?? null, ++n)
+  // S7: the names it goes by from the start: its Library name; or the name on the recipe line it came in (and the
+  // company's own number for it), with the file and row that line names. A made item and work-centre time are not bought.
+  if (library) await keepOwnName(conn, orgId, id, { kind: 'library_name', name: item.name })
+  else if (item.category !== 'made' && item.category !== 'labour') {
+    await keepOwnName(conn, orgId, id, { kind: 'formula_name', name: item.name, foundAt: where })
+    if (item.code?.trim()) await keepOwnName(conn, orgId, id, { kind: 'sap_number', name: item.code, foundAt: where })
+  }
   return id
+}
+
+/** S7: an item renamed (or given its own number) is known by the new name too; the old names stay its names. */
+async function keepNewNames(conn: Conn, orgId: number, itemId: number, item: Item) {
+  const [r] = await q(conn, `SELECT library, category FROM stock_items WHERE org_id = ? AND item_id = ?`, [orgId, itemId])
+  if (!r || r.category === 'made' || r.category === 'labour') return
+  await keepOwnName(conn, orgId, itemId, { kind: r.library ? 'library_name' : 'formula_name', name: item.name })
+  if (item.code?.trim()) await keepOwnName(conn, orgId, itemId, { kind: 'sap_number', name: item.code })
+}
+
+/** Where a model's item came in: the source of the first recipe line that names it (its file and row). */
+function cameFrom(model: Model, itemId: string): string | null {
+  for (const r of Object.values(model.recipes)) for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) if (i.itemId === itemId && i.source?.label) return i.source.label
+  return null
 }
 async function insertPrice(conn: Conn, orgId: number, itemId: number, p: DatedValue, from: string | null) {
   await conn.query(
@@ -651,6 +683,7 @@ async function writeItem(conn: Conn, orgId: number, meta: ItemRow, item: Item, d
               density_kg_per_l = ?, density_source = ?, density_source_kind = ?, density_source_url = ?, density_source_year = ? WHERE org_id = ? AND item_id = ?`,
       [...itemCols(item), orgId, meta.itemId],
     )
+    await keepNewNames(conn, orgId, meta.itemId, item)
   }
   const priceKeys = new Set(item.prices.map(valueKey))
   const removedPrice = meta.prices.filter((r) => !priceKeys.has(r.key))
@@ -703,15 +736,15 @@ const agrees = (item: Item, base: Item) => {
  * `had`: the product used this row before the request (its copy may take values away); otherwise it only adds, and
  * one that disagrees with the row (see `agrees`) is written as the product's own row under `ownKey`.
  */
-async function shareItem(conn: Conn, orgId: number, meta: Meta, item: Item, had: boolean, ownKey: string | null = null): Promise<number> {
+async function shareItem(conn: Conn, orgId: number, meta: Meta, item: Item, had: boolean, ownKey: string | null = null, where: string | null = null): Promise<number> {
   const row = meta.shared.get(item.id)
   if (!row) {
-    const itemId = await insertItem(conn, orgId, item.id, item, false)
+    const itemId = await insertItem(conn, orgId, item.id, item, false, where)
     meta.shared.set(item.id, await itemRowOf(conn, orgId, itemId, item))
     meta.base.set(item.id, structuredClone(item))
     return itemId
   }
-  if (!had && ownKey && !agrees(item, meta.base.get(item.id)!)) return insertItem(conn, orgId, ownKey, item, false)
+  if (!had && ownKey && !agrees(item, meta.base.get(item.id)!)) return insertItem(conn, orgId, ownKey, item, false, where)
   if (contentKey(item) !== contentKey(meta.base.get(item.id)!)) {
     const w = meta.writes.get(item.id) ?? meta.writes.set(item.id, { copies: [], linked: [] }).get(item.id)!
     ;(had ? w.copies : w.linked).push(item)
@@ -741,6 +774,7 @@ async function flushShared(conn: Conn, orgId: number, meta: Meta, day: string) {
                 density_kg_per_l = ?, density_source = ?, density_source_kind = ?, density_source_url = ?, density_source_year = ? WHERE org_id = ? AND item_id = ?`,
         [...itemCols(facts[0]), orgId, row.itemId],
       )
+      await keepNewNames(conn, orgId, row.itemId, facts[0])
     }
     // Prices: what a copy took away, what any added; a unit's open price is closed by a new one.
     const taken = (rows: ValueRow[], keys: (c: Item) => Set<string>) => rows.filter((r) => copies.some((c) => !keys(c).has(r.key)))
@@ -842,8 +876,8 @@ async function writeModel(conn: Conn, orgId: number, key: string, productItemId:
     const row = known?.items.get(item.id)
     // The product's own rows as before; an item the company shares goes to its one row (S6), written once per request.
     if (row && !known!.shared.has(item.id)) await writeItem(conn, orgId, row, item, day)
-    else if (!row && ownItem(item, productItemId)) ids.set(item.id, await insertItem(conn, orgId, `${key}/${item.id}`, item, false))
-    else ids.set(item.id, await shareItem(conn, orgId, meta, item, !!row, `${key}/${item.id}`))
+    else if (!row && ownItem(item, productItemId)) ids.set(item.id, await insertItem(conn, orgId, `${key}/${item.id}`, item, false, cameFrom(model, item.id)))
+    else ids.set(item.id, await shareItem(conn, orgId, meta, item, !!row, `${key}/${item.id}`, cameFrom(model, item.id)))
   }
   const itemIds = (k: string) => {
     const id = ids.get(k)
@@ -1291,6 +1325,15 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       const [r] = await q(conn, `SELECT naics_code, naics_title, kg_per_usd::text AS kg FROM spend_factors WHERE naics_code = ?`, [naics])
       return r ? { naics: String(r.naics_code), title: String(r.naics_title), kgPerUsd: String(r.kg) } : null
     },
+    async names() {
+      return waitingNames(conn as any, orgId)
+    },
+    async confirmName(id, body) {
+      const out = await confirmName(conn as any, orgId, userId, id, { item: body?.item ? String(body.item) : undefined, newItem: body?.newItem ? { name: String(body.newItem.name ?? ''), category: body.newItem.category ? String(body.newItem.category) : undefined } : undefined })
+      // The lines that now name an item count at its factor (or stay with their spend): their years run again.
+      for (const y of await billYears(conn as any, orgId, out.bills)) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
+      return { itemId: out.itemId, bills: out.bills.length }
+    },
     async post(fileId, body) {
       const known = meta.files.get(fileId)
       // A waste manifest (EPA e-Manifest) is V2's manifest once it has shipped: tracking number and shipped date from the
@@ -1425,7 +1468,10 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       const out = await approveDraft(conn as any, orgId, userId, known.draftId, { ledger })
       // A confirmed bill's emissions are run for each year its service period reaches (V2's run is incremental).
       for (const y of await billYears(conn as any, orgId, [Number(out.posted_id)])) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
-      return { postedId: Number(out.posted_id) }
+      // S8: its purchase lines that no rule matched to an item wait for the person (Records says how many).
+      const [w] = await q(conn, `SELECT count(*)::int AS n FROM bill_lines bl JOIN bills b ON b.bill_id = bl.bill_id AND b.org_id = bl.org_id
+                                  WHERE bl.org_id = ? AND bl.bill_id = ? AND b.meter_id IS NULL AND bl.item_id IS NULL AND bl.description IS NOT NULL`, [orgId, Number(out.posted_id)])
+      return { postedId: Number(out.posted_id), waiting: Number(w?.n ?? 0) }
     },
   }
   const out = await handle({ ws, store: sqlStore(conn, orgId, userId), orgId, books }, req)
