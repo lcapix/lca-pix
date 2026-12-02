@@ -1,10 +1,10 @@
 /**
  * The names an item goes by (S7, LNK-6) and the item a purchase line names (S8, LNK-4), migrate-245.
  *
- * The names are real: KRONOS 2310 as Evonik's PERFECOAT guide formulation names it (tests/fixtures/paint-formulas);
- * Odoo's demo item number CONS_25630 (the Odoo demo export's bills of materials); and the one line of Grainger invoice
- * 9485733381 of 2025-04-24 (corpus/bills/hingham-grainger, read by eye: item 802Z52, a 50-pint dehumidifier, 1 at
- * $439.55). The steel sheet's price and factor are the ones tests/db/inventory.test.ts cites (the Census import price,
+ * The names are real: KRONOS 2310 and ACTICIDE MV as Evonik's PERFECOAT guide formulations name them
+ * (tests/fixtures/paint-formulas: "ACTICIDE MV" on the matt, row 16, "Acticide MV" on the trim, row 30); Odoo's demo
+ * item number CONS_25630 (the Odoo demo export's bills of materials); and the one line of Grainger invoice 9485733381
+ * of 2025-04-24 (corpus/bills/hingham-grainger, read by eye: ITEM# 802Z52, a 50-pint dehumidifier, 1 at $439.55). The steel sheet's price and factor are the ones tests/db/inventory.test.ts cites (the Census import price,
  * worldsteel's global average of 1.92 kg CO2e a kg).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -13,7 +13,7 @@ import { createAccount } from './support/world'
 import { seedChart } from '@/lib/ledger/books'
 import { seedSite } from '@/lib/ledger/sites'
 import { addParty, enterBill, ensureControlAccounts } from '@/lib/ledger/payables'
-import { confirmName, itemForName, keepOwnName, matchByRule, waitingNames } from '@/lib/items/identities'
+import { confirmName, itemForName, keepOwnName, keepSpelling, matchByRule, nameByCode, waitingNames } from '@/lib/items/identities'
 import { runEmissions } from '@/lib/carbon/emissions'
 
 type Conn = Awaited<ReturnType<typeof connect>>
@@ -65,6 +65,20 @@ describe('the rules (LNK-6)', () => {
     await inBooks(() => keepOwnName(c(), orgId, bolt, { kind: 'sap_number', name: 'CONS_25630' }))
     expect(await inBooks(() => matchByRule(c(), orgId, { kind: 'sap_number', name: 'cons_25630' }))).toEqual({ itemId: bolt, rule: 'sap_number', tied: [] })
   })
+  it("each spelling is kept: the matt's \"ACTICIDE MV\" (row 16) and the trim's \"Acticide MV\" (row 30) are one item's two names", async () => {
+    const acticide = await item('ACTICIDE MV', 'acticide-mv', 'part')
+    const CSV = 'evonik-perfecoat-2024-guide-formulas.csv'
+    await inBooks(() => keepOwnName(c(), orgId, acticide, { kind: 'formula_name', name: 'ACTICIDE MV', foundAt: `${CSV} row 16` }))
+    await inBooks(() => keepSpelling(c(), orgId, acticide, { kind: 'formula_name', name: 'Acticide MV', foundAt: `${CSV} row 30` }))
+    // Kept once: the same spelling again adds nothing.
+    await inBooks(() => keepSpelling(c(), orgId, acticide, { kind: 'formula_name', name: 'Acticide MV', foundAt: `${CSV} row 30` }))
+    const names = await rows(conn, `SELECT name, found_at, matched_by, rule FROM item_identities WHERE org_id = ? AND item_id = ? ORDER BY identity_id`, [orgId, acticide])
+    expect(names.map((n) => [n.name, n.found_at, n.matched_by, n.rule])).toEqual([
+      ['ACTICIDE MV', `${CSV} row 16`, 'own', null],
+      ['Acticide MV', `${CSV} row 30`, 'rule', 'name'],
+    ])
+    expect((await inBooks(() => matchByRule(c(), orgId, { kind: 'invoice_text', name: 'acticide mv' }))).itemId).toBe(acticide)
+  })
   it('two items of one name: no rule picks; the name waits for a person, both its candidates', async () => {
     const a = await item('Solvent', 'solvent-a', 'consumable'), b = await item('Solvent', 'solvent-b', 'consumable')
     await inBooks(async () => { await keepOwnName(c(), orgId, a, { kind: 'formula_name', name: 'Solvent' }); await keepOwnName(c(), orgId, b, { kind: 'formula_name', name: 'Solvent' }) })
@@ -73,17 +87,19 @@ describe('the rules (LNK-6)', () => {
 })
 
 describe("a purchase line names its item (S8): Grainger's invoice 9485733381", () => {
-  const LINE = '802Z52 DEHUMIDIFIER,50 PT,12" D,23-1/4" H,15"'
+  const LINE = 'DEHUMIDIFIER,50 PT,12" D,23-1/4" H,15"'
   let billId: number
-  it('no item has its text: the line is entered with no item, and its name waits for a person with no candidates', async () => {
+  it('no item has its text or its code: the line is entered with no item, and waits for a person as one question (its code with it), no candidates', async () => {
     billId = await inBooks(() => enterBill(c(), orgId, userId, {
       vendor_id: grainger, bill_number: '9485733381', bill_date: '2025-04-24',
       lines: [{ account_id: acct['5700'], amount: '439.55', quantity: 1, description: LINE }],
     }, undefined, undefined, { ledger: false }))
+    // The invoice's ITEM# column, read on its own: kept as Grainger's code, matching nothing yet.
+    expect(await inBooks(() => nameByCode(c(), orgId, billId, 1, '802Z52'))).toBeNull()
     const [l] = await rows(conn, `SELECT item_id FROM bill_lines WHERE bill_id = ?`, [billId])
     expect(l.item_id).toBeNull()
-    const w = (await inBooks(() => waitingNames(c(), orgId))).filter((x) => x.name === LINE)
-    expect(w.map((x) => [x.kind, x.supplier, x.foundAt, x.lines, x.amount, x.candidates])).toEqual([['invoice_text', 'W.W. Grainger', 'line 1', 1, '439.55', []]])
+    const w = (await inBooks(() => waitingNames(c(), orgId))).filter((x) => x.name === LINE || x.name === '802Z52')
+    expect(w.map((x) => [x.kind, x.supplier, x.foundAt, x.lines, x.amount, x.candidates, x.code])).toEqual([['invoice_text', 'W.W. Grainger', 'line 1', 1, '439.55', [], '802Z52']])
   })
   it('a person makes it a new Library item (a made item is refused): kept as theirs, with when; the line names it; nothing waits', async () => {
     const [w] = (await inBooks(() => waitingNames(c(), orgId))).filter((x) => x.name === LINE)
@@ -92,8 +108,15 @@ describe("a purchase line names its item (S8): Grainger's invoice 9485733381", (
     await expect(inBooks(() => confirmName(c(), orgId, userId, w.id, { item: 'matt-paint' }))).rejects.toThrow(/made item/)
     const out = await inBooks(() => confirmName(c(), orgId, userId, w.id, { newItem: { name: 'Dehumidifier, 50 pint', category: 'part' } }))
     expect(out.bills).toEqual([billId])
-    const [i] = await rows(conn, `SELECT item_id, matched_by, confirmed_by, confirmed_at IS NOT NULL AS dated FROM item_identities WHERE identity_id = ?`, [w.id])
-    expect([i.item_id, i.matched_by, i.confirmed_by, Boolean(i.dated)]).toEqual([out.itemId, 'person', userId, true])
+    // Both names on the line are the person's match, with who and when: the text, and Grainger's code.
+    const kept = await rows(conn, `SELECT kind, name, item_id, matched_by, confirmed_by, confirmed_at IS NOT NULL AS dated FROM item_identities WHERE org_id = ? AND kind IN ('invoice_text', 'supplier_code') AND item_id = ? ORDER BY kind`, [orgId, out.itemId])
+    expect(kept.map((i) => [i.kind, i.name, i.matched_by, Number(i.confirmed_by), Boolean(i.dated)])).toEqual([
+      ['invoice_text', LINE, 'person', userId, true],
+      ['supplier_code', '802Z52', 'person', userId, true],
+    ])
+    // Its price is the invoice's: $439.55 a piece (1 bought), from the invoice's date, citing it.
+    const prices = await rows(conn, `SELECT price::text AS price, per_unit, valid_from::text AS day, source, source_kind FROM item_prices WHERE org_id = ? AND item_id = ?`, [orgId, out.itemId])
+    expect(prices.map((p) => [Number(p.price).toFixed(2), p.per_unit, p.day, p.source, p.source_kind])).toEqual([['439.55', 'piece', '2025-04-24', 'W.W. Grainger invoice 9485733381, line 1: 1 piece for 439.55', 'record']])
     const [s] = await rows(conn, `SELECT item_key, library FROM stock_items WHERE item_id = ?`, [out.itemId])
     expect([s.item_key, Boolean(s.library)]).toEqual(['dehumidifier-50-pint', true])
     expect((await rows(conn, `SELECT item_id FROM bill_lines WHERE bill_id = ?`, [billId]))[0].item_id).toBe(out.itemId)
@@ -101,14 +124,21 @@ describe("a purchase line names its item (S8): Grainger's invoice 9485733381", (
     // The same text from the same supplier names the item from now on (its row says a person matched it).
     expect(await inBooks(() => itemForName(c(), orgId, { kind: 'invoice_text', name: LINE.toLowerCase(), vendorId: grainger }))).toBe(out.itemId)
   })
-  it("a supplier's code is that supplier's: 802Z52 confirmed for Grainger matches Grainger's, not another supplier's", async () => {
+  it("a supplier's code is that supplier's: Grainger's 802Z52 names the dehumidifier on Grainger's next invoice, whatever its text; not on another supplier's", async () => {
     const other = (await inBooks(() => addParty(c(), orgId, 'vendor', { name: 'McMaster-Carr' }))).id
-    expect(await inBooks(() => itemForName(c(), orgId, { kind: 'supplier_code', name: '802Z52', vendorId: grainger }))).toBeNull()
-    const [w] = (await inBooks(() => waitingNames(c(), orgId))).filter((x) => x.name === '802Z52')
     const [dehumidifier] = await rows(conn, `SELECT item_id FROM stock_items WHERE org_id = ? AND item_key = 'dehumidifier-50-pint'`, [orgId])
-    await inBooks(() => confirmName(c(), orgId, userId, w.id, { item: 'dehumidifier-50-pint' }))
     expect(await inBooks(() => matchByRule(c(), orgId, { kind: 'supplier_code', name: '802z52', vendorId: grainger }))).toEqual({ itemId: dehumidifier.item_id, rule: 'supplier_code', tied: [] })
     expect((await inBooks(() => matchByRule(c(), orgId, { kind: 'supplier_code', name: '802Z52', vendorId: other }))).itemId).toBeNull()
+    // A second Grainger line, the code with a shorter text: the code names the item, and the text with it (by the rule).
+    const again = await inBooks(() => enterBill(c(), orgId, userId, {
+      vendor_id: grainger, bill_number: 'second', bill_date: '2025-05-01',
+      lines: [{ account_id: acct['5700'], amount: '439.55', quantity: 1, description: 'DEHUMIDIFIER 50 PT' }],
+    }, undefined, undefined, { ledger: false }))
+    expect(await inBooks(() => nameByCode(c(), orgId, again, 1, '802Z52'))).toBe(Number(dehumidifier.item_id))
+    expect((await rows(conn, `SELECT item_id FROM bill_lines WHERE bill_id = ?`, [again]))[0].item_id).toBe(Number(dehumidifier.item_id))
+    const [t] = await rows(conn, `SELECT item_id, matched_by, rule FROM item_identities WHERE org_id = ? AND kind = 'invoice_text' AND name = 'DEHUMIDIFIER 50 PT'`, [orgId])
+    expect([Number(t.item_id), t.matched_by, t.rule]).toEqual([Number(dehumidifier.item_id), 'rule', 'supplier_code'])
+    expect((await inBooks(() => waitingNames(c(), orgId))).filter((x) => /DEHUMIDIFIER/.test(x.name))).toEqual([])
   })
 })
 

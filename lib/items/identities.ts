@@ -8,6 +8,7 @@
 // and who and when is kept. The agent proposing matches is Stage 5's, not here.
 
 import { BooksError, type Conn } from '@/lib/ledger/books'
+import { money, toDb } from '@/lib/exact-money'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -72,18 +73,43 @@ async function keptName(conn: Conn, orgId: number, n: NameIn): Promise<{ identit
   return r ? { identity_id: Number(r.identity_id), item_id: r.item_id == null ? null : Number(r.item_id) } : null
 }
 
+/** The document a name came from: as given, else the file its place names (a recipe line's source starts with its file's name). */
+async function documentOf(conn: Conn, orgId: number, n: NameIn): Promise<number | null> {
+  if (n.documentId != null || !n.foundAt) return n.documentId ?? null
+  const [d] = await rowsOf(conn, `SELECT document_id FROM documents WHERE org_id = ? AND strpos(?::text, file_name COLLATE "C") > 0 ORDER BY document_id DESC LIMIT 1`, [orgId, n.foundAt])
+  return d ? Number(d.document_id) : null
+}
+
 /** An item's own name, kept when the item is made (its Library name, its name on the recipe it came in, its number). */
 export async function keepOwnName(conn: Conn, orgId: number, itemId: number, n: NameIn): Promise<void> {
   if (!n.name.trim()) return
-  // The document a recipe line came from is the file its source names (the line's source starts with the file's name).
-  let documentId = n.documentId ?? null
-  if (documentId == null && n.foundAt) {
-    const [d] = await rowsOf(conn, `SELECT document_id FROM documents WHERE org_id = ? AND strpos(?::text, file_name COLLATE "C") > 0 ORDER BY document_id DESC LIMIT 1`, [orgId, n.foundAt])
-    documentId = d ? Number(d.document_id) : null
-  }
   await conn.query(
     `INSERT INTO item_identities (org_id, item_id, kind, name, vendor_id, document_id, found_at, matched_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'own') ON CONFLICT DO NOTHING`,
-    [orgId, itemId, n.kind, n.name.trim().slice(0, 255), n.vendorId ?? null, documentId, n.foundAt?.slice(0, 255) ?? null],
+    [orgId, itemId, n.kind, n.name.trim().slice(0, 255), n.vendorId ?? null, await documentOf(conn, orgId, n), n.foundAt?.slice(0, 255) ?? null],
+  )
+}
+
+/**
+ * Another spelling of a name an item goes by, from a second formula or list that uses the item (Evonik's matt says
+ * "ACTICIDE MV", its trim "Acticide MV": one item), kept with the row it came from (migrate-246). The same name once case
+ * and spaces are normalised is the name rule's match; any other is the list's own name for the item. A spelling the item
+ * has already is not kept twice; a made item and work-centre time are not bought, so they keep no names.
+ */
+export async function keepSpelling(conn: Conn, orgId: number, itemId: number, n: NameIn): Promise<void> {
+  const name = n.name.trim()
+  if (!name) return
+  const [it] = await rowsOf(conn, `SELECT category FROM stock_items WHERE org_id = ? AND item_id = ?`, [orgId, itemId])
+  if (!it || it.category === 'made' || it.category === 'labour') return
+  const [has] = await rowsOf(conn, `SELECT 1 AS ok FROM item_identities WHERE org_id = ? AND item_id = ? AND kind = ? AND name COLLATE "C" = ?::text COLLATE "C"`, [orgId, itemId, n.kind, name])
+  if (has) return
+  const [same] = await rowsOf(
+    conn,
+    `SELECT 1 AS ok FROM item_identities WHERE org_id = ? AND item_id = ? AND kind IN ('formula_name', 'invoice_text', 'library_name') AND name_norm = ${NORM('?::text')}`,
+    [orgId, itemId, name],
+  )
+  await conn.query(
+    `INSERT INTO item_identities (org_id, item_id, kind, name, vendor_id, document_id, found_at, matched_by, rule) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+    [orgId, itemId, n.kind, name.slice(0, 255), n.vendorId ?? null, await documentOf(conn, orgId, n), n.foundAt?.slice(0, 255) ?? null, same ? 'rule' : 'own', same ? 'name' : null],
   )
 }
 
@@ -131,6 +157,40 @@ export async function nameBillLines(conn: Conn, orgId: number, billId: number): 
   return { matched, waiting: lines.length - matched }
 }
 
+/**
+ * A purchase line's supplier code, read in its own column (Grainger's ITEM# 802Z52): kept as that supplier's code, with
+ * the document and the line. A code the rule (the same supplier's code) or a person matched before names the line's
+ * item, and the line's text, waiting on the same line, names it too (matched by the supplier's code). A code no rule
+ * settles waits beside the line's text, as one question (waitingNames shows them together, confirmName answers both).
+ */
+export async function nameByCode(conn: Conn, orgId: number, billId: number, lineNo: number, code: string): Promise<number | null> {
+  const c = code.trim()
+  if (!c) return null
+  const [l] = await rowsOf(
+    conn,
+    `SELECT bl.bill_line_id, bl.item_id, bl.description, b.vendor_id, b.document_id FROM bill_lines bl JOIN bills b ON b.bill_id = bl.bill_id AND b.org_id = bl.org_id
+      WHERE bl.org_id = ? AND bl.bill_id = ? AND bl.line_no = ? AND b.meter_id IS NULL AND b.vendor_id IS NOT NULL`,
+    [orgId, billId, lineNo],
+  )
+  if (!l) return null
+  const vendorId = Number(l.vendor_id)
+  const itemId = await itemForName(conn, orgId, { kind: 'supplier_code', name: c, vendorId, documentId: l.document_id == null ? null : Number(l.document_id), foundAt: `line ${lineNo}` })
+  if (itemId == null || l.item_id != null) return itemId
+  await conn.query(`UPDATE bill_lines SET item_id = ? WHERE org_id = ? AND bill_line_id = ?`, [itemId, orgId, Number(l.bill_line_id)])
+  if (l.description) {
+    const texts = await rowsOf(
+      conn,
+      `SELECT identity_id FROM item_identities WHERE org_id = ? AND kind = 'invoice_text' AND item_id IS NULL AND coalesce(vendor_id, 0) = ? AND name_norm = ${NORM('?::text')}`,
+      [orgId, vendorId, String(l.description)],
+    )
+    for (const t of texts) {
+      await conn.query(`UPDATE item_identities SET item_id = ?, matched_by = 'rule', rule = 'supplier_code' WHERE org_id = ? AND identity_id = ?`, [itemId, orgId, Number(t.identity_id)])
+      await fillLines(conn, orgId, Number(t.identity_id))
+    }
+  }
+  return itemId
+}
+
 /** Every purchase line still waiting on an invoice text the item it now names: returns the bills touched. */
 async function fillLines(conn: Conn, orgId: number, identityId: number): Promise<number[]> {
   const rows = await rowsOf(
@@ -153,7 +213,7 @@ const LIBRARY_CATEGORIES = ['material', 'consumable', 'packaging', 'energy', 'la
  * bills whose lines changed (their carbon is run again).
  */
 export async function confirmName(conn: Conn, orgId: number, userId: number, identityId: number, to: { item?: string; newItem?: { name: string; category?: string } }): Promise<{ itemId: number; bills: number[] }> {
-  const [id] = await rowsOf(conn, `SELECT identity_id, kind, name, vendor_id, item_id FROM item_identities WHERE org_id = ? AND identity_id = ? FOR UPDATE`, [orgId, identityId])
+  const [id] = await rowsOf(conn, `SELECT identity_id, kind, name, vendor_id, item_id, document_id, found_at FROM item_identities WHERE org_id = ? AND identity_id = ? FOR UPDATE`, [orgId, identityId])
   if (!id) throw new BooksError('Name not found')
   let itemId: number
   if (to.newItem) {
@@ -194,7 +254,42 @@ export async function confirmName(conn: Conn, orgId: number, userId: number, ide
     `UPDATE item_identities SET item_id = ?, matched_by = 'person', rule = NULL, confirmed_by = ?, confirmed_at = now() WHERE org_id = ? AND identity_id = ?`,
     [itemId, userId, orgId, kept],
   )
-  return { itemId, bills: await fillLines(conn, orgId, kept) }
+  // The supplier's code read on the same line waited with it (one question): the person's answer is its match too.
+  if (id.kind === 'invoice_text') {
+    const codes = await rowsOf(
+      conn,
+      `SELECT identity_id, name FROM item_identities WHERE org_id = ? AND kind = 'supplier_code' AND item_id IS NULL AND coalesce(vendor_id, 0) = coalesce(?::integer, 0)
+          AND document_id IS NOT DISTINCT FROM ?::integer AND found_at IS NOT DISTINCT FROM ?::text`,
+      [orgId, id.vendor_id, id.document_id, id.found_at],
+    )
+    for (const c of codes) {
+      const [had] = await rowsOf(conn, `SELECT 1 AS ok FROM item_identities WHERE org_id = ? AND item_id = ? AND kind = 'supplier_code' AND coalesce(vendor_id, 0) = coalesce(?::integer, 0) AND name COLLATE "C" = ?::text COLLATE "C"`, [orgId, itemId, id.vendor_id, c.name])
+      if (had) await conn.query(`DELETE FROM item_identities WHERE org_id = ? AND identity_id = ?`, [orgId, Number(c.identity_id)])
+      else await conn.query(`UPDATE item_identities SET item_id = ?, matched_by = 'person', rule = NULL, confirmed_by = ?, confirmed_at = now() WHERE org_id = ? AND identity_id = ?`, [itemId, userId, orgId, Number(c.identity_id)])
+    }
+  }
+  const bills = await fillLines(conn, orgId, kept)
+  // A new item made from an invoice line takes the price the invoice states: its latest line that says how many, per
+  // its unit (a count with no unit is pieces), from the bill's date, citing the supplier, invoice and line.
+  if (to.newItem) {
+    const [p] = await rowsOf(
+      conn,
+      `SELECT bl.amount::text AS amount, bl.quantity::text AS quantity, bl.unit, bl.line_no, b.bill_date::text AS day, b.bill_number, b.currency, v.vendor_name
+         FROM bill_lines bl JOIN bills b ON b.bill_id = bl.bill_id AND b.org_id = bl.org_id LEFT JOIN vendors v ON v.vendor_id = b.vendor_id AND v.org_id = b.org_id
+        WHERE bl.org_id = ? AND bl.item_id = ? AND bl.quantity > 0 AND NOT b.is_void AND b.kind = 'bill' ORDER BY b.bill_date DESC, bl.bill_line_id DESC LIMIT 1`,
+      [orgId, itemId],
+    )
+    if (p) {
+      const unit = p.unit ? String(p.unit) : 'piece'
+      const each = money(p.amount)!.div(money(p.quantity)!)
+      await conn.query(
+        `INSERT INTO item_prices (org_id, item_id, price, currency, per_unit, valid_from, source, source_kind, source_year) VALUES (?, ?, ?, ?, ?, ?, ?, 'record', ?)`,
+        [orgId, itemId, toDb(each, 6), String(p.currency ?? 'USD').trim(), unit, p.day,
+          `${p.vendor_name ?? 'supplier'} invoice ${p.bill_number}, line ${p.line_no}: ${toDb(money(p.quantity)!, 6)!.replace(/\.?0+$/, '')} ${unit} for ${toDb(money(p.amount)!, 2)}`.slice(0, 500), Number(String(p.day).slice(0, 4))],
+      )
+    }
+  }
+  return { itemId, bills }
 }
 
 export interface WaitingName {
@@ -212,6 +307,8 @@ export interface WaitingName {
   candidates: Array<{ key: string; name: string; why: string }>
   /** The bills it is on (by their document's file, for the Records screen). */
   documents: number[]
+  /** The supplier's code read on the same line, waiting with it (answered with it). */
+  code: string | null
 }
 
 const words = (s: string) => new Set(normName(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !/^\d+$/.test(w)))
@@ -229,11 +326,17 @@ export async function waitingNames(conn: Conn, orgId: number): Promise<WaitingNa
                 AND coalesce(b.vendor_id, 0) = coalesce(ii.vendor_id, 0) AND ${NORM('bl.description COLLATE "C"')} = ii.name_norm) AS amount,
             (SELECT array_agg(DISTINCT b.document_id) FROM bill_lines bl JOIN bills b ON b.bill_id = bl.bill_id AND b.org_id = bl.org_id
               WHERE bl.org_id = ii.org_id AND ii.kind = 'invoice_text' AND bl.item_id IS NULL AND b.meter_id IS NULL AND b.document_id IS NOT NULL
-                AND coalesce(b.vendor_id, 0) = coalesce(ii.vendor_id, 0) AND ${NORM('bl.description COLLATE "C"')} = ii.name_norm) AS documents
+                AND coalesce(b.vendor_id, 0) = coalesce(ii.vendor_id, 0) AND ${NORM('bl.description COLLATE "C"')} = ii.name_norm) AS documents,
+            (SELECT t.name FROM item_identities t WHERE t.org_id = ii.org_id AND ii.kind = 'invoice_text' AND t.kind = 'supplier_code' AND t.item_id IS NULL
+                AND coalesce(t.vendor_id, 0) = coalesce(ii.vendor_id, 0) AND t.document_id IS NOT DISTINCT FROM ii.document_id AND t.found_at IS NOT DISTINCT FROM ii.found_at
+              ORDER BY t.identity_id LIMIT 1) AS code
        FROM item_identities ii
        LEFT JOIN vendors v ON v.vendor_id = ii.vendor_id AND v.org_id = ii.org_id
        LEFT JOIN documents d ON d.document_id = ii.document_id AND d.org_id = ii.org_id
       WHERE ii.org_id = ? AND ii.item_id IS NULL
+        -- A supplier's code waiting beside its line's text is asked with it, not on its own.
+        AND NOT (ii.kind = 'supplier_code' AND EXISTS (SELECT 1 FROM item_identities t WHERE t.org_id = ii.org_id AND t.kind = 'invoice_text' AND t.item_id IS NULL
+                   AND coalesce(t.vendor_id, 0) = coalesce(ii.vendor_id, 0) AND t.document_id IS NOT DISTINCT FROM ii.document_id AND t.found_at IS NOT DISTINCT FROM ii.found_at))
       ORDER BY ii.identity_id`,
     [orgId],
   )
@@ -266,6 +369,7 @@ export async function waitingNames(conn: Conn, orgId: number): Promise<WaitingNa
       supplier: w.vendor_name ?? null, file: w.file_name ?? null, foundAt: w.found_at ?? null,
       lines: Number(w.lines ?? 0), amount: w.amount ?? null, candidates,
       documents: (w.documents ?? []).filter((x: unknown) => x != null).map(Number),
+      code: w.code ?? null,
     }
   })
 }

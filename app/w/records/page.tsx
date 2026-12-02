@@ -215,7 +215,7 @@ function WhichItem({ documentId, onDone }: { documentId: number; onDone: () => v
       {mine.map((w) => (
         <div key={w.id} style={{ padding: '8px 0', borderTop: '1px dashed var(--ds-border-subtle)' }} data-testid="waiting-name">
           <p style={{ margin: '0 0 6px', fontSize: 13 }}>
-            <span className="ds-mono">{w.name}</span> ({w.kindWords}{w.supplier ? ` from ${w.supplier}` : ''}{w.foundAt ? `, ${w.foundAt}` : ''}): {w.lines} line{w.lines === 1 ? '' : 's'}, {dollars(w.amount)}
+            <span className="ds-mono">{w.name}</span> ({w.kindWords}{w.supplier ? ` from ${w.supplier}` : ''}{w.foundAt ? `, ${w.foundAt}` : ''}{w.code ? `; ${w.supplier ?? 'the supplier'}'s code ${w.code}` : ''}): {w.lines} line{w.lines === 1 ? '' : 's'}, {dollars(w.amount)}
           </p>
           {w.candidates.length ? (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>

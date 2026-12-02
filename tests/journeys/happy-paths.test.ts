@@ -451,18 +451,27 @@ describe('happy path 10 (plan 08 P2): a scanned supplier invoice into the books'
     const [bill] = await query(ctx, `SELECT total, bill_number, entry_id FROM bills WHERE org_id = ?`, [ctx.orgId])
     // A new company keeps its books elsewhere (ACT-1): the bill is a purchase in the numbers, with no journal entry.
     expect([Number(bill.total).toFixed(2), bill.bill_number, bill.entry_id]).toEqual(['439.55', '9485733381', null])
-    // S8, LNK-6: its one line names no item the company has (no item number, supplier code or name in common), so it
-    // waits for the person, with where it came from; no starter Library item shares a word with it.
-    const line = '802Z52 DEHUMIDIFIER,50 PT,12" D,23-1/4" H,15"'
+    // S8, LNK-6: the invoice's ITEM# column is read on its own (802Z52, Grainger's code), its text the description. The
+    // one line names no item the company has (no supplier code or name in common), so it waits for the person as one
+    // question, its code with it, with where it came from; no starter Library item shares a word with it.
+    const line = 'DEHUMIDIFIER,50 PT,12" D,23-1/4" H,15"'
     expect([posted.file.stage, posted.file.stageSaid]).toEqual(['needs you', 'in the numbers by its spend; 1 line to match to an item: say which item it is'])
-    const [w] = ok(await call(ctx, 'GET', '/names')).waiting
-    expect([w.name, w.kindWords, w.supplier, w.foundAt, w.lines, w.amount, w.candidates]).toEqual([line, 'text on an invoice line', 'Grainger', 'line 1', 1, '439.55', []])
+    const waiting = ok(await call(ctx, 'GET', '/names')).waiting
+    expect(waiting.length).toBe(1)
+    const [w] = waiting
+    expect([w.name, w.kindWords, w.supplier, w.foundAt, w.lines, w.amount, w.candidates, w.code]).toEqual([line, 'text on an invoice line', 'Grainger', 'line 1', 1, '439.55', [], '802Z52'])
     // The person makes it a new item: kept as theirs, the line names it, and the file is in the numbers.
     const said = ok(await call(ctx, 'POST', `/names/${w.id}`, { newItem: { name: 'Dehumidifier, 50 pint', category: 'part' } }))
     expect([said.confirmed.bills, said.waiting]).toEqual([1, []])
-    const [named] = await query(ctx, `SELECT s.item_name, s.item_key, i.matched_by, i.confirmed_by FROM bill_lines bl JOIN stock_items s ON s.item_id = bl.item_id
-                                        JOIN item_identities i ON i.item_id = s.item_id AND i.kind = 'invoice_text' WHERE bl.org_id = ?`, [ctx.orgId])
-    expect([named.item_name, named.item_key, named.matched_by, Number(named.confirmed_by)]).toEqual(['Dehumidifier, 50 pint', 'dehumidifier-50-pint', 'person', ctx.userId])
+    const named = await query(ctx, `SELECT s.item_name, s.item_key, i.kind, i.name, i.matched_by, i.confirmed_by FROM bill_lines bl JOIN stock_items s ON s.item_id = bl.item_id
+                                      JOIN item_identities i ON i.item_id = s.item_id AND i.kind IN ('invoice_text', 'supplier_code') WHERE bl.org_id = ? ORDER BY i.kind`, [ctx.orgId])
+    expect(named.map((n: any) => [n.item_name, n.item_key, n.kind, n.name, n.matched_by, Number(n.confirmed_by)])).toEqual([
+      ['Dehumidifier, 50 pint', 'dehumidifier-50-pint', 'invoice_text', line, 'person', ctx.userId],
+      ['Dehumidifier, 50 pint', 'dehumidifier-50-pint', 'supplier_code', '802Z52', 'person', ctx.userId],
+    ])
+    // Its price is the invoice's: $439.55 a piece (1 bought at $439.55), dated 2025-04-24, citing the invoice.
+    const [price] = await query(ctx, `SELECT p.price::text AS price, p.per_unit, p.valid_from::text AS day, p.source FROM item_prices p JOIN stock_items s ON s.item_id = p.item_id AND s.org_id = p.org_id WHERE p.org_id = ? AND s.item_key = 'dehumidifier-50-pint'`, [ctx.orgId])
+    expect([Number(price.price).toFixed(2), price.per_unit, price.day, price.source]).toEqual(['439.55', 'piece', '2025-04-24', 'Grainger invoice 9485733381, line 1: 1 piece for 439.55'])
     const after = ok(await call(ctx, 'GET', `/files/${id}`)).file
     expect([after.stage, after.stageSaid]).toEqual(['in the numbers', 'in the numbers: its lines are purchases'])
     // The new item is the Library's, as any item made there.

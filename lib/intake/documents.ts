@@ -927,6 +927,12 @@ export function readInvoiceText(doc: PdfText, file: string): Read {
     if (!q || !p || !tot) continue
     const cols = [{ k: 'quantity', c: centre(q) }, { k: 'unit_price', c: centre(p) }, { k: 'amount', c: centre(tot) }]
     const left = centre(q) - (centre(p) - centre(q))
+    // A column of the supplier's item numbers beside the description ("PO ITEM# DESCRIPTION", Grainger's) is read on its
+    // own: a line's code is what sits nearest that header (one word with a digit), its text the rest.
+    const heads = h.frags.filter((f) => centre(f) < left)
+    const itemHead = heads.find((f) => /^(item|part|sku|cat(alog)?\.?)\s*(#|no\.?|number)$|^sku$/i.test(f.s.trim()))
+    const descHead = heads.find((f) => /description/i.test(f.s))
+    const nearest = (f: Frag) => heads.reduce((b, x) => (Math.abs(centre(x) - centre(f)) < Math.abs(centre(b) - centre(f)) ? x : b))
     for (const r of prow.slice(hi + 1)) {
       if (/sub\s*-?\s*total|amount\s+due|invoice\s+total/i.test(r.text)) break
       const cells: Record<string, Frag[]> = {}
@@ -939,8 +945,11 @@ export function readInvoiceText(doc: PdfText, file: string): Read {
       if (!amount) continue
       const price = cells.unit_price ? parseMoney(joinFrags(cells.unit_price)) : null
       const qty = cells.quantity ? Number(joinFrags(cells.quantity).replace(/,/g, '')) : NaN
-      const desc = joinFrags(r.frags.filter((f) => centre(f) < left)).replace(/^\d{3,}\s+/, '')
+      const before = r.frags.filter((f) => centre(f) < left)
+      const code = itemHead && descHead ? before.filter((f) => nearest(f) === itemHead && /\d/.test(f.s) && !/\s/.test(f.s.trim())) : []
+      const desc = joinFrags(before.filter((f) => !code.includes(f))).replace(/^\d{3,}\s+/, '')
       const fields: Record<string, string | number> = { description: desc, amount: amount.value.toNumber() }
+      if (code.length) fields.sku = joinFrags(code)
       if (Number.isFinite(qty)) fields.quantity = qty
       if (price) fields.unit_price = price.value.toNumber()
       out.lines.push({ ref: `${file} page ${page.page}, line under "${h.text.slice(0, 40)}"`, fields })

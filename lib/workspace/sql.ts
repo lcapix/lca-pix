@@ -47,7 +47,8 @@ import { recordYears, siteFromBooks } from './site-books'
 import { CLASS_FACTORS, LIBRARY_ITEMS } from './library'
 import type { WorkspaceStore } from './store'
 import type { PlanStatus, Product, ProductVersion, Workspace, WsFile } from './types'
-import { keepOwnName, waitingNames, confirmName } from '@/lib/items/identities'
+import { keepOwnName, keepSpelling, nameByCode, waitingNames, confirmName } from '@/lib/items/identities'
+import { money } from '@/lib/exact-money'
 
 type Conn = PoolConnection
 
@@ -749,6 +750,8 @@ async function shareItem(conn: Conn, orgId: number, meta: Meta, item: Item, had:
     const w = meta.writes.get(item.id) ?? meta.writes.set(item.id, { copies: [], linked: [] }).get(item.id)!
     ;(had ? w.copies : w.linked).push(item)
   }
+  // S7: the product's own spelling of the name, with its row ("Acticide MV" on the trim, "ACTICIDE MV" on the matt).
+  if (!had && ownKey) await keepSpelling(conn, orgId, row.itemId, { kind: 'formula_name', name: item.name, foundAt: where })
   return row.itemId
 }
 
@@ -1132,9 +1135,12 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
       checks: (f.result.read.flags ?? []).filter((x: any) => x.code === 'totals_do_not_tie').map((x: any) => String(x.text)),
       lines: f.result.read.lines.map((l) => {
         const x = l.fields as Record<string, unknown>
-        // The books keep a quantity only with its unit; a line that states none posts its amount (the reading keeps the rest).
+        // The books keep a quantity with its unit; a line that states none posts its amount (the reading keeps the rest),
+        // except a count bought at a unit price that ties to the line (1 x $439.55 = $439.55): a count of pieces (S8).
         const unit = x.unit ? String(x.unit).slice(0, 20) : null
-        return { description: String(x.description ?? x.name ?? '').slice(0, 500) || null, amount: x.amount != null ? String(x.amount) : null, quantity: unit && x.quantity != null ? Number(x.quantity) : null, unit, source_text: l.ref.slice(0, 500) } as any
+        const count = !unit && x.quantity != null && x.unit_price != null && x.amount != null
+          && money(String(x.unit_price))!.times(String(x.quantity)).toDecimalPlaces(2).eq(money(String(x.amount))!)
+        return { description: String(x.description ?? x.name ?? '').slice(0, 500) || null, amount: x.amount != null ? String(x.amount) : null, quantity: (unit || count) && x.quantity != null ? Number(x.quantity) : null, unit, source_text: l.ref.slice(0, 500) } as any
       }),
     })
     known.ledger = true
@@ -1466,6 +1472,12 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       const [dated] = await q(conn, `SELECT bill_date::text AS d FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
       if (dated?.d && ledger) await openFiscalYear(conn as any, orgId, await fiscalYearOf(conn as any, orgId, new Date(`${dated.d}T12:00:00Z`)))
       const out = await approveDraft(conn as any, orgId, userId, known.draftId, { ledger })
+      // S7, S8: a line's supplier code (its own column on the invoice, Grainger's ITEM#) is kept as that supplier's code,
+      // and names the line's item when a rule or a person matched it before. Lines are numbered as the reading lists them.
+      for (const [i, l] of (file?.result.read.lines ?? []).entries()) {
+        const sku = (l.fields as Record<string, unknown>).sku
+        if (typeof sku === 'string' && sku.trim()) await nameByCode(conn as any, orgId, Number(out.posted_id), i + 1, sku)
+      }
       // A confirmed bill's emissions are run for each year its service period reaches (V2's run is incremental).
       for (const y of await billYears(conn as any, orgId, [Number(out.posted_id)])) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
       // S8: its purchase lines that no rule matched to an item wait for the person (Records says how many).
