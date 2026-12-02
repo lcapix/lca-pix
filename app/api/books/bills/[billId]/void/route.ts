@@ -27,12 +27,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!parsed.ok) return bad(parsed.error);
     if (!isDate(parsed.data.posting_date)) return bad('posting_date: a date as YYYY-MM-DD');
     const orgId = caller.org.org_id;
-    const reversal = await withBooks(caller.userId, orgId, (conn) => voidDocument(conn, orgId, 'bill', id, parsed.data.posting_date), {
+    const voided = await withBooks(caller.userId, orgId, (conn) => voidDocument(conn, orgId, 'bill', id, parsed.data.posting_date), {
       overrideReason: parsed.data.override_reason,
     });
-    if (reversal === null) return bad(NOT_FOUND, 404);
+    if (voided === null) return bad(NOT_FOUND, 404);
     const [bill] = await withBooks(caller.userId, orgId, (conn) => listDocuments(conn, orgId, 'bill', id));
-    return NextResponse.json({ success: true, bill, reversal_entry_id: reversal });
+    return NextResponse.json({ success: true, bill, reversal_entry_id: voided.reversal });
   } catch (error: any) {
     return booksError(error, 'void the bill');
   }

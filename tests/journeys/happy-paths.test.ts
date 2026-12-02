@@ -186,7 +186,8 @@ describe('happy path 3: an EPD confirmed, its figure on the powder, the bracket 
 
 describe('happy path 4: the site from its DOE ITAC record', () => {
   it('drop the workbook, say which plant: scope 1 204.2 t, scope 2 194.0 / 194.4 t, 1,593.7 MWh, $101,150 (5.06%), the three costs per unit', async () => {
-    const ctx = await company('WV company')
+    // The plan and the forecast (happy paths 5 and 6) are a company that keeps its books in LCAPIX: the forecast's months are the books'.
+    const ctx = await company('WV company', { books: 'lcapix' })
     const id = await drop(ctx, path.join(CORPUS, 'itac/ITAC_Database_20260830.xlsx'))
     expect(ok(await call(ctx, 'GET', `/files/${id}`)).result.asked.map((q: any) => q.code)).toEqual(['plant'])
     expect(ok(await call(ctx, 'GET', '/site')).empty).toBeTruthy()
@@ -686,11 +687,14 @@ describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel',
     const [k] = await query(ctx, `SELECT sum(l.quantity)::float AS kwh FROM bill_lines l WHERE l.org_id = ? AND l.unit = 'kWh'`, [ctx.orgId])
     expect([b.n, Number(b.total).toFixed(2), k.kwh]).toEqual([12, '272765.48', 1669416])
     expect((await call(ctx, 'POST', `/files/${id}/post`, { meter: { service_kind: 'electricity', unit: 'kWh' } })).status).toBe(400)
-    // The site's year is 2024 (eleven bills), not 2025 (the last bill alone, dated 23 Jan 2025): $251,542.42.
+    // PER-2: the site's year is 2024, counted by service period: the eleven bills inside it whole ($251,542.42) and 12
+    // of the last bill's 34 days (20 to 31 Dec), each charge line split to the cent ($7,490.50): $259,032.92 (worked
+    // in tests/lib/activity/split.test.ts).
     let s = ok(await call(ctx, 'GET', '/site'))
-    expect([s.plant.fiscalYear.value, s.cost.energy]).toEqual([2024, '251542.42'])
-    // SITE-3: demand as each month's peak and the year's highest, by hand from consumption_kw: eleven bills dated in
-    // 2024 (Feb to Dec), the highest 384.16 kW on the bill dated 22 Jul; never their 2,954.72 sum.
+    expect([s.plant.fiscalYear.value, s.cost.energy]).toEqual([2024, '259032.92'])
+    // SITE-3: demand as each month's peak and the year's highest, by hand from consumption_kw. Each bill's peak is read
+    // whole in the month most of its days fall in: Feb to Dec 2024 (the last bill's is January 2025), the highest
+    // 384.16 kW on the 20 Jun to 22 Jul bill (21 of its 32 days in July); never their 2,954.72 sum.
     expect([s.demand.unit, s.demand.months.length, s.demand.peakKw, s.demand.peakMonth]).toEqual(['kW', 11, '384.16', '2024-07'])
     expect(s.cost.byKind.find((k: any) => k.code === 'electricity:demand').usage).toBeNull()
     // SITE-4: each charge named by its own type and traced to the log's own column.
@@ -717,11 +721,12 @@ describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel',
     }
     let v = await verdicts(ctx)
     expect([v.site.grid.status, v.report.ready, v.report.needs.join(' ')]).toEqual(['none', false, expect.stringMatching(/No grid subregion is set/)])
-    // NYCW (New York City): 1,532,613 kWh in 2024 at eGRID2023's NYCW rate as EPA's Hub 2025 Table 6 gives it (974.656 lb
-    // CO2, 0.025 CH4, 0.003 N2O per MWh; AR6) is 678,601.5 kg by hand; the app keeps the rate as 974.7 (678,632.1 kg).
+    // NYCW (New York City): eGRID2023's NYCW rate as EPA's Hub 2025 Table 6 gives it (974.656 lb CO2, 0.025 CH4, 0.003
+    // N2O per MWh; AR6), which the app keeps as 974.7 lb CO2: 0.442794 kg a kWh. 2024's 1,580,896.411765 kWh (by service
+    // period, as above) at that rate is 700,011.7 kg by hand.
     ok(await call(ctx, 'POST', '/site/facility', { region_code: 'NYCW' }))
     s = ok(await call(ctx, 'GET', '/site'))
-    expect(Number(s.emissions.scope2LocationKg) / 1000).toBeCloseTo(678.6, 1)
+    expect(Number(s.emissions.scope2LocationKg) / 1000).toBeCloseTo(700.0, 1)
     // The subregion: counted, no warning anywhere, usable in Readiness.
     v = await verdicts(ctx)
     // CHK-1: the site report is ready; its one warning is the days no bill covers (1 to 22 Jan), as Site gives it.
@@ -738,22 +743,23 @@ describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel',
     expect([v.site.grid.status, v.site.emissions.status.scope2Location.counted, v.report.ready, v.field?.verdict]).toEqual(['national', true, true, 'partial'])
     expect([v.site.grid.warning, v.report.warnings[0], v.site.emissions.status.scope2Location.note].every((w: string) => /US national average/.test(w))).toBe(true)
     // FB-1: the region changed after its lines were posted re-posts them. The US company at NYCW is the first company's
-    // 678.6 t; each line has one live posting, the US one kept and marked reversed by the run; History has the change.
+    // 700.0 t; each line's month has one live posting, the US one kept and marked reversed by the run; History has it.
     const atUs = Number(v.site.emissions.scope2LocationKg)
     const postings = async () => (await query(us, `SELECT count(*) FILTER (WHERE reversed_by_run_id IS NULL)::int AS live, count(*) FILTER (WHERE reversed_by_run_id IS NOT NULL)::int AS reversed FROM emission_postings WHERE org_id = ?`, [us.orgId]))[0]
     const first = await postings()
     const [{ last }] = await query(us, `SELECT max(run_id)::int AS last FROM emission_runs WHERE org_id = ?`, [us.orgId])
     ok(await call(us, 'POST', '/site/facility', { region_code: 'NYCW' }))
     const nyc = ok(await call(us, 'GET', '/site'))
-    expect([Number(nyc.emissions.scope2LocationKg) / 1000, nyc.emissions.scope2LocationKg]).toEqual([expect.closeTo(678.6, 1), s.emissions.scope2LocationKg])
+    expect([Number(nyc.emissions.scope2LocationKg) / 1000, nyc.emissions.scope2LocationKg]).toEqual([expect.closeTo(700.0, 1), s.emissions.scope2LocationKg])
     expect(atUs).not.toBe(Number(nyc.emissions.scope2LocationKg))
     const after = await postings()
     expect([after.live, after.reversed]).toEqual([first.live, first.reversed + first.live])
-    // The switch ran each year the site has bills in (2024, and the log's last bill in January 2025); each run's entry
-    // says how many lines it re-posted, all of them in all.
-    const runs = await query(us, `SELECT r.period_from::text AS y, jsonb_array_length(r.result::jsonb->'reposted')::int AS n, e.memo FROM emission_runs r JOIN journal_entries e ON e.entry_id = r.entry_id AND e.org_id = r.org_id WHERE r.org_id = ? AND r.run_id > ? ORDER BY r.run_id`, [us.orgId, last])
-    expect([runs.map((r: any) => r.y), runs.reduce((t: number, r: any) => t + r.n, 0)]).toEqual([['2024-01-01', '2025-01-01'], first.live])
-    expect(runs[0].memo).toMatch(new RegExp(`^Emissions, 2024-01-01 to 2024-12-31 \\(run \\d+\\): ${runs[0].n} bill lines re-posted at the factor that now applies$`))
+    // The switch ran each year the site has bills in (2024, and the log's last bill in January 2025); each run's result
+    // says how many line-months it re-posted, all of them in all. ACT-1: the company keeps its books elsewhere (a new
+    // company's default), so no run makes a journal entry.
+    const runs = await query(us, `SELECT r.period_from::text AS y, jsonb_array_length(r.result::jsonb->'reposted')::int AS n, r.entry_id FROM emission_runs r WHERE r.org_id = ? AND r.run_id > ? ORDER BY r.run_id`, [us.orgId, last])
+    expect([runs.map((r: any) => r.y), runs.reduce((t: number, r: any) => t + r.n, 0), runs.map((r: any) => r.entry_id)]).toEqual([['2024-01-01', '2025-01-01'], first.live, [null, null]])
+    expect((await query(us, `SELECT count(*)::int AS n FROM journal_entries WHERE org_id = ?`, [us.orgId]))[0].n).toBe(0)
     // A site's change names the site (subject); the company's own settings changes name none.
     const events = await query(us, `SELECT details FROM books_events WHERE org_id = ? AND action = 'settings.changed' AND subject_id IS NOT NULL ORDER BY event_id`, [us.orgId])
     expect(events.map((e: any) => Object.values(e.details.changed))).toEqual([[[null, 'US']], [['US', 'NYCW']]])
@@ -784,18 +790,18 @@ describe('stage 2c (PER-1): one reporting year, chosen in one place', () => {
     }
     let v = await both()
     expect(v.period).toEqual({ chosen: null, year: 2024, years: [2025, 2024] })
-    // Site shows kg to one place (678,632.1), the inventory to three (678,632.071): the same figure.
+    // Site shows kg to one place (700,011.7), the inventory to three (700,011.681): the same figure.
     expect(v.siteYear).toBe(2024)
     expect(Number(v.site)).toBeCloseTo(Number(v.carbon), 1)
-    expect(Number(v.site) / 1000).toBeCloseTo(678.6, 1)
+    expect(Number(v.site) / 1000).toBeCloseTo(700.0, 1)
     expect((await call(ctx, 'POST', '/period', { year: 2023 })).status).toBe(400)
     ok(await call(ctx, 'POST', '/period', { year: 2025 }))
     v = await both()
     expect([v.period.chosen, v.period.year, v.siteYear]).toEqual([2025, 2025, 2025])
     expect(Number(v.site)).toBeCloseTo(Number(v.carbon), 1)
-    // 2025 is the log's last bill alone: 136,803 kWh (1,669,416 in all less 2024's 1,532,613) at the app's NYCW rate
-    // (678,632.1 kg / 1,532,613 kWh = 0.442795 kg a kWh) is 60,575 kg by hand.
-    expect(Number(v.site) / 1000).toBeCloseTo(60.6, 1)
+    // 2025 is 22 of the last bill's 34 days (1 to 22 Jan): 136,803 x 22/34 = 88,519.588235 kWh, at the app's NYCW rate
+    // (0.442794 kg a kWh) 39,196.0 kg by hand.
+    expect(Number(v.site) / 1000).toBeCloseTo(39.2, 1)
     // History has the pick, as it has any setting changed.
     const picks = await query(ctx, `SELECT details FROM books_events WHERE org_id = ? AND action = 'settings.changed' AND subject_id IS NULL AND details->'changed'->'reporting_year' IS NOT NULL ORDER BY event_id`, [ctx.orgId])
     expect(picks.map((e: any) => e.details.changed.reporting_year)).toEqual([[null, 2025]])
@@ -880,8 +886,8 @@ describe('stage 3 (UI-8): the site and its grid region come first', () => {
 
 // Stage 3 (INT-1): every file one state in words; a log of bills goes one guided path, its reading in plain words, and
 // the post says what changed. The answer set, by hand from NYCHA's log before the screens were read: 12 bills,
-// 1,669,416 kWh, 23 Jan 2024 to 23 Jan 2025; at NYCW scope 2 for 2024 is 678.6 t (the stage 2c journey's figure) and for
-// 2025 60.6 t (the log's last bill alone).
+// 1,669,416 kWh, 23 Jan 2024 to 23 Jan 2025; at NYCW scope 2 for 2024 is 700.0 t (the stage 2c journey's figure) and for
+// 2025 39.2 t (22 of the last bill's 34 days; PER-2 counts by service period).
 describe('stage 3 (INT-1): one state per file, the guided bill-log path, the plain-words reading', () => {
   it("NYCHA's log at Holmes Towers (NYCW): needs you, then ready, then in the numbers; Site says where the file waits; the post's effect", async () => {
     const ctx = await company('Bill log path company')
@@ -905,8 +911,8 @@ describe('stage 3 (INT-1): one state per file, the guided bill-log path, the pla
     const posted = ok(await call(ctx, 'POST', `/files/${id}/post`, { meter: { service_kind: 'electricity', unit: 'kWh' } }))
     const e = posted.posted.effect
     expect([e.bills, Number(e.quantity), e.from, e.to, e.site, e.region, e.scope, e.byYear.map((y: any) => y.year)]).toEqual([12, 1669416, '2024-01-23', '2025-01-23', 'Holmes Towers', 'NYCW', 2, [2024, 2025]])
-    expect([Number(e.byYear[0].kg) / 1000, Number(e.byYear[1].kg) / 1000]).toEqual([expect.closeTo(678.6, 1), expect.closeTo(60.6, 1)])
-    expect(e.said).toBe('12 bills, 1,669,416 kWh of electricity, 23 Jan 2024 to 23 Jan 2025, at Holmes Towers. Scope 2 (location-based) for 2024 is now 678.6 t CO2e; for 2025, 60.6 t.')
+    expect([Number(e.byYear[0].kg) / 1000, Number(e.byYear[1].kg) / 1000]).toEqual([expect.closeTo(700.0, 1), expect.closeTo(39.2, 1)])
+    expect(e.said).toBe('12 bills, 1,669,416 kWh of electricity, 23 Jan 2024 to 23 Jan 2025, at Holmes Towers. Scope 2 (location-based) for 2024 is now 700.0 t CO2e; for 2025, 39.2 t.')
     // The effect's figure is the one Site shows.
     expect(Number(ok(await call(ctx, 'GET', '/site')).emissions.scope2LocationKg) / 1000).toBeCloseTo(Number(e.byYear[0].kg) / 1000, 1)
     expect(await state()).toEqual(['in the numbers', 'posted: the bills are on Site', 0])

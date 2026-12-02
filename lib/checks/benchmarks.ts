@@ -17,6 +17,7 @@ import { money, toDb, type Money } from '@/lib/exact-money'
 import { type Conn } from '@/lib/ledger/books'
 import { DEFINED_UNITS, EPA_FUELS_2025 } from '@/lib/carbon/factors'
 import peers from './itac-peers.json'
+import { activityLines, inRange } from '@/lib/activity/bills'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -58,15 +59,17 @@ export function quarter(value: number, s: Stat): string | null {
 export async function facilityBenchmark(conn: Conn, orgId: number, q: { facility_id: number; from: string; to: string; production_hours?: number | null }) {
   const [fac] = await rowsOf(conn, `SELECT facility_id, facility_name, naics_code FROM facilities WHERE facility_id = ? AND org_id = ?`, [q.facility_id, orgId])
   if (!fac) return null
-  const lines = await rowsOf(
-    conn,
-    `SELECT m.service_kind, bl.charge_type, bl.amount, bl.quantity, bl.unit, b.kind
-       FROM bills b JOIN bill_lines bl ON bl.bill_id = b.bill_id AND bl.org_id = b.org_id
-       JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
-       JOIN journal_entries e ON e.entry_id = b.entry_id AND e.org_id = b.org_id
-      WHERE b.org_id = ? AND m.facility_id = ? AND NOT b.is_void AND e.posting_date BETWEEN ?::date AND ?::date`,
-    [orgId, q.facility_id, q.from, q.to],
-  )
+  // ACT-1, PER-2: the facility's bill lines as activity (journal entry or not), each its period's share by service days.
+  const lines = (await activityLines(conn, orgId, { from: q.from, to: q.to, metered: true }))
+    .filter((l) => !l.is_void && l.facility_id === q.facility_id)
+    .map((l) => {
+      const months = l.months.filter((m) => inRange(m.month, q.from, q.to))
+      return {
+        service_kind: l.service_kind, charge_type: l.charge_type, unit: l.unit, kind: l.credit ? 'credit_memo' : 'bill',
+        amount: toDb(months.reduce((t, m) => t.plus(money(m.amount)!), zero()), 2)!,
+        quantity: l.quantity === null ? null : toDb(months.reduce((t, m) => t.plus(money(m.quantity!)!), zero()), 6),
+      }
+    })
   const signed = (l: any) => money(String(l.amount))!.times(String(l.kind) === 'credit_memo' ? -1 : 1)
   const elec = lines.filter((l) => String(l.service_kind) === 'electricity')
   const energyKwh = elec.filter((l) => String(l.charge_type) === 'energy')

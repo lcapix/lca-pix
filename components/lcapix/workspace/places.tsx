@@ -4,21 +4,34 @@
 // A screen with places gets a row of tabs (its own answer first); a place is V2's own screen component.
 
 import type React from 'react'
+import { useContext } from 'react'
 import Link from 'next/link'
 import places from '@/lib/workspace/places.json'
-import { Question } from './ws'
+import { BooksContext, Question } from './ws'
 
-interface Place { slug: string; label: string; v2: string | null; ledger?: boolean }
+// ledger: read-only when the books are kept in an ERP. books: the ledger itself, hidden when they are kept elsewhere.
+interface Place { slug: string; label: string; v2: string | null; ledger?: boolean; books?: boolean }
 interface Screen { href: string; label: string; places: Place[] }
 const SCREENS = places.screens as Screen[]
 
 /** The screen a path belongs to. */
 export const screenOf = (path: string): Screen | undefined => SCREENS.find((s) => path === s.href || path.startsWith(`${s.href}/`))
 
-export function PlaceTabs({ path }: { path: string }) {
+/** ACT-1: whether a /w path is one of the ledger's own places (hidden while the books are kept elsewhere). */
+export const isBooksPlace = (path: string): boolean => {
   const s = screenOf(path)
-  if (!s || !s.places.length) return null
-  const tabs = [{ href: s.href, label: s.href === '/w/settings' ? 'All settings' : s.label }, ...s.places.map((p) => ({ href: `${s.href}/${p.slug}`, label: p.label }))]
+  return !!s?.places.some((p) => p.books && (path === `${s.href}/${p.slug}` || path.startsWith(`${s.href}/${p.slug}/`)))
+}
+
+/** ACT-1: the places shown: a company that keeps its books elsewhere does not see the ledger's own places. */
+const shown = (ps: Place[], books: string | null) => ps.filter((p) => !(p.books && books === 'elsewhere'))
+
+export function PlaceTabs({ path }: { path: string }) {
+  const books = useContext(BooksContext)
+  const s = screenOf(path)
+  const places = s ? shown(s.places, books) : []
+  if (!s || !places.length) return null
+  const tabs = [{ href: s.href, label: s.href === '/w/settings' ? 'All settings' : s.label }, ...places.map((p) => ({ href: `${s.href}/${p.slug}`, label: p.label }))]
   return (
     <nav aria-label={`${s.label} places`} className="ds-content" style={{ paddingBottom: 0 }}>
       <div style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -35,6 +48,7 @@ export function PlaceTabs({ path }: { path: string }) {
 
 /** A screen whose answer is its places (Settings): each one named, with what it holds. */
 export function PlaceList({ screen, question, children }: { screen: string; question: string; children?: React.ReactNode }) {
+  const books = useContext(BooksContext)
   const s = SCREENS.find((x) => x.href === screen)
   return (
     <>
@@ -42,7 +56,7 @@ export function PlaceList({ screen, question, children }: { screen: string; ques
       <div className="ds-content" style={{ display: 'grid', gap: 16 }}>
         {children}
         <div className="ds-card">
-          {(s?.places ?? []).map((p) => (
+          {shown(s?.places ?? [], books).map((p) => (
             <div key={p.slug} className="ds-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 16px', borderTop: '1px solid var(--ds-border)' }}>
               <Link href={`${screen}/${p.slug}`}>{p.label}</Link>
               <span style={{ color: 'var(--ds-text-3)' }}>{p.ledger ? 'the books: read-only when they are kept in an ERP' : ''}</span>

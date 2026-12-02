@@ -31,8 +31,9 @@ export const SettingsBody = z
     closed_period_role: z.enum(['owner', 'admin', 'accountant']).optional(),
     wage_roles: z.array(z.enum(['owner', 'admin', 'accountant'])).min(1).max(3).optional(),
     payroll_detail: z.enum(['lines', 'totals']).optional(),
-    // Where the books are kept (plan 08 P4): in LCAPIX, or in an ERP the person names (its ledger screens read-only here).
-    books_kept_in: z.enum(['lcapix', 'erp']).optional(),
+    // Where the books are kept (plan 08 P4): in LCAPIX, or in an ERP the person names (its ledger screens read-only here),
+    // or elsewhere (ACT-1: an accountant, QuickBooks, Excel; bills are activity with no journal entry, the books hidden).
+    books_kept_in: z.enum(['lcapix', 'erp', 'elsewhere']).optional(),
     books_erp: z.string().trim().min(1).max(60).nullable().optional(),
   })
   .strict()
@@ -58,9 +59,18 @@ export async function booksSettings(conn: Conn, orgId: number) {
     closed_period_role: String(s?.closed_period_role ?? 'owner'),
     wage_roles: (Array.isArray(s?.wage_roles) ? s.wage_roles : ['owner', 'admin']).map(String) as string[],
     payroll_detail: String(s?.payroll_detail ?? 'lines') as 'lines' | 'totals',
-    books_kept_in: String(s?.books_kept_in ?? 'lcapix') as 'lcapix' | 'erp',
+    books_kept_in: String(s?.books_kept_in ?? 'lcapix') as 'lcapix' | 'erp' | 'elsewhere',
     books_erp: s?.books_erp == null ? null : String(s.books_erp),
   }
+}
+
+/**
+ * ACT-1: whether the company keeps a ledger here (its books in LCAPIX, or its ERP's read into LCAPIX). One that keeps
+ * its books elsewhere records a confirmed bill as activity, with no journal entry.
+ */
+export async function keepsLedger(conn: Conn, orgId: number): Promise<boolean> {
+  const [s] = await rowsOf(conn, `SELECT books_kept_in FROM org_settings WHERE org_id = ?`, [orgId])
+  return String(s?.books_kept_in ?? 'lcapix') !== 'elsewhere'
 }
 
 /** Whether a role sees wage-level detail (payroll lines and their words, payroll files). */
@@ -108,7 +118,7 @@ export async function setBooksSettings(conn: Conn, orgId: number, b: z.infer<typ
        wage_roles = coalesce(?::text[], wage_roles),
        payroll_detail = coalesce(?::text, payroll_detail),
        books_kept_in = coalesce(?::text, books_kept_in),
-       books_erp = CASE WHEN ?::text = 'lcapix' THEN NULL ELSE coalesce(?::text, books_erp) END
+       books_erp = CASE WHEN ?::text IN ('lcapix', 'elsewhere') THEN NULL ELSE coalesce(?::text, books_erp) END
      WHERE org_id = ?`,
     [
       b.allow_negative_stock ?? null, b.grni_account_id ?? null, b.stock_adjustment_account_id ?? null, b.wip_account_id ?? null, threshold,

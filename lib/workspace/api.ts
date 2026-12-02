@@ -119,6 +119,9 @@ function siteEmpty(ws: Workspace): string {
   return `${waiting.map(({ f, s }) => `${f.name} is on Records, waiting on you: ${s.said}`).join('. ')}. The bills show here once they are posted.`
 }
 
+/** ACT-1: what Forecast says to a company that keeps its books outside LCAPIX (a forecast from activity comes later). */
+export const NO_FORECAST = 'The forecast is made from the books kept in LCAPIX, and this company keeps its books elsewhere. A forecast from the bills alone is not built yet. Site and Reports count the bills now; to forecast, turn on books in LCAPIX in Settings.'
+
 export function summary(ws: Workspace) {
   return {
     company: ws.company, files: ws.files.map((f) => fileRow(f, productNames(ws), ws)), products: productRows(ws),
@@ -128,6 +131,8 @@ export function summary(ws: Workspace) {
     period: ws.period ?? null,
     // UI-8: the site and its grid region in words; the shell asks for them before any screen while the region is unset.
     facility: ws.facility ? { ...ws.facility, regionWords: regionWords(ws.facility.region) } : null,
+    // ACT-1: where the books are kept; kept elsewhere, the shell hides the ledger's places.
+    books: ws.books ?? 'lcapix',
   }
 }
 
@@ -304,6 +309,9 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   }
   if (a === 'forecast' && GET) {
     const chosen = (q.chosen ?? '').split(',').filter(Boolean)
+    // ACT-1: the forecast's months come from the books; a forecast from the bills alone is not built yet, so a company
+    // that keeps its books elsewhere is told so (and where books in LCAPIX are turned on), never shown an empty forecast.
+    if (ws.books === 'elsewhere') return ok({ question: 'What will the coming years cost and emit?', empty: NO_FORECAST })
     return ok(forecastAnswer(ws, { chosen, years: q.years ? Number(q.years) : undefined }) ?? { question: 'What will the coming years cost and emit?', empty: 'The forecast starts from the site\'s utility bills in the books: drop and post them on Records.' })
   }
 
@@ -331,7 +339,8 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     }
     if ((b === 'site' || b === 'plan' || b === 'forecast') && GET) {
       // The plan's report from the company's own initiatives or an ITAC record, as the Plan screen answers (Stage Z part 2).
-      const data: any = b === 'site' ? siteAnswer(ws) : b === 'plan' ? (ws.site.itac || ws.plan.initiatives?.length ? planAnswer(ws, q.budget || '20000') : null) : forecastAnswer(ws, { chosen: (q.chosen ?? '').split(',').filter(Boolean) })
+      const data: any = b === 'site' ? siteAnswer(ws) : b === 'plan' ? (ws.site.itac || ws.plan.initiatives?.length ? planAnswer(ws, q.budget || '20000') : null) : ws.books === 'elsewhere' ? null : forecastAnswer(ws, { chosen: (q.chosen ?? '').split(',').filter(Boolean) })
+      if (!data && b === 'forecast' && ws.books === 'elsewhere') return fail(400, NO_FORECAST)
       if (!data) return fail(400, 'the site has no utility bills in the books yet (or no recommendations, for the plan)')
       if (q.format === 'csv') {
         const rows = b === 'site' ? data.cost.byKind : b === 'plan' ? data.options.map((o: any) => ({ ...o, saved: undefined, kwh: o.saved.kwh, mmbtu: o.saved.mmbtu })) : data.rows.map((r: any) => ({ year: r.year, kwh: r.kwh, mmbtu: r.mmbtu, cost: r.cost.reference, costLow: r.cost.low, costHigh: r.cost.high, carbonT: r.carbonT, withPlanCost: r.withPlan?.cost ?? '', withPlanCarbonT: r.withPlan?.carbonT ?? '' }))

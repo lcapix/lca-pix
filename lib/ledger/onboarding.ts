@@ -88,9 +88,9 @@ export async function onboardingStatus(conn: Conn, orgId: number, today = new Da
     const meters = await rowsOf(
       conn,
       `SELECT m.meter_id, m.service_kind, m.meter_number,
-              EXISTS (SELECT 1 FROM bills b JOIN journal_entries e ON e.entry_id = b.entry_id AND e.org_id = b.org_id
+              EXISTS (SELECT 1 FROM bills b
                        WHERE b.org_id = m.org_id AND b.meter_id = m.meter_id AND NOT b.is_void
-                         AND coalesce(b.service_end, e.posting_date) >= ?::date AND coalesce(b.service_start, e.posting_date) <= ?::date) AS billed
+                         AND coalesce(b.service_end, b.bill_date) >= ?::date AND coalesce(b.service_start, b.bill_date) <= ?::date) AS billed
          FROM meters m WHERE m.org_id = ? AND m.is_active ORDER BY m.meter_id`,
       [from, to, orgId],
     )

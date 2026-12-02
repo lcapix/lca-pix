@@ -16,13 +16,18 @@ async function db() {
   return conn
 }
 
-/** A new person with their own company, as signing up makes one. */
-export async function company(label: string): Promise<Company> {
+/**
+ * A new person with their own company, as signing up makes one: its books kept elsewhere (ACT-1, migrate-243), unless
+ * the path is about a company that keeps them in LCAPIX (books: 'lcapix', as turning them on in Settings sets it).
+ */
+export async function company(label: string, o: { books?: 'lcapix' } = {}): Promise<Company> {
   const c = await db()
   // The label names the test account, whose email must be an address: no spaces.
   const userId = await createAccount(c as any, label.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30))
   const [row] = await rows<any>(c as any, `SELECT current_org_id FROM account WHERE id = ?`, [userId])
-  return { orgId: Number(row.current_org_id), userId, label }
+  const orgId = Number(row.current_org_id)
+  if (o.books) await (c as any).query(`UPDATE org_settings SET books_kept_in = ? WHERE org_id = ?`, [o.books, orgId])
+  return { orgId, userId, label }
 }
 
 /** One request, committed when it is answered, rolled back when it is refused (400 and up), 409 when stale. */

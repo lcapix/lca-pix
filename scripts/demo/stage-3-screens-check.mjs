@@ -234,10 +234,56 @@ async function paints() {
   await shot('the matt paint: cost and its coverage', { header: (await text('main')).slice(0, 900), gate: (await page.getByTestId('mass-check').innerText()).replace(/\s+/g, ' ').trim() })
 }
 
+/**
+ * ACT-1 and PER-2 on a new company (after the site step and NYCHA's log posted): its books are kept elsewhere, the new
+ * company's default. Settings has that choice checked; the ledger's places are gone from Records, Reports, Forecast and
+ * Settings; Forecast says why it has nothing; Site counts the bills by their service period.
+ */
+async function activity() {
+  const tabs = async (screen, label) => {
+    await go(screen)
+    const nav = page.getByRole('navigation', { name: `${label} places` })
+    return (await nav.count()) ? (await nav.getByRole('link').allInnerTexts()).map((t) => t.trim()) : []
+  }
+  await go('/w/settings')
+  const form = page.locator('form', { hasText: "Where are the company's books kept?" })
+  await form.waitFor({ timeout: 60000 })
+  await shot('Settings: where the books are kept', {
+    checked: (await form.locator('label', { has: page.locator('input:checked') }).innerText()).replace(/\s+/g, ' ').trim(),
+    settingsTabs: await tabs('/w/settings', 'Settings'),
+  })
+  const places = { Records: await tabs('/w/records', 'Records'), Reports: await tabs('/w/reports', 'Reports'), Forecast: await tabs('/w/forecast', 'Forecast') }
+  await go('/w/forecast')
+  await shot('Forecast with the books elsewhere', { places, said: (await text('main')).slice(0, 500) })
+  await go('/w/site')
+  await shot('Site: the year by service period', { header: (await text('main')).slice(0, 900) })
+  await go('/w/site/carbon')
+  await page.waitForTimeout(1500)
+  await shot("Site, Carbon (not a ledger page)", { notice: await page.getByText('this ledger page is hidden').count(), header: (await text('main')).slice(0, 700) })
+}
+
+/** ACT-1: books turned on in Settings; the bills already confirmed are entered, and the ledger's places come back. */
+async function bookson() {
+  await go('/w/settings')
+  const form = page.locator('form', { hasText: "Where are the company's books kept?" })
+  await form.waitFor({ timeout: 60000 })
+  await form.getByLabel('Here, in LCAPIX').check()
+  const note = (await form.innerText()).replace(/\s+/g, ' ').trim()
+  await form.getByRole('button', { name: 'Save' }).click()
+  await form.getByRole('status').or(form.locator('[role=alert]')).first().waitFor({ timeout: 120000 })
+  await page.waitForTimeout(1500)
+  await shot('Settings: books turned on', { note, saved: (await form.innerText()).replace(/\s+/g, ' ').trim() })
+  await go('/w/records')
+  const nav = page.getByRole('navigation', { name: 'Records places' })
+  await shot('Records after books on', { tabs: (await nav.getByRole('link').allInnerTexts()).map((t) => t.trim()) })
+}
+
 try {
   await signIn()
   if (STEPS.has('site')) await site()
   if (STEPS.has('intake')) await intake()
+  if (STEPS.has('activity')) await activity()
+  if (STEPS.has('bookson')) await bookson()
   if (STEPS.has('again')) await again()
   if (STEPS.has('bills')) await bills()
   if (STEPS.has('paints')) await paints()

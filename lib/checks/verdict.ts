@@ -15,6 +15,7 @@
 import Decimal from 'decimal.js'
 import type { Model, ProductResult } from '@/lib/model/types'
 import { gridVerdict } from '@/lib/carbon/grid-verdict'
+import { sharesBoundary } from '@/lib/activity/split'
 import { regionWords } from '@/lib/carbon/grid-regions'
 import { primaryShare } from '@/lib/workspace/insight'
 import { MASS_TOLERANCE, coverage, hasRouting, massCheck, type Coverage, type MassCheck } from '@/lib/workspace/plausibility'
@@ -211,7 +212,11 @@ export function itemVerdicts(ws: Workspace, asOf = today()): Map<string, ObjectV
 // ── The site and its year ────────────────────────────────────────────────────
 
 /** A utility bill of the site, as the check needs it: its meter, its service period, its energy quantity and total. */
-export interface SiteBill { id: number; number: string; meter: number; service: string; billDate: string; start: string | null; end: string | null; quantity: string | null; unit: string | null; total: string }
+export interface SiteBill {
+  id: number; number: string; meter: number; service: string; billDate: string; start: string | null; end: string | null; quantity: string | null; unit: string | null; total: string
+  /** The meter's convention, read over all its bills (lib/activity/split.ts): end day excluded when they share it. */
+  endExclusive?: boolean
+}
 export interface SiteFacts { name: string; region: string | null; year: number | null; bills: SiteBill[] }
 
 const DAY = 86400000
@@ -228,9 +233,9 @@ const SERVICE_WORDS: Record<string, string> = { electricity: 'electricity', natu
  * Jan, then 1 to 28 Feb). A meter is read as sharing only when two of its bills are seen to share a day; otherwise its
  * end days count as covered, so a lone bill never shows a one-day gap that is only a convention.
  */
-function sharesBoundary(dated: SiteBill[]): boolean {
-  for (let i = 1; i < dated.length; i++) if (day(dated[i].start!) === day(dated[i - 1].end!)) return true
-  return false
+function meterShares(dated: SiteBill[]): boolean {
+  const told = dated.find((b) => b.endExclusive != null)
+  return told ? told.endExclusive! : sharesBoundary(dated)
 }
 
 /** A period in words: "2024" for a calendar year, else its dates. */
@@ -256,7 +261,8 @@ export function periodFindings(bills: SiteBill[], from: string, to: string, labe
     const mine = bills.filter((b) => b.meter === m)
     const service = SERVICE_WORDS[mine[0].service] ?? mine[0].service
     const dated = mine.filter((b) => b.start && b.end).sort((a, b) => day(a.start!) - day(b.start!) || day(a.end!) - day(b.end!) || a.id - b.id)
-    const endOf = (b: SiteBill) => day(b.end!) + (sharesBoundary(dated) ? 0 : DAY)
+    const shares = meterShares(dated)
+    const endOf = (b: SiteBill) => day(b.end!) + (shares ? 0 : DAY)
     const words = (b: SiteBill) => `bill ${b.number} (${b.start} to ${b.end})`
     const covered = new Uint8Array(of)
     for (const b of dated) for (let t = Math.max(day(b.start!), y0); t < Math.min(endOf(b), y1); t += DAY) covered[Math.round((t - y0) / DAY)] = 1

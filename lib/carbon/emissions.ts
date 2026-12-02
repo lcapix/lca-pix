@@ -22,6 +22,7 @@ import { money, toDb, type Money } from '@/lib/exact-money'
 import { BooksError, postEntry, type Conn, type LineInput } from '@/lib/ledger/books'
 import { co2e, DEFINED_UNITS, EGRID_2023, EGRID_2023_SOURCE, egridPerKwh, EPA_FUELS_2025, EPA_HUB_2025, GWP_AR6, KG_PER_LB } from './factors'
 import { GREEN_E_2025, GREEN_E_2025_RESIDUAL } from './green-e'
+import { activityLines, inRange, type ActivityLine } from '@/lib/activity/bills'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -231,58 +232,34 @@ export function pick(all: Factor[], line: { activity: string; region: string | n
 }
 
 // ── the run ───────────────────────────────────────────────────────────────
+// ACT-1 and PER-2 (Stage 3): the run reads bill lines as activity (lib/activity/bills.ts), journal entry or not, and
+// counts each by its service period, split by days across months: one live posting per bill line per month. It writes
+// a carbon entry in the ledger only for bills that are in it (a company that keeps its books in LCAPIX, or reads its
+// ERP's into it); a company that keeps its books elsewhere has its carbon with no entry.
 
-interface SourceLine {
-  line_id: number
-  account_id: number
-  cost_center_id: number
-  facility_id: number
-  posting_date: string
-  bill_id: number
-  bill_number: string
-  line_no: number
-  credit: boolean
-  is_void: boolean
-  activity: string
-  region: string | null
-  quantity: string
-  unit: string
-  entered_kg: string | null
+/** The day a month's share is counted on: the later of the month's first day and the service period's (or bill's) first. */
+const countedOn = (l: ActivityLine, month: string) => {
+  const first = `${month}-01`
+  const start = l.service_start ?? l.bill_date
+  return start > first ? start : first
 }
 
-async function energyLines(conn: Conn, orgId: number, from: string, to: string): Promise<SourceLine[]> {
+/** The live postings of these bill lines that count in the range, by line and month. */
+async function livePostings(conn: Conn, orgId: number, lineIds: number[], from: string, to: string) {
   const rows = await rowsOf(
     conn,
-    `SELECT jl.line_id, jl.account_id, jl.cost_center_id, jl.facility_id, e.posting_date::text AS posting_date, b.bill_id, b.bill_number, bl.line_no,
-            b.kind, b.is_void, m.service_kind, f.region_code, bl.quantity, bl.unit, bl.kg_co2e
-       FROM bills b
-       JOIN bill_lines bl ON bl.bill_id = b.bill_id AND bl.org_id = b.org_id
-       JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
-       JOIN facilities f ON f.facility_id = m.facility_id AND f.org_id = m.org_id
-       JOIN journal_entries e ON e.entry_id = b.entry_id AND e.org_id = b.org_id
-       JOIN journal_lines jl ON jl.entry_id = b.entry_id AND jl.org_id = b.org_id
-        AND jl.source_line_key = (CASE WHEN b.kind = 'bill' THEN 'Bill ' ELSE 'Credit memo ' END) || b.bill_number || ' line ' || bl.line_no
-      WHERE b.org_id = ? AND bl.charge_type = 'energy' AND bl.quantity IS NOT NULL AND e.posting_date BETWEEN ?::date AND ?::date
-      ORDER BY e.posting_date, b.bill_id, bl.line_no`,
-    [orgId, from, to],
+    `SELECT posting_id, bill_line_id, to_char(period_month, 'YYYY-MM') AS month, factor_id, quantity::text AS quantity, kg_co2e::text AS kg_co2e, carbon_line_id
+       FROM emission_postings
+      WHERE org_id = ? AND reversed_by_run_id IS NULL AND bill_line_id = ANY(?::integer[]) AND period_month BETWEEN date_trunc('month', ?::date)::date AND ?::date`,
+    [orgId, lineIds, from, to],
   )
-  return rows.map((r) => ({
-    line_id: Number(r.line_id),
-    account_id: Number(r.account_id),
-    cost_center_id: Number(r.cost_center_id),
-    facility_id: Number(r.facility_id),
-    posting_date: String(r.posting_date),
-    bill_id: Number(r.bill_id),
-    bill_number: String(r.bill_number),
-    line_no: Number(r.line_no),
-    credit: String(r.kind) === 'credit_memo',
-    is_void: r.is_void === true || Number(r.is_void) === 1,
-    activity: String(r.service_kind),
-    region: s(r.region_code),
-    quantity: String(r.quantity),
-    unit: String(r.unit),
-    entered_kg: s(r.kg_co2e),
-  }))
+  const out = new Map<number, Map<string, any>>()
+  for (const r of rows) {
+    const id = Number(r.bill_line_id)
+    if (!out.has(id)) out.set(id, new Map())
+    out.get(id)!.set(String(r.month), r)
+  }
+  return out
 }
 
 // ── spend-based scope 3, category 1 ──────────────────────────────────────
@@ -290,55 +267,6 @@ async function energyLines(conn: Conn, orgId: number, from: string, to: string):
 /** Meter services whose bills are scope 1 or 2: none of their lines is also counted from spend. */
 const ENERGY_SERVICES = Object.entries(SERVICE_SCOPE).filter(([, v]) => v.scope !== 3).map(([k]) => k)
 const CPI = 'CUUR0000SA0'
-
-interface SpendLine {
-  line_id: number
-  account_id: number
-  cost_center_id: number
-  job_id: number | null
-  posting_date: string
-  bill_number: string
-  line_no: number
-  credit: boolean
-  is_void: boolean
-  naics: string
-  amount: string
-  currency: string
-}
-
-/** Bill lines on an account mapped to a NAICS code, with no kg of their own, not on an energy bill. */
-async function spendLines(conn: Conn, orgId: number, from: string, to: string): Promise<SpendLine[]> {
-  const rows = await rowsOf(
-    conn,
-    `SELECT jl.line_id, jl.account_id, jl.cost_center_id, jl.job_id, e.posting_date::text AS posting_date, b.bill_number, bl.line_no, b.kind, b.is_void,
-            an.naics_code, bl.amount::text AS amount, b.currency
-       FROM bills b
-       JOIN bill_lines bl ON bl.bill_id = b.bill_id AND bl.org_id = b.org_id
-       JOIN account_naics an ON an.account_id = bl.account_id AND an.org_id = bl.org_id
-       JOIN journal_entries e ON e.entry_id = b.entry_id AND e.org_id = b.org_id
-       JOIN journal_lines jl ON jl.entry_id = b.entry_id AND jl.org_id = b.org_id
-        AND jl.source_line_key = (CASE WHEN b.kind = 'bill' THEN 'Bill ' ELSE 'Credit memo ' END) || b.bill_number || ' line ' || bl.line_no
-       LEFT JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
-      WHERE b.org_id = ? AND bl.kg_co2e IS NULL AND e.posting_date BETWEEN ?::date AND ?::date
-        AND (m.meter_id IS NULL OR NOT (m.service_kind = ANY(?::text[])))
-      ORDER BY e.posting_date, b.bill_id, bl.line_no`,
-    [orgId, from, to, ENERGY_SERVICES],
-  )
-  return rows.map((r) => ({
-    line_id: Number(r.line_id),
-    account_id: Number(r.account_id),
-    cost_center_id: Number(r.cost_center_id),
-    job_id: r.job_id === null ? null : Number(r.job_id),
-    posting_date: String(r.posting_date),
-    bill_number: String(r.bill_number),
-    line_no: Number(r.line_no),
-    credit: String(r.kind) === 'credit_memo',
-    is_void: r.is_void === true || Number(r.is_void) === 1,
-    naics: String(r.naics_code).trim(),
-    amount: String(r.amount),
-    currency: String(r.currency).trim(),
-  }))
-}
 
 /** A year's dollars in the spend factors' 2022 dollars, by the CPI-U annual averages: amount x CPI(2022) / CPI(year). Null when a year has no average yet. */
 export function toUsd2022(amount: Money, year: number, cpi: ReadonlyMap<number, Money>): Money | null {
@@ -365,117 +293,139 @@ async function spendFactor(conn: Conn, orgId: number, naics: string): Promise<Fa
 
 export const EmissionRunBody = z.object({ period_from: date, period_to: date, override_reason: z.string().trim().min(1).max(500).optional() }).strict()
 
+interface Posting { line: ActivityLine; month: string; factor: Factor; activity: string; qty: Money; kg: Money; memo: string }
+interface Reversal { line: ActivityLine; month: string; posting_id: number; kg: Money; ledgered: boolean; memo: string }
+
 /**
- * Post a period's energy lines as carbon: one entry dated the period's end,
- * one carbon-only line per source line, each source line once. A voided
- * bill's carbon, posted before, is taken back. Repeating a run posts nothing twice.
- * FB-1: a line whose factor is no longer the one it was posted at (the site's
- * grid region changed) is re-posted: its live posting taken back and marked
- * reversed by this run, and posted again at the factor that now applies.
+ * Count a period's activity as carbon: each bill line's share of each month in the period, at the factor in force then
+ * for the meter's service and the site's grid region; spend on accounts mapped to a NAICS code for the rest. One live
+ * posting per bill line per month; repeating a run posts nothing twice. A voided bill's carbon is taken back. FB-1: a
+ * posting whose factor is no longer the one that applies (the site's grid region changed), or whose month share is not
+ * the one its service period gives (a posting made before PER-2, dated by the bill), is taken back, marked reversed by
+ * this run, and posted again.
  */
 export async function runEmissions(conn: Conn, orgId: number, userId: number, b: z.infer<typeof EmissionRunBody>) {
   if (b.period_from > b.period_to) throw new BooksError('The period ends before it starts.')
   await seedFactors(conn, orgId)
   const all = await factors(conn, orgId)
-  const lines = await energyLines(conn, orgId, b.period_from, b.period_to)
-  const posted = await rowsOf(
-    conn,
-    `SELECT posting_id, source_line_id, factor_id, kg_co2e, reversed_by_run_id FROM emission_postings WHERE org_id = ? AND source_line_id = ANY(?::integer[])`,
-    [orgId, lines.map((l) => l.line_id)],
-  )
-  // A line's live posting (one at most), and whether it was ever posted (a voided line's posting is reversed, none live).
-  const liveOf = (rows: typeof posted, lineId: number) => rows.find((p) => Number(p.source_line_id) === lineId && p.reversed_by_run_id === null)
-  const everPosted = (rows: typeof posted, lineId: number) => rows.some((p) => Number(p.source_line_id) === lineId)
-  const postings: Array<{ line: SourceLine; factor: Factor; qty: Money; kg: Money }> = []
-  const reversals: Array<{ line: SourceLine; posting_id: number; kg: Money; memo: string }> = []
-  const reposted: Array<{ source_line_id: number; bill_number: string; line_no: number; was_kg: string; was_factor_id: number }> = []
-  const uncounted: Array<{ source_line_id: number; bill_number: string; line_no: number; activity: string; quantity: string; unit: string; reason: string }> = []
+  const range = (m: string) => inRange(m, b.period_from, b.period_to)
+  const every = await activityLines(conn, orgId, { from: b.period_from, to: b.period_to, withPostings: true })
+  const live = await livePostings(conn, orgId, every.map((l) => l.bill_line_id), b.period_from, b.period_to)
+  const postings: Posting[] = []
+  const reversals: Reversal[] = []
+  const reposted: Array<{ source_line_id: number | null; bill_line_id: number; month: string; bill_number: string; line_no: number; was_kg: string; was_factor_id: number }> = []
+  const uncounted: Array<{ source_line_id: number | null; bill_line_id: number; bill_number: string; line_no: number; activity: string; quantity: string; unit: string; reason: string }> = []
   const asEntered: number[] = []
-  for (const l of lines) {
-    const done = liveOf(posted, l.line_id)
+  const takeBack = (l: ActivityLine, month: string, done: any, memo: string) =>
+    reversals.push({ line: l, month, posting_id: Number(done.posting_id), kg: money(String(done.kg_co2e))!.negated(), ledgered: done.carbon_line_id != null, memo: memo.slice(0, 500) })
+  const sameQty = (a: Money, b: unknown) => a.toDecimalPlaces(6).eq(money(String(b))!)
+  // A share posted while the bill had no journal entry, whose bill is in the ledger now (books turned on in LCAPIX):
+  // posted again, so the carbon entry is written.
+  const unledgered = (l: ActivityLine, done: any) => l.entry_id != null && done.carbon_line_id == null && !money(String(done.kg_co2e))!.isZero()
+
+  // Energy: a meter's energy lines with a quantity.
+  const energy = every.filter((l) => l.meter_id != null && l.charge_type === 'energy' && l.quantity != null && l.service_kind)
+  for (const l of energy) {
+    const mine = live.get(l.bill_line_id) ?? new Map<string, any>()
+    const activity = l.service_kind!
     if (l.is_void) {
-      if (done) reversals.push({ line: l, posting_id: Number(done.posting_id), kg: money(String(done.kg_co2e))!.negated(), memo: `Bill ${l.bill_number} was voided: its carbon taken back` })
+      for (const [m, done] of mine) takeBack(l, m, done, `Bill ${l.bill_number} was voided: its carbon taken back`)
       continue
     }
-    // Posted once and taken back since (voided): never posted again.
-    if (!done && everPosted(posted, l.line_id)) continue
     if (l.entered_kg !== null) {
-      if (!done) asEntered.push(l.line_id)
+      if (!mine.size) asEntered.push(l.journal_line_id ?? l.bill_line_id)
       continue
     }
-    const got = pick(all, { activity: l.activity, region: l.region, unit: l.unit, day: l.posting_date })
-    if ('reason' in got) {
-      // A line posted before keeps its posting when nothing counts it now; one never posted is uncounted, with why.
-      if (!done) uncounted.push({ source_line_id: l.line_id, bill_number: l.bill_number, line_no: l.line_no, activity: l.activity, quantity: l.quantity, unit: l.unit, reason: got.reason })
-      continue
+    const wanted = new Set<string>()
+    const notCounted: { qty: Money; reason: string } = { qty: money(0)!, reason: '' }
+    for (const p of l.months.filter((x) => range(x.month))) {
+      wanted.add(p.month)
+      const done = mine.get(p.month)
+      const got = pick(all, { activity, region: l.region, unit: l.unit!, day: countedOn(l, p.month) })
+      if ('reason' in got) {
+        // A share posted before keeps its posting when nothing counts it now; one never posted is uncounted, with why.
+        if (!done) { notCounted.qty = notCounted.qty.plus(money(p.quantity!)!); notCounted.reason = got.reason }
+        continue
+      }
+      const qty = got.qtyFactor(money(p.quantity!)!)
+      if (done) {
+        const sameQ = sameQty(qty, done.quantity)
+        if (Number(done.factor_id) === got.factor.factor_id && sameQ && !unledgered(l, done)) continue
+        const was = all.find((f) => f.factor_id === Number(done.factor_id))
+        const why = Number(done.factor_id) !== got.factor.factor_id
+          ? `re-posted at the factor that now applies: ${String(done.kg_co2e)} kg CO2e at ${was ? `${was.source}${was.region_code ? `, ${was.region_code}` : ''}` : `factor ${done.factor_id}`} taken back`
+          : !sameQ
+            ? `counted by its service period: ${String(done.kg_co2e)} kg CO2e for ${p.month} taken back`
+            : `the bill is in the books now: ${String(done.kg_co2e)} kg CO2e posted again with its carbon entry`
+        takeBack(l, p.month, done, `Bill ${l.bill_number} line ${l.line_no}, ${p.month}, ${why}`)
+        reposted.push({ source_line_id: l.journal_line_id, bill_line_id: l.bill_line_id, month: p.month, bill_number: l.bill_number, line_no: l.line_no, was_kg: String(done.kg_co2e), was_factor_id: Number(done.factor_id) })
+      }
+      const kg = qty.times(got.factor.per_unit).toDecimalPlaces(3).times(l.credit ? -1 : 1)
+      const memo = `${activity}, bill ${l.bill_number} line ${l.line_no}, ${p.month} (${p.days} of ${p.of} days): ${p.quantity} ${l.unit} x ${toDb(got.factor.per_unit, 8)} kg CO2e/${got.factor.unit} (${got.factor.source}; ${GWP_AR6.source})`
+      postings.push({ line: l, month: p.month, factor: got.factor, activity, qty, kg, memo: memo.slice(0, 500) })
     }
-    if (done) {
-      if (Number(done.factor_id) === got.factor.factor_id) continue
-      // FB-1: counted at another factor now (the region changed): taken back, then posted again below.
-      const was = all.find((f) => f.factor_id === Number(done.factor_id))
-      reversals.push({ line: l, posting_id: Number(done.posting_id), kg: money(String(done.kg_co2e))!.negated(), memo: `Bill ${l.bill_number} line ${l.line_no} re-posted at the factor that now applies: ${String(done.kg_co2e)} kg CO2e at ${was ? `${was.source}${was.region_code ? `, ${was.region_code}` : ''}` : `factor ${done.factor_id}`} taken back`.slice(0, 500) })
-      reposted.push({ source_line_id: l.line_id, bill_number: l.bill_number, line_no: l.line_no, was_kg: String(done.kg_co2e), was_factor_id: Number(done.factor_id) })
-    }
-    const qty = got.qtyFactor(money(l.quantity)!)
-    const kg = qty.times(got.factor.per_unit).toDecimalPlaces(3).times(l.credit ? -1 : 1)
-    postings.push({ line: l, factor: got.factor, qty, kg })
+    // A share counted in a month its service period does not reach (a posting dated by the bill) is taken back.
+    for (const [m, done] of mine) if (!wanted.has(m)) takeBack(l, m, done, `Bill ${l.bill_number} line ${l.line_no}: counted by its service period, ${String(done.kg_co2e)} kg CO2e for ${m} taken back`)
+    if (!notCounted.qty.isZero()) uncounted.push({ source_line_id: l.journal_line_id, bill_line_id: l.bill_line_id, bill_number: l.bill_number, line_no: l.line_no, activity, quantity: toDb(notCounted.qty, 6)!.replace(/\.?0+$/, ''), unit: l.unit!, reason: notCounted.reason })
   }
+
   // Spend, for bill lines on an account mapped to a NAICS code: in 2022 dollars by the CPI-U, at EPA's factor.
-  const spend = await spendLines(conn, orgId, b.period_from, b.period_to)
-  const spendPosted = await rowsOf(
-    conn,
-    `SELECT posting_id, source_line_id, factor_id, kg_co2e, reversed_by_run_id FROM emission_postings WHERE org_id = ? AND source_line_id = ANY(?::integer[])`,
-    [orgId, spend.map((l) => l.line_id)],
-  )
+  const naicsOf = new Map<number, string>((await rowsOf(conn, `SELECT account_id, naics_code FROM account_naics WHERE org_id = ?`, [orgId])).map((r) => [Number(r.account_id), String(r.naics_code).trim()]))
   const cpi = new Map<number, Money>(
     (await rowsOf(conn, `SELECT year, value::text AS value FROM price_indexes WHERE series_id = ?`, [CPI])).map((r) => [Number(r.year), money(String(r.value))!]),
   )
-  const spendPostings: Array<{ line: SpendLine; factor: Factor; usd2022: Money; kg: Money; memo: string }> = []
+  const spend = every.filter((l) => l.entered_kg === null && naicsOf.has(l.account_id) && !(l.service_kind && ENERGY_SERVICES.includes(l.service_kind)) && !postings.some((p) => p.line.bill_line_id === l.bill_line_id))
   for (const l of spend) {
-    const done = liveOf(spendPosted, l.line_id) ?? liveOf(posted, l.line_id)
+    const mine = live.get(l.bill_line_id) ?? new Map<string, any>()
+    const naics = naicsOf.get(l.account_id)!
     if (l.is_void) {
-      if (done && !reversals.some((r) => r.posting_id === Number(done.posting_id))) {
-        reversals.push({ line: { ...l, activity: `spend:${l.naics}` } as unknown as SourceLine, posting_id: Number(done.posting_id), kg: money(String(done.kg_co2e))!.negated(), memo: `Bill ${l.bill_number} was voided: its carbon taken back` })
-      }
+      for (const [m, done] of mine) if (!reversals.some((r) => r.posting_id === Number(done.posting_id))) takeBack(l, m, done, `Bill ${l.bill_number} was voided: its carbon taken back`)
       continue
     }
-    if (done || everPosted(spendPosted, l.line_id) || everPosted(posted, l.line_id) || postings.some((p) => p.line.line_id === l.line_id)) continue
-    const what = { source_line_id: l.line_id, bill_number: l.bill_number, line_no: l.line_no, activity: `spend:${l.naics}`, quantity: l.amount, unit: l.currency }
+    // An energy line on a scope 3 service (water, say) the activity factors already count is not counted again.
+    if (energy.some((e) => e.bill_line_id === l.bill_line_id) && !uncounted.some((u) => u.bill_line_id === l.bill_line_id) && mine.size) continue
+    const what = { source_line_id: l.journal_line_id, bill_line_id: l.bill_line_id, bill_number: l.bill_number, line_no: l.line_no, activity: `spend:${naics}`, quantity: l.amount, unit: l.currency }
     if (l.currency !== 'USD') {
       uncounted.push({ ...what, reason: `in ${l.currency}: the spend factors are per US dollar, and these books keep no exchange rates` })
       continue
     }
-    const year = Number(l.posting_date.slice(0, 4))
-    const usd2022 = toUsd2022(money(l.amount)!, year, cpi)
-    if (!usd2022) {
-      uncounted.push({ ...what, reason: `no CPI-U annual average for ${year} in these books yet (BLS publishes a year's average in January)` })
-      continue
-    }
-    const factor = await spendFactor(conn, orgId, l.naics)
+    const factor = await spendFactor(conn, orgId, naics)
     if (!factor) {
-      uncounted.push({ ...what, reason: `NAICS ${l.naics} has no factor in EPA's supply chain set` })
+      uncounted.push({ ...what, reason: `NAICS ${naics} has no factor in EPA's supply chain set` })
       continue
     }
-    const kg = usd2022.times(factor.per_unit).toDecimalPlaces(3).times(l.credit ? -1 : 1)
+    const wanted = new Set<string>()
+    let missingYear: number | null = null
+    for (const p of l.months.filter((x) => range(x.month))) {
+      const year = Number(p.month.slice(0, 4))
+      const usd2022 = toUsd2022(money(p.amount)!, year, cpi)
+      if (!usd2022) { missingYear = year; continue }
+      wanted.add(p.month)
+      const done = mine.get(p.month)
+      if (done && Number(done.factor_id) === factor.factor_id && sameQty(usd2022, done.quantity) && !unledgered(l, done)) continue
+      if (done) takeBack(l, p.month, done, `Bill ${l.bill_number} line ${l.line_no}, ${p.month}: ${unledgered(l, done) && sameQty(usd2022, done.quantity) ? 'the bill is in the books now, posted again with its carbon entry' : 'counted by its service period'}, ${String(done.kg_co2e)} kg CO2e taken back`)
+      const kg = usd2022.times(factor.per_unit).toDecimalPlaces(3).times(l.credit ? -1 : 1)
+      const memo = `spend on NAICS ${naics}, bill ${l.bill_number} line ${l.line_no}, ${p.month}: ${p.amount} USD of ${year} = ${toDb(usd2022, 2)} 2022 USD (CPI-U ${toDb(cpi.get(2022)!, 3)}/${toDb(cpi.get(year)!, 3)}) x ${toDb(factor.per_unit, 6)} kg CO2e/USD (${factor.source}; AR5)`
+      postings.push({ line: l, month: p.month, factor, activity: `spend:${naics}`, qty: usd2022, kg, memo: memo.slice(0, 500) })
+    }
+    for (const [m, done] of mine) if (!wanted.has(m) && missingYear == null) takeBack(l, m, done, `Bill ${l.bill_number} line ${l.line_no}: counted by its service period, ${String(done.kg_co2e)} kg CO2e for ${m} taken back`)
+    if (missingYear != null && !wanted.size) {
+      uncounted.push({ ...what, reason: `no CPI-U annual average for ${missingYear} in these books yet (BLS publishes a year's average in January)` })
+      continue
+    }
     // A line the activity factors could not count is counted from its spend instead.
-    const i = uncounted.findIndex((u) => u.source_line_id === l.line_id)
-    if (i >= 0) uncounted.splice(i, 1)
-    spendPostings.push({
-      line: l,
-      factor,
-      usd2022,
-      kg,
-      memo: `spend on NAICS ${l.naics}, bill ${l.bill_number} line ${l.line_no}: ${l.amount} USD of ${year} = ${toDb(usd2022, 2)} 2022 USD (CPI-U ${toDb(cpi.get(2022)!, 3)}/${toDb(cpi.get(year)!, 3)}) x ${toDb(factor.per_unit, 6)} kg CO2e/USD (${factor.source}; AR5)`.slice(0, 500),
-    })
+    const i = uncounted.findIndex((u) => u.bill_line_id === l.bill_line_id && !u.activity.startsWith('spend:'))
+    if (i >= 0 && wanted.size) uncounted.splice(i, 1)
   }
-  const memo = (p: { line: SourceLine; factor: Factor }) =>
-    `${p.line.activity}, bill ${p.line.bill_number} line ${p.line.line_no}: ${p.line.quantity} ${p.line.unit} x ${toDb(p.factor.per_unit, 8)} kg CO2e/${p.factor.unit} (${p.factor.source}; ${GWP_AR6.source})`.slice(0, 500)
+
+  // The ledger: a carbon entry for what is in it (bills with a journal entry), none for activity kept elsewhere.
+  const onLedger = postings.filter((p) => p.line.entry_id != null && !p.kg.isZero())
+  const backOnLedger = reversals.filter((r) => r.ledgered && !r.kg.isZero())
   const entryLines: LineInput[] = [
-    ...postings.map((p) => ({ accountId: p.line.account_id, costCenterId: p.line.cost_center_id, kgCo2e: p.kg.toNumber(), memo: memo(p) })),
-    // Spend carbon goes where the spend went: its account, cost centre and job.
-    ...spendPostings.map((p) => ({ accountId: p.line.account_id, costCenterId: p.line.cost_center_id, jobId: p.line.job_id, kgCo2e: p.kg.toNumber(), memo: p.memo })),
-    ...reversals.map((r) => ({ accountId: r.line.account_id, costCenterId: r.line.cost_center_id, jobId: (r.line as { job_id?: number | null }).job_id ?? null, kgCo2e: r.kg.toNumber(), memo: r.memo })),
-  ].filter((l) => l.kgCo2e !== 0)
+    // Carbon goes where the bill line went: its account, cost centre and job.
+    ...onLedger.map((p) => ({ accountId: p.line.account_id, costCenterId: p.line.cost_center_id, jobId: p.line.job_id, kgCo2e: p.kg.toNumber(), memo: p.memo })),
+    ...backOnLedger.map((r) => ({ accountId: r.line.account_id, costCenterId: r.line.cost_center_id, jobId: r.line.job_id, kgCo2e: r.kg.toNumber(), memo: r.memo })),
+  ]
   const [run] = await conn.query(`INSERT INTO emission_runs (org_id, period_from, period_to, result, created_by) VALUES (?, ?, ?, '{}', ?)`, [orgId, b.period_from, b.period_to, userId])
   const runId = Number((run as any).insertId)
   let entryId: number | null = null
@@ -484,37 +434,26 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
     entryId = await postEntry(conn, orgId, { postingDate: b.period_to, memo: `Emissions, ${b.period_from} to ${b.period_to} (run ${runId})${reposted.length ? `: ${reposted.length} bill line${reposted.length === 1 ? '' : 's'} re-posted at the factor that now applies` : ''}`, lines: entryLines })
     lineIds = (await rowsOf(conn, `SELECT line_id FROM journal_lines WHERE entry_id = ? AND org_id = ? ORDER BY line_id`, [entryId, orgId])).map((r) => Number(r.line_id))
   }
-  // Reversed first: a line's new posting is its only live one (one live posting per line, migration 241).
+  // Reversed first: a line's new posting is its only live one for the month (one live posting per line and month).
   for (const r of reversals) await conn.query(`UPDATE emission_postings SET reversed_by_run_id = ? WHERE posting_id = ? AND org_id = ?`, [runId, r.posting_id, orgId])
   let i = 0
   for (const p of postings) {
-    const carbonLine = p.kg.isZero() ? null : lineIds[i++] ?? null
+    const carbonLine = p.line.entry_id != null && !p.kg.isZero() ? lineIds[i++] ?? null : null
     await conn.query(
-      `INSERT INTO emission_postings (org_id, run_id, source_line_id, factor_id, scope, scope3_category, activity, quantity, unit, kg_co2e, carbon_line_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [orgId, runId, p.line.line_id, p.factor.factor_id, p.factor.scope, p.factor.scope3_category, p.line.activity, toDb(p.qty, 6), p.factor.unit, toDb(p.kg, 3), carbonLine],
-    )
-  }
-  for (const p of spendPostings) {
-    const carbonLine = p.kg.isZero() ? null : lineIds[i++] ?? null
-    await conn.query(
-      `INSERT INTO emission_postings (org_id, run_id, source_line_id, factor_id, scope, scope3_category, activity, quantity, unit, kg_co2e, carbon_line_id)
-       VALUES (?, ?, ?, ?, 3, 1, ?, ?, 'USD2022', ?, ?)`,
-      [orgId, runId, p.line.line_id, p.factor.factor_id, `spend:${p.line.naics}`, toDb(p.usd2022, 6), toDb(p.kg, 3), carbonLine],
+      `INSERT INTO emission_postings (org_id, run_id, source_line_id, bill_line_id, period_month, factor_id, scope, scope3_category, activity, quantity, unit, kg_co2e, carbon_line_id)
+       VALUES (?, ?, ?, ?, ?::date, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [orgId, runId, p.line.journal_line_id, p.line.bill_line_id, `${p.month}-01`, p.factor.factor_id, p.factor.scope, p.factor.scope3_category, p.activity, toDb(p.qty, 6), p.factor.unit, toDb(p.kg, 3), carbonLine],
     )
   }
   const byScope = new Map<string, Money>()
-  for (const p of [...postings, ...spendPostings]) {
+  for (const p of postings) {
     const k = p.factor.scope === 3 ? `3.${p.factor.scope3_category}` : String(p.factor.scope)
     byScope.set(k, (byScope.get(k) ?? money(0)!).plus(p.kg))
   }
   const result = {
-    posted: [
-      ...postings.map((p) => ({ source_line_id: p.line.line_id, activity: p.line.activity, scope: p.factor.scope, quantity: toDb(p.qty, 6), unit: p.factor.unit, factor_id: p.factor.factor_id, kg_co2e: toDb(p.kg, 3) })),
-      ...spendPostings.map((p) => ({ source_line_id: p.line.line_id, activity: `spend:${p.line.naics}`, scope: 3, quantity: toDb(p.usd2022, 6), unit: 'USD2022', factor_id: p.factor.factor_id, kg_co2e: toDb(p.kg, 3) })),
-    ],
+    posted: postings.map((p) => ({ source_line_id: p.line.journal_line_id, bill_line_id: p.line.bill_line_id, month: p.month, activity: p.activity, scope: p.factor.scope, quantity: toDb(p.qty, 6), unit: p.factor.unit, factor_id: p.factor.factor_id, kg_co2e: toDb(p.kg, 3) })),
     by_scope: Object.fromEntries([...byScope.entries()].map(([k, v]) => [k, toDb(v, 3)])),
-    reversed: reversals.map((r) => ({ source_line_id: r.line.line_id, kg_co2e: toDb(r.kg, 3) })),
+    reversed: reversals.map((r) => ({ source_line_id: r.line.journal_line_id, bill_line_id: r.line.bill_line_id, month: r.month, kg_co2e: toDb(r.kg, 3) })),
     reposted,
     as_entered: asEntered,
     uncounted,
@@ -524,20 +463,34 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
 }
 
 /**
+ * The calendar years a facility's bills count in: every year a service period reaches (or the bill date's, with none),
+ * and every year a live posting counts in (so a share moved out of a year is taken back).
+ */
+export async function facilityYears(conn: Conn, orgId: number, facilityId: number | null): Promise<number[]> {
+  const rows = await rowsOf(
+    conn,
+    `SELECT DISTINCT y FROM (
+       SELECT generate_series(extract(year FROM coalesce(b.service_start, b.bill_date))::int, extract(year FROM coalesce(b.service_end, b.bill_date))::int) AS y
+         FROM bills b JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
+        WHERE b.org_id = ? AND (?::integer IS NULL OR m.facility_id = ?::integer)
+       UNION
+       SELECT extract(year FROM p.period_month)::int FROM emission_postings p
+         JOIN bill_lines bl ON bl.bill_line_id = p.bill_line_id AND bl.org_id = p.org_id
+         JOIN bills b ON b.bill_id = bl.bill_id AND b.org_id = bl.org_id
+         JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
+        WHERE p.org_id = ? AND p.reversed_by_run_id IS NULL AND (?::integer IS NULL OR m.facility_id = ?::integer)) t ORDER BY y`,
+    [orgId, facilityId, facilityId, orgId, facilityId, facilityId],
+  )
+  return rows.map((r) => Number(r.y))
+}
+
+/**
  * FB-1: after a site's grid region changes, every year the site has energy bills in is run again: lines waiting for a
  * factor are counted, and lines posted at the old region's factor are taken back and posted at the new one. `also` adds
  * years to run (the workspace's site year). One run a year, oldest first; repeat-safe.
  */
 export async function runFacilityYears(conn: Conn, orgId: number, userId: number, facilityId: number, also: number[] = []) {
-  const years = new Set<number>(also)
-  for (const r of await rowsOf(
-    conn,
-    `SELECT DISTINCT EXTRACT(YEAR FROM e.posting_date)::int AS y FROM bills b
-       JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
-       JOIN journal_entries e ON e.entry_id = b.entry_id AND e.org_id = b.org_id
-      WHERE b.org_id = ? AND m.facility_id = ?`,
-    [orgId, facilityId],
-  )) years.add(Number(r.y))
+  const years = new Set<number>([...also, ...(await facilityYears(conn, orgId, facilityId))])
   const runs = []
   for (const y of [...years].sort()) runs.push(await runEmissions(conn, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` }))
   return runs
@@ -719,22 +672,33 @@ export async function facilityInventory(conn: Conn, orgId: number, q: { from: st
   const fac = q.facility_id ?? null
   // The residual mix is reference data; books that ran their emissions before it existed get it here.
   await seedFactors(conn, orgId)
+  // PER-2: what counts in the period's months, by the site of the bill's meter (or of the line's cost centre).
   const posted = await rowsOf(
     conn,
-    `SELECT jl.facility_id, p.scope, p.scope3_category, p.activity, p.unit, SUM(p.quantity) AS quantity, SUM(p.kg_co2e) AS kg
-       FROM emission_postings p JOIN journal_lines jl ON jl.line_id = p.source_line_id AND jl.org_id = p.org_id
-       JOIN journal_entries e ON e.entry_id = jl.entry_id AND e.org_id = jl.org_id
-      WHERE p.org_id = ? AND p.reversed_by_run_id IS NULL AND e.posting_date BETWEEN ?::date AND ?::date AND (?::integer IS NULL OR jl.facility_id = ?::integer)
-      GROUP BY jl.facility_id, p.scope, p.scope3_category, p.activity, p.unit ORDER BY jl.facility_id, p.scope, p.activity`,
+    `SELECT coalesce(m.facility_id, cc.facility_id) AS facility_id, p.scope, p.scope3_category, p.activity, p.unit, SUM(p.quantity) AS quantity, SUM(p.kg_co2e) AS kg
+       FROM emission_postings p
+       JOIN bill_lines bl ON bl.bill_line_id = p.bill_line_id AND bl.org_id = p.org_id
+       JOIN bills b ON b.bill_id = bl.bill_id AND b.org_id = bl.org_id
+       LEFT JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
+       LEFT JOIN cost_centers cc ON cc.cost_center_id = bl.cost_center_id AND cc.org_id = bl.org_id
+      WHERE p.org_id = ? AND p.reversed_by_run_id IS NULL AND p.period_month BETWEEN date_trunc('month', ?::date)::date AND ?::date
+        AND (?::integer IS NULL OR coalesce(m.facility_id, cc.facility_id) = ?::integer)
+      GROUP BY 1, p.scope, p.scope3_category, p.activity, p.unit ORDER BY 1, p.scope, p.activity`,
     [orgId, q.from, q.to, fac, fac],
   )
-  const lines = (await energyLines(conn, orgId, q.from, q.to)).filter((l) => !l.is_void && (fac === null || l.facility_id === fac))
-  const postedIds = new Set(
-    (await rowsOf(conn, `SELECT source_line_id FROM emission_postings WHERE org_id = ? AND reversed_by_run_id IS NULL AND source_line_id = ANY(?::integer[])`, [orgId, lines.map((l) => l.line_id)])).map((r) => Number(r.source_line_id)),
+  const inPeriod = (m: string) => inRange(m, q.from, q.to)
+  const lines = (await activityLines(conn, orgId, { from: q.from, to: q.to, energy: true, metered: true })).filter((l) => !l.is_void && (fac === null || l.facility_id === fac))
+  const postedMonths = new Set(
+    (await rowsOf(conn, `SELECT bill_line_id, to_char(period_month, 'YYYY-MM') AS month FROM emission_postings WHERE org_id = ? AND reversed_by_run_id IS NULL AND bill_line_id = ANY(?::integer[])`, [orgId, lines.map((l) => l.bill_line_id)])).map((r) => `${r.bill_line_id}|${r.month}`),
   )
   const all = await factors(conn, orgId)
-  const entered = lines.filter((l) => l.entered_kg !== null)
-  const waiting = lines.filter((l) => l.entered_kg === null && !postedIds.has(l.line_id))
+  // Kg entered on a line count in its months as its quantity does.
+  const entered = lines.filter((l) => l.entered_kg !== null).map((l) => ({ ...l, credit: l.credit, activity: l.service_kind!, entered_kg: l.months.filter((p) => inPeriod(p.month)).reduce((t, p) => t.plus(money(p.entered_kg!)!), money(0)!).toString() }))
+  const waiting = lines
+    .filter((l) => l.entered_kg === null)
+    .map((l) => ({ l, parts: l.months.filter((p) => inPeriod(p.month) && !postedMonths.has(`${l.bill_line_id}|${p.month}`)) }))
+    .filter((x) => x.parts.length)
+    .map(({ l, parts }) => ({ activity: l.service_kind!, region: l.region, unit: l.unit!, day: countedOn(l, parts[0].month), bill_number: l.bill_number, line_no: l.line_no, quantity: toDb(parts.reduce((t, p) => t.plus(money(p.quantity!)!), money(0)!), 6)!.replace(/\.?0+$/, '') }))
   const receipts = await rowsOf(
     conn,
     `SELECT c.facility_id, SUM(m.kg_co2e) AS kg, SUM(m.uncounted_quantity) AS uncounted, COUNT(*) FILTER (WHERE m.kg_co2e IS NULL)::int AS uncounted_moves
@@ -796,7 +760,7 @@ export async function facilityInventory(conn: Conn, orgId: number, q: { from: st
     // Never zero: what has no carbon behind it, and why.
     uncounted: [
       ...waiting.map((l) => {
-        const got = pick(all, { activity: l.activity, region: l.region, unit: l.unit, day: l.posting_date })
+        const got = pick(all, { activity: l.activity, region: l.region, unit: l.unit, day: l.day })
         return { what: `${l.activity}, bill ${l.bill_number} line ${l.line_no}`, quantity: l.quantity, unit: l.unit, reason: 'reason' in got ? got.reason : 'not posted yet: run the emissions for its period' }
       }),
       ...receipts.filter((r) => Number(r.uncounted_moves) > 0).map((r) => ({ what: `stock received at facility ${r.facility_id}`, quantity: toDb(kg(r.uncounted), 6)!, unit: 'stock units', reason: 'received with no carbon figure (scope 3, category 1)' })),

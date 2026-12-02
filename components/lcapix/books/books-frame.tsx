@@ -10,6 +10,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Callout, ErrorCard, PageHeader } from '@/components/lcapix/ds'
 import { useBooksApi } from './use-books-api'
+import { isBooksPlace } from '@/components/lcapix/workspace/places'
 
 /** The ERP the company keeps its books in, inside the /w frame (null: kept here). V2's action forms read it. */
 export const BooksErpContext = createContext<string | null>(null)
@@ -87,9 +88,17 @@ export function BooksFrame({
   const inW = pathname.startsWith('/w/')
   const settings = useBooksApi<{ settings: { books_kept_in: string; books_erp: string | null } }>(inW ? '/api/books/settings' : null)
   const erp = settings.data?.settings?.books_kept_in === 'erp' ? settings.data.settings.books_erp : null
+  // ACT-1: a ledger page opened by its address while the books are kept elsewhere says so, and where to turn them on
+  // (only the ledger's own places: Site's Carbon or Stock are not the ledger).
+  const elsewhere = settings.data?.settings?.books_kept_in === 'elsewhere' && isBooksPlace(pathname)
   return (
     <BooksErpContext.Provider value={erp}>
       <PageHeader title={title} meta={meta} actions={actions} breadcrumb={inW ? undefined : <Link href="/books">Books</Link>} />
+      {elsewhere ? (
+        <div className="ds-content" style={{ paddingBottom: 0 }}>
+          <Callout>The company keeps its books outside LCAPIX, so this ledger page is hidden. Bills and invoices are counted as activity by their service period. To keep the books here, turn it on in <Link href="/w/settings">Settings</Link>.</Callout>
+        </div>
+      ) : null}
       {erp ? (
         <div className="ds-content" style={{ paddingBottom: 0 }}>
           <Callout>The books are kept in {erp}. Entries, accounts, bank, payments, opening balances and the period close are changed there and read here.</Callout>

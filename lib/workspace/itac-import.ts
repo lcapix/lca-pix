@@ -18,6 +18,7 @@ import { addParty } from '@/lib/ledger/payables'
 import { enterUtilityBill } from '@/lib/ledger/utility-bills'
 import { loadItac } from '@/lib/projects/initiatives'
 import { runEmissions } from '@/lib/carbon/emissions'
+import { keepsLedger } from '@/lib/ledger/settings'
 import type { ItacRecord } from './itac'
 
 type Conn = PoolConnection
@@ -58,12 +59,14 @@ export async function importItac(conn: Conn, orgId: number, userId: number, rec:
     return Number(((await conn.query(`INSERT INTO meters (org_id, facility_id, service_kind, unit) VALUES (?, ?, ?, ?)`, [orgId, facilityId, kind, unit]))[0] as any).insertId)
   }
   const stream = (code: string) => rec.streams.find((s) => s.code === code)
+  // ACT-1: kept elsewhere, the year's bills are activity with no journal entry (the recommendations' actuals stay V2's).
+  const ledger = await keepsLedger(c, orgId)
   const bill = (service: string, lines: any[], meterId: number) => enterUtilityBill(c, orgId, userId, {
     vendor_id: vendor, meter_id: meterId, bill_number: `${plant} FY${year} ${service}`.slice(0, 60), bill_date: `${year}-12-31`,
     service_start: `${year}-01-01`, service_end: `${year}-12-31`, document_id: documentId,
     memo: `DOE ITAC ${plant} FY${year}: the year's ${service} as the record states it (it holds no monthly bills)`.slice(0, 500),
     lines,
-  })
+  }, { ledger })
 
   const bills: number[] = []
   const used = new Set<string>()

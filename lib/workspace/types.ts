@@ -91,6 +91,11 @@ export interface Workspace {
    * changed only through the facility route (POST /site/facility), never written by persist.
    */
   facility?: { id: number; name: string; region: string | null }
+  /**
+   * ACT-1: where the company keeps its books. 'elsewhere' (an accountant, QuickBooks, a spreadsheet, or none): bills are
+   * activity with no journal entry and the ledger's places are hidden. Read on every load, changed in Settings.
+   */
+  books?: 'lcapix' | 'erp' | 'elsewhere'
   /** Intake's per-layout answers (AnswerMemory), keyed company|layout|code. */
   memory: Record<string, string>
 }

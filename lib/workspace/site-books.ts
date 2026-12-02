@@ -17,6 +17,8 @@ import { facilityInventory } from '@/lib/carbon/emissions'
 import { facilityBenchmark } from '@/lib/checks/benchmarks'
 import type { ItacFact, ItacRecord, ItacStream } from './itac'
 import type { SiteBill } from '@/lib/checks/verdict'
+import { activityLines, inRange, meterConventions, type ActivityLine } from '@/lib/activity/bills'
+import { money, toDb, type Money } from '@/lib/exact-money'
 
 type Conn = PoolConnection
 
@@ -87,9 +89,12 @@ export async function periodBills(conn: Conn, orgId: number, from: string, to: s
       ORDER BY b.meter_id, b.service_start NULLS LAST, b.bill_id`,
     [orgId, to, from, from, to],
   )
+  // PER-2: whether each meter's bills share their boundary day is read over all its bills, not only this period's.
+  const shares = await meterConventions(conn as any, orgId, [...new Set(rows.map((r) => Number(r.meter_id)))])
   return rows.map((r) => ({
     id: Number(r.bill_id), number: String(r.bill_number ?? r.bill_id), meter: Number(r.meter_id), service: String(r.service_kind), billDate: String(r.bill_date),
     start: r.ss ?? null, end: r.se ?? null, quantity: r.quantity ?? null, unit: r.unit ?? null, total: String(r.total),
+    endExclusive: shares.get(Number(r.meter_id)) === true,
   }))
 }
 
@@ -108,12 +113,17 @@ export function chargeLabel(service: string, charge: string): string {
   return `${s} ${CHARGE[charge] ?? words(charge)}`
 }
 
+/** PER-2: each bill with every calendar year its service period reaches (its bill date's, with none). */
+const BILL_YEARS = `SELECT b.bill_id, b.meter_id, generate_series(extract(year FROM coalesce(b.service_start, b.bill_date))::int,
+                                                  extract(year FROM coalesce(b.service_end, b.bill_date))::int) AS y
+                      FROM bills b WHERE b.org_id = ? AND NOT b.is_void`
+
 /**
- * The year the site's utility bills cover: the latest, unless it is plainly partial: fewer bills than the year before it
- * (a log of a year's bills whose last one is dated in January makes a next year of one bill). Null with no bills.
+ * The year the site's utility bills cover: the latest, unless it is plainly partial: fewer bills reach it than the year
+ * before (a log of 2024's bills whose last runs to 23 January 2025 reaches 2025 with one bill). Null with no bills.
  */
 export async function billsYear(conn: Conn, orgId: number): Promise<number | null> {
-  const years = await q(conn, `SELECT extract(year FROM bill_date)::int AS y, count(*)::int AS n FROM bills WHERE org_id = ? AND meter_id IS NOT NULL AND NOT is_void GROUP BY 1 ORDER BY 1 DESC LIMIT 2`, [orgId])
+  const years = await q(conn, `SELECT y, count(*)::int AS n FROM (${BILL_YEARS}) t WHERE meter_id IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT 2`, [orgId])
   const [last, before] = years.map((r) => ({ y: Number(r.y), n: Number(r.n) }))
   return !last ? null : before && before.y === last.y - 1 && before.n > last.n ? before.y : last.y
 }
@@ -122,7 +132,7 @@ export async function billsYear(conn: Conn, orgId: number): Promise<number | nul
 export async function recordYears(conn: Conn, orgId: number): Promise<number[]> {
   const rows = await q(
     conn,
-    `SELECT y FROM (SELECT extract(year FROM bill_date)::int AS y FROM bills WHERE org_id = ? AND NOT is_void
+    `SELECT y FROM (SELECT y FROM (${BILL_YEARS}) b
                     UNION SELECT extract(year FROM posting_date)::int FROM journal_entries WHERE org_id = ?) t ORDER BY y DESC`,
     [orgId, orgId],
   )
@@ -138,18 +148,41 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
   if (covered == null) return null
   const year = chosen ?? covered
   const from = `${year}-01-01`, to = `${year}-12-31`
-  const rows = await q(
-    conn,
-    `SELECT m.service_kind, coalesce(l.charge_type, 'other') AS charge_type, sum(l.amount)::text AS amount, round(sum(l.quantity)::numeric, 6)::text AS quantity, max(l.unit) AS unit,
-            count(DISTINCT b.bill_id)::int AS bills, min(split_part(coalesce(l.description, '') COLLATE "C", ' (', 1)) AS what,
-            min(split_part(split_part(coalesce(l.description, '') COLLATE "C", ' (', 2), ' row ', 1)) AS src, count(DISTINCT split_part(coalesce(l.description, '') COLLATE "C", ' (', 1))::int AS kinds
-       FROM bills b JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
-       JOIN bill_lines l ON l.bill_id = b.bill_id AND l.org_id = b.org_id
-      WHERE b.org_id = ? AND NOT b.is_void AND b.bill_date BETWEEN ?::date AND ?::date
-      GROUP BY 1, 2 ORDER BY 1, 2`,
-    [orgId, from, to],
-  )
-  const [{ n: bills }] = await q(conn, `SELECT count(*)::int AS n FROM bills WHERE org_id = ? AND meter_id IS NOT NULL AND NOT is_void AND bill_date BETWEEN ?::date AND ?::date`, [orgId, from, to])
+  // PER-2: the year's part of each bill line, by its service period split by days (lib/activity/split.ts): an amount to
+  // the cent and a quantity to six places, the last month taking what rounding left. A demand line's quantity is the
+  // bill's peak kW, which is not split: it is read whole in the month most of the bill's days fall in.
+  const lines = (await activityLines(conn as any, orgId, { from, to, metered: true })).filter((l) => !l.is_void)
+  const inYear = (m: string) => inRange(m, from, to)
+  const share = (l: ActivityLine) => {
+    const months = l.months.filter((m) => inYear(m.month))
+    const amount = months.reduce((a, m) => a.plus(money(m.amount)!), money(0)!)
+    const quantity = l.quantity == null ? null
+      : l.charge_type === 'demand' ? (inYear(l.main_month) ? money(l.quantity)! : null)
+      : months.reduce((a, m) => a.plus(money(m.quantity!)!), money(0)!)
+    return { amount, quantity }
+  }
+  type Group = { service: string; charge: string; amount: Money; quantity: Money | null; unit: string | null; bills: Set<number>; heads: Set<string>; src: string | null }
+  const groups = new Map<string, Group>()
+  for (const l of lines) {
+    const service = l.service_kind ?? 'other', charge = l.charge_type
+    const g = groups.get(`${service}|${charge}`) ?? { service, charge, amount: money(0)!, quantity: null, unit: null, bills: new Set<number>(), heads: new Set<string>(), src: null }
+    const p = share(l)
+    g.amount = g.amount.plus(p.amount)
+    if (p.quantity) g.quantity = (g.quantity ?? money(0)!).plus(p.quantity)
+    if (l.unit && (!g.unit || l.unit > g.unit)) g.unit = l.unit
+    g.bills.add(l.bill_id)
+    // Where the charge was read: the column its lines name, and the file, without any one row's number.
+    const d = l.description ?? ''
+    g.heads.add(d.split(' (')[0])
+    const src = (d.split(' (')[1] ?? '').split(' row ')[0]
+    if (g.src === null || src < g.src) g.src = src
+    groups.set(`${service}|${charge}`, g)
+  }
+  const rows = [...groups.values()].sort((a, b) => (a.service === b.service ? (a.charge < b.charge ? -1 : 1) : a.service < b.service ? -1 : 1)).map((g) => ({
+    service_kind: g.service, charge_type: g.charge, amount: toDb(g.amount, 2)!, quantity: g.quantity ? toDb(g.quantity, 6) : null, unit: g.unit,
+    bills: g.bills.size, what: [...g.heads].sort()[0] || null, src: g.src || null, kinds: g.heads.size,
+  }))
+  const bills = new Set(lines.map((l) => l.bill_id)).size
   // Each charge type is its own row, named from its type and traced to its own bill lines (SITE-4); the streams the
   // what-ifs and the forecast price (EC, ED, EF, E2) add the same rows up, each cell listing every part it holds.
   const charges: SiteCharge[] = []
@@ -160,7 +193,7 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
     const what = r.what ? String(r.what).replace(/\)$/, '') : `${r.service_kind} ${r.charge_type}`
     const src = r.src ? String(r.src).replace(/\)$/, '') : ''
     const n = Number(r.bills)
-    const cell = `${n} ${n === 1 ? 'bill' : 'bills'} of ${year}: ${what}${Number(r.kinds) > 1 ? ' and others' : ''}${src && !what.includes(src) ? `, ${src}` : ''}`
+    const cell = `${n} ${n === 1 ? 'bill' : 'bills'}, their days in ${year}: ${what}${Number(r.kinds) > 1 ? ' and others' : ''}${src && !what.includes(src) ? `, ${src}` : ''}`
     charges.push({ service: r.service_kind, charge: r.charge_type, label, cost: Number(r.amount).toFixed(2), quantity: r.quantity, unit: r.quantity != null ? r.unit : null, bills: Number(r.bills), cell })
     const code = CODE[r.service_kind]?.[r.charge_type] ?? `${r.service_kind}:${r.charge_type}`
     const s = byCode.get(code) ?? { code, label: LABEL[code] ?? label, costCents: 0, costCell: '', usage: null, usageUnit: null, usageCell: null }
@@ -175,16 +208,15 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
     s.costCell = s.costCell ? `${s.costCell}; ${label}: ${cell}` : `${label}: ${cell}`
     byCode.set(code, s)
   }
-  // Demand by month: a bill's demand line is its month's peak; a month with two bills keeps the higher.
-  const peaks = await q(
-    conn,
-    `SELECT to_char(b.bill_date, 'YYYY-MM') AS month, max(l.quantity) AS kw, max(l.unit) AS unit
-       FROM bills b JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
-       JOIN bill_lines l ON l.bill_id = b.bill_id AND l.org_id = b.org_id
-      WHERE b.org_id = ? AND NOT b.is_void AND b.bill_date BETWEEN ?::date AND ?::date AND m.service_kind = 'electricity' AND l.charge_type = 'demand' AND l.quantity IS NOT NULL
-      GROUP BY 1 ORDER BY 1`,
-    [orgId, from, to],
-  )
+  // Demand by month: a bill's demand line is the peak of the month most of its days fall in; a month two bills peak in
+  // keeps the higher.
+  const peakOf = new Map<string, { kw: Money; unit: string | null }>()
+  for (const l of lines) {
+    if (l.service_kind !== 'electricity' || l.charge_type !== 'demand' || l.quantity == null || !inYear(l.main_month)) continue
+    const was = peakOf.get(l.main_month), kw = money(l.quantity)!
+    peakOf.set(l.main_month, { kw: was && was.kw.gt(kw) ? was.kw : kw, unit: was && was.unit && l.unit && was.unit > l.unit ? was.unit : l.unit })
+  }
+  const peaks = [...peakOf.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([month, p]) => ({ month, kw: toDb(p.kw, 6)!, unit: p.unit }))
   const ed = byCode.get('ED')
   let demand: SiteDemand | null = null
   if (peaks.length && peaks.every((p) => p.unit === 'kW')) {
@@ -198,14 +230,17 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
   // The year's other records, counted from the company's own tables (SITE-6).
   const [counts] = await q(
     conn,
-    `SELECT (SELECT coalesce(array_agg(DISTINCT to_char(bill_date, 'YYYY-MM') ORDER BY to_char(bill_date, 'YYYY-MM')), '{}') FROM bills WHERE org_id = ? AND meter_id IS NOT NULL AND NOT is_void AND bill_date BETWEEN ?::date AND ?::date) AS months,
-            (SELECT count(*)::int FROM bills WHERE org_id = ? AND meter_id IS NULL AND NOT is_void AND bill_date BETWEEN ?::date AND ?::date) AS purchases,
+    `SELECT (SELECT count(*)::int FROM bills WHERE org_id = ? AND meter_id IS NULL AND NOT is_void
+                AND (CASE WHEN service_start IS NOT NULL AND service_end IS NOT NULL THEN service_start <= ?::date AND service_end >= ?::date
+                          ELSE bill_date BETWEEN ?::date AND ?::date END)) AS purchases,
             (SELECT count(*)::int FROM payroll_runs WHERE org_id = ? AND pay_date BETWEEN ?::date AND ?::date) AS payroll,
             (SELECT count(*)::int FROM job_hours WHERE org_id = ? AND work_date BETWEEN ?::date AND ?::date) AS hours,
             (SELECT count(*)::int FROM waste_manifests WHERE org_id = ? AND shipped_on BETWEEN ?::date AND ?::date) AS waste`,
-    [orgId, from, to, orgId, from, to, orgId, from, to, orgId, from, to, orgId, from, to],
+    [orgId, to, from, from, to, orgId, from, to, orgId, from, to, orgId, from, to],
   )
-  const records: SiteRecords = { billMonths: (counts?.months ?? []).map(String), purchases: Number(counts?.purchases ?? 0), payroll: Number(counts?.payroll ?? 0), hoursLogged: Number(counts?.hours ?? 0), wasteManifests: Number(counts?.waste ?? 0) }
+  // The months of the year the meters' bills cover (days of a service period in them).
+  const billMonths = [...new Set(lines.flatMap((l) => l.months.filter((m) => inYear(m.month)).map((m) => m.month)))].sort()
+  const records: SiteRecords = { billMonths, purchases: Number(counts?.purchases ?? 0), payroll: Number(counts?.payroll ?? 0), hoursLogged: Number(counts?.hours ?? 0), wasteManifests: Number(counts?.waste ?? 0) }
   const [facility] = await q(conn, `SELECT facility_id, facility_name, naics_code, region_code FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
   const fact = (value: number | string | null, unit = ''): ItacFact => ({ value, unit, cell: 'not in the books' })
   const plant: ItacRecord['plant'] = evidence?.plant ?? {
@@ -213,7 +248,7 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
     salesCents: fact(null), employees: fact(null), plantAreaSqFt: fact(null), productionLevel: fact(null), productionHours: fact(null),
   }
   const record: ItacRecord = {
-    source: { name: 'Books: posted utility bills', url: '', file: evidence ? `${evidence.source.file}, entered as ${bills} utility bill(s)` : `${bills} utility bill(s) of ${year}` },
+    source: { name: 'Books: posted utility bills', url: '', file: evidence ? `${evidence.source.file}, entered as ${bills} utility bill(s)` : `${bills} utility bill(s), their days in ${year}` },
     plant: { ...plant, fiscalYear: { ...plant.fiscalYear, value: year } },
     streams: [...byCode.values()],
     recommendations: evidence?.recommendations ?? [],
@@ -234,15 +269,18 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
   // The company view: every facility with bills in the year, its own figures and its peers (V2's benchmark; the plant's
   // production hours from the ITAC record when there is one, for kWh per production hour).
   const facilities: SiteFacility[] = []
-  for (const fx of await q(
-    conn,
-    `SELECT f.facility_id, f.facility_name, f.naics_code, f.region_code, count(DISTINCT b.bill_id)::int AS bills, sum(b.total)::text AS cost
-       FROM facilities f JOIN meters m ON m.facility_id = f.facility_id AND m.org_id = f.org_id
-       JOIN bills b ON b.meter_id = m.meter_id AND b.org_id = m.org_id
-      WHERE f.org_id = ? AND NOT b.is_void AND b.bill_date BETWEEN ?::date AND ?::date
-      GROUP BY f.facility_id ORDER BY f.facility_id`,
-    [orgId, from, to],
-  )) {
+  const byFacility = new Map<number, { bills: Set<number>; cost: Money }>()
+  for (const l of lines) {
+    if (l.facility_id == null) continue
+    const f = byFacility.get(l.facility_id) ?? { bills: new Set<number>(), cost: money(0)! }
+    f.bills.add(l.bill_id); f.cost = f.cost.plus(share(l).amount)
+    byFacility.set(l.facility_id, f)
+  }
+  const facRows = byFacility.size
+    ? await q(conn, `SELECT facility_id, facility_name, naics_code, region_code FROM facilities WHERE org_id = ? AND facility_id = ANY(?::integer[]) ORDER BY facility_id`, [orgId, [...byFacility.keys()]])
+    : []
+  for (const f of facRows) {
+    const fx = { ...f, bills: byFacility.get(Number(f.facility_id))!.bills.size, cost: toDb(byFacility.get(Number(f.facility_id))!.cost, 2) }
     const one = await facilityInventory(conn as any, orgId, { from, to, facility_id: Number(fx.facility_id) })
     const hours = evidence ? Number(evidence.plant.productionHours.value) || null : null
     facilities.push({

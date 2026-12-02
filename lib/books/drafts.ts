@@ -474,7 +474,7 @@ export async function editDraft(conn: Conn, orgId: number, userId: number, draft
  * utility bill through enterUtilityBill, in this transaction, and the draft
  * is marked approved with it. A second approval is refused.
  */
-export async function approveDraft(conn: Conn, orgId: number, userId: number, draftId: number): Promise<{ draft: DraftRow; posted_id: number }> {
+export async function approveDraft(conn: Conn, orgId: number, userId: number, draftId: number, how: { ledger?: boolean } = {}): Promise<{ draft: DraftRow; posted_id: number }> {
   const row = await lockHeld(conn, orgId, draftId)
   if (!row) throw new BooksError('Draft not found')
   if (row.becomes !== 'bill' && row.becomes !== 'credit_memo' && row.becomes !== 'utility_bill') {
@@ -517,7 +517,7 @@ export async function approveDraft(conn: Conn, orgId: number, userId: number, dr
         ...(l.account_id == null ? {} : { account_id: Number(l.account_id) }),
         cost_center_id: num(l.cost_center_id),
       })),
-    })
+    }, how)
   } else {
     if (lines.some((l) => l.account_id == null)) throw new BooksError('A line is missing its account or its amount.')
     postedId = await enterBill(conn, orgId, userId, {
@@ -539,7 +539,7 @@ export async function approveDraft(conn: Conn, orgId: number, userId: number, dr
         unit: l.quantity === null ? null : l.unit ?? null,
         kg_co2e: num(l.kg_co2e),
       })),
-    })
+    }, undefined, undefined, how)
   }
   await conn.query(
     `UPDATE document_drafts SET status = 'approved', decided_by = ?, decided_at = now(), posted_id = ? WHERE org_id = ? AND draft_id = ?`,

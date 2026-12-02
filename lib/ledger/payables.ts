@@ -8,7 +8,7 @@
 
 import { z } from 'zod'
 import { money, sum, toDb, type Money } from '@/lib/exact-money'
-import { BooksError, cents, orgCurrency, postEntry, reverseEntry, type Conn, type LineInput } from './books'
+import { BooksError, cents, fiscalYearOf, openFiscalYear, orgCurrency, postEntry, reverseEntry, type Conn, type LineInput } from './books'
 import { taxDue } from './tax'
 import { budgetCheck, type BudgetFinding } from '@/lib/projects/initiatives'
 
@@ -218,13 +218,18 @@ export async function enterBill(
   utility?: UtilityFields,
   /** Budget findings that warn (a stop refuses the bill), for the caller to show. */
   out?: { findings: BudgetFinding[] },
+  /**
+   * ACT-1: false records the bill as activity with no journal entry (a company that keeps its books elsewhere); the
+   * ledger's own routes always post one.
+   */
+  how: { ledger?: boolean } = {},
 ): Promise<number> {
+  const ledger = how.ledger !== false
   const kind = b.kind ?? 'bill'
   const currency = b.currency ?? (await orgCurrency(conn, orgId))
   const { lines, total } = totalOf(b.lines)
   const dup = await duplicateBill(conn, orgId, { ...b, kind }, total)
   if (dup) throw new DuplicateDocument({ bill_id: Number(dup.bill_id), bill_date: dup.bill_date, total: toDb(money(dup.total), 2)! })
-  const control = await controlAccount(conn, orgId, 'payable')
   const ref = `${kind === 'bill' ? 'Bill' : 'Credit memo'} ${b.bill_number}`
   // A line against a purchase order takes the order's initiative; the order is the vendor's, open, in this currency.
   const poLines = b.lines.filter((l) => l.po_line_id != null).map((l) => Number(l.po_line_id))
@@ -250,13 +255,15 @@ export async function enterBill(
       return { ...l, initiative_id: l.initiative_id ?? (o && o.initiative_id !== null ? Number(o.initiative_id) : null) }
     }),
   }
-  const entryId = await postEntry(conn, orgId, {
-    postingDate: b.bill_date,
-    memo: `${ref}${b.memo ? `: ${b.memo}` : ''}`.slice(0, 500),
-    documentId: b.document_id ?? null,
-    lines: documentEntryLines('payable', kind === 'credit_memo', control, currency, ref,
-      b.lines.map((l, i) => ({ ...l, money: lines[i].money })), total),
-  })
+  const entryId = ledger
+    ? await postEntry(conn, orgId, {
+        postingDate: b.bill_date,
+        memo: `${ref}${b.memo ? `: ${b.memo}` : ''}`.slice(0, 500),
+        documentId: b.document_id ?? null,
+        lines: documentEntryLines('payable', kind === 'credit_memo', await controlAccount(conn, orgId, 'payable'), currency, ref,
+          b.lines.map((l, i) => ({ ...l, money: lines[i].money })), total),
+      })
+    : null
   const [r] = await conn.query(
     `INSERT INTO bills (org_id, vendor_id, kind, bill_number, bill_date, due_date, currency, total, applies_to_bill_id, document_id, entry_id, memo, created_by,
                         meter_id, service_start, service_end, estimated_read)
@@ -284,6 +291,51 @@ export async function enterBill(
     }
   }
   return billId
+}
+
+/**
+ * ACT-1: the books turned on in LCAPIX. Each confirmed bill kept as activity (no journal entry, not void) is entered in
+ * the ledger on its bill date, as it would have been had the books been kept here when it came in. Returns their ids.
+ */
+export async function ledgerActivity(conn: Conn, orgId: number): Promise<number[]> {
+  const bills = await rowsOf(
+    conn,
+    `SELECT bill_id, kind, bill_number, bill_date::text AS bill_date, currency, document_id, memo FROM bills
+      WHERE org_id = ? AND entry_id IS NULL AND NOT is_void ORDER BY bill_date, bill_id`,
+    [orgId],
+  )
+  if (!bills.length) return []
+  const control = await controlAccount(conn, orgId, 'payable')
+  for (const b of bills) {
+    await openFiscalYear(conn, orgId, await fiscalYearOf(conn, orgId, new Date(`${b.bill_date}T12:00:00Z`)))
+    const lines = (await rowsOf(
+      conn,
+      `SELECT account_id, cost_center_id, job_id, initiative_id, description, amount::text AS amount, quantity::text AS quantity, unit, kg_co2e::text AS kg_co2e
+         FROM bill_lines WHERE org_id = ? AND bill_id = ? ORDER BY line_no`,
+      [orgId, b.bill_id],
+    )).map((l) => ({
+      account_id: Number(l.account_id),
+      cost_center_id: l.cost_center_id === null ? null : Number(l.cost_center_id),
+      job_id: l.job_id === null ? null : Number(l.job_id),
+      initiative_id: l.initiative_id === null ? null : Number(l.initiative_id),
+      description: l.description ?? null,
+      amount: String(l.amount),
+      quantity: l.quantity ?? null,
+      unit: l.unit ?? null,
+      kg_co2e: l.kg_co2e ?? null,
+      money: money(String(l.amount))!,
+    }))
+    const kind = String(b.kind)
+    const ref = `${kind === 'bill' ? 'Bill' : 'Credit memo'} ${b.bill_number}`
+    const entryId = await postEntry(conn, orgId, {
+      postingDate: String(b.bill_date),
+      memo: `${ref}${b.memo ? `: ${b.memo}` : ''}`.slice(0, 500),
+      documentId: b.document_id === null ? null : Number(b.document_id),
+      lines: documentEntryLines('payable', kind === 'credit_memo', control, String(b.currency).trim(), ref, lines as any, sum(lines.map((l) => l.money))!),
+    })
+    await conn.query(`UPDATE bills SET entry_id = ? WHERE bill_id = ? AND org_id = ?`, [entryId, b.bill_id, orgId])
+  }
+  return bills.map((b) => Number(b.bill_id))
 }
 
 /** Enter and post an invoice or a credit note. Returns its id. */
@@ -339,17 +391,25 @@ export async function enterInvoice(conn: Conn, orgId: number, userId: number, v:
   return invoiceId
 }
 
-/** Void a bill or invoice: its entry is reversed on `date`. Null when it is not in these books. */
-export async function voidDocument(conn: Conn, orgId: number, kind: 'bill' | 'invoice', id: number, date: string): Promise<number | null> {
+/**
+ * Void a bill or invoice: its entry is reversed on `date` (the reversal's id), or, for a bill kept as activity with no
+ * entry, it is only marked void (reversal null). Null when it is not in these books.
+ */
+export async function voidDocument(conn: Conn, orgId: number, kind: 'bill' | 'invoice', id: number, date: string): Promise<{ reversal: number | null } | null> {
   const t = kind === 'bill' ? 'bills' : 'invoices'
   const [d] = await rowsOf(conn, `SELECT entry_id, is_void, opening_id FROM ${t} WHERE ${kind}_id = ? AND org_id = ?`, [id, orgId])
   if (!d) return null
   if (flag(d.is_void)) throw new BooksError(`This ${kind} is void already.`)
   // Its entry is the opening (migrate-216): what was open at the cut-over is settled by payment or credited, never voided.
   if (d.opening_id !== null) throw new BooksError(`This ${kind} came in open at the cut-over: settle it with a payment or ${kind === 'bill' ? 'a credit memo' : 'a credit note'}; it is not voided.`)
+  // ACT-1: a bill kept as activity, with no entry, is marked void (its carbon is taken back by the next run).
+  if (d.entry_id === null) {
+    await conn.query(`UPDATE ${t} SET is_void = true WHERE ${kind}_id = ? AND org_id = ?`, [id, orgId])
+    return { reversal: null }
+  }
   const reversal = await reverseEntry(conn, orgId, Number(d.entry_id), date, `Void of ${kind} ${id}`)
   await conn.query(`UPDATE ${t} SET is_void = true, void_entry_id = ? WHERE ${kind}_id = ? AND org_id = ?`, [reversal, id, orgId])
-  return reversal
+  return { reversal }
 }
 
 /** Bills (or invoices) with what is open on each, newest first. */

@@ -84,9 +84,12 @@ export async function pcfForJob(conn: Conn, orgId: number, b: z.infer<typeof Pcf
   const sources = await rowsOf(
     conn,
     `SELECT DISTINCT f.source FROM emission_postings p JOIN ghg_factors f ON f.factor_id = p.factor_id AND f.org_id = p.org_id
-       JOIN journal_lines jl ON jl.line_id = p.source_line_id AND jl.org_id = p.org_id
-       JOIN journal_entries e ON e.entry_id = jl.entry_id AND e.org_id = jl.org_id
-      WHERE p.org_id = ? AND p.reversed_by_run_id IS NULL AND jl.facility_id = ? AND e.posting_date BETWEEN ?::date AND ?::date ORDER BY f.source`,
+       JOIN bill_lines bl ON bl.bill_line_id = p.bill_line_id AND bl.org_id = p.org_id
+       JOIN bills b ON b.bill_id = bl.bill_id AND b.org_id = bl.org_id
+       LEFT JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
+       LEFT JOIN cost_centers cc ON cc.cost_center_id = bl.cost_center_id AND cc.org_id = bl.org_id
+      WHERE p.org_id = ? AND p.reversed_by_run_id IS NULL AND coalesce(m.facility_id, cc.facility_id) = ?
+        AND p.period_month BETWEEN date_trunc('month', ?::date)::date AND ?::date ORDER BY f.source`,
     [orgId, job.facility_id, b.reference_period.from, b.reference_period.to],
   )
   const efSources = [...new Map(sources.map((s) => factorSource(String(s.source))).map((x) => [`${x.name}|${x.version}`, x])).values()]

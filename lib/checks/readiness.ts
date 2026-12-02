@@ -136,17 +136,21 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
   const bills = await rowsOf(
     conn,
     `SELECT b.bill_id, b.meter_id, m.service_kind, f.naics_code, b.service_start::text AS ss, b.service_end::text AS se, b.estimated_read, b.document_id, b.currency,
-            e.posting_date::text AS posted, b.created_at::date::text AS entered,
+            coalesce(e.posting_date, b.bill_date)::text AS posted, b.created_at::date::text AS entered,
             (SELECT bl.amount FROM bill_lines bl WHERE bl.bill_id = b.bill_id AND bl.org_id = b.org_id AND bl.charge_type = 'energy' ORDER BY bl.line_no LIMIT 1) AS amount,
             (SELECT bl.quantity FROM bill_lines bl WHERE bl.bill_id = b.bill_id AND bl.org_id = b.org_id AND bl.charge_type = 'energy' ORDER BY bl.line_no LIMIT 1) AS quantity,
             (SELECT bl.unit FROM bill_lines bl WHERE bl.bill_id = b.bill_id AND bl.org_id = b.org_id AND bl.charge_type = 'energy' ORDER BY bl.line_no LIMIT 1) AS unit,
             (SELECT COUNT(*)::int FROM bill_lines bl WHERE bl.bill_id = b.bill_id AND bl.org_id = b.org_id AND bl.charge_type IN ('other', 'demand') AND bl.quantity IS NOT NULL) AS other_quantities
        FROM bills b JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
        JOIN facilities f ON f.facility_id = m.facility_id AND f.org_id = m.org_id
-       JOIN journal_entries e ON e.entry_id = b.entry_id AND e.org_id = b.org_id
-      WHERE b.org_id = ? AND b.kind = 'bill' AND NOT b.is_void AND e.posting_date BETWEEN ?::date AND ?::date
-      ORDER BY b.meter_id, coalesce(b.service_start, e.posting_date), b.bill_id`,
-    [orgId, q.from, q.to],
+       LEFT JOIN journal_entries e ON e.entry_id = b.entry_id AND e.org_id = b.org_id
+      -- ACT-1, PER-2: every confirmed bill (journal entry or not) whose service period touches the period, as the check
+      -- service reads them (periodBills), or, with no service period, dated in it.
+      WHERE b.org_id = ? AND b.kind = 'bill' AND NOT b.is_void
+        AND (CASE WHEN b.service_start IS NOT NULL AND b.service_end IS NOT NULL THEN b.service_start <= ?::date AND b.service_end >= ?::date
+                ELSE b.bill_date BETWEEN ?::date AND ?::date END)
+      ORDER BY b.meter_id, coalesce(b.service_start, b.bill_date), b.bill_id`,
+    [orgId, q.to, q.from, q.from, q.to],
   )
   // CHK-1: the days the bills cover, overlaps and the same bill twice, from the one check service (as Site and the
   // ledger checks give them).

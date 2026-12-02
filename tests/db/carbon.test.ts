@@ -117,7 +117,7 @@ describe("the Phase 4 gate on WV0661", () => {
       ['naturalGas', '3845.000000', '204224.484'],
     ]);
     expect(run.uncounted).toEqual([
-      { source_line_id: expect.any(Number), bill_number: 'GBA example', line_no: 1, activity: 'electricity', quantity: '347', unit: 'kWh', reason: 'the facility has no grid region (an eGRID subregion such as RFCW): set it to count its electricity' },
+      { source_line_id: expect.any(Number), bill_line_id: expect.any(Number), bill_number: 'GBA example', line_no: 1, activity: 'electricity', quantity: '347', unit: 'kWh', reason: 'the facility has no grid region (an eGRID subregion such as RFCW): set it to count its electricity' },
     ]);
     // The carbon sits on the bills' own accounts: energy on 5200, gas on 5300.
     const [kg] = await rows(conn, `SELECT SUM(kg_co2e) FILTER (WHERE account_id = ?) AS e, SUM(kg_co2e) FILTER (WHERE account_id = ?) AS g FROM journal_lines WHERE entry_id = ?`, [acct['5200'], acct['5300'], run.entry_id]);
@@ -164,7 +164,8 @@ describe("the Phase 4 gate on WV0661", () => {
   it("a voided bill's carbon is taken back by the next run", async () => {
     await inBooks(() => voidDocument(c(), orgId, 'bill', gasBill, '2024-12-31'));
     const run = await inBooks(() => runEmissions(c(), orgId, userId, { period_from: '2024-01-01', period_to: '2024-12-31' }));
-    expect(run.reversed).toEqual([{ source_line_id: expect.any(Number), kg_co2e: '-204224.484' }]);
+    // The posting names its bill line and the month it counts in (S5); the bill dated 2024-12-31 with no service period counts in December.
+    expect(run.reversed).toEqual([{ source_line_id: expect.any(Number), bill_line_id: expect.any(Number), month: '2024-12', kg_co2e: '-204224.484' }]);
     const inv = await inBooks(() => facilityInventory(c(), orgId, { from: '2024-01-01', to: '2024-12-31' }));
     expect(inv.scope_1.kg_co2e).toBe('0.000');
   });

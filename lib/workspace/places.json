@@ -90,7 +90,8 @@
           "label": "By month and account",
           "v2": "/books/forecast",
           "component": "ForecastPage",
-          "from": "@/components/lcapix/books/forecast-page"
+          "from": "@/components/lcapix/books/forecast-page",
+          "books": true
         }
       ]
     },
@@ -111,7 +112,8 @@
           "v2": "/books/intake",
           "component": "IntakePage",
           "from": "@/components/lcapix/books/intake-page",
-          "ledger": true
+          "ledger": true,
+          "books": true
         },
         {
           "slug": "bills",
@@ -119,7 +121,8 @@
           "v2": "/books/payables",
           "component": "PayablesPage",
           "from": "@/components/lcapix/books/payables-page",
-          "ledger": true
+          "ledger": true,
+          "books": true
         },
         {
           "slug": "bank",
@@ -127,7 +130,8 @@
           "v2": "/books/bank",
           "component": "BankPage",
           "from": "@/components/lcapix/books/bank-page",
-          "ledger": true
+          "ledger": true,
+          "books": true
         },
         {
           "slug": "ledger",
@@ -135,7 +139,8 @@
           "v2": "/books/ledger",
           "component": "LedgerPage",
           "from": "@/components/lcapix/books/ledger-page",
-          "ledger": true
+          "ledger": true,
+          "books": true
         },
         {
           "slug": "jobs",
@@ -157,7 +162,8 @@
           "v2": "/books/history",
           "component": "HistoryPage",
           "from": "@/components/lcapix/books/history-page",
-          "ledger": true
+          "ledger": true,
+          "books": true
         }
       ]
     },
@@ -170,7 +176,8 @@
           "label": "Statements",
           "v2": "/books/statements",
           "component": "StatementsPage",
-          "from": "@/components/lcapix/books/statements-page"
+          "from": "@/components/lcapix/books/statements-page",
+          "books": true
         },
         {
           "slug": "checks",
@@ -222,14 +229,16 @@
           "label": "The books",
           "v2": "/books",
           "component": "BooksOverview",
-          "from": "@/components/lcapix/books/books-overview"
+          "from": "@/components/lcapix/books/books-overview",
+          "books": true
         },
         {
           "slug": "getting-started",
           "label": "Getting started",
           "v2": "/books/onboarding",
           "component": "OnboardingPage",
-          "from": "@/components/lcapix/books/onboarding-page"
+          "from": "@/components/lcapix/books/onboarding-page",
+          "books": true
         },
         {
           "slug": "accounts",
@@ -237,7 +246,8 @@
           "v2": "/books/accounts",
           "component": "AccountsPage",
           "from": "@/components/lcapix/books/accounts-page",
-          "ledger": true
+          "ledger": true,
+          "books": true
         },
         {
           "slug": "opening",
@@ -245,7 +255,8 @@
           "v2": "/books/opening",
           "component": "OpeningPage",
           "from": "@/components/lcapix/books/opening-page",
-          "ledger": true
+          "ledger": true,
+          "books": true
         },
         {
           "slug": "people",

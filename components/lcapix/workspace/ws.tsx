@@ -6,7 +6,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { AuthGuard } from '@/components/auth-guard'
 import { apiRequest } from '@/lib/api-client'
 import { PixelMark } from '@/components/lcapix/shell/shell-icons'
@@ -23,7 +23,7 @@ async function read(res: Response) {
 // INT-1: a change saved anywhere is announced, so what sums the workspace up (the sidebar's count of files that wait
 // on the person, Records' month-by-month view) loads again instead of showing the state from before the change.
 const CHANGED = 'lcapix-ws-changed'
-const changed = <T,>(body: T) => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(CHANGED)); return body }
+export const changed = <T,>(body: T) => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(CHANGED)); return body }
 export function useWsChanged(reload: () => void) {
   useEffect(() => { window.addEventListener(CHANGED, reload); return () => window.removeEventListener(CHANGED, reload) }, [reload])
 }
@@ -60,6 +60,9 @@ export function useWs<T = any>(path: string | null) {
   return { data, setData, error, setError, reload: load }
 }
 
+/** ACT-1: where the company keeps its books ('lcapix', 'erp' or 'elsewhere'), null until the shell has loaded. */
+export const BooksContext = createContext<string | null>(null)
+
 const PLACES: Array<{ href: string; label: string }> = [
   { href: '/w/site', label: 'Site' },
   { href: '/w/products', label: 'Products' },
@@ -71,7 +74,7 @@ const PLACES: Array<{ href: string; label: string }> = [
 
 export function WsShell({ children }: { children: ReactNode }) {
   const path = usePathname() ?? ''
-  const { data, error, reload } = useWs<{ company: { name: string }; needsYou: number; period: Period | null; facility: SiteFacility | null }>('')
+  const { data, error, reload } = useWs<{ company: { name: string }; needsYou: number; period: Period | null; facility: SiteFacility | null; books: string }>('')
   useWsChanged(reload)
   // PER-1: a year picked is saved, then every screen loads again in it.
   const savePeriod = async (year: number | null) => { await ws.post('/period', { year }); window.location.reload() }
@@ -102,9 +105,11 @@ export function WsShell({ children }: { children: ReactNode }) {
           </nav>
           <main id="main" className="ds-main" tabIndex={-1}>
             {siteFirst ? <SiteFirst facility={siteFirst} onSave={saveSite} /> : (<>
-              <PeriodBar period={data?.period ?? null} onSave={savePeriod} />
-              <PlaceTabs path={path} />
-              <PeriodContext.Provider value={{ loaded: !!data || !!error, period: data?.period ?? null }}>{children}</PeriodContext.Provider>
+              <BooksContext.Provider value={data?.books ?? null}>
+                <PeriodBar period={data?.period ?? null} onSave={savePeriod} />
+                <PlaceTabs path={path} />
+                <PeriodContext.Provider value={{ loaded: !!data || !!error, period: data?.period ?? null }}>{children}</PeriodContext.Provider>
+              </BooksContext.Provider>
             </>)}
           </main>
         </div>

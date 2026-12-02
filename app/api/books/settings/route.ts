@@ -16,6 +16,9 @@ import { withBooks } from '@/lib/ledger/books';
 import { bad, booksCaller, booksError } from '@/lib/ledger/http';
 import { booksSettings, setBooksSettings, SettingsBody } from '@/lib/ledger/settings';
 import { ensureStockAccounts } from '@/lib/costing/inventory';
+import { ledgerActivity } from '@/lib/ledger/payables';
+import { billYears } from '@/lib/activity/bills';
+import { runEmissions } from '@/lib/carbon/emissions';
 
 export async function GET(request: NextRequest) {
   try {
@@ -44,11 +47,21 @@ export async function PUT(request: NextRequest) {
       return bad("Only the organisation's owner decides who sees wages and how payroll is kept", 403);
     }
     const orgId = caller.org.org_id;
+    let entered: number[] = [];
     const settings = await withBooks(caller.userId, orgId, async (conn) => {
       await setBooksSettings(conn, orgId, parsed.data);
+      // ACT-1: books turned on here (or read from an ERP): the bills kept as activity are entered in the ledger, and
+      // their years run again so their carbon is in the carbon entries too.
+      if (parsed.data.books_kept_in === 'lcapix' || parsed.data.books_kept_in === 'erp') {
+        entered = await ledgerActivity(conn, orgId);
+        for (const y of await billYears(conn, orgId, entered)) {
+          await runEmissions(conn, orgId, caller.userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` });
+        }
+      }
       return booksSettings(conn, orgId);
     });
-    return NextResponse.json({ success: true, settings });
+    // entered: how many bills kept as activity were entered in the ledger as the books were turned on here.
+    return NextResponse.json({ success: true, settings, entered: entered.length });
   } catch (error: any) {
     return booksError(error, 'change the books settings');
   }

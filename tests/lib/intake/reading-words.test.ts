@@ -60,9 +60,9 @@ describe('a bill log read in words (UI-6)', () => {
 })
 
 describe('what a post changed, in words (INT-1 Effect)', () => {
-  const e = { bills: 12, quantity: '1669416', unit: 'kWh', service: 'electricity', from: '2024-01-23', to: '2025-01-23', site: 'Holmes Towers', region: 'NYCW', scope: 2, byYear: [{ year: 2024, kg: '678632.071', counted: true }, { year: 2025, kg: '60575.2', counted: true }] }
+  const e = { bills: 12, quantity: '1669416', unit: 'kWh', service: 'electricity', from: '2024-01-23', to: '2025-01-23', site: 'Holmes Towers', region: 'NYCW', scope: 2, byYear: [{ year: 2024, kg: '700011.681', counted: true }, { year: 2025, kg: '39195.956', counted: true }] }
   it('the bills, their energy, their period and the site; scope 2 for each year they reach', () => {
-    expect(effectWords(e)).toBe('12 bills, 1,669,416 kWh of electricity, 23 Jan 2024 to 23 Jan 2025, at Holmes Towers. Scope 2 (location-based) for 2024 is now 678.6 t CO2e; for 2025, 60.6 t.')
+    expect(effectWords(e)).toBe('12 bills, 1,669,416 kWh of electricity, 23 Jan 2024 to 23 Jan 2025, at Holmes Towers. Scope 2 (location-based) for 2024 is now 700.0 t CO2e; for 2025, 39.2 t.')
   })
   it('no grid region: scope 2 not counted yet, and where to set it; water: no carbon', () => {
     expect(effectWords({ ...e, region: null })).toMatch(/Holmes Towers\. Scope 2 is not counted yet: the site has no grid region \(set it on Site, Carbon\)\.$/)

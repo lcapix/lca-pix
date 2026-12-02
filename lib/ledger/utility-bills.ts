@@ -237,7 +237,7 @@ export function defaultAccountNumber(serviceKind: string, charge: ChargeType): s
 }
 
 /** Enter a utility bill for a meter: lines by charge type, posted to the meter's cost centre unless a line names one. */
-export async function enterUtilityBill(conn: Conn, orgId: number, userId: number, b: z.infer<typeof UtilityBillBody>): Promise<number> {
+export async function enterUtilityBill(conn: Conn, orgId: number, userId: number, b: z.infer<typeof UtilityBillBody>, how: { ledger?: boolean } = {}): Promise<number> {
   const [[meter]] = (await conn.query(`SELECT meter_id, service_kind, cost_center_id FROM meters WHERE meter_id = ? AND org_id = ?`, [b.meter_id, orgId])) as any
   if (!meter) throw new BooksError('The meter is not in these books.')
   if ((b.service_start == null) !== (b.service_end == null)) throw new BooksError('A service period has both dates, or neither.')
@@ -277,6 +277,8 @@ export async function enterUtilityBill(conn: Conn, orgId: number, userId: number
       estimated_read: b.estimated_read ?? false,
       charge_types: lines.map((l) => l.charge_type),
     },
+    undefined,
+    how,
   )
 }
 

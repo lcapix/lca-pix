@@ -22,6 +22,8 @@ import Decimal from 'decimal.js'
 import type { PoolConnection } from '@/lib/db'
 import { keepOriginal } from '@/lib/books/document-store'
 import { approveDraft, holdOnReading, holdRead } from '@/lib/books/drafts'
+import { keepsLedger } from '@/lib/ledger/settings'
+import { billYears } from '@/lib/activity/bills'
 import { draftFrom } from '@/lib/books/read-invoice'
 import { setUpBooks } from '@/lib/ledger/setup'
 import { FacilityPatch } from '@/lib/ledger/sites'
@@ -321,7 +323,7 @@ export function linesFor(req: ApiRequest): LinesWanted {
 /** The company's view, and what the rows behind it are. `history` names the product whose earlier versions to work out. */
 export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?: string; lines?: LinesWanted } = {}): Promise<{ ws: Workspace; meta: Meta }> {
   await ensureCompany(conn, orgId)
-  const [org] = await q(conn, `SELECT o.org_name, s.forecast_years, s.outlook_case, s.itac_plant, s.discount_rate::text AS discount_rate, s.reporting_year FROM organizations o JOIN org_settings s ON s.org_id = o.org_id WHERE o.org_id = ?`, [orgId])
+  const [org] = await q(conn, `SELECT o.org_name, s.forecast_years, s.outlook_case, s.itac_plant, s.discount_rate::text AS discount_rate, s.reporting_year, s.books_kept_in FROM organizations o JOIN org_settings s ON s.org_id = o.org_id WHERE o.org_id = ?`, [orgId])
   const items = await loadItems(conn, orgId)
   const recipes = await loadRecipes(conn, orgId)
   const meta: Meta = { library: new Map(), files: new Map(), products: new Map() }
@@ -440,7 +442,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
     version: 1,
     company: { name: org.org_name, ...(org.itac_plant ? { plantId: org.itac_plant } : {}), ...(org.discount_rate != null ? { discountRate: num(org.discount_rate)! } : {}) },
     files, library, classFactors: structuredClone(CLASS_FACTORS), products, site,
-    plan: { status, initiatives: await listInitiatives(conn as any, orgId, today()) }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, period, ...(facility ? { facility } : {}), memory,
+    plan: { status, initiatives: await listInitiatives(conn as any, orgId, today()) }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, period, ...(facility ? { facility } : {}), books: String(org.books_kept_in ?? 'lcapix') as Workspace['books'], memory,
   }
   return { ws, meta }
 }
@@ -1047,7 +1049,7 @@ async function postEffect(conn: Conn, orgId: number, facility: number, kind: str
 const MONTH_WORDS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const dateWords = (iso: string | null) => (iso ? `${Number(iso.slice(8, 10))} ${MONTH_WORDS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}` : null)
 const SERVICE_IN_WORDS: Record<string, string> = { electricity: 'electricity', naturalGas: 'natural gas', propane: 'propane', fuelOil2: 'fuel oil', lpg: 'LPG', water: 'water', sewerage: 'sewerage', refuse: 'refuse', steam: 'steam', heat: 'heat', air: 'compressed air', other: 'other' }
-/** "12 bills, 1,669,416 kWh of electricity, 23 Jan 2024 to 23 Jan 2025, at Holmes Towers. Scope 2 for 2024 is now 678.6 t CO2e; for 2025, 31.4 t." */
+/** "12 bills, 1,669,416 kWh of electricity, 23 Jan 2024 to 23 Jan 2025, at Holmes Towers. Scope 2 for 2024 is now 700.0 t CO2e; for 2025, 39.2 t." */
 export function effectWords(e: { bills: number; quantity: string | null; unit: string; service: string; from: string | null; to: string | null; site: string; region: string | null; scope: number | null; byYear: Array<{ year: number; kg: string; counted: boolean }> }): string {
   const qty = e.quantity != null ? `${Number(e.quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })} ${e.unit} of ${SERVICE_IN_WORDS[e.service] ?? e.service}` : `${SERVICE_IN_WORDS[e.service] ?? e.service}, no quantity read`
   const when = e.from && e.to ? `, ${dateWords(e.from)} to ${dateWords(e.to)}` : ''
@@ -1185,7 +1187,9 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         // Each line names the log's own column it came from (SITE-4), so Site traces a charge to its column.
         const header = (role: string) => Object.entries((file.result as any).roles ?? {}).find(([, p]: any) => (p?.value ?? p) === role)?.[0]
         const from = (role: string, words: string, ref: string) => (header(role) ? `${words}, column "${header(role)}" (${ref})` : `${words} (${ref})`).slice(0, 500)
-        const posted: number[] = [], refused: string[] = [], years = new Set<number>()
+        // ACT-1: kept elsewhere, each bill is activity with no journal entry (no fiscal year to open); kept here, the ledger.
+        const ledger = await keepsLedger(conn as any, orgId)
+        const posted: number[] = [], refused: string[] = []
         for (const l of file.result.read.lines) {
           const x = l.fields as Record<string, any>
           const vendor = String(x.vendor ?? body?.vendor ?? '').trim().slice(0, 200)
@@ -1202,16 +1206,15 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
           const vid = await vendorId(vendor)
           await conn.query('SAVEPOINT bill_row')
           try {
-            await openFiscalYear(conn as any, orgId, await fiscalYearOf(conn as any, orgId, new Date(`${x.bill_date}T12:00:00Z`)))
+            if (ledger) await openFiscalYear(conn as any, orgId, await fiscalYearOf(conn as any, orgId, new Date(`${x.bill_date}T12:00:00Z`)))
             const id = await enterUtilityBill(conn as any, orgId, userId, {
               vendor_id: vid, meter_id: meterId, bill_number: String(x.bill_number ?? `${file.name} ${l.ref}`).slice(0, 60), bill_date: x.bill_date,
               ...(x.period_start && x.period_end ? { service_start: x.period_start, service_end: x.period_end } : {}),
               ...(x.estimated ? { estimated_read: x.estimated === 'yes' } : {}),
               document_id: known.documentId, memo: `${file.name}, ${l.ref}`.slice(0, 500), lines,
-            })
+            }, { ledger })
             await conn.query('RELEASE SAVEPOINT bill_row')
             posted.push(id)
-            years.add(Number(String(x.bill_date).slice(0, 4)))
           } catch (e) {
             await conn.query('ROLLBACK TO SAVEPOINT bill_row')
             refused.push(`${l.ref}: ${(e as Error).message}`)
@@ -1219,8 +1222,10 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         }
         if (!posted.length) throw new WorkspaceError(`no bill in ${file.name} could be posted: ${refused.slice(0, 3).join('; ')}`)
         await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [posted[0], orgId, known.draftId])
-        for (const y of [...years].sort()) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
-        return { postedId: posted[0], becomes: 'utility_bill', posted: posted.length, refused, effect: await postEffect(conn, orgId, facility, kind, unit, posted, [...years].sort()) }
+        // PER-2: each year the bills' service periods reach is run (a bill from 23 Dec to 23 Jan counts in both).
+        const years = await billYears(conn as any, orgId, posted)
+        for (const y of years) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
+        return { postedId: posted[0], becomes: 'utility_bill', posted: posted.length, refused, effect: await postEffect(conn, orgId, facility, kind, unit, posted, years) }
       }
       if (!known?.ledger) throw new WorkspaceError(`${fileId} is not a bill the books hold for approval`)
       const [d] = await q(conn, `SELECT becomes, status, vendor_id, meter_id, header_from FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
@@ -1248,11 +1253,12 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         await conn.query(`UPDATE document_draft_lines SET account_id = ? WHERE org_id = ? AND draft_id = ? AND account_id IS NULL`, [Number(a.account_id), orgId, known.draftId])
       }
       // A bill from a past year posts into that year: its periods are opened as V2 opens any (a closed year stays closed).
+      const ledger = await keepsLedger(conn as any, orgId)
       const [dated] = await q(conn, `SELECT bill_date::text AS d FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
-      if (dated?.d) await openFiscalYear(conn as any, orgId, await fiscalYearOf(conn as any, orgId, new Date(`${dated.d}T12:00:00Z`)))
-      const out = await approveDraft(conn as any, orgId, userId, known.draftId)
-      // A posted utility bill's emissions are run for its year (V2's run is incremental).
-      if (d.becomes === 'utility_bill' && dated?.d) await runEmissions(conn as any, orgId, userId, { period_from: `${dated.d.slice(0, 4)}-01-01`, period_to: `${dated.d.slice(0, 4)}-12-31` })
+      if (dated?.d && ledger) await openFiscalYear(conn as any, orgId, await fiscalYearOf(conn as any, orgId, new Date(`${dated.d}T12:00:00Z`)))
+      const out = await approveDraft(conn as any, orgId, userId, known.draftId, { ledger })
+      // A confirmed bill's emissions are run for each year its service period reaches (V2's run is incremental).
+      for (const y of await billYears(conn as any, orgId, [Number(out.posted_id)])) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
       return { postedId: Number(out.posted_id) }
     },
   }
