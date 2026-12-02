@@ -4,9 +4,10 @@
 // layout shows its reading to confirm (or correct value by value); nothing from it is used until then.
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { apiRequest } from '@/lib/api-client'
 import { Button } from '@/components/lcapix/ds'
-import { Field, Num, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
+import { Field, Num, Pad, Problem, Question, Table, ws, useWs, useWsChanged } from '@/components/lcapix/workspace/ws'
 
 /** What each kind of record is, in words (UI-3). */
 const KIND: Record<string, string> = {
@@ -29,13 +30,20 @@ export default function RecordsPage() {
     const f = [...data.files].reverse().find((x: any) => x.name === linked)
     if (f) { setOpen(f.id); setRecord(new URLSearchParams(window.location.search).get('record')) }
   }, [linked, data?.files])
+  // INT-1: a drop the app refuses (the same file twice, one it cannot read) is not kept; it is listed here, with why,
+  // from the drop's own answer, and every other file in the drop still goes in.
+  const [refused, setRefused] = useState<Array<{ name: string; why: string }>>([])
   const drop = async (files: FileList | null) => {
     if (!files?.length) return
     setBusy(true)
+    const no: Array<{ name: string; why: string }> = []
     try {
-      for (const f of Array.from(files)) { const r = await ws.upload(f); setOpen(r.file.id) }
+      for (const f of Array.from(files)) {
+        try { const r = await ws.upload(f); setOpen(r.file.id) } catch (e: any) { no.push({ name: f.name, why: String(e.message).replace(`${f.name}: `, '') }) }
+      }
+      setRefused((was) => [...no, ...was.filter((x) => !no.some((y) => y.name === x.name))])
       setError(null)
-    } catch (e: any) { setError(e.message) } finally { setBusy(false); reload() }
+    } finally { setBusy(false); reload() }
   }
   // SAP by its OData APIs (plan 08 P3): read-only, with the company's communication user from its secrets; each entity
   // arrives as a file, read as a dropped extract would be.
@@ -55,7 +63,7 @@ export default function RecordsPage() {
     } catch (e: any) { setError(e.message) } finally { setBusy(false); reload() }
   }
   const files: any[] = data?.files ?? []
-  const waiting = files.filter((f) => f.state === 'needs you').length
+  const waiting = files.filter((f) => (f.stage ?? f.state) === 'needs you').length
   return (
     <>
       <Question q="What records do we have, and what do they need from you?" actions={<span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -77,11 +85,14 @@ export default function RecordsPage() {
         {pulled ? <p role="status" style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{pulled}</p> : null}
         <Table
           head={['File', 'Read as', 'State', 'Read', 'Used by', '']}
-          rows={files.map((f) => [
-            f.name, kindWords(f.kind), <span key="s" className={`ds-status ${f.state === 'needs you' ? 'ds-status--needs' : 'ds-status--counted'}`}>{f.state}{f.status === 'held' ? ' (confirm the reading)' : ''}</span>,
-            f.lines ? `${Number(f.lines).toLocaleString('en-US')} line${f.lines === 1 ? '' : 's'}` : f.kind === 'workbook' ? 'read as its tabs, below' : 'nothing read', f.usedBy.join(', ') || 'nothing yet',
-            <Button key="o" size="small" onClick={() => setOpen(open === f.id ? null : f.id)}>{open === f.id ? 'Close' : f.state === 'needs you' ? 'Answer' : 'Open'}</Button>,
-          ])}
+          rows={[
+            ...refused.map((x) => [x.name, '', <Stage key="s" stage="refused" said={x.why} />, 'not kept', '', <Button key="o" size="small" onClick={() => setRefused(refused.filter((y) => y !== x))}>Dismiss</Button>]),
+            ...files.map((f) => [
+              f.name, kindWords(f.kind), <Stage key="s" stage={f.stage ?? f.state} said={f.stageSaid} />,
+              f.lines ? `${Number(f.lines).toLocaleString('en-US')} line${f.lines === 1 ? '' : 's'}` : f.kind === 'workbook' ? 'read as its tabs, below' : 'nothing read', f.usedBy.join(', ') || (f.stage === 'in the numbers' && f.books ? 'Site' : 'nothing yet'),
+              <Button key="o" size="small" onClick={() => setOpen(open === f.id ? null : f.id)}>{open === f.id ? 'Close' : (f.stage ?? f.state) === 'needs you' ? 'Answer' : f.stage === 'ready' ? 'Go on' : 'Open'}</Button>,
+            ]),
+          ]}
           empty="No files yet. Drop the first one above."
         />
         {open && record && <p role="note" style={{ fontSize: 13, margin: '16px 0 0' }}>The record the source names: <span className="ds-mono">{record}</span></p>}
@@ -93,26 +104,56 @@ export default function RecordsPage() {
   )
 }
 
+/** INT-1: a file's one state in words, and the sentence beside it (what it waits on, or where it went). */
+function Stage({ stage, said }: { stage: string; said?: string }) {
+  const tone = stage === 'needs you' || stage === 'refused' ? 'ds-status--needs' : 'ds-status--counted'
+  return <span><span className={`ds-status ${tone}`}>{stage}</span>{said ? <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>{said}</span> : null}</span>
+}
+
+/** UI-9: a bill log's path, named on the screen: where it stands among the three steps. */
+const STEPS = ['check how we read your file', 'say what the bills are for', 'post']
+function Steps({ at }: { at: number }) {
+  return (
+    <ol aria-label="Steps" style={{ display: 'flex', gap: 16, listStyle: 'none', padding: 0, margin: '0 0 12px', fontSize: 13, flexWrap: 'wrap' }}>
+      {STEPS.map((w, i) => (
+        <li key={w} aria-current={at === i + 1 ? 'step' : undefined} style={{ fontWeight: at === i + 1 ? 700 : 400, color: at > i + 1 ? 'var(--ds-text-2)' : undefined }}>
+          {i + 1} of 3: {w}{at > i + 1 ? ' (done)' : ''}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
-  const { data, setData, error, setError } = useWs<any>(`/files/${id}`)
+  const { data, setData, error, setError, reload } = useWs<any>(`/files/${id}`)
+  const shell = useWs<any>('')
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   if (!data) return <Problem error={error} />
   const r = data.result
   const send = async (a: Record<string, string>) => {
     setSaving(true)
-    try { const out = await ws.post(`/files/${id}/answers`, { answers: a }); setData({ ...data, ...out }); setAnswers({}); setError(null); onDone() } catch (e: any) { setError(e.message) } finally { setSaving(false) }
+    // The file is read again with the answers; loading it again brings its next step (a fresh reading, or the post).
+    try { await ws.post(`/files/${id}/answers`, { answers: a }); setAnswers({}); setError(null); reload(); onDone() } catch (e: any) { setError(e.message) } finally { setSaving(false) }
   }
+  const columnsQ = r.asked.find((q: any) => q.code === 'confirm_columns')
+  const log = data.reading?.kind === 'utility_bill' || !!r.read.values?.bill_log
+  const step = columnsQ ? 1 : data.file.books ? 4 : 2
+  const others = r.asked.filter((q: any) => q.code !== 'confirm_columns' || !data.reading)
   return (
     <div className="ds-card ds-card-pad" style={{ marginTop: 16 }} data-testid="file-panel">
       <h2 style={{ fontSize: 16, margin: '0 0 4px' }}>{data.file.name}</h2>
-      <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 12px' }}>Read as {kindWords(r.kind.value)} ({r.kind.reason}). {r.message}</p>
+      <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 12px' }}>
+        <Stage stage={data.file.stage ?? data.file.state} /> Read as {log ? 'a log of bills' : kindWords(r.kind.value)}{data.file.stageSaid ? `: ${data.file.stageSaid}` : ''}. {r.message}
+      </p>
+      {log && <Steps at={step} />}
       <Problem error={error} onClose={() => setError(null)} />
-      {r.asked.map((q: any) => (
+      {columnsQ && data.reading && <ReadingStep reading={data.reading} log={log} busy={saving} onConfirm={(roles) => send({ confirm_columns: JSON.stringify({ kind: data.reading.kind, roles }) })} />}
+      {others.map((q: any) => (
         <div key={q.code} style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}>
           <p style={{ margin: '0 0 6px', fontWeight: 600 }}>{q.text}</p>
           <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--ds-text-2)' }}>{q.reason}</p>
-          {q.code !== 'confirm_reading' && q.proposed && <p style={{ margin: '0 0 8px', fontSize: 12 }}>Proposed: <span className="ds-mono">{q.proposed}</span></p>}
+          {q.code !== 'confirm_reading' && q.code !== 'confirm_columns' && q.proposed && <p style={{ margin: '0 0 8px', fontSize: 12 }}>Proposed: <span className="ds-mono">{q.proposed}</span></p>}
           {q.code !== 'confirm_reading' && q.covers?.length > 0 && <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--ds-text-2)' }}>About: {q.covers.slice(0, 8).join('; ')}{q.covers.length > 8 ? `; and ${q.covers.length - 8} more` : ''}</p>}
           {q.code === 'confirm_reading' ? (
             <>
@@ -133,50 +174,125 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
           )}
         </div>
       ))}
-      {r.asked.some((q: any) => q.code !== 'confirm_reading') && (
+      {others.some((q: any) => q.code !== 'confirm_reading') && (
         <Button variant="primary" busy={saving} disabled={!Object.keys(answers).length} onClick={() => send(answers)}>Save answers</Button>
       )}
-      {!r.asked.length && r.read.values?.bill_log && <PostBills id={id} r={r} posted={data.file.books} onDone={(out) => { setData({ ...data, ...out }); onDone() }} />}
-      {!r.asked.length && <ReadingTable r={r} />}
+      {!r.asked.length && r.read.values?.bill_log && <PostBills id={id} r={r} posted={data.file.books} site={shell.data?.facility?.name ?? null} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
+      {!r.asked.length && !log && <ReadingTable r={r} />}
+      {!r.asked.length && log && <details style={{ marginTop: 8 }}><summary style={{ fontSize: 13, cursor: 'pointer' }}>The bills as read, row by row</summary><ReadingTable r={r} /></details>}
     </div>
   )
 }
 
-/** A log of bills (one a row): posted as one V2 utility bill a row once the person names the meter (and the utility, when the log does not). */
-function PostBills({ id, r, posted, onDone }: { id: string; r: any; posted: any; onDone: (out: any) => void }) {
-  const unit = r.read.values.unit && r.read.values.unit !== 'per row' ? String(r.read.values.unit) : ''
+/**
+ * UI-6, and a bill log's step 1: the reading in plain words. Each column of the file, what it is read as and its value on
+ * the first row; the columns not used, by name; how sure, in one sentence. Confirmed with its button (Enter never saves);
+ * a column read wrongly is changed by picking what it holds, in words.
+ */
+function ReadingStep({ reading, log, busy, onConfirm }: { reading: any; log: boolean; busy: boolean; onConfirm: (roles: Record<string, string>) => void }) {
+  const [changing, setChanging] = useState(false)
+  const [roles, setRoles] = useState<Record<string, string>>(reading.roles)
+  const all: string[] = [...reading.columns.map((c: any) => c.column), ...reading.unused]
+  const changed = all.some((h) => (roles[h] ?? '') !== (reading.roles[h] ?? ''))
+  return (
+    <div style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }} data-testid="reading-step">
+      <p style={{ margin: '0 0 8px', fontWeight: 600 }}>{log ? '1 of 3: check how we read your file' : 'Check how we read your file'}</p>
+      <Table head={['Column in your file', 'What we read it as', reading.row ? `Row ${reading.row}'s value` : 'First value']} rows={reading.columns.map((c: any) => [c.column, c.as, c.row1])} />
+      {reading.unused.length > 0 && <p style={{ fontSize: 13, margin: '6px 0' }}>Not used: {reading.unused.join(', ')}.</p>}
+      <p role="note" style={{ fontSize: 13, margin: '6px 0' }}>{reading.sure}</p>
+      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+        <Button variant="primary" busy={busy} onClick={() => onConfirm(changing ? roles : reading.roles)}>{changing && changed ? 'Confirm with my changes' : 'Confirm the reading'}</Button>
+        <Button onClick={() => { setChanging(!changing); setRoles(reading.roles) }}>{changing ? 'Keep the reading as proposed' : 'Change a column'}</Button>
+      </div>
+      {changing && (
+        <div style={{ marginTop: 10 }}>
+          <Table head={['Column in your file', 'It holds']} rows={all.map((h) => [h, (
+            <select key={h} aria-label={`What ${h} holds`} className="ds-input" value={roles[h] ?? ''} onChange={(e) => setRoles({ ...roles, [h]: e.target.value })}>
+              <option value="">not used</option>
+              {reading.choices.map((c: any) => <option key={c.role} value={c.role}>{c.words}</option>)}
+            </select>
+          )])} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** What a meter measures, in words (V2's service kinds); the units its bills read in, in words. */
+const SERVICES: Array<[string, string]> = [['electricity', 'Electricity'], ['naturalGas', 'Natural gas'], ['propane', 'Propane'], ['fuelOil2', 'Fuel oil (No. 2)'], ['lpg', 'LPG'], ['steam', 'Steam'], ['heat', 'Heat'], ['water', 'Water'], ['sewerage', 'Sewerage'], ['refuse', 'Refuse'], ['air', 'Compressed air'], ['other', 'Something else']]
+const UNITS: Record<string, Array<[string, string]>> = {
+  electricity: [['kWh', 'kilowatt-hours (kWh)'], ['MWh', 'megawatt-hours (MWh)']],
+  naturalGas: [['therm', 'therms'], ['ccf', 'hundred cubic feet (ccf)'], ['Mcf', 'thousand cubic feet (Mcf)'], ['MMBtu', 'million Btu (MMBtu)'], ['Dth', 'dekatherms (Dth)']],
+  propane: [['gal', 'gallons'], ['MMBtu', 'million Btu (MMBtu)']], lpg: [['gal', 'gallons'], ['MMBtu', 'million Btu (MMBtu)']], fuelOil2: [['gal', 'gallons'], ['MMBtu', 'million Btu (MMBtu)']],
+  steam: [['MMBtu', 'million Btu (MMBtu)'], ['therm', 'therms'], ['kBtu', 'thousand Btu (kBtu)']], heat: [['MMBtu', 'million Btu (MMBtu)'], ['therm', 'therms'], ['kBtu', 'thousand Btu (kBtu)']],
+  water: [['gal', 'gallons'], ['ccf', 'hundred cubic feet (ccf)']], sewerage: [['gal', 'gallons'], ['ccf', 'hundred cubic feet (ccf)']],
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** "2024-01-23" (or a timestamp) as "23 Jan 2024". */
+const dayWords = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}` : iso)
+const serviceOf = (unit: string) => (['kWh', 'MWh'].includes(unit) ? 'electricity' : ['therm', 'ccf', 'Mcf', 'Dth'].includes(unit) ? 'naturalGas' : '')
+
+/**
+ * A log of bills, steps 2 and 3 (UI-9): say what the bills are for (the site's meter: what it measures and the unit,
+ * in words; the utility when the log names none), then post one bill a row. After the post, what changed (Effect): the
+ * bills, their energy, their period, the site and its scope now, every figure from the books and the emission run.
+ */
+function PostBills({ id, r, posted, site, onDone }: { id: string; r: any; posted: any; site: string | null; onDone: (out: any) => void }) {
+  const read = r.read.values.unit && r.read.values.unit !== 'per row' ? String(r.read.values.unit) : ''
   const named = (r.read.lines ?? []).every((l: any) => l.fields.vendor)
-  const [form, setForm] = useState({ service_kind: unit === 'kWh' ? 'electricity' : '', unit, vendor: '' })
+  const [form, setForm] = useState({ service_kind: serviceOf(read), unit: read, vendor: '' })
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // Once posted, what the post said stays (the rows V2 refused, if any); a later visit shows the log as posted.
-  if (posted) return <p style={{ fontSize: 13, margin: '0 0 12px' }} role="status">{said ?? `Posted to the books: the bills from this log (${r.read.values.bills} rows).`}</p>
+  // Once posted, what the post said stays (with the rows the books refused, if any); a later visit shows the log as posted.
+  if (posted) return <p style={{ fontSize: 13, margin: '0 0 12px' }} role="status" data-testid="effect">{said ?? `Posted: the bills from this log (${r.read.values.bills} rows) are on Site.`} <Link className="ds-link" href="/w/site">See Site</Link></p>
   const post = async () => {
     setBusy(true)
     try {
       const out = await ws.post(`/files/${id}/post`, { meter: { service_kind: form.service_kind, unit: form.unit }, ...(named ? {} : { vendor: form.vendor }) })
-      setSaid(`Posted ${out.posted.posted} bills.${out.posted.refused?.length ? ` Not posted: ${out.posted.refused.join('; ')}` : ''}`)
+      setSaid(`Posted. ${out.posted.effect?.said ?? `${out.posted.posted} bills.`}${out.posted.refused?.length ? ` Not posted: ${out.posted.refused.join('; ')}` : ''}`)
       setError(null)
       onDone(out)
     } catch (e: any) { setError(e.message) } finally { setBusy(false) }
   }
-  const SERVICES = ['electricity', 'naturalGas', 'propane', 'fuelOil2', 'lpg', 'water', 'sewerage', 'refuse', 'steam', 'heat', 'air', 'other']
+  const units = [...(UNITS[form.service_kind] ?? []), ...(read && !(UNITS[form.service_kind] ?? []).some(([u]) => u === read) ? [[read, `${read} (as the log says)`] as [string, string]] : [])]
+  const lines = r.read.lines ?? []
+  const starts = lines.map((l: any) => l.fields.period_start ?? l.fields.bill_date).filter(Boolean).sort(), ends = lines.map((l: any) => l.fields.period_end ?? l.fields.bill_date).filter(Boolean).sort()
+  const label = (k: string) => SERVICES.find(([v]) => v === k)?.[1].toLowerCase() ?? k
   return (
-    <div style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0', display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-      <p style={{ width: '100%', margin: '0 0 4px', fontWeight: 600 }}>A log of {r.read.values.bills} bills: post them to the books, one bill a row.</p>
-      <Problem error={error} onClose={() => setError(null)} />
-      <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
-        Meter service
-        <select className="ds-input" value={form.service_kind} onChange={(e) => setForm({ ...form, service_kind: e.target.value })}>
-          <option value="">Choose</option>
-          {SERVICES.map((k) => <option key={k} value={k}>{k}</option>)}
-        </select>
-      </label>
-      <Field label="Unit the bills read in" value={form.unit} onChange={(v) => setForm({ ...form, unit: v })} width={140} />
-      {!named && <Field label="Utility (the log names none)" value={form.vendor} onChange={(v) => setForm({ ...form, vendor: v })} width={260} />}
-      <Button variant="primary" busy={busy} disabled={!form.service_kind || !form.unit || (!named && !form.vendor.trim())} onClick={post}>Post {r.read.values.bills} bills</Button>
-      {said && <p role="status" style={{ width: '100%', fontSize: 13, margin: '4px 0 0' }}>{said}</p>}
+    <div data-testid="post-bills">
+      <div style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}>
+        <p style={{ margin: '0 0 6px', fontWeight: 600 }}>2 of 3: say what the bills are for</p>
+        <p style={{ margin: '0 0 8px', fontSize: 13 }}>The bills go to {site ? <strong>{site}</strong> : 'the site'}, on one meter.{read ? ` The log says its quantities are in ${read}.` : ''}</p>
+        <Problem error={error} onClose={() => setError(null)} />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
+            What the meter measures
+            <select className="ds-input" value={form.service_kind} onChange={(e) => setForm({ ...form, service_kind: e.target.value, unit: UNITS[e.target.value]?.some(([u]) => u === form.unit) ? form.unit : read && serviceOf(read) === e.target.value ? read : '' })}>
+              <option value="">Choose</option>
+              {SERVICES.map(([k, w]) => <option key={k} value={k}>{w}</option>)}
+            </select>
+          </label>
+          {units.length ? (
+            <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
+              The unit the bills read in
+              <select className="ds-input" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })}>
+                <option value="">Choose</option>
+                {units.map(([u, w]) => <option key={u} value={u}>{w}</option>)}
+              </select>
+            </label>
+          ) : <Field label="The unit the bills read in" value={form.unit} onChange={(v) => setForm({ ...form, unit: v })} width={160} />}
+          {!named && <Field label="The utility (the log names none)" value={form.vendor} onChange={(v) => setForm({ ...form, vendor: v })} width={260} />}
+        </div>
+      </div>
+      <div style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}>
+        <p style={{ margin: '0 0 6px', fontWeight: 600 }}>3 of 3: post</p>
+        <p style={{ margin: '0 0 8px', fontSize: 13 }}>
+          {r.read.values.bills} bills{starts.length ? `, ${dayWords(starts[0])} to ${dayWords(ends[ends.length - 1])}` : ''}, one bill a row{form.service_kind ? `, as ${label(form.service_kind)}` : ''}{form.unit ? ` in ${form.unit}` : ''}, to {site ?? 'the site'}.
+        </p>
+        <Button variant="primary" busy={busy} disabled={!form.service_kind || !form.unit || (!named && !form.vendor.trim())} onClick={post}>Post {r.read.values.bills} bills</Button>
+      </div>
+      {said && <p role="status" data-testid="effect" style={{ fontSize: 13, margin: '4px 0 0' }}>{said}</p>}
     </div>
   )
 }
@@ -209,7 +325,8 @@ function ReadingTable({ r }: { r: any }) {
 
 /** S6: which records cover each centre and month, and each gap with what it blocks and what fills it. */
 function Coverage() {
-  const { data } = useWs<any>('/coverage')
+  const { data, reload } = useWs<any>('/coverage')
+  useWsChanged(reload)
   if (!data) return null
   return (
     <section style={{ marginTop: 28 }} data-testid="coverage">

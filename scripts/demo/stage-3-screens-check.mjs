@@ -6,6 +6,7 @@
  *
  *   node scripts/demo/stage-3-screens-check.mjs --env .env.stage-3.local --base http://localhost:3281 --out DIR --steps site
  *   node scripts/demo/stage-3-screens-check.mjs --env .env.stage-3-site.local --out DIR --steps bills
+ *   node scripts/demo/stage-3-screens-check.mjs --env .env.stage-3-intake.local --out DIR --steps site,intake
  *   node scripts/demo/stage-3-screens-check.mjs --env .env.stage-2-paints.local --prefix STAGE_2 --out DIR --steps paints
  *
  * --prefix names the sign-in keys in the env file (STAGE_3_EMAIL by default); an account made by another stage's check
@@ -104,8 +105,7 @@ const problem = async () => ((await page.locator('.ds-callout[role=alert]').coun
 const cells = async (row) => (await row.locator('td').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())
 
 /**
- * CHK-1 on the site's bills: NYCHA's log posted (dropped, columns confirmed with the proposal, "Post N bills": the path
- * INT-1 replaces), then the site's one verdict read where it shows: Site (the checks and the day-by-day row), Readiness
+ * CHK-1 on the site's bills: NYCHA's log posted (dropped, its reading confirmed, "Post N bills"), then the site's one verdict read where it shows: Site (the checks and the day-by-day row), Readiness
  * (the bills, day by day), Reports (the site report's warning) and the ledger Checks (no missing month between bills).
  */
 async function bills() {
@@ -115,12 +115,9 @@ async function bills() {
   await row.waitFor({ timeout: 120000 })
   if (!(await page.getByTestId('file-panel').count())) await row.getByRole('button', { name: /Answer|Open/ }).click()
   await page.getByTestId('file-panel').waitFor()
-  if (await page.getByRole('button', { name: 'Use the proposal' }).count()) {
-    await page.getByRole('button', { name: 'Use the proposal' }).first().click()
-    await page.getByRole('button', { name: 'Save answers' }).click()
-  }
+  if (await page.getByRole('button', { name: 'Confirm the reading' }).count()) await page.getByRole('button', { name: 'Confirm the reading' }).click()
   const postButton = page.getByRole('button', { name: /^Post \d+ bills$/ })
-  const postedLine = page.getByRole('status').filter({ hasText: /^Posted/ })
+  const postedLine = page.getByTestId('effect')
   await postButton.or(postedLine).first().waitFor({ timeout: 120000 })
   if (await postButton.count()) { await postButton.click(); await postedLine.first().waitFor({ timeout: 120000 }) }
   await shot('bill log posted', { said: (await postedLine.first().innerText()).trim(), problem: await problem() })
@@ -141,6 +138,73 @@ async function bills() {
   await page.getByText(/Ledger checks/).first().waitFor({ timeout: 60000 }).catch(() => {})
   const ledger = page.locator('section', { hasText: 'Ledger checks' }).first()
   await shot('ledger checks', { text: (await ledger.count()) ? (await ledger.innerText()).replace(/\s+/g, ' ').trim().slice(0, 600) : null })
+}
+
+/**
+ * INT-1 on a new company (after the site step): NYCHA's log goes one guided path. Each step reads the file's one state
+ * in words on Records, what Site says while the file waits, the reading in words (columns, row 2's values, the columns
+ * not used, how sure), the columns' change form (opened and closed, nothing changed), step 2's meter in words (preselected
+ * from the log's kWh), the post and its effect line; then the same file dropped again is refused, with why.
+ */
+async function intake() {
+  const stateOf = async () => cells(page.locator('tr', { hasText: path.basename(BILLS) }).first()).then((c) => c[2])
+  await go('/w/records')
+  await page.locator('[data-testid=drop-input]').setInputFiles([BILLS])
+  const row = page.locator('tr', { hasText: path.basename(BILLS) }).first()
+  await row.waitFor({ timeout: 120000 })
+  await page.getByTestId('file-panel').waitFor({ timeout: 120000 })
+  await page.getByTestId('reading-step').waitFor({ timeout: 60000 })
+  const step = page.getByTestId('reading-step')
+  await shot('step 1: the reading in words', {
+    state: await stateOf(), steps: (await page.getByRole('list', { name: 'Steps' }).innerText()).replace(/\s+/g, ' ').trim(),
+    columns: (await step.locator('tbody tr').all()).length, first: await cells(step.locator('tbody tr').first()),
+    kwh: await cells(step.locator('tr', { hasText: 'consumption_kwh' }).first()),
+    unused: (await step.getByText(/^Not used:/).innerText()).trim(), sure: (await step.getByRole('note').innerText()).trim(),
+    rawProposal: await page.getByText(/Proposed:/).count(),
+  })
+  await step.getByRole('button', { name: 'Change a column' }).click()
+  await shot('step 1: change a column', { selects: await step.locator('select').count(), total: await step.getByLabel('What current_charges holds').locator('option:checked').innerText() })
+  await step.getByRole('button', { name: 'Keep the reading as proposed' }).click()
+  await go('/w/site')
+  await shot('Site while the file waits', { said: (await text('main')).slice(0, 400) })
+  await go('/w/records')
+  if (!(await page.getByTestId('file-panel').count())) await row.getByRole('button', { name: /Answer|Go on|Open/ }).click()
+  await page.getByRole('button', { name: 'Confirm the reading' }).click()
+  const post = page.getByTestId('post-bills')
+  await post.waitFor({ timeout: 120000 })
+  await page.waitForTimeout(800)
+  const selected = async (label) => post.getByLabel(label).locator('option:checked').innerText()
+  await shot('step 2: say what the bills are for', {
+    badge: (await page.locator('a.ds-nav-item', { hasText: 'Records' }).innerText()).replace(/\s+/g, ' ').trim(),
+    state: await stateOf(), service: await selected('What the meter measures'), unit: await selected('The unit the bills read in'),
+    words: (await post.innerText()).replace(/\s+/g, ' ').trim().slice(0, 500), problem: await problem(),
+  })
+  await post.getByRole('button', { name: /^Post \d+ bills$/ }).click()
+  await page.getByTestId('effect').waitFor({ timeout: 120000 })
+  await page.locator('tr', { hasText: path.basename(BILLS) }).filter({ hasText: 'in the numbers' }).first().waitFor({ timeout: 60000 }).catch(() => {})
+  await page.getByText('Nothing missing for the records dropped.').waitFor({ state: 'detached', timeout: 30000 }).catch(() => {})
+  await shot('step 3: posted, and what changed', {
+    effect: (await page.getByTestId('effect').innerText()).trim(), state: await stateOf(), problem: await problem(),
+    badge: (await page.locator('a.ds-nav-item', { hasText: 'Records' }).innerText()).replace(/\s+/g, ' ').trim(),
+    missing: (await page.locator('table', { hasText: 'What fills it' }).count()) ? (await page.locator('table', { hasText: 'What fills it' }).first().innerText()).replace(/\s+/g, ' ').trim() : 'Nothing missing',
+  })
+  await go('/w/site')
+  await shot('Site after the post', { header: (await text('main')).slice(0, 500) })
+  await go('/w/records')
+  const missing = page.locator('table', { hasText: 'What fills it' }).first()
+  await missing.waitFor({ timeout: 60000 }).catch(() => {})
+  await shot('Records: the month-by-month view after the post', { missing: (await missing.count()) ? (await missing.innerText()).replace(/\s+/g, ' ').trim() : null, totalOnly: await page.getByText(/total only/).count() })
+  await again()
+}
+
+/** INT-1: the same file dropped again is refused, listed with why; the kept one stays as it was, and is counted once. */
+async function again() {
+  await go('/w/records')
+  await page.locator('[data-testid=drop-input]').setInputFiles([BILLS])
+  const refused = page.locator('tr', { hasText: 'refused' }).first()
+  await refused.waitFor({ timeout: 60000 })
+  await page.waitForTimeout(800)
+  await shot('the same file again: refused', { row: await cells(refused), kept: await cells(page.locator('tr', { hasText: 'in the numbers' }).first()), header: (await text('main')).slice(0, 160) })
 }
 
 /**
@@ -173,6 +237,8 @@ async function paints() {
 try {
   await signIn()
   if (STEPS.has('site')) await site()
+  if (STEPS.has('intake')) await intake()
+  if (STEPS.has('again')) await again()
   if (STEPS.has('bills')) await bills()
   if (STEPS.has('paints')) await paints()
 } catch (e) {

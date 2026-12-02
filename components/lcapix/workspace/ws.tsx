@@ -20,10 +20,17 @@ async function read(res: Response) {
   if (!res.ok) throw new Error(body?.error || `${res.status}`)
   return body
 }
+// INT-1: a change saved anywhere is announced, so what sums the workspace up (the sidebar's count of files that wait
+// on the person, Records' month-by-month view) loads again instead of showing the state from before the change.
+const CHANGED = 'lcapix-ws-changed'
+const changed = <T,>(body: T) => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(CHANGED)); return body }
+export function useWsChanged(reload: () => void) {
+  useEffect(() => { window.addEventListener(CHANGED, reload); return () => window.removeEventListener(CHANGED, reload) }, [reload])
+}
 export const ws = {
   get: (path: string) => apiRequest(`/api/w${path}`).then(read),
-  post: (path: string, body: unknown = {}) => apiRequest(`/api/w${path}`, { method: 'POST', body: JSON.stringify(body) }).then(read),
-  upload: (file: File) => { const f = new FormData(); f.append('file', file); return apiRequest('/api/w/files', { method: 'POST', body: f }).then(read) },
+  post: (path: string, body: unknown = {}) => apiRequest(`/api/w${path}`, { method: 'POST', body: JSON.stringify(body) }).then(read).then(changed),
+  upload: (file: File) => { const f = new FormData(); f.append('file', file); return apiRequest('/api/w/files', { method: 'POST', body: f }).then(read).then(changed) },
   /** Open an export (a file download, or HTML in a new tab). */
   async download(path: string, filename: string) {
     const res = await apiRequest(`/api/w${path}`)
@@ -64,7 +71,8 @@ const PLACES: Array<{ href: string; label: string }> = [
 
 export function WsShell({ children }: { children: ReactNode }) {
   const path = usePathname() ?? ''
-  const { data, error } = useWs<{ company: { name: string }; needsYou: number; period: Period | null; facility: SiteFacility | null }>('')
+  const { data, error, reload } = useWs<{ company: { name: string }; needsYou: number; period: Period | null; facility: SiteFacility | null }>('')
+  useWsChanged(reload)
   // PER-1: a year picked is saved, then every screen loads again in it.
   const savePeriod = async (year: number | null) => { await ws.post('/period', { year }); window.location.reload() }
   // UI-8: while the site has no grid region, the site step stands in for every screen (nothing asks for a bill first).

@@ -9,7 +9,7 @@ import Decimal from 'decimal.js'
 import type { ProductResult } from '@/lib/model/types'
 import { fileState, linesLoaded } from './files'
 import { madeCount, productAnswer, savedOrWhy } from './products'
-import { productCheck } from '@/lib/checks/verdict'
+import { productCheck, siteCheck } from '@/lib/checks/verdict'
 import { siteAnswer } from './site'
 import type { Product, Workspace, WsFile } from './types'
 
@@ -62,6 +62,8 @@ const productNamed = (ws: Workspace, name: string) => ws.products.find((p) => p.
 
 // ── S6: coverage by centre and month ───────────────────────────────────────
 
+const SERVICE_WORDS: Record<string, string> = { electricity: 'Electricity', naturalGas: 'Natural gas', propane: 'Propane', fuelOil2: 'Fuel oil', lpg: 'LPG', water: 'Water', sewerage: 'Sewerage', refuse: 'Refuse', steam: 'Steam', heat: 'Heat', air: 'Compressed air', other: 'Other' }
+
 export function coverageGrid(ws: Workspace) {
   const cells = new Map<string, Map<string, string[]>>()
   const put = (centre: string, m: string | null, what: string) => {
@@ -72,8 +74,11 @@ export function coverageGrid(ws: Workspace) {
   }
   const centres = new Set<string>([SITE, ...centreRates(ws).keys()])
   const rec = ws.site.record
+  // CHK-1: a site whose year comes from posted bills has its days from the check service (Site, Readiness and the
+  // ledger checks say the same); "total only" is the DOE ITAC workbook's, a year's energy with no months.
+  const fromBills = (ws.site.periodBills?.length ?? 0) > 0
   const annual = new Set<string>()
-  if (rec) {
+  if (rec && !fromBills) {
     const fy = Number(rec.plant.fiscalYear.value)
     for (let k = 1; k <= 12; k++) { const m = `${fy}-${String(k).padStart(2, '0')}`; annual.add(m); put(SITE, m, `energy: FY${fy} total only`) }
   }
@@ -109,6 +114,9 @@ export function coverageGrid(ws: Workspace) {
   const gaps: Array<{ centre: string; month: string | null; what: string; blocks: string; fix: string }> = []
   const siteMonths = [...annual].filter((m) => !monthlyEnergy.has(m))
   if (siteMonths.length) gaps.push({ centre: SITE, month: `${siteMonths[0]} to ${siteMonths[siteMonths.length - 1]}`, what: 'energy by month', blocks: 'month-by-month carbon and the forecast backtest (it needs 24 months)', fix: 'the monthly utility bills, or the utility\'s Green Button download' })
+  if (fromBills) for (const d of siteCheck(ws).days) for (const [i, g] of d.gapRanges.entries()) {
+    gaps.push({ centre: SITE, month: `${d.gaps[i]} ${g.from.slice(0, 4)}`, what: `${SERVICE_WORDS[d.service] ?? d.service} bills`, blocks: 'those days in the month-by-month view, the site\'s year and its carbon', fix: g.after && g.before ? 'the bill between the two the books hold' : g.after ? 'the next bill' : 'the bill before the first the books hold' })
+  }
   if (!rec && !monthlyEnergy.size) gaps.push({ centre: SITE, month: null, what: 'energy', blocks: 'scope 1 and 2, the site\'s cost, the plan and the forecast', fix: 'the DOE ITAC workbook (and which plant), or the utility bills' })
   for (const c of centres) {
     if (c === SITE) continue

@@ -66,6 +66,40 @@ export function fileState(f: WsFile): 'needs you' | 'stated' | 'nothing read' {
   return lineCount(f) || Object.keys(r.values).length || Object.keys(r.totals).length || f.result.kind.value === 'energy_assessment' ? 'stated' : 'nothing read'
 }
 
+/**
+ * INT-1: where a file stands, in words, one of five (12, 4.1): received (kept, nothing read from it), needs you (one plain
+ * question, a reading to confirm, a bill to approve), ready (read and checked, one step from the numbers: the step named),
+ * in the numbers (posted to the books, or read by a product, Site or Ties), refused (the person rejected it on review). A
+ * drop the app refuses (the same file twice, one it cannot read) is never kept, so Records shows it from the drop's own
+ * answer. `said` is the plain sentence beside the state.
+ */
+export type FileStage = 'received' | 'needs you' | 'ready' | 'in the numbers' | 'refused'
+const BUILT_FROM = ['bom', 'routing', 'work_centers', 'item_master', 'distributor_order']
+const ATTACHED = ['epd', 'supplier_pcf', 'sds', 'spec_sheet']
+export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: string } {
+  const log = !!f.result.read.values.bill_log || (f.result.kind.value === 'utility_bill' && f.result.asked.some((q) => q.code === 'confirm_columns'))
+  const state = fileState(f)
+  if (state === 'needs you') {
+    if (log) return { stage: 'needs you', said: '1 of 3: check how we read your file' }
+    if (f.result.status === 'held') return { stage: 'needs you', said: 'check how we read it, then confirm' }
+    const n = f.result.asked.length
+    return { stage: 'needs you', said: `${n} question${n === 1 ? '' : 's'} to answer` }
+  }
+  if (f.books?.status === 'held') return { stage: 'needs you', said: 'read as a bill: approve it to post it to the books' }
+  if (f.books?.status === 'rejected') return { stage: 'refused', said: 'rejected on review: not in the books' }
+  if (f.books && (f.books.status === 'approved' || f.books.postedId != null)) return { stage: 'in the numbers', said: log ? 'posted: the bills are on Site' : 'posted to the books' }
+  if (log) return { stage: 'ready', said: '2 of 3: say what the bills are for, then post them' }
+  if (f.usedBy.length) return { stage: 'in the numbers', said: `in ${f.usedBy.length === 1 ? 'a product' : `${f.usedBy.length} products`}` }
+  if (ws.site.itacFile === f.id) return { stage: 'in the numbers', said: 'on Site: the energy assessment' }
+  if (state === 'nothing read') return { stage: 'received', said: `kept; nothing read from it${f.result.kind.value === 'unknown' ? ' (no rule recognised it)' : ''}` }
+  const kind = String(f.result.kind.value)
+  if (kind === 'production_orders' || kind === 'work_center_time') return { stage: 'in the numbers', said: 'in Ties and the coverage by month' }
+  if (BUILT_FROM.includes(kind)) return { stage: 'ready', said: 'build products from it on Products' }
+  if (ATTACHED.includes(kind)) return { stage: 'ready', said: "attach its figures to an item on the Library" }
+  if (kind === 'workbook') return { stage: 'in the numbers', said: 'read as its tabs, each its own record' }
+  return { stage: 'ready', said: 'read; nothing uses it yet' }
+}
+
 function afterRead(ws: Workspace, f: WsFile, buf: Buffer) {
   if (f.result.kind.value === 'energy_assessment' && ws.company.plantId) {
     const record = readItacRecord(buf, ws.company.plantId, f.name)

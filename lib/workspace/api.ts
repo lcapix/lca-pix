@@ -8,7 +8,9 @@ import { applyChanges, evaluate, ModelError } from '@/lib/model/engine'
 import { HeldReadingError } from '@/lib/intake/map'
 import { productTree } from './canvas'
 import { hotspots, howSure, primaryShare } from './insight'
-import { addFile, answerFile, fileById, fileState, lineCount, WorkspaceError } from './files'
+import { BILL_LOG_ROLES, readingInWords, roleWords, type ReadingWords } from '@/lib/intake/words'
+import { toTable } from '@/lib/intake/table'
+import { addFile, answerFile, fileById, fileStage, fileState, lineCount, WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
 import { planAnswer, setStatus } from './plan'
 import { regionWords } from '@/lib/carbon/grid-regions'
@@ -24,7 +26,7 @@ import { BooksError } from '@/lib/ledger/books'
 
 /** What a request may do in the books themselves (given by serveWorkspace, on the caller's own transaction). */
 export interface BooksHooks {
-  post(fileId: string, body: any): Promise<{ postedId: number; becomes?: string; posted?: number; refused?: string[] }>
+  post(fileId: string, body: any): Promise<{ postedId: number; becomes?: string; posted?: number; refused?: string[]; effect?: { said: string; [k: string]: unknown } }>
   /** A facility's grid region, NAICS code or name, through V2's own facility patch; the year's emissions run again. */
   facility(body: any): Promise<{ facilityId: number; region: string | null }>
   /** EPA's Supply Chain GHG Emission Factor for a 2017 NAICS code (V2's spend_factors, v1.3), or null. */
@@ -42,8 +44,10 @@ const STATUSES: PlanStatus[] = ['candidate', 'approved', 'in_progress', 'complet
 
 const productNames = (ws: Workspace) => new Map(ws.products.map((p) => [p.id, p.name]))
 /** A file as the Records list shows it. */
-export const fileRow = (f: WsFile, names?: Map<string, string>) => ({
+export const fileRow = (f: WsFile, names?: Map<string, string>, ws?: Workspace) => ({
   id: f.id, name: f.name, bytes: f.bytes, addedAt: f.addedAt, state: fileState(f), status: f.result.status,
+  // INT-1: the file's one state in words, and the sentence beside it.
+  ...(ws ? (({ stage, said }) => ({ stage, stageSaid: said }))(fileStage(ws, f)) : {}),
   kind: f.result.kind.value, kindReason: f.result.kind.reason ?? null, layout: f.result.layout, message: f.result.message,
   asked: f.result.asked, lines: lineCount(f), values: Object.keys(f.result.read.values).length,
   // The products it was used by, by name (UI-3: no ids on screen).
@@ -105,11 +109,22 @@ export function rowCheck(g: ProductVerdict) {
 }
 const productRows = (ws: Workspace, ps = ws.products) => { const rec = recordedCosts(ws); return ps.map((p) => productRow(ws, p.id, rec)) }
 
+/**
+ * INT-1: what Site says while it has no bills: where a bill file already dropped stands (its state in words), so the
+ * person is sent to the step that waits, not told to drop the file again.
+ */
+function siteEmpty(ws: Workspace): string {
+  const waiting = ws.files.filter((f) => !!f.result.read.values.bill_log || f.result.kind.value === 'utility_bill').map((f) => ({ f, s: fileStage(ws, f) })).filter(({ s }) => s.stage === 'needs you' || s.stage === 'ready')
+  if (!waiting.length) return 'Drop the site\'s utility bills (or a DOE ITAC workbook) on Records and post them.'
+  return `${waiting.map(({ f, s }) => `${f.name} is on Records, waiting on you: ${s.said}`).join('. ')}. The bills show here once they are posted.`
+}
+
 export function summary(ws: Workspace) {
   return {
-    company: ws.company, files: ws.files.map((f) => fileRow(f, productNames(ws))), products: productRows(ws),
+    company: ws.company, files: ws.files.map((f) => fileRow(f, productNames(ws), ws)), products: productRows(ws),
     site: ws.site.record ? { plant: ws.site.record.plant.id, year: ws.site.year ?? null, file: ws.site.itacFile ?? null } : null,
-    needsYou: ws.files.filter((f) => fileState(f) === 'needs you').length,
+    // INT-1: every file that waits on the person, a bill held for approval included.
+    needsYou: ws.files.filter((f) => fileStage(ws, f).stage === 'needs you').length,
     period: ws.period ?? null,
     // UI-8: the site and its grid region in words; the shell asks for them before any screen while the region is unset.
     facility: ws.facility ? { ...ws.facility, regionWords: regionWords(ws.facility.region) } : null,
@@ -141,19 +156,35 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
 
   // ── Records: files ──
   if (a === 'files') {
-    if (!b && GET) return ok({ question: 'What records do we have, and what do they need from you?', files: ws.files.map((f) => fileRow(f, productNames(ws))) })
+    if (!b && GET) return ok({ question: 'What records do we have, and what do they need from you?', files: ws.files.map((f) => fileRow(f, productNames(ws), ws)) })
     if (!b && POST) {
       if (!req.file) return fail(400, 'drop a file')
       if (req.file.skipIfKept) {
         // A pull that got exactly what it got before: the kept file stands, nothing is read or counted twice.
         const sha256 = createHash('sha256').update(req.file.buf).digest('hex')
         const kept = ws.files.find((x) => x.sha256 === sha256)
-        if (kept) return ok({ file: fileRow(kept, productNames(ws)), unchanged: true })
+        if (kept) return ok({ file: fileRow(kept, productNames(ws), ws), unchanged: true })
       }
       const f = await addFile(ws, store, orgId, req.file.buf, req.file.name)
-      return ok({ file: fileRow(f, productNames(ws)), result: f.result }, true)
+      return ok({ file: fileRow(f, productNames(ws), ws), result: f.result }, true)
     }
-    if (b && !c && GET) { const f = fileById(ws, b); return ok({ file: fileRow(f, productNames(ws)), result: f.result, answers: f.answers }) }
+    if (b && !c && GET) {
+      const f = fileById(ws, b)
+      // UI-6: a table whose layout is new shows its reading in words, from the kept file (nothing stored).
+      const q1 = f.result.asked.find((x) => x.code === 'confirm_columns')
+      let reading: (ReadingWords & { kind: string | null; roles: Record<string, string>; choices: Array<{ role: string; words: string }> }) | null = null
+      if (q1) {
+        const buf = await store.getBytes(orgId, f.sha256).catch(() => null)
+        if (buf) {
+          const proposal = JSON.parse(q1.proposed) as { kind: string | null; roles: Record<string, string> }
+          const log = proposal.kind === 'utility_bill'
+          const words = readingInWords(toTable(buf, f.name), proposal.roles, log ? 'a log of bills' : String(proposal.kind ?? 'a table').replace(/_/g, ' '), q1.reason)
+          const roles = log ? BILL_LOG_ROLES : [...new Set(Object.values(proposal.roles).filter(Boolean))]
+          reading = { ...words, kind: proposal.kind, roles: proposal.roles, choices: roles.map((role) => ({ role, words: roleWords(role) })) }
+        }
+      }
+      return ok({ file: fileRow(f, productNames(ws), ws), result: f.result, answers: f.answers, reading })
+    }
     // A bill, credit memo or utility bill the books hold: approved, it is posted by V2's own code (approveDraft).
     if (b && c === 'post' && POST) {
       if (!ctx.books) return fail(400, 'posting to the books needs the database (the HTTP route or a journey on it)')
@@ -161,13 +192,13 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       if (!f.books && f.result.kind.value !== 'waste_manifest' && !f.result.read.values.bill_log) return fail(400, `${f.name} is not a bill or manifest the books take`)
       const out = await ctx.books.post(b, body)
       f.books = { becomes: f.books?.becomes ?? out.becomes ?? 'manifest', status: 'approved', postedId: out.postedId }
-      return ok({ file: fileRow(f, productNames(ws)), posted: out }, true)
+      return ok({ file: fileRow(f, productNames(ws), ws), posted: out }, true)
     }
     if (b && c === 'answers' && POST) {
       const answers = body.answers
       if (!answers || typeof answers !== 'object') return fail(400, 'answers is an object of question code to answer')
       const f = await answerFile(ws, store, orgId, b, Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)])))
-      return ok({ file: fileRow(f, productNames(ws)), result: f.result }, true)
+      return ok({ file: fileRow(f, productNames(ws), ws), result: f.result }, true)
     }
   }
 
@@ -261,7 +292,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     const out = siteWhatIf(ws, body ?? {})
     return out ? ok(out) : fail(400, "the site has no utility bills in the books yet: drop its bills or ITAC workbook on Records")
   }
-  if (a === 'site' && GET) return ok(siteAnswer(ws) ?? { question: 'What does this site cost and emit, and what are we missing?', empty: 'Drop the site\'s utility bills (or a DOE ITAC workbook) on Records and post them.' })
+  if (a === 'site' && GET) return ok(siteAnswer(ws) ?? { question: 'What does this site cost and emit, and what are we missing?', empty: siteEmpty(ws) })
   if (a === 'plan') {
     // The plan is the company's initiatives (V2's, added under Plan, Projects), or a DOE ITAC workbook's recommendations.
     if (!b && GET) return ok(ws.site.itac || ws.plan.initiatives?.length ? planAnswer(ws, q.budget || '20000') : { question: 'What should we change, and what will it cost and save?', empty: 'The plan is the changes the company is weighing: add one under Plan, Projects (its cost and what it saves), or drop an energy assessment on Records for its recommendations.' })

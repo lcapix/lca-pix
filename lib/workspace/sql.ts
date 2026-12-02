@@ -28,7 +28,7 @@ import { FacilityPatch } from '@/lib/ledger/sites'
 import { addHours, addJob } from '@/lib/costing/jobs'
 import { addManifest, CONTAINER_TYPES, MANIFEST_UNITS } from '@/lib/ledger/manifests'
 import { fiscalYearOf, openFiscalYear } from '@/lib/ledger/books'
-import { runEmissions, runFacilityYears } from '@/lib/carbon/emissions'
+import { facilityInventory, runEmissions, runFacilityYears } from '@/lib/carbon/emissions'
 import { addParty } from '@/lib/ledger/payables'
 import { enterUtilityBill } from '@/lib/ledger/utility-bills'
 import { SERVICE_KINDS } from '@/lib/ledger/sites'
@@ -1023,6 +1023,42 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
 
 // ---- the store the logic calls for file bytes, and one request end to end ------------------------------------------
 
+/**
+ * INT-1, Effect: what a posted bill log changed, every figure from the books and the emission run that just ran: the bills,
+ * the energy they hold, their service periods, the site, and each year's scope (2 for electricity, steam and heat; 1 for
+ * fuels burned on site) as the site's inventory now counts it.
+ */
+async function postEffect(conn: Conn, orgId: number, facility: number, kind: string, unit: string, ids: number[], years: number[]) {
+  const ph = ids.map(() => '?').join(', ')
+  const [b] = await q(conn, `SELECT min(service_start)::text AS ss, max(service_end)::text AS se, min(bill_date)::text AS d0, max(bill_date)::text AS d1 FROM bills WHERE org_id = ? AND bill_id IN (${ph})`, [orgId, ...ids])
+  const [l] = await q(conn, `SELECT sum(quantity)::text AS qty FROM bill_lines WHERE org_id = ? AND charge_type = 'energy' AND quantity IS NOT NULL AND bill_id IN (${ph})`, [orgId, ...ids])
+  const [f] = await q(conn, `SELECT facility_name, region_code FROM facilities WHERE org_id = ? AND facility_id = ?`, [orgId, facility])
+  const scope = ['electricity', 'steam', 'heat'].includes(kind) ? 2 : ['naturalGas', 'propane', 'fuelOil2', 'lpg'].includes(kind) ? 1 : null
+  const byYear: Array<{ year: number; kg: string; counted: boolean }> = []
+  if (scope) for (const y of years) {
+    const inv = await facilityInventory(conn as any, orgId, { from: `${y}-01-01`, to: `${y}-12-31`, facility_id: facility })
+    const kg = scope === 2 ? String((inv.scope_2_location_based as any).kg_co2e) : String(inv.scope_1.kg_co2e)
+    byYear.push({ year: y, kg, counted: Number(kg) > 0 })
+  }
+  const effect = { bills: ids.length, quantity: l?.qty ?? null, unit, service: kind, from: b?.ss ?? b?.d0 ?? null, to: b?.se ?? b?.d1 ?? null, site: String(f?.facility_name ?? 'the site'), region: f?.region_code ?? null, scope, byYear }
+  return { ...effect, said: effectWords(effect) }
+}
+
+const MONTH_WORDS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const dateWords = (iso: string | null) => (iso ? `${Number(iso.slice(8, 10))} ${MONTH_WORDS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}` : null)
+const SERVICE_IN_WORDS: Record<string, string> = { electricity: 'electricity', naturalGas: 'natural gas', propane: 'propane', fuelOil2: 'fuel oil', lpg: 'LPG', water: 'water', sewerage: 'sewerage', refuse: 'refuse', steam: 'steam', heat: 'heat', air: 'compressed air', other: 'other' }
+/** "12 bills, 1,669,416 kWh of electricity, 23 Jan 2024 to 23 Jan 2025, at Holmes Towers. Scope 2 for 2024 is now 678.6 t CO2e; for 2025, 31.4 t." */
+export function effectWords(e: { bills: number; quantity: string | null; unit: string; service: string; from: string | null; to: string | null; site: string; region: string | null; scope: number | null; byYear: Array<{ year: number; kg: string; counted: boolean }> }): string {
+  const qty = e.quantity != null ? `${Number(e.quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })} ${e.unit} of ${SERVICE_IN_WORDS[e.service] ?? e.service}` : `${SERVICE_IN_WORDS[e.service] ?? e.service}, no quantity read`
+  const when = e.from && e.to ? `, ${dateWords(e.from)} to ${dateWords(e.to)}` : ''
+  const head = `${e.bills} bill${e.bills === 1 ? '' : 's'}, ${qty}${when}, at ${e.site}.`
+  if (!e.scope) return `${head} No carbon: ${SERVICE_IN_WORDS[e.service] ?? e.service} is not counted in scope 1 or 2.`
+  if (e.scope === 2 && !e.region) return `${head} Scope 2 is not counted yet: the site has no grid region (set it on Site, Carbon).`
+  const t = (kg: string) => `${(Number(kg) / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} t`
+  const years = e.byYear.map((y, i) => (i === 0 ? `for ${y.year} is now ${t(y.kg)} CO2e` : `for ${y.year}, ${t(y.kg)}`))
+  return `${head} Scope ${e.scope}${e.scope === 2 ? ' (location-based)' : ''} ${years.join('; ')}.`
+}
+
 export function sqlStore(conn: Conn, orgId: number, userId: number): WorkspaceStore {
   return {
     // The bytes are kept as V2 keeps any original (keepOriginal: recognised, hashed, one document per content).
@@ -1184,7 +1220,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         if (!posted.length) throw new WorkspaceError(`no bill in ${file.name} could be posted: ${refused.slice(0, 3).join('; ')}`)
         await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [posted[0], orgId, known.draftId])
         for (const y of [...years].sort()) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
-        return { postedId: posted[0], becomes: 'utility_bill', posted: posted.length, refused }
+        return { postedId: posted[0], becomes: 'utility_bill', posted: posted.length, refused, effect: await postEffect(conn, orgId, facility, kind, unit, posted, [...years].sort()) }
       }
       if (!known?.ledger) throw new WorkspaceError(`${fileId} is not a bill the books hold for approval`)
       const [d] = await q(conn, `SELECT becomes, status, vendor_id, meter_id, header_from FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])

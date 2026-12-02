@@ -1,0 +1,83 @@
+/**
+ * UI-6: a new layout's reading in plain words, for the person to check once. Each column of the file beside what it is
+ * read as and its value on the first row; the columns not used, by name; one sentence of how sure, from the file itself
+ * (a bill log's total tied to its charges row by row). Never the raw proposal or a role's internal name.
+ *
+ * Worked out when the file is shown, from its kept bytes and the question; nothing here is stored.
+ */
+import type { Table } from './table'
+
+/** What a column of a bill log can be (lib/intake/rules.ts billLogRoles), in the order a bill reads. */
+export const BILL_LOG_ROLES = ['vendor', 'bill_number', 'bill_date', 'period_start', 'period_end', 'meter_number', 'quantity', 'unit', 'energy_amount', 'demand_kw', 'demand_amount', 'other_amount', 'amount', 'estimated']
+
+/** A column's role in words; a role with no entry reads as its name with spaces. */
+const ROLE_WORDS: Record<string, string> = {
+  vendor: 'the utility', bill_number: 'the bill number', bill_date: 'the bill date', period_start: 'the first day of the service period',
+  period_end: 'the end of the service period', meter_number: 'the meter number', estimated: 'whether the reading was estimated',
+  amount: 'the bill total', quantity: 'energy used', energy_amount: 'the charge for energy used', demand_kw: 'peak demand, in kW',
+  demand_amount: 'the charge for peak demand', other_amount: 'other charges', unit: 'the unit',
+  product: 'the product', product_quantity: 'how many the recipe makes', product_unit: "the product's unit", part_number: 'the part number',
+  supplier_part_number: "the supplier's part number", reference: 'the reference', code: 'the code', name: 'the name', category: 'the category',
+  operation: 'the operation', work_centre: 'the work centre', minutes: 'minutes per run', setup_minutes: 'set-up minutes', cleanup_minutes: 'clean-up minutes',
+  rate_per_hour: 'the rate per hour', unit_cost: 'the cost of one', sales_price: 'the sales price', weight_kg: 'the weight, in kg', volume: 'the volume',
+  sequence: 'the step number', work_order: 'the work order', state: 'the state', start: 'the start', end: 'the end',
+}
+export const roleWords = (role: string) => ROLE_WORDS[role] ?? role.replace(/_/g, ' ')
+
+/** A unit a quantity column names in its header ("consumption_kwh": kWh). */
+function headerUnit(h: string): string | null {
+  const m = /(?:^|[_\s(])(kwh|mwh|therms?|ccf|mcf|mmbtu|kw|gallons?|litres?|liters?|m3)(?:$|[_\s)])/i.exec(h)
+  if (!m) return null
+  const u = m[1].toLowerCase()
+  return ({ kwh: 'kWh', mwh: 'MWh', therm: 'therm', therms: 'therm', ccf: 'ccf', mcf: 'Mcf', mmbtu: 'MMBtu', kw: 'kW', gallon: 'gallon', gallons: 'gallon', litre: 'L', litres: 'L', liter: 'L', liters: 'L', m3: 'm³' } as Record<string, string>)[u] ?? u
+}
+
+export interface ReadingWords {
+  /** One row per column the reading uses: the file's header, what it is read as, its value on the first row. */
+  columns: Array<{ column: string; as: string; row1: string }>
+  /** The file's columns the reading does not use, by name. */
+  unused: string[]
+  /** How sure, in one sentence, from the file. */
+  sure: string
+  /** The first row's place in the file ("row 2"). */
+  row: number | null
+}
+
+const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+const num = (s: string | undefined) => { const n = Number(String(s ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(n) && String(s ?? '').trim() !== '' ? n : null }
+
+/**
+ * The reading of a table whose layout is new, in words. `roles` is the proposal (column to role; '' or absent: not used),
+ * `kindWords` what the file is read as ("a log of bills"), `reason` why the rules read it so.
+ */
+export function readingInWords(t: Table, roles: Record<string, string>, kindWords: string, reason: string): ReadingWords {
+  const first = t.rows[0]
+  const columns = t.headers.filter((h) => roles[h]).map((h) => {
+    const role = roles[h]
+    const unit = role === 'quantity' ? headerUnit(h) : null
+    return { column: h, as: unit ? `${roleWords(role)}, in ${unit}` : roleWords(role), row1: first?.cells[h] ?? '' }
+  })
+  const unused = t.headers.filter((h) => !roles[h])
+  const col = (role: string) => Object.keys(roles).find((h) => roles[h] === role)
+  const total = col('amount'), parts = ['energy_amount', 'demand_amount', 'other_amount'].map(col).filter((h): h is string => !!h)
+  let sure: string
+  if (total && parts.length >= 2) {
+    // A bill log's total is its charges added up: how many rows tie, to the cent.
+    let tied = 0, sum = 0
+    for (const r of t.rows) {
+      const a = num(r.cells[total])
+      if (a == null) continue
+      sum += a
+      const ps = parts.map((h) => num(r.cells[h]) ?? 0).reduce((x, y) => x + y, 0)
+      if (Math.abs(a - ps) < 0.005) tied++
+    }
+    const q = parts.map((h) => `"${h}"`)
+    const named = q.length > 1 ? `${q.slice(0, -1).join(', ')} and ${q[q.length - 1]}` : q[0]
+    sure = tied === t.rows.length
+      ? `On all ${t.rows.length} rows "${total}" is ${named} added up (${usd(Math.round(sum * 100) / 100)} in all), so the charges are read as proposed. The layout is new to this company, so you check it once.`
+      : `"${total}" is ${named} added up on ${tied} of ${t.rows.length} rows only: check which column holds the bill total before confirming.`
+  } else {
+    sure = `Read as ${kindWords} because ${reason.replace(/, but not surely$/, '')}. The layout is new to this company, so you check it once.`
+  }
+  return { columns, unused, sure, row: first?.row ?? null }
+}

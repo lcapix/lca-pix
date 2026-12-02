@@ -878,6 +878,46 @@ describe('stage 3 (UI-8): the site and its grid region come first', () => {
   })
 })
 
+// Stage 3 (INT-1): every file one state in words; a log of bills goes one guided path, its reading in plain words, and
+// the post says what changed. The answer set, by hand from NYCHA's log before the screens were read: 12 bills,
+// 1,669,416 kWh, 23 Jan 2024 to 23 Jan 2025; at NYCW scope 2 for 2024 is 678.6 t (the stage 2c journey's figure) and for
+// 2025 60.6 t (the log's last bill alone).
+describe('stage 3 (INT-1): one state per file, the guided bill-log path, the plain-words reading', () => {
+  it("NYCHA's log at Holmes Towers (NYCW): needs you, then ready, then in the numbers; Site says where the file waits; the post's effect", async () => {
+    const ctx = await company('Bill log path company')
+    ok(await call(ctx, 'POST', '/site/facility', { facility_name: 'Holmes Towers', region_code: 'NYCW' }))
+    const id = await drop(ctx, path.join(CORPUS, 'bills', 'nycha-electric-bills-holmes-towers-2024.csv'))
+    const state = async () => { const s = ok(await call(ctx, 'GET', '')); const f = s.files.find((x: any) => x.id === id); return [f.stage, f.stageSaid, s.needsYou] }
+    // Step 1: the reading in words, from the kept file: 12 columns used, 15 not, the totals tie on all 12 rows.
+    expect(await state()).toEqual(['needs you', '1 of 3: check how we read your file', 1])
+    const f = ok(await call(ctx, 'GET', `/files/${id}`))
+    expect([f.reading.kind, f.reading.row, f.reading.columns.length, f.reading.unused.length]).toEqual(['utility_bill', 2, 12, 15])
+    expect(f.reading.columns.find((c: any) => c.column === 'consumption_kwh')).toEqual({ column: 'consumption_kwh', as: 'energy used, in kWh', row1: '116927' })
+    expect(f.reading.sure).toMatch(/^On all 12 rows "current_charges" is .* added up \(\$272,765\.48 in all\)/)
+    expect(f.reading.choices.find((c: any) => c.role === 'amount').words).toBe('the bill total')
+    // While it waits, Site sends the person to the step, not to drop the file again.
+    expect(ok(await call(ctx, 'GET', '/site')).empty).toBe(`${f.file.name} is on Records, waiting on you: 1 of 3: check how we read your file. The bills show here once they are posted.`)
+    // Confirmed as proposed, as the screen's button sends it: step 2, and Site says so.
+    ok(await call(ctx, 'POST', `/files/${id}/answers`, { answers: { confirm_columns: JSON.stringify({ kind: f.reading.kind, roles: f.reading.roles }) } }))
+    expect(await state()).toEqual(['ready', '2 of 3: say what the bills are for, then post them', 0])
+    expect(ok(await call(ctx, 'GET', '/site')).empty).toMatch(/waiting on you: 2 of 3: say what the bills are for, then post them\./)
+    // Step 3: posted; what changed, every figure from the books and the emission run.
+    const posted = ok(await call(ctx, 'POST', `/files/${id}/post`, { meter: { service_kind: 'electricity', unit: 'kWh' } }))
+    const e = posted.posted.effect
+    expect([e.bills, Number(e.quantity), e.from, e.to, e.site, e.region, e.scope, e.byYear.map((y: any) => y.year)]).toEqual([12, 1669416, '2024-01-23', '2025-01-23', 'Holmes Towers', 'NYCW', 2, [2024, 2025]])
+    expect([Number(e.byYear[0].kg) / 1000, Number(e.byYear[1].kg) / 1000]).toEqual([expect.closeTo(678.6, 1), expect.closeTo(60.6, 1)])
+    expect(e.said).toBe('12 bills, 1,669,416 kWh of electricity, 23 Jan 2024 to 23 Jan 2025, at Holmes Towers. Scope 2 (location-based) for 2024 is now 678.6 t CO2e; for 2025, 60.6 t.')
+    // The effect's figure is the one Site shows.
+    expect(Number(ok(await call(ctx, 'GET', '/site')).emissions.scope2LocationKg) / 1000).toBeCloseTo(Number(e.byYear[0].kg) / 1000, 1)
+    expect(await state()).toEqual(['in the numbers', 'posted: the bills are on Site', 0])
+    // CHK-1 on Records' month-by-month view: the same days missing as Site gives (1 to 22 Jan), not "nothing missing",
+    // and no "FY2024 total only" (that is the ITAC workbook's, a year with no months).
+    const grid = ok(await call(ctx, 'GET', '/coverage'))
+    expect(grid.gaps.filter((g: any) => g.centre === 'Whole site').map((g: any) => [g.month, g.what, g.fix])).toEqual([['1 to 22 Jan 2024', 'Electricity bills', 'the bill before the first the books hold']])
+    expect(JSON.stringify(grid.rows)).not.toMatch(/total only/)
+  })
+})
+
 // Stage 2a (MOD-2): SAP's own sandbox, as pulled on 2026-11-19 (SAP_SANDBOX_FILES=<folder>, not in the corpus): a product
 // made per L is costed per L, and a density SAP's material master states is kept, with its source, through a reload.
 const SANDBOX = process.env.SAP_SANDBOX_FILES ?? ''
