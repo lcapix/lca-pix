@@ -80,10 +80,50 @@ describe('the mass check (MOD-7)', () => {
     expect(res.cost).toBe('5.3')
     const g = plausibility(res, m, 'Paint', { cost: 5, ref: 'SAP standard price' })
     expect(g.warnings).toEqual([
-      'No routing: no machine or labour time is counted for Paint, only what goes into it.',
+      // G3-6: in plain words. The recipe names one step (mixing) with no time at it.
+      'No time recorded at its one step, so energy and labour are not counted for Paint, only what goes into it.',
       "The company's own cost is 5 per L (SAP standard price); the model counts 5.3, 6% over. The gap is not explained yet (see Ties).",
     ])
     expect(plausibility(res, m, 'Paint', { cost: 5.1, ref: 'SAP standard price' }).warnings).toHaveLength(1)
+  })
+})
+
+describe('a figure with nothing counted, and what a figure covers (G3-3, G3-5)', () => {
+  const verdict = (m: Model) => plausibility(evaluate(m, 'paint', { asOf: '2026-12-01' }), m, 'Paint', null)
+  it('no factor on any input: the carbon fails with no number and its reason; the cost, every input priced, passes', () => {
+    const g = verdict(paint({ binderFactor: false, pigmentFactor: false, canFactor: false }))
+    expect([g.verdict, g.shows, g.showNumber, g.figures.cost.verdict, g.figures.carbon.verdict]).toEqual(['fails', { cost: true, carbon: false }, false, 'passes', 'fails'])
+    // The mixer's time is labour, counted at zero carbon by definition: that is not carbon counted.
+    expect(g.said).toBe('No carbon counted: none of its 3 inputs besides labour and fees has a factor (labour and fees carry no carbon by definition), so no carbon is shown.')
+    expect(g.covers.carbon).toBeNull()
+    const m = paint({ binderFactor: false, pigmentFactor: false, canFactor: false })
+    m.recipes.r.operations[0].inputs.splice(3, 1)
+    expect(verdict(m).said).toBe('No carbon counted: none of its 3 inputs has a factor, so no carbon is shown.')
+  })
+  it('only time and energy counted: says so, never "0.0% of its mass"', () => {
+    const m = paint({ binderFactor: false, pigmentFactor: false, canFactor: false })
+    // The mixer's electricity: energy with a grid factor, per hour of mixing.
+    m.items.mixer = { ...m.items.mixer, category: 'energy', factors: [{ value: '0.4', perUnit: 'h', rule: 'industry', source: src }] }
+    const g = verdict(m)
+    const f = g.findings.find((x) => x.check === 'carbon_coverage')!
+    expect([f.verdict, f.short, g.coversShort.carbon]).toEqual(['warns', 'carbon counts 1 of 4 inputs, time and energy only', '1 of 4 inputs, time and energy only'])
+    expect(f.said).toBe('The carbon counts the 1 of 4 inputs with a factor, time and energy only: none of the 1.28 kg its parts weigh. Not counted: Binder; Pigment; Can.')
+    expect(g.figures.carbon.verdict).toBe('warns')
+  })
+  it('by mass where a counted part has a weight, naming the time and energy left out', () => {
+    const m = paint()
+    m.items.mixer.prices = []
+    const g = verdict(m)
+    const f = g.findings.find((x) => x.check === 'cost_coverage')!
+    // Binder 0.66 kg and pigment 0.62 kg are priced; the mixer's time is not.
+    expect([f.short, g.covers.cost]).toEqual(['cost counts 100.0% of its mass, 3 of 4 inputs', 'covers 1.28 kg of the 1.28 kg its parts weigh (100.0%); 1 input of time and energy not counted'])
+  })
+  it('no part with a known weight: the share of the mass is not known, and it says why', () => {
+    const m = paint({ binderDensity: null, pigmentFactor: false })
+    m.items.pigment.prices = []
+    m.recipes.r.operations[0].inputs[1].unit = 'piece'
+    const g = verdict(m)
+    expect(g.covers.cost).toBe('covers 3 of 4 inputs; 2 parts have no weight, so the share of the mass is not known')
   })
 })
 

@@ -15,7 +15,7 @@ import { downloadFromBooks, saveText } from './use-books-action'
 import { useBooksApi } from './use-books-api'
 
 type Finding = { check: string; what: string; why: string; fix: string }
-type Checks = { findings: Finding[]; checked: Record<string, number> }
+type Checks = { findings: Finding[]; checked: Record<string, number>; passed?: string[] }
 type Peer = { group: string; plants: number; p25: number; median: number; p75: number; where: string | null }
 type Benchmark = {
   facility_name: string
@@ -102,6 +102,13 @@ export function OutputsPage() {
           ) : (
             <BooksTable empty="" head={['Finding', 'Why it matters', 'What to do']} rows={checks.data.checks.findings.map((f) => [f.what, f.why, f.fix])} />
           )}
+          {/* G3-4: what passed, so a person sees what was checked as well as what was raised. */}
+          {checks.data.checks.passed?.length ? (
+            <div data-testid="checks-passed" style={{ fontSize: 13, color: 'var(--ds-text-2)', marginTop: 8 }}>
+              <strong>Passed:</strong>
+              <ul style={{ margin: '2px 0 0 16px', padding: 0 }}>{checks.data.checks.passed.map((p) => <li key={p}>{p}</li>)}</ul>
+            </div>
+          ) : null}
         </BooksSection>
       )}
 

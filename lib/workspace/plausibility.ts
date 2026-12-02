@@ -16,6 +16,7 @@
  */
 import Decimal from 'decimal.js'
 import type { InputResult, Model, ProductResult } from '@/lib/model/types'
+import { NO_CARBON } from '@/lib/model/engine'
 
 /** D-4: ordinary losses up to 5% pass; inputs and output within a factor of two still show their number. */
 export const MASS_TOLERANCE = new Decimal('0.05')
@@ -82,10 +83,17 @@ export interface Coverage {
   /** The inputs with no price (no factor), by name; a name on several lines says how many. */
   notCosted: string[]
   notCarboned: string[]
+  /** The time and energy (drivers) with a price (a factor), and all of them: they weigh nothing, so a share of the mass cannot say them (G3-5). */
+  costedDrivers: number
+  carbonedDrivers: number
+  drivers: number
+  /** Inputs counted at zero carbon by definition (labour, fees: lib/model/engine.ts NO_CARBON): never "carbon counted" (G3-3). */
+  carbonFree: number
 }
 
 export function coverage(res: ProductResult, model: Model): Coverage {
   let inputs = 0, costed = 0, carboned = 0, unknownMass = 0
+  let costedDrivers = 0, carbonedDrivers = 0, drivers = 0, carbonFree = 0
   let parts = D(0), costKg = D(0), carbonKg = D(0), anyMass = false
   const notCosted: string[] = [], notCarboned: string[] = []
   const walk = (r: ProductResult, scale: Decimal) => {
@@ -94,6 +102,8 @@ export function coverage(res: ProductResult, model: Model): Coverage {
       inputs++
       if (i.cost != null) costed++; else notCosted.push(i.label)
       if (i.kg != null) carboned++; else notCarboned.push(i.label)
+      if (i.kind === 'driver') { drivers++; if (i.cost != null) costedDrivers++; if (i.kg != null) carbonedDrivers++ }
+      if (i.kg != null && NO_CARBON.has(model.items[i.itemId]?.category ?? '')) carbonFree++
       if (i.kind !== 'component' || model.items[i.itemId]?.category === 'packaging') continue
       if (i.massKg == null) { unknownMass++; continue }
       const kg = D(i.massKg).times(scale)
@@ -109,6 +119,7 @@ export function coverage(res: ProductResult, model: Model): Coverage {
   const share = (x: Decimal) => (anyMass && parts.gt(0) ? x.div(parts).times(100).toDecimalPlaces(1).toFixed(1) : null)
   return {
     inputs, costed, carboned, unknownMass, notCosted: lines(notCosted), notCarboned: lines(notCarboned),
+    costedDrivers, carbonedDrivers, drivers, carbonFree,
     partsKg: anyMass ? parts.toFixed() : null, costKg: anyMass ? costKg.toFixed() : null, carbonKg: anyMass ? carbonKg.toFixed() : null,
     costShare: share(costKg), carbonShare: share(carbonKg),
   }
@@ -117,6 +128,11 @@ export function coverage(res: ProductResult, model: Model): Coverage {
 /** No time counted at any step of the product's own recipe: no routing. */
 export function hasRouting(res: ProductResult): boolean {
   return res.operations.some((o) => o.inputs.some((i) => i.kind === 'driver'))
+}
+
+/** The steps a record names for the product's own recipe: not the stand-in an export with no routing gets (lib/intake/map.ts, SAP). */
+export function namedSteps(res: ProductResult): number {
+  return res.operations.filter((o) => !/-no-routing$/.test(o.operationId)).length
 }
 
 export function massCheck(res: ProductResult, model: Model, name: string): MassCheck {

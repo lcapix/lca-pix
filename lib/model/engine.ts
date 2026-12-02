@@ -26,7 +26,7 @@ type Dec = InstanceType<typeof D>
 const ZERO = new D(0)
 const RULE_ORDER: FactorRule[] = ['supplier', 'industry', 'global', 'proxy']
 /** Categories with no carbon by definition (an hour of labour, a demand charge, a fee). */
-const NO_CARBON = new Set(['labour', 'charge'])
+export const NO_CARBON: ReadonlySet<string> = new Set(['labour', 'charge'])
 
 export class ModelError extends Error {}
 

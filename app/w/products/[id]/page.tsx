@@ -33,7 +33,11 @@ export default function ProductPage() {
   const shown = draft ?? saved
   // MOD-2: what one of the product is (per L, per kg, per piece).
   const per = saved.unit ?? 'piece'
-  const withheld = data.check && !data.check.showNumber
+  // CHK-1: a figure the verdict holds back shows no number, with its reason: both when the mass check fails, one when
+  // nothing is counted for it (G3-3).
+  const held = (figure: 'cost' | 'carbon') => (data.check?.findings ?? []).find((f: any) => f.verdict === 'fails' && f.withholds?.includes(figure)) ?? null
+  const heldCost = held('cost'), heldCarbon = held('carbon')
+  const bothHeld = heldCost && heldCarbon && heldCost === heldCarbon
   // One version a day (Shreya, 2026-11-18): a save on the day of the latest version replaces it.
   const last = data.versions[data.versions.length - 1]
   const replacesToday = last && String(last.savedAt).slice(0, 10) === new Date().toISOString().slice(0, 10)
@@ -42,11 +46,15 @@ export default function ProductPage() {
       <Question q={data.question} actions={<Link className="ds-link" href="/w/reports">Reports</Link>}>
         <div style={{ display: 'flex', gap: 32, alignItems: 'baseline', flexWrap: 'wrap' }}>
           {/* MOD-7: a product whose mass check fails shows no number until its rows are fixed. */}
-          {withheld
-            ? <span><span style={{ fontSize: 28, fontWeight: 700 }}>No number</span> <span style={{ color: 'var(--ds-text-2)' }}>for cost or carbon: its mass check fails (below)</span></span>
-            : <span><Num v={saved.cost} unit="$" dp={cents(saved.cost)} big /> <span style={{ color: 'var(--ds-text-2)' }}>per {per}{data.check?.covers?.cost ? `; ${data.check.covers.cost}` : ''}</span></span>}
+          {bothHeld
+            ? <span data-testid="no-number"><span style={{ fontSize: 28, fontWeight: 700 }}>No number</span> <span style={{ color: 'var(--ds-text-2)' }}>for cost or carbon: its mass check fails (below)</span></span>
+            : heldCost
+              ? <span data-testid="no-number-cost"><span style={{ fontSize: 28, fontWeight: 700 }}>No number</span> <span style={{ color: 'var(--ds-text-2)' }}>for cost: {heldCost.said}</span></span>
+              : <span><Num v={saved.cost} unit="$" dp={cents(saved.cost)} big /> <span style={{ color: 'var(--ds-text-2)' }}>per {per}{data.check?.covers?.cost ? `; ${data.check.covers.cost}` : ''}</span></span>}
           {/* Never a silent zero (TR-2): no carbon counted with inputs left out reads "not counted", not 0.000. */}
-          {withheld ? null : data.notCounted.length && Number(saved.kg) === 0
+          {bothHeld ? null : heldCarbon
+            ? <span data-testid="no-number-carbon"><span style={{ fontSize: 28, fontWeight: 700 }}>No number</span> <span style={{ color: 'var(--ds-text-2)' }}>for carbon: {heldCarbon.said}</span></span>
+            : data.notCounted.length && Number(saved.kg) === 0
             ? <span><span style={{ fontSize: 28, fontWeight: 700 }}>Not counted</span> <span style={{ color: 'var(--ds-text-2)' }}>kg CO2e: {data.notCounted.length} input{data.notCounted.length === 1 ? '' : 's'} with no factor</span></span>
             : <span><Num v={saved.kg} unit="kg CO2e" dp={3} big /><span style={{ color: 'var(--ds-text-2)' }}> per {per}{data.check?.covers?.carbon ? `; ${data.check.covers.carbon}` : data.notCounted.length ? ', counted so far' : ''}</span></span>}
           <span style={{ color: 'var(--ds-text-2)' }}>{data.notCounted.length ? `${data.notCounted.length} input${data.notCounted.length === 1 ? '' : 's'} not counted (Results says why)` : 'everything counted'}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}{(data.product.notes ?? []).some((n: string) => / is flagged: /.test(n)) ? '; its SAP BOM is flagged (Recipe says why)' : ''}</span>
@@ -379,18 +387,22 @@ function QuantityAnswer({ unit, busy, onSet }: { unit: string; busy: boolean; on
 }
 
 /**
- * CHK-1 in the header: the product's verdict. The mass check in plain words (red when the verdict fails and no number is
- * shown), every warning in full (units that do not convert, what the cost and carbon cover, no routing, the tie to the
- * company's own cost), and what an open draft would make of the mass check.
+ * CHK-1 in the header: the product's verdict. Each figure's verdict in a word (G3-3), the mass check in plain words (red
+ * when it fails and no number is shown), every warning in full (units that do not convert, what the cost and carbon
+ * cover, no steps recorded, the tie to the company's own cost), what an open draft would make of the mass check, and
+ * the checks that pass (G3-4).
  */
 function Gate({ check, draftCheck }: { check: any; draftCheck: any }) {
-  const fails = check.verdict === 'fails'
+  const massFails = check.mass.status === 'fails'
   const others: string[] = check.warnings.filter((w: string) => w !== check.mass.said)
+  const passed: string[] = check.findings.filter((f: any) => f.verdict === 'passes' && f.check !== 'mass').map((f: any) => f.said)
   return (
     <div style={{ margin: '8px 0 0', fontSize: 13 }} data-testid="mass-check">
-      <p role={fails ? 'alert' : undefined} style={{ margin: 0, color: fails ? 'var(--ds-danger, #b42318)' : undefined }}>{check.mass.said}</p>
+      {check.figures && <p data-testid="figure-verdicts" style={{ margin: '0 0 4px' }}>Cost {check.figures.cost.verdict}; carbon {check.figures.carbon.verdict}.</p>}
+      <p role={massFails ? 'alert' : undefined} style={{ margin: 0, color: massFails ? 'var(--ds-danger, #b42318)' : undefined }}>{check.mass.said}</p>
       {others.map((w) => <p key={w} style={{ margin: '4px 0 0', color: 'var(--ds-text-2)' }}>{w}</p>)}
       {draftCheck && draftCheck.mass.said !== check.mass.said && <p style={{ margin: '4px 0 0', color: 'var(--ds-text-2)' }}>With the draft: {draftCheck.mass.said}</p>}
+      {passed.length ? <p data-testid="checks-passed" style={{ margin: '4px 0 0', color: 'var(--ds-text-2)' }}>Passes: {passed.join(' ')}</p> : null}
     </div>
   )
 }

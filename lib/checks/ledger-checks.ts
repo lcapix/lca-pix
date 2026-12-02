@@ -65,7 +65,7 @@ const median = (xs: Money[]) => {
   return s.length % 2 ? s[m] : s[m - 1].plus(s[m]).div(2)
 }
 
-export async function ledgerChecks(conn: Conn, orgId: number, q: { from: string; to: string }): Promise<{ period: { from: string; to: string }; findings: Finding[]; checked: Record<string, number> }> {
+export async function ledgerChecks(conn: Conn, orgId: number, q: { from: string; to: string }): Promise<{ period: { from: string; to: string }; findings: Finding[]; checked: Record<string, number>; passed: string[] }> {
   const findings: Finding[] = []
   const bills = await rowsOf(
     conn,
@@ -100,7 +100,7 @@ export async function ledgerChecks(conn: Conn, orgId: number, q: { from: string;
       })
     }
   }
-  for (const f of period.findings.filter((x) => x.check === 'overlap' || x.check === 'duplicate')) {
+  for (const f of period.findings.filter((x) => (x.check === 'overlap' || x.check === 'duplicate') && x.verdict !== 'passes')) {
     findings.push({
       check: f.check === 'overlap' ? 'overlapping_periods' : 'duplicate_bill',
       what: f.said,
@@ -202,5 +202,7 @@ export async function ledgerChecks(conn: Conn, orgId: number, q: { from: string;
       refs: { move_id: Number(s.move_id) },
     })
   }
-  return { period: { from: q.from, to: q.to }, findings, checked: { bills: bills.length, priced_bills: priced, closed_jobs_with_customer_parts: parts.length } }
+  // G3-4: the bill checks that pass, in words, so a person sees what was checked as well as what was raised.
+  const passed = period.findings.filter((f) => f.verdict === 'passes').map((f) => f.said)
+  return { period: { from: q.from, to: q.to }, findings, checked: { bills: bills.length, priced_bills: priced, closed_jobs_with_customer_parts: parts.length }, passed }
 }

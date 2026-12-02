@@ -88,11 +88,13 @@ function Peers({ peers, share }: { peers: any; share: string | null }) {
 
 /**
  * CHK-1: the site's verdict, as every screen shows it: each finding that does not pass, in plain words, with the rows
- * causing it (the bills that overlap or repeat, the days no bill covers). A failing one is red.
+ * causing it (the bills that overlap or repeat, the days no bill covers). A failing one is red. Then what passed
+ * (G3-4), so a person sees what was checked.
  */
 function SiteChecks({ check }: { check: any }) {
   const open = (check?.findings ?? []).filter((f: any) => f.verdict !== 'passes')
-  if (!open.length) return null
+  const passed = (check?.findings ?? []).filter((f: any) => f.verdict === 'passes')
+  if (!open.length && !passed.length) return null
   return (
     <div className="ds-callout" role="status" data-testid="site-checks" style={{ fontSize: 13, padding: '8px 12px', border: '1px solid var(--ds-border)', borderRadius: 6, display: 'block', marginBottom: 12 }}>
       {open.map((f: any) => (
@@ -101,6 +103,11 @@ function SiteChecks({ check }: { check: any }) {
           {f.verdict === 'fails' && f.rows?.length > 2 ? <ul style={{ margin: '2px 0 0 16px', padding: 0 }}>{f.rows.map((r: string) => <li key={r}>{r}</li>)}</ul> : null}
         </div>
       ))}
+      {passed.length ? (
+        <p data-testid="site-checks-passed" style={{ margin: open.length ? '6px 0 0' : 0, color: 'var(--ds-text-2)' }}>
+          Passes: {passed.map((f: any) => f.said).join(' ')}
+        </p>
+      ) : null}
     </div>
   )
 }

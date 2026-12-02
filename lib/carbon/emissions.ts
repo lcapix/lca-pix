@@ -23,6 +23,7 @@ import { BooksError, postEntry, type Conn, type LineInput } from '@/lib/ledger/b
 import { co2e, DEFINED_UNITS, EGRID_2023, EGRID_2023_SOURCE, egridPerKwh, EPA_FUELS_2025, EPA_HUB_2025, GWP_AR6, KG_PER_LB } from './factors'
 import { GREEN_E_2025, GREEN_E_2025_RESIDUAL } from './green-e'
 import { activityLines, inRange, type ActivityLine } from '@/lib/activity/bills'
+import { accountIndustries } from './spend'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -433,11 +434,15 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
 
   // Spend, for bill lines on an account mapped to a NAICS code: in 2022 dollars by the CPI-U, at EPA's factor. Secondary
   // data (LNK-4): an industry average per dollar, the fallback for a purchase whose item has no factor.
-  const naicsOf = new Map<number, string>((await rowsOf(conn, `SELECT account_id, naics_code FROM account_naics WHERE org_id = ?`, [orgId])).map((r) => [Number(r.account_id), String(r.naics_code).trim()]))
+  // The industry a person set for the account, else the account's default (G3-2).
+  const industries = await accountIndustries(conn, orgId)
+  const naicsOf = new Map<number, string>([...industries].map(([id, x]) => [id, x.naics]))
   const cpi = new Map<number, Money>(
     (await rowsOf(conn, `SELECT year, value::text AS value FROM price_indexes WHERE series_id = ?`, [CPI])).map((r) => [Number(r.year), money(String(r.value))!]),
   )
-  const spend = every.filter((l) => l.entered_kg === null && naicsOf.has(l.account_id) && !byItem.has(l.bill_line_id) && !(l.service_kind && ENERGY_SERVICES.includes(l.service_kind)) && !postings.some((p) => p.line.bill_line_id === l.bill_line_id))
+  // An account's default industry (G3-2) counts purchases, not a meter's bills: what a meter's bill does not count by its
+  // activity is left to an industry a person sets.
+  const spend = every.filter((l) => l.entered_kg === null && naicsOf.has(l.account_id) && !(l.meter_id != null && industries.get(l.account_id)!.isDefault) && !byItem.has(l.bill_line_id) && !(l.service_kind && ENERGY_SERVICES.includes(l.service_kind)) && !postings.some((p) => p.line.bill_line_id === l.bill_line_id))
   for (const l of spend) {
     const mine = live.get(l.bill_line_id) ?? new Map<string, any>()
     const naics = naicsOf.get(l.account_id)!
@@ -468,7 +473,7 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
       if (done && Number(done.factor_id) === factor.factor_id && sameQty(usd2022, done.quantity) && !unledgered(l, done)) continue
       if (done) takeBack(l, p.month, done, `Bill ${l.bill_number} line ${l.line_no}, ${p.month}: ${unledgered(l, done) && sameQty(usd2022, done.quantity) ? 'the bill is in the books now, posted again with its carbon entry' : 'counted by its service period'}, ${String(done.kg_co2e)} kg CO2e taken back`)
       const kg = usd2022.times(factor.per_unit).toDecimalPlaces(3).times(l.credit ? -1 : 1)
-      const memo = `secondary (spend-based): spend on NAICS ${naics}, bill ${l.bill_number} line ${l.line_no}, ${p.month}: ${p.amount} USD of ${year} = ${toDb(usd2022, 2)} 2022 USD (CPI-U ${toDb(cpi.get(2022)!, 3)}/${toDb(cpi.get(year)!, 3)}) x ${toDb(factor.per_unit, 6)} kg CO2e/USD (${factor.source}; AR5)`
+      const memo = `secondary (spend-based): spend on NAICS ${naics}${industries.get(l.account_id)?.isDefault ? " (the account's default)" : ''}, bill ${l.bill_number} line ${l.line_no}, ${p.month}: ${p.amount} USD of ${year} = ${toDb(usd2022, 2)} 2022 USD (CPI-U ${toDb(cpi.get(2022)!, 3)}/${toDb(cpi.get(year)!, 3)}) x ${toDb(factor.per_unit, 6)} kg CO2e/USD (${factor.source}; AR5)`
       postings.push({ line: l, month: p.month, factor, activity: `spend:${naics}`, qty: usd2022, kg, memo: memo.slice(0, 500) })
     }
     for (const [m, done] of mine) if (!wanted.has(m) && missingYear == null) takeBack(l, m, done, `Bill ${l.bill_number} line ${l.line_no}: counted by its service period, ${String(done.kg_co2e)} kg CO2e for ${m} taken back`)

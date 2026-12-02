@@ -9,7 +9,7 @@ import Decimal from 'decimal.js'
 import type { ProductResult } from '@/lib/model/types'
 import { fileState, linesLoaded } from './files'
 import { madeCount, productAnswer, savedOrWhy } from './products'
-import { productCheck, siteCheck } from '@/lib/checks/verdict'
+import { productCheck, siteCheck, withheld } from '@/lib/checks/verdict'
 import { siteAnswer } from './site'
 import type { Product, Workspace, WsFile } from './types'
 
@@ -181,9 +181,11 @@ export function ties(ws: Workspace) {
     const s = savedOrWhy(p)
     if (!s.res) return { item: p.name, model: null, recorded: null, notExplained: null, basis: `cannot be computed: ${s.why}` }
     const r = recordedFor(recorded, p)
-    // CHK-1: a product whose verdict holds its cost back (the mass check fails) has no model figure to tie.
+    // CHK-1: a product whose verdict holds its cost back (the mass check fails; no input priced, G3-3) has no model
+    // figure to tie. Its carbon is not the tie's.
     const v = productCheck(ws, p, s.res, recorded)
-    if (!v.showNumber) return { item: p.name, model: null, recorded: r ? D(r.cost).toFixed(4) : null, notExplained: null, basis: `no model figure: ${v.said}` }
+    const held = withheld(v, 'cost')
+    if (held) return { item: p.name, model: null, recorded: r ? D(r.cost).toFixed(4) : null, notExplained: null, basis: `no model figure: ${held.said}` }
     const model = D(s.res.cost)
     if (r) return { item: p.name, model: model.toFixed(4), recorded: D(r.cost).toFixed(4), notExplained: gap(D(r.cost), model), basis: `the item's stored cost (${r.ref}) against the model's roll` }
     if (p.unitsPerYear && site?.perUnit) return { item: p.name, model: model.toFixed(4), recorded: D(site.perUnit.paid.value).toFixed(4), notExplained: gap(D(site.perUnit.paid.value), model), basis: 'energy paid per unit in the site record against the model' }

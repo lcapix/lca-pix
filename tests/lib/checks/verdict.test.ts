@@ -25,7 +25,12 @@ const site = (bills: SiteBill[], region: string | null = 'NYCW', year = 2024) =>
 describe('the site and its year (CHK-1)', () => {
   it("NYCHA's 2024: the region passes; the bills cover 344 of 366 days, none for 1 to 22 Jan; no overlap, no duplicate", () => {
     const v = site(nycha())
-    expect(v.findings.map((f) => [f.check, f.verdict])).toEqual([['region', 'passes'], ['days', 'warns']])
+    // G3-4: the checks that pass are listed too, in words.
+    expect(v.findings.map((f) => [f.check, f.verdict])).toEqual([['region', 'passes'], ['days', 'warns'], ['duplicate', 'passes'], ['overlap', 'passes']])
+    expect(v.findings.slice(2).map((f) => f.said)).toEqual([
+      'No electricity bill is in the books twice: 12 distinct bills.',
+      'No two electricity bills overlap: each starts the day the last one ends, so no day is counted twice.',
+    ])
     expect(v.days).toMatchObject([{ covered: 344, of: 366, gaps: ['1 to 22 Jan'], bills: 12, undated: 0 }])
     expect(v.findings[1].said).toBe("The electricity bills' service periods cover 344 of 366 days of 2024: none for 1 to 22 Jan.")
     expect([v.verdict, v.year?.verdict]).toEqual(['warns', 'warns'])
@@ -44,7 +49,7 @@ describe('the site and its year (CHK-1)', () => {
     expect(dup.rows).toEqual(['bill 13674495 (2024-01-23 to 2024-02-22) and bill file row 1 (2024-01-23 to 2024-02-22)'])
     expect(withheld(v, 'scope2')?.check).toBe('duplicate')
     // The copy is not also reported as an overlap, and the days covered do not change.
-    expect([v.findings.some((f) => f.check === 'overlap'), v.days[0].covered]).toEqual([false, 344])
+    expect([v.findings.find((f) => f.check === 'overlap')?.verdict, v.days[0].covered]).toEqual(['passes', 344])
   })
   it('periods that overlap warn with the days counted twice (planted: the second bill starting 12 Feb, ten days early)', () => {
     const bills = nycha()

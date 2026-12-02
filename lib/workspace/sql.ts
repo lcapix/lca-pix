@@ -49,6 +49,7 @@ import type { WorkspaceStore } from './store'
 import type { PlanStatus, Product, ProductVersion, Workspace, WsFile } from './types'
 import { keepOwnName, keepSpelling, waitingNames, confirmName } from '@/lib/items/identities'
 import { money } from '@/lib/exact-money'
+import { unitFamily, type Family } from '@/lib/units'
 
 type Conn = PoolConnection
 
@@ -598,23 +599,37 @@ const CHANGE_COLUMNS = [
 
 // ---- writing items, prices, factors and recipes ----------------------------------------------------------------------
 
-/** The unit an item is stocked in: pieces when it is bought in packs, else the unit it is priced or factored per. */
-function stockUnit(item: Item): string {
+/**
+ * The unit an item is stocked in: pieces when it is bought in packs, else the unit it is priced or factored per, else
+ * the base unit of the kind its recipe line counts it in (G3-1: a formula line in grams gives kg, never "piece"). Null
+ * when none says: a new row is then pieces, and a row already written keeps its unit.
+ */
+function stockUnit(item: Item, lineUnit: string | null = null): string | null {
   if (item.perPurchase && item.perPurchase !== '1') return 'piece'
-  return (item.prices[0]?.perUnit ?? item.factors[0]?.perUnit ?? 'piece').slice(0, 20)
+  return (item.prices[0]?.perUnit ?? item.factors[0]?.perUnit ?? lineUnit)?.slice(0, 20) ?? null
+}
+const BASE_UNIT: Record<Family, string> = { mass: 'kg', energy: 'kWh', volume: 'L', transport: 'tkm', time: 'h', area: 'm2', count: 'piece' }
+/** The base unit of the kind of the first recipe line that counts the item (kg for a line in grams), if any line names a unit of a known kind. */
+function lineUnitOf(model: Model, itemId: string): string | null {
+  for (const r of Object.values(model.recipes)) for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
+    if (i.itemId !== itemId) continue
+    const family = i.unit === 'pack' ? 'count' : unitFamily(i.unit)
+    if (family) return BASE_UNIT[family]
+  }
+  return null
 }
 /** Scope of a factor row: grid electricity 2, fuels 1, everything bought 3 (category 1). */
 function scopeOf(item: Item, f: FactorValue): [number, number | null] {
   if (item.category === 'energy') return f.perUnit.toLowerCase() === 'kwh' ? [2, null] : [1, null]
   return [3, 1]
 }
-function itemCols(item: Item) {
+function itemCols(item: Item, lineUnit: string | null = null) {
   const pack = item.perPurchase && item.perPurchase !== '1' ? item.perPurchase : null
   const state = item.perPurchase === null ? 'unknown' : item.perPurchase === undefined ? 'unset' : null
   const ws = item.weightSource
   return [
     // sku is the company's own code (ID-4), never the model's key.
-    item.name.slice(0, 200), item.code ? item.code.slice(0, 60) : null, stockUnit(item), pack ? 'pack' : null, pack, state, item.category,
+    item.name.slice(0, 200), item.code ? item.code.slice(0, 60) : null, stockUnit(item, lineUnit), pack ? 'pack' : null, pack, state, item.category,
     item.weightKg ?? null, item.weightKg != null ? (ws?.label ?? 'not stated').slice(0, 500) : null, item.weightKg != null && ws ? ws.kind : null,
     item.weightKg != null ? ws?.url ?? null : null, item.weightKg != null ? ws?.year ?? null : null, item.material ?? null, item.recipeId ?? null,
     // MOD-2: the density with where it comes from (a density is never kept without one).
@@ -624,14 +639,14 @@ function itemCols(item: Item) {
   ]
 }
 
-async function insertItem(conn: Conn, orgId: number, key: string, item: Item, library: boolean, where: string | null = null): Promise<number> {
+async function insertItem(conn: Conn, orgId: number, key: string, item: Item, library: boolean, where: string | null = null, lineUnit: string | null = null): Promise<number> {
   const id = await ins(
     conn,
     `INSERT INTO stock_items (org_id, item_name, sku, stock_unit, purchase_unit, stock_per_purchase, per_purchase_state, category, weight_kg, weight_source,
                               weight_source_kind, weight_source_url, weight_source_year, material, recipe_key,
                               density_kg_per_l, density_source, density_source_kind, density_source_url, density_source_year, stocked, item_key, library)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, ?, ?)`,
-    [orgId, ...itemCols(item), key.slice(0, 200), library],
+     VALUES (?, ?, ?, coalesce(?, 'piece'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, ?, ?)`,
+    [orgId, ...itemCols(item, lineUnit), key.slice(0, 200), library],
   )
   for (const p of item.prices) await insertPrice(conn, orgId, id, p, p.validFrom ?? null)
   let n = 0
@@ -696,7 +711,7 @@ const replacedFrom = (r: ValueRow, added: DatedValue[], day: string) => {
 async function writeItem(conn: Conn, orgId: number, meta: ItemRow, item: Item, day: string) {
   if (scalarsKey(item) !== meta.scalars) {
     await conn.query(
-      `UPDATE stock_items SET item_name = ?, sku = ?, stock_unit = ?, purchase_unit = ?, stock_per_purchase = ?, per_purchase_state = ?, category = ?, weight_kg = ?,
+      `UPDATE stock_items SET item_name = ?, sku = ?, stock_unit = coalesce(?, stock_unit), purchase_unit = ?, stock_per_purchase = ?, per_purchase_state = ?, category = ?, weight_kg = ?,
               weight_source = ?, weight_source_kind = ?, weight_source_url = ?, weight_source_year = ?, material = ?, recipe_key = ?,
               density_kg_per_l = ?, density_source = ?, density_source_kind = ?, density_source_url = ?, density_source_year = ? WHERE org_id = ? AND item_id = ?`,
       [...itemCols(item), orgId, meta.itemId],
@@ -754,15 +769,15 @@ const agrees = (item: Item, base: Item) => {
  * `had`: the product used this row before the request (its copy may take values away); otherwise it only adds, and
  * one that disagrees with the row (see `agrees`) is written as the product's own row under `ownKey`.
  */
-async function shareItem(conn: Conn, orgId: number, meta: Meta, item: Item, had: boolean, ownKey: string | null = null, where: string | null = null): Promise<number> {
+async function shareItem(conn: Conn, orgId: number, meta: Meta, item: Item, had: boolean, ownKey: string | null = null, where: string | null = null, lineUnit: string | null = null): Promise<number> {
   const row = meta.shared.get(item.id)
   if (!row) {
-    const itemId = await insertItem(conn, orgId, item.id, item, false, where)
+    const itemId = await insertItem(conn, orgId, item.id, item, false, where, lineUnit)
     meta.shared.set(item.id, await itemRowOf(conn, orgId, itemId, item))
     meta.base.set(item.id, structuredClone(item))
     return itemId
   }
-  if (!had && ownKey && !agrees(item, meta.base.get(item.id)!)) return insertItem(conn, orgId, ownKey, item, false, where)
+  if (!had && ownKey && !agrees(item, meta.base.get(item.id)!)) return insertItem(conn, orgId, ownKey, item, false, where, lineUnit)
   if (contentKey(item) !== contentKey(meta.base.get(item.id)!)) {
     const w = meta.writes.get(item.id) ?? meta.writes.set(item.id, { copies: [], linked: [] }).get(item.id)!
     ;(had ? w.copies : w.linked).push(item)
@@ -789,7 +804,7 @@ async function flushShared(conn: Conn, orgId: number, meta: Meta, day: string) {
     const item = facts[0] ?? copies[0] ?? base
     if (facts.length) {
       await conn.query(
-        `UPDATE stock_items SET item_name = ?, sku = ?, stock_unit = ?, purchase_unit = ?, stock_per_purchase = ?, per_purchase_state = ?, category = ?, weight_kg = ?,
+        `UPDATE stock_items SET item_name = ?, sku = ?, stock_unit = coalesce(?, stock_unit), purchase_unit = ?, stock_per_purchase = ?, per_purchase_state = ?, category = ?, weight_kg = ?,
                 weight_source = ?, weight_source_kind = ?, weight_source_url = ?, weight_source_year = ?, material = ?, recipe_key = ?,
                 density_kg_per_l = ?, density_source = ?, density_source_kind = ?, density_source_url = ?, density_source_year = ? WHERE org_id = ? AND item_id = ?`,
         [...itemCols(facts[0]), orgId, row.itemId],
@@ -966,8 +981,8 @@ async function writeModel(conn: Conn, orgId: number, key: string, productItemId:
     // The product's own rows as before; an item the company shares goes to its one row (S6), written once per request.
     // A made part was settled above (its recipes compared), so its first use is never split off again here.
     if (row && !known!.shared.has(item.id)) await writeItem(conn, orgId, row, item, day)
-    else if (!row && own.has(item.id)) ids.set(item.id, await insertItem(conn, orgId, `${key}/${item.id}`, item, false, cameFrom(model, item.id)))
-    else ids.set(item.id, await shareItem(conn, orgId, meta, item, !!row, item.category === 'made' ? null : `${key}/${item.id}`, cameFrom(model, item.id)))
+    else if (!row && own.has(item.id)) ids.set(item.id, await insertItem(conn, orgId, `${key}/${item.id}`, item, false, cameFrom(model, item.id), lineUnitOf(model, item.id)))
+    else ids.set(item.id, await shareItem(conn, orgId, meta, item, !!row, item.category === 'made' ? null : `${key}/${item.id}`, cameFrom(model, item.id), lineUnitOf(model, item.id)))
   }
   // S7: an input's own spelling of its item's name, with its row. One file's lines that differ only by case and spaces
   // are one item named as first read (the matt's "ACTICIDE MV", row 16); the trim's "Acticide MV" (row 30) is kept too.

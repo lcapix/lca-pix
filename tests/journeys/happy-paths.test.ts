@@ -957,7 +957,14 @@ describe('stage 2 check: two real paint formulations', () => {
     expect([t.check.covers.cost, t.check.coverage.inputs, t.check.coverage.costed]).toEqual(['covers 250 g of the 1 kg its parts weigh (25.0%)', 14, 2])
     expect(m.check.findings.find((x: any) => x.check === 'cost_coverage').said).toMatch(/^The cost counts 185 g of the 1 kg its parts weigh \(18\.5%\), 1 part of unknown mass aside: 2 of 16 inputs have a price\. Not counted: /)
     const rows = ok(await call(ctx, 'GET', '/products')).products
-    expect(rows.filter((r: any) => [matt.id, trim.id].includes(r.id)).map((r: any) => [r.name.split(' ')[0], r.cost, r.check.verdict, r.check.coversShort.cost]).sort()).toEqual([['Interior', '0.4772', 'warns', '18.5% of its mass'], ['Semi-gloss', '0.6485', 'warns', '25.0% of its mass']])
+    // G3-3: no factor on either paint's ingredients, so the carbon fails with no number and its reason; the cost warns
+    // and is shown. The badge names each figure's verdict.
+    expect(rows.filter((r: any) => [matt.id, trim.id].includes(r.id)).map((r: any) => [r.name.split(' ')[0], r.cost, r.kg, r.check.verdict, r.check.figures.cost.verdict, r.check.figures.carbon.verdict, r.check.coversShort.cost]).sort()).toEqual([
+      ['Interior', '0.4772', null, 'fails', 'warns', 'fails', '18.5% of its mass'], ['Semi-gloss', '0.6485', null, 'fails', 'warns', 'fails', '25.0% of its mass'],
+    ])
+    expect([m.check.said, t.check.said]).toEqual(['No carbon counted: none of its 16 inputs has a factor, so no carbon is shown.', 'No carbon counted: none of its 14 inputs has a factor, so no carbon is shown.'])
+    // G3-6: the formula sheet records no steps.
+    expect(m.check.findings.find((x: any) => x.check === 'routing').said).toBe('No steps recorded for Interior matt wall paint (Evonik guide formulation), so energy and labour are not counted, only what goes into it.')
     // A price per a unit the engine does not know is refused for a bought item, and nothing is saved.
     expect((await call(ctx, 'POST', '/library/price', { itemId: 'talc', value: '330', perUnit: 'bag', source: usgs })).status).toBe(400)
     expect(ok(await call(ctx, 'GET', `/products/${matt.id}`)).answer.saved.cost).toBe('0.4772')

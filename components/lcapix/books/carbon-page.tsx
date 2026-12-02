@@ -43,7 +43,18 @@ type Inventory = {
 type Run = { run_id: number; period_from: string; period_to: string; posted: Array<{ kg_co2e: string }>; by_scope: Record<string, string>; uncounted: unknown[] }
 type Factor = { factor_id: number; activity: string; item_name?: string; scope: number; region_code: string | null; unit: string; valid_from: string; valid_to: string | null; source: string; basis: 'location' | 'market'; gwp_set: string; kg_co2e_per_unit: string }
 type Instrument = { instrument_id: number; facility_id: number; kind: string; registry: string | null; certificate_id: string | null; mwh: string | null; co2e_kg_per_mwh: string; generation_year: number | null; period_from: string; period_to: string; source: string }
-type SpendAccount = { account_id: number; account_number: string; account_name: string; naics_code: string | null; naics_title: string | null; kg_co2e_per_usd_2022: string | null; bill_spend: string }
+type SpendAccount = {
+  account_id: number
+  account_number: string
+  account_name: string
+  naics_code: string | null
+  naics_title: string | null
+  kg_co2e_per_usd_2022: string | null
+  default_naics: string | null
+  default_title: string | null
+  is_default: boolean
+  bill_spend: string
+}
 type Facility = { facility_id: number; facility_name: string; naics_code: string | null; region_code: string | null }
 
 const ACTIVITY: Record<string, string> = {
@@ -160,8 +171,10 @@ export function CarbonPage() {
 
       <BooksSection title="Purchases counted from spend">
         <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 8px', maxWidth: 760 }}>
-          Map an expense account to what it buys (a 2017 NAICS code). Its bill lines in US dollars are then counted in scope 3, category 1, in 2022 dollars by the CPI-U,
-          at {spend.data?.source ?? "EPA's supply chain factors"}, at the next emission run. Energy bills are scope 1 and 2 and never counted twice; an unmapped account is left out, never guessed.
+          Each expense account is counted at what it buys (a 2017 NAICS industry): its bill lines in US dollars go into scope 3, category 1, as secondary data, in 2022
+          dollars by the CPI-U, at {spend.data?.source ?? "EPA's supply chain factors"}, as soon as a bill is confirmed. An account whose name is one industry starts
+          at that industry (marked default); change it to what its bills buy. Energy bills are scope 1 and 2 and never counted twice; an account with no industry is
+          left out, never guessed.
         </p>
         <BooksTable
           empty="No expense accounts yet."
@@ -172,7 +185,7 @@ export function CarbonPage() {
             .map((a) => [
               `${a.account_number} ${a.account_name}`,
               booksMoney(a.bill_spend),
-              a.naics_code ? `${a.naics_code} ${a.naics_title}` : 'not mapped',
+              a.naics_code ? `${a.naics_code} ${a.naics_title}${a.is_default ? ' (default for this account)' : ''}` : 'no industry: not counted',
               a.kg_co2e_per_usd_2022 ? booksNumber(a.kg_co2e_per_usd_2022, 3) : '–',
               <Button key="m" size="small" onClick={() => setMapping(a)} aria-label={`Map ${a.account_number} ${a.account_name}`}>
                 {a.naics_code ? 'Change' : 'Map'}
@@ -352,7 +365,8 @@ function SpendMapForm({ account, onCancel, onSaved }: { account: SpendAccount; o
   const [q, setQ] = useState(account.naics_title ?? '')
   const [asked, setAsked] = useState<string | null>(null)
   const found = useBooksApi<{ matches: Array<{ naics_code: string; naics_title: string; kg_co2e_per_usd_2022: string }> }>(asked ? `/api/books/spend-map?q=${encodeURIComponent(asked)}` : null)
-  const [code, setCode] = useState(account.naics_code ?? '')
+  // The default is the empty choice: saving it takes off what a person set (G3-2).
+  const [code, setCode] = useState(account.is_default ? '' : (account.naics_code ?? ''))
   const save = useBooksAction()
   return (
     <div className="ds-card ds-card-pad" style={{ marginTop: 8 }} role="group" aria-label={`What ${account.account_number} buys`}>
@@ -369,8 +383,8 @@ function SpendMapForm({ account, onCancel, onSaved }: { account: SpendAccount; o
         <Field label="NAICS code">
           {(id) => (
             <select id={id} className="ds-input" value={code} onChange={(e) => setCode(e.target.value)}>
-              <option value="">–</option>
-              {account.naics_code && !found.data?.matches.some((m) => m.naics_code === account.naics_code) && (
+              <option value="">{account.default_naics ? `The default: ${account.default_naics} ${account.default_title}` : 'None: not counted'}</option>
+              {account.naics_code && !account.is_default && !found.data?.matches.some((m) => m.naics_code === account.naics_code) && (
                 <option value={account.naics_code}>
                   {account.naics_code} {account.naics_title}
                 </option>

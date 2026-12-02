@@ -21,7 +21,7 @@ import { WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
 import { planAnswer } from './plan'
 import { latestModel, productAnswer, productById, savedOrWhy, today } from './products'
-import { productCheck } from '@/lib/checks/verdict'
+import { productCheck, withheld } from '@/lib/checks/verdict'
 import { siteAnswer } from './site'
 import type { Product, Workspace } from './types'
 
@@ -215,9 +215,10 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
   const assumptions: string[] = []
   // MOD-2: per the product's own declared unit; its mass by its own record (a density, a weight), else its parts' mass.
   const declared = pactUnit(res.unit)
-  // MOD-7: a product whose mass check fails has no number to export.
+  // MOD-7: a product whose mass check fails has no number to export; nor one with no carbon counted (G3-3).
   const gate = productCheck(ws, p, res)
-  if (!gate.showNumber) needs.push({ field: 'plausibility', why: gate.said })
+  const held = withheld(gate, 'carbon')
+  if (held) needs.push({ field: 'plausibility', why: held.said })
   if (!declared) needs.push({ field: 'declaredUnitOfMeasurement', why: `${p.name} is made per ${res.unit}, which PACT has no word for (it takes liters, kilograms, cubic meters or pieces)` })
   // The parts' mass (net: the mass check's, packaging left out) stands in only when every part's mass is known; a
   // partial sum would understate it.
@@ -304,7 +305,8 @@ export interface ReportStated { leftOut?: string; why?: string }
 /** Why a product report is not ready (TR-1): inputs left out with no share and why stated; null when it is ready. */
 export function reportNeeds(ws: Workspace, productId: string, stated: ReportStated = {}, asOf = today()): string | null {
   const p = productById(ws, productId), res = productAnswer(p, asOf).saved
-  // CHK-1: a product whose verdict holds its numbers back (the mass check fails) has no number to report.
+  // CHK-1: a product whose verdict holds a figure back (the mass check fails; nothing counted, G3-3) has no number to
+  // report: the report states both.
   const gate = productCheck(ws, p, res)
   if (!gate.showNumber) return gate.said
   const left = carbonLeftOut(res)

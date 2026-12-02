@@ -18,7 +18,7 @@ import { gridVerdict } from '@/lib/carbon/grid-verdict'
 import { sharesBoundary } from '@/lib/activity/split'
 import { regionWords } from '@/lib/carbon/grid-regions'
 import { primaryShare } from '@/lib/workspace/insight'
-import { MASS_TOLERANCE, coverage, hasRouting, massCheck, type Coverage, type MassCheck } from '@/lib/workspace/plausibility'
+import { MASS_TOLERANCE, coverage, hasRouting, massCheck, namedSteps, type Coverage, type MassCheck } from '@/lib/workspace/plausibility'
 import { latestModel, productAnswer, today } from '@/lib/workspace/products'
 import { recordedCosts, recordedFor } from '@/lib/workspace/records'
 import type { Product, Workspace } from '@/lib/workspace/types'
@@ -85,45 +85,87 @@ export const isUnitProblem = (why: string) => /cannot be expressed in|no density
 
 // ── Products ─────────────────────────────────────────────────────────────────
 
+type Kind = 'cost' | 'carbon'
 export interface ProductVerdict extends ObjectVerdict {
   mass: MassCheck
   coverage: Coverage
   primaryShare: string | null
-  /** False while a finding holds the product's cost and carbon back (the mass check fails). */
+  /** Whether each figure is shown: not while a finding that fails holds it back (the mass check fails: both; nothing counted: that one). */
+  shows: Record<Kind, boolean>
+  /** Both figures shown. */
   showNumber: boolean
+  /** Each figure's own verdict (G3-3): the worst of the findings about it, for the badge ("cost warns, carbon fails"). */
+  figures: Record<Kind, { verdict: Verdict; said: string }>
   /** Every warning in full, for the product page. */
   warnings: string[]
-  /** Beside each figure, what share of the product it covers ("185 g of the 1 kg its parts weigh (18.5%)"); null when it counts every input. */
-  covers: { cost: string | null; carbon: string | null }
+  /** Beside each figure, what share of the product it covers ("185 g of the 1 kg its parts weigh (18.5%)"); null when it counts every input, or none. */
+  covers: Record<Kind, string | null>
+  /** The same in a few words, for a list cell ("18.5% of its mass", "24 of 37 inputs, time and energy only"). */
+  coversShort: Record<Kind, string | null>
 }
 
-/** What a figure covers, in a few words to sit beside it; null when it counts every input. */
-function coversWords(kind: 'cost' | 'carbon', c: Coverage): string | null {
-  const counted = kind === 'cost' ? c.costed : c.carboned
-  if (counted === c.inputs) return null
+/** A share in words: never "0.0%" for a share that is not nothing. */
+const shareWords = (share: string) => (share === '0.0' ? 'under 0.1%' : `${share}%`)
+
+/**
+ * What a figure covers, beside it (long) and in a list cell (short); null when it counts every input, or none (G3-5). By
+ * mass where a counted part has a weight; else by inputs, saying why the share of the mass is not given: what it counts
+ * is time and energy, or no part's weight is known.
+ */
+function coverOf(kind: Kind, c: Coverage): { short: string; long: string; said: string; byMass: boolean } | null {
+  const n = kind === 'cost' ? c.costed : c.carboned, of = c.inputs
+  // Every input counted, or nothing (labour and fees at zero carbon are not carbon counted): no words beside it.
+  if (n === of || n - (kind === 'carbon' ? c.carbonFree : 0) <= 0) return null
   const share = kind === 'cost' ? c.costShare : c.carbonShare
   const kg = kind === 'cost' ? c.costKg : c.carbonKg
-  if (share != null && c.partsKg != null && kg != null) return `covers ${massWords(kg)} of the ${massWords(c.partsKg)} its parts weigh (${share}%)`
-  return `covers ${counted} of ${c.inputs} inputs`
+  const driversIn = kind === 'cost' ? c.costedDrivers : c.carbonedDrivers
+  const driversOut = c.drivers - driversIn
+  if (share != null && c.partsKg != null && kg != null && D(kg).gt(0)) {
+    // The time and energy left out weigh nothing, so the share of the mass cannot say them: named beside it.
+    const head = `${massWords(kg)} of the ${massWords(c.partsKg)} its parts weigh (${shareWords(share)})`
+    const left = driversOut ? `; ${plural(driversOut, 'input')} of time and energy not counted` : ''
+    const aside = c.unknownMass ? `, ${plural(c.unknownMass, 'part')} of unknown mass aside` : ''
+    return { short: `${shareWords(share)} of its mass${driversOut ? `, ${n} of ${of} inputs` : ''}`, long: `covers ${head}${left}`, said: `counts ${head}${aside}${left}`, byMass: true }
+  }
+  if (c.partsKg != null) {
+    const which = driversIn === n ? 'time and energy only' : 'none of its weighed parts'
+    return { short: `${n} of ${of} inputs, ${which}`, long: `covers ${n} of ${of} inputs, ${which}: none of the ${massWords(c.partsKg)} its parts weigh`, said: `${n} of ${of} inputs, ${which}: none of the ${massWords(c.partsKg)} its parts weigh`, byMass: false }
+  }
+  const why = c.unknownMass ? `; ${plural(c.unknownMass, 'part')} ${c.unknownMass === 1 ? 'has' : 'have'} no weight, so the share of the mass is not known` : ''
+  return { short: `${n} of ${of} inputs`, long: `covers ${n} of ${of} inputs${why}`, said: `${n} of ${of} inputs${why}`, byMass: false }
 }
 
-function coverageFinding(kind: 'cost' | 'carbon', c: Coverage): Finding {
+function coverageFinding(kind: Kind, c: Coverage): Finding {
   const counted = kind === 'cost' ? c.costed : c.carboned
   const missing = kind === 'cost' ? c.notCosted : c.notCarboned
   const what = kind === 'cost' ? 'a price' : 'a factor'
   const check: CheckId = kind === 'cost' ? 'cost_coverage' : 'carbon_coverage'
   const label = kind === 'cost' ? 'The cost' : 'The carbon'
   if (counted === c.inputs) return { check, verdict: 'passes', short: `${kind} counts every input`, said: `${label} counts every input (${counted} of ${c.inputs}).` }
-  if (!counted) return { check, verdict: 'warns', short: `no ${kind} counted`, said: `No ${kind} counted: none of its ${plural(c.inputs, 'input')} has ${what}.`, rows: missing }
-  const share = kind === 'cost' ? c.costShare : c.carbonShare
-  const kg = kind === 'cost' ? c.costKg : c.carbonKg
-  const byMass = share != null && c.partsKg != null && kg != null
-  const mass = byMass ? ` ${massWords(kg!)} of the ${massWords(c.partsKg!)} its parts weigh (${share}%)${c.unknownMass ? `, ${plural(c.unknownMass, 'part')} of unknown mass aside` : ''}:` : ''
+  // G3-3: nothing counted is no number, with the reason (CHK-1's fails), never a zero. Labour and fees carry no carbon by
+  // definition: counted at zero, they are not carbon counted.
+  const free = kind === 'carbon' ? c.carbonFree : 0
+  if (counted - free <= 0) {
+    const others = c.inputs - free
+    const said = free
+      ? `No ${kind} counted: none of its ${plural(others, 'input')} besides labour and fees has ${what} (labour and fees carry no carbon by definition), so no ${kind} is shown.`
+      : `No ${kind} counted: none of its ${plural(c.inputs, 'input')} has ${what}, so no ${kind} is shown.`
+    return { check, verdict: 'fails', short: `no ${kind} counted`, said, rows: missing, withholds: [kind] }
+  }
+  const cov = coverOf(kind, c)!
   return {
     check, verdict: 'warns', rows: missing,
-    short: byMass ? `${kind} counts ${share}% of its mass` : `${kind} counts ${counted} of ${c.inputs} inputs`,
-    said: `${label} counts${mass} ${counted} of ${c.inputs} inputs have ${what}. Not counted: ${inputNames(missing, c.inputs - counted)}.`,
+    short: `${kind} counts ${cov.short}`,
+    said: cov.byMass
+      ? `${label} ${cov.said}: ${counted} of ${c.inputs} inputs have ${what}. Not counted: ${inputNames(missing, c.inputs - counted)}.`
+      : `${label} counts the ${cov.said.replace(/^(\d+) of (\d+) inputs/, '$1 of $2 inputs with ' + what)}. Not counted: ${inputNames(missing, c.inputs - counted)}.`,
   }
+}
+
+/** Which figure each product check is about: the mass, units and steps are about both; the tie is the cost's; the primary share the carbon's. */
+const ABOUT: Partial<Record<CheckId, Kind[]>> = {
+  mass: ['cost', 'carbon'], units: ['cost', 'carbon'], routing: ['cost', 'carbon'], tie: ['cost'],
+  cost_coverage: ['cost'], carbon_coverage: ['carbon'], primary_share: ['carbon'],
 }
 
 /** One product's verdict on an engine result (the saved version, or a draft). `recorded` is the company's own cost. */
@@ -149,7 +191,13 @@ export function productVerdict(res: ProductResult, model: Model, name: string, r
   if (unitRows.length) findings.push({ check: 'units', verdict: 'warns', short: `${plural(unitRows.length, 'unit')} not converting`, said: `${plural(unitRows.length, 'input')} not counted because a unit does not convert: ${unitRows.slice(0, 3).join('; ')}${unitRows.length > 3 ? '; ...' : ''}.`, rows: unitRows })
   const c = coverage(res, model)
   findings.push(coverageFinding('cost', c), coverageFinding('carbon', c))
-  if (!hasRouting(res)) findings.push({ check: 'routing', verdict: 'warns', short: 'no routing', said: `No routing: no machine or labour time is counted for ${name}, only what goes into it.` })
+  // G3-6: no routing, in plain words.
+  if (!hasRouting(res)) {
+    const steps = namedSteps(res)
+    findings.push(steps
+      ? { check: 'routing', verdict: 'warns', short: 'no time at its steps', said: `No time recorded at ${steps === 1 ? 'its one step' : `any of its ${steps} steps`}, so energy and labour are not counted for ${name}, only what goes into it.` }
+      : { check: 'routing', verdict: 'warns', short: 'no steps recorded', said: `No steps recorded for ${name}, so energy and labour are not counted, only what goes into it.` })
+  }
   if (recorded && recorded.cost > 0) {
     const model$ = D(res.cost), rec = D(recorded.cost)
     const off = model$.minus(rec).div(rec)
@@ -160,7 +208,19 @@ export function productVerdict(res: ProductResult, model: Model, name: string, r
   const primary = primaryShare(res)
   if (primary != null) findings.push({ check: 'primary_share', verdict: 'passes', short: `${primary}% primary`, said: `${primary}% of the counted carbon rests on primary figures (the company's own records, its suppliers' EPDs or footprints).` })
   const v = verdictOf({ kind: 'product', id, name }, findings)
-  return { ...v, mass, coverage: c, primaryShare: primary, showNumber: !findings.some((f) => f.verdict === 'fails' && f.withholds?.includes('cost')), warnings: findings.filter((f) => f.verdict === 'warns').map((f) => f.said), covers: { cost: coversWords('cost', c), carbon: coversWords('carbon', c) } }
+  const shows = { cost: !withheld(v, 'cost'), carbon: !withheld(v, 'carbon') }
+  const figure = (k: Kind) => {
+    const mine = findings.filter((f) => ABOUT[f.check]?.includes(k))
+    const verdict = worst(mine.map((f) => f.verdict))
+    const fails = mine.filter((f) => f.verdict === 'fails'), warns = mine.filter((f) => f.verdict === 'warns')
+    return { verdict, said: fails.length ? fails.map((f) => f.short).join('; ') : warns.length ? warns.map((f) => f.short).join('; ') : 'passes' }
+  }
+  const cost = coverOf('cost', c), carbon = coverOf('carbon', c)
+  return {
+    ...v, mass, coverage: c, primaryShare: primary, shows, showNumber: shows.cost && shows.carbon, figures: { cost: figure('cost'), carbon: figure('carbon') },
+    warnings: findings.filter((f) => f.verdict === 'warns').map((f) => f.said),
+    covers: { cost: cost?.long ?? null, carbon: carbon?.long ?? null }, coversShort: { cost: cost?.short ?? null, carbon: carbon?.short ?? null },
+  }
 }
 
 /** A workspace product's verdict on its saved answer (or the result given). `recorded`: recordedCosts(ws), when checking many. */
@@ -293,6 +353,8 @@ export function periodFindings(bills: SiteBill[], from: string, to: string, labe
       const a = dated[i], b = dated[j]
       if (a.start === b.start && a.end === b.end && (a.quantity == null ? b.quantity == null : b.quantity != null && D(a.quantity).eq(b.quantity)) && D(a.total).eq(b.total)) { twice.push(`${words(a)} and ${words(b)}`); same.add(b.id) }
     }
+    // G3-4: a check that passes is listed too, so a person sees what was checked.
+    if (!twice.length && dated.length) findings.push({ check: 'duplicate', verdict: 'passes', short: `no ${service} bill twice`, said: `No ${service} bill is in the books twice: ${plural(dated.length, `distinct bill`)}.` })
     if (twice.length) findings.push({ check: 'duplicate', verdict: 'fails', short: `the same ${service} bill twice`, rows: twice, withholds: ['energy', 'spend', 'scope1', 'scope2'], said: `The same ${service} bill is in the books twice: ${twice.slice(0, 2).join('; ')}${twice.length > 2 ? `; and ${twice.length - 2} more` : ''}. The site's energy, spend and carbon are not shown until one of each pair is voided.` })
     // Periods that overlap on one meter count those days twice.
     const over: string[] = []
@@ -302,6 +364,10 @@ export function periodFindings(bills: SiteBill[], from: string, to: string, labe
       const d = Math.round((endOf(a) - day(b.start!)) / DAY)
       if (d > 0) over.push(`${words(a)} and ${words(b)}, ${plural(d, 'day')}`)
     }
+    if (!over.length && kept.length > 1) findings.push({
+      check: 'overlap', verdict: 'passes', short: `no ${service} overlaps`,
+      said: `No two ${service} bills overlap${shares && !gapRanges.some((g) => g.after && g.before) ? ': each starts the day the last one ends' : ''}, so no day is counted twice.`,
+    })
     if (over.length) findings.push({ check: 'overlap', verdict: 'warns', short: plural(over.length, `${service} overlap`), rows: over, said: `${plural(over.length, 'pair')} of ${service} bills overlap, so those days are counted twice: ${over.slice(0, 2).join('; ')}${over.length > 2 ? `; and ${over.length - 2} more` : ''}.` })
   }
   return { findings, days }

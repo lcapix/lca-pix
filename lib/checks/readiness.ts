@@ -156,8 +156,9 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
   // ledger checks give them).
   const period = periodFindings(await periodBills(conn as any, orgId, q.from, q.to), q.from, q.to, periodLabel(q.from, q.to))
   const between = period.days.reduce((a, d) => a + d.gapRanges.filter((g) => g.after && g.before).length, 0)
-  const overlaps = period.findings.filter((f) => f.check === 'overlap').reduce((a, f) => a + (f.rows?.length ?? 0), 0)
-  const twice = period.findings.filter((f) => f.check === 'duplicate')
+  // Only what does not pass: the period's findings list the checks that pass too (G3-4).
+  const overlaps = period.findings.filter((f) => f.check === 'overlap' && f.verdict !== 'passes').reduce((a, f) => a + (f.rows?.length ?? 0), 0)
+  const twice = period.findings.filter((f) => f.check === 'duplicate' && f.verdict !== 'passes')
   const fromDoc = bills.filter((b) => b.document_id !== null).length
   const late = bills.filter((b) => t0(String(b.entered)) - t0(String(b.posted)) > 45 * day).length
 
@@ -452,7 +453,7 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
     })
   }
   for (const f of twice) gaps.push({ field: 'bill.energy_quantity', check: 'checks: duplicate', what: f.said, why: "The same bill twice doubles its energy, cost and carbon; the site's figures are held back until one is voided.", fix: 'Void one of each pair (Books, Bills).', waits: (Object.keys(NEEDS) as Capability[]).filter(doubled) })
-  for (const f of period.findings.filter((x) => x.check === 'overlap')) gaps.push({ field: 'bill.service_period', check: 'checks: overlap', what: f.said, why: 'Days two bills both cover are counted twice, their cost and carbon too.', fix: 'Check the service periods against the bills; correct the one typed wrong.', waits: [] })
+  for (const f of period.findings.filter((x) => x.check === 'overlap' && x.verdict !== 'passes')) gaps.push({ field: 'bill.service_period', check: 'checks: overlap', what: f.said, why: 'Days two bills both cover are counted twice, their cost and carbon too.', fix: 'Check the service periods against the bills; correct the one typed wrong.', waits: [] })
   return { period: { from: q.from, to: q.to }, ready: capabilities.every((c) => c.ready), fields, capabilities, gaps, checks: period.findings }
 }
 

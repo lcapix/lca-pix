@@ -92,10 +92,10 @@ function productRow(ws: Workspace, id: string, recorded = recordedCosts(ws)) {
   const code = p.versions[p.versions.length - 1]?.model.items[p.itemId]?.code ?? null
   try {
     const a = productAnswer(p)
-    // CHK-1: the product's one verdict. A product whose verdict holds its numbers back (the mass check fails) shows no
-    // number in the list; the verdict says why in plain words, and what share of its mass each figure covers.
+    // CHK-1: the product's one verdict. A figure its verdict holds back (the mass check fails: both; nothing counted: that
+    // one, G3-3) shows no number in the list; the verdict says why in plain words, and what share each figure covers.
     const g = productCheck(ws, p, a.saved, recorded)
-    return { id: p.id, name: p.name, code, unit: a.saved.unit, version: p.versions.length, cost: g.showNumber ? a.saved.cost : null, kg: g.showNumber ? a.saved.kg : null, primaryShare: g.showNumber ? g.primaryShare : null, massKg: a.saved.massKg, check: rowCheck(g), notCounted: notCountedAll(a.saved).length, draft: p.draft.length > 0 }
+    return { id: p.id, name: p.name, code, unit: a.saved.unit, version: p.versions.length, cost: g.shows.cost ? a.saved.cost : null, kg: g.shows.carbon ? a.saved.kg : null, primaryShare: g.shows.carbon ? g.primaryShare : null, massKg: a.saved.massKg, check: rowCheck(g), notCounted: notCountedAll(a.saved).length, draft: p.draft.length > 0 }
   } catch (e) {
     return { id: p.id, name: p.name, code, unit: null, version: p.versions.length, cost: null, kg: null, primaryShare: null, massKg: null, check: null, notCounted: 0, draft: p.draft.length > 0, error: (e as Error).message }
   }
@@ -104,13 +104,14 @@ function productRow(ws: Workspace, id: string, recorded = recordedCosts(ws)) {
 export function rowCheck(g: ProductVerdict) {
   return {
     verdict: g.verdict, said: g.said, mass: { status: g.mass.status, said: g.mass.said }, covers: g.covers,
-    // Beside the list's figures, in a few words: "18.5% of its mass", or "2 of 16 inputs" where a part's mass is unknown.
-    coversShort: {
-      cost: g.covers.cost == null ? null : g.coverage.costShare != null ? `${g.coverage.costShare}% of its mass` : `${g.coverage.costed} of ${g.coverage.inputs} inputs`,
-      carbon: g.covers.carbon == null ? null : g.coverage.carbonShare != null ? `${g.coverage.carbonShare}% of its mass` : `${g.coverage.carboned} of ${g.coverage.inputs} inputs`,
-    },
-    costSharePct: g.coverage.costShare, carbonSharePct: g.coverage.carbonShare,
+    // Beside the list's figures, in a few words: "18.5% of its mass", or "2 of 16 inputs" where a part's mass is unknown (G3-5).
+    coversShort: g.coversShort,
+    // G3-3: each figure's own verdict, for the badge ("cost warns, carbon fails"), and whether it is shown.
+    figures: g.figures, shows: g.shows,
+    costSharePct: g.coversShort.cost?.includes('of its mass') ? g.coverage.costShare : null, carbonSharePct: g.coversShort.carbon?.includes('of its mass') ? g.coverage.carbonShare : null,
     findings: g.findings.filter((f) => f.verdict !== 'passes').map((f) => ({ check: f.check, verdict: f.verdict, short: f.short, said: f.said })),
+    // G3-4: what passed too, so a person sees what was checked.
+    passed: g.findings.filter((f) => f.verdict === 'passes').map((f) => ({ check: f.check, short: f.short, said: f.said })),
   }
 }
 const productRows = (ws: Workspace, ps = ws.products) => { const rec = recordedCosts(ws); return ps.map((p) => productRow(ws, p.id, rec)) }

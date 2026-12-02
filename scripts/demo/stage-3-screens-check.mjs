@@ -441,10 +441,24 @@ async function verdicts() {
   const head = (await page.locator('thead tr').first().innerText()).replace(/\s+/g, ' | ')
   const rows = {}
   for (const name of PAINTS) rows[name] = await cells(page.locator('tbody tr', { hasText: name }).first())
-  await shot('Products: the two paints', { head, rows })
+  await shot('Products: the two paints', { head, rows, badges: await page.locator('tbody tr').evaluateAll((trs, names) => trs.filter((tr) => names.some((n) => tr.innerText.includes(n))).map((tr) => [...tr.querySelectorAll('span[title]')].map((s) => ({ text: s.innerText, title: s.getAttribute('title') }))), PAINTS) })
+  // G3-3, G3-4, G3-6 on each paint's own page: each figure's number or "No number" with its reason, the figure verdicts,
+  // the warnings and what passed.
+  for (const name of PAINTS) {
+    await go('/w/products')
+    await page.getByLabel('Find a product by name or code').fill(name)
+    await page.waitForTimeout(600)
+    await page.locator('tbody tr', { hasText: name }).first().getByRole('link').first().click()
+    await page.waitForURL(/\/w\/products\/[^/?#]+/, { timeout: 120000 })
+    await page.locator('[data-testid=how-sure]').waitFor({ timeout: 120000 })
+    await page.waitForTimeout(800)
+    await shot(`${name}: its verdict`, { header: await text('header.ds-header'), gate: await text('[data-testid=mass-check]') })
+  }
   await go('/w/site/carbon')
   await page.waitForTimeout(1500)
-  await shot('Site, Carbon', { main: (await text('main')).slice(0, 1500) })
+  // G3-2: the spend section, with each account's industry (a default marked) and the Grainger purchase's scope 3.
+  const spend = page.locator('section', { hasText: 'Purchases counted from spend' }).first()
+  await shot('Site, Carbon', { main: (await text('main')).slice(0, 1500), spend: (await spend.count()) ? (await spend.innerText()).replace(/\s+/g, ' ').trim().slice(0, 1500) : null })
 }
 
 try {

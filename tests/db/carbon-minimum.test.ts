@@ -22,7 +22,7 @@ import { createAccount } from './support/world'
 import { money, toDb } from '@/lib/exact-money'
 import { openFiscalYear, seedChart } from '@/lib/ledger/books'
 import { seedSite } from '@/lib/ledger/sites'
-import { addParty, ensureControlAccounts } from '@/lib/ledger/payables'
+import { addParty, enterBill, ensureControlAccounts } from '@/lib/ledger/payables'
 import { enterUtilityBill } from '@/lib/ledger/utility-bills'
 import { addFactor, addInstrument, endFactor, facilityInventory, factors, pick, runEmissions } from '@/lib/carbon/emissions'
 import { setSpendMap, spendMap } from '@/lib/carbon/spend'
@@ -184,5 +184,37 @@ describe('category 1 from spend (12.3)', () => {
     expect(run.posted).toEqual([])
     expect(run.uncounted.length).toBe(4)
     expect(run.uncounted.every((u) => u.reason === 'in EUR: the spend factors are per US dollar, and these books keep no exchange rates')).toBe(true)
+  })
+  it("G3-2: maintenance and repairs starts at its default industry, so a confirmed purchase counts at once; a person's choice wins, and taking it off goes back", async () => {
+    const map = await inBooks(() => spendMap(c(), orgId))
+    expect(map.accounts.find((a) => a.account_number === '5700')).toMatchObject({
+      naics_code: '811310', is_default: true, default_naics: '811310', kg_co2e_per_usd_2022: '0.136000',
+      naics_title: 'Commercial and Industrial Machinery and Equipment (except Automotive and Electronic) Repair and Maintenance',
+    })
+    // An account whose name is several industries has none: listed, never guessed.
+    expect(map.accounts.find((a) => a.account_number === '6400')).toMatchObject({ naics_code: null, default_naics: null, is_default: false })
+    // The Grainger invoice of the Stage 3 gate (its amount and date only), on 5700, with no meter and no item factor.
+    const grainger = await inBooks(async () => (await addParty(c(), orgId, 'vendor', { name: 'Grainger' })).id)
+    const bill = await inBooks(() => enterBill(c(), orgId, userId, { vendor_id: grainger, bill_number: 'Grainger invoice', bill_date: '2025-04-24', lines: [{ account_id: acct['5700'], amount: '439.55', description: 'maintenance supplies' }] }, undefined, undefined, { ledger: false }))
+    const [line] = await rows(conn, `SELECT bill_line_id FROM bill_lines WHERE bill_id = ?`, [bill])
+    const cpi = Object.fromEntries((await rows(conn, `SELECT year, value::text AS value FROM price_indexes WHERE series_id = 'CUUR0000SA0' AND year IN (2022, 2025)`)).map((r) => [Number(r.year), money(r.value)!]))
+    const usd2022 = money('439.55')!.times(cpi[2022]).div(cpi[2025])
+    const run = await inBooks(() => runEmissions(c(), orgId, userId, { period_from: '2025-01-01', period_to: '2025-12-31' }))
+    const mine = run.posted.filter((p: any) => p.bill_line_id === Number(line.bill_line_id))
+    expect(mine.map((p: any) => [p.activity, p.scope, p.kg_co2e])).toEqual([['spend:811310', 3, toDb(usd2022.toDecimalPlaces(6).times('0.136').toDecimalPlaces(3), 3)]])
+    const [posting] = await rows(conn, `SELECT scope3_category FROM emission_postings WHERE org_id = ? AND bill_line_id = ? AND reversed_by_run_id IS NULL`, [orgId, line.bill_line_id])
+    expect(Number(posting.scope3_category)).toBe(1)
+    // A person's choice wins: Grainger is an industrial supplies wholesaler.
+    await inBooks(() => setSpendMap(c(), orgId, userId, { account_id: acct['5700'], naics_code: '423840' }))
+    expect((await inBooks(() => spendMap(c(), orgId))).accounts.find((a) => a.account_number === '5700')).toMatchObject({ naics_code: '423840', is_default: false, default_naics: '811310' })
+    const again = await inBooks(() => runEmissions(c(), orgId, userId, { period_from: '2025-01-01', period_to: '2025-12-31' }))
+    expect(again.posted.filter((p: any) => p.bill_line_id === Number(line.bill_line_id)).map((p: any) => p.activity)).toEqual(['spend:423840'])
+    // Taken off, the default again.
+    await inBooks(() => setSpendMap(c(), orgId, userId, { account_id: acct['5700'], naics_code: null }))
+    expect((await inBooks(() => spendMap(c(), orgId))).accounts.find((a) => a.account_number === '5700')).toMatchObject({ naics_code: '811310', is_default: true })
+    // Renamed, an account may buy something else: no default.
+    await conn.query(`UPDATE gl_accounts SET account_name = 'Tooling' WHERE org_id = ? AND account_id = ?`, [orgId, acct['5700']])
+    expect((await inBooks(() => spendMap(c(), orgId))).accounts.find((a) => a.account_number === '5700')).toMatchObject({ naics_code: null, default_naics: null })
+    await conn.query(`UPDATE gl_accounts SET account_name = 'Production maintenance and repairs' WHERE org_id = ? AND account_id = ?`, [orgId, acct['5700']])
   })
 })
