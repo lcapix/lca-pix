@@ -7,7 +7,10 @@
  *            from half to double it shows the number with a warning naming the heaviest rows; past that no number is
  *            shown until the rows are fixed. Packaging is left out (a product's own mass is net, as PACT's is). Parts
  *            with no mass leave it "not checked", named; parts already known to weigh over double fail it anyway, since
- *            the unknown ones only add.
+ *            the unknown ones only add. The parts are weighed by one walk (FB-9), the same one coverage reads: every
+ *            made part taken apart down to the bought ones, never by the made part's own recorded weight (SAP's FG126:
+ *            its semi-finished parts' master weights disagree with their own BOMs; its bought parts weigh 4.95 kg
+ *            against its own 5.000 kg, by a hand count of the raw SAP readings).
  *   routing  a product with no time counted at any step (no routing) is warned about: only what goes in is counted.
  *   tie      where the records hold the company's own cost for the product (SAP's standard price at its plant), a model
  *            more than 5% away from it is warned about; the gap is for Ties to explain. The records hold that cost only
@@ -40,27 +43,30 @@ const D = (x: Decimal.Value) => new Decimal(x)
 const kgSaid = (d: Decimal) => (d.abs().gte(100) ? d.toDecimalPlaces(1) : d.abs().gte(1) ? d.toDecimalPlaces(3) : d.toSignificantDigits(3)).toFixed()
 const unitSaid = (res: ProductResult, name: string) => (res.unit === 'piece' ? `one ${name}` : `1 ${res.unit} of ${name}`)
 
-/** The component rows of one level, with what each weighs for one of the product (a made part by its own record first). */
-function rowsOf(res: ProductResult, model: Model): Array<{ input: InputResult; kg: Decimal | null; why?: string }> {
-  const out: Array<{ input: InputResult; kg: Decimal | null; why?: string }> = []
-  for (const i of [...res.operations.flatMap((o) => o.inputs), ...res.unallocated]) {
-    if (i.kind !== 'component' || model.items[i.itemId]?.category === 'packaging') continue
-    if (i.made) {
-      if (i.madeQuantity == null) { out.push({ input: i, kg: null, why: i.notCounted.join('; ') || 'not in its own unit' }); continue }
-      const own = i.made.ownMassKg != null ? D(i.made.ownMassKg) : null
-      if (own) { out.push({ input: i, kg: D(i.madeQuantity).times(own) }); continue }
-      // No record of what the made part weighs: its own parts, when all of them are known.
-      const inner = rowsOf(i.made, model)
-      const missing = inner.filter((r) => r.kg == null)
-      out.push(missing.length
-        ? { input: i, kg: null, why: `what it weighs is not known: no density or weight for ${i.label}, and its parts ${missing.map((r) => r.input.label).join(', ')} have no mass` }
-        : { input: i, kg: inner.reduce((a, r) => a.plus(r.kg!), D(0)).times(i.madeQuantity) })
-      continue
+/**
+ * FB-9: the one walk the mass check and coverage both read. Every input of the product down to the bought ones, for one
+ * of the product: a made part that is counted in its own unit is taken apart (its inputs scaled by how many of it go in),
+ * one that is not (not in its own unit, or not counted) stays one line. A component's kg is its mass for one of the
+ * product, or null with why it is not known; packaging is marked, since a product's own mass is net (as PACT's is).
+ */
+export interface WalkedInput { input: InputResult; scale: Decimal; kg: Decimal | null; why?: string; packaging: boolean }
+export function walkInputs(res: ProductResult, model: Model): WalkedInput[] {
+  const out: WalkedInput[] = []
+  const walk = (r: ProductResult, scale: Decimal) => {
+    for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
+      if (i.made && i.madeQuantity != null && !i.notCounted.length) { walk(i.made, scale.times(i.madeQuantity)); continue }
+      const packaging = model.items[i.itemId]?.category === 'packaging'
+      const why = i.massKg != null ? undefined
+        : i.made ? (i.notCounted.join('; ') || 'not in its own unit')
+        : i.quantity == null ? 'no quantity stated' : 'no density or weight for it'
+      out.push({ input: i, scale, kg: i.massKg != null ? D(i.massKg).times(scale) : null, ...(why ? { why } : {}), packaging })
     }
-    out.push(i.massKg != null ? { input: i, kg: D(i.massKg) } : { input: i, kg: null, why: i.quantity == null ? 'no quantity stated' : 'no density or weight for it' })
   }
+  walk(res, D(1))
   return out
 }
+/** The parts the mass is weighed by: the walk's components, packaging left out. */
+const partsOf = (res: ProductResult, model: Model) => walkInputs(res, model).filter((w) => w.input.kind === 'component' && !w.packaging)
 
 /**
  * CHK-1: how much of a product a cost or a carbon figure covers. Every input down to the bought ones (a made part counted
@@ -96,24 +102,19 @@ export function coverage(res: ProductResult, model: Model): Coverage {
   let costedDrivers = 0, carbonedDrivers = 0, drivers = 0, carbonFree = 0
   let parts = D(0), costKg = D(0), carbonKg = D(0), anyMass = false
   const notCosted: string[] = [], notCarboned: string[] = []
-  const walk = (r: ProductResult, scale: Decimal) => {
-    for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
-      if (i.made && i.madeQuantity != null && !i.notCounted.length) { walk(i.made, scale.times(i.madeQuantity)); continue }
-      inputs++
-      if (i.cost != null) costed++; else notCosted.push(i.label)
-      if (i.kg != null) carboned++; else notCarboned.push(i.label)
-      if (i.kind === 'driver') { drivers++; if (i.cost != null) costedDrivers++; if (i.kg != null) carbonedDrivers++ }
-      if (i.kg != null && NO_CARBON.has(model.items[i.itemId]?.category ?? '')) carbonFree++
-      if (i.kind !== 'component' || model.items[i.itemId]?.category === 'packaging') continue
-      if (i.massKg == null) { unknownMass++; continue }
-      const kg = D(i.massKg).times(scale)
-      anyMass = true
-      parts = parts.plus(kg)
-      if (i.cost != null) costKg = costKg.plus(kg)
-      if (i.kg != null) carbonKg = carbonKg.plus(kg)
-    }
+  for (const { input: i, kg, packaging } of walkInputs(res, model)) {
+    inputs++
+    if (i.cost != null) costed++; else notCosted.push(i.label)
+    if (i.kg != null) carboned++; else notCarboned.push(i.label)
+    if (i.kind === 'driver') { drivers++; if (i.cost != null) costedDrivers++; if (i.kg != null) carbonedDrivers++ }
+    if (i.kg != null && NO_CARBON.has(model.items[i.itemId]?.category ?? '')) carbonFree++
+    if (i.kind !== 'component' || packaging) continue
+    if (kg == null) { unknownMass++; continue }
+    anyMass = true
+    parts = parts.plus(kg)
+    if (i.cost != null) costKg = costKg.plus(kg)
+    if (i.kg != null) carbonKg = carbonKg.plus(kg)
   }
-  walk(res, D(1))
   // A name on more than one line says how many ("Water, 2 lines"), so the names add up to the inputs not counted.
   const lines = (xs: string[]) => [...new Set(xs)].map((x) => { const n = xs.filter((y) => y === x).length; return n > 1 ? `${x}, ${n} lines` : x })
   const share = (x: Decimal) => (anyMass && parts.gt(0) ? x.div(parts).times(100).toDecimalPlaces(1).toFixed(1) : null)
@@ -136,7 +137,7 @@ export function namedSteps(res: ProductResult): number {
 }
 
 export function massCheck(res: ProductResult, model: Model, name: string): MassCheck {
-  const rows = rowsOf(res, model)
+  const rows = partsOf(res, model)
   const known = rows.filter((r) => r.kg != null), missing = rows.filter((r) => r.kg == null)
   const parts = known.reduce((a, r) => a.plus(r.kg!), D(0))
   const product = res.ownMassKg != null ? D(res.ownMassKg) : null

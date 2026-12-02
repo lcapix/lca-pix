@@ -572,12 +572,13 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     // Finished materials (made, used in no other BOM) are the products.
     expect(built.map((p: any) => p.name).sort()).toEqual(['Desk Combination', 'Drawer', 'Plastic Laminate', 'Table', 'Table Kit'])
     // MOD-7: Odoo's demo gives every product a weight of 0.01 kg (a placeholder, carried into SAP's NetWeight), so the
-    // Table's parts weigh 0.19 kg for a Table of 0.01 kg (0.1 kg of screws alone): the mass check fails and the list
+    // Table's parts weigh 0.26 kg for a Table of 0.01 kg (0.1 kg of screws alone; the Table Top taken apart into its two
+    // Wood Panels' 6 Ply Layers and 2 Wear Layers, FB-9, not weighed by its own 0.01 kg): the mass check fails and the list
     // shows no number, saying why and where the 0.01 kg comes from. The model is still worked: materials only before any
     // rate, $123.00 (what the detail's answer holds; the screens hide it until the weight is fixed).
     const tableRow = built.find((p: any) => p.name === 'Table')
     expect([tableRow.cost, tableRow.kg, tableRow.check.verdict, tableRow.check.mass.status]).toEqual([null, null, 'fails', 'fails'])
-    expect(tableRow.check.said).toMatch(/^Mass check fails: the parts weigh 0\.19 kg for one Table at 0\.01 kg, 19 times what it weighs\. Heaviest: Screw 0\.1 kg, .* What one weighs comes from its weight 0\.01 kg a piece \(SAP material FURN_9666/)
+    expect(tableRow.check.said).toMatch(/^Mass check fails: the parts weigh 0\.26 kg for one Table at 0\.01 kg, 26 times what it weighs\. Heaviest: Screw 0\.1 kg, Ply Layer 0\.06 kg, .* What one weighs comes from its weight 0\.01 kg a piece \(SAP material FURN_9666/)
     expect(r(ok(await call(ctx, 'GET', `/products/${tableRow.id}`)).answer.saved.cost, 2)).toBe('123.00')
     const lib = ok(await call(ctx, 'GET', '/library')).items.filter((i: any) => i.id.startsWith('wc-'))
     expect(lib.map((i: any) => [i.name, i.prices.length])).toEqual([['Assembly 1 time', 0], ['Drill 1 time', 0], ['Assembly 2 time', 0]])

@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { evaluate } from '@/lib/model/engine'
 import type { Item, Model } from '@/lib/model/types'
-import { massCheck } from '@/lib/workspace/plausibility'
+import { coverage, massCheck } from '@/lib/workspace/plausibility'
 import { productVerdict as plausibility } from '@/lib/checks/verdict'
 import { pactFootprint, uncountedShare, validatePact } from '@/lib/workspace/reports'
 import { setDensity } from '@/lib/workspace/products'
@@ -85,6 +85,37 @@ describe('the mass check (MOD-7)', () => {
       "The company's own cost is 5 per L (SAP standard price); the model counts 5.3, 6% over. The gap is not explained yet (see Ties).",
     ])
     expect(plausibility(res, m, 'Paint', { cost: 5.1, ref: 'SAP standard price' }).warnings).toHaveLength(1)
+  })
+})
+
+// FB-9, built like SAP's FG126 and its SG22: a made part whose own record says 0.45 kg, while its three parts weigh
+// 0.4 kg each. One walk weighs it by its parts, for the mass check and the coverage alike.
+const kit = (): Model => ({
+  items: {
+    bike: item({ id: 'bike', name: 'Bike', category: 'made', recipeId: 'rb', weightKg: '1.5', weightSource: src }),
+    semi: item({ id: 'semi', name: 'Frame', category: 'made', recipeId: 'rs', weightKg: '0.45', weightSource: src }),
+    tube: item({ id: 'tube', name: 'Tube', weightKg: '0.4', weightSource: src, prices: [{ value: '3', perUnit: 'piece', source: src }] }),
+    bolt: item({ id: 'bolt', name: 'Bolt', weightKg: '0.3', weightSource: src }),
+  },
+  recipes: {
+    rb: { id: 'rb', itemId: 'bike', version: '1', baseQuantity: '1', unallocated: [], operations: [{ id: 'ob', seq: 10, name: 'Assemble', inputs: [
+      { id: 'f', itemId: 'semi', label: 'Frame', kind: 'component', quantity: '1', unit: 'piece', source: src },
+      { id: 'n', itemId: 'bolt', label: 'Bolt', kind: 'component', quantity: '1', unit: 'piece', source: src },
+    ] }] },
+    rs: { id: 'rs', itemId: 'semi', version: '1', baseQuantity: '1', unallocated: [], operations: [{ id: 'os', seq: 10, name: 'Weld', inputs: [
+      { id: 't1', itemId: 'tube', label: 'Tube', kind: 'component', quantity: '3', unit: 'piece', source: src },
+    ] }] },
+  },
+})
+
+describe('one mass walk for the mass check and the coverage (FB-9)', () => {
+  it("a made part is weighed by its parts, not its own record: 3 x 0.4 + 0.3 = 1.5 kg against the bike's 1.5 kg (the frame's 0.45 kg would say 0.75 kg)", () => {
+    const m = kit(), res = evaluate(m, 'bike', { asOf: '2026-12-01' })
+    const c = massCheck(res, m, 'Bike'), cov = coverage(res, m)
+    expect([c.status, c.partsKg, c.productKg]).toEqual(['passes', '1.5', '1.5'])
+    expect(c.said).toBe('Mass check passes: the parts weigh 1.5 kg for one Bike at 1.5 kg (within 5%).')
+    // Both read the same parts: the coverage's 1.5 kg, of which the priced tubes are 1.2 kg (80.0%).
+    expect([cov.partsKg, cov.costKg, cov.costShare]).toEqual([c.partsKg, '1.2', '80.0'])
   })
 })
 
