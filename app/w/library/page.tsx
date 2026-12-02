@@ -45,6 +45,15 @@ export default function LibraryPage() {
       setError(null); setWeightForm({ ...weight, value: '', source: '', year: '' }); reload()
     } catch (e: any) { setError(e.message) }
   }
+  // A cited factor typed for any item (EXP-4): its value, unit, source, year, geography, and primary or secondary.
+  const [cited, setCited] = useState({ itemId: '', value: '', perUnit: 'kg', kind: '', geography: '', year: '', source: '', url: '' })
+  const saveCited = async () => {
+    try {
+      const r = await ws.post('/library/cited-factor', cited)
+      setDone(`Factor ${r.factor.value} kg CO2e per ${r.factor.perUnit} set (${quality(r.factor)}); new versions of ${r.products.length ? r.products.join(', ') : 'no product (none uses the item yet)'}.`)
+      setError(null); setCited({ ...cited, value: '', source: '', url: '' }); reload()
+    } catch (e: any) { setError(e.message) }
+  }
   const epdFile = useEpd(pick.fileId)
   if (!data) return <Pad><Problem error={error} /></Pad>
   const bought: any[] = data.bought ?? []
@@ -89,6 +98,19 @@ export default function LibraryPage() {
           <Button variant="primary" disabled={!rate.itemId || !rate.value || !rate.source} onClick={saveRate}>Save the rate</Button>
         </form>
         <form className="ds-card ds-card-pad" onSubmit={(e) => e.preventDefault()} style={{ marginBottom: 16, display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <strong style={{ width: '100%', fontSize: 13 }}>Type a cited factor for an item</strong>
+          <span style={{ width: '100%', fontSize: 12, color: 'var(--ds-text-2)' }}>A figure from an EPD, a supplier&apos;s footprint, your own records or a database, with its year and where it holds. Primary: your own records or your supplier&apos;s own figure. Secondary: an industry or global average, a database.</span>
+          <select className="ds-input" aria-label="Item for the factor" value={cited.itemId} onChange={(e) => setCited({ ...cited, itemId: e.target.value })}><option value="">Item</option>{itemOptions}</select>
+          <input className="ds-input" aria-label="Factor (kg CO2e)" placeholder="kg CO2e" inputMode="decimal" size={8} value={cited.value} onKeyDown={noEnter} onChange={(e) => setCited({ ...cited, value: e.target.value })} />
+          <label style={{ fontSize: 12 }}>per <input className="ds-input" aria-label="Factor per unit" size={5} value={cited.perUnit} onKeyDown={noEnter} onChange={(e) => setCited({ ...cited, perUnit: e.target.value })} /></label>
+          <select className="ds-input" aria-label="Primary or secondary" value={cited.kind} onChange={(e) => setCited({ ...cited, kind: e.target.value })}><option value="">Primary or secondary</option><option value="primary">Primary (own records, supplier&apos;s figure)</option><option value="secondary">Secondary (average, database)</option></select>
+          <input className="ds-input" aria-label="Where the factor holds" placeholder="Where it holds (US, Europe, global)" size={20} value={cited.geography} onKeyDown={noEnter} onChange={(e) => setCited({ ...cited, geography: e.target.value })} />
+          <input className="ds-input" aria-label="Year of the factor's source" placeholder="Year" inputMode="numeric" size={5} value={cited.year} onKeyDown={noEnter} onChange={(e) => setCited({ ...cited, year: e.target.value })} />
+          <input className="ds-input" aria-label="Where the factor comes from" placeholder="Where it comes from (EPD number, database and version)" size={34} value={cited.source} onKeyDown={noEnter} onChange={(e) => setCited({ ...cited, source: e.target.value })} />
+          <input className="ds-input" aria-label="Link to the source (if any)" placeholder="Link (if any)" size={20} value={cited.url} onKeyDown={noEnter} onChange={(e) => setCited({ ...cited, url: e.target.value })} />
+          <Button variant="primary" disabled={!cited.itemId || !cited.value || !cited.perUnit.trim() || !cited.kind || !cited.geography.trim() || !cited.year || !cited.source.trim()} onClick={saveCited}>Save the factor</Button>
+        </form>
+        <form className="ds-card ds-card-pad" onSubmit={(e) => e.preventDefault()} style={{ marginBottom: 16, display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>State an item&apos;s density</strong>
           <span style={{ width: '100%', fontSize: 12, color: 'var(--ds-text-2)' }}>Needed when an item is bought or used by the litre and priced or counted by the kg. One value, as the company uses it: a safety data sheet often gives a range, so pick the value you use.</span>
           <select className="ds-input" aria-label="Item for the density" value={density.itemId} onChange={(e) => setDensityForm({ ...density, itemId: e.target.value })}><option value="">Item</option>{massOptions}</select>
@@ -123,19 +145,19 @@ export default function LibraryPage() {
         </form>
         {done && !epds.length ? <p style={{ fontSize: 13 }} role="status">{done}</p> : null}
         <Table
-          head={['Item', 'Kind', 'Price', 'Price source', 'Factor kg CO2e', 'Rule', 'Factor source', 'What one weighs']}
+          head={['Item', 'Kind', 'Price', 'Price source', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'What one weighs']}
           rows={data.items.map((i: any) => [
             i.name, i.category, i.prices[0] ? `${usd(i.prices[0].value)} / ${i.prices[0].perUnit}` : 'none', i.prices[0]?.source.label ?? '',
-            i.factors[0] ? `${i.factors[0].value} / ${i.factors[0].perUnit}` : i.category === 'labour' || i.category === 'charge' ? 'none needed' : 'none', i.factors[0]?.rule ?? '', i.factors[0]?.source.label ?? '',
+            i.factors[0] ? `${i.factors[0].value} / ${i.factors[0].perUnit}` : i.category === 'labour' || i.category === 'charge' ? 'none needed' : 'none', i.factors[0] ? quality(i.factors[0]) : '', i.factors[0]?.source.label ?? '',
             mass(i),
           ])}
         />
         {bought.length ? (
           <div style={{ marginTop: 16 }}>
             <Table
-              head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'Rule', 'Factor source', 'What one weighs']}
+              head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'What one weighs']}
               // The record's own code beside its name: SAP can give two materials one name (NMP and FURFURAL are both "Furfural").
-              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.join(', '), i.price ? `${usd(i.price.value)} / ${i.price.perUnit}` : 'none', i.factor ? `${i.factor.value} / ${i.factor.perUnit}` : 'none: not counted', i.factor?.rule ?? '', i.factor?.source.label ?? '', mass(i)])}
+              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.join(', '), i.price ? `${usd(i.price.value)} / ${i.price.perUnit}` : 'none', i.factor ? `${i.factor.value} / ${i.factor.perUnit}` : 'none: not counted', i.factor ? quality(i.factor) : '', i.factor?.source.label ?? '', mass(i)])}
             />
           </div>
         ) : null}
@@ -150,6 +172,12 @@ export default function LibraryPage() {
       </Pad>
     </>
   )
+}
+
+/** EXP-4 in plain words: primary (the supplier rule) or secondary (which kind), the source's year and where it holds. */
+const SECONDARY: Record<string, string> = { industry: 'industry average', global: 'global average', proxy: 'spend proxy' }
+function quality(f: { rule: string; region?: string | null; source: { year?: number } }) {
+  return `${f.rule === 'supplier' ? 'primary' : `secondary (${SECONDARY[f.rule] ?? f.rule})`}, ${f.source.year ?? 'year not stated'}, ${f.region ?? 'geography not stated'}`
 }
 
 function useEpd(fileId: string) {

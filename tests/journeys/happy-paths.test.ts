@@ -760,3 +760,31 @@ describe.skipIf(!SANDBOX)('stage 2a: products made per L, from the SAP sandbox',
     expect(r(ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.code === 'PRIMAR500').cost, 4)).toBe('1.6375')
   })
 })
+
+describe('stage 2c (EXP-4): every factor says primary or secondary, its year and where; a product its primary share', () => {
+  it("the painted bracket: its powder coat on Sherwin-Williams' own EPD (primary), the rest on averages: 7.7% primary; a cited factor typed for the steel", async () => {
+    const ctx = await company('Bracket company, cited factors')
+    const bracket = await bracketThroughApi(ctx)
+    // Counted per bracket: powder 0.03 kg x 4.90 = 0.147 (primary); steel 0.80 kg x 1.92 = 1.536 (global average);
+    // argon 0.02 kg x 1.25 = 0.025 (industry average); electricity (0.0513 + 0.12 + 0.40) kWh x 0.350 = 0.199955
+    // (US average). 1.907955 kg CO2e in all: 0.147 primary (7.7046%, said 7.7%), 0.025 industry (1.31%), 1.735955 global
+    // (90.985%, said 91.0%); the tab and tape are not counted.
+    const d = ok(await call(ctx, 'GET', `/products/${bracket}`))
+    expect([d.answer.saved.kg, d.howSure.primaryShare]).toEqual(['1.907955', '7.7'])
+    expect(d.howSure.sharesSaid).toBe("7.7% of the counted carbon on primary figures (the company's own records, its suppliers' EPDs or footprints), 1.3% on industry averages, 91.0% on global averages")
+    expect(ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.id === bracket).primaryShare).toBe('7.7')
+    // The Library's seed figures carry the geography their source states (worldsteel's global average, eGRID's US).
+    const lib = ok(await call(ctx, 'GET', '/library')).items
+    const f = (id: string) => lib.find((i: any) => i.id === id).factors[0]
+    expect([f('steel').region, f('electricity').region, f('argon').region, f('powder').region ?? null]).toEqual(['global', 'US', 'Germany', null])
+    // A cited factor typed for the steel: worldsteel's 2025 indicators, secondary, global, 2024 data year. It replaces the
+    // steel's global figure (the same 1.92), so a new version with the same footprint; it keeps its year and geography.
+    const typed = ok(await call(ctx, 'POST', '/library/cited-factor', { itemId: 'steel', value: '1.92', perUnit: 'kg', kind: 'secondary', geography: 'global', year: '2024', source: 'worldsteel Sustainability Indicators 2025' }))
+    expect([typed.factor.rule, typed.factor.region, typed.factor.source.year, typed.products]).toEqual(['global', 'global', 2024, [bracket]])
+    const after = ok(await call(ctx, 'GET', `/products/${bracket}`))
+    expect([after.answer.saved.kg, after.howSure.primaryShare, after.model.items.steel.factors.map((x: any) => [x.rule, x.region, x.source.year])]).toEqual(['1.907955', '7.7', [['global', 'global', 2024]]])
+    // Refused with the reason, nothing saved: a factor with no year, or no word on whether it is primary.
+    expect((await call(ctx, 'POST', '/library/cited-factor', { itemId: 'steel', value: '1.92', perUnit: 'kg', kind: 'secondary', geography: 'global', year: '', source: 'worldsteel' })).status).toBe(400)
+    expect((await call(ctx, 'POST', '/library/cited-factor', { itemId: 'steel', value: '1.92', perUnit: 'kg', kind: '', geography: 'global', year: '2024', source: 'worldsteel' })).status).toBe(400)
+  })
+})

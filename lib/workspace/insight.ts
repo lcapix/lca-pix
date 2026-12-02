@@ -7,7 +7,7 @@
  *    largest carbon that rests on a figure less specific than the supplier's own.
  */
 import Decimal from 'decimal.js'
-import type { FactorRule, InputResult, ProductResult } from '@/lib/model/types'
+import type { FactorRule, FactorValue, InputResult, ProductResult } from '@/lib/model/types'
 import { madeCount, notCountedAll } from './products'
 
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -54,9 +54,31 @@ export function hotspots(res: ProductResult) {
   }
 }
 
+/** EXP-4: what kind of figure a factor is, in plain words: primary (the supplier rule) or secondary, with year and where. */
+const SECONDARY: Record<FactorRule, string> = { supplier: '', industry: 'industry average', global: 'global average', proxy: 'spend proxy' }
+export function factorQuality(f: FactorValue) {
+  const primary = f.rule === 'supplier'
+  return {
+    kind: primary ? 'primary' as const : 'secondary' as const,
+    year: f.source.year ?? null,
+    geography: f.region ?? null,
+    said: `${primary ? 'primary' : `secondary (${SECONDARY[f.rule]})`}, ${f.source.year ?? 'year not stated'}, ${f.region ?? 'geography not stated'}`,
+  }
+}
+
+/** EXP-4: the share of a product's counted carbon on primary figures (the supplier rule), one decimal; null when none is counted. */
+export function primaryShare(res: ProductResult): string | null {
+  const kg = D(res.kg)
+  return kg.gt(0) ? D(res.kgByRule.supplier ?? 0).div(kg).times(100).toFixed(1) : null
+}
+
 export function howSure(res: ProductResult) {
   const kg = D(res.kg)
   const shares = RULES.map((rule) => ({ rule, kg: D(res.kgByRule[rule] ?? 0).toFixed(4), share: kg.gt(0) ? D(res.kgByRule[rule] ?? 0).div(kg).times(100).toFixed(1) : null }))
+  const primary = primaryShare(res)
+  const secondary = shares.filter((x) => x.rule !== 'supplier' && Number(x.share) > 0)
+  const sharesSaid = primary == null ? 'no carbon counted yet'
+    : `${primary}% of the counted carbon on primary figures (the company's own records, its suppliers' EPDs or footprints)${secondary.length ? `, ${secondary.map((x) => `${x.share}% on ${SECONDARY[x.rule]}s`).join(', ')}` : ''}`
   const missing = notCountedAll(res)
   const missingMass = missing.reduce((a, m) => a.plus(m.massKg ?? 0), D(0))
   let improveFirst: { input: string; under: string | null; why: string } | null = null
@@ -73,6 +95,8 @@ export function howSure(res: ProductResult) {
   return {
     question: 'How sure is this number, and what would make it surer?',
     shares,
+    primaryShare: primary,
+    sharesSaid,
     notCounted: { count: missing.length, massKg: missingMass.toFixed(3) },
     improveFirst,
     note: 'Shares are of the counted carbon, by the kind of figure behind each input; inputs not counted are outside them.',

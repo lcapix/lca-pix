@@ -15,8 +15,8 @@ type SortKey = 'name' | 'code' | 'cost' | 'kg'
 /** The list as a person sees it, as a CSV file (ID-4): one row a product, the numbers as stored. */
 function downloadCsv(rows: any[]) {
   const q = (v: unknown) => { const t = String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t }
-  const head = ['code', 'product', 'per', 'version', 'cost_usd', 'kg_co2e', 'mass_check', 'warnings', 'inputs_not_counted']
-  const csv = [head.join(','), ...rows.map((p) => [p.code ?? '', p.name, p.unit ?? '', p.version, p.cost ?? '', p.notCounted && Number(p.kg ?? 0) === 0 ? '' : p.kg ?? '', p.check?.status ?? '', p.check?.warnings ?? '', p.notCounted].map(q).join(','))].join('\n') + '\n'
+  const head = ['code', 'product', 'per', 'version', 'cost_usd', 'kg_co2e', 'primary_share_pct', 'mass_check', 'warnings', 'inputs_not_counted']
+  const csv = [head.join(','), ...rows.map((p) => [p.code ?? '', p.name, p.unit ?? '', p.version, p.cost ?? '', p.notCounted && Number(p.kg ?? 0) === 0 ? '' : p.kg ?? '', p.primaryShare ?? '', p.check?.status ?? '', p.check?.warnings ?? '', p.notCounted].map(q).join(','))].join('\n') + '\n'
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
   a.download = 'products.csv'
@@ -99,7 +99,7 @@ export default function ProductsPage() {
           </div>
         )}
         <Table
-          head={[by('code', 'Code'), by('name', 'Product'), 'Per', 'Version', by('cost', 'Cost'), by('kg', 'kg CO2e'), 'Checks', 'Not counted', '']}
+          head={[by('code', 'Code'), by('name', 'Product'), 'Per', 'Version', by('cost', 'Cost'), by('kg', 'kg CO2e'), 'Primary', 'Checks', 'Not counted', '']}
           rows={products.map((p) => [
             p.code ?? <span key="x" style={{ color: 'var(--ds-text-3)' }}>{NO_CODE}</span>,
             // MOD-2: each product's own unit (per L, per kg, per piece); every figure on the row is per one of it.
@@ -110,6 +110,8 @@ export default function ProductsPage() {
             // Never a silent zero (TR-2): carbon with inputs left out says so instead of a 0.000 that reads as none.
             p.check?.status === 'fails' ? <span key="k" style={{ color: 'var(--ds-text-2)' }}>no number</span>
               : p.notCounted && (p.kg == null || Number(p.kg) === 0) ? <span key="k" style={{ color: 'var(--ds-text-2)' }}>not counted</span> : <Num key="k" v={p.kg} dp={3} />,
+            // EXP-4: the share of the counted carbon on primary figures (the company's own, its suppliers' EPDs or footprints).
+            p.primaryShare != null ? <span key="p" title="Share of the counted carbon on primary figures: the company's own records, its suppliers' EPDs or footprints">{p.primaryShare}%</span> : '',
             p.check ? <Checks key="m" check={p.check} /> : '',
             p.notCounted ? `${p.notCounted} input${p.notCounted === 1 ? '' : 's'}` : 'nothing', p.error ?? '',
           ])}

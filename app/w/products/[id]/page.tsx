@@ -54,7 +54,7 @@ export default function ProductPage() {
         {data.check && <Gate check={data.check} draftCheck={data.draftCheck} />}
         <p style={{ margin: '8px 0 0', fontSize: 13 }} data-testid="how-sure">
           <strong>How sure: </strong>
-          {data.howSure.shares.filter((s: any) => Number(s.share) > 0).map((s: any) => `${s.share}% on ${s.rule} figures`).join(', ') || 'no carbon counted yet'}
+          {data.howSure.sharesSaid}
           {data.howSure.notCounted.count ? `; ${data.howSure.notCounted.count} input${data.howSure.notCounted.count === 1 ? '' : 's'} not counted${Number(data.howSure.notCounted.massKg) > 0 ? ` (${data.howSure.notCounted.massKg} kg)` : ''}` : ''}.
           {data.howSure.improveFirst && <> <strong>Improve first:</strong> {data.howSure.improveFirst.input}{data.howSure.improveFirst.under ? ` (in ${data.howSure.improveFirst.under})` : ''}: {data.howSure.improveFirst.why}.</>}
         </p>

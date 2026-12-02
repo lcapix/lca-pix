@@ -7,11 +7,11 @@ import { createHash } from 'node:crypto'
 import { applyChanges, evaluate, ModelError } from '@/lib/model/engine'
 import { HeldReadingError } from '@/lib/intake/map'
 import { productTree } from './canvas'
-import { hotspots, howSure } from './insight'
+import { hotspots, howSure, primaryShare } from './insight'
 import { addFile, answerFile, fileById, fileState, lineCount, WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
 import { planAnswer, setStatus } from './plan'
-import { attachDocumentFactor, setDensity, setWeight, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveDraft, today, productsFromSap, setLibraryPrice, addLibraryItem, setSpendFactor, boughtItems } from './products'
+import { attachDocumentFactor, setDensity, setWeight, setCitedFactor, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveDraft, today, productsFromSap, setLibraryPrice, addLibraryItem, setSpendFactor, boughtItems } from './products'
 import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated, reportNeeds } from './reports'
 import { productReportPdf, productReportPptx } from './report-files'
 import { siteAnswer, siteWhatIf } from './site'
@@ -84,9 +84,9 @@ function productRow(ws: Workspace, id: string, recorded = recordedCosts(ws)) {
     // MOD-7: a product whose mass check fails shows no number in the list; the check says why in plain words.
     const g = productPlausibility(ws, p, a.saved, recorded)
     const check = { status: g.mass.status, said: g.mass.said, warnings: g.warnings.length }
-    return { id: p.id, name: p.name, code, unit: a.saved.unit, version: p.versions.length, cost: g.showNumber ? a.saved.cost : null, kg: g.showNumber ? a.saved.kg : null, massKg: a.saved.massKg, check, notCounted: notCountedAll(a.saved).length, draft: p.draft.length > 0 }
+    return { id: p.id, name: p.name, code, unit: a.saved.unit, version: p.versions.length, cost: g.showNumber ? a.saved.cost : null, kg: g.showNumber ? a.saved.kg : null, primaryShare: g.showNumber ? primaryShare(a.saved) : null, massKg: a.saved.massKg, check, notCounted: notCountedAll(a.saved).length, draft: p.draft.length > 0 }
   } catch (e) {
-    return { id: p.id, name: p.name, code, unit: null, version: p.versions.length, cost: null, kg: null, massKg: null, check: null, notCounted: 0, draft: p.draft.length > 0, error: (e as Error).message }
+    return { id: p.id, name: p.name, code, unit: null, version: p.versions.length, cost: null, kg: null, primaryShare: null, massKg: null, check: null, notCounted: 0, draft: p.draft.length > 0, error: (e as Error).message }
   }
 }
 const productRows = (ws: Workspace, ps = ws.products) => { const rec = recordedCosts(ws); return ps.map((p) => productRow(ws, p.id, rec)) }
@@ -164,6 +164,9 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     }
     if (b === 'density' && POST) {
       return ok(setDensity(ws, { itemId: String(body.itemId ?? ''), value: String(body.value ?? ''), unit: body.unit ? String(body.unit) : undefined, source: String(body.source ?? ''), year: body.year ? String(body.year) : undefined, url: body.url ? String(body.url) : undefined }), true)
+    }
+    if (b === 'cited-factor' && POST) {
+      return ok(setCitedFactor(ws, { itemId: String(body.itemId ?? ''), value: String(body.value ?? ''), perUnit: String(body.perUnit ?? ''), source: String(body.source ?? ''), year: String(body.year ?? ''), geography: String(body.geography ?? ''), kind: String(body.kind ?? ''), url: body.url ? String(body.url) : undefined }), true)
     }
     if (b === 'weight' && POST) {
       return ok(setWeight(ws, { itemId: String(body.itemId ?? ''), value: String(body.value ?? ''), unit: body.unit ? String(body.unit) : undefined, source: String(body.source ?? ''), year: body.year ? String(body.year) : undefined, url: body.url ? String(body.url) : undefined }), true)

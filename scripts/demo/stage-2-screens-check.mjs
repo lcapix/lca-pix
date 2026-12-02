@@ -155,11 +155,38 @@ async function weight() {
   await shot('Reports: Paint Purple PACT', { pact: (await pact.innerText()).replace(/\s+/g, ' ') })
 }
 
+/**
+ * EXP-4 on the Library: a cited factor typed for the steel (worldsteel's 2025 indicators, global average, 2024 data), a
+ * range refused first with nothing saved; the steel's row then says secondary (global average), 2024, global.
+ */
+async function cited() {
+  await go('/w/library')
+  const steelRow = async () => (await page.locator('tbody tr', { hasText: 'Steel sheet, 2 mm cold-rolled' }).first().innerText()).replace(/\s+/g, ' | ')
+  const before = await steelRow()
+  const fill = async (value) => {
+    await page.getByLabel('Item for the factor').selectOption({ label: 'Steel sheet, 2 mm cold-rolled' })
+    await page.getByLabel('Factor (kg CO2e)').fill(value)
+    await page.getByLabel('Factor per unit').fill('kg')
+    await page.getByLabel('Primary or secondary').selectOption('secondary')
+    await page.getByLabel('Where the factor holds').fill('global')
+    await page.getByLabel("Year of the factor's source").fill('2024')
+    await page.getByLabel('Where the factor comes from').fill('worldsteel Sustainability Indicators 2025')
+    await page.getByRole('button', { name: 'Save the factor' }).click()
+    await page.waitForTimeout(1500)
+  }
+  await fill('1.8 to 2.0')
+  const refused = await problem()
+  if (refused) await page.locator('.ds-callout[role=alert]').getByRole('button').first().click().catch(() => {})
+  await fill('1.92')
+  await shot('Library: a cited factor typed for the steel', { before, refused, status: (await page.locator('[role=status]').count()) ? await text('[role=status]') : null, after: await steelRow(), problem: await problem() })
+}
+
 try {
   await signIn()
   if (STEPS.has('units')) await units(arg('files'))
   if (STEPS.has('gate')) await gate()
   if (STEPS.has('weight')) await weight()
+  if (STEPS.has('cited')) await cited()
 } catch (e) {
   log.error = String(e?.stack ?? e)
   await page.screenshot({ path: path.join(OUT, 'error.png'), fullPage: true }).catch(() => {})

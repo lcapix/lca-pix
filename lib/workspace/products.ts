@@ -15,6 +15,7 @@ import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
 import { fileById, statedResult, WorkspaceError } from './files'
 import type { ItacRecord } from './itac'
 import { siteFactors } from './site'
+import { unitFamily } from '@/lib/units'
 import type { Product, Workspace } from './types'
 
 export const today = () => new Date().toISOString().slice(0, 10)
@@ -290,19 +291,78 @@ export function setSpendFactor(ws: Workspace, o: { itemId: string; naics: string
   if (!price) throw new WorkspaceError(`${item.name} has no price, so a spend-based factor cannot be put on it: give it a price first`)
   const value = new Decimal(price.value).times(o.kgPerUsd)
   const factor: FactorValue = {
-    value: value.toFixed(), perUnit: price.perUnit, rule: 'proxy',
+    value: value.toFixed(), perUnit: price.perUnit, rule: 'proxy', region: 'US',
     source: { label: clip(`spend-based: EPA Supply Chain GHG Emission Factors v1.3, NAICS ${o.naics} (${o.title}), ${o.kgPerUsd} kg CO2e per 2022 USD with margins, on ${price.value} per ${price.perUnit} (${price.source.label})`, 255), kind: 'published', year: 2022 },
   }
+  const using = ws.products.filter((p) => latestModel(p).items[o.itemId] && consumes(p, o.itemId))
+  const open = using.find((p) => p.draft.length)
+  if (open) throw new WorkspaceError(`${open.name} has an open draft: save or discard it first`)
   if (lib) lib.factors = [...lib.factors.filter((x) => x.rule !== 'proxy'), factor]
   const touched: string[] = []
-  for (const p of ws.products) {
-    if (!latestModel(p).items[o.itemId] || !consumes(p, o.itemId)) continue
-    if (p.draft.length) throw new WorkspaceError(`${p.name} has an open draft: save or discard it first`)
+  for (const p of using) {
     p.draft = [{ kind: 'item.factor', itemId: o.itemId, factor, note: `${item.name}: spend-based factor, NAICS ${o.naics}` }]
     saveDraft(p)
     touched.push(p.id)
   }
   return { factor, products: touched }
+}
+
+/** Geographies a source means as "anywhere" (ecoinvent's GLO, a "world" or "global" average): a global figure. */
+const GLOBAL_GEOGRAPHY = /^(global|glo|world|row|rest of world)$/i
+
+/**
+ * A cited factor typed for any item (EXP-4, X-2 decided 2026-12-02): one value in kg CO2e per a unit the engine converts,
+ * with where it comes from, its year and geography, and whether it is primary (the company's own records, its
+ * supplier's EPD or PACT footprint) or secondary (an industry average, a database figure). Primary is the engine's
+ * supplier rule; secondary is industry, or global when the geography is global. It replaces the item's figure of the
+ * same rule and is saved at once: every product using the item takes it in a new version.
+ */
+export function setCitedFactor(ws: Workspace, o: { itemId: string; value: string; perUnit: string; source: string; year: string; geography: string; kind: string; url?: string }): { factor: FactorValue; products: string[] } {
+  const raw = String(o.value ?? '').trim()
+  if (/\d\s*(to|-|–|—|\.\.)\s*\d/i.test(raw)) throw new WorkspaceError(`a factor is one value, and ${raw} is a range: which value does the source give for this item?`)
+  let v: Decimal
+  try { v = new Decimal(raw) } catch { throw new WorkspaceError('a factor is a number of kg CO2e, such as 2.4') }
+  if (!v.isFinite() || v.lte(0)) throw new WorkspaceError('a factor is more than zero kg CO2e')
+  const unit = String(o.perUnit ?? '').trim()
+  const tonne = /^(t|tonne|tonnes|metric ton)$/i.test(unit)
+  if (!unit || (!isPiece(unit) && !unitFamily(unit))) throw new WorkspaceError(`per ${unit || '?'}: a factor is per a unit such as kg, t, L, m3, kWh, m2 or piece`)
+  const kind = String(o.kind ?? '').trim().toLowerCase()
+  if (kind !== 'primary' && kind !== 'secondary') throw new WorkspaceError('say whether the factor is primary (your own records, your supplier\'s EPD or footprint) or secondary (an industry average, a database)')
+  const source = String(o.source ?? '').trim()
+  if (!source) throw new WorkspaceError('a factor needs where it comes from (the EPD, the database and its version, the supplier\'s footprint)')
+  const year = String(o.year ?? '').trim()
+  if (!/^\d{4}$/.test(year) || Number(year) < 1990 || Number(year) > new Date().getUTCFullYear()) throw new WorkspaceError('a factor needs the year of its source, four digits, no later than this year')
+  const geography = String(o.geography ?? '').trim()
+  if (!geography) throw new WorkspaceError('a factor needs where it holds: a country (US), a region (Europe) or global')
+  if (geography.length > 20) throw new WorkspaceError('the geography is a short name, up to 20 letters (US, US-NY, Europe, global)')
+  const item = ws.library[o.itemId] ?? ws.products.map((p) => latestModel(p).items[o.itemId]).find(Boolean)
+  if (!item) throw new WorkspaceError(`no Library item or bought item ${o.itemId}`)
+  const rule = kind === 'primary' ? 'supplier' as const : GLOBAL_GEOGRAPHY.test(geography) ? 'global' as const : 'industry' as const
+  const perUnit = tonne ? 'kg' : unit
+  const value = tonne ? v.div(1000) : v
+  const said = `${v.toFixed()} kg CO2e per ${unit}${tonne ? `, so ${value.toFixed()} per kg` : ''}, ${geography}, ${year}`
+  const factor: FactorValue = {
+    value: value.toFixed(), perUnit, rule, region: geography,
+    source: { label: clip(`${source}: ${said}`, 255), kind: 'typed', year: Number(year), ...(o.url ? { url: String(o.url).slice(0, 500) } : {}) },
+  }
+  return putFactor(ws, o.itemId, factor, `${item.name}: ${kind} factor typed from ${source}`)
+}
+
+/**
+ * A factor on an item and every product using it, each in a new version; a product with an open draft refuses it
+ * before anything is saved. It replaces the item's figure of the same rule.
+ */
+function putFactor(ws: Workspace, itemId: string, factor: FactorValue, note: string): { factor: FactorValue; products: string[] } {
+  const using = ws.products.filter((p) => latestModel(p).items[itemId])
+  const open = using.find((p) => p.draft.length)
+  if (open) throw new WorkspaceError(`${open.name} has an open draft: save or discard it first`)
+  const lib = ws.library[itemId]
+  if (lib) lib.factors = [factor, ...lib.factors.filter((x) => x.rule !== factor.rule)]
+  for (const p of using) {
+    p.draft = [{ kind: 'item.factor', itemId, factor, note }]
+    saveDraft(p)
+  }
+  return { factor, products: using.map((p) => p.id) }
 }
 
 /** lb per US gallon in kg per litre, exactly: 0.45359237 kg / 3.785411784 L. */
@@ -589,11 +649,12 @@ export function attachDocumentFactor(ws: Workspace, o: { fileId: string; figure:
   const perValue = m[2] === 't' ? per.div(1000) : per
   const number = r.read.values.declaration_number ? `${r.read.values.declaration_number}, ` : ''
   const factor: FactorValue = { value: perValue.toFixed(), perUnit, rule: 'supplier', source: { label: `${number}${f.name}, ${o.figure}${r.read.refs?.[o.figure] ? ` (${r.read.refs[o.figure]})` : ''}, confirmed`, kind: 'record', ...(typeof r.read.values.issue_date === 'string' ? { year: Number(r.read.values.issue_date.slice(0, 4)) } : {}) } }
+  const using = ws.products.filter((p) => latestModel(p).items[o.itemId])
+  const open = using.find((p) => p.draft.length)
+  if (open) throw new WorkspaceError(`${open.name} has an open draft: save or discard it first`)
   if (item) item.factors = [factor, ...item.factors.filter((x) => x.rule !== 'supplier')]
   const touched: string[] = []
-  for (const p of ws.products) {
-    if (!latestModel(p).items[o.itemId]) continue
-    if (p.draft.length) throw new WorkspaceError(`${p.name} has an open draft: save or discard it first`)
+  for (const p of using) {
     p.draft = [{ kind: 'item.factor', itemId: o.itemId, factor, note: `${named.name}: factor from ${f.name}` }]
     saveDraft(p)
     touched.push(p.id)

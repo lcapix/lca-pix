@@ -15,7 +15,7 @@ export const BRACKET_ITEMS: Record<string, Item> = {
   steel: {
     id: 'steel', name: 'Steel sheet, 2 mm cold-rolled', category: 'material',
     prices: [{ value: STEEL_PRICE, perUnit: 'kg', source: { label: 'U.S. Census Bureau FT-900A supplement, imports of cold-rolled sheet, Dec 2025: $1,637,002k / 1,280,185 t', kind: 'published', year: 2025 } }],
-    factors: [{ value: '1.92', perUnit: 'kg', rule: 'global', source: { label: 'worldsteel Sustainability Indicators 2025, global average', kind: 'published', year: 2024 } }],
+    factors: [{ value: '1.92', perUnit: 'kg', rule: 'global', region: 'global', source: { label: 'worldsteel Sustainability Indicators 2025, global average', kind: 'published', year: 2024 } }],
   },
   powder: {
     id: 'powder', name: 'Polyester powder coating', category: 'material',
@@ -25,12 +25,12 @@ export const BRACKET_ITEMS: Record<string, Item> = {
   argon: {
     id: 'argon', name: 'Argon', category: 'consumable',
     prices: [{ value: '1.50', perUnit: 'kg', source: { label: 'typed in the stored study ($0.03 for 0.02 kg); no public price found', kind: 'typed' } }],
-    factors: [{ value: '1.25', perUnit: 'kg', rule: 'industry', source: { label: 'BAFA (Germany) CO2 factors v3.4, argon', kind: 'published' } }],
+    factors: [{ value: '1.25', perUnit: 'kg', rule: 'industry', region: 'Germany', source: { label: 'BAFA (Germany) CO2 factors v3.4, argon', kind: 'published' } }],
   },
   electricity: {
     id: 'electricity', name: 'Electricity', category: 'energy',
     prices: [{ value: '0.0862', perUnit: 'kWh', source: { label: 'EIA Electric Power Monthly, industrial average', kind: 'published', year: 2025 } }],
-    factors: [{ value: '0.350', perUnit: 'kWh', rule: 'global', source: { label: 'EPA eGRID 2023, US average (the site grid replaces it once the product has a site)', kind: 'published', year: 2023 } }],
+    factors: [{ value: '0.350', perUnit: 'kWh', rule: 'global', region: 'US', source: { label: 'EPA eGRID 2023, US average (the site grid replaces it once the product has a site)', kind: 'published', year: 2023 } }],
   },
   welder: { id: 'welder', name: 'Labour, welders and cutters', category: 'labour', prices: [{ value: '27.29', perUnit: 'h', source: bls('51-4121', 'welders, cutters, solderers and brazers') }], factors: [] },
   machinist: { id: 'machinist', name: 'Labour, machinists', category: 'labour', prices: [{ value: '28.52', perUnit: 'h', source: bls('51-4041', 'machinists') }], factors: [] },
