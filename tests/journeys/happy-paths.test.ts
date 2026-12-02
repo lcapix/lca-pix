@@ -719,8 +719,8 @@ describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel',
     // The subregion: counted, no warning anywhere, usable in Readiness.
     v = await verdicts(ctx)
     expect([v.site.grid.warning, v.report.ready, v.report.warnings, v.field?.verdict]).toEqual([null, true, undefined, 'usable'])
-    // The US average (a second company with the same log; a region changed after posting keeps its first postings, an
-    // open finding): counted, with the same warning on Site and Reports, and partial in Readiness.
+    // The US average (a second company with the same log): counted, with the same warning on Site and Reports, and
+    // partial in Readiness.
     const us = await company('US average company')
     const log = await drop(us, path.join(CORPUS, 'bills', 'nycha-electric-bills-holmes-towers-2024.csv'))
     const qq = ok(await call(us, 'GET', `/files/${log}`)).result.asked.find((x: any) => x.code === 'confirm_columns')
@@ -730,6 +730,26 @@ describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel',
     v = await verdicts(us)
     expect([v.site.grid.status, v.site.emissions.status.scope2Location.counted, v.report.ready, v.field?.verdict]).toEqual(['national', true, true, 'partial'])
     expect([v.site.grid.warning, v.report.warnings[0], v.site.emissions.status.scope2Location.note].every((w: string) => /US national average/.test(w))).toBe(true)
+    // FB-1: the region changed after its lines were posted re-posts them. The US company at NYCW is the first company's
+    // 678.6 t; each line has one live posting, the US one kept and marked reversed by the run; History has the change.
+    const atUs = Number(v.site.emissions.scope2LocationKg)
+    const postings = async () => (await query(us, `SELECT count(*) FILTER (WHERE reversed_by_run_id IS NULL)::int AS live, count(*) FILTER (WHERE reversed_by_run_id IS NOT NULL)::int AS reversed FROM emission_postings WHERE org_id = ?`, [us.orgId]))[0]
+    const first = await postings()
+    ok(await call(us, 'POST', '/site/facility', { region_code: 'NYCW' }))
+    const nyc = ok(await call(us, 'GET', '/site'))
+    expect([Number(nyc.emissions.scope2LocationKg) / 1000, nyc.emissions.scope2LocationKg]).toEqual([expect.closeTo(678.6, 1), s.emissions.scope2LocationKg])
+    expect(atUs).not.toBe(Number(nyc.emissions.scope2LocationKg))
+    const after = await postings()
+    expect([after.live, after.reversed]).toEqual([first.live, first.reversed + first.live])
+    const [run] = await query(us, `SELECT e.memo FROM emission_runs r JOIN journal_entries e ON e.entry_id = r.entry_id AND e.org_id = r.org_id WHERE r.org_id = ? ORDER BY r.run_id DESC LIMIT 1`, [us.orgId])
+    expect(run.memo).toMatch(new RegExp(`^Emissions, 2024-01-01 to 2024-12-31 \\(run \\d+\\): ${first.live} bill lines re-posted at the factor that now applies$`))
+    // A site's change names the site (subject); the company's own settings changes name none.
+    const events = await query(us, `SELECT details FROM books_events WHERE org_id = ? AND action = 'settings.changed' AND subject_id IS NOT NULL ORDER BY event_id`, [us.orgId])
+    expect(events.map((e: any) => Object.values(e.details.changed))).toEqual([[[null, 'US']], [['US', 'NYCW']]])
+    expect(Object.keys(events[1].details.changed)[0]).toMatch(/^grid region of /)
+    // The same region again changes nothing: no event, nothing re-posted.
+    ok(await call(us, 'POST', '/site/facility', { region_code: 'NYCW' }))
+    expect([await postings(), (await query(us, `SELECT count(*)::int AS n FROM books_events WHERE org_id = ? AND action = 'settings.changed' AND subject_id IS NOT NULL`, [us.orgId]))[0].n]).toEqual([after, 2])
   })
 })
 

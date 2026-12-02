@@ -1060,8 +1060,20 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       const set = Object.entries(parsed.data).filter(([, v]) => v !== undefined)
       const moved = await run(conn, `UPDATE facilities SET ${set.map(([k]) => `${k} = ?`).join(', ')} WHERE facility_id = ? AND org_id = ?`, [...set.map(([, v]) => v), facilityId, orgId])
       if (!moved) throw new WorkspaceError(`no facility ${facilityId} in this company`)
-      // The year's lines that waited for a factor are counted now (V2's run is incremental).
-      if (ws.site.year != null) await runEmissions(conn as any, orgId, userId, { period_from: `${ws.site.year}-01-01`, period_to: `${ws.site.year}-12-31` })
+      // The year's lines that waited for a factor are counted now (V2's run is incremental). FB-1: a new grid region
+      // re-posts every year this site has carbon posted in, each line at the region's factor (the run takes back the old).
+      const years = new Set<number>(ws.site.year != null ? [ws.site.year] : [])
+      if (parsed.data.region_code) {
+        for (const r of await q(
+          conn,
+          `SELECT DISTINCT EXTRACT(YEAR FROM e.posting_date)::int AS y FROM emission_postings p
+             JOIN journal_lines jl ON jl.line_id = p.source_line_id AND jl.org_id = p.org_id
+             JOIN journal_entries e ON e.entry_id = jl.entry_id AND e.org_id = jl.org_id
+            WHERE p.org_id = ? AND p.reversed_by_run_id IS NULL AND jl.facility_id = ?`,
+          [orgId, facilityId],
+        )) years.add(Number(r.y))
+      }
+      for (const y of [...years].sort()) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
       const [f] = await q(conn, `SELECT region_code FROM facilities WHERE facility_id = ? AND org_id = ?`, [facilityId, orgId])
       return { facilityId, region: f?.region_code ?? null }
     },

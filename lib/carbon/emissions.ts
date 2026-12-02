@@ -369,6 +369,9 @@ export const EmissionRunBody = z.object({ period_from: date, period_to: date, ov
  * Post a period's energy lines as carbon: one entry dated the period's end,
  * one carbon-only line per source line, each source line once. A voided
  * bill's carbon, posted before, is taken back. Repeating a run posts nothing twice.
+ * FB-1: a line whose factor is no longer the one it was posted at (the site's
+ * grid region changed) is re-posted: its live posting taken back and marked
+ * reversed by this run, and posted again at the factor that now applies.
  */
 export async function runEmissions(conn: Conn, orgId: number, userId: number, b: z.infer<typeof EmissionRunBody>) {
   if (b.period_from > b.period_to) throw new BooksError('The period ends before it starts.')
@@ -377,28 +380,41 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
   const lines = await energyLines(conn, orgId, b.period_from, b.period_to)
   const posted = await rowsOf(
     conn,
-    `SELECT posting_id, source_line_id, kg_co2e, reversed_by_run_id FROM emission_postings WHERE org_id = ? AND source_line_id = ANY(?::integer[])`,
+    `SELECT posting_id, source_line_id, factor_id, kg_co2e, reversed_by_run_id FROM emission_postings WHERE org_id = ? AND source_line_id = ANY(?::integer[])`,
     [orgId, lines.map((l) => l.line_id)],
   )
+  // A line's live posting (one at most), and whether it was ever posted (a voided line's posting is reversed, none live).
+  const liveOf = (rows: typeof posted, lineId: number) => rows.find((p) => Number(p.source_line_id) === lineId && p.reversed_by_run_id === null)
+  const everPosted = (rows: typeof posted, lineId: number) => rows.some((p) => Number(p.source_line_id) === lineId)
   const postings: Array<{ line: SourceLine; factor: Factor; qty: Money; kg: Money }> = []
-  const reversals: Array<{ line: SourceLine; posting_id: number; kg: Money }> = []
+  const reversals: Array<{ line: SourceLine; posting_id: number; kg: Money; memo: string }> = []
+  const reposted: Array<{ source_line_id: number; bill_number: string; line_no: number; was_kg: string; was_factor_id: number }> = []
   const uncounted: Array<{ source_line_id: number; bill_number: string; line_no: number; activity: string; quantity: string; unit: string; reason: string }> = []
   const asEntered: number[] = []
   for (const l of lines) {
-    const done = posted.find((p) => Number(p.source_line_id) === l.line_id)
+    const done = liveOf(posted, l.line_id)
     if (l.is_void) {
-      if (done && done.reversed_by_run_id === null) reversals.push({ line: l, posting_id: Number(done.posting_id), kg: money(String(done.kg_co2e))!.negated() })
+      if (done) reversals.push({ line: l, posting_id: Number(done.posting_id), kg: money(String(done.kg_co2e))!.negated(), memo: `Bill ${l.bill_number} was voided: its carbon taken back` })
       continue
     }
-    if (done) continue
+    // Posted once and taken back since (voided): never posted again.
+    if (!done && everPosted(posted, l.line_id)) continue
     if (l.entered_kg !== null) {
-      asEntered.push(l.line_id)
+      if (!done) asEntered.push(l.line_id)
       continue
     }
     const got = pick(all, { activity: l.activity, region: l.region, unit: l.unit, day: l.posting_date })
     if ('reason' in got) {
-      uncounted.push({ source_line_id: l.line_id, bill_number: l.bill_number, line_no: l.line_no, activity: l.activity, quantity: l.quantity, unit: l.unit, reason: got.reason })
+      // A line posted before keeps its posting when nothing counts it now; one never posted is uncounted, with why.
+      if (!done) uncounted.push({ source_line_id: l.line_id, bill_number: l.bill_number, line_no: l.line_no, activity: l.activity, quantity: l.quantity, unit: l.unit, reason: got.reason })
       continue
+    }
+    if (done) {
+      if (Number(done.factor_id) === got.factor.factor_id) continue
+      // FB-1: counted at another factor now (the region changed): taken back, then posted again below.
+      const was = all.find((f) => f.factor_id === Number(done.factor_id))
+      reversals.push({ line: l, posting_id: Number(done.posting_id), kg: money(String(done.kg_co2e))!.negated(), memo: `Bill ${l.bill_number} line ${l.line_no} re-posted at the factor that now applies: ${String(done.kg_co2e)} kg CO2e at ${was ? `${was.source}${was.region_code ? `, ${was.region_code}` : ''}` : `factor ${done.factor_id}`} taken back`.slice(0, 500) })
+      reposted.push({ source_line_id: l.line_id, bill_number: l.bill_number, line_no: l.line_no, was_kg: String(done.kg_co2e), was_factor_id: Number(done.factor_id) })
     }
     const qty = got.qtyFactor(money(l.quantity)!)
     const kg = qty.times(got.factor.per_unit).toDecimalPlaces(3).times(l.credit ? -1 : 1)
@@ -408,7 +424,7 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
   const spend = await spendLines(conn, orgId, b.period_from, b.period_to)
   const spendPosted = await rowsOf(
     conn,
-    `SELECT posting_id, source_line_id, kg_co2e, reversed_by_run_id FROM emission_postings WHERE org_id = ? AND source_line_id = ANY(?::integer[])`,
+    `SELECT posting_id, source_line_id, factor_id, kg_co2e, reversed_by_run_id FROM emission_postings WHERE org_id = ? AND source_line_id = ANY(?::integer[])`,
     [orgId, spend.map((l) => l.line_id)],
   )
   const cpi = new Map<number, Money>(
@@ -416,14 +432,14 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
   )
   const spendPostings: Array<{ line: SpendLine; factor: Factor; usd2022: Money; kg: Money; memo: string }> = []
   for (const l of spend) {
-    const done = spendPosted.find((p) => Number(p.source_line_id) === l.line_id) ?? posted.find((p) => Number(p.source_line_id) === l.line_id)
+    const done = liveOf(spendPosted, l.line_id) ?? liveOf(posted, l.line_id)
     if (l.is_void) {
-      if (done && done.reversed_by_run_id === null && !reversals.some((r) => r.posting_id === Number(done.posting_id))) {
-        reversals.push({ line: { ...l, activity: `spend:${l.naics}` } as unknown as SourceLine, posting_id: Number(done.posting_id), kg: money(String(done.kg_co2e))!.negated() })
+      if (done && !reversals.some((r) => r.posting_id === Number(done.posting_id))) {
+        reversals.push({ line: { ...l, activity: `spend:${l.naics}` } as unknown as SourceLine, posting_id: Number(done.posting_id), kg: money(String(done.kg_co2e))!.negated(), memo: `Bill ${l.bill_number} was voided: its carbon taken back` })
       }
       continue
     }
-    if (done || postings.some((p) => p.line.line_id === l.line_id)) continue
+    if (done || everPosted(spendPosted, l.line_id) || everPosted(posted, l.line_id) || postings.some((p) => p.line.line_id === l.line_id)) continue
     const what = { source_line_id: l.line_id, bill_number: l.bill_number, line_no: l.line_no, activity: `spend:${l.naics}`, quantity: l.amount, unit: l.currency }
     if (l.currency !== 'USD') {
       uncounted.push({ ...what, reason: `in ${l.currency}: the spend factors are per US dollar, and these books keep no exchange rates` })
@@ -458,16 +474,18 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
     ...postings.map((p) => ({ accountId: p.line.account_id, costCenterId: p.line.cost_center_id, kgCo2e: p.kg.toNumber(), memo: memo(p) })),
     // Spend carbon goes where the spend went: its account, cost centre and job.
     ...spendPostings.map((p) => ({ accountId: p.line.account_id, costCenterId: p.line.cost_center_id, jobId: p.line.job_id, kgCo2e: p.kg.toNumber(), memo: p.memo })),
-    ...reversals.map((r) => ({ accountId: r.line.account_id, costCenterId: r.line.cost_center_id, jobId: (r.line as { job_id?: number | null }).job_id ?? null, kgCo2e: r.kg.toNumber(), memo: `Bill ${r.line.bill_number} was voided: its carbon taken back` })),
+    ...reversals.map((r) => ({ accountId: r.line.account_id, costCenterId: r.line.cost_center_id, jobId: (r.line as { job_id?: number | null }).job_id ?? null, kgCo2e: r.kg.toNumber(), memo: r.memo })),
   ].filter((l) => l.kgCo2e !== 0)
   const [run] = await conn.query(`INSERT INTO emission_runs (org_id, period_from, period_to, result, created_by) VALUES (?, ?, ?, '{}', ?)`, [orgId, b.period_from, b.period_to, userId])
   const runId = Number((run as any).insertId)
   let entryId: number | null = null
   let lineIds: number[] = []
   if (entryLines.length) {
-    entryId = await postEntry(conn, orgId, { postingDate: b.period_to, memo: `Emissions, ${b.period_from} to ${b.period_to} (run ${runId})`, lines: entryLines })
+    entryId = await postEntry(conn, orgId, { postingDate: b.period_to, memo: `Emissions, ${b.period_from} to ${b.period_to} (run ${runId})${reposted.length ? `: ${reposted.length} bill line${reposted.length === 1 ? '' : 's'} re-posted at the factor that now applies` : ''}`, lines: entryLines })
     lineIds = (await rowsOf(conn, `SELECT line_id FROM journal_lines WHERE entry_id = ? AND org_id = ? ORDER BY line_id`, [entryId, orgId])).map((r) => Number(r.line_id))
   }
+  // Reversed first: a line's new posting is its only live one (one live posting per line, migration 241).
+  for (const r of reversals) await conn.query(`UPDATE emission_postings SET reversed_by_run_id = ? WHERE posting_id = ? AND org_id = ?`, [runId, r.posting_id, orgId])
   let i = 0
   for (const p of postings) {
     const carbonLine = p.kg.isZero() ? null : lineIds[i++] ?? null
@@ -485,7 +503,6 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
       [orgId, runId, p.line.line_id, p.factor.factor_id, `spend:${p.line.naics}`, toDb(p.usd2022, 6), toDb(p.kg, 3), carbonLine],
     )
   }
-  for (const r of reversals) await conn.query(`UPDATE emission_postings SET reversed_by_run_id = ? WHERE posting_id = ? AND org_id = ?`, [runId, r.posting_id, orgId])
   const byScope = new Map<string, Money>()
   for (const p of [...postings, ...spendPostings]) {
     const k = p.factor.scope === 3 ? `3.${p.factor.scope3_category}` : String(p.factor.scope)
@@ -498,6 +515,7 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
     ],
     by_scope: Object.fromEntries([...byScope.entries()].map(([k, v]) => [k, toDb(v, 3)])),
     reversed: reversals.map((r) => ({ source_line_id: r.line.line_id, kg_co2e: toDb(r.kg, 3) })),
+    reposted,
     as_entered: asEntered,
     uncounted,
   }
@@ -692,7 +710,7 @@ export async function facilityInventory(conn: Conn, orgId: number, q: { from: st
   )
   const lines = (await energyLines(conn, orgId, q.from, q.to)).filter((l) => !l.is_void && (fac === null || l.facility_id === fac))
   const postedIds = new Set(
-    (await rowsOf(conn, `SELECT source_line_id FROM emission_postings WHERE org_id = ? AND source_line_id = ANY(?::integer[])`, [orgId, lines.map((l) => l.line_id)])).map((r) => Number(r.source_line_id)),
+    (await rowsOf(conn, `SELECT source_line_id FROM emission_postings WHERE org_id = ? AND reversed_by_run_id IS NULL AND source_line_id = ANY(?::integer[])`, [orgId, lines.map((l) => l.line_id)])).map((r) => Number(r.source_line_id)),
   )
   const all = await factors(conn, orgId)
   const entered = lines.filter((l) => l.entered_kg !== null)
