@@ -461,6 +461,43 @@ async function verdicts() {
   await shot('Site, Carbon', { main: (await text('main')).slice(0, 1500), spend: (await spend.count()) ? (await spend.innerText()).replace(/\s+/g, ' ').trim().slice(0, 1500) : null })
 }
 
+/**
+ * S9 (every save its own version), on the screens: the trim paint saved twice on one day through the editor's own calls
+ * (its Water line 1 g more, then back as it was, so the paint ends as it started), then its History tab read: each save
+ * keeps its number and note, and a save followed by another the same day shows no figures, with the reason.
+ */
+async function history() {
+  const name = PAINTS[1]
+  await go('/w/products')
+  await page.getByLabel('Find a product by name or code').fill(name)
+  await page.waitForTimeout(600)
+  await page.locator('tbody tr', { hasText: name }).first().getByRole('link').first().click()
+  await page.waitForURL(/\/w\/products\/[^/?#]+/, { timeout: 120000 })
+  const id = decodeURIComponent(new URL(page.url()).pathname.split('/').pop())
+  const saved = await page.evaluate(async (pid) => {
+    const call = async (method, p, body) => {
+      const res = await fetch(`/api/w${p}`, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('auth_token')}` }, ...(body ? { body: JSON.stringify(body) } : {}) })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json?.error || String(res.status))
+      return json
+    }
+    const d = await call('GET', `/products/${pid}`)
+    const water = Object.values(d.model.recipes).flatMap((r) => r.operations.flatMap((o) => o.inputs).concat(r.unallocated)).find((i) => i.label === 'Water')
+    const q = water.quantity
+    await call('POST', `/products/${pid}/edit`, { action: 'setQuantity', args: { inputId: water.id, quantity: String(Number(q) + (water.unit === 'g' ? 1 : 0.001)) } })
+    await call('POST', `/products/${pid}/save`, { note: 'S9 check: Water 1 g more' })
+    await call('POST', `/products/${pid}/edit`, { action: 'setQuantity', args: { inputId: water.id, quantity: q } })
+    await call('POST', `/products/${pid}/save`, { note: 'S9 check: Water back as it was' })
+    return (await call('GET', `/products/${pid}`)).versions.map((v) => [v.version, v.note, v.cost, v.said ?? null])
+  }, id)
+  await page.reload()
+  await page.waitForLoadState('networkidle', { timeout: 120000 }).catch(() => {})
+  await page.getByRole('tab', { name: /History/ }).first().click().catch(async () => { await page.getByText('History', { exact: false }).first().click() })
+  await page.waitForTimeout(1000)
+  const rows = await page.locator('table tbody tr').evaluateAll((trs) => trs.map((tr) => tr.innerText.replace(/\s+/g, ' ').trim()))
+  await shot(`${name}: two saves on one day, its History`, { saved, rows })
+}
+
 try {
   await signIn()
   if (STEPS.has('site')) await site()
@@ -473,6 +510,7 @@ try {
   if (STEPS.has('formulas')) await formulas()
   if (STEPS.has('grainger')) await grainger()
   if (STEPS.has('verdicts')) await verdicts()
+  if (STEPS.has('history')) await history()
 } catch (e) {
   log.error = String(e?.stack ?? e)
   await page.screenshot({ path: path.join(OUT, 'error.png'), fullPage: true }).catch(() => {})

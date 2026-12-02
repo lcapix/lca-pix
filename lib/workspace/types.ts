@@ -37,7 +37,10 @@ export interface ProductVersion {
   savedAt: string
   note: string
   model: Model
-  /** An earlier version is what was in force on its day (D1: one version a day); it is worked out as of that day. */
+  /**
+   * An earlier version is worked out as of its day: the recipes, prices and factors are dated by the day, so of several
+   * saves on one day only the last can be worked out (S9 keeps each save; the earlier ones keep their number and note).
+   */
   asOf?: string
 }
 

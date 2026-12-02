@@ -2,7 +2,7 @@
  * Products (stage D, M1 and M2 of the finish plan): a product is built from confirmed files (a parts list with its
  * spec records, Odoo's exports, the site's ITAC record) or started blank and built in the editor. Its answer is the
  * engine's (cost, carbon, mass, what is not counted and why). The editor's actions collect in a draft shown before and
- * after; Save makes the next version (one a day: a second Save that day replaces it), Discard drops it; nothing saves on
+ * after; Save makes the next version (every save its own, S9), Discard drops it; nothing saves on
  * its own. A confirmed document's figure (an
  * EPD's GWP) becomes a Library item's supplier factor, and every product using the item gets a new version with it.
  */
@@ -524,13 +524,13 @@ function inputAt(p: Product, inputId: string) {
 }
 
 /**
- * Keep a model as the product's version (D1, Shreya 2026-11-18: one save per day). A save on the day the latest version
- * was saved replaces it, keeping its number; a save on a later day makes the next version. The store logs a replacement.
+ * Keep a model as the product's next version, with its own number and note (S9, MOD-8, Shreya 2026-12-02: every save its
+ * own version). No save replaces another, so a shared part's recipe saved from one product never replaces what another
+ * product saved earlier the same day.
  */
 function commitVersion(p: Product, model: Model, note: string) {
   const last = p.versions[p.versions.length - 1]
-  if (last && last.savedAt.slice(0, 10) === now().slice(0, 10)) p.versions[p.versions.length - 1] = { version: last.version, savedAt: now(), note, model }
-  else p.versions.push({ version: (last?.version ?? 0) + 1, savedAt: now(), note, model })
+  p.versions.push({ version: (last?.version ?? 0) + 1, savedAt: now(), note, model })
 }
 const nextId = (p: Product, prefix: string) => `${prefix}-${p.versions.length}-${p.draft.length + 1}-${Math.random().toString(36).slice(2, 6)}`
 
@@ -667,8 +667,7 @@ function bringUsed(m: Model, from: Model) {
 
 /**
  * Save a product's draft, and with it every other product that makes a part whose recipe the draft changes (S6: the
- * part is one row, its recipe one recipe): each is saved with the part's new recipe (D1: a new version, or today's
- * replaced). Refused while one of them has an open draft, as an item-wide weight or density is, so nobody's unsaved
+ * part is one row, its recipe one recipe): each is saved with the part's new recipe as its next version (S9). Refused while one of them has an open draft, as an item-wide weight or density is, so nobody's unsaved
  * draft sits on a recipe that moved under it.
  */
 export function saveProductDraft(ws: Workspace, p: Product, note?: string): { product: Product; alsoSaved: string[] } {

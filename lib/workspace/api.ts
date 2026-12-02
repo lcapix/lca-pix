@@ -65,10 +65,19 @@ export function productDetail(ws: Workspace, id: string, asOf = today()) {
   const answer = productAnswer(p, asOf)
   const shown = answer.draft ?? answer.saved
   const model = applyChanges(latestModel(p), p.draft)
-  const versions = p.versions.map((v) => {
+  const recorded = recordedFor(recordedCosts(ws), p)
+  const versions = p.versions.map((v, n) => {
+    // S9: every save is kept, but the recipes, prices and factors are dated by the day, so of several saves on one day
+    // only the last can be worked out: an earlier one keeps its number and note and shows no figures, with the reason.
+    const later = p.versions.slice(n + 1).find((x) => x.savedAt.slice(0, 10) === v.savedAt.slice(0, 10))
+    if (later) return { version: v.version, savedAt: v.savedAt, note: v.note, cost: null, kg: null, said: `No figures: v${later.version} was saved later the same day, and the recipe, prices and factors are kept one a day, so only that day's last save can be worked out.` }
     const at = v.asOf ?? asOf
     const res = (() => { try { return evaluate(v.model, p.itemId, { asOf: at }) } catch { try { const r = v.model.recipes[v.model.items[p.itemId].recipeId!]; return evaluate(v.model, p.itemId, { asOf: r.validFrom ?? at }) } catch { return null } } })()
-    return { version: v.version, savedAt: v.savedAt, note: v.note, cost: res?.cost ?? null, kg: res?.kg ?? null }
+    if (!res) return { version: v.version, savedAt: v.savedAt, note: v.note, cost: null, kg: null }
+    // CHK-1 (G3-3) on each version as on the header: a figure its verdict holds back is no number, with the reason, never 0.
+    const g = productVerdict(res, v.model, p.name, recorded, p.id)
+    const held = (['cost', 'carbon'] as const).filter((k) => !g.shows[k]).map((k) => g.findings.find((f) => f.verdict === 'fails' && f.withholds?.includes(k))?.said ?? g.figures[k].said)
+    return { version: v.version, savedAt: v.savedAt, note: v.note, cost: g.shows.cost ? res.cost : null, kg: g.shows.carbon ? res.kg : null, ...(held.length ? { said: [...new Set(held)].join(' ') } : {}) }
   })
   return {
     // What the SAP build said about this product's records (MOD-1: copies counted once, BOMs flagged), for the Recipe tab.

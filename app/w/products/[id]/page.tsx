@@ -95,7 +95,13 @@ export default function ProductPage() {
           {tab === 'drivers' && <Drivers shown={shown} per={per} busy={busy} edit={edit} />}
           {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} reload={reload} setError={setError} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} /></>}
           {tab === 'recipe' && <Recipe ex={data.explosion} name={data.product.name} notes={data.product.notes ?? []} />}
-          {tab === 'history' && <Table head={['Version', 'Saved', `Cost per ${per}`, `kg CO2e per ${per}`, 'What changed']} rows={[...data.versions].reverse().map((v: any) => [`v${v.version}`, when(v.savedAt), <Num key="c" v={v.cost} unit="$" dp={4} />, <Num key="k" v={v.kg} dp={3} />, v.note])} />}
+          {tab === 'history' && <Table head={['Version', 'Saved', `Cost per ${per}`, `kg CO2e per ${per}`, 'What changed']} rows={[...data.versions].reverse().map((v: any) => [
+            `v${v.version}`, when(v.savedAt),
+            // A figure the version cannot show (saved again later that day, or held back by its checks) is "no number", never 0.
+            v.cost == null ? <span key="c" data-testid="version-no-cost">no number</span> : <Num key="c" v={v.cost} unit="$" dp={4} />,
+            v.kg == null ? <span key="k" data-testid="version-no-carbon">no number</span> : <Num key="k" v={v.kg} dp={3} />,
+            v.said ? <span key="n">{v.note}<br /><span style={{ color: 'var(--ds-text-2)' }}>{v.said}</span></span> : v.note,
+          ])} />}
         </div>
       </Pad>
     </>

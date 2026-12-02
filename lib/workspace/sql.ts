@@ -8,7 +8,7 @@
  *              kept as JSON evidence, held until a person confirms it), the person's answers in document_draft_answers
  *   Library    stock_items flagged library, keyed by the Library's own ids, with dated item_prices and item_factors
  *   a product  products; its items under the product's key (stock_items.item_key '<product>/<item>'); its recipes,
- *              operations and inputs by stable keys; one version a day (product_versions). A change closes the old
+ *              operations and inputs by stable keys; every save its own version (product_versions, S9). A change closes the old
  *              price, factor or recipe the day before and starts the new one that day; a row written the same day is
  *              replaced in place (D1). The open draft as typed scenario_changes (D2); canvas positions; its files
  *   the site   the ITAC record and its peers kept with the ITAC file's reading (evidence), until P2 makes ITAC one
@@ -1103,20 +1103,11 @@ async function updateProduct(conn: Conn, orgId: number, userId: number, b: Produ
   if (!same([bl.version, bl.savedAt, bl.note], [al.version, al.savedAt, al.note])) {
     const day = al.savedAt.slice(0, 10)
     if (!same(bl.model, al.model)) await writeModel(conn, orgId, a.id, a.itemId, al.model, day, pm, meta)
-    if (al.version === bl.version) {
-      // D1: the day's version replaced, and the replacement kept in the books' history.
-      await conn.query(`UPDATE product_versions SET note = ?, replaced = replaced + 1, saved_at = ?, saved_by = ? WHERE org_id = ? AND item_id = ? AND version_no = ?`, [
-        (al.note || 'saved').slice(0, 1000), al.savedAt, userId, orgId, pm.itemId, al.version,
-      ])
-      await conn.query(`INSERT INTO books_events (org_id, user_id, action, subject_id, reason, details) VALUES (?, ?, 'product.version_replaced', ?, ?, ?)`, [
-        orgId, userId, pm.itemId, `${a.name} version ${al.version} replaced the same day: ${al.note}`.slice(0, 500),
-        JSON.stringify({ product: a.id, version: al.version, day, before: bl.note, after: al.note }),
-      ])
-    } else {
-      await conn.query(`INSERT INTO product_versions (org_id, item_id, version_no, saved_on, note, saved_by, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, [
-        orgId, pm.itemId, al.version, day, (al.note || 'saved').slice(0, 1000), userId, al.savedAt,
-      ])
-    }
+    // S9: every save is a new row with the next number and its own note; none replaces another (a save that kept the
+    // number would be refused by the version number's own unique rule).
+    await conn.query(`INSERT INTO product_versions (org_id, item_id, version_no, saved_on, note, saved_by, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, [
+      orgId, pm.itemId, al.version, day, (al.note || 'saved').slice(0, 1000), userId, al.savedAt,
+    ])
   }
   if (!same(b.draft, a.draft)) await writeDraft(conn, orgId, userId, a, pm)
   await writePositions(conn, orgId, pm.itemId, b.positions, a.positions)

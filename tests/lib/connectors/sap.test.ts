@@ -309,8 +309,10 @@ describe('a product that cannot be computed', () => {
     const t = ties(ws)
     expect(t.items.map((i: any) => [i.item, i.model, i.basis.slice(0, 22)])).toEqual([['X', null, 'cannot be computed: re'], ['OK', '2.0000', 'no separate record of ']])
     const cat = reportCatalogue(ws).filter((e) => e.id.startsWith('product:'))
-    // OK answers; its part P carries no carbon, so its report waits on the share left out, stated at export (TR-1).
-    expect(cat.map((e) => [e.id, e.ready, !!e.stateable])).toEqual([['product:X', false, false], ['product:OK', false, true]])
+    // OK answers its cost; its one part P carries no carbon, so nothing is counted for carbon: that figure fails and is
+    // not shown (CHK-1, G3-3), and its report waits on a factor rather than stating a share left out at export.
+    expect(cat.map((e) => [e.id, e.ready, !!e.stateable])).toEqual([['product:X', false, false], ['product:OK', false, false]])
+    expect(cat[1].needs[0]).toBe('No carbon counted: its one input has no factor, so no carbon is shown.')
     expect(cat[0].needs[0]).toMatch(/^it cannot be computed: recipe r[XY] makes itself/)
   })
 })

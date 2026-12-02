@@ -112,7 +112,7 @@ describe('happy path 1: the rover from its parts list and spec records', () => {
 })
 
 describe('happy path 2: the bracket built in the editor from the Library, then changed', () => {
-  it('built operation by operation: $2.5367 and 1.908 kg; adding 0.05 kg of steel at welding adds 0.096 kg and $0.0639; one version a day', async () => {
+  it('built operation by operation: $2.5367 and 1.908 kg; adding 0.05 kg of steel at welding adds 0.096 kg and $0.0639; every save its own version', async () => {
     const ctx = await company('Bracket company')
     const id = ok(await call(ctx, 'POST', '/products', { from: 'blank', name: 'Painted steel bracket' })).products[0].id
     const caseRecipe = bracketModel().recipes['bracket-v1']
@@ -128,16 +128,27 @@ describe('happy path 2: the bracket built in the editor from the Library, then c
     const [{ n: changes }] = await query(ctx, `SELECT count(*) AS n FROM scenario_changes WHERE org_id = ?`, [ctx.orgId])
     expect(Number(changes)).toBeGreaterThan(caseRecipe.operations.length)
     const v = ok(await call(ctx, 'POST', `/products/${id}/save`, { note: 'built from the bracket study' }))
-    // D1, one version a day: the blank version saved this morning is replaced, and the replacement is in the history.
-    expect([v.versions.length, r(v.answer.saved.cost, 4), r(v.answer.saved.kg, 3)]).toEqual([1, '2.5367', '1.908'])
+    // S9, every save its own version: the blank version made this morning stays v1 and the study is v2; nothing replaced.
+    expect([v.versions.length, r(v.answer.saved.cost, 4), r(v.answer.saved.kg, 3)]).toEqual([2, '2.5367', '1.908'])
     expect(v.answer.saved.notCounted.map((i: any) => i.label).sort()).toEqual(['Packaging tape', 'Tab (steel)'])
-    expect((await query(ctx, `SELECT 1 FROM books_events WHERE org_id = ? AND action = 'product.version_replaced'`, [ctx.orgId])).length).toBe(1)
+    expect((await query(ctx, `SELECT 1 FROM books_events WHERE org_id = ? AND action = 'product.version_replaced'`, [ctx.orgId])).length).toBe(0)
 
     const d = ok(await call(ctx, 'POST', `/products/${id}/edit`, { action: 'addFromLibrary', args: { itemId: 'steel', operationId: ids.op20, quantity: '0.05', unit: 'kg', label: 'Steel, gusset' } }))
     expect([r(new Decimal(d.answer.draft.kg).minus(d.answer.saved.kg), 3), r(new Decimal(d.answer.draft.cost).minus(d.answer.saved.cost), 4)]).toEqual(['0.096', '0.0639'])
     const s = ok(await call(ctx, 'POST', `/products/${id}/save`, {}))
-    expect([s.versions.length, s.product.draft.length, r(s.answer.saved.kg, 3)]).toEqual([1, 0, '2.004'])
+    expect([s.versions.length, s.product.draft.length, r(s.answer.saved.kg, 3)]).toEqual([3, 0, '2.004'])
     expect(s.model.items.steel.factors[0].source.label).toContain('worldsteel')
+    // History, read back from the rows: three saves on one day, each with its number and note. The recipe, prices and
+    // factors are kept one a day, so only the day's last save has figures; the two before it say why they have none.
+    const hist = ok(await call(ctx, 'GET', `/products/${id}`)).versions
+    expect(hist.map((x: any) => [x.version, x.note, x.cost === null, x.kg === null])).toEqual([
+      [1, 'started blank', true, true], [2, 'built from the bracket study', true, true], [3, 'add 0.05 kg of Steel sheet, 2 mm cold-rolled', false, false],
+    ])
+    expect([hist[0].said, hist[1].said]).toEqual([
+      "No figures: v2 was saved later the same day, and the recipe, prices and factors are kept one a day, so only that day's last save can be worked out.",
+      "No figures: v3 was saved later the same day, and the recipe, prices and factors are kept one a day, so only that day's last save can be worked out.",
+    ])
+    expect(r(hist[2].kg, 3)).toBe('2.004')
   }, 300000)
 })
 
@@ -160,7 +171,7 @@ describe('happy path 3: an EPD confirmed, its figure on the powder, the bracket 
     const ctx = await company('Bracket company')
     const bracket = await bracketThroughApi(ctx)
     const before = ok(await call(ctx, 'GET', `/products/${bracket}`))
-    expect([r(before.answer.saved.kg, 3), before.versions.length]).toEqual(['1.908', 1])
+    expect([r(before.answer.saved.kg, 3), before.versions.length]).toEqual(['1.908', 2])
 
     const epd = await drop(ctx, path.join(CORPUS, 'epd-heldout/sherwin_williams_powdura_3000_epd11149.pdf'))
     let f = ok(await call(ctx, 'GET', `/files/${epd}`))
@@ -177,8 +188,8 @@ describe('happy path 3: an EPD confirmed, its figure on the powder, the bracket 
     expect([set.factor.value, set.factor.rule, set.products]).toEqual(['5.33', 'supplier', [bracket]])
 
     const after = ok(await call(ctx, 'GET', `/products/${bracket}`))
-    // D1: the factor's new version is the same day's, so it replaces the day's version (logged), not a third one.
-    expect(after.versions.length).toBe(1)
+    // S9: the factor gives the bracket its next version (a third), with its own note; the two before it stay.
+    expect(after.versions.length).toBe(3)
     expect(r(new Decimal(after.answer.saved.kg).minus(before.answer.saved.kg), 4)).toBe('0.0129')
     const powder = after.answer.saved.operations.flatMap((o: any) => o.inputs).find((i: any) => i.itemId === 'powder')
     expect(powder.factor.source.label).toMatch(/EPD11149.*confirmed/)
@@ -408,13 +419,29 @@ describe('S6, made parts: a part made for two products is one row with one recip
     expect([await cost(table.id), await cost(kit.id)]).toEqual(['243.68', '52.00'])
     const history = ok(await call(ctx, 'GET', `/products/${table.id}`)).versions
     expect(history[history.length - 1].note).toBe('Wood Panel changed in Table Kit: four ply layers a panel')
+    // S9 (FB-4): the Wood Panel saved a second time the same day, now from the Table: five Ply Layers a panel. Each
+    // product keeps both saves as versions of their own, each with its note; the first is not replaced. By hand: one
+    // more $10.00 Ply Layer a panel, the kit $10 more (one panel), the Table $20 (two).
+    const tableModel2 = ok(await call(ctx, 'GET', `/products/${table.id}`)).model
+    const panel2: any = Object.values(tableModel2.recipes).find((x: any) => x.itemId === 'wood-panel')
+    const ply2 = [...panel2.operations.flatMap((o: any) => o.inputs), ...panel2.unallocated].find((i: any) => i.label === 'Ply Layer')
+    ok(await call(ctx, 'POST', `/products/${table.id}/edit`, { action: 'setQuantity', args: { inputId: ply2.id, quantity: '5' } }))
+    ok(await call(ctx, 'POST', `/products/${table.id}/save`, { note: 'five ply layers a panel' }))
+    expect([await cost(table.id), await cost(kit.id)]).toEqual(['263.68', '62.00'])
+    const saves = async (pid: string) => ok(await call(ctx, 'GET', `/products/${pid}`)).versions.slice(1).map((x: any) => [x.version, x.note])
+    expect(await saves(kit.id)).toEqual([[2, 'four ply layers a panel'], [3, 'Wood Panel changed in Table: five ply layers a panel']])
+    expect(await saves(table.id)).toEqual([[2, 'Wood Panel changed in Table Kit: four ply layers a panel'], [3, 'five ply layers a panel']])
+    const kept = await query(ctx, `SELECT s.item_name, v.version_no, v.note, v.replaced FROM product_versions v JOIN stock_items s ON s.item_id = v.item_id AND s.org_id = v.org_id
+                                   WHERE v.org_id = ? AND s.item_name IN ('Table', 'Table Kit') AND v.version_no > 1 ORDER BY 1, 2`, [ctx.orgId])
+    expect(kept.map((x: any) => [x.item_name, Number(x.version_no), Number(x.replaced)])).toEqual([['Table', 2, 0], ['Table', 3, 0], ['Table Kit', 2, 0], ['Table Kit', 3, 0]])
+    expect((await query(ctx, `SELECT 1 FROM books_events WHERE org_id = ? AND action = 'product.version_replaced'`, [ctx.orgId])).length).toBe(0)
     // The same files built again name a Wood Panel of 3 Ply Layers: it disagrees with the company's row, so the new
     // products keep their own, one each (as a bought item that disagrees), and no product's cost moves because of the other.
     ok(await call(ctx, 'POST', '/products', { from: 'odoo', boms: id['bills_of_materials.csv'], operations: id['operations.csv'], workCentres: id['work_centers.csv'], items: id['products.csv'] }))
     const again = ok(await call(ctx, 'GET', '/products')).products.filter((p: any) => !list.some((q: any) => q.id === p.id))
     const table2 = again.find((p: any) => p.name === 'Table'), kit2 = again.find((p: any) => p.name === 'Table Kit')
-    expect([await cost(table2.id), await cost(kit2.id), await cost(table.id), await cost(kit.id)]).toEqual(['223.68', '42.00', '243.68', '52.00'])
-    expect((await panelRows()).map((x: any) => [x.item_key.includes('/'), Number(x.recipes), x.lines]).sort()).toEqual([[false, 1, 'Ply Layer 4, Wear Layer 1'], [true, 1, 'Ply Layer 3, Wear Layer 1'], [true, 1, 'Ply Layer 3, Wear Layer 1']])
+    expect([await cost(table2.id), await cost(kit2.id), await cost(table.id), await cost(kit.id)]).toEqual(['223.68', '42.00', '263.68', '62.00'])
+    expect((await panelRows()).map((x: any) => [x.item_key.includes('/'), Number(x.recipes), x.lines]).sort()).toEqual([[false, 1, 'Ply Layer 5, Wear Layer 1'], [true, 1, 'Ply Layer 3, Wear Layer 1'], [true, 1, 'Ply Layer 3, Wear Layer 1']])
   })
 })
 
@@ -972,6 +999,9 @@ describe('stage 2 check: two real paint formulations', () => {
     expect([m.check.said, t.check.said]).toEqual(['No carbon counted: none of its 16 inputs has a factor, so no carbon is shown.', 'No carbon counted: none of its 14 inputs has a factor, so no carbon is shown.'])
     // G3-6: the formula sheet records no steps.
     expect(m.check.findings.find((x: any) => x.check === 'routing').said).toBe('No steps recorded for Interior matt wall paint (Evonik guide formulation), so energy and labour are not counted, only what goes into it.')
+    // History follows the same verdict (G3-3): the latest save shows its cost, and for carbon no number with the reason, never 0.
+    const lastSave = m.versions[m.versions.length - 1]
+    expect([r(lastSave.cost, 4), lastSave.kg, lastSave.said]).toEqual(['0.4772', null, 'No carbon counted: none of its 16 inputs has a factor, so no carbon is shown.'])
     // A price per a unit the engine does not know is refused for a bought item, and nothing is saved.
     expect((await call(ctx, 'POST', '/library/price', { itemId: 'talc', value: '330', perUnit: 'bag', source: usgs })).status).toBe(400)
     expect(ok(await call(ctx, 'GET', `/products/${matt.id}`)).answer.saved.cost).toBe('0.4772')
@@ -1055,8 +1085,8 @@ describe.skipIf(!SANDBOX)('stage 2a: products made per L, from the SAP sandbox',
     // NMP: SAP's master states 3.000 KG per 1 L (its demo value, not NMP's real 1.03): kept as stated, with the record.
     const nmp = ok(await call(ctx, 'GET', '/library')).bought.find((i: any) => i.id === 'NMP')
     expect([nmp.densityKgPerL, nmp.densitySource]).toEqual(['3', expect.stringMatching(/material NMP: net weight 3.000 KG per 1 L/)])
-    // The same value restated on the Library by a person (the form's route): PRIMAR500 takes it (one version a day, so
-    // today's is replaced), and after a reload NMP carries the person's words as its source.
+    // The same value restated on the Library by a person (the form's route): PRIMAR500 takes it (its next version, S9),
+    // and after a reload NMP carries the person's words as its source.
     const set = ok(await call(ctx, 'POST', '/library/density', { itemId: 'NMP', value: '3.000', unit: 'kg/L', source: 'SAP material master NMP' }))
     expect(set.products).toContain(primer.id)
     const again = ok(await call(ctx, 'GET', '/library')).bought.find((i: any) => i.id === 'NMP')
