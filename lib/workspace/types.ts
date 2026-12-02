@@ -85,6 +85,11 @@ export interface Workspace {
    * cover, else the latest year with records); years: the years the records cover, latest first.
    */
   period?: { chosen: number | null; year: number | null; years: number[] }
+  /**
+   * UI-8: the company's site (its first facility, the one Site reads): its name and grid region, read on every load and
+   * changed only through the facility route (POST /site/facility), never written by persist.
+   */
+  facility?: { id: number; name: string; region: string | null }
   /** Intake's per-layout answers (AnswerMemory), keyed company|layout|code. */
   memory: Record<string, string>
 }

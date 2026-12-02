@@ -388,6 +388,9 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   const books = await siteFromBooks(conn, orgId, site.itac ?? null, chosen)
   const years = await recordYears(conn, orgId)
   const period = { chosen, year: chosen ?? books?.year ?? years[0] ?? null, years }
+  // UI-8: the site the shell asks about first (setUpBooks made it on the first visit).
+  const [fac] = await q(conn, `SELECT facility_id, facility_name, region_code FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
+  const facility = fac ? { id: Number(fac.facility_id), name: String(fac.facility_name), region: fac.region_code == null ? null : String(fac.region_code) } : undefined
   if (books) site = { ...site, record: books.record, emissions: books.emissions, year: books.year, facilities: books.facilities, charges: books.charges, demand: books.demand, records: books.records, region: books.region }
 
   // Products: their own models, versions, drafts, positions, files and answers.
@@ -437,7 +440,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
     version: 1,
     company: { name: org.org_name, ...(org.itac_plant ? { plantId: org.itac_plant } : {}), ...(org.discount_rate != null ? { discountRate: num(org.discount_rate)! } : {}) },
     files, library, classFactors: structuredClone(CLASS_FACTORS), products, site,
-    plan: { status, initiatives: await listInitiatives(conn as any, orgId, today()) }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, period, memory,
+    plan: { status, initiatives: await listInitiatives(conn as any, orgId, today()) }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, period, ...(facility ? { facility } : {}), memory,
   }
   return { ws, meta }
 }
@@ -1076,8 +1079,9 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       const also = ws.site.year != null ? [ws.site.year] : []
       if (parsed.data.region_code) await runFacilityYears(conn as any, orgId, userId, facilityId, also)
       else for (const y of also) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
-      const [f] = await q(conn, `SELECT region_code FROM facilities WHERE facility_id = ? AND org_id = ?`, [facilityId, orgId])
-      return { facilityId, region: f?.region_code ?? null }
+      const [f] = await q(conn, `SELECT facility_name, region_code FROM facilities WHERE facility_id = ? AND org_id = ?`, [facilityId, orgId])
+      if (ws.facility?.id === facilityId) ws.facility = { id: facilityId, name: String(f.facility_name), region: f.region_code ?? null }
+      return { facilityId, name: String(f.facility_name), region: f?.region_code ?? null }
     },
     async spendFactor(naics) {
       const [r] = await q(conn, `SELECT naics_code, naics_title, kg_per_usd::text AS kg FROM spend_factors WHERE naics_code = ?`, [naics])

@@ -7,6 +7,7 @@
 // (interim, redesigned under D7): a factor added with its source (gas by gas,
 // or one CO2e figure).
 
+import { regionWords } from '@/lib/carbon/grid-regions'
 import { tidyNumbers } from '@/lib/text/clip'
 import { useMemo, useState } from 'react'
 import { BigValue, Button, Callout, Card, ErrorCard, SavedLine, SectionLabel } from '@/components/lcapix/ds'
@@ -92,7 +93,7 @@ export function CarbonPage() {
   return (
     <BooksFrame
       title="Carbon"
-      meta={(facilities.data?.facilities ?? []).map((f) => `${f.facility_name}${f.region_code ? ` · eGRID ${f.region_code}` : ' · no grid subregion'}`).join(', ') || undefined}
+      meta={(facilities.data?.facilities ?? []).map((f) => `${f.facility_name}${f.region_code ? ` · ${regionWords(f.region_code)}` : ' · no grid region'}`).join(', ') || undefined}
       refused={runs.refused}
       error={runs.error}
       onRetry={runs.reload}
@@ -413,7 +414,7 @@ function FacilityForm({ facility, subregions, onSaved }: { facility: Facility; s
     if (r.ok) {
       // FB-1: a new region re-posts the site's bill lines at its factor; say how many.
       const n = Number((r.body as any)?.reposted ?? 0)
-      setDone(`${facility.facility_name} saved.${n ? ` ${n} bill ${n === 1 ? 'line' : 'lines'} posted at the old region's factor ${n === 1 ? 'was' : 'were'} posted again at ${region}'s.` : ''}`)
+      setDone(`${facility.facility_name} saved.${n ? ` ${n} bill ${n === 1 ? 'line' : 'lines'} posted at the old region's factor ${n === 1 ? 'was' : 'were'} posted again at ${regionWords(region)}'s.` : ''}`)
       await onSaved()
     }
   }
@@ -425,13 +426,14 @@ function FacilityForm({ facility, subregions, onSaved }: { facility: Facility; s
         <Field label="NAICS code (six digits)">
           {(id) => <input id={id} className="ds-input" inputMode="numeric" maxLength={6} value={naics} onChange={(e) => setNaics(e.target.value.trim())} />}
         </Field>
-        <Field label="eGRID subregion">
+        <Field label="Grid region (eGRID subregion)">
           {(id) => (
             <select id={id} className="ds-input" value={region} onChange={(e) => setRegion(e.target.value)}>
               <option value="">Not set</option>
-              {[...new Set([...subregions, ...(facility.region_code ? [facility.region_code] : [])])].sort().map((s) => (
+              {/* UI-8: each region in words, "New York City and Westchester (NYCW)", not the bare code. */}
+              {[...new Set([...subregions, ...(facility.region_code ? [facility.region_code] : [])])].sort((a, b) => String(regionWords(a)).localeCompare(String(regionWords(b)))).map((s) => (
                 <option key={s} value={s}>
-                  {s}
+                  {regionWords(s)}
                 </option>
               ))}
             </select>

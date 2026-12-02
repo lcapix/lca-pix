@@ -12,6 +12,7 @@ import { apiRequest } from '@/lib/api-client'
 import { PixelMark } from '@/components/lcapix/shell/shell-icons'
 import { PlaceTabs } from './places'
 import { PeriodBar, PeriodContext, type Period } from './period'
+import { SiteFirst, type SiteFacility } from './site-first'
 
 // Calls go through the app's client: it sends the sign-in and, on a 401, ends the session and goes to the sign-in page.
 async function read(res: Response) {
@@ -63,9 +64,12 @@ const PLACES: Array<{ href: string; label: string }> = [
 
 export function WsShell({ children }: { children: ReactNode }) {
   const path = usePathname() ?? ''
-  const { data, error } = useWs<{ company: { name: string }; needsYou: number; period: Period | null }>('')
+  const { data, error } = useWs<{ company: { name: string }; needsYou: number; period: Period | null; facility: SiteFacility | null }>('')
   // PER-1: a year picked is saved, then every screen loads again in it.
   const savePeriod = async (year: number | null) => { await ws.post('/period', { year }); window.location.reload() }
+  // UI-8: while the site has no grid region, the site step stands in for every screen (nothing asks for a bill first).
+  const siteFirst = data?.facility && data.facility.region == null ? data.facility : null
+  const saveSite = async (o: { name: string; region: string }) => { await ws.post('/site/facility', { facility_name: o.name, region_code: o.region }); window.location.reload() }
   const item = (p: { href: string; label: string }) => (
     <Link key={p.href} href={p.href} className="ds-nav-item" aria-current={path.startsWith(p.href) ? 'page' : undefined}>
       {p.label}
@@ -89,9 +93,11 @@ export function WsShell({ children }: { children: ReactNode }) {
             <div className="ds-nav">{item({ href: '/w/library', label: 'Library' })}{item({ href: '/w/settings', label: 'Settings' })}</div>
           </nav>
           <main id="main" className="ds-main" tabIndex={-1}>
-            <PeriodBar period={data?.period ?? null} onSave={savePeriod} />
-            <PlaceTabs path={path} />
-            <PeriodContext.Provider value={{ loaded: !!data || !!error, period: data?.period ?? null }}>{children}</PeriodContext.Provider>
+            {siteFirst ? <SiteFirst facility={siteFirst} onSave={saveSite} /> : (<>
+              <PeriodBar period={data?.period ?? null} onSave={savePeriod} />
+              <PlaceTabs path={path} />
+              <PeriodContext.Provider value={{ loaded: !!data || !!error, period: data?.period ?? null }}>{children}</PeriodContext.Provider>
+            </>)}
           </main>
         </div>
       </div>

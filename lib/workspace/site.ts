@@ -40,7 +40,7 @@ export function siteFactors(ws: Workspace) {
     return D(kg ?? 0).div(q)
   }
   const elec = /electric/i, gas = /gas/i
-  const why = 'not counted: V2\'s run has no factor for it (set the facility\'s grid region on Site)'
+  const why = 'not counted: the emission run has no factor for it (set the site\'s grid region on Site, Carbon)'
   const grid = per(em?.scope2LocationKg, kwh, elec, SITE_FACTORS.gridLocation.value)
   const market = per(em?.scope2MarketKg, kwh, elec, SITE_FACTORS.gridResidual.value)
   const fuel = per(em?.scope1Kg, mmbtu, gas, SITE_FACTORS.naturalGas.value)

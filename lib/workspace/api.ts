@@ -11,6 +11,7 @@ import { hotspots, howSure, primaryShare } from './insight'
 import { addFile, answerFile, fileById, fileState, lineCount, WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
 import { planAnswer, setStatus } from './plan'
+import { regionWords } from '@/lib/carbon/grid-regions'
 import { attachDocumentFactor, setDensity, setWeight, setCitedFactor, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveDraft, today, productsFromSap, setLibraryPrice, addLibraryItem, setSpendFactor, boughtItems } from './products'
 import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated, reportNeeds } from './reports'
 import { productReportPdf, productReportPptx } from './report-files'
@@ -97,6 +98,8 @@ export function summary(ws: Workspace) {
     site: ws.site.record ? { plant: ws.site.record.plant.id, year: ws.site.year ?? null, file: ws.site.itacFile ?? null } : null,
     needsYou: ws.files.filter((f) => fileState(f) === 'needs you').length,
     period: ws.period ?? null,
+    // UI-8: the site and its grid region in words; the shell asks for them before any screen while the region is unset.
+    facility: ws.facility ? { ...ws.facility, regionWords: regionWords(ws.facility.region) } : null,
   }
 }
 

@@ -845,6 +845,25 @@ describe('stage 2 check: two real paint formulations', () => {
   })
 })
 
+// Stage 3 (UI-8): the site and its grid region come first. A new company's site has no region, so the shell asks for
+// it before any screen; a region the factor library does not hold is refused and nothing is saved.
+describe('stage 3 (UI-8): the site and its grid region come first', () => {
+  it('a new company: its site has no region until the person names the site and picks New York City and Westchester', async () => {
+    const ctx = await company('Site first company')
+    const first = ok(await call(ctx, 'GET', '')).facility
+    expect([first.name, first.region, first.regionWords]).toEqual(['Main site', null, null])
+    expect((await call(ctx, 'POST', '/site/facility', { facility_name: 'Holmes Towers', region_code: 'NOPE' })).status).toBe(400)
+    expect(ok(await call(ctx, 'GET', '')).facility.name).toBe('Main site')
+    const saved = ok(await call(ctx, 'POST', '/site/facility', { facility_name: 'Holmes Towers', region_code: 'NYCW' }))
+    expect([saved.facility.name, saved.facility.region]).toEqual(['Holmes Towers', 'NYCW'])
+    const after = ok(await call(ctx, 'GET', '')).facility
+    expect([after.id, after.name, after.regionWords]).toEqual([first.id, 'Holmes Towers', 'New York City and Westchester (NYCW)'])
+    // History has the site's name and region, as it has any setting changed.
+    const ev = await query(ctx, `SELECT details FROM books_events WHERE org_id = ? AND action = 'settings.changed' AND subject_id IS NOT NULL ORDER BY event_id`, [ctx.orgId])
+    expect(ev.map((e: any) => Object.keys(e.details.changed).sort())).toEqual([['grid region of Holmes Towers', 'name of site Main site']])
+  })
+})
+
 // Stage 2a (MOD-2): SAP's own sandbox, as pulled on 2026-11-19 (SAP_SANDBOX_FILES=<folder>, not in the corpus): a product
 // made per L is costed per L, and a density SAP's material master states is kept, with its source, through a reload.
 const SANDBOX = process.env.SAP_SANDBOX_FILES ?? ''

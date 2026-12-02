@@ -12,7 +12,7 @@ export type GridStatus = 'subregion' | 'national' | 'none' | 'other'
 export interface GridVerdict { region: string | null; status: GridStatus; counted: boolean; warning: string | null }
 
 const SUBREGIONS = new Set(EGRID_2023.filter((r) => r.region !== 'US').map((r) => r.region))
-const WHERE = "Set the site's grid subregion under Books, Carbon (EPA's Power Profiler gives it by ZIP code)."
+const WHERE = "Set the site's grid region on Site, Carbon (EPA's Power Profiler gives it by ZIP code)."
 
 export function gridVerdict(region: string | null | undefined): GridVerdict {
   const code = region == null ? '' : String(region).trim().toUpperCase()
