@@ -210,8 +210,10 @@ export function addLibraryItem(ws: Workspace, o: { name: string; category?: stri
  * product using the item takes it in a new version (as a document's factor does).
  */
 export function setLibraryPrice(ws: Workspace, o: { itemId: string; value: string; perUnit: string; source: string; validFrom?: string }): { price: DatedValue; products: string[] } {
-  const item = ws.library[o.itemId]
-  if (!item) throw new WorkspaceError(`no Library item ${o.itemId}`)
+  // A Library item, or an item bought for the products (a material from a BOM, say): its price typed with its source.
+  const lib = ws.library[o.itemId]
+  const item = lib ?? ws.products.map((p) => latestModel(p).items[o.itemId]).find(Boolean)
+  if (!item) throw new WorkspaceError(`no Library item or bought item ${o.itemId}`)
   let value: Decimal
   try { value = new Decimal(String(o.value)) } catch { throw new WorkspaceError('a rate is a number of zero or more') }
   if (!value.isFinite() || value.lt(0)) throw new WorkspaceError('a rate is a number of zero or more')
@@ -221,12 +223,17 @@ export function setLibraryPrice(ws: Workspace, o: { itemId: string; value: strin
   // A rate dated before the one in force would erase it; the books keep both, so a new rate starts on or after it.
   const inForce = item.prices.find((p) => p.perUnit === o.perUnit.trim() && p.validFrom && (!o.validFrom || p.validFrom > o.validFrom))
   if (inForce && o.validFrom) throw new WorkspaceError(`${item.name}'s rate per ${inForce.perUnit} in force starts on ${inForce.validFrom}: a new rate starts on or after that day`)
-  const price: DatedValue = { value: value.toFixed(), perUnit: o.perUnit.trim(), ...(o.validFrom ? { validFrom: o.validFrom } : {}), source: { label: clip(o.source.trim(), 255), kind: 'typed' } }
-  item.prices = [price, ...item.prices.filter((p) => p.perUnit !== price.perUnit)]
+  const perUnit = o.perUnit.trim()
+  if (!isPiece(perUnit) && !unitFamily(perUnit) && !lib) throw new WorkspaceError(`per ${perUnit}: a price is per a unit such as kg, t, L, m3, kWh or piece`)
+  const price: DatedValue = { value: value.toFixed(), perUnit, ...(o.validFrom ? { validFrom: o.validFrom } : {}), source: { label: clip(o.source.trim(), 255), kind: 'typed' } }
+  // Every product using the item is checked before anything is saved (none is left half-priced by a refusal).
+  const using = ws.products.filter((p) => latestModel(p).items[o.itemId])
+  const open = using.find((p) => p.draft.length)
+  if (open) throw new WorkspaceError(`${open.name} has an open draft: save or discard it first`)
+  // A Library item keeps its price; a bought item's lives in each product's model (its new version), never in old ones.
+  if (lib) lib.prices = [price, ...lib.prices.filter((p) => p.perUnit !== price.perUnit)]
   const touched: string[] = []
-  for (const p of ws.products) {
-    if (!latestModel(p).items[o.itemId]) continue
-    if (p.draft.length) throw new WorkspaceError(`${p.name} has an open draft: save or discard it first`)
+  for (const p of using) {
     p.draft = [{ kind: 'item.price', itemId: o.itemId, price, note: `${item.name}: ${price.value} per ${price.perUnit} (${price.source.label})` }]
     saveDraft(p)
     touched.push(p.id)

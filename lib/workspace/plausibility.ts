@@ -65,7 +65,7 @@ function rowsOf(res: ProductResult, model: Model): Array<{ input: InputResult; k
         : { input: i, kg: inner.reduce((a, r) => a.plus(r.kg!), D(0)).times(i.madeQuantity) })
       continue
     }
-    out.push(i.massKg != null ? { input: i, kg: D(i.massKg) } : { input: i, kg: null, why: 'no density or weight for it' })
+    out.push(i.massKg != null ? { input: i, kg: D(i.massKg) } : { input: i, kg: null, why: i.quantity == null ? 'no quantity stated' : 'no density or weight for it' })
   }
   return out
 }
@@ -93,7 +93,15 @@ export function massCheck(res: ProductResult, model: Model, name: string): MassC
     return { status: 'fails', ...base, rows: heaviest, said: `Mass check fails: ${claim}, ${amount}${missing.length ? ` (before ${missing.length} part${missing.length > 1 ? 's' : ''} with no mass)` : ''}. Heaviest: ${heavyWords}. What one weighs comes from its ${ownFrom}. No number is shown until these rows or that weight are fixed (often a unit: grams entered as kilograms, a pack as a piece).` }
   }
   if (missing.length) {
-    return { status: 'not checked', ...base, rows: missing.map((r) => ({ label: r.input.label, kg: null, why: r.why })), said: `Mass check not done: ${missing.length} part${missing.length > 1 ? 's have' : ' has'} no mass (${missing.slice(0, 4).map((r) => r.input.label).join(', ')}${missing.length > 4 ? ', ...' : ''}): state a density or a weight for ${missing.length > 1 ? 'them' : 'it'}.` }
+    // A part with no quantity (a formulation's "adjust") is told apart from one with no density or weight: each fix differs.
+    const list = (rs: typeof missing) => `${rs.length} part${rs.length > 1 ? 's have' : ' has'}`
+    const names = (rs: typeof missing) => `${rs.slice(0, 4).map((r) => r.input.label).join(', ')}${rs.length > 4 ? ', ...' : ''}`
+    const noQty = missing.filter((r) => r.why === 'no quantity stated'), noMass = missing.filter((r) => r.why !== 'no quantity stated')
+    const why = [
+      noQty.length ? `${list(noQty)} no quantity stated (${names(noQty)}): record how much goes in` : '',
+      noMass.length ? `${list(noMass)} no mass (${names(noMass)}): state a density or a weight for ${noMass.length > 1 ? 'them' : 'it'}` : '',
+    ].filter(Boolean).join('; ')
+    return { status: 'not checked', ...base, rows: missing.map((r) => ({ label: r.input.label, kg: null, why: r.why })), said: `Mass check not done: ${why}.` }
   }
   if (!known.length) return { status: 'not checked', ...base, rows: [], said: `Mass check not done: no parts are listed for ${name}.` }
   if (ratio.lt(D(1).div(SHOW_WITHIN))) {

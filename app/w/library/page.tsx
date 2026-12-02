@@ -90,11 +90,11 @@ export default function LibraryPage() {
           </div>
         )}
         <form className="ds-card ds-card-pad" onSubmit={(e) => e.preventDefault()} style={{ marginBottom: 16, display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <strong style={{ width: '100%', fontSize: 13 }}>Set an item's rate</strong>
-          <select className="ds-input" value={rate.itemId} onChange={(e) => setRate({ ...rate, itemId: e.target.value })}><option value="">Item</option>{data.items.map((i: any) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
-          <input className="ds-input" placeholder="Rate ($)" inputMode="decimal" size={8} value={rate.value} onKeyDown={noEnter} onChange={(e) => setRate({ ...rate, value: e.target.value })} />
-          <label style={{ fontSize: 12 }}>per <input className="ds-input" size={5} value={rate.perUnit} onKeyDown={noEnter} onChange={(e) => setRate({ ...rate, perUnit: e.target.value })} /></label>
-          <input className="ds-input" placeholder="Where it comes from (rate card, contract)" size={34} value={rate.source} onKeyDown={noEnter} onChange={(e) => setRate({ ...rate, source: e.target.value })} />
+          <strong style={{ width: '100%', fontSize: 13 }}>Set an item's price or rate</strong>
+          <select className="ds-input" aria-label="Item for the price" value={rate.itemId} onChange={(e) => setRate({ ...rate, itemId: e.target.value })}><option value="">Item</option>{itemOptions}</select>
+          <input className="ds-input" aria-label="Price ($)" placeholder="Price or rate ($)" inputMode="decimal" size={8} value={rate.value} onKeyDown={noEnter} onChange={(e) => setRate({ ...rate, value: e.target.value })} />
+          <label style={{ fontSize: 12 }}>per <input className="ds-input" aria-label="Price per unit" size={5} value={rate.perUnit} onKeyDown={noEnter} onChange={(e) => setRate({ ...rate, perUnit: e.target.value })} /></label>
+          <input className="ds-input" aria-label="Where the price comes from" placeholder="Where it comes from (rate card, contract, price list), with its year" size={34} value={rate.source} onKeyDown={noEnter} onChange={(e) => setRate({ ...rate, source: e.target.value })} />
           <Button variant="primary" disabled={!rate.itemId || !rate.value || !rate.source} onClick={saveRate}>Save the rate</Button>
         </form>
         <form className="ds-card ds-card-pad" onSubmit={(e) => e.preventDefault()} style={{ marginBottom: 16, display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>

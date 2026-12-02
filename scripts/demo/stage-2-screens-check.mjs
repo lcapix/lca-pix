@@ -254,6 +254,72 @@ async function period() {
   await site('back to the year the bills cover')
 }
 
+/**
+ * The Stage 2 check (option 2): Evonik's two PERFECOAT guide formulations, transcribed into an Odoo-layout BOM
+ * (tests/fixtures/paint-formulas), dropped on Records and built on Products; the cited public prices and footprints
+ * typed on the Library, each with its source, year and geography; then each paint's list row and page read back.
+ */
+const CITED = STEPS.has('paints') ? JSON.parse(fs.readFileSync(path.resolve(arg('cited', 'stage-2-cited.json')), 'utf8')) : null
+async function paints() {
+  const FILE = path.resolve('tests', 'fixtures', 'paint-formulas', 'evonik-perfecoat-2024-guide-formulas.csv')
+  await go('/w/records')
+  const row = page.locator('tr', { hasText: path.basename(FILE) }).first()
+  if (!(await row.count())) await page.locator('[data-testid=drop-input]').setInputFiles([FILE])
+  await row.waitFor({ timeout: 120000 })
+  if (!(await page.getByTestId('file-panel').count())) await row.getByRole('button', { name: /Answer|Open/ }).click().catch(() => {})
+  await page.waitForTimeout(1000)
+  await shot('Records: the formulations read', { row: (await row.innerText()).replace(/\s+/g, ' '), panel: (await page.getByTestId('file-panel').count()) ? (await page.getByTestId('file-panel').innerText()).replace(/\s+/g, ' ').slice(0, 900) : null })
+  await go('/w/products')
+  if (!(await page.locator('tbody tr', { hasText: 'Evonik guide formulation' }).count())) {
+    await page.getByRole('button', { name: 'From BOMs and routings' }).click()
+    const sel = page.locator('label', { hasText: 'BOMs' }).locator('select')
+    await sel.selectOption(await sel.locator('option', { hasText: path.basename(FILE) }).first().getAttribute('value'))
+    await page.getByRole('button', { name: 'Make the product' }).click()
+    await page.locator('tbody tr', { hasText: 'Evonik guide formulation' }).first().waitFor({ timeout: 120000 })
+  }
+  // The cited figures, typed on the Library (prices on the price form, footprints on the cited-factor form).
+  await go('/w/library')
+  for (const c of CITED.prices) {
+    await page.getByLabel('Item for the price').selectOption({ label: c.item })
+    await page.getByLabel('Price ($)').fill(c.value)
+    await page.getByLabel('Price per unit').fill(c.perUnit)
+    await page.getByLabel('Where the price comes from').fill(c.source)
+    await page.getByRole('button', { name: 'Save the rate' }).click()
+    await page.waitForTimeout(1500)
+    log.steps.push({ name: `price typed: ${c.item}`, problem: await problem() })
+  }
+  for (const c of CITED.factors) {
+    await page.getByLabel('Item for the factor').selectOption({ label: c.item })
+    await page.getByLabel('Factor (kg CO2e)').fill(c.value)
+    await page.getByLabel('Factor per unit').fill(c.perUnit)
+    await page.getByLabel('Primary or secondary').selectOption('secondary')
+    await page.getByLabel('Where the factor holds').fill(c.geography)
+    await page.getByLabel("Year of the factor's source").fill(c.year)
+    await page.getByLabel('Where the factor comes from').fill(c.source)
+    await page.getByLabel('Link to the source (if any)').fill(c.url)
+    await page.getByRole('button', { name: 'Save the factor' }).click()
+    await page.waitForTimeout(1500)
+    log.steps.push({ name: `factor typed: ${c.item}`, problem: await problem() })
+  }
+  const bought = (await page.locator('tbody tr').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ')).filter((r) => /KRONOS 2310|Talc|Kaolin|OMYACARB/.test(r))
+  await shot('Library: the cited prices and footprints', { bought, problem: await problem() })
+  await go('/w/products')
+  await page.getByLabel('Find a product by name or code').fill('Evonik guide formulation')
+  await page.waitForTimeout(800)
+  const head = (await page.locator('thead tr').first().innerText()).replace(/\s+/g, ' | ')
+  const rows = (await page.locator('tbody tr', { hasText: 'Evonik guide formulation' }).allInnerTexts()).map((r) => r.replace(/\s+/g, ' | '))
+  await shot('Products: the two paints', { head, rows })
+  for (const name of ['Interior matt wall paint', 'Semi-gloss trim paint']) {
+    await go('/w/products')
+    await page.getByLabel('Find a product by name or code').fill(name)
+    await page.locator('tbody tr', { hasText: name }).first().getByRole('link').first().click()
+    await page.waitForURL(/\/w\/products\/[^/?#]+/, { timeout: 120000 })
+    await page.locator('[data-testid=how-sure]').waitFor({ timeout: 120000 })
+    await page.waitForTimeout(800)
+    await shot(`${name}: its page`, { header: await text('header.ds-header'), gate: await text('[data-testid=mass-check]'), howSure: await text('[data-testid=how-sure]'), main: (await page.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 2500) })
+  }
+}
+
 try {
   await signIn()
   if (STEPS.has('units')) await units(arg('files'))
@@ -261,6 +327,7 @@ try {
   if (STEPS.has('weight')) await weight()
   if (STEPS.has('cited')) await cited()
   if (STEPS.has('period')) await period()
+  if (STEPS.has('paints')) await paints()
 } catch (e) {
   log.error = String(e?.stack ?? e)
   await page.screenshot({ path: path.join(OUT, 'error.png'), fullPage: true }).catch(() => {})

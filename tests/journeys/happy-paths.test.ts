@@ -799,6 +799,52 @@ describe('stage 2c (PER-1): one reporting year, chosen in one place', () => {
   })
 })
 
+// The Stage 2 check (option 2, Shreya 2026-12-02): Evonik's two PERFECOAT guide formulations, transcribed from the
+// webinar's slides (tests/fixtures/paint-formulas/SOURCE.md), built from the BOM sheet.
+describe('stage 2 check: two real paint formulations', () => {
+  it("Evonik's matt and trim paints: built per kg, the 'adjust' thickener named; priced at USGS unit values, the counted share costs $0.4772 and $0.6485 a kg, as worked by hand", async () => {
+    const ctx = await company('Paint formulations company')
+    const id = await drop(ctx, path.join(ROOT, 'tests', 'fixtures', 'paint-formulas', 'evonik-perfecoat-2024-guide-formulas.csv'))
+    const f = ok(await call(ctx, 'GET', `/files/${id}`))
+    // Read as Odoo's BOM export with nothing to ask; the matt paint's TEGO Viscoplus 3030 ("adjust") is named, not dropped.
+    expect([f.result.kind.value, f.result.status, f.result.asked]).toEqual(['bom', 'stated', []])
+    expect(f.result.read.flags.map((x: any) => x.text)).toEqual(['no quantity stated, so not counted: evonik-perfecoat-2024-guide-formulas.csv row 17: TEGO Viscoplus 3030 ("adjust")'])
+    const built = ok(await call(ctx, 'POST', '/products', { from: 'odoo', boms: id })).products
+    const matt = built.find((p: any) => p.name.startsWith('Interior matt')), trim = built.find((p: any) => p.name.startsWith('Semi-gloss trim'))
+    // Both batches are 1.0 kg, so each is made per kg, and 1 kg weighs 1 kg.
+    expect([matt.unit, matt.massKg, trim.unit, trim.massKg]).toEqual(['kg', '1', 'kg', '1'])
+    // The trim's parts sum to 1,000.0 g: it passes. The matt's listed parts also sum to 1,000.0 g, but the thickener has
+    // no quantity, so its check is not done and says why.
+    expect(trim.check.said).toBe('Mass check passes: the parts weigh 1 kg for 1 kg of Semi-gloss trim paint (Evonik guide formulation) at 1 kg (within 5%).')
+    expect(matt.check.said).toBe('Mass check not done: 1 part has no quantity stated (TEGO Viscoplus 3030): record how much goes in.')
+    // US Geological Survey, Mineral Commodity Summaries 2026 (doi:10.5066/P1WKQ63T), US, 2025 estimates. KRONOS 2310 is a
+    // rutile TiO2 grade, priced at the US average for TiO2 pigment.
+    const usgs = 'USGS Mineral Commodity Summaries 2026 (doi:10.5066/P1WKQ63T), US, 2025 estimate'
+    const priced: string[][] = []
+    for (const [itemId, value, what] of [['kronos-2310', '3200', 'titanium dioxide pigment, landed duty-paid value of imports'], ['talc', '330', 'talc, average milled price, ex-works'], ['kaolin', '170', 'kaolin, average unit value, ex-works']]) {
+      priced.push(ok(await call(ctx, 'POST', '/library/price', { itemId, value, perUnit: 't', source: `${usgs}: ${what}` })).products.sort())
+    }
+    expect(priced).toEqual([[matt.id, trim.id].sort(), [matt.id], [trim.id]])
+    // By hand, per kg of paint: matt 145 g x $3.20/kg = $0.4640 + talc 40 g x $0.33/kg = $0.0132, $0.4772; trim 200 g x
+    // $3.20/kg = $0.6400 + kaolin 50 g x $0.17/kg = $0.0085, $0.6485. Nothing else has a price: binders, additives,
+    // water, the calcium carbonates and the thickener are not counted.
+    const m = ok(await call(ctx, 'GET', `/products/${matt.id}`)), t = ok(await call(ctx, 'GET', `/products/${trim.id}`))
+    expect([m.answer.saved.cost, t.answer.saved.cost]).toEqual(['0.4772', '0.6485'])
+    const counted = (d: any) => d.answer.saved.operations.flatMap((o: any) => o.inputs).filter((i: any) => i.cost != null).map((i: any) => [i.itemId, i.massKg, i.cost])
+    expect(counted(m)).toEqual([['kronos-2310', '0.145', '0.464'], ['talc', '0.04', '0.0132']])
+    expect(counted(t)).toEqual([['kronos-2310', '0.2', '0.64'], ['kaolin', '0.05', '0.0085']])
+    // The rest is named as not counted: 13 matt lines and the thickener, 12 trim lines; no carbon on either.
+    const names = (d: any) => d.notCounted.map((n: any) => n.label)
+    expect(names(m)).toEqual(expect.arrayContaining(['TEGO Viscoplus 3030', 'ORGAL P 036V (50% s.c.)', 'OMYACARB 2µ', 'OMYACARB 5µ', 'Water']))
+    expect(m.notCounted.find((n: any) => n.label === 'TEGO Viscoplus 3030').why).toBe('quantity not known yet')
+    expect(names(t)).toEqual(expect.arrayContaining(['ORGAL P 838W (46% s.c.)', 'Viscoplus 3030 : Water : PG (1:1:1)', 'Water']))
+    expect([m.answer.saved.kg, t.answer.saved.kg, m.howSure.sharesSaid]).toEqual(['0', '0', 'no carbon counted yet'])
+    // A price per a unit the engine does not know is refused for a bought item, and nothing is saved.
+    expect((await call(ctx, 'POST', '/library/price', { itemId: 'talc', value: '330', perUnit: 'bag', source: usgs })).status).toBe(400)
+    expect(ok(await call(ctx, 'GET', `/products/${matt.id}`)).answer.saved.cost).toBe('0.4772')
+  })
+})
+
 // Stage 2a (MOD-2): SAP's own sandbox, as pulled on 2026-11-19 (SAP_SANDBOX_FILES=<folder>, not in the corpus): a product
 // made per L is costed per L, and a density SAP's material master states is kept, with its source, through a reload.
 const SANDBOX = process.env.SAP_SANDBOX_FILES ?? ''

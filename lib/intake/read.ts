@@ -177,8 +177,11 @@ export function readOdooBoms(t: Table, roles: Roles, file: string): Read {
   // A sheet kept by hand with one unit column gives the lines' unit, as before.
   const units = Object.entries(roles).filter(([, p]) => p.value === 'unit').map(([h]) => h)
   const unit = units.find((h) => /^bom lines\//i.test(h.trim())) ?? (units.length === 1 ? units[0] : units[units.length - 1])
-  const baseUnit = units.length > 1 ? units.find((h) => h !== unit) : undefined
+  // The column rules name the BOM's own unit 'product_unit' on an Odoo export (lib/intake/rules.ts); a sheet whose two
+  // unit columns are both 'unit' gives the BOM's as the one that is not the lines'.
+  const baseUnit = column(roles, 'product_unit') ?? (units.length > 1 ? units.find((h) => h !== unit) : undefined)
   const boms: Array<{ product: string; reference: string; ref: string; base: string; baseUnit: string; lines: Array<{ ref: string; component: string; op: string }> }> = []
+  const noQuantity: string[] = []
   for (const r of t.rows) {
     // Odoo writes the product on a BOM's first row only; a sheet kept by hand repeats it on every row. A row that names
     // the product of the BOM above (and no other BOM reference) is one more line of it, not a second BOM.
@@ -189,11 +192,15 @@ export function readOdooBoms(t: Table, roles: Roles, file: string): Read {
     }
     const bom = boms[boms.length - 1]
     const q = qty ? toNumber(r.cells[qty]) : null
-    if (!bom || !comp || !r.cells[comp] || q === null) continue
+    if (!bom || !comp || !r.cells[comp]) continue
     const ref = `${file} row ${r.row}`
+    // A component whose quantity is not a number (a formulation's "adjust", a blank) is kept with no quantity and named,
+    // never dropped: its cost and carbon are not counted, and every answer says so.
+    if (q === null) noQuantity.push(`${ref}: ${r.cells[comp]}${qty && r.cells[qty] ? ` ("${r.cells[qty]}")` : ''}`)
     bom.lines.push({ ref, component: r.cells[comp], op: op ? r.cells[op] : '' })
-    out.lines.push({ ref, fields: { product: bom.product, bom: bom.ref, component: r.cells[comp], quantity: q, base: bom.base, ...(bom.baseUnit ? { base_unit: bom.baseUnit } : {}), operation: op ? r.cells[op] : '', ...(unit && r.cells[unit] ? { unit: r.cells[unit] } : {}) } })
+    out.lines.push({ ref, fields: { product: bom.product, bom: bom.ref, component: r.cells[comp], ...(q !== null ? { quantity: q } : {}), base: bom.base, ...(bom.baseUnit ? { base_unit: bom.baseUnit } : {}), operation: op ? r.cells[op] : '', ...(unit && r.cells[unit] ? { unit: r.cells[unit] } : {}) } })
   }
+  if (noQuantity.length) out.flags.push({ code: 'no_quantity', text: `no quantity stated, so not counted: ${noQuantity.join('; ')}` })
   out.values.boms = boms.length
   // Two BOMs for one product: only one can be in force on a date.
   const twice = [...new Set(boms.map((b) => b.product))].filter((p) => boms.filter((b) => b.product === p).length > 1)

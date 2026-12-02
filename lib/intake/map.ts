@@ -148,7 +148,7 @@ export function odooModel(set: { boms: IntakeResult; operations?: IntakeResult; 
       const named = l.fields.operation ? operations.find((o) => o.name === l.fields.operation) : undefined
       const input: Input = {
         id: `${rid}-${l.ref}`, itemId: itemFor(String(l.fields.component)).id, label: String(l.fields.component), kind: 'component',
-        quantity: String(l.fields.quantity), unit: l.fields.unit ? String(l.fields.unit) : 'piece', source: rec(l.ref), placed: named || !routed ? 'named' : 'first-operation',
+        quantity: l.fields.quantity == null ? null : String(l.fields.quantity), unit: l.fields.unit ? String(l.fields.unit) : 'piece', source: rec(l.ref), placed: named || !routed ? 'named' : 'first-operation',
       }
       if (named || !routed) (named ?? first).inputs.push(input)
       else if (answers.allocate === 'the first operation') first.inputs.push(input)

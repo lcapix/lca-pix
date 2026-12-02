@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { evaluate } from '@/lib/model/engine'
 import type { Model } from '@/lib/model/types'
 import { factorQuality, howSure, primaryShare } from '@/lib/workspace/insight'
-import { setCitedFactor } from '@/lib/workspace/products'
+import { setCitedFactor, setLibraryPrice } from '@/lib/workspace/products'
 import type { Workspace } from '@/lib/workspace/types'
 
 const src = { label: 'test record', kind: 'typed' as const }
@@ -62,6 +62,26 @@ describe('typing a cited factor', () => {
     w.products[0].draft = [{ kind: 'operation.remove', operationId: 'x', note: 'open' }]
     expect(() => setCitedFactor(w, binderEpd)).toThrow(/has an open draft/)
     expect([w.products[0].versions.length, latest(w).items.binder.factors]).toEqual([1, []])
+  })
+})
+
+// The Stage 2 check put USGS unit values on bought minerals (a material from a recipe, not a Library item).
+describe("pricing a bought item (one a product's recipe holds, not the Library)", () => {
+  it('a price per t costs the kg the recipe uses: the product takes it in a new version, with its source', () => {
+    const w = ws()
+    const r = setLibraryPrice(w, { itemId: 'pigment', value: '3200', perUnit: 't', source: 'USGS MCS 2026, US 2025' })
+    expect([r.products, r.price.perUnit, latest(w).items.pigment.prices.map((x) => [x.value, x.perUnit])]).toEqual([['p'], 't', [['3200', 't'], ['5', 'kg']]])
+    expect(w.products[0].versions.length).toBe(2)
+    // The new price is the one in force: 40 kg at 3,200 a t is 128, and the binder 60 L at 2 is 120, so 248 per 100 L,
+    // which is 2.48 per L (a product is costed per one of its unit).
+    expect(evaluate(latest(w), 'paint', { asOf: '2026-12-02' }).cost).toBe('2.48')
+  })
+  it('refuses a unit the engine does not know, and a product with an open draft; saves nothing', () => {
+    const w = ws()
+    expect(() => setLibraryPrice(w, { itemId: 'pigment', value: '3200', perUnit: 'bag', source: 'x' })).toThrow(/per bag: a price is per a unit/)
+    w.products[0].draft = [{ kind: 'operation.remove', operationId: 'x', note: 'open' }]
+    expect(() => setLibraryPrice(w, { itemId: 'pigment', value: '3200', perUnit: 't', source: 'x' })).toThrow(/has an open draft/)
+    expect([w.products[0].versions.length, latest(w).items.pigment.prices.map((x) => x.value)]).toEqual([1, ['5']])
   })
 })
 
