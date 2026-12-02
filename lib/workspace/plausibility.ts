@@ -1,5 +1,6 @@
 /**
- * The plausibility gate (MOD-7, D-4 decided 2026-12-02): before a product shows a number, three checks in plain words.
+ * The mass check (MOD-7, D-4 decided 2026-12-02) and what a figure covers (CHK-1): the measures the one check service,
+ * lib/checks/verdict.ts, judges a product by. Before a product shows a number, three checks in plain words.
  *
  *   mass     what its parts weigh for one of its declared unit, against what one weighs by its own record (a density,
  *            a weight, a kg being a kg). Within 5% it passes (fill loss, evaporation: tuned later on real formulas);
@@ -15,9 +16,6 @@
  */
 import Decimal from 'decimal.js'
 import type { InputResult, Model, ProductResult } from '@/lib/model/types'
-import { latestModel } from './products'
-import { recordedCosts, recordedFor } from './records'
-import type { Product, Workspace } from './types'
 
 /** D-4: ordinary losses up to 5% pass; inputs and output within a factor of two still show their number. */
 export const MASS_TOLERANCE = new Decimal('0.05')
@@ -35,13 +33,6 @@ export interface MassCheck {
   said: string
   /** The heaviest rows (a warning, a failure), or the rows with no mass (not checked). */
   rows: MassRow[]
-}
-export interface Plausibility {
-  mass: MassCheck
-  /** Plain-words warnings: the mass (a warning), no routing, the tie to the company's own cost. */
-  warnings: string[]
-  /** False when the mass check fails: the list, the header and the reports show no number. */
-  showNumber: boolean
 }
 
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -68,6 +59,64 @@ function rowsOf(res: ProductResult, model: Model): Array<{ input: InputResult; k
     out.push(i.massKg != null ? { input: i, kg: D(i.massKg) } : { input: i, kg: null, why: i.quantity == null ? 'no quantity stated' : 'no density or weight for it' })
   }
   return out
+}
+
+/**
+ * CHK-1: how much of a product a cost or a carbon figure covers. Every input down to the bought ones (a made part counted
+ * whole is taken apart, as notCountedAll does), counted by number and, for the parts, by mass for one of the product
+ * (packaging left out, as the mass check leaves it out). A part with no mass counts in the numbers, not in the grams.
+ */
+export interface Coverage {
+  inputs: number
+  costed: number
+  carboned: number
+  /** What the parts with a known mass weigh for one of the product, in kg; null when none has one. */
+  partsKg: string | null
+  costKg: string | null
+  carbonKg: string | null
+  /** Parts whose mass is not known. */
+  unknownMass: number
+  /** Shares of partsKg, one decimal; null when no part's mass is known. */
+  costShare: string | null
+  carbonShare: string | null
+  /** The inputs with no price (no factor), by name; a name on several lines says how many. */
+  notCosted: string[]
+  notCarboned: string[]
+}
+
+export function coverage(res: ProductResult, model: Model): Coverage {
+  let inputs = 0, costed = 0, carboned = 0, unknownMass = 0
+  let parts = D(0), costKg = D(0), carbonKg = D(0), anyMass = false
+  const notCosted: string[] = [], notCarboned: string[] = []
+  const walk = (r: ProductResult, scale: Decimal) => {
+    for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
+      if (i.made && i.madeQuantity != null && !i.notCounted.length) { walk(i.made, scale.times(i.madeQuantity)); continue }
+      inputs++
+      if (i.cost != null) costed++; else notCosted.push(i.label)
+      if (i.kg != null) carboned++; else notCarboned.push(i.label)
+      if (i.kind !== 'component' || model.items[i.itemId]?.category === 'packaging') continue
+      if (i.massKg == null) { unknownMass++; continue }
+      const kg = D(i.massKg).times(scale)
+      anyMass = true
+      parts = parts.plus(kg)
+      if (i.cost != null) costKg = costKg.plus(kg)
+      if (i.kg != null) carbonKg = carbonKg.plus(kg)
+    }
+  }
+  walk(res, D(1))
+  // A name on more than one line says how many ("Water, 2 lines"), so the names add up to the inputs not counted.
+  const lines = (xs: string[]) => [...new Set(xs)].map((x) => { const n = xs.filter((y) => y === x).length; return n > 1 ? `${x}, ${n} lines` : x })
+  const share = (x: Decimal) => (anyMass && parts.gt(0) ? x.div(parts).times(100).toDecimalPlaces(1).toFixed(1) : null)
+  return {
+    inputs, costed, carboned, unknownMass, notCosted: lines(notCosted), notCarboned: lines(notCarboned),
+    partsKg: anyMass ? parts.toFixed() : null, costKg: anyMass ? costKg.toFixed() : null, carbonKg: anyMass ? carbonKg.toFixed() : null,
+    costShare: share(costKg), carbonShare: share(carbonKg),
+  }
+}
+
+/** No time counted at any step of the product's own recipe: no routing. */
+export function hasRouting(res: ProductResult): boolean {
+  return res.operations.some((o) => o.inputs.some((i) => i.kind === 'driver'))
 }
 
 export function massCheck(res: ProductResult, model: Model, name: string): MassCheck {
@@ -109,32 +158,4 @@ export function massCheck(res: ProductResult, model: Model, name: string): MassC
   }
   if (ratio.minus(1).abs().lte(MASS_TOLERANCE)) return { status: 'passes', ...base, rows: [], said: `Mass check passes: ${claim} (within 5%).` }
   return { status: 'warning', ...base, rows: heaviest, said: `Mass check warning: ${claim}, ${amount}. Heaviest: ${heavyWords}. What one weighs comes from its ${ownFrom}. The number is shown; check these rows.` }
-}
-
-/** No time counted at any step of the product's own recipe: no routing. */
-function hasRouting(res: ProductResult): boolean {
-  return res.operations.some((o) => o.inputs.some((i) => i.kind === 'driver'))
-}
-
-export function plausibility(res: ProductResult, model: Model, name: string, recorded: { cost: number; ref: string } | null): Plausibility {
-  const mass = massCheck(res, model, name)
-  const warnings: string[] = []
-  if (mass.status === 'warning') warnings.push(mass.said)
-  if (!hasRouting(res)) warnings.push(`No routing: no machine or labour time is counted for ${name}, only what goes into it.`)
-  if (recorded && recorded.cost > 0) {
-    const model$ = D(res.cost), rec = D(recorded.cost)
-    const off = model$.minus(rec).div(rec)
-    if (off.abs().gt(MASS_TOLERANCE)) {
-      warnings.push(`The company's own cost is ${rec.toDecimalPlaces(4).toFixed()} per ${res.unit} (${recorded.ref}); the model counts ${model$.toDecimalPlaces(4).toFixed()}, ${off.abs().times(100).toDecimalPlaces(0).toFixed()}% ${off.isNeg() ? 'under' : 'over'}. The gap is not explained yet (see Ties).`)
-    }
-  }
-  return { mass, warnings, showNumber: mass.status !== 'fails' }
-}
-
-/**
- * The gate for one of the workspace's products, on its saved answer. `recorded` is the workspace's recorded costs
- * (recordedCosts), passed in when many products are checked at once.
- */
-export function productPlausibility(ws: Workspace, p: Product, res: ProductResult, recorded = recordedCosts(ws)): Plausibility {
-  return plausibility(res, latestModel(p), p.name, recordedFor(recorded, p))
 }

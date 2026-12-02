@@ -17,6 +17,7 @@ type Readiness = {
   fields: Array<{ field: string; verdict: string; records: number; usable: number; share: string | null }>
   capabilities: Array<{ capability: string; ready: boolean; waits_on: string[] }>
   gaps: Array<{ field: string; what: string; why: string; fix: string; waits: string[] }>
+  checks?: Array<{ check: string; verdict: string; said: string }>
 }
 
 const CAPABILITY: Record<string, string> = {
@@ -66,6 +67,16 @@ export function ReadinessPage() {
               The {year} records leave {d.gaps.length} gap{d.gaps.length === 1 ? '' : 's'}; each says what fixes it.
             </Callout>
           )}
+          {/* CHK-1: the days the bills cover, overlaps and the same bill twice, as Site and Reports give them. */}
+          {d.checks?.length ? (
+            <BooksSection title="The bills, day by day">
+              <BooksTable
+                empty="No bills."
+                head={['Verdict', 'What the check found']}
+                rows={d.checks.map((c) => [c.verdict, c.said])}
+              />
+            </BooksSection>
+          ) : null}
           <BooksSection title="What the records support">
             <BooksTable
               empty="Nothing checked."

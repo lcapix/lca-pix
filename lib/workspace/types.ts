@@ -13,6 +13,7 @@ import type { Change, Item, Model } from '@/lib/model/types'
 import type { ItacRecord } from './itac'
 import type { Peers } from './site'
 import type { SiteCharge, SiteDemand, SiteEmissions, SiteFacility, SiteRecords } from './site-books'
+import type { SiteBill } from '@/lib/checks/verdict'
 
 export interface WsFile {
   id: string
@@ -73,7 +74,7 @@ export interface Workspace {
    * The site. record and emissions come from Books each load (lib/workspace/site-books.ts: the year's utility bills and V2's
    * emission run); itac is the ITAC record kept as evidence with its reading (plant facts, recommendations), when there is one.
    */
-  site: { itac?: ItacRecord; itacFile?: string; peers?: Peers; record?: ItacRecord; emissions?: SiteEmissions; year?: number; facilities?: SiteFacility[]; charges?: SiteCharge[]; demand?: SiteDemand | null; records?: SiteRecords; region?: string | null }
+  site: { itac?: ItacRecord; itacFile?: string; peers?: Peers; record?: ItacRecord; emissions?: SiteEmissions; year?: number; facilities?: SiteFacility[]; charges?: SiteCharge[]; demand?: SiteDemand | null; records?: SiteRecords; region?: string | null; periodBills?: SiteBill[] }
   /** Plan statuses set by people, by option id (ITAC recommendations start at their recorded status). */
   /** initiatives: V2's initiative summaries (listInitiatives), loaded each request; status: what people set, by option id. */
   plan: { status: Record<string, PlanStatus>; initiatives?: any[] }

@@ -17,7 +17,7 @@ import { pactFootprint, productReport, productReportCsv, productReportHtml, repo
 import { productReportPdf, productReportPptx } from './report-files'
 import { siteAnswer, siteWhatIf } from './site'
 import { coverageGrid, recordedCosts, recordedFor, ties } from './records'
-import { plausibility, productPlausibility } from './plausibility'
+import { productCheck, productVerdict, itemVerdicts, type ProductVerdict } from '@/lib/checks/verdict'
 import type { WorkspaceStore } from './store'
 import type { PlanStatus, Workspace, WsFile } from './types'
 import { BooksError } from '@/lib/ledger/books'
@@ -68,8 +68,8 @@ export function productDetail(ws: Workspace, id: string, asOf = today()) {
     question: `What does one ${p.name} cost and emit, and why?`,
     // MOD-7: the gate on the saved version (the header's numbers), and on the draft while there is one, so an edit
     // that fixes a unit is seen to pass before it is saved.
-    check: productPlausibility(ws, p, answer.saved),
-    draftCheck: answer.draft ? plausibility(answer.draft, model, p.name, recordedFor(recordedCosts(ws), p)) : null,
+    check: productCheck(ws, p, answer.saved),
+    draftCheck: answer.draft ? productVerdict(answer.draft, model, p.name, recordedFor(recordedCosts(ws), p), p.id) : null,
     answer, notCounted: notCountedAll(shown), hotspots: hotspots(shown), howSure: howSure(answer.saved), canvas: productTree(p.name, shown), model, recipeId: model.items[p.itemId].recipeId, versions,
     explosion: (() => { try { return productExplosion(p, asOf) } catch { return null } })(),
     library: Object.values(ws.library).map((i) => ({ id: i.id, name: i.name, category: i.category, unit: i.prices[0]?.perUnit ?? i.factors[0]?.perUnit ?? null })),
@@ -82,12 +82,25 @@ function productRow(ws: Workspace, id: string, recorded = recordedCosts(ws)) {
   const code = p.versions[p.versions.length - 1]?.model.items[p.itemId]?.code ?? null
   try {
     const a = productAnswer(p)
-    // MOD-7: a product whose mass check fails shows no number in the list; the check says why in plain words.
-    const g = productPlausibility(ws, p, a.saved, recorded)
-    const check = { status: g.mass.status, said: g.mass.said, warnings: g.warnings.length }
-    return { id: p.id, name: p.name, code, unit: a.saved.unit, version: p.versions.length, cost: g.showNumber ? a.saved.cost : null, kg: g.showNumber ? a.saved.kg : null, primaryShare: g.showNumber ? primaryShare(a.saved) : null, massKg: a.saved.massKg, check, notCounted: notCountedAll(a.saved).length, draft: p.draft.length > 0 }
+    // CHK-1: the product's one verdict. A product whose verdict holds its numbers back (the mass check fails) shows no
+    // number in the list; the verdict says why in plain words, and what share of its mass each figure covers.
+    const g = productCheck(ws, p, a.saved, recorded)
+    return { id: p.id, name: p.name, code, unit: a.saved.unit, version: p.versions.length, cost: g.showNumber ? a.saved.cost : null, kg: g.showNumber ? a.saved.kg : null, primaryShare: g.showNumber ? g.primaryShare : null, massKg: a.saved.massKg, check: rowCheck(g), notCounted: notCountedAll(a.saved).length, draft: p.draft.length > 0 }
   } catch (e) {
     return { id: p.id, name: p.name, code, unit: null, version: p.versions.length, cost: null, kg: null, primaryShare: null, massKg: null, check: null, notCounted: 0, draft: p.draft.length > 0, error: (e as Error).message }
+  }
+}
+/** A product's verdict as a list row needs it: the verdict, its reason, the mass check, each finding in a few words. */
+export function rowCheck(g: ProductVerdict) {
+  return {
+    verdict: g.verdict, said: g.said, mass: { status: g.mass.status, said: g.mass.said }, covers: g.covers,
+    // Beside the list's figures, in a few words: "18.5% of its mass", or "2 of 16 inputs" where a part's mass is unknown.
+    coversShort: {
+      cost: g.covers.cost == null ? null : g.coverage.costShare != null ? `${g.coverage.costShare}% of its mass` : `${g.coverage.costed} of ${g.coverage.inputs} inputs`,
+      carbon: g.covers.carbon == null ? null : g.coverage.carbonShare != null ? `${g.coverage.carbonShare}% of its mass` : `${g.coverage.carboned} of ${g.coverage.inputs} inputs`,
+    },
+    costSharePct: g.coverage.costShare, carbonSharePct: g.coverage.carbonShare,
+    findings: g.findings.filter((f) => f.verdict !== 'passes').map((f) => ({ check: f.check, verdict: f.verdict, short: f.short, said: f.said })),
   }
 }
 const productRows = (ws: Workspace, ps = ws.products) => { const rec = recordedCosts(ws); return ps.map((p) => productRow(ws, p.id, rec)) }
@@ -160,7 +173,11 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
 
   // ── Library ──
   if (a === 'library') {
-    if (!b && GET) return ok({ items: Object.values(ws.library), bought: boughtItems(ws), made: madeItems(ws), classFactors: ws.classFactors })
+    if (!b && GET) {
+      // CHK-1: each item's verdict across the products that use it (a price, a factor, a unit that converts).
+      const checks = Object.fromEntries([...itemVerdicts(ws)].map(([id, v]) => [id, { verdict: v.verdict, said: v.said, findings: v.findings.filter((f) => f.verdict !== 'passes').map((f) => ({ short: f.short, said: f.said })) }]))
+      return ok({ items: Object.values(ws.library), bought: boughtItems(ws), made: madeItems(ws), classFactors: ws.classFactors, checks })
+    }
     if (b === 'items' && POST) return ok({ item: addLibraryItem(ws, { name: String(body.name ?? ''), category: body.category ? String(body.category) : undefined }) }, true)
     if (b === 'price' && POST) {
       const r = setLibraryPrice(ws, { itemId: String(body.itemId), value: String(body.value ?? ''), perUnit: String(body.perUnit ?? ''), source: String(body.source ?? ''), validFrom: body.validFrom ? String(body.validFrom) : undefined })

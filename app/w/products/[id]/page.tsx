@@ -44,11 +44,11 @@ export default function ProductPage() {
           {/* MOD-7: a product whose mass check fails shows no number until its rows are fixed. */}
           {withheld
             ? <span><span style={{ fontSize: 28, fontWeight: 700 }}>No number</span> <span style={{ color: 'var(--ds-text-2)' }}>for cost or carbon: its mass check fails (below)</span></span>
-            : <span><Num v={saved.cost} unit="$" dp={cents(saved.cost)} big /> <span style={{ color: 'var(--ds-text-2)' }}>per {per}</span></span>}
+            : <span><Num v={saved.cost} unit="$" dp={cents(saved.cost)} big /> <span style={{ color: 'var(--ds-text-2)' }}>per {per}{data.check?.covers?.cost ? `; ${data.check.covers.cost}` : ''}</span></span>}
           {/* Never a silent zero (TR-2): no carbon counted with inputs left out reads "not counted", not 0.000. */}
           {withheld ? null : data.notCounted.length && Number(saved.kg) === 0
             ? <span><span style={{ fontSize: 28, fontWeight: 700 }}>Not counted</span> <span style={{ color: 'var(--ds-text-2)' }}>kg CO2e: {data.notCounted.length} input{data.notCounted.length === 1 ? '' : 's'} with no factor</span></span>
-            : <span><Num v={saved.kg} unit="kg CO2e" dp={3} big /><span style={{ color: 'var(--ds-text-2)' }}> per {per}{data.notCounted.length ? ', counted so far' : ''}</span></span>}
+            : <span><Num v={saved.kg} unit="kg CO2e" dp={3} big /><span style={{ color: 'var(--ds-text-2)' }}> per {per}{data.check?.covers?.carbon ? `; ${data.check.covers.carbon}` : data.notCounted.length ? ', counted so far' : ''}</span></span>}
           <span style={{ color: 'var(--ds-text-2)' }}>{data.notCounted.length ? `${data.notCounted.length} input${data.notCounted.length === 1 ? '' : 's'} not counted (Results says why)` : 'everything counted'}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}{(data.product.notes ?? []).some((n: string) => / is flagged: /.test(n)) ? '; its SAP BOM is flagged (Recipe says why)' : ''}</span>
         </div>
         {data.check && <Gate check={data.check} draftCheck={data.draftCheck} />}
@@ -372,11 +372,12 @@ function QuantityAnswer({ unit, busy, onSet }: { unit: string; busy: boolean; on
 }
 
 /**
- * MOD-7 in the header: the mass check in plain words (red when it fails and no number is shown), the other warnings
- * (no routing, the tie to the company's own cost), and what an open draft would make of the mass check.
+ * CHK-1 in the header: the product's verdict. The mass check in plain words (red when the verdict fails and no number is
+ * shown), every warning in full (units that do not convert, what the cost and carbon cover, no routing, the tie to the
+ * company's own cost), and what an open draft would make of the mass check.
  */
 function Gate({ check, draftCheck }: { check: any; draftCheck: any }) {
-  const fails = check.mass.status === 'fails'
+  const fails = check.verdict === 'fails'
   const others: string[] = check.warnings.filter((w: string) => w !== check.mass.said)
   return (
     <div style={{ margin: '8px 0 0', fontSize: 13 }} data-testid="mass-check">

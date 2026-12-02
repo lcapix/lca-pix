@@ -10,6 +10,7 @@ import Decimal from 'decimal.js'
 import { priceSheet } from '@/lib/costing/should-cost'
 import { ELECTRICITY_INDUSTRIAL, NATURAL_GAS_BTU_PER_FT3, NATURAL_GAS_INDUSTRIAL } from '@/lib/costs/rate-book'
 import { gridVerdict } from '@/lib/carbon/grid-verdict'
+import { siteCheck, withheld, type SiteVerdict } from '@/lib/checks/verdict'
 import { KWH_PER_MMBTU, SITE_FACTORS } from './library'
 import type { ItacRecord } from './itac'
 import { WorkspaceError } from './files'
@@ -68,6 +69,8 @@ export function siteAnswer(ws: Workspace) {
   const grid = gridVerdict(ws.site.region ?? ws.site.facilities?.[0]?.region ?? null)
   const charges = ws.site.charges ?? []
   const status = scopeStatus(ws, scope1, scope2Location, scope2Market, grid.warning)
+  // CHK-1: the site's one verdict (its region; for the year, the days its bills cover, overlaps, the same bill twice).
+  const check = siteCheck(ws)
   return {
     plant: rec.plant,
     question: 'What does this site cost and emit, and what are we missing?',
@@ -88,6 +91,9 @@ export function siteAnswer(ws: Workspace) {
     },
     // One verdict on the grid region, the same Readiness and Reports give (SITE-5).
     grid,
+    check,
+    /** Figures the verdict holds back (the same bill twice holds back energy, spend and carbon). */
+    withheld: (['energy', 'spend', 'scope1', 'scope2'] as const).filter((f) => withheld(check, f)),
     energy: {
       electricityMWh: kwh.div(1000).toFixed(1), gasMWh: s('E2') ? mwhGas.toFixed(1) : null, totalMWh: kwh.div(1000).plus(mwhGas).toFixed(1),
       renewable: 'unknown: no contracts or certificates in the records',
@@ -101,7 +107,7 @@ export function siteAnswer(ws: Workspace) {
     },
     // Demand as peaks (SITE-3): each month's peak kW and the year's highest, or the record's yearly kW-months.
     demand: ws.site.demand ?? null,
-    coverage: coverage(ws, rec, em),
+    coverage: coverage(ws, rec, em, check),
     perUnit: unitCosts(rec, units),
     // The company view: each facility's year, and the first facility's peers by V2's benchmark (ITAC plants of its
     // industry, counts and quartiles shipped with V2); the ITAC workbook's own peer median only when there is no benchmark.
@@ -146,10 +152,9 @@ function scopeStatus(ws: Workspace, kg1: Decimal, kg2Location: Decimal, kg2Marke
   return { scope1, scope2Location: two(kg2Location), scope2Market: two(kg2Market), scope3 }
 }
 
-const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 /** What the records hold and what is missing (SITE-6), worked out from the company's own records, not a fixed list. */
-function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissions']) {
+function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissions'], check: SiteVerdict) {
   const year = Number(ws.site.year ?? rec.plant.fiscalYear.value)
   const recs = ws.site.records
   const charges = ws.site.charges ?? []
@@ -159,12 +164,15 @@ function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissio
     ? `${plural(ws.site.facilities?.reduce((a, f) => a + f.bills, 0) ?? 0, 'utility bill')} of ${year}: ${services.map((x) => (x === 'naturalGas' ? 'natural gas' : x)).join(', ')}`
     : rec.source.file
   out.push({ what: 'Energy bills', status: 'yes', from: energyFrom })
-  // Bills month by month: a year of monthly bills, or which months have none.
-  const months = (recs?.billMonths ?? []).filter((m) => m.startsWith(`${year}-`)).map((m) => Number(m.slice(5)))
-  const missingMonths = MONTH.filter((_, i) => !months.includes(i + 1))
-  if (months.length >= 12) out.push({ what: 'Monthly bills', status: 'yes', from: `a bill in every month of ${year}` })
-  else if (months.length > 1) out.push({ what: 'Monthly bills', status: 'partial', from: `${months.length} of 12 months of ${year}`, blocks: `no bill dated ${missingMonths.join(', ')}: those months are missing from the month-by-month view` })
-  else out.push({ what: 'Monthly bills', status: 'missing', blocks: `the year's energy is ${months.length === 1 ? 'on bills of one month' : 'not by month'}: no month-by-month view or forecast backtest` })
+  // The days of the year the bills' service periods cover, meter by meter: the check service's count (CHK-1), the same
+  // Readiness and the ledger checks give.
+  for (const d of check.days) {
+    const what = `${d.service[0].toUpperCase()}${d.service.slice(1)} bills, day by day`
+    if (d.covered === d.of && !d.undated) out.push({ what, status: 'yes', from: `service periods cover every day of ${year}` })
+    else if (d.covered > 0) out.push({ what, status: 'partial', from: `service periods cover ${d.covered} of ${d.of} days of ${year}`, blocks: `${d.gaps.length ? `none for ${d.gaps.slice(0, 3).join(', ')}${d.gaps.length > 3 ? ` and ${d.gaps.length - 3} more gaps` : ''}` : ''}${d.undated ? `${d.gaps.length ? '; ' : ''}${plural(d.undated, 'bill')} with no service period` : ''}: those days are missing from the month-by-month view` })
+    else out.push({ what, status: 'missing', blocks: `${d.undated ? `${plural(d.undated, 'bill')} with no service period: ` : ''}no month-by-month view or forecast backtest` })
+  }
+  if (!check.days.length && !(ws.site.charges ?? []).length) out.push({ what: 'Bills, day by day', status: 'missing', blocks: `the year's energy is not by month: no month-by-month view or forecast backtest` })
   if (!(Number(rec.plant.salesCents.value ?? 0) > 0)) out.push({ what: 'Sales and production', status: 'missing', blocks: 'energy as a share of sales, and the costs per unit' })
   if ((em?.uncounted ?? []).length) {
     // One line per reason, not one per bill line: "11 electricity bill lines: the facility has no grid region ...".

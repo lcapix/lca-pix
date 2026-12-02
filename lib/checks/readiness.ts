@@ -33,6 +33,8 @@ import { type Conn } from '@/lib/ledger/books'
 import { DEFINED_UNITS, EPA_FUELS_2025 } from '@/lib/carbon/factors'
 import { gridVerdict } from '@/lib/carbon/grid-verdict'
 import { PEERS, peerGroups } from './benchmarks'
+import { periodFindings, periodLabel } from './verdict'
+import { periodBills } from '@/lib/workspace/site-books'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -146,6 +148,12 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
       ORDER BY b.meter_id, coalesce(b.service_start, e.posting_date), b.bill_id`,
     [orgId, q.from, q.to],
   )
+  // CHK-1: the days the bills cover, overlaps and the same bill twice, from the one check service (as Site and the
+  // ledger checks give them).
+  const period = periodFindings(await periodBills(conn as any, orgId, q.from, q.to), q.from, q.to, periodLabel(q.from, q.to))
+  const between = period.days.reduce((a, d) => a + d.gapRanges.filter((g) => g.after && g.before).length, 0)
+  const overlaps = period.findings.filter((f) => f.check === 'overlap').reduce((a, f) => a + (f.rows?.length ?? 0), 0)
+  const twice = period.findings.filter((f) => f.check === 'duplicate')
   const fromDoc = bills.filter((b) => b.document_id !== null).length
   const late = bills.filter((b) => t0(String(b.entered)) - t0(String(b.posted)) > 45 * day).length
 
@@ -153,11 +161,6 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
     const present = bills.filter((b) => b.ss !== null && b.se !== null)
     const ok = (b: any) => b.ss !== null && b.se !== null && !placeholder(b.ss) && !placeholder(b.se) && (t0(b.se) - t0(b.ss)) / day + 1 >= 1 && (t0(b.se) - t0(b.ss)) / day + 1 <= 400
     const groups = grouped(bills, (b) => `meter ${b.meter_id}`, ok)
-    let gaps = 0
-    for (const g of new Set(present.map((b) => Number(b.meter_id)))) {
-      const mine = present.filter((b) => Number(b.meter_id) === g)
-      for (let i = 1; i < mine.length; i++) if (t0(mine[i].ss) - t0(mine[i - 1].se) > day) gaps++
-    }
     const usable = bills.filter(ok).length
     fields.push({
       field: 'bill.service_period',
@@ -172,7 +175,7 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
         C2: 'Dates.',
         C3: `${bills.filter((b) => b.ss !== null && b.se !== null && !ok(b)).length} with a period under a day or over 400 days, or a date before 1990 or after 2100.`,
         C4: `${bills.length - present.length} without a period (posted by date only); ${bills.filter((b) => b.estimated_read === true || Number(b.estimated_read) === 1).length} on an estimated read.`,
-        C5: `${gaps} gap${gaps === 1 ? '' : 's'} between consecutive periods on a meter (the missing-month check).`,
+        C5: `${between} gap${between === 1 ? '' : 's'} between consecutive periods on a meter (the missing-month check); ${overlaps} pair${overlaps === 1 ? '' : 's'} of periods overlapping; ${twice.reduce((a, f) => a + (f.rows?.length ?? 0), 0)} bill${twice.length === 1 ? '' : 's'} in the books twice.`,
         C6: NOT_ACROSS,
         C7: `${late} of ${bills.length} bills entered more than 45 days after their posting date: a backtest dates them by entry, not posting.`,
         C8: 'None found.',
@@ -417,13 +420,15 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
   // ── capabilities ──
   const by = new Map(fields.map((f) => [f.field, f]))
   const monthsOfBills = new Set(bills.filter((b) => b.se !== null).map((b) => String(b.se).slice(0, 7))).size
+  // The same bill twice fails the check service (CHK-1): what reads the bills' energy waits until one is voided.
+  const doubled = (c: Capability) => twice.length > 0 && (NEEDS[c] as readonly string[]).includes('bill.energy_quantity')
   const capabilities = (Object.keys(NEEDS) as Capability[]).map((c) => {
     const failing = NEEDS[c].filter((f) => by.get(f)!.verdict !== 'usable')
     const short = c === 'forecast_model' && monthsOfBills < MODEL_MONTHS
     return {
       capability: c,
-      ready: failing.length === 0 && !short,
-      waits_on: [...failing, ...(short ? [`${MODEL_MONTHS} months of bills (${monthsOfBills} here)`] : [])],
+      ready: failing.length === 0 && !short && !doubled(c),
+      waits_on: [...failing, ...(short ? [`${MODEL_MONTHS} months of bills (${monthsOfBills} here)`] : []), ...(doubled(c) ? ['a bill in the books twice'] : [])],
     }
   })
   const gaps: Gap[] = []
@@ -442,7 +447,9 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
       waits: ['forecast_model'],
     })
   }
-  return { period: { from: q.from, to: q.to }, ready: capabilities.every((c) => c.ready), fields, capabilities, gaps }
+  for (const f of twice) gaps.push({ field: 'bill.energy_quantity', check: 'checks: duplicate', what: f.said, why: "The same bill twice doubles its energy, cost and carbon; the site's figures are held back until one is voided.", fix: 'Void one of each pair (Books, Bills).', waits: (Object.keys(NEEDS) as Capability[]).filter(doubled) })
+  for (const f of period.findings.filter((x) => x.check === 'overlap')) gaps.push({ field: 'bill.service_period', check: 'checks: overlap', what: f.said, why: 'Days two bills both cover are counted twice, their cost and carbon too.', fix: 'Check the service periods against the bills; correct the one typed wrong.', waits: [] })
+  return { period: { from: q.from, to: q.to }, ready: capabilities.every((c) => c.ready), fields, capabilities, gaps, checks: period.findings }
 }
 
 const pct = (f: FieldReport) => (f.share === null ? 'none' : `${toDb(money(f.share)!.times(100), 0)}%`)

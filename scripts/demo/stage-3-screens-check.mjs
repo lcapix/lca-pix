@@ -5,6 +5,11 @@
  * part reads its screens and saves a screenshot and the text it checked into --out.
  *
  *   node scripts/demo/stage-3-screens-check.mjs --env .env.stage-3.local --base http://localhost:3281 --out DIR --steps site
+ *   node scripts/demo/stage-3-screens-check.mjs --env .env.stage-3-site.local --out DIR --steps bills
+ *   node scripts/demo/stage-3-screens-check.mjs --env .env.stage-2-paints.local --prefix STAGE_2 --out DIR --steps paints
+ *
+ * --prefix names the sign-in keys in the env file (STAGE_3_EMAIL by default); an account made by another stage's check
+ * is signed in with its own.
  */
 import { chromium } from 'playwright'
 import crypto from 'node:crypto'
@@ -16,6 +21,9 @@ const OUT = path.resolve(arg('out', 'stage-3-screens-out'))
 const ENV_FILE = path.resolve(arg('env', '.env.stage-3.local'))
 const STEPS = new Set(arg('steps', 'site').split(','))
 const COMPANY = arg('company', 'Stage 3 check company')
+const PREFIX = arg('prefix', 'STAGE_3')
+const CORPUS = path.resolve(process.cwd(), '..', 'corpus')
+const BILLS = path.join(CORPUS, 'bills', 'nycha-electric-bills-holmes-towers-2024.csv')
 if (!/\.env[^/]*\.local$/.test(path.basename(ENV_FILE))) throw new Error('--env must be a gitignored .env*.local file')
 fs.mkdirSync(OUT, { recursive: true })
 const log = { steps: [], error: null }
@@ -33,7 +41,9 @@ const text = async (sel) => (await page.locator(sel).first().innerText()).replac
 
 async function signIn() {
   const env = fs.existsSync(ENV_FILE) ? Object.fromEntries(fs.readFileSync(ENV_FILE, 'utf8').split('\n').filter(Boolean).map((l) => l.split(/=(.*)/s).slice(0, 2))) : {}
+  if (PREFIX !== 'STAGE_3') { env.STAGE_3_EMAIL = env[`${PREFIX}_EMAIL`]; env.STAGE_3_PASSWORD = env[`${PREFIX}_PASSWORD`] }
   if (!env.STAGE_3_EMAIL || !env.STAGE_3_PASSWORD) {
+    if (PREFIX !== 'STAGE_3') throw new Error(`no ${PREFIX} sign-in in the env file`)
     // A new test account for this check: a generated address on the reserved example domain and a generated password,
     // written to the gitignored env file before use and never printed.
     env.STAGE_3_EMAIL = `stage3-${crypto.randomBytes(4).toString('hex')}@example.com`
@@ -90,9 +100,81 @@ async function site() {
   await shot('Site, Carbon after the site step', { stepGone: gone, header: await text('main') .then((t) => t.slice(0, 600)) })
 }
 
+const problem = async () => ((await page.locator('.ds-callout[role=alert]').count()) ? (await page.locator('.ds-callout[role=alert]').first().innerText()).trim() : null)
+const cells = async (row) => (await row.locator('td').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())
+
+/**
+ * CHK-1 on the site's bills: NYCHA's log posted (dropped, columns confirmed with the proposal, "Post N bills": the path
+ * INT-1 replaces), then the site's one verdict read where it shows: Site (the checks and the day-by-day row), Readiness
+ * (the bills, day by day), Reports (the site report's warning) and the ledger Checks (no missing month between bills).
+ */
+async function bills() {
+  await go('/w/records')
+  const row = page.locator('tr', { hasText: path.basename(BILLS) }).first()
+  if (!(await row.count())) await page.locator('[data-testid=drop-input]').setInputFiles([BILLS])
+  await row.waitFor({ timeout: 120000 })
+  if (!(await page.getByTestId('file-panel').count())) await row.getByRole('button', { name: /Answer|Open/ }).click()
+  await page.getByTestId('file-panel').waitFor()
+  if (await page.getByRole('button', { name: 'Use the proposal' }).count()) {
+    await page.getByRole('button', { name: 'Use the proposal' }).first().click()
+    await page.getByRole('button', { name: 'Save answers' }).click()
+  }
+  const postButton = page.getByRole('button', { name: /^Post \d+ bills$/ })
+  const postedLine = page.getByRole('status').filter({ hasText: /^Posted/ })
+  await postButton.or(postedLine).first().waitFor({ timeout: 120000 })
+  if (await postButton.count()) { await postButton.click(); await postedLine.first().waitFor({ timeout: 120000 }) }
+  await shot('bill log posted', { said: (await postedLine.first().innerText()).trim(), problem: await problem() })
+  await go('/w/site')
+  const checks = page.getByTestId('site-checks')
+  await shot('Site: the site verdict', {
+    checks: (await checks.count()) ? (await checks.innerText()).replace(/\s+/g, ' ').trim() : null,
+    days: await cells(page.locator('tr', { hasText: 'bills, day by day' }).first()),
+    header: (await text('main')).slice(0, 300),
+  })
+  await go('/w/records/readiness')
+  await page.getByText('The bills, day by day').first().waitFor({ timeout: 60000 }).catch(() => {})
+  const sec = page.locator('section', { hasText: 'The bills, day by day' }).first()
+  await shot('Readiness: the bills, day by day', { rows: (await sec.count()) ? (await sec.innerText()).replace(/\s+/g, ' ').trim() : null })
+  await go('/w/reports')
+  await shot('Reports: the site report', { site: await cells(page.locator('tr', { hasText: 'Site: emissions, energy and cost' }).first()) })
+  await go('/w/reports/checks')
+  await page.getByText(/Ledger checks/).first().waitFor({ timeout: 60000 }).catch(() => {})
+  const ledger = page.locator('section', { hasText: 'Ledger checks' }).first()
+  await shot('ledger checks', { text: (await ledger.count()) ? (await ledger.innerText()).replace(/\s+/g, ' ').trim().slice(0, 600) : null })
+}
+
+/**
+ * CHK-1 on products: the Stage 2 check's two Evonik paints, priced at USGS unit values. Beside each cost on the list and
+ * on the product page, the share of the paint's mass it covers (matt 18.5%, trim 25.0%, by hand). A company made before
+ * UI-8 meets the site step first: it is named and set to the US average, marked as an estimate (its site is not this
+ * check's subject).
+ */
+async function paints() {
+  await go('/w/products')
+  const step = page.getByRole('region', { name: 'Where is your site?' })
+  if (await step.count()) {
+    await step.getByLabel('Site name').fill(arg('site-name', 'Paint formulations check'))
+    await step.getByLabel('State').selectOption({ index: 1 })
+    await step.getByLabel('Grid region').selectOption('US')
+    await step.getByRole('button', { name: 'Save the site' }).click()
+    await page.waitForLoadState('networkidle', { timeout: 120000 }).catch(() => {})
+    await go('/w/products')
+    log.steps.push({ name: 'site step answered: US average' })
+  }
+  const rows = {}
+  for (const name of ['Interior matt', 'Semi-gloss trim']) rows[name] = await cells(page.locator('tr', { hasText: name }).first())
+  await shot('Products: the paints with their coverage', { rows })
+  await page.locator('a', { hasText: 'Interior matt' }).first().click()
+  await page.waitForLoadState('networkidle', { timeout: 120000 }).catch(() => {})
+  await page.waitForTimeout(1200)
+  await shot('the matt paint: cost and its coverage', { header: (await text('main')).slice(0, 900), gate: (await page.getByTestId('mass-check').innerText()).replace(/\s+/g, ' ').trim() })
+}
+
 try {
   await signIn()
   if (STEPS.has('site')) await site()
+  if (STEPS.has('bills')) await bills()
+  if (STEPS.has('paints')) await paints()
 } catch (e) {
   log.error = String(e?.stack ?? e)
   await page.screenshot({ path: path.join(OUT, 'error.png'), fullPage: true }).catch(() => {})

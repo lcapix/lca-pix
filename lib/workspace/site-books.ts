@@ -16,6 +16,7 @@ import type { PoolConnection } from '@/lib/db'
 import { facilityInventory } from '@/lib/carbon/emissions'
 import { facilityBenchmark } from '@/lib/checks/benchmarks'
 import type { ItacFact, ItacRecord, ItacStream } from './itac'
+import type { SiteBill } from '@/lib/checks/verdict'
 
 type Conn = PoolConnection
 
@@ -65,6 +66,31 @@ export interface SiteBooks {
   records: SiteRecords
   /** The first facility's grid region, for the one verdict Site, Readiness and Reports share (SITE-5). */
   region: string | null
+  /** The utility bills whose service period touches the year (or dated in it, with none), for the check service (CHK-1). */
+  periodBills: SiteBill[]
+}
+
+/**
+ * The utility bills a period's check reads (CHK-1): each bill on a meter whose service period touches the period, or,
+ * with no service period, dated in it; its energy line's quantity and unit, and its total.
+ */
+export async function periodBills(conn: Conn, orgId: number, from: string, to: string): Promise<SiteBill[]> {
+  const rows = await q(
+    conn,
+    `SELECT b.bill_id, b.bill_number, b.meter_id, m.service_kind, b.bill_date::text AS bill_date, b.service_start::text AS ss, b.service_end::text AS se, b.total::text AS total,
+            (SELECT l.quantity::text FROM bill_lines l WHERE l.bill_id = b.bill_id AND l.org_id = b.org_id AND l.charge_type = 'energy' AND l.quantity IS NOT NULL ORDER BY l.line_no LIMIT 1) AS quantity,
+            (SELECT l.unit FROM bill_lines l WHERE l.bill_id = b.bill_id AND l.org_id = b.org_id AND l.charge_type = 'energy' AND l.quantity IS NOT NULL ORDER BY l.line_no LIMIT 1) AS unit
+       FROM bills b JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
+      WHERE b.org_id = ? AND b.kind = 'bill' AND NOT b.is_void
+        AND (CASE WHEN b.service_start IS NOT NULL AND b.service_end IS NOT NULL THEN b.service_start <= ?::date AND b.service_end >= ?::date
+                  ELSE b.bill_date BETWEEN ?::date AND ?::date END)
+      ORDER BY b.meter_id, b.service_start NULLS LAST, b.bill_id`,
+    [orgId, to, from, from, to],
+  )
+  return rows.map((r) => ({
+    id: Number(r.bill_id), number: String(r.bill_number ?? r.bill_id), meter: Number(r.meter_id), service: String(r.service_kind), billDate: String(r.bill_date),
+    start: r.ss ?? null, end: r.se ?? null, quantity: r.quantity ?? null, unit: r.unit ?? null, total: String(r.total),
+  }))
 }
 
 const CODE: Record<string, Record<string, string>> = {
@@ -225,5 +251,5 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
       peers: await facilityBenchmark(conn as any, orgId, { facility_id: Number(fx.facility_id), from, to, production_hours: hours }),
     })
   }
-  return { year, facilities, bills: Number(bills), record, emissions, charges, demand, records, region: facility?.region_code ?? null }
+  return { year, facilities, bills: Number(bills), record, emissions, charges, demand, records, region: facility?.region_code ?? null, periodBills: await periodBills(conn, orgId, from, to) }
 }

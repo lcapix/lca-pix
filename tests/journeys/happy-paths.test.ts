@@ -463,7 +463,7 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     // shows no number, saying why and where the 0.01 kg comes from. The model is still worked: materials only before any
     // rate, $123.00 (what the detail's answer holds; the screens hide it until the weight is fixed).
     const tableRow = built.find((p: any) => p.name === 'Table')
-    expect([tableRow.cost, tableRow.kg, tableRow.check.status]).toEqual([null, null, 'fails'])
+    expect([tableRow.cost, tableRow.kg, tableRow.check.verdict, tableRow.check.mass.status]).toEqual([null, null, 'fails', 'fails'])
     expect(tableRow.check.said).toMatch(/^Mass check fails: the parts weigh 0\.19 kg for one Table at 0\.01 kg, 19 times what it weighs\. Heaviest: Screw 0\.1 kg, .* What one weighs comes from its weight 0\.01 kg a piece \(SAP material FURN_9666/)
     expect(r(ok(await call(ctx, 'GET', `/products/${tableRow.id}`)).answer.saved.cost, 2)).toBe('123.00')
     const lib = ok(await call(ctx, 'GET', '/library')).items.filter((i: any) => i.id.startsWith('wc-'))
@@ -472,7 +472,7 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     const rate = (itemId: string, value: string) => call(ctx, 'POST', '/library/price', { itemId, value, perUnit: 'h', source: "the company's rate card (Odoo work_centers.csv, Cost per hour)" })
     ok(await rate('wc-00000001', '33.56')); ok(await rate('wc-00000002', '31.34')); ok(await rate('wc-00000003', '33.56'))
     const table = ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.name === 'Table')
-    expect([table.cost, table.check.status]).toEqual([null, 'fails'])
+    expect([table.cost, table.check.verdict]).toEqual([null, 'fails'])
     // LANG-7: the Recipe view holds what one Table is made of (no minutes added to pieces) and the BOM it comes from.
     const td = ok(await call(ctx, 'GET', `/products/${table.id}`))
     expect([r(td.answer.saved.cost, 2), td.check.mass.status, td.check.showNumber]).toEqual(['223.68', 'fails', false])
@@ -489,7 +489,9 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     expect([kept.answer.draft.questions.length, kept.product.draft]).toEqual([3, [`Bolt stays at 10 ${td.answer.saved.operations[0].name}`]])
     ok(await call(ctx, 'POST', `/products/${table.id}/discard`, {}))
     const t = ok(await call(ctx, 'GET', '/ties'))
-    expect(t.items.find((i: any) => i.item === 'Table')).toMatchObject({ model: '223.6800', recorded: '290.0000', notExplained: '66.3200' })
+    // CHK-1: the Table's verdict holds its cost back (its mass check fails on Odoo's 0.01 kg placeholder weight), so Ties
+    // shows SAP's $290 beside no model figure, with why, not the $223.68 the list and the product page withhold.
+    expect(t.items.find((i: any) => i.item === 'Table')).toMatchObject({ model: null, recorded: '290.0000', notExplained: null, basis: expect.stringMatching(/^no model figure: Mass check fails: /) })
     // The centres from SAP's done orders (5 + 3 + 5 Drawers), at the person's rates: the same model as the Odoo company's.
     const c = (name: string) => t.centres.find((x: any) => x.centre === name)
     expect([c('Assembly 1').modelMinutes, c('Assembly 1').model, c('Drill 1').modelMinutes, c('Drill 1').model]).toEqual(['3120', '1745.12', '390', '203.71'])
@@ -553,7 +555,7 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     expect(built.map((p: any) => p.name).sort()).toEqual(['Desk Combination', 'Drawer', 'Plastic Laminate', 'Table', 'Table Kit'])
     // The Table's mass check fails on Odoo's 0.01 kg placeholder weight (see the file-drop test above): no number listed.
     const tableRow = built.find((p: any) => p.name === 'Table')
-    expect([tableRow.cost, tableRow.check.status]).toEqual([null, 'fails'])
+    expect([tableRow.cost, tableRow.check.verdict]).toEqual([null, 'fails'])
     expect(r(ok(await call(ctx, 'GET', `/products/${tableRow.id}`)).answer.saved.cost, 2)).toBe('123.00')
     // ID-6: the same pull again takes nothing twice and refuses nothing; it says every entity is unchanged.
     const again = await filePulled((q) => request(ctx, q), await pullSap({ baseUrl: 'https://sap.example.test', auth: { kind: 'basic', user: 'COMM', password: 'x' }, paths: { WorkCenterHeader: '/sap/opu/odata4/WorkCenterHeader' } }, { pageSize: 7, fetch: sapServer }), refused)
@@ -696,8 +698,11 @@ describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel',
     expect(s.cost.byKind.find((k: any) => k.code === 'electricity:other').cell).toMatch(/column "other_charges"/)
     // SITE-6: what we have and what is missing, from the records: no bill is dated January; no purchases, labour or waste.
     const cov = Object.fromEntries(s.coverage.map((c: any) => [c.what, c]))
-    expect([cov['Monthly bills'].status, cov['Monthly bills'].from]).toEqual(['partial', '11 of 12 months of 2024'])
-    expect(cov['Monthly bills'].blocks).toMatch(/no bill dated Jan:/)
+    // CHK-1: by service period, not bill date: the bills share boundary days and run 23 Jan 2024 to 23 Jan 2025, so 344
+    // of 2024's 366 days, none for 1 to 22 Jan (the same count the check service gives Readiness and the ledger checks).
+    const days = cov['Electricity bills, day by day']
+    expect([days.status, days.from]).toEqual(['partial', 'service periods cover 344 of 366 days of 2024'])
+    expect(days.blocks).toMatch(/^none for 1 to 22 Jan: /)
     expect([cov['Materials and purchases'].status, cov.Labour.status, cov.Waste.status]).toEqual(['missing', 'missing', 'missing'])
     // TR-2: never a silent zero. No fuel bills: scope 1 not counted; no grid region yet: scope 2 not counted; scope 3 says why.
     expect([s.emissions.status.scope1.counted, s.emissions.status.scope2Location.counted, s.emissions.status.scope3.counted]).toEqual([false, false, false])
@@ -719,7 +724,8 @@ describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel',
     expect(Number(s.emissions.scope2LocationKg) / 1000).toBeCloseTo(678.6, 1)
     // The subregion: counted, no warning anywhere, usable in Readiness.
     v = await verdicts(ctx)
-    expect([v.site.grid.warning, v.report.ready, v.report.warnings, v.field?.verdict]).toEqual([null, true, undefined, 'usable'])
+    // CHK-1: the site report is ready; its one warning is the days no bill covers (1 to 22 Jan), as Site gives it.
+    expect([v.site.grid.warning, v.report.ready, v.report.warnings, v.field?.verdict]).toEqual([null, true, ["The electricity bills' service periods cover 344 of 366 days of 2024: none for 1 to 22 Jan."], 'usable'])
     // The US average (a second company with the same log): counted, with the same warning on Site and Reports, and
     // partial in Readiness.
     const us = await company('US average company')
@@ -815,8 +821,8 @@ describe('stage 2 check: two real paint formulations', () => {
     expect([matt.unit, matt.massKg, trim.unit, trim.massKg]).toEqual(['kg', '1', 'kg', '1'])
     // The trim's parts sum to 1,000.0 g: it passes. The matt's listed parts also sum to 1,000.0 g, but the thickener has
     // no quantity, so its check is not done and says why.
-    expect(trim.check.said).toBe('Mass check passes: the parts weigh 1 kg for 1 kg of Semi-gloss trim paint (Evonik guide formulation) at 1 kg (within 5%).')
-    expect(matt.check.said).toBe('Mass check not done: 1 part has no quantity stated (TEGO Viscoplus 3030): record how much goes in.')
+    expect(trim.check.mass.said).toBe('Mass check passes: the parts weigh 1 kg for 1 kg of Semi-gloss trim paint (Evonik guide formulation) at 1 kg (within 5%).')
+    expect(matt.check.mass.said).toBe('Mass check not done: 1 part has no quantity stated (TEGO Viscoplus 3030): record how much goes in.')
     // US Geological Survey, Mineral Commodity Summaries 2026 (doi:10.5066/P1WKQ63T), US, 2025 estimates. KRONOS 2310 is a
     // rutile TiO2 grade, priced at the US average for TiO2 pigment.
     const usgs = 'USGS Mineral Commodity Summaries 2026 (doi:10.5066/P1WKQ63T), US, 2025 estimate'
@@ -839,6 +845,14 @@ describe('stage 2 check: two real paint formulations', () => {
     expect(m.notCounted.find((n: any) => n.label === 'TEGO Viscoplus 3030').why).toBe('quantity not known yet')
     expect(names(t)).toEqual(expect.arrayContaining(['ORGAL P 838W (46% s.c.)', 'Viscoplus 3030 : Water : PG (1:1:1)', 'Water']))
     expect([m.answer.saved.kg, t.answer.saved.kg, m.howSure.sharesSaid]).toEqual(['0', '0', 'no carbon counted yet'])
+    // CHK-1: beside each cost, the share of the paint's mass it covers, by hand from the sheet: matt 145 g + 40 g = 185 g
+    // of the 1,000 g its listed parts weigh (18.5%), the thickener's mass unknown; trim 200 g + 50 g = 250 g of 1,000 g
+    // (25.0%). Matt has 16 inputs (15 lines and the thickener), trim 14; two of each have a price, none a factor.
+    expect([m.check.covers.cost, m.check.coverage.inputs, m.check.coverage.costed]).toEqual(['covers 185 g of the 1 kg its parts weigh (18.5%)', 16, 2])
+    expect([t.check.covers.cost, t.check.coverage.inputs, t.check.coverage.costed]).toEqual(['covers 250 g of the 1 kg its parts weigh (25.0%)', 14, 2])
+    expect(m.check.findings.find((x: any) => x.check === 'cost_coverage').said).toMatch(/^The cost counts 185 g of the 1 kg its parts weigh \(18\.5%\), 1 part of unknown mass aside: 2 of 16 inputs have a price\. Not counted: /)
+    const rows = ok(await call(ctx, 'GET', '/products')).products
+    expect(rows.filter((r: any) => [matt.id, trim.id].includes(r.id)).map((r: any) => [r.name.split(' ')[0], r.cost, r.check.verdict, r.check.coversShort.cost]).sort()).toEqual([['Interior', '0.4772', 'warns', '18.5% of its mass'], ['Semi-gloss', '0.6485', 'warns', '25.0% of its mass']])
     // A price per a unit the engine does not know is refused for a bought item, and nothing is saved.
     expect((await call(ctx, 'POST', '/library/price', { itemId: 'talc', value: '330', perUnit: 'bag', source: usgs })).status).toBe(400)
     expect(ok(await call(ctx, 'GET', `/products/${matt.id}`)).answer.saved.cost).toBe('0.4772')

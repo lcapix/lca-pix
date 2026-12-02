@@ -15,8 +15,8 @@ type SortKey = 'name' | 'code' | 'cost' | 'kg'
 /** The list as a person sees it, as a CSV file (ID-4): one row a product, the numbers as stored. */
 function downloadCsv(rows: any[]) {
   const q = (v: unknown) => { const t = String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t }
-  const head = ['code', 'product', 'per', 'version', 'cost_usd', 'kg_co2e', 'primary_share_pct', 'mass_check', 'warnings', 'inputs_not_counted']
-  const csv = [head.join(','), ...rows.map((p) => [p.code ?? '', p.name, p.unit ?? '', p.version, p.cost ?? '', p.notCounted && Number(p.kg ?? 0) === 0 ? '' : p.kg ?? '', p.primaryShare ?? '', p.check?.status ?? '', p.check?.warnings ?? '', p.notCounted].map(q).join(','))].join('\n') + '\n'
+  const head = ['code', 'product', 'per', 'version', 'cost_usd', 'cost_covers_mass_pct', 'kg_co2e', 'carbon_covers_mass_pct', 'primary_share_pct', 'check', 'mass_check', 'to_check', 'inputs_not_counted']
+  const csv = [head.join(','), ...rows.map((p) => [p.code ?? '', p.name, p.unit ?? '', p.version, p.cost ?? '', p.cost == null ? '' : p.check?.costSharePct ?? '', p.notCounted && Number(p.kg ?? 0) === 0 ? '' : p.kg ?? '', p.kg == null ? '' : p.check?.carbonSharePct ?? '', p.primaryShare ?? '', p.check?.verdict ?? '', p.check?.mass.status ?? '', (p.check?.findings ?? []).map((f: any) => f.short).join('; '), p.notCounted].map(q).join(','))].join('\n') + '\n'
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
   a.download = 'products.csv'
@@ -105,11 +105,12 @@ export default function ProductsPage() {
             // MOD-2: each product's own unit (per L, per kg, per piece); every figure on the row is per one of it.
             <Link key="n" className="ds-link" href={`/w/products/${p.id}`}>{p.name}</Link>, p.unit ?? '', `v${p.version}${p.draft ? ' (draft open)' : ''}`,
             // Money in cents, four places only for a per-piece amount under a dollar (LANG-4).
-            // MOD-7: a product whose mass check fails shows no number until its rows are fixed.
-            p.check?.status === 'fails' ? <span key="c" style={{ color: 'var(--ds-text-2)' }}>no number</span> : <Num key="c" v={p.cost} unit="$" dp={p.cost != null && Math.abs(Number(p.cost)) < 1 ? 4 : 2} />,
+            // CHK-1: a product whose verdict holds its numbers back (the mass check fails) shows no number until its rows
+            // are fixed; a figure that covers part of the product says how much, beside it.
+            p.cost == null && p.check ? <span key="c" style={{ color: 'var(--ds-text-2)' }}>no number</span> : <span key="c"><Num v={p.cost} unit="$" dp={p.cost != null && Math.abs(Number(p.cost)) < 1 ? 4 : 2} /><Covers what={p.check?.coversShort?.cost} /></span>,
             // Never a silent zero (TR-2): carbon with inputs left out says so instead of a 0.000 that reads as none.
-            p.check?.status === 'fails' ? <span key="k" style={{ color: 'var(--ds-text-2)' }}>no number</span>
-              : p.notCounted && (p.kg == null || Number(p.kg) === 0) ? <span key="k" style={{ color: 'var(--ds-text-2)' }}>not counted</span> : <Num key="k" v={p.kg} dp={3} />,
+            p.kg == null && p.check ? <span key="k" style={{ color: 'var(--ds-text-2)' }}>no number</span>
+              : p.notCounted && (p.kg == null || Number(p.kg) === 0) ? <span key="k" style={{ color: 'var(--ds-text-2)' }}>not counted</span> : <span key="k"><Num v={p.kg} dp={3} /><Covers what={p.check?.coversShort?.carbon} /></span>,
             // EXP-4: the share of the counted carbon on primary figures (the company's own, its suppliers' EPDs or footprints).
             p.primaryShare != null ? <span key="p" title="Share of the counted carbon on primary figures: the company's own records, its suppliers' EPDs or footprints">{p.primaryShare}%</span> : '',
             p.check ? <Checks key="m" check={p.check} /> : '',
@@ -122,9 +123,15 @@ export default function ProductsPage() {
   )
 }
 
-/** MOD-7 on a list row: the mass check in a word (its sentence on hover), and how many other warnings (routing, tie). */
-function Checks({ check }: { check: { status: string; said: string; warnings: number } }) {
-  const others = check.warnings - (check.status === 'warning' ? 1 : 0)
-  const colour = check.status === 'fails' ? 'var(--ds-danger, #b42318)' : check.status === 'passes' ? undefined : 'var(--ds-text-2)'
-  return <span title={check.said} style={{ color: colour }}>mass {check.status}{others > 0 ? `; ${others} more warning${others === 1 ? '' : 's'}` : ''}</span>
+/** CHK-1 beside a figure: the share of the product it covers, when it does not cover every input. */
+function Covers({ what }: { what?: string | null }) {
+  return what ? <span style={{ display: 'block', fontSize: 11, color: 'var(--ds-text-2)' }}>{what}</span> : null
+}
+
+/** CHK-1 on a list row: the product's verdict in a word and its findings in a few words each (the full reasons on hover). */
+function Checks({ check }: { check: { verdict: string; said: string; findings: Array<{ verdict: string; short: string; said: string }> } }) {
+  const colour = check.verdict === 'fails' ? 'var(--ds-danger, #b42318)' : check.verdict === 'passes' ? undefined : 'var(--ds-text-2)'
+  const open = check.findings.filter((f) => (check.verdict === 'fails' ? f.verdict === 'fails' : true))
+  const shown = open.slice(0, 2).map((f) => f.short)
+  return <span title={check.findings.map((f) => f.said).join('\n') || check.said} style={{ color: colour }}>{check.verdict}{shown.length ? `: ${shown.join('; ')}${open.length > 2 ? `; ${open.length - 2} more` : ''}` : ''}</span>
 }

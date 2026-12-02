@@ -21,7 +21,7 @@ import { WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
 import { planAnswer } from './plan'
 import { latestModel, productAnswer, productById, savedOrWhy, today } from './products'
-import { productPlausibility } from './plausibility'
+import { productCheck } from '@/lib/checks/verdict'
 import { siteAnswer } from './site'
 import type { Product, Workspace } from './types'
 
@@ -216,8 +216,8 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
   // MOD-2: per the product's own declared unit; its mass by its own record (a density, a weight), else its parts' mass.
   const declared = pactUnit(res.unit)
   // MOD-7: a product whose mass check fails has no number to export.
-  const gate = productPlausibility(ws, p, res)
-  if (!gate.showNumber) needs.push({ field: 'plausibility', why: gate.mass.said })
+  const gate = productCheck(ws, p, res)
+  if (!gate.showNumber) needs.push({ field: 'plausibility', why: gate.said })
   if (!declared) needs.push({ field: 'declaredUnitOfMeasurement', why: `${p.name} is made per ${res.unit}, which PACT has no word for (it takes liters, kilograms, cubic meters or pieces)` })
   // The parts' mass (net: the mass check's, packaging left out) stands in only when every part's mass is known; a
   // partial sum would understate it.
@@ -304,9 +304,9 @@ export interface ReportStated { leftOut?: string; why?: string }
 /** Why a product report is not ready (TR-1): inputs left out with no share and why stated; null when it is ready. */
 export function reportNeeds(ws: Workspace, productId: string, stated: ReportStated = {}, asOf = today()): string | null {
   const p = productById(ws, productId), res = productAnswer(p, asOf).saved
-  // MOD-7: a product whose mass check fails has no number to report.
-  const gate = productPlausibility(ws, p, res)
-  if (!gate.showNumber) return gate.mass.said
+  // CHK-1: a product whose verdict holds its numbers back (the mass check fails) has no number to report.
+  const gate = productCheck(ws, p, res)
+  if (!gate.showNumber) return gate.said
   const left = carbonLeftOut(res)
   if (!left.length || (isShare(stated.leftOut) && stated.why?.trim())) return null
   return `${left.length} input${left.length === 1 ? ' is' : 's are'} not counted (${listed(left)}): state the share of the footprint they leave out and why, or give them factors`
@@ -378,7 +378,7 @@ export function productReportCsv(r: ReturnType<typeof productReport>): string {
 // ── The catalogue ────────────────────────────────────────────────────────────
 
 /** stateable: not ready, but what it waits on is the person's to state at export (the share left out, a code). */
-export interface CatalogueEntry { id: string; title: string; about: string; formats: string[]; ready: boolean; needs: string[]; productId?: string; warnings?: string[]; stateable?: boolean }
+export interface CatalogueEntry { id: string; title: string; about: string; formats: string[]; ready: boolean; needs: string[]; productId?: string; warnings?: string[]; stateable?: boolean; verdict?: 'passes' | 'warns' | 'fails' }
 
 export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
   const out: CatalogueEntry[] = []
@@ -389,10 +389,12 @@ export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
       out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: carbon and cost`, about: 'Goal and scope, inventory, impact and interpretation (ISO 14044 section 5 order)', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: false, needs: [`it cannot be computed: ${why}`] })
       continue
     }
-    // TR-1: not ready while inputs are left out; the person can still state the share and why when downloading.
+    // CHK-1: the product's verdict. One that fails is not ready and nothing can be stated past it; TR-1: one with inputs
+    // left out is not ready until the person states the share and why when downloading. Its warnings show beside it.
+    const verdict = productCheck(ws, p)
     const leftNeed = reportNeeds(ws, p.id)
-    const gateFails = !!leftNeed && leftNeed.startsWith('Mass check fails')
-    out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: carbon and cost`, about: 'Goal and scope, inventory, impact and interpretation (ISO 14044 section 5 order)', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: !leftNeed, needs: leftNeed ? [leftNeed] : [], stateable: !!leftNeed && !gateFails })
+    const warns = verdict.findings.filter((f) => f.verdict === 'warns').map((f) => f.short)
+    out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: carbon and cost`, about: 'Goal and scope, inventory, impact and interpretation (ISO 14044 section 5 order)', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: !leftNeed, needs: leftNeed ? [leftNeed] : [], stateable: !!leftNeed && verdict.showNumber, verdict: verdict.verdict, ...(warns.length ? { warnings: warns } : {}) })
     // What only the person can state at export (fossil carbon, the standards, the IPCC report) is asked there; what the
     // records lack (mass) blocks; inputs left out and a missing code make it not ready, stated at export (TR-1, TR-5).
     const pact = safe(() => pactFootprint(ws, p.id, { fossilCarbonContent: '0', crossSectoralStandards: ['ISO14067'], ipccCharacterizationFactors: ['AR6'] }))
@@ -402,10 +404,13 @@ export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
     out.push({ id: `pact:${p.id}`, productId: p.id, title: `${p.name}: PACT v${PACT_SPEC.version} footprint`, about: 'The product footprint a customer\'s system reads (PACT data exchange); asks what only you can state', formats: ['json'], ready: needs.length === 0 && !!pact, needs: pact ? needs.map((n) => n.why) : blocking, stateable: !!pact && blocking.length === 0 && needs.length > 0 })
   }
   const site = safe(() => siteAnswer(ws))
-  // The grid region's one verdict (SITE-5), as Site and Readiness give it: none = scope 2 not counted, so not ready;
-  // the US average = ready, with its warning.
-  const gridNeeds = site && !site.grid.counted && site.emissions.status.scope2Location.counted === false && site.grid.warning ? [site.grid.warning] : []
-  out.push({ id: 'site', title: 'Site: emissions, energy and cost', about: 'Scope 1 and 2 (location and market), energy by carrier, cost per unit, coverage', formats: ['json', 'csv'], ready: !!site && !gridNeeds.length, needs: site ? gridNeeds : ['the site\'s utility bills (drop them, or an energy assessment, on Records and post them)'], ...(site?.grid.counted && site.grid.warning ? { warnings: [site.grid.warning] } : {}) })
+  // CHK-1: the site's verdict, as Site and Readiness give it. A failing finding makes it not ready (no grid region while
+  // its electricity is not counted; the same bill twice); a warning (the US average, days no bill covers, periods that
+  // overlap) leaves it ready, with the warning.
+  const sv = site ? site.check : null
+  const fails = sv ? sv.findings.filter((f) => f.verdict === 'fails' && !(f.check === 'region' && site!.emissions.status.scope2Location.counted !== false)) : []
+  const siteWarns = sv ? sv.findings.filter((f) => f.verdict === 'warns').map((f) => f.said) : []
+  out.push({ id: 'site', title: 'Site: emissions, energy and cost', about: 'Scope 1 and 2 (location and market), energy by carrier, cost per unit, coverage', formats: ['json', 'csv'], ready: !!site && !fails.length, needs: site ? fails.map((f) => f.said) : ['the site\'s utility bills (drop them, or an energy assessment, on Records and post them)'], ...(sv ? { verdict: fails.length ? 'fails' : sv.verdict === 'fails' ? 'warns' : sv.verdict } : {}), ...(siteWarns.length ? { warnings: siteWarns } : {}) })
   const plan = safe(() => planAnswer(ws))
   out.push({ id: 'plan', title: 'Plan: changes, cost and savings', about: 'Every option with its status, payback, carbon and the budget choice', formats: ['json', 'csv'], ready: !!plan && plan.options.length > 0, needs: plan && plan.options.length ? [] : ['a change to plan (add one under Plan, Projects, or drop an energy assessment on Records for its recommendations)'] })
   const fc = safe(() => forecastAnswer(ws))

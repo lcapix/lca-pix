@@ -145,19 +145,19 @@ export default function LibraryPage() {
         </form>
         {done && !epds.length ? <p style={{ fontSize: 13 }} role="status">{done}</p> : null}
         <Table
-          head={['Item', 'Kind', 'Price', 'Price source', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'What one weighs']}
+          head={['Item', 'Kind', 'Price', 'Price source', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'What one weighs', 'Check']}
           rows={data.items.map((i: any) => [
             i.name, i.category, i.prices[0] ? `${usd(i.prices[0].value)} / ${i.prices[0].perUnit}` : 'none', i.prices[0]?.source.label ?? '',
             i.factors[0] ? `${i.factors[0].value} / ${i.factors[0].perUnit}` : i.category === 'labour' || i.category === 'charge' ? 'none needed' : 'none', i.factors[0] ? quality(i.factors[0]) : '', i.factors[0]?.source.label ?? '',
-            mass(i),
+            mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />,
           ])}
         />
         {bought.length ? (
           <div style={{ marginTop: 16 }}>
             <Table
-              head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'What one weighs']}
+              head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'What one weighs', 'Check']}
               // The record's own code beside its name: SAP can give two materials one name (NMP and FURFURAL are both "Furfural").
-              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.join(', '), i.price ? `${usd(i.price.value)} / ${i.price.perUnit}` : 'none', i.factor ? `${i.factor.value} / ${i.factor.perUnit}` : 'none: not counted', i.factor ? quality(i.factor) : '', i.factor?.source.label ?? '', mass(i)])}
+              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.join(', '), i.price ? `${usd(i.price.value)} / ${i.price.perUnit}` : 'none', i.factor ? `${i.factor.value} / ${i.factor.perUnit}` : 'none: not counted', i.factor ? quality(i.factor) : '', i.factor?.source.label ?? '', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />])}
             />
           </div>
         ) : null}
@@ -182,4 +182,10 @@ function quality(f: { rule: string; region?: string | null; source: { year?: num
 
 function useEpd(fileId: string) {
   return useWs<any>(fileId ? `/files/${fileId}` : null).data
+}
+
+/** CHK-1 on a Library row: the item's verdict across the products that use it, each finding in a few words (in full on hover). */
+function ItemCheck({ check }: { check?: { verdict: string; said: string; findings: Array<{ short: string; said: string }> } }) {
+  if (!check) return <span style={{ color: 'var(--ds-text-3)' }}>not in a product</span>
+  return <span title={check.findings.map((f) => f.said).join('\n') || check.said} style={{ color: check.verdict === 'passes' ? undefined : 'var(--ds-text-2)' }}>{check.verdict}{check.findings.length ? `: ${check.findings.map((f) => f.short).join('; ')}` : ''}</span>
 }

@@ -14,7 +14,7 @@ import { readSapDocument, sapDocument } from '@/lib/connectors/sap/odata'
 import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
 import { evaluate } from '@/lib/model/engine'
 import type { ProductResult } from '@/lib/model/types'
-import { plausibility } from '@/lib/workspace/plausibility'
+import { productVerdict as plausibility } from '@/lib/checks/verdict'
 
 const DIR = process.env.SAP_SANDBOX_FILES ?? ''
 

@@ -9,6 +9,7 @@ import Decimal from 'decimal.js'
 import type { ProductResult } from '@/lib/model/types'
 import { fileState, linesLoaded } from './files'
 import { madeCount, productAnswer, savedOrWhy } from './products'
+import { productCheck } from '@/lib/checks/verdict'
 import { siteAnswer } from './site'
 import type { Product, Workspace, WsFile } from './types'
 
@@ -171,8 +172,11 @@ export function ties(ws: Workspace) {
   const items = ws.products.map((p) => {
     const s = savedOrWhy(p)
     if (!s.res) return { item: p.name, model: null, recorded: null, notExplained: null, basis: `cannot be computed: ${s.why}` }
-    const model = D(s.res.cost)
     const r = recordedFor(recorded, p)
+    // CHK-1: a product whose verdict holds its cost back (the mass check fails) has no model figure to tie.
+    const v = productCheck(ws, p, s.res, recorded)
+    if (!v.showNumber) return { item: p.name, model: null, recorded: r ? D(r.cost).toFixed(4) : null, notExplained: null, basis: `no model figure: ${v.said}` }
+    const model = D(s.res.cost)
     if (r) return { item: p.name, model: model.toFixed(4), recorded: D(r.cost).toFixed(4), notExplained: gap(D(r.cost), model), basis: `the item's stored cost (${r.ref}) against the model's roll` }
     if (p.unitsPerYear && site?.perUnit) return { item: p.name, model: model.toFixed(4), recorded: D(site.perUnit.paid.value).toFixed(4), notExplained: gap(D(site.perUnit.paid.value), model), basis: 'energy paid per unit in the site record against the model' }
     return { item: p.name, model: model.toFixed(4), recorded: null, notExplained: null, basis: 'no separate record of what one cost: the model\'s prices are the ones on its files' }
@@ -203,7 +207,8 @@ export function ties(ws: Workspace) {
 
   // Plant: every record against what the products carry.
   const plant: Array<{ what: string; records: string; model: string; notExplained: string; basis: string }> = []
-  if (site) plant.push({ what: 'Energy', records: site.reconciliation.records, model: site.reconciliation.allocated, notExplained: site.reconciliation.notAllocated, basis: `${ws.site.record!.source.file} against what the products carry for the year` })
+  // CHK-1: the same bill twice holds the site's energy back, so it is not tied either.
+  if (site && !site.withheld.includes('energy')) plant.push({ what: 'Energy', records: site.reconciliation.records, model: site.reconciliation.allocated, notExplained: site.reconciliation.notAllocated, basis: `${ws.site.record!.source.file} against what the products carry for the year` })
   const withRates = centres.filter((c) => c.logged != null && c.model != null)
   if (withRates.length) {
     const sum = (k: 'logged' | 'model') => withRates.reduce((a, c) => a.plus(c[k] ?? 0), D(0))

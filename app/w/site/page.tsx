@@ -86,6 +86,25 @@ function Peers({ peers, share }: { peers: any; share: string | null }) {
   return <p style={{ fontSize: 13 }}>Peers: {peers.plants} plants{peers.naics ? ` with NAICS ${peers.naics}` : ''} spend a median {peers.energyShareOfSalesMedian}% of sales on energy{share ? ` (this plant ${share}%)` : ''}. {peers.source}.</p>
 }
 
+/**
+ * CHK-1: the site's verdict, as every screen shows it: each finding that does not pass, in plain words, with the rows
+ * causing it (the bills that overlap or repeat, the days no bill covers). A failing one is red.
+ */
+function SiteChecks({ check }: { check: any }) {
+  const open = (check?.findings ?? []).filter((f: any) => f.verdict !== 'passes')
+  if (!open.length) return null
+  return (
+    <div className="ds-callout" role="status" data-testid="site-checks" style={{ fontSize: 13, padding: '8px 12px', border: '1px solid var(--ds-border)', borderRadius: 6, display: 'block', marginBottom: 12 }}>
+      {open.map((f: any) => (
+        <div key={`${f.check}:${f.said}`} style={{ margin: '2px 0' }}>
+          <p role={f.verdict === 'fails' ? 'alert' : undefined} style={{ margin: 0, color: f.verdict === 'fails' ? 'var(--ds-danger, #b42318)' : undefined }}>{f.said}</p>
+          {f.verdict === 'fails' && f.rows?.length > 2 ? <ul style={{ margin: '2px 0 0 16px', padding: 0 }}>{f.rows.map((r: string) => <li key={r}>{r}</li>)}</ul> : null}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export default function SitePage() {
   const { data, error } = useWs<any>('/site')
   if (!data) return <Pad><Problem error={error} /></Pad>
@@ -94,19 +113,23 @@ export default function SitePage() {
   // The header drops any part with no value (SITE-9): no "% of sales" with no sales, no empty products clause.
   const plant = [data.plant.id, data.plant.fiscalYear.value ? String(data.plant.fiscalYear.value) : null, data.plant.products.value ? String(data.plant.products.value) : null].filter(Boolean).join(', ')
   const leftOut = [!st.scope1.counted ? 'scope 1' : null, !st.scope2Location.counted ? 'scope 2' : null].filter(Boolean)
+  const held = data.check?.findings.find((f: any) => f.verdict === 'fails' && f.withholds?.includes('energy')) ?? null
   return (
     <>
       <Question q={data.question}>
         <div style={{ display: 'flex', gap: 32, alignItems: 'baseline', flexWrap: 'wrap' }}>
-          {leftOut.length === 2
+          {/* CHK-1: a failing site verdict (the same bill twice) holds the year's numbers back until it is fixed. */}
+          {held ? <span><span style={{ fontSize: 28, fontWeight: 700 }}>No number</span> <span style={{ color: 'var(--ds-text-2)' }}>for energy, cost or carbon: {held.short} (below)</span></span>
+          : leftOut.length === 2
             ? <span><span style={{ fontSize: 28, fontWeight: 700 }}>Not counted</span> <span style={{ color: 'var(--ds-text-2)' }}>scope 1 and 2: see Emissions for why</span></span>
             : <span><Num v={e.totalLocationT} unit="t CO2e" dp={1} big /> <span style={{ color: 'var(--ds-text-2)' }}>scope 1 and 2 (location){leftOut.length ? `, ${leftOut[0]} not counted` : ''}</span></span>}
-          <span><Num v={data.cost.energy} unit="$" dp={0} big /> <span style={{ color: 'var(--ds-text-2)' }}>energy{data.cost.shareOfSales != null ? `, ${data.cost.shareOfSales}% of sales` : ''}</span></span>
+          {held ? null : <span><Num v={data.cost.energy} unit="$" dp={0} big /> <span style={{ color: 'var(--ds-text-2)' }}>energy{data.cost.shareOfSales != null ? `, ${data.cost.shareOfSales}% of sales` : ''}</span></span>}
           {plant && <span style={{ color: 'var(--ds-text-2)' }}>{plant}</span>}
         </div>
       </Question>
       <Pad>
-        {data.grid?.warning && <p className="ds-callout" role="status" style={{ fontSize: 13, padding: '8px 12px', border: '1px solid var(--ds-border)', borderRadius: 6 }}>{data.grid.warning}</p>}
+        <SiteChecks check={data.check} />
+        {held ? null : (<>
         <h2 className="ds-section-label">Emissions</h2>
         <Table head={['Scope', 'kg CO2e', 'How']} rows={[
           ['Scope 1 (fuels burned on site)', <Scope key="1" kg={e.scope1Kg} status={st.scope1} trace={e.trace.scope1} />, st.scope1.counted ? [e.trace.scope1, st.scope1.note].filter(Boolean).join('. ') : st.scope1.note],
@@ -135,8 +158,10 @@ export default function SitePage() {
             ]} />
           </>
         )}
+        </>)}
         <h2 className="ds-section-label" style={{ marginTop: 20 }}>What we have, and what is missing</h2>
         <Table head={['Records', 'Have', 'From', 'Missing blocks']} rows={data.coverage.map((c: any) => [c.what, c.status === 'yes' ? 'yes' : c.status === 'partial' ? 'in part' : 'missing', c.from ?? '', c.blocks ?? ''])} />
+        {held ? null : (<>
         <Peers peers={data.peers} share={data.cost.shareOfSales} />
         <WhatIf />
         <h2 className="ds-section-label" style={{ marginTop: 20 }}>Records against the products</h2>
@@ -145,6 +170,7 @@ export default function SitePage() {
           ...data.reconciliation.lines.map((l: any) => [`${l.product}: ${l.perUnit} x ${l.units} units`, <Num key={l.product} v={l.total} unit="$" dp={2} />]),
           ['Not allocated to any product', <Num key="n" v={data.reconciliation.notAllocated} unit="$" dp={2} />],
         ]} />
+        </>)}
       </Pad>
     </>
   )

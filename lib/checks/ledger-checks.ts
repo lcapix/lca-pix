@@ -21,6 +21,8 @@ import { money, toDb, type Money } from '@/lib/exact-money'
 import { type Conn } from '@/lib/ledger/books'
 import { DEFINED_UNITS, EPA_FUELS_2025 } from '@/lib/carbon/factors'
 import { peerGroups } from './benchmarks'
+import { periodFindings, periodLabel } from './verdict'
+import { periodBills } from '@/lib/workspace/site-books'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -28,7 +30,7 @@ const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<
 }
 
 export interface Finding {
-  check: 'missing_month' | 'far_from_peers' | 'far_from_own_bills' | 'customer_parts_on_closed_job' | 'stock_below_zero'
+  check: 'missing_month' | 'overlapping_periods' | 'duplicate_bill' | 'far_from_peers' | 'far_from_own_bills' | 'customer_parts_on_closed_job' | 'stock_below_zero'
   what: string
   why: string
   fix: string
@@ -79,23 +81,32 @@ export async function ledgerChecks(conn: Conn, orgId: number, q: { from: string;
     [orgId, q.from, q.to],
   )
 
-  // Missing months, meter by meter.
+  // CHK-1: the days the bills' service periods cover, periods that overlap and the same bill twice, from the one check
+  // service (the count Site and Readiness give). A gap between two bills is a missing month; the period's own edges are
+  // the Site screen's (a meter that starts billing mid-year is not missing its earlier months here).
+  const period = periodFindings(await periodBills(conn as any, orgId, q.from, q.to), q.from, q.to, periodLabel(q.from, q.to))
+  for (const d of period.days) {
+    for (const g of d.gapRanges.filter((x) => x.after && x.before)) {
+      findings.push({
+        check: 'missing_month',
+        what: `Meter ${d.meter}: no bill covers ${g.from} to ${g.to}, between bill ${g.after!.number} and bill ${g.before!.number}.`,
+        why: 'A missing bill leaves its cost and carbon out of the month, and the forecast learns from the hole.',
+        fix: 'Enter the bill for those days (or a credit memo if the utility skipped them), with its service period.',
+        refs: { meter_id: d.meter, from: g.from, to: g.to, before: g.after!.id, after: g.before!.id },
+      })
+    }
+  }
+  for (const f of period.findings.filter((x) => x.check === 'overlap' || x.check === 'duplicate')) {
+    findings.push({
+      check: f.check === 'overlap' ? 'overlapping_periods' : 'duplicate_bill',
+      what: f.said,
+      why: f.check === 'overlap' ? 'Days two bills both cover are counted twice: their cost and carbon too.' : "The same bill twice doubles its energy, cost and carbon; the site's figures are held back until one is voided.",
+      fix: f.check === 'overlap' ? 'Check the service periods against the bills; correct the one typed wrong, or void a bill entered twice.' : 'Void one of each pair.',
+      refs: { rows: f.rows ?? [] },
+    })
+  }
   for (const meterId of [...new Set(bills.map((b) => Number(b.meter_id)))]) {
     const mine = bills.filter((b) => Number(b.meter_id) === meterId)
-    const dated = mine.filter((b) => b.ss !== null && b.se !== null)
-    for (let i = 1; i < dated.length; i++) {
-      const gapFrom = t0(dated[i - 1].se) + day
-      const gapTo = t0(dated[i].ss) - day
-      if (gapTo >= gapFrom) {
-        findings.push({
-          check: 'missing_month',
-          what: `Meter ${meterId}: no bill covers ${iso(gapFrom)} to ${iso(gapTo)}, between bill ${dated[i - 1].bill_number} and bill ${dated[i].bill_number}.`,
-          why: 'A missing bill leaves its cost and carbon out of the month, and the forecast learns from the hole.',
-          fix: 'Enter the bill for those days (or a credit memo if the utility skipped them), with its service period.',
-          refs: { meter_id: meterId, from: iso(gapFrom), to: iso(gapTo), before: Number(dated[i - 1].bill_id), after: Number(dated[i].bill_id) },
-        })
-      }
-    }
     const undated = mine.filter((b) => b.ss === null || b.se === null).map((b) => ym(String(b.posted)))
     if (undated.length >= 3) {
       const months = [...new Set(undated)].sort()
