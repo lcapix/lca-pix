@@ -14,7 +14,7 @@ import { addFile, answerFile, fileById, fileStage, fileState, lineCount, Workspa
 import { forecastAnswer } from './forecast'
 import { planAnswer, setStatus } from './plan'
 import { regionWords } from '@/lib/carbon/grid-regions'
-import { attachDocumentFactor, setDensity, setWeight, setCitedFactor, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveDraft, today, productsFromSap, setLibraryPrice, addLibraryItem, setSpendFactor, boughtItems } from './products'
+import { attachDocumentFactor, setDensity, setWeight, setCitedFactor, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, setSpendFactor, boughtItems } from './products'
 import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated, reportNeeds } from './reports'
 import { productReportPdf, productReportPptx } from './report-files'
 import { siteAnswer, siteWhatIf } from './site'
@@ -78,6 +78,8 @@ export function productDetail(ws: Workspace, id: string, asOf = today()) {
     // that fixes a unit is seen to pass before it is saved.
     check: productCheck(ws, p, answer.saved),
     draftCheck: answer.draft ? productVerdict(answer.draft, model, p.name, recordedFor(recordedCosts(ws), p), p.id) : null,
+    // S6: a draft that changes a part made for other products too names them before it saves (and which one waits on its own draft).
+    alsoChanges: (() => { const c = sharedPartChanges(ws, p); return c.products.length ? { parts: c.parts.map((x) => x.name), products: c.products.map((q) => q.name), open: c.products.find((q) => q.draft.length)?.name ?? null } : null })(),
     answer, notCounted: notCountedAll(shown), hotspots: hotspots(shown), howSure: howSure(answer.saved), canvas: productTree(p.name, shown), model, recipeId: model.items[p.itemId].recipeId, versions,
     explosion: (() => { try { return productExplosion(p, asOf) } catch { return null } })(),
     library: Object.values(ws.library).map((i) => ({ id: i.id, name: i.name, category: i.category, unit: i.prices[0]?.perUnit ?? i.factors[0]?.perUnit ?? null })),
@@ -294,7 +296,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       }
       return ok(productDetail(ws, b, asOf), true)
     }
-    if (b && c === 'save' && POST) { saveDraft(productById(ws, b), body.note); return ok(productDetail(ws, b, asOf), true) }
+    if (b && c === 'save' && POST) { saveProductDraft(ws, productById(ws, b), body.note); return ok(productDetail(ws, b, asOf), true) }
     if (b && c === 'discard' && POST) { discardDraft(productById(ws, b)); return ok(productDetail(ws, b, asOf), true) }
     if (b && c === 'positions' && POST) {
       const p = productById(ws, b)

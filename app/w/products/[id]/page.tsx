@@ -66,6 +66,13 @@ export default function ProductPage() {
             <span style={{ flex: 1 }}>
               <strong>Draft, not saved: </strong>{data.product.draft.length} change(s). Before <Num v={saved.cost} unit="$" dp={cents(saved.cost)} /> and <Num v={saved.kg} unit="kg" dp={3} />; after <Num v={draft.cost} unit="$" dp={cents(draft.cost)} /> and <Num v={draft.kg} unit="kg" dp={3} />.
               <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>{data.product.draft.join('; ')}</span>
+              {/* S6: a part made for several products is one recipe: saving changes it for each of them, named here first. */}
+              {data.alsoChanges && (
+                <span style={{ display: 'block', fontSize: 13, marginTop: 4 }} data-testid="also-changes">
+                  <strong>Saving also changes {data.alsoChanges.products.join(', ')}</strong>: {data.alsoChanges.products.length === 1 ? 'it makes' : 'they make'} {data.alsoChanges.parts.join(', ')} too, and {data.alsoChanges.products.length === 1 ? 'it is' : 'each is'} saved with the new recipe.
+                  {data.alsoChanges.open ? ` ${data.alsoChanges.open} has an open draft: save or discard it there first.` : ''}
+                </span>
+              )}
             </span>
             <Field value={note} onChange={setNote} placeholder="What changed (optional)" width={220} />
             <Button variant="primary" busy={busy} onClick={() => { act('/save', { note }); setNote('') }}>{replacesToday ? `Save (replaces today's v${last.version})` : `Save version ${(last?.version ?? 0) + 1}`}</Button>

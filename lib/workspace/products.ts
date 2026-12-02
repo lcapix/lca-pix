@@ -9,7 +9,7 @@
 import { clip } from '@/lib/text/clip'
 import Decimal from 'decimal.js'
 import { applyChanges, checkModel, evaluate, explode, inForce, isPack, isPiece, ModelError, modelOf } from '@/lib/model/engine'
-import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, ProductResult } from '@/lib/model/types'
+import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, ProductResult, Recipe } from '@/lib/model/types'
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
 import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
 import { fileById, statedResult, WorkspaceError } from './files'
@@ -261,7 +261,8 @@ export function boughtItems(ws: Workspace) {
       out.set(it.id, row)
     }
   }
-  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name))
+  // Same-named items in the order of their ids, so the list reads the same however the products' items are ordered.
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
 /**
@@ -280,7 +281,7 @@ export function madeItems(ws: Workspace) {
       out.set(it.id, row)
     }
   }
-  return [...out.values()].sort((a, b) => Number(b.isProduct) - Number(a.isProduct) || a.name.localeCompare(b.name))
+  return [...out.values()].sort((a, b) => Number(b.isProduct) - Number(a.isProduct) || a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
 /**
@@ -626,6 +627,66 @@ export function saveDraft(p: Product, note?: string): Product {
 export function discardDraft(p: Product): Product {
   p.draft = []
   return p
+}
+
+// ── S6, made parts: one recipe for every product that makes the part ────────
+
+/** Two products hold the same recipe of a part when they read it from the company's one row: the same content. */
+const sameRecipe = (a: Recipe | undefined, b: Recipe | undefined) => !!a && !!b && JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * S6: what saving a product's draft changes besides the product. A part made for several products is one row with one
+ * recipe, so a draft that changes the recipe of a part the product makes (not the product itself) changes it for every
+ * product that makes the same part: they are named before anything saves.
+ */
+export function sharedPartChanges(ws: Workspace, p: Product): { parts: Array<{ id: string; name: string }>; recipes: Recipe[]; products: Product[] } {
+  const none = { parts: [], recipes: [], products: [] }
+  if (!p.draft.length) return none
+  const before = latestModel(p)
+  let after: Model
+  try { after = applyChanges(before, p.draft) } catch { return none }
+  const recipes = Object.values(before.recipes).filter((r) => r.itemId !== p.itemId && before.items[r.itemId]?.category === 'made' && !sameRecipe(r, after.recipes[r.id]))
+  const products = ws.products.filter((q) => q !== p && recipes.some((r) => sameRecipe(latestModel(q).recipes[r.id], r)))
+  if (!products.length) return none
+  const parts = [...new Map(recipes.map((r) => [r.itemId, { id: r.itemId, name: before.items[r.itemId].name }])).values()]
+  return { parts, recipes, products }
+}
+
+/** Items a model's recipes name that it does not hold yet, brought from another model (and a made one's recipes). */
+function bringUsed(m: Model, from: Model) {
+  for (let more = true; more;) {
+    more = false
+    for (const r of Object.values(m.recipes)) for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
+      if (m.items[i.itemId] || !from.items[i.itemId]) continue
+      m.items[i.itemId] = structuredClone(from.items[i.itemId])
+      for (const x of Object.values(from.recipes)) if (x.itemId === i.itemId && !m.recipes[x.id]) m.recipes[x.id] = structuredClone(x)
+      more = true
+    }
+  }
+}
+
+/**
+ * Save a product's draft, and with it every other product that makes a part whose recipe the draft changes (S6: the
+ * part is one row, its recipe one recipe): each is saved with the part's new recipe (D1: a new version, or today's
+ * replaced). Refused while one of them has an open draft, as an item-wide weight or density is, so nobody's unsaved
+ * draft sits on a recipe that moved under it.
+ */
+export function saveProductDraft(ws: Workspace, p: Product, note?: string): { product: Product; alsoSaved: string[] } {
+  const { parts, recipes, products } = sharedPartChanges(ws, p)
+  const names = parts.map((x) => x.name).join(', ')
+  const open = products.find((q) => q.draft.length)
+  if (open) throw new WorkspaceError(`${open.name} makes ${names} too and has an open draft: save or discard it first`)
+  saveDraft(p, note)
+  const after = latestModel(p)
+  const said = `${names} changed in ${p.name}${note?.trim() ? `: ${note.trim()}` : ''}`.slice(0, 255)
+  for (const q of products) {
+    const m = structuredClone(latestModel(q))
+    for (const r of recipes) if (after.recipes[r.id] && sameRecipe(m.recipes[r.id], r)) m.recipes[r.id] = structuredClone(after.recipes[r.id])
+    bringUsed(m, after)
+    checkModel(m)
+    commitVersion(q, m, said)
+  }
+  return { product: p, alsoSaved: products.map((q) => q.name) }
 }
 
 // ── A confirmed document's figure on a Library item ─────────────────────────

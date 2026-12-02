@@ -372,6 +372,52 @@ describe('happy path 7: the Odoo company, its records against the model by centr
   })
 })
 
+describe('S6, made parts: a part made for two products is one row with one recipe', () => {
+  it("Odoo's Wood Panel is made for the Table (in its Table Top) and the Table Kit: one row; a change to its recipe names the Table before it saves, waits on the Table's draft, and saves both", async () => {
+    const ctx = await company('Odoo shared part company')
+    const dir = path.join(CORPUS, 'erp-odoo')
+    const id: Record<string, string> = {}
+    for (const f of ['bills_of_materials.csv', 'operations.csv', 'work_centers.csv', 'products.csv']) id[f] = await drop(ctx, path.join(dir, f))
+    ok(await call(ctx, 'POST', '/products', { from: 'odoo', boms: id['bills_of_materials.csv'], operations: id['operations.csv'], workCentres: id['work_centers.csv'], items: id['products.csv'] }))
+    const panelRows = () => query(ctx, `SELECT s.item_key, (SELECT count(*) FROM recipes r WHERE r.org_id = s.org_id AND r.item_id = s.item_id) AS recipes,
+      (SELECT string_agg(i.label || ' ' || trim_scale(i.quantity)::text, ', ' ORDER BY i.label) FROM recipes r JOIN recipe_inputs i ON i.recipe_id = r.recipe_id AND i.org_id = r.org_id WHERE r.org_id = s.org_id AND r.item_id = s.item_id) AS lines
+      FROM stock_items s WHERE s.org_id = ? AND s.item_name = 'Wood Panel'`, [ctx.orgId])
+    // One row and one recipe, though five products were built from the file and two of them make it.
+    expect((await panelRows()).map((x: any) => [x.item_key, Number(x.recipes), x.lines])).toEqual([['wood-panel', 1, 'Ply Layer 3, Wear Layer 1']])
+    const list = ok(await call(ctx, 'GET', '/products')).products
+    const table = list.find((p: any) => p.name === 'Table'), kit = list.find((p: any) => p.name === 'Table Kit')
+    const cost = async (pid: string) => r(ok(await call(ctx, 'GET', `/products/${pid}`)).answer.saved.cost, 2)
+    expect([await cost(table.id), await cost(kit.id)]).toEqual(['223.68', '42.00'])
+    // The kit: one Wood Panel ($40.00: 3 Ply Layers and 1 Wear Layer at $10.00) and 4 Bolts at $0.50. Its draft: four Ply Layers a panel. Before it saves, the kit says the Table changes too.
+    const kitModel = ok(await call(ctx, 'GET', `/products/${kit.id}`)).model
+    const panel: any = Object.values(kitModel.recipes).find((x: any) => x.itemId === 'wood-panel')
+    const ply = [...panel.operations.flatMap((o: any) => o.inputs), ...panel.unallocated].find((i: any) => i.label === 'Ply Layer')
+    ok(await call(ctx, 'POST', `/products/${kit.id}/edit`, { action: 'setQuantity', args: { inputId: ply.id, quantity: '4' } }))
+    expect(ok(await call(ctx, 'GET', `/products/${kit.id}`)).alsoChanges).toEqual({ parts: ['Wood Panel'], products: ['Table'], open: null })
+    // While the Table has a draft of its own, the kit's save is refused and says why.
+    const tableModel = ok(await call(ctx, 'GET', `/products/${table.id}`)).model
+    const screw = Object.values(tableModel.recipes).flatMap((x: any) => [...x.operations.flatMap((o: any) => o.inputs), ...x.unallocated]).find((i: any) => i.label === 'Screw')
+    ok(await call(ctx, 'POST', `/products/${table.id}/edit`, { action: 'setQuantity', args: { inputId: screw.id, quantity: '11' } }))
+    expect(ok(await call(ctx, 'GET', `/products/${kit.id}`)).alsoChanges.open).toBe('Table')
+    const refused = await call(ctx, 'POST', `/products/${kit.id}/save`, { note: 'four ply layers a panel' })
+    expect([refused.status, (refused.json as any).error]).toEqual([400, 'Table makes Wood Panel too and has an open draft: save or discard it first'])
+    ok(await call(ctx, 'POST', `/products/${table.id}/discard`, {}))
+    // Saved: the one recipe holds four, and both products read it: the kit $10 more (one panel), the Table $20 (two).
+    ok(await call(ctx, 'POST', `/products/${kit.id}/save`, { note: 'four ply layers a panel' }))
+    expect((await panelRows()).map((x: any) => [x.item_key, Number(x.recipes), x.lines])).toEqual([['wood-panel', 1, 'Ply Layer 4, Wear Layer 1']])
+    expect([await cost(table.id), await cost(kit.id)]).toEqual(['243.68', '52.00'])
+    const history = ok(await call(ctx, 'GET', `/products/${table.id}`)).versions
+    expect(history[history.length - 1].note).toBe('Wood Panel changed in Table Kit: four ply layers a panel')
+    // The same files built again name a Wood Panel of 3 Ply Layers: it disagrees with the company's row, so the new
+    // products keep their own, one each (as a bought item that disagrees), and no product's cost moves because of the other.
+    ok(await call(ctx, 'POST', '/products', { from: 'odoo', boms: id['bills_of_materials.csv'], operations: id['operations.csv'], workCentres: id['work_centers.csv'], items: id['products.csv'] }))
+    const again = ok(await call(ctx, 'GET', '/products')).products.filter((p: any) => !list.some((q: any) => q.id === p.id))
+    const table2 = again.find((p: any) => p.name === 'Table'), kit2 = again.find((p: any) => p.name === 'Table Kit')
+    expect([await cost(table2.id), await cost(kit2.id), await cost(table.id), await cost(kit.id)]).toEqual(['223.68', '42.00', '243.68', '52.00'])
+    expect((await panelRows()).map((x: any) => [x.item_key.includes('/'), Number(x.recipes), x.lines]).sort()).toEqual([[false, 1, 'Ply Layer 4, Wear Layer 1'], [true, 1, 'Ply Layer 3, Wear Layer 1'], [true, 1, 'Ply Layer 3, Wear Layer 1']])
+  })
+})
+
 describe('happy path 8: the stage Z EPD, read whole and confirmed as read, puts its cold-rolled figure on the steel', () => {
   it('Steel Dynamics EPD 644: 22 figures kept, the company buys Table 5-9 (1,400 kg a tonne); the bracket falls 0.80 x (1.92 - 1.40) = 0.416 kg', async () => {
     const ctx = await company('Bracket company')

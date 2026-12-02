@@ -114,7 +114,8 @@ const KIND_DOC: Record<string, string> = { utility_bill: 'utility_bill', bank_st
 interface ValueRow { id: number; key: string; createdOn: string; from: string | null; to: string | null }
 interface FactorRow extends ValueRow { factorId: number }
 interface ItemRow { itemId: number; scalars: string; prices: ValueRow[]; factors: FactorRow[] }
-interface RecipeRow { recipeId: number; content: string; createdOn: string; from: string | null }
+/** shared: the recipe of a made part that is the company's one row (S6): written once a request, never ended by one product. */
+interface RecipeRow { recipeId: number; content: string; createdOn: string; from: string | null; shared?: true }
 /** shared: the product's items that are the company's one row (S6), by key; the rest of `items` are the product's own. */
 interface ProductMeta { itemId: number; revision: number; scenarioId: number | null; items: Map<string, ItemRow>; recipes: Map<string, RecipeRow>; shared: Set<string> }
 /**
@@ -131,6 +132,10 @@ export interface Meta {
   shared: Map<string, ItemRow>
   base: Map<string, Item>
   writes: Map<string, SharedWrite>
+  /** S6, made items: the recipes of each made part that is the company's one row, by its key and the recipe's id (as read, or as this request wrote them). */
+  made: Map<string, Map<string, RecipeRow>>
+  /** S6, made items: the shared recipes this request wrote, by item key and recipe id, with their content: each is written once. */
+  recipeWrites: Map<string, string>
 }
 
 // ---- loading -----------------------------------------------------------------------------------------------------
@@ -230,6 +235,8 @@ interface RecipesLoaded {
   rows: any[]
   ops: Map<number, any[]>
   inputs: Map<number, any[]>
+  /** Each item's recipe rows, by its key, in the order read. */
+  byItem: Map<string, any[]>
 }
 
 async function loadRecipes(conn: Conn, orgId: number): Promise<RecipesLoaded> {
@@ -260,7 +267,31 @@ async function loadRecipes(conn: Conn, orgId: number): Promise<RecipesLoaded> {
       WHERE i.org_id = ? AND s.item_key IS NOT NULL ORDER BY i.recipe_id, i.input_id`,
     [orgId],
   )) (inputs.get(Number(i.recipe_id)) ?? inputs.set(Number(i.recipe_id), []).get(Number(i.recipe_id))!).push(i)
-  return { rows, ops, inputs }
+  const byItem = new Map<string, any[]>()
+  for (const r of rows) (byItem.get(String(r.item_key)) ?? byItem.set(String(r.item_key), []).get(String(r.item_key))!).push(r)
+  return { rows, ops, inputs, byItem }
+}
+
+/** A recipe row as the model's recipe, its items' keys read through `local` (a product's own keys without the product). */
+function recipeOf(pick: any, recipes: RecipesLoaded, local: (k: string) => string): Recipe {
+  const toInput = (i: any): Input => ({
+    id: i.input_key ?? `i${i.input_id}`, itemId: local(i.input_item_key), label: i.label, kind: i.kind, quantity: num(i.quantity), unit: i.unit,
+    source: sourceOf(i.source, i.source_kind, i.source_url, i.source_year), ...(i.placed === 'first-operation' ? { placed: 'first-operation' as const } : {}),
+  })
+  const ins = recipes.inputs.get(Number(pick.recipe_id)) ?? []
+  const operations: Operation[] = (recipes.ops.get(Number(pick.recipe_id)) ?? []).map((o) => ({
+    id: o.op_key ?? `o${o.operation_id}`, seq: Number(o.seq), name: o.operation_name,
+    ...(o.center_name ? { workCentre: o.center_name } : {}),
+    ...(o.group_label ? { group: o.group_label } : {}),
+    ...(o.outputs ? { outputs: o.outputs } : {}),
+    ...(o.remark ? { remark: o.remark } : {}),
+    inputs: ins.filter((i) => Number(i.operation_id) === Number(o.operation_id)).map(toInput),
+  }))
+  return {
+    id: pick.recipe_key ?? `r${pick.recipe_id}`, itemId: local(pick.item_key), version: String(pick.source).replace(/^recipe version /, ''),
+    ...(pick.vf ? { validFrom: pick.vf } : {}), ...(pick.vt ? { validTo: pick.vt } : {}),
+    baseQuantity: num(pick.base_quantity)!, ...(pick.base_unit && pick.base_unit !== 'piece' ? { unit: pick.base_unit } : {}), operations, unallocated: ins.filter((i) => i.operation_id == null).map(toInput),
+  }
 }
 
 /**
@@ -277,22 +308,24 @@ function productModel(key: string, items: ItemsLoaded, recipes: RecipesLoaded, o
     model.items[local(k)] = { ...structuredClone(v.item), id: local(k) }
     metaItems.set(local(k), v.meta)
   }
-  // S6: the company's one row of each item the product's recipes use (any version of them), under its own key.
+  // S6: the company's one row of each item the product's recipes use (any version of them), under its own key; a made
+  // part that is the company's one row brings its own recipes (any version of them) and what they use, all the way down.
   const shared = new Set<string>()
-  for (const r of recipes.rows) {
-    if (!String(r.item_key).startsWith(prefix)) continue
-    for (const i of recipes.inputs.get(Number(r.recipe_id)) ?? []) {
+  const reached = recipes.rows.filter((r) => String(r.item_key).startsWith(prefix))
+  for (let n = 0; n < reached.length; n++) {
+    for (const i of recipes.inputs.get(Number(reached[n].recipe_id)) ?? []) {
       const k = String(i.input_item_key)
       const v = isSharedKey(k) && !model.items[k] ? items.items.get(k) : undefined
       if (!v) continue
       model.items[k] = structuredClone(v.item)
       metaItems.set(k, v.meta)
       shared.add(k)
+      reached.push(...(recipes.byItem.get(k) ?? []))
     }
   }
+  reached.sort((a, b) => Number(a.recipe_id) - Number(b.recipe_id))
   const groups = new Map<string, any[]>()
-  for (const r of recipes.rows) {
-    if (!String(r.item_key).startsWith(prefix)) continue
+  for (const r of reached) {
     const g = `${r.item_id}|${r.recipe_key ?? `r${r.recipe_id}`}`
     ;(groups.get(g) ?? groups.set(g, []).get(g)!).push(r)
   }
@@ -302,38 +335,15 @@ function productModel(key: string, items: ItemsLoaded, recipes: RecipesLoaded, o
       ? [...rows].reverse().find((r) => (!r.vf || r.vf <= on) && (!r.vt || on <= r.vt))
       : rows[rows.length - 1]
     if (!pick) continue
-    const toInput = (i: any): Input => ({
-      id: i.input_key ?? `i${i.input_id}`, itemId: local(i.input_item_key), label: i.label, kind: i.kind, quantity: num(i.quantity), unit: i.unit,
-      source: sourceOf(i.source, i.source_kind, i.source_url, i.source_year), ...(i.placed === 'first-operation' ? { placed: 'first-operation' as const } : {}),
-    })
-    const ins = recipes.inputs.get(Number(pick.recipe_id)) ?? []
-    const operations: Operation[] = (recipes.ops.get(Number(pick.recipe_id)) ?? []).map((o) => ({
-      id: o.op_key ?? `o${o.operation_id}`, seq: Number(o.seq), name: o.operation_name,
-      ...(o.center_name ? { workCentre: o.center_name } : {}),
-      ...(o.group_label ? { group: o.group_label } : {}),
-      ...(o.outputs ? { outputs: o.outputs } : {}),
-      ...(o.remark ? { remark: o.remark } : {}),
-      inputs: ins.filter((i) => Number(i.operation_id) === Number(o.operation_id)).map(toInput),
-    }))
-    const id = pick.recipe_key ?? `r${pick.recipe_id}`
-    const recipe: Recipe = {
-      id, itemId: local(pick.item_key), version: String(pick.source).replace(/^recipe version /, ''),
-      ...(pick.vf ? { validFrom: pick.vf } : {}), ...(pick.vt ? { validTo: pick.vt } : {}),
-      baseQuantity: num(pick.base_quantity)!, ...(pick.base_unit && pick.base_unit !== 'piece' ? { unit: pick.base_unit } : {}), operations, unallocated: ins.filter((i) => i.operation_id == null).map(toInput),
-    }
-    model.recipes[id] = recipe
-    metaRecipes.set(id, { recipeId: Number(pick.recipe_id), content: recipeKey(recipe), createdOn: pick.created_on, from: pick.vf })
+    const recipe = recipeOf(pick, recipes, local)
+    model.recipes[recipe.id] = recipe
+    metaRecipes.set(recipe.id, { recipeId: Number(pick.recipe_id), content: recipeKey(recipe), createdOn: pick.created_on, from: pick.vf, ...(shared.has(String(pick.item_key)) ? { shared: true as const } : {}) })
   }
   return { model, meta: { items: metaItems, recipes: metaRecipes, shared } }
 }
 
 /** S6: a row keyed by the model's own id (no product in front) is the company's one row of that item. */
 const isSharedKey = (k: string) => !k.includes('/') && k.trim().length > 0
-/**
- * S6: what stays the product's own: its own item, a made item (its recipe is the product's), and an item whose id cannot
- * be a key of its own (empty, or with a "/"). Everything else a product uses is the company's one row.
- */
-const ownItem = (item: Item, productItemId: string) => item.id === productItemId || item.category === 'made' || !isSharedKey(item.id)
 /** An item's whole content: its facts, prices and factors (a copy that matches the row as read changed nothing). */
 const contentKey = (i: Item) => JSON.stringify([scalarsKey(i), i.prices.map(valueKey).sort(), i.factors.map(valueKey).sort()])
 
@@ -374,11 +384,18 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   const [org] = await q(conn, `SELECT o.org_name, s.forecast_years, s.outlook_case, s.itac_plant, s.discount_rate::text AS discount_rate, s.reporting_year, s.books_kept_in FROM organizations o JOIN org_settings s ON s.org_id = o.org_id WHERE o.org_id = ?`, [orgId])
   const items = await loadItems(conn, orgId)
   const recipes = await loadRecipes(conn, orgId)
-  const meta: Meta = { library: new Map(), files: new Map(), products: new Map(), shared: new Map(), base: new Map(), writes: new Map() }
+  const meta: Meta = { library: new Map(), files: new Map(), products: new Map(), shared: new Map(), base: new Map(), writes: new Map(), made: new Map(), recipeWrites: new Map() }
 
   const library: Record<string, Item> = {}
   for (const [k, v] of items.items) if (v.row.library) { library[k] = structuredClone(v.item); meta.library.set(k, v.meta) }
   for (const [k, v] of items.items) if (isSharedKey(k)) { meta.shared.set(k, v.meta); meta.base.set(k, structuredClone(v.item)) }
+  // S6, made items: the latest row of each recipe of a made part that is the company's one row.
+  for (const [k, rows] of recipes.byItem) {
+    if (!isSharedKey(k)) continue
+    const latest = new Map<string, any>()
+    for (const r of rows) latest.set(String(r.recipe_key ?? `r${r.recipe_id}`), r)
+    meta.made.set(k, new Map([...latest].map(([id, r]) => [id, { recipeId: Number(r.recipe_id), content: recipeKey(recipeOf(r, recipes, (x) => x)), createdOn: r.created_on, from: r.vf, shared: true as const }])))
+  }
 
   // Files, their readings and answers; the site from the latest reading that holds an ITAC record.
   const files: WsFile[] = []
@@ -869,18 +886,88 @@ async function insertRecipe(conn: Conn, orgId: number, itemId: number, r: Recipe
 }
 
 /**
+ * S6: which of a model's items are (or become) the product's own rows. A row already written stays what it is. A new
+ * item is the company's one row, except the product's own item, an item whose id cannot be a key of its own, a bought
+ * item that disagrees with the company's row (see `agrees`), and a made part that is made of one of those, or whose
+ * facts or recipes differ from the company's row of the same key: as a bought item, no product's cost moves because
+ * another product names a part the same way.
+ */
+function ownItems(model: Model, productItemId: string, known: Pick<ProductMeta, 'items' | 'recipes' | 'shared'> | null, meta: Meta): Set<string> {
+  const memo = new Map<string, boolean>()
+  const isOwn = (id: string): boolean => {
+    if (memo.has(id)) return memo.get(id)!
+    memo.set(id, false)
+    const item = model.items[id], row = known?.items.get(id), base = meta.base.get(id)
+    let own: boolean
+    if (!item) own = false
+    else if (row) own = !known!.shared.has(id)
+    else if (id === productItemId || !isSharedKey(id)) own = true
+    else if (item.category !== 'made') own = !!base && !agrees(item, base)
+    else {
+      const rs = Object.values(model.recipes).filter((r) => r.itemId === id)
+      const parts = rs.flatMap((r) => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]).map((i) => i.itemId)
+      const theirs = meta.made.get(id)
+      own = parts.some((p) => p !== id && isOwn(p))
+        || (!!base && (!agrees(item, base) || !theirs || theirs.size !== rs.length || rs.some((r) => theirs.get(r.id)?.content !== recipeKey(r))))
+    }
+    memo.set(id, own)
+    return own
+  }
+  return new Set(Object.keys(model.items).filter(isOwn))
+}
+
+/**
+ * S6: a recipe of a made part that is the company's one row, written once a request (every product that uses the part
+ * holds the same recipe): ended the day before and started anew, or, when written that same day, replaced in place. Its
+ * lines name only rows the company shares, so every product reads the same recipe.
+ */
+async function writeSharedRecipe(conn: Conn, orgId: number, meta: Meta, model: Model, r: Recipe, day: string, itemIds: (key: string) => number, own: Set<string>) {
+  const name = model.items[r.itemId]?.name ?? r.itemId
+  const k = `${r.itemId}|${r.id}`, content = recipeKey(r)
+  const done = meta.recipeWrites.get(k)
+  if (done !== undefined) {
+    if (done !== content) throw new WorkspaceError(`${name} was changed two different ways at once (it is one part, made for several products): change it in one place, then the other`)
+    return
+  }
+  const theirs = meta.made.get(r.itemId) ?? meta.made.set(r.itemId, new Map()).get(r.itemId)!
+  const row = theirs.get(r.id)
+  if (row?.content === content) return
+  for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
+    if (own.has(i.itemId)) throw new WorkspaceError(`${name} is one part, made for several products: its recipe can only use items the company shares, and ${model.items[i.itemId]?.name ?? i.itemId} is this product's own (its numbers differ from the company's)`)
+  }
+  let recipeId: number, from: string | null
+  if (!row) { from = r.validFrom ?? null; recipeId = await insertRecipe(conn, orgId, itemIds(r.itemId), r, from, day, itemIds) }
+  else if (row.createdOn === day || (row.from && row.from >= day)) {
+    await conn.query(`DELETE FROM recipe_inputs WHERE org_id = ? AND recipe_id = ?`, [orgId, row.recipeId])
+    await conn.query(`DELETE FROM operations WHERE org_id = ? AND recipe_id = ?`, [orgId, row.recipeId])
+    await conn.query(`UPDATE recipes SET base_quantity = ?, base_unit = ?, valid_to = ? WHERE org_id = ? AND recipe_id = ?`, [r.baseQuantity, (r.unit ?? 'piece').slice(0, 20), r.validTo ?? null, orgId, row.recipeId])
+    await writeRecipeBody(conn, orgId, row.recipeId, r, itemIds)
+    recipeId = row.recipeId
+    from = row.from
+  } else {
+    await conn.query(`UPDATE recipes SET valid_to = ? WHERE org_id = ? AND recipe_id = ?`, [dayBefore(day), orgId, row.recipeId])
+    from = day
+    recipeId = await insertRecipe(conn, orgId, itemIds(r.itemId), r, day, day, itemIds)
+  }
+  meta.recipeWrites.set(k, content)
+  theirs.set(r.id, { recipeId, content, createdOn: row?.createdOn === day ? row.createdOn : day, from, shared: true })
+}
+
+/**
  * Write a product's model as of `day`: new items and recipes as written; a changed item's facts, prices and factors;
  * a changed recipe ended the day before and started anew that day, or, when written that same day, replaced in place.
  */
 async function writeModel(conn: Conn, orgId: number, key: string, productItemId: string, model: Model, day: string, known: Pick<ProductMeta, 'items' | 'recipes' | 'shared'> | null, meta: Meta): Promise<Map<string, number>> {
   const ids = new Map<string, number>()
   for (const [id, row] of known?.items ?? []) ids.set(id, row.itemId)
+  const own = ownItems(model, productItemId, known, meta)
   for (const item of Object.values(model.items)) {
     const row = known?.items.get(item.id)
     // The product's own rows as before; an item the company shares goes to its one row (S6), written once per request.
+    // A made part was settled above (its recipes compared), so its first use is never split off again here.
     if (row && !known!.shared.has(item.id)) await writeItem(conn, orgId, row, item, day)
-    else if (!row && ownItem(item, productItemId)) ids.set(item.id, await insertItem(conn, orgId, `${key}/${item.id}`, item, false, cameFrom(model, item.id)))
-    else ids.set(item.id, await shareItem(conn, orgId, meta, item, !!row, `${key}/${item.id}`, cameFrom(model, item.id)))
+    else if (!row && own.has(item.id)) ids.set(item.id, await insertItem(conn, orgId, `${key}/${item.id}`, item, false, cameFrom(model, item.id)))
+    else ids.set(item.id, await shareItem(conn, orgId, meta, item, !!row, item.category === 'made' ? null : `${key}/${item.id}`, cameFrom(model, item.id)))
   }
   // S7: an input's own spelling of its item's name, with its row. One file's lines that differ only by case and spaces
   // are one item named as first read (the matt's "ACTICIDE MV", row 16); the trim's "Acticide MV" (row 30) is kept too.
@@ -896,6 +983,7 @@ async function writeModel(conn: Conn, orgId: number, key: string, productItemId:
     return id
   }
   for (const r of Object.values(model.recipes)) {
+    if (!own.has(r.itemId)) { await writeSharedRecipe(conn, orgId, meta, model, r, day, itemIds, own); continue }
     const row = known?.recipes.get(r.id)
     if (!row) { await insertRecipe(conn, orgId, itemIds(r.itemId), r, r.validFrom ?? null, day, itemIds); continue }
     if (recipeKey(r) === row.content) continue
@@ -910,7 +998,8 @@ async function writeModel(conn: Conn, orgId: number, key: string, productItemId:
     }
   }
   for (const [id, row] of known?.recipes ?? []) {
-    if (model.recipes[id]) continue
+    // A shared part's recipe is the company's: a product that stops using the part leaves it as it is.
+    if (model.recipes[id] || row.shared) continue
     if (row.createdOn === day) await conn.query(`DELETE FROM recipes WHERE org_id = ? AND recipe_id = ?`, [orgId, row.recipeId])
     else await conn.query(`UPDATE recipes SET valid_to = ? WHERE org_id = ? AND recipe_id = ? AND (valid_to IS NULL OR valid_to >= ?)`, [dayBefore(day), orgId, row.recipeId, day])
   }
