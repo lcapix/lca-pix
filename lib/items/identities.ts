@@ -191,6 +191,23 @@ export async function nameByCode(conn: Conn, orgId: number, billId: number, line
   return itemId
 }
 
+/**
+ * S7, S8: the supplier codes a held reading states (an invoice's own item-number column, Grainger's ITEM#), named on the
+ * bill its draft became, whichever screen approved it (Records or the Review queue). A line is named only while the bill
+ * line at the same place still says what the reading says (a line changed or removed on review is left to the rules).
+ */
+export async function nameCodesOnBill(conn: Conn, orgId: number, draftId: number, billId: number): Promise<void> {
+  const [r] = await rowsOf(conn, `SELECT COALESCE(reading #> '{result,read,lines}', '[]'::jsonb) AS lines FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, draftId])
+  const read: Array<{ fields?: Record<string, unknown> }> = typeof r?.lines === 'string' ? JSON.parse(r.lines) : r?.lines ?? []
+  if (!read.some((l) => typeof l.fields?.sku === 'string')) return
+  const lines = await rowsOf(conn, `SELECT line_no, description FROM bill_lines WHERE org_id = ? AND bill_id = ?`, [orgId, billId])
+  const said = new Map(lines.map((l) => [Number(l.line_no), String(l.description ?? '')]))
+  for (const [i, l] of read.entries()) {
+    const sku = l.fields?.sku, text = String(l.fields?.description ?? l.fields?.name ?? '').slice(0, 500)
+    if (typeof sku === 'string' && sku.trim() && said.get(i + 1) === text) await nameByCode(conn, orgId, billId, i + 1, sku)
+  }
+}
+
 /** Every purchase line still waiting on an invoice text the item it now names: returns the bills touched. */
 async function fillLines(conn: Conn, orgId: number, identityId: number): Promise<number[]> {
   const rows = await rowsOf(

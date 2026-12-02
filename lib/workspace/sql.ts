@@ -47,7 +47,7 @@ import { recordYears, siteFromBooks } from './site-books'
 import { CLASS_FACTORS, LIBRARY_ITEMS } from './library'
 import type { WorkspaceStore } from './store'
 import type { PlanStatus, Product, ProductVersion, Workspace, WsFile } from './types'
-import { keepOwnName, keepSpelling, nameByCode, waitingNames, confirmName } from '@/lib/items/identities'
+import { keepOwnName, keepSpelling, waitingNames, confirmName } from '@/lib/items/identities'
 import { money } from '@/lib/exact-money'
 
 type Conn = PoolConnection
@@ -1471,13 +1471,8 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       const ledger = await keepsLedger(conn as any, orgId)
       const [dated] = await q(conn, `SELECT bill_date::text AS d FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
       if (dated?.d && ledger) await openFiscalYear(conn as any, orgId, await fiscalYearOf(conn as any, orgId, new Date(`${dated.d}T12:00:00Z`)))
+      // S7, S8: approving names each line's supplier code too (Grainger's ITEM#), as the Review queue's approval does.
       const out = await approveDraft(conn as any, orgId, userId, known.draftId, { ledger })
-      // S7, S8: a line's supplier code (its own column on the invoice, Grainger's ITEM#) is kept as that supplier's code,
-      // and names the line's item when a rule or a person matched it before. Lines are numbered as the reading lists them.
-      for (const [i, l] of (file?.result.read.lines ?? []).entries()) {
-        const sku = (l.fields as Record<string, unknown>).sku
-        if (typeof sku === 'string' && sku.trim()) await nameByCode(conn as any, orgId, Number(out.posted_id), i + 1, sku)
-      }
       // A confirmed bill's emissions are run for each year its service period reaches (V2's run is incremental).
       for (const y of await billYears(conn as any, orgId, [Number(out.posted_id)])) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
       // S8: its purchase lines that no rule matched to an item wait for the person (Records says how many).

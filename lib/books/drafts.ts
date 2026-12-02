@@ -14,6 +14,7 @@ import { getOriginal, keepOriginal, type KeptDocument } from './document-store'
 import { chooseVendor, draftFrom } from './read-invoice'
 import { suggestLines, vendorMemory } from './vendor-memory'
 import { keepsLedger } from '@/lib/ledger/settings'
+import { nameCodesOnBill } from '@/lib/items/identities'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -544,6 +545,7 @@ export async function approveDraft(conn: Conn, orgId: number, userId: number, dr
         kg_co2e: num(l.kg_co2e),
       })),
     }, undefined, undefined, how)
+    await nameCodesOnBill(conn, orgId, draftId, postedId)
   }
   await conn.query(
     `UPDATE document_drafts SET status = 'approved', decided_by = ?, decided_at = now(), posted_id = ? WHERE org_id = ? AND draft_id = ?`,
