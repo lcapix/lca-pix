@@ -62,7 +62,8 @@ export function siteAnswer(ws: Workspace) {
   const scope1 = em ? D(em.scope1Kg) : mmbtu.times(f.gas.value ?? 0)
   const scope2Location = em ? D(em.scope2LocationKg) : kwh.times(f.grid.value ?? 0)
   const scope2Market = em ? D(em.scope2MarketKg) : kwh.times(f.market.value ?? 0)
-  const energyCost = rec.streams.reduce((a, x) => a.plus(money(x.costCents)), D(0))
+  // From bills: the year's cost rounded once, at the end (the streams are each rounded to the cent); from a record, its streams.
+  const energyCost = ws.site.cost != null ? D(ws.site.cost) : rec.streams.reduce((a, x) => a.plus(money(x.costCents)), D(0))
   const sales = money(Number(rec.plant.salesCents.value ?? 0))
   const mwhGas = mmbtu.times(KWH_PER_MMBTU).div(1000)
   const units = D(rec.plant.productionLevel.value ?? 0)
@@ -108,7 +109,7 @@ export function siteAnswer(ws: Workspace) {
     // Demand as peaks (SITE-3): each month's peak kW and the year's highest, or the record's yearly kW-months.
     demand: ws.site.demand ?? null,
     coverage: coverage(ws, rec, em, check),
-    perUnit: unitCosts(rec, units),
+    perUnit: unitCosts(rec, units, energyCost),
     // The company view: each facility's year, and the first facility's peers by V2's benchmark (ITAC plants of its
     // industry, counts and quartiles shipped with V2); the ITAC workbook's own peer median only when there is no benchmark.
     facilities: ws.site.facilities ?? [],
@@ -196,10 +197,10 @@ function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissio
 }
 
 /** The three costs per unit and why they differ (05, decision 5). */
-function unitCosts(rec: ItacRecord, units: Decimal) {
+function unitCosts(rec: ItacRecord, units: Decimal, total: Decimal) {
   if (units.lte(0)) return null
   const s = (code: string) => rec.streams.find((x) => x.code === code)
-  const total = rec.streams.reduce((a, x) => a.plus(money(x.costCents)), D(0))
+  // The year's cost as Site gives it (from bills, rounded once at the end).
   const paid = total.div(units)
   const gasPerMMBtu = D(NATURAL_GAS_INDUSTRIAL.rate).div(D(NATURAL_GAS_BTU_PER_FT3.value).div(1000))
   const sheet = priceSheet({

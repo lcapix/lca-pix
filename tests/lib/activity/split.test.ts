@@ -6,13 +6,16 @@
  *   NYCHA's `days` is end minus start on every row (30 for 23 Jan to 22 Feb): the bills share their boundary day.
  *   The 20 Dec 2024 to 23 Jan 2025 bill: 34 days, 12 in December (20 to 31), 22 in January (1 to 22).
  *     kWh in 2024:  136,803 x 12/34 = 48,283.411765 (to six places); January takes 88,519.588235
- *     energy  $5,905.79 x 12/34 = 2,084.40;  demand $2,845.34 x 12/34 = 1,004.24;  other $12,471.93 x 12/34 = 4,401.86
+ *     each month's part of a charge, to the cent: energy $5,905.79 x 12/34 = 2,084.40; demand $2,845.34 x 12/34 =
+ *     1,004.24; other $12,471.93 x 12/34 = 4,401.86 (January takes the rest of each)
+ *     the year's share, kept exact: $21,223.06 x 12/34 = $7,490.4917..., rounded only at the end
  *   2024 in all:  the other 11 rows whole (1,532,613 kWh; $251,542.42) plus December's share
- *     = 1,580,896.411765 kWh and $259,032.92 (the lines split one by one; the row total split whole would give
- *       $7,490.49 for December, a cent under the lines' $7,490.50).
+ *     = 1,580,896.411765 kWh and $259,032.91 (the Stage 3 gate's answer set: shared by days, round only at the end;
+ *       adding the month parts rounded line by line would give $259,032.92).
  */
 import { describe, expect, it } from 'vitest'
-import { mainMonth, monthBounds, monthsOf, sharesBoundary, splitAmount, splitQuantity } from '@/lib/activity/split'
+import { mainMonth, monthBounds, monthsOf, shareIn, sharesBoundary, splitAmount, splitQuantity } from '@/lib/activity/split'
+import { money, toDb } from '@/lib/exact-money'
 
 // start, end, days (NYCHA's column), consumption_kwh, kwh_charges, kw_charges, other_charges
 const NYCHA: Array<[string, string, number, string, string, string, string]> = [
@@ -30,7 +33,6 @@ const NYCHA: Array<[string, string, number, string, string, string, string]> = [
   ['2024-12-20', '2025-01-23', 34, '136803', '5905.79', '2845.34', '12471.93'],
 ]
 const bill = (r: (typeof NYCHA)[number]) => ({ start: r[0], end: r[1], billDate: r[1] })
-const cents = (v: string) => Math.round(Number(v) * 100)
 
 describe('the day split (PER-2), on NYCHA Holmes Towers 2024', () => {
   it('reads the meter as sharing its boundary day, and counts each bill the days NYCHA states', () => {
@@ -54,16 +56,20 @@ describe('the day split (PER-2), on NYCHA Holmes Towers 2024', () => {
     expect(mainMonth(parts)).toBe('2025-01')
   })
 
-  it("gives 2024 the hand-worked 1,580,896.411765 kWh and $259,032.92", () => {
-    let kwh = BigInt(0), cost = 0
+  it("gives 2024 the hand-worked 1,580,896.411765 kWh and $259,032.91, rounded once at the end", () => {
+    let kwh = BigInt(0), cost = money(0)!
+    const in2024 = (m: string) => m.startsWith('2024')
     for (const r of NYCHA) {
       const parts = monthsOf(bill(r), true)
-      const in2024 = (xs: string[]) => xs.filter((_, i) => parts[i].month.startsWith('2024'))
-      for (const q of in2024(splitQuantity(r[3], parts))) kwh += BigInt(q.replace('.', ''))
-      for (const a of [r[4], r[5], r[6]]) for (const x of in2024(splitAmount(a, parts))) cost += cents(x)
+      for (const [i, q] of splitQuantity(r[3], parts).entries()) if (in2024(parts[i].month)) kwh += BigInt(q.replace('.', ''))
+      for (const a of [r[4], r[5], r[6]]) cost = cost.plus(shareIn(a, parts, in2024))
     }
     expect(kwh).toBe(BigInt('1580896411765'))
-    expect(cost).toBe(25903292)
+    expect(toDb(cost, 2)).toBe('259032.91')
+    // The last bill's 2024 share, as the answer set gives it: 48,283.412 kWh and $7,490.49.
+    const last = monthsOf(bill(NYCHA[11]), true)
+    expect(toDb(shareIn('21223.06', last, in2024), 2)).toBe('7490.49')
+    expect(toDb(shareIn('136803', last, in2024), 3)).toBe('48283.412')
   })
 
   it('counts both ends on a meter that states its last day, and a bill with no service period whole in its month', () => {

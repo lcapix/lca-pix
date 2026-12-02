@@ -451,7 +451,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   // UI-8: the site the shell asks about first (setUpBooks made it on the first visit).
   const [fac] = await q(conn, `SELECT facility_id, facility_name, region_code FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
   const facility = fac ? { id: Number(fac.facility_id), name: String(fac.facility_name), region: fac.region_code == null ? null : String(fac.region_code) } : undefined
-  if (books) site = { ...site, record: books.record, emissions: books.emissions, year: books.year, facilities: books.facilities, charges: books.charges, demand: books.demand, records: books.records, region: books.region, periodBills: books.periodBills }
+  if (books) site = { ...site, record: books.record, emissions: books.emissions, year: books.year, facilities: books.facilities, charges: books.charges, demand: books.demand, records: books.records, region: books.region, periodBills: books.periodBills, cost: books.cost }
 
   // Products: their own models, versions, drafts, positions, files and answers.
   const products: Product[] = []

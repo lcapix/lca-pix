@@ -8,10 +8,12 @@
  * and both ends count. A meter is read as sharing when two of its bills are seen to share a day, over all its bills,
  * not only those in one year: a year that holds only one of its bills splits that bill as every other year does.
  *
- * A share is exact: each month's part of an amount is rounded to the cent (half up) and of a quantity to six places,
- * and the last month takes what rounding left, so the parts add up to the bill (as `serviceDaySplit`, RIGOUR.md 3).
+ * A month's part is exact: each month's part of an amount is rounded to the cent (half up) and of a quantity to six
+ * places, and the last month takes what rounding left, so the parts add up to the bill (as `serviceDaySplit`, RIGOUR.md
+ * 3). A year's total is not built from those rounded parts: each line's share of the year is kept unrounded and the
+ * total is rounded once, at the end (`shareIn`; the Stage 3 gate's answer set, worked by hand from NYCHA's log).
  */
-import { money, toDb } from '@/lib/exact-money'
+import { money, toDb, type Money } from '@/lib/exact-money'
 
 const DAY = 86400000
 const day = (iso: string) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)))
@@ -68,6 +70,18 @@ function split(value: string, parts: MonthPart[], places: number): string[] {
 export const splitAmount = (amount: string, parts: MonthPart[]) => split(amount, parts, 2)
 /** A quantity's share of each month, to six places (the postings' own). */
 export const splitQuantity = (quantity: string, parts: MonthPart[]) => split(quantity, parts, 6)
+
+/**
+ * The exact share of a value in some of its months (a year's, say): the value times their days over all its days, not
+ * rounded, so a total over many lines is rounded once, at the end. NYCHA's 20 Dec 2024 bill, $21,223.06 over 34 days:
+ * 2024's 12 days are $7,490.4917..., $7,490.49 at the end, where its three charge lines rounded one by one give $7,490.50.
+ */
+export function shareIn(value: string, parts: MonthPart[], keep: (month: string) => boolean): Money {
+  const whole = money(value)!
+  const of = parts.reduce((d, p) => d + p.days, 0)
+  const days = parts.filter((p) => keep(p.month)).reduce((d, p) => d + p.days, 0)
+  return days === of ? whole : whole.times(days).div(of)
+}
 
 /** The first and last day of a month ("2024-02": 2024-02-01, 2024-02-29). */
 export function monthBounds(month: string): { from: string; to: string } {

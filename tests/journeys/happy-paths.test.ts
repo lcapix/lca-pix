@@ -231,6 +231,18 @@ describe('happy path 4: the site from its DOE ITAC record', () => {
   }, 300000)
 })
 
+// ACT-1: happy paths 5 and 6 run in a company that keeps its books in LCAPIX. A company that keeps them elsewhere (a new
+// company's default) is told plainly what the forecast waits for, on the screen and on its export, never shown an empty one.
+describe('the forecast in a company that keeps its books elsewhere', () => {
+  it('says it is made from books kept in LCAPIX, that a forecast from the bills is not built yet, and where to turn books on', async () => {
+    const ctx = await company('Books elsewhere forecast company')
+    const f = ok(await call(ctx, 'GET', '/forecast'))
+    expect(f.empty).toBe('The forecast is made from the books kept in LCAPIX, and this company keeps its books elsewhere. A forecast from the bills alone is not built yet. Site and Reports count the bills now; to forecast, turn on books in LCAPIX in Settings.')
+    const csv = await call(ctx, 'GET', '/reports/forecast?format=csv')
+    expect(csv.status).toBe(400)
+  })
+})
+
 describe('happy path 5: the plan and the forecast from the site record', () => {
   it('33.8 t open; within $20k by money #2+#3 (saves $9,714), by carbon #1+#6 (20.28 t); 7 done; year 1: 450,238 kWh, 3,311 MMBtu, $95,381, 362.92 t', async () => {
     const ctx: Company = (globalThis as any).__wv
@@ -705,11 +717,15 @@ describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel',
     const [k] = await query(ctx, `SELECT sum(l.quantity)::float AS kwh FROM bill_lines l WHERE l.org_id = ? AND l.unit = 'kWh'`, [ctx.orgId])
     expect([b.n, Number(b.total).toFixed(2), k.kwh]).toEqual([12, '272765.48', 1669416])
     expect((await call(ctx, 'POST', `/files/${id}/post`, { meter: { service_kind: 'electricity', unit: 'kWh' } })).status).toBe(400)
-    // PER-2: the site's year is 2024, counted by service period: the eleven bills inside it whole ($251,542.42) and 12
-    // of the last bill's 34 days (20 to 31 Dec), each charge line split to the cent ($7,490.50): $259,032.92 (worked
-    // in tests/lib/activity/split.test.ts).
+    // PER-2, the Stage 3 gate's answer set (10-requirements-checklist.md, worked by hand from the CSV before the screens
+    // were read): the site's year is 2024, counted by service period, a bill's days being end minus start. The eleven
+    // bills inside it whole (1,532,613 kWh, $251,542.42) and 12 of the last bill's 34 days (20 to 31 Dec: 48,283.412
+    // kWh and $7,490.49 of its $21,223.06), rounded only at the end: 1,580,896.412 kWh and $259,032.91.
     let s = ok(await call(ctx, 'GET', '/site'))
-    expect([s.plant.fiscalYear.value, s.cost.energy]).toEqual([2024, '259032.92'])
+    expect([s.plant.fiscalYear.value, s.cost.energy]).toEqual([2024, '259032.91'])
+    expect(Number(s.cost.byKind.find((k: any) => k.code === 'electricity:energy').usage).toFixed(3)).toBe('1580896.412')
+    // Company A keeps its books elsewhere (a new company's default): the bills are in the numbers with no journal entry.
+    expect((await query(ctx, `SELECT count(*)::int AS n FROM journal_entries WHERE org_id = ?`, [ctx.orgId]))[0].n).toBe(0)
     // SITE-3: demand as each month's peak and the year's highest, by hand from consumption_kw. Each bill's peak is read
     // whole in the month most of its days fall in: Feb to Dec 2024 (the last bill's is January 2025), the highest
     // 384.16 kW on the 20 Jun to 22 Jul bill (21 of its 32 days in July); never their 2,954.72 sum.
@@ -740,11 +756,12 @@ describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel',
     let v = await verdicts(ctx)
     expect([v.site.grid.status, v.report.ready, v.report.needs.join(' ')]).toEqual(['none', false, expect.stringMatching(/No grid subregion is set/)])
     // NYCW (New York City): eGRID2023's NYCW rate as EPA's Hub 2025 Table 6 gives it (974.656 lb CO2, 0.025 CH4, 0.003
-    // N2O per MWh; AR6), which the app keeps as 974.7 lb CO2: 0.442794 kg a kWh. 2024's 1,580,896.411765 kWh (by service
-    // period, as above) at that rate is 700,011.7 kg by hand.
+    // N2O per MWh; AR6 27.0 and 273), which the app keeps as 974.7 lb CO2: 976.194 lb CO2e a MWh, 0.442794 kg a kWh. The
+    // answer set: 2024's 1,580,896.412 kWh at that rate is 700.012 t. (The old 678.6 t was the 11 bills dated in 2024,
+    // 1,532,613 kWh, at the same rate: the factor chain is unchanged, only the counting by service period.)
     ok(await call(ctx, 'POST', '/site/facility', { region_code: 'NYCW' }))
     s = ok(await call(ctx, 'GET', '/site'))
-    expect(Number(s.emissions.scope2LocationKg) / 1000).toBeCloseTo(700.0, 1)
+    expect((Number(s.emissions.scope2LocationKg) / 1000).toFixed(3)).toBe('700.012')
     // The subregion: counted, no warning anywhere, usable in Readiness.
     v = await verdicts(ctx)
     // CHK-1: the site report is ready; its one warning is the days no bill covers (1 to 22 Jan), as Site gives it.
@@ -811,7 +828,7 @@ describe('stage 2c (PER-1): one reporting year, chosen in one place', () => {
     // Site shows kg to one place (700,011.7), the inventory to three (700,011.681): the same figure.
     expect(v.siteYear).toBe(2024)
     expect(Number(v.site)).toBeCloseTo(Number(v.carbon), 1)
-    expect(Number(v.site) / 1000).toBeCloseTo(700.0, 1)
+    expect((Number(v.site) / 1000).toFixed(3)).toBe('700.012')
     expect((await call(ctx, 'POST', '/period', { year: 2023 })).status).toBe(400)
     ok(await call(ctx, 'POST', '/period', { year: 2025 }))
     v = await both()
@@ -904,8 +921,8 @@ describe('stage 3 (UI-8): the site and its grid region come first', () => {
 
 // Stage 3 (INT-1): every file one state in words; a log of bills goes one guided path, its reading in plain words, and
 // the post says what changed. The answer set, by hand from NYCHA's log before the screens were read: 12 bills,
-// 1,669,416 kWh, 23 Jan 2024 to 23 Jan 2025; at NYCW scope 2 for 2024 is 700.0 t (the stage 2c journey's figure) and for
-// 2025 39.2 t (22 of the last bill's 34 days; PER-2 counts by service period).
+// 1,669,416 kWh, 23 Jan 2024 to 23 Jan 2025; at NYCW scope 2 for 2024 is 700.012 t (the Stage 3 gate's answer set) and
+// for 2025 39.2 t (22 of the last bill's 34 days; PER-2 counts by service period).
 describe('stage 3 (INT-1): one state per file, the guided bill-log path, the plain-words reading', () => {
   it("NYCHA's log at Holmes Towers (NYCW): needs you, then ready, then in the numbers; Site says where the file waits; the post's effect", async () => {
     const ctx = await company('Bill log path company')
@@ -929,7 +946,7 @@ describe('stage 3 (INT-1): one state per file, the guided bill-log path, the pla
     const posted = ok(await call(ctx, 'POST', `/files/${id}/post`, { meter: { service_kind: 'electricity', unit: 'kWh' } }))
     const e = posted.posted.effect
     expect([e.bills, Number(e.quantity), e.from, e.to, e.site, e.region, e.scope, e.byYear.map((y: any) => y.year)]).toEqual([12, 1669416, '2024-01-23', '2025-01-23', 'Holmes Towers', 'NYCW', 2, [2024, 2025]])
-    expect([Number(e.byYear[0].kg) / 1000, Number(e.byYear[1].kg) / 1000]).toEqual([expect.closeTo(700.0, 1), expect.closeTo(39.2, 1)])
+    expect([(Number(e.byYear[0].kg) / 1000).toFixed(3), Number(e.byYear[1].kg) / 1000]).toEqual(['700.012', expect.closeTo(39.2, 1)])
     expect(e.said).toBe('12 bills, 1,669,416 kWh of electricity, 23 Jan 2024 to 23 Jan 2025, at Holmes Towers. Scope 2 (location-based) for 2024 is now 700.0 t CO2e; for 2025, 39.2 t.')
     // The effect's figure is the one Site shows.
     expect(Number(ok(await call(ctx, 'GET', '/site')).emissions.scope2LocationKg) / 1000).toBeCloseTo(Number(e.byYear[0].kg) / 1000, 1)

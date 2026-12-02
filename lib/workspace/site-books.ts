@@ -18,6 +18,7 @@ import { facilityBenchmark } from '@/lib/checks/benchmarks'
 import type { ItacFact, ItacRecord, ItacStream } from './itac'
 import type { SiteBill } from '@/lib/checks/verdict'
 import { activityLines, inRange, meterConventions, type ActivityLine } from '@/lib/activity/bills'
+import { shareIn } from '@/lib/activity/split'
 import { money, toDb, type Money } from '@/lib/exact-money'
 
 type Conn = PoolConnection
@@ -70,6 +71,8 @@ export interface SiteBooks {
   region: string | null
   /** The utility bills whose service period touches the year (or dated in it, with none), for the check service (CHK-1). */
   periodBills: SiteBill[]
+  /** The year's cost of its bills, each line's share kept exact and the total rounded once, at the end. */
+  cost: string
 }
 
 /**
@@ -148,14 +151,15 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
   if (covered == null) return null
   const year = chosen ?? covered
   const from = `${year}-01-01`, to = `${year}-12-31`
-  // PER-2: the year's part of each bill line, by its service period split by days (lib/activity/split.ts): an amount to
-  // the cent and a quantity to six places, the last month taking what rounding left. A demand line's quantity is the
-  // bill's peak kW, which is not split: it is read whole in the month most of the bill's days fall in.
+  // PER-2: the year's part of each bill line, by its service period split by days (lib/activity/split.ts): an amount
+  // kept exact (its days in the year over its days), rounded to the cent only in each total shown; a quantity to six
+  // places. A demand line's quantity is the bill's peak kW, which is not split: it is read whole in the month most of
+  // the bill's days fall in.
   const lines = (await activityLines(conn as any, orgId, { from, to, metered: true })).filter((l) => !l.is_void)
   const inYear = (m: string) => inRange(m, from, to)
   const share = (l: ActivityLine) => {
     const months = l.months.filter((m) => inYear(m.month))
-    const amount = months.reduce((a, m) => a.plus(money(m.amount)!), money(0)!)
+    const amount = shareIn(l.amount, l.months, inYear)
     const quantity = l.quantity == null ? null
       : l.charge_type === 'demand' ? (inYear(l.main_month) ? money(l.quantity)! : null)
       : months.reduce((a, m) => a.plus(money(m.quantity!)!), money(0)!)
@@ -179,10 +183,13 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
     groups.set(`${service}|${charge}`, g)
   }
   const rows = [...groups.values()].sort((a, b) => (a.service === b.service ? (a.charge < b.charge ? -1 : 1) : a.service < b.service ? -1 : 1)).map((g) => ({
-    service_kind: g.service, charge_type: g.charge, amount: toDb(g.amount, 2)!, quantity: g.quantity ? toDb(g.quantity, 6) : null, unit: g.unit,
+    service_kind: g.service, charge_type: g.charge, exact: g.amount, amount: toDb(g.amount, 2)!, quantity: g.quantity ? toDb(g.quantity, 6) : null, unit: g.unit,
     bills: g.bills.size, what: [...g.heads].sort()[0] || null, src: g.src || null, kinds: g.heads.size,
   }))
   const bills = new Set(lines.map((l) => l.bill_id)).size
+  // The year's cost, rounded once at the end: each row is rounded on its own, so the rows can add up to a cent more or
+  // less than it (NYCHA 2024: $259,032.91, its three rows $259,032.92).
+  const cost = toDb(rows.reduce((t, r) => t.plus(r.exact), money(0)!), 2)!
   // Each charge type is its own row, named from its type and traced to its own bill lines (SITE-4); the streams the
   // what-ifs and the forecast price (EC, ED, EF, E2) add the same rows up, each cell listing every part it holds.
   const charges: SiteCharge[] = []
@@ -289,5 +296,5 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
       peers: await facilityBenchmark(conn as any, orgId, { facility_id: Number(fx.facility_id), from, to, production_hours: hours }),
     })
   }
-  return { year, facilities, bills: Number(bills), record, emissions, charges, demand, records, region: facility?.region_code ?? null, periodBills: await periodBills(conn, orgId, from, to) }
+  return { year, facilities, bills: Number(bills), record, emissions, charges, demand, records, region: facility?.region_code ?? null, periodBills: await periodBills(conn, orgId, from, to), cost }
 }
