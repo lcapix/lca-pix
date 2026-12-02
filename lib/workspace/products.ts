@@ -57,7 +57,9 @@ export function savedOrWhy(p: Product, asOf = today()): { res: ProductResult; wh
 }
 
 /** How many of a made part one use of it stands for (the engine multiplies the part's own result by it). */
-export function madeCount(i: { cost: string | null; kg: string | null; massKg: string | null; made?: ProductResult }): Decimal {
+export function madeCount(i: { cost: string | null; kg: string | null; massKg: string | null; made?: ProductResult; madeQuantity?: string | null }): Decimal {
+  // The engine states it (MOD-3: in the made part's own unit); the ratios below are for results saved before it did.
+  if (i.madeQuantity != null) return new Decimal(i.madeQuantity)
   const m = i.made!
   for (const [a, b] of [[i.massKg, m.massKg], [i.cost, m.cost], [i.kg, m.kg]] as const) if (a != null && new Decimal(b).gt(0)) return new Decimal(a).div(b)
   return new Decimal(0)
@@ -68,7 +70,9 @@ export function notCountedAll(res: ProductResult, under: string[] = [], scale = 
   const out: Array<{ label: string; why: string; under: string | null; massKg: string | null }> = []
   const add = (i: ProductResult['unallocated'][number]) => out.push({ label: i.label, why: i.notCounted.join('; '), under: under.length ? under.join(' > ') : null, massKg: i.massKg == null ? null : new Decimal(i.massKg).times(scale).toFixed() })
   for (const o of res.operations) for (const i of o.inputs) {
-    if (i.made) out.push(...notCountedAll(i.made, [...under, i.label], scale.times(madeCount(i))))
+    // A made part its recipe cannot use (a premix made per kg, used by the litre with no density) is named whole.
+    if (i.made && i.notCounted.length) add(i)
+    else if (i.made) out.push(...notCountedAll(i.made, [...under, i.label], scale.times(madeCount(i))))
     else if (i.notCounted.length) add(i)
   }
   for (const i of res.unallocated) if (i.notCounted.length) add(i)
@@ -107,7 +111,7 @@ export function productExplosion(p: Product, asOf = today()) {
   const plant = typeof p.answers?.sap_plant === 'string' ? p.answers.sap_plant : null
   return {
     rows, purchases: purchases.toFixed(), pieces: pieces.toFixed(), byQuantity: rows.filter((r) => r.byQuantity).length,
-    bom: recipe ? { version: recipe.version, validFrom: recipe.validFrom ?? null, baseQuantity: recipe.baseQuantity, plant, levels: depth(p.itemId, []) } : null,
+    bom: recipe ? { version: recipe.version, validFrom: recipe.validFrom ?? null, baseQuantity: recipe.baseQuantity, unit: recipe.unit ?? 'piece', plant, levels: depth(p.itemId, []) } : null,
   }
 }
 
@@ -239,17 +243,36 @@ export function consumes(p: Product, itemId: string, asOf = today()): boolean {
  * supplier's figure or a spend-based factor can go, item by item, with the products that use each.
  */
 export function boughtItems(ws: Workspace) {
-  const out = new Map<string, { id: string; name: string; category: string; products: string[]; price: DatedValue | null; factor: FactorValue | null }>()
+  const out = new Map<string, { id: string; name: string; category: string; products: string[]; price: DatedValue | null; factor: FactorValue | null; densityKgPerL: string | null; densitySource: string | null; weightKg: string | null; weightSource: string | null }>()
   for (const p of ws.products) {
     const m = latestModel(p)
     for (const it of Object.values(m.items)) {
       if (ws.library[it.id] || it.category === 'made' || it.category === 'labour' || it.id.startsWith('wc-') || !consumes(p, it.id)) continue
-      const row = out.get(it.id) ?? { id: it.id, name: it.name, category: it.category, products: [], price: it.prices[0] ?? null, factor: it.factors[0] ?? null }
+      const row = out.get(it.id) ?? { id: it.id, name: it.name, category: it.category, products: [], price: it.prices[0] ?? null, factor: it.factors[0] ?? null, densityKgPerL: it.densityKgPerL ?? null, densitySource: it.densitySource?.label ?? null, weightKg: it.weightKg ?? null, weightSource: it.weightSource?.label ?? null }
       if (!row.products.includes(p.name)) row.products.push(p.name)
       out.set(it.id, row)
     }
   }
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/**
+ * The made items the products hold (the products themselves and the parts made for them), with what one of each weighs
+ * by its own record: the mass check (MOD-7) weighs a product against it, so a wrong or missing one is stated here.
+ */
+export function madeItems(ws: Workspace) {
+  const out = new Map<string, { id: string; name: string; products: string[]; isProduct: boolean; densityKgPerL: string | null; densitySource: string | null; weightKg: string | null; weightSource: string | null }>()
+  for (const p of ws.products) {
+    const m = latestModel(p)
+    for (const it of Object.values(m.items)) {
+      if (it.category !== 'made') continue
+      const row = out.get(it.id) ?? { id: it.id, name: it.name, products: [], isProduct: false, densityKgPerL: it.densityKgPerL ?? null, densitySource: it.densitySource?.label ?? null, weightKg: it.weightKg ?? null, weightSource: it.weightSource?.label ?? null }
+      if (it.id === p.itemId) row.isProduct = true
+      if (!row.products.includes(p.name)) row.products.push(p.name)
+      out.set(it.id, row)
+    }
+  }
+  return [...out.values()].sort((a, b) => Number(b.isProduct) - Number(a.isProduct) || a.name.localeCompare(b.name))
 }
 
 /**
@@ -280,6 +303,84 @@ export function setSpendFactor(ws: Workspace, o: { itemId: string; naics: string
     touched.push(p.id)
   }
   return { factor, products: touched }
+}
+
+/** lb per US gallon in kg per litre, exactly: 0.45359237 kg / 3.785411784 L. */
+const LB_PER_GAL = new Decimal('0.45359237').div('3.785411784')
+/** The densest material there is (osmium) is 22.59 kg/L: anything above 23 is a unit slip, not a density. */
+const DENSEST = new Decimal(23)
+
+/**
+ * A density as a person states it, with where it comes from (MOD-2): kg per litre (g/mL and g/cm3 are the same), or lb
+ * per US gallon converted exactly. A range (an SDS's "1.27 to 1.29") is refused with a question: which value does the
+ * company use? It is never averaged. The item is a Library item or a bought item the products hold; every product using
+ * it takes it in a new version (as a price or a factor does).
+ */
+export function setDensity(ws: Workspace, o: { itemId: string; value: string; unit?: string; source: string; year?: string; url?: string }): { densityKgPerL: string; products: string[] } {
+  const raw = String(o.value ?? '').trim()
+  if (/\d\s*(to|-|–|—|\.\.)\s*\d/i.test(raw)) throw new WorkspaceError(`a density is one value, and ${raw} is a range: which value does the company use? (an SDS often gives a range; it is never averaged here)`)
+  let v: Decimal
+  try { v = new Decimal(raw) } catch { throw new WorkspaceError('a density is a number, such as 1.28') }
+  if (!v.isFinite() || v.lte(0)) throw new WorkspaceError('a density is more than zero')
+  const unit = String(o.unit ?? 'kg/L').trim().toLowerCase()
+  const perL = ['kg/l', 'g/ml', 'g/cm3'].includes(unit) ? v : unit === 'lb/gal' ? v.times(LB_PER_GAL) : null
+  if (!perL) throw new WorkspaceError('a density is in kg/L (the same as g/mL and g/cm3) or lb/gal (US gallons)')
+  if (perL.gt(DENSEST)) throw new WorkspaceError(`${perL.toDecimalPlaces(3).toFixed()} kg/L is denser than any material (osmium is 22.59): check the unit`)
+  if (!String(o.source ?? '').trim()) throw new WorkspaceError('a density needs where it comes from (an SDS, a datasheet, the formula sheet)')
+  if (o.year && !/^\d{4}$/.test(String(o.year).trim())) throw new WorkspaceError('the year is four digits')
+  const lib = ws.library[o.itemId]
+  const inProducts = ws.products.map((p) => latestModel(p).items[o.itemId]).find(Boolean)
+  const item = lib ?? inProducts
+  if (!item) throw new WorkspaceError(`no Library item or bought item ${o.itemId}`)
+  const said = unit === 'lb/gal' ? `${v.toFixed()} lb/gal, so ${perL.toDecimalPlaces(6).toFixed()} kg/L` : `${v.toFixed()} kg/L`
+  const source = { label: clip(`${o.source.trim()}: ${said}`, 255), kind: 'typed' as const, ...(o.url ? { url: String(o.url).slice(0, 500) } : {}), ...(o.year ? { year: Number(o.year) } : {}) }
+  const densityKgPerL = perL.toDecimalPlaces(6).toFixed()
+  // Every product using the item first: one with an open draft refuses it before anything is saved.
+  const using = ws.products.filter((p) => latestModel(p).items[o.itemId])
+  const open = using.find((p) => p.draft.length)
+  if (open) throw new WorkspaceError(`${open.name} has an open draft: save or discard it first`)
+  if (lib) Object.assign(lib, { densityKgPerL, densitySource: source })
+  for (const p of using) {
+    p.draft = [{ kind: 'item.density', itemId: o.itemId, densityKgPerL, source, note: `${item.name}: density ${said} (${o.source.trim()})` }]
+    saveDraft(p)
+  }
+  return { densityKgPerL, products: using.map((p) => p.id) }
+}
+
+const KG_PER: Record<string, Decimal> = { kg: new Decimal(1), g: new Decimal('0.001'), lb: new Decimal('0.45359237') }
+
+/**
+ * What one piece of an item weighs, stated with where it comes from (a scale, a drawing, a datasheet), like a density:
+ * the mass check (MOD-7) weighs pieces by it, and a wrong weight in the records (Odoo's demo puts 0.01 kg on everything)
+ * is corrected here. Saved at once: every product using the item takes it in a new version.
+ */
+export function setWeight(ws: Workspace, o: { itemId: string; value: string; unit?: string; source: string; year?: string; url?: string }): { weightKg: string; products: string[] } {
+  const raw = String(o.value ?? '').trim()
+  if (/\d\s*(to|-|–|—|\.\.)\s*\d/i.test(raw)) throw new WorkspaceError(`a weight is one value, and ${raw} is a range: which value does the company use?`)
+  let v: Decimal
+  try { v = new Decimal(raw) } catch { throw new WorkspaceError('a weight is a number, such as 0.25') }
+  if (!v.isFinite() || v.lte(0)) throw new WorkspaceError('a weight is more than zero')
+  const unit = String(o.unit ?? 'kg').trim().toLowerCase()
+  const per = KG_PER[unit]
+  if (!per) throw new WorkspaceError('a weight is in kg, g or lb')
+  if (!String(o.source ?? '').trim()) throw new WorkspaceError('a weight needs where it comes from (weighed on a scale, a drawing, a datasheet)')
+  if (o.year && !/^\d{4}$/.test(String(o.year).trim())) throw new WorkspaceError('the year is four digits')
+  const lib = ws.library[o.itemId]
+  const item = lib ?? ws.products.map((p) => latestModel(p).items[o.itemId]).find(Boolean)
+  if (!item) throw new WorkspaceError(`no Library item or bought item ${o.itemId}`)
+  const kg = v.times(per)
+  const said = unit === 'kg' ? `${v.toFixed()} kg a piece` : `${v.toFixed()} ${unit} a piece, so ${kg.toDecimalPlaces(6).toFixed()} kg`
+  const source = { label: clip(`${o.source.trim()}: ${said}`, 255), kind: 'typed' as const, ...(o.url ? { url: String(o.url).slice(0, 500) } : {}), ...(o.year ? { year: Number(o.year) } : {}) }
+  const weightKg = kg.toDecimalPlaces(6).toFixed()
+  const using = ws.products.filter((p) => latestModel(p).items[o.itemId])
+  const open = using.find((p) => p.draft.length)
+  if (open) throw new WorkspaceError(`${open.name} has an open draft: save or discard it first`)
+  if (lib) Object.assign(lib, { weightKg, weightSource: source })
+  for (const p of using) {
+    p.draft = [{ kind: 'item.weight', itemId: o.itemId, weightKg, source, note: `${item.name}: weight ${said} (${o.source.trim()})` }]
+    saveDraft(p)
+  }
+  return { weightKg, products: using.map((p) => p.id) }
 }
 
 /** A product started blank: a made item and an empty first recipe, built in the editor. */
@@ -411,7 +512,10 @@ export const editor = {
     if (typed != null && !(typed.isFinite() && typed.gte(0))) throw new WorkspaceError('a quantity is a number of zero or more')
     const at = inputAt(p, inputId)
     const stored = typed == null ? null : perOne ? typed.times(at.recipe.baseQuantity || '1').toFixed() : typed.toFixed()
-    return addChange(p, { kind: 'input.quantity', inputId, quantity: stored, note: `${at.input.label}: ${typed == null ? 'not known' : `${typed.toFixed()} ${at.input.unit}${perOne ? ` per ${p.name}` : ''}`}` })
+    // Per one of what the recipe makes, in its declared unit (MOD-2): "per L of Paint Purple", "per Bike R10".
+    const makes = at.model.items[at.recipe.itemId]?.name ?? p.name
+    const per = at.recipe.unit && !isPiece(at.recipe.unit) ? `${at.recipe.unit} of ${makes}` : makes
+    return addChange(p, { kind: 'input.quantity', inputId, quantity: stored, note: `${at.input.label}: ${typed == null ? 'not known' : `${typed.toFixed()} ${at.input.unit}${perOne ? ` per ${per}` : ''}`}` })
   },
   moveInput(p: Product, inputId: string, operationId: string) {
     const at = inputAt(p, inputId)

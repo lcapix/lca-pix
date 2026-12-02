@@ -7,10 +7,10 @@
  */
 import Decimal from 'decimal.js'
 import type { ProductResult } from '@/lib/model/types'
-import { fileState } from './files'
+import { fileState, linesLoaded } from './files'
 import { madeCount, productAnswer, savedOrWhy } from './products'
 import { siteAnswer } from './site'
-import type { Workspace, WsFile } from './types'
+import type { Product, Workspace, WsFile } from './types'
 
 const D = (x: Decimal.Value) => new Decimal(x)
 const SITE = 'Whole site'
@@ -127,6 +127,35 @@ export function coverageGrid(ws: Workspace) {
   }
 }
 
+// ── The company's own cost for a product (R2's item tie, MOD-7's gate) ────────
+
+/**
+ * What the records say one of each item costs: SAP's standard price per price unit (A_ProductValuation), by material
+ * and valuation area (SAP values stock per plant) and by the material alone (its first valuation); an export's stored
+ * cost by name.
+ */
+export function recordedCosts(ws: Workspace): Map<string, { cost: number; ref: string }> {
+  const recorded = new Map<string, { cost: number; ref: string }>()
+  // Only files whose lines this request loaded: SAP's item master runs to tens of megabytes, so the product screens do
+  // not load it and their gate leaves the tie to Ties, which does (lib/workspace/sql.ts linesFor).
+  for (const f of stated(ws, 'item_master')) if (linesLoaded(f)) for (const l of f.result.read.lines) {
+    if (f.result.read.values.sap_entity === 'A_ProductValuation') {
+      if (Number(l.fields.PriceUnitQty) > 0) {
+        const v = { cost: Number(new Decimal(String(l.fields.StandardPrice)).div(String(l.fields.PriceUnitQty))), ref: `${l.ref}, SAP standard price at valuation area ${String(l.fields.ValuationArea ?? '')}` }
+        recorded.set(`${l.fields.Product}@${l.fields.ValuationArea ?? ''}`, v)
+        if (!recorded.has(String(l.fields.Product))) recorded.set(String(l.fields.Product), v)
+      }
+    } else if (f.result.read.values.sap_entity == null) recorded.set(String(l.fields.name), { cost: Number(l.fields.unit_cost), ref: l.ref })
+  }
+  return recorded
+}
+
+/** A product's own recorded cost: at the plant whose BOM makes it, else by name, else by material. */
+export function recordedFor(recorded: Map<string, { cost: number; ref: string }>, p: Product): { cost: number; ref: string } | null {
+  const plant = typeof p.answers?.sap_plant === 'string' ? p.answers.sap_plant : null
+  return (plant ? recorded.get(`${p.itemId}@${plant}`) : undefined) ?? recorded.get(p.name) ?? recorded.get(p.itemId) ?? null
+}
+
 // ── R2: ties by item, centre and plant ─────────────────────────────────────
 
 export function ties(ws: Workspace) {
@@ -135,18 +164,7 @@ export function ties(ws: Workspace) {
   const logs = timeLogs(ws)
 
   // Item: what the records say one costs, against the model's roll.
-  const recorded = new Map<string, { cost: number; ref: string }>()
-  for (const f of stated(ws, 'item_master')) for (const l of f.result.read.lines) {
-    // SAP's standard price per price unit (A_ProductValuation), keyed by the material number; an export's stored cost by name.
-    if (f.result.read.values.sap_entity === 'A_ProductValuation') {
-      // By material and valuation area (SAP values stock per plant); the material alone is its first valuation.
-      if (Number(l.fields.PriceUnitQty) > 0) {
-        const v = { cost: Number(new Decimal(String(l.fields.StandardPrice)).div(String(l.fields.PriceUnitQty))), ref: `${l.ref}, SAP standard price at valuation area ${String(l.fields.ValuationArea ?? '')}` }
-        recorded.set(`${l.fields.Product}@${l.fields.ValuationArea ?? ''}`, v)
-        if (!recorded.has(String(l.fields.Product))) recorded.set(String(l.fields.Product), v)
-      }
-    } else if (f.result.read.values.sap_entity == null) recorded.set(String(l.fields.name), { cost: Number(l.fields.unit_cost), ref: l.ref })
-  }
+  const recorded = recordedCosts(ws)
   const site = ws.site.record ? siteAnswer(ws) : null
   // Prices carry 8 places: a remainder under half the last place shown is no difference.
   const gap = (a: Decimal, b: Decimal) => { const d = a.minus(b); return d.abs().lt('0.00005') ? '0.0000' : d.toFixed(4) }
@@ -154,8 +172,7 @@ export function ties(ws: Workspace) {
     const s = savedOrWhy(p)
     if (!s.res) return { item: p.name, model: null, recorded: null, notExplained: null, basis: `cannot be computed: ${s.why}` }
     const model = D(s.res.cost)
-    const plant = typeof p.answers?.sap_plant === 'string' ? p.answers.sap_plant : null
-    const r = (plant ? recorded.get(`${p.itemId}@${plant}`) : undefined) ?? recorded.get(p.name) ?? recorded.get(p.itemId)
+    const r = recordedFor(recorded, p)
     if (r) return { item: p.name, model: model.toFixed(4), recorded: D(r.cost).toFixed(4), notExplained: gap(D(r.cost), model), basis: `the item's stored cost (${r.ref}) against the model's roll` }
     if (p.unitsPerYear && site?.perUnit) return { item: p.name, model: model.toFixed(4), recorded: D(site.perUnit.paid.value).toFixed(4), notExplained: gap(D(site.perUnit.paid.value), model), basis: 'energy paid per unit in the site record against the model' }
     return { item: p.name, model: model.toFixed(4), recorded: null, notExplained: null, basis: 'no separate record of what one cost: the model\'s prices are the ones on its files' }

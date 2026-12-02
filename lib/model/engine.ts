@@ -88,6 +88,28 @@ export function convert(q: Dec, from: string, to: string, item: Item): Converted
     if (f && t) return { value: q.times(f.n).times(t.d).div(f.d.times(t.n)) }
     return { value: q.times(new D(String(direct.factor))) }
   }
+  const ff = unitFamily(from), tf = unitFamily(to)
+  // Litres and kilograms through the item's stated density (MOD-2); never guessed.
+  if ((ff === 'volume' && tf === 'mass') || (ff === 'mass' && tf === 'volume')) {
+    if (item.densityKgPerL == null) return { problem: `no density for ${item.name}: litres and kg cannot be converted`, question: `density:${item.id}` }
+    const d = new D(item.densityKgPerL)
+    if (d.lte(0)) return { problem: `the density stated for ${item.name} is not more than zero` }
+    if (ff === 'volume') {
+      const litres = convert(q, from, 'L', item)
+      return 'problem' in litres ? litres : convert(litres.value.times(d), 'kg', to, item)
+    }
+    const kg = convert(q, from, 'kg', item)
+    return 'problem' in kg ? kg : convert(kg.value.div(d), 'L', to, item)
+  }
+  // A mass or a volume in pieces, by the weight of one piece (a made part costed per piece and used by the kg).
+  if ((ff === 'mass' || ff === 'volume') && (isPiece(to) || isPack(to))) {
+    if (item.weightKg == null || !new D(item.weightKg).gt(0)) return { problem: `weight per piece of ${item.name} unknown`, question: `weight:${item.id}` }
+    const kg = convert(q, from, 'kg', item)
+    if ('problem' in kg) return kg
+    const pieces = kg.value.div(new D(item.weightKg))
+    if (isPiece(to)) return { value: pieces }
+    return item.perPurchase == null ? { problem: `pieces per pack of ${item.name} unknown`, question: `pack:${item.id}` } : { value: pieces.div(new D(item.perPurchase)) }
+  }
   if (!isPack(from) && !isPiece(from)) return { problem: `${from} cannot be expressed in ${to}` }
   const packUnknown: Converted = { problem: `pieces per pack of ${item.name} unknown`, question: `pack:${item.id}` }
   let pieces: Dec
@@ -97,11 +119,9 @@ export function convert(q: Dec, from: string, to: string, item: Item): Converted
   } else pieces = q
   if (isPiece(to)) return { value: pieces }
   if (isPack(to)) return item.perPurchase == null ? packUnknown : { value: pieces.div(new D(item.perPurchase)) }
-  if (unitFamily(to) === 'mass') {
+  if (tf === 'mass' || tf === 'volume') {
     if (item.weightKg == null) return { problem: `weight per piece of ${item.name} unknown`, question: `weight:${item.id}` }
-    const toKg = convertQuantity(1, 'kg', to)
-    if (!toKg) return { problem: `cannot express kg in ${to}` }
-    return { value: pieces.times(new D(item.weightKg)).times(new D(String(toKg.factor))) }
+    return convert(pieces.times(new D(item.weightKg)), 'kg', to, item)
   }
   return { problem: `${from} cannot be expressed in ${to}` }
 }
@@ -155,6 +175,12 @@ export function applyChanges(model: Model, changes: Change[]): Model {
     } else if (c.kind === 'operation.update') {
       Object.assign(findOp(c.operationId), c.patch)
       for (const r of Object.values(m.recipes)) r.operations.sort((a, b) => a.seq - b.seq)
+    } else if (c.kind === 'item.density') {
+      const it = m.items[c.itemId]
+      if (it) Object.assign(it, { densityKgPerL: c.densityKgPerL, densitySource: c.source })
+    } else if (c.kind === 'item.weight') {
+      const it = m.items[c.itemId]
+      if (it) Object.assign(it, { weightKg: c.weightKg, weightSource: c.source })
     } else if (c.kind === 'operation.remove') {
       for (const r of Object.values(m.recipes)) {
         const i = r.operations.findIndex((o) => o.id === c.operationId)
@@ -189,6 +215,24 @@ function isMade(model: Model, item: Item): boolean {
 
 function fmt(d: Dec, places = 8): string {
   return d.toDecimalPlaces(places).toFixed()
+}
+
+/**
+ * What one of an item's declared unit weighs by its own record: a mass unit by the unit table, a volume by the item's
+ * density, a piece by its weight. Null when no record says (MOD-7 then cannot check it).
+ */
+export function ownMass(item: Item, unit: string): { kg: Dec; from: string } | null {
+  const fam = unitFamily(unit)
+  if (fam === 'mass') {
+    const c = convert(new D(1), unit, 'kg', item)
+    return 'problem' in c ? null : { kg: c.value, from: `1 ${unit} is ${fmt(c.value, 6)} kg` }
+  }
+  if (fam === 'volume') {
+    const c = convert(new D(1), unit, 'kg', item)
+    return 'problem' in c ? null : { kg: c.value, from: `density ${item.densityKgPerL} kg/L (${item.densitySource?.label ?? 'not stated'})` }
+  }
+  if (isPiece(unit) && item.weightKg != null && new D(item.weightKg).gt(0)) return { kg: new D(item.weightKg), from: `weight ${item.weightKg} kg a piece (${item.weightSource?.label ?? 'not stated'})` }
+  return null
 }
 
 /** What one input adds to its recipe's totals. */
@@ -241,20 +285,23 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
 
     if (isMade(model, item)) {
       // A made component: its own recipe version in force on the date, per one of it, times how many are consumed.
-      const sub = evaluateRecipe(model, recipeFor(model, item.id, asOf), asOf, [...path, recipe.id])
+      const subRecipe = recipeFor(model, item.id, asOf)
+      const sub = evaluateRecipe(model, subRecipe, asOf, [...path, recipe.id])
       res.made = sub
       c.questions.push(...sub.questions)
-      const n = convert(q, input.unit, 'piece', item)
+      // In the made part's own declared unit (MOD-3): a premix made per kg and used by the litre goes through its density.
+      const n = convert(q, input.unit, subRecipe.unit ?? 'piece', item)
       if ('problem' in n) {
         res.notCounted.push(n.problem)
         if (n.question) ask(n.question)
       } else {
+        res.madeQuantity = fmt(n.value)
         c.cost = n.value.times(sub.cost)
         c.kg = n.value.times(sub.kg)
         c.mass = n.value.times(sub.massKg)
         for (const rule of RULE_ORDER) c.byRule[rule] = n.value.times(sub.kgByRule[rule])
         for (const [k, v] of Object.entries(sub.costByCategory)) c.byCategory[k] = n.value.times(v)
-        parts.push(`${fmt(n.value, 6)} x ${item.name} (made: $${fmt(new D(sub.cost), 4)}, ${fmt(new D(sub.kg), 4)} kg each)`)
+        parts.push(`${fmt(n.value, 6)} ${sub.unit} x ${item.name} (made: $${fmt(new D(sub.cost), 4)}, ${fmt(new D(sub.kg), 4)} kg CO2e per ${sub.unit})`)
       }
     } else {
       const price = priceOf(item, asOf)
@@ -341,9 +388,13 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
     return res
   })
 
+  const own = ownMass(model.items[recipe.itemId], recipe.unit ?? 'piece')
   return {
     recipeId: recipe.id,
     itemId: recipe.itemId,
+    unit: recipe.unit ?? 'piece',
+    ownMassKg: own ? fmt(own.kg) : null,
+    ownMassFrom: own?.from ?? null,
     asOf,
     cost: fmt(operations.reduce((a, o) => a.plus(o.cost), ZERO)),
     kg: fmt(operations.reduce((a, o) => a.plus(o.kg), ZERO)),
@@ -423,7 +474,7 @@ export function explode(model: Model, itemId: string, asOf: string): Explosion {
       const q = new D(i.quantity).times(per)
       const item = model.items[i.itemId]
       if (isMade(model, item) && !unallocated) {
-        const n = convert(q, i.unit, 'piece', item)
+        const n = convert(q, i.unit, recipeFor(model, item.id, asOf).unit ?? 'piece', item)
         if ('problem' in n) throw new ModelError(n.problem)
         walk(item.id, n.value, [...path, r.id])
       } else add(i.itemId, q, i.unit, unallocated)

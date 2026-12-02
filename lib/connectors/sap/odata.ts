@@ -130,7 +130,7 @@ export function sapUnit(u: unknown): string {
   const s = String(u ?? '').trim().toUpperCase()
   return ({
     PC: 'piece', ST: 'piece', EA: 'piece', PCE: 'piece', C62: 'piece', KG: 'kg', KGM: 'kg', G: 'g', GRM: 'g', T: 't', TO: 't', TNE: 't',
-    M: 'm', MTR: 'm', L: 'L', LTR: 'L', MIN: 'min', H: 'h', HR: 'h', HUR: 'h', KWH: 'kWh', KWT: 'kW',
+    M: 'm', MTR: 'm', L: 'L', LTR: 'L', ML: 'mL', MLT: 'mL', CCM: 'cm3', GAL: 'gal', LB: 'lb', MIN: 'min', H: 'h', HR: 'h', HUR: 'h', KWH: 'kWh', KWT: 'kW',
   } as Record<string, string>)[s] ?? (s.toLowerCase() || 'piece')
 }
 

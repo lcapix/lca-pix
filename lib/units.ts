@@ -80,6 +80,7 @@ const UNITS: Record<string, UnitDef> = {
   liter:{ canonical: 'L',   family: 'volume', toBase: 0.001 },
   litre:{ canonical: 'L',   family: 'volume', toBase: 0.001 },
   ml:   { canonical: 'mL',  family: 'volume', toBase: 1e-6 },
+  cm3:  { canonical: 'cm3', family: 'volume', toBase: 1e-6 },
   gal:  { canonical: 'gal', family: 'volume', toBase: 0.003785411784 },
   tgal: { canonical: 'Tgal', family: 'volume', toBase: 3.785411784 },
   // Natural-gas volumes in cubic feet (1 ft3 = 0.3048^3 m3 = 0.028316846592 m3).

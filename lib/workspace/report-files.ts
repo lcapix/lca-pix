@@ -26,7 +26,7 @@ export function productReportPdf(r: Report): Promise<Buffer> {
   }
   doc.font('Helvetica-Bold').fontSize(18).fillColor('#1d2a22').text(ascii(r.title))
   doc.font('Helvetica').fontSize(9).fillColor('#5b6b61').text(ascii(`Version ${r.product.version}, figures as of ${r.product.asOf}. ${r.review}`))
-  doc.moveDown(0.6).font('Helvetica-Bold').fontSize(14).fillColor('#1d2a22').text(ascii(`${new Decimal(r.impact.kg).toFixed(3)} kg CO2e and $${new Decimal(r.impact.cost).toFixed(4)} per piece; mass ${new Decimal(r.impact.massKg).toFixed(3)} kg`))
+  doc.moveDown(0.6).font('Helvetica-Bold').fontSize(14).fillColor('#1d2a22').text(ascii(`${new Decimal(r.impact.kg).toFixed(3)} kg CO2e and $${new Decimal(r.impact.cost).toFixed(4)} per ${r.impact.unit}; mass ${new Decimal(r.impact.massKg).toFixed(3)} kg`))
   doc.fillColor('#1d2a22')
   h('1. Goal and scope')
   const gs = r.goalAndScope
@@ -52,7 +52,7 @@ export async function productReportPptx(r: Report): Promise<Buffer> {
   const cell = (t: unknown) => ({ text: String(t ?? ''), options: { fontSize: 10, fontFace: 'Arial' } })
   const s1 = pptx.addSlide(); title(s1, r.title)
   s1.addText(`${new Decimal(r.impact.kg).toFixed(3)} kg CO2e`, { x: 0.6, y: 1.6, w: 6, h: 1.2, fontSize: 40, bold: true, color: '2E6B4A', fontFace: 'Arial' })
-  s1.addText(`$${new Decimal(r.impact.cost).toFixed(4)} per piece`, { x: 6.8, y: 1.6, w: 6, h: 1.2, fontSize: 40, bold: true, color: 'A0522D', fontFace: 'Arial' })
+  s1.addText(`$${new Decimal(r.impact.cost).toFixed(4)} per ${r.impact.unit}`, { x: 6.8, y: 1.6, w: 6, h: 1.2, fontSize: 40, bold: true, color: 'A0522D', fontFace: 'Arial' })
   s1.addText(`Version ${r.product.version}, as of ${r.product.asOf}. ${r.review}`, { x: 0.6, y: 3.2, w: 12.1, h: 1, fontSize: 12, color: '5B6B61', fontFace: 'Arial' })
   const s2 = pptx.addSlide(); title(s2, 'Where the carbon comes from')
   s2.addTable([[cell('Operation'), cell('kg CO2e'), cell('Share %')], ...r.interpretation.contributions.map((c) => [cell(c.operation), cell(c.kg), cell(c.share ?? '')])], { x: 0.6, y: 1.4, w: 12.1, colW: [7.1, 2.5, 2.5], border: { type: 'solid', color: 'CFD8D2', pt: 0.5 } })

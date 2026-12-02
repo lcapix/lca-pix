@@ -93,13 +93,14 @@ const sourceOf = (label: string, kind: Source['kind'], url: string | null, year:
   label, kind, ...(url ? { url } : {}), ...(year != null ? { year: Number(year) } : {}),
 })
 /** A dated value as content, to tell what a change added or removed. */
-const valueKey = (v: DatedValue & { rule?: string }) =>
-  [num(v.value), v.perUnit, v.validFrom ?? '', v.validTo ?? '', v.source.label, v.source.kind, v.source.url ?? '', v.source.year ?? '', v.rule ?? ''].join('|')
+const valueKey = (v: DatedValue & { rule?: string; region?: string | null }) =>
+  [num(v.value), v.perUnit, v.validFrom ?? '', v.validTo ?? '', v.source.label, v.source.kind, v.source.url ?? '', v.source.year ?? '', v.rule ?? '', v.region ?? ''].join('|')
 const scalarsKey = (i: Item) =>
-  JSON.stringify([i.name, i.category, i.perPurchase === undefined ? 'unset' : num(i.perPurchase), num(i.weightKg ?? null), i.weightSource ?? null, nn(i.material) ?? null, i.recipeId ?? null])
+  JSON.stringify([i.name, i.category, i.perPurchase === undefined ? 'unset' : num(i.perPurchase), num(i.weightKg ?? null), i.weightSource ?? null, nn(i.material) ?? null, i.recipeId ?? null,
+    num(i.densityKgPerL ?? null), i.densitySource ?? null])
 /** A recipe's content: its structure, not its label or dates (those are the store's). */
 const recipeKey = (r: Recipe) =>
-  JSON.stringify([num(r.baseQuantity), r.operations.map((o) => [o.id, o.seq, o.name, o.workCentre ?? null, o.group ?? null, o.outputs ?? null, o.remark ?? null, o.inputs.map(inputKey)]), r.unallocated.map(inputKey)])
+  JSON.stringify([num(r.baseQuantity), r.unit ?? 'piece', r.operations.map((o) => [o.id, o.seq, o.name, o.workCentre ?? null, o.group ?? null, o.outputs ?? null, o.remark ?? null, o.inputs.map(inputKey)]), r.unallocated.map(inputKey)])
 const inputKey = (i: Input) => [i.id, i.itemId, i.label, i.kind, num(i.quantity), i.unit, i.source, i.placed ?? null]
 
 const KIND_DOC: Record<string, string> = { utility_bill: 'utility_bill', bank_statement: 'bank_statement', waste_manifest: 'manifest' }
@@ -155,6 +156,7 @@ async function loadItems(conn: Conn, orgId: number): Promise<ItemsLoaded> {
       ...(r.weight_source ? { weightSource: sourceOf(r.weight_source, r.weight_source_kind ?? 'published', r.weight_source_url, r.weight_source_year) } : {}),
       ...(r.material != null ? { material: r.material } : {}),
       ...(r.recipe_key ? { recipeId: r.recipe_key } : {}),
+      ...(r.density_kg_per_l != null ? { densityKgPerL: num(r.density_kg_per_l), densitySource: sourceOf(r.density_source, r.density_source_kind ?? 'published', r.density_source_url, r.density_source_year) } : {}),
       prices: [], factors: [],
     }
     const meta: ItemRow = { itemId: Number(r.item_id), scalars: '', prices: [], factors: [] }
@@ -177,7 +179,7 @@ async function loadItems(conn: Conn, orgId: number): Promise<ItemsLoaded> {
   for (const f of await q(
     conn,
     `SELECT l.link_id, l.item_id, l.rule, l.source_kind, l.source_year, (l.created_at AT TIME ZONE 'UTC')::date::text AS created_on,
-            g.factor_id, g.co2e_kg, g.unit, g.valid_from::text AS vf, g.valid_to::text AS vt, g.source, g.source_url
+            g.factor_id, g.co2e_kg, g.unit, g.valid_from::text AS vf, g.valid_to::text AS vt, g.source, g.source_url, g.region_code
        FROM item_factors l JOIN ghg_factors g ON g.factor_id = l.factor_id AND g.org_id = l.org_id
        JOIN stock_items s ON s.item_id = l.item_id AND s.org_id = l.org_id
       WHERE l.org_id = ? AND s.item_key IS NOT NULL ORDER BY l.link_id`,
@@ -187,7 +189,7 @@ async function loadItems(conn: Conn, orgId: number): Promise<ItemsLoaded> {
     if (!at) continue
     const from = f.vf === OPEN_START ? null : f.vf
     const v: FactorValue = {
-      value: num(f.co2e_kg)!, perUnit: f.unit, rule: f.rule, validFrom: from, validTo: f.vt,
+      value: num(f.co2e_kg)!, perUnit: f.unit, rule: f.rule, validFrom: from, validTo: f.vt, ...(f.region_code ? { region: f.region_code } : {}),
       source: sourceOf(f.source, f.source_kind ?? (f.rule === 'proxy' ? 'proxy' : 'published'), f.source_url, f.source_year),
     }
     at.item.factors.push(v)
@@ -277,7 +279,7 @@ function productModel(key: string, items: ItemsLoaded, recipes: RecipesLoaded, o
     const recipe: Recipe = {
       id, itemId: local(pick.item_key), version: String(pick.source).replace(/^recipe version /, ''),
       ...(pick.vf ? { validFrom: pick.vf } : {}), ...(pick.vt ? { validTo: pick.vt } : {}),
-      baseQuantity: num(pick.base_quantity)!, operations, unallocated: ins.filter((i) => i.operation_id == null).map(toInput),
+      baseQuantity: num(pick.base_quantity)!, ...(pick.base_unit && pick.base_unit !== 'piece' ? { unit: pick.base_unit } : {}), operations, unallocated: ins.filter((i) => i.operation_id == null).map(toInput),
     }
     model.recipes[id] = recipe
     metaRecipes.set(id, { recipeId: Number(pick.recipe_id), content: recipeKey(recipe), createdOn: pick.created_on, from: pick.vf })
@@ -498,6 +500,9 @@ function changeRow(c: Change): Record<string, unknown> {
       return row
     }
     case 'operation.remove': return { operation_ref: c.operationId }
+    // A density is stated on the Library and saved at once (every product using the item takes it in a new version).
+    case 'item.density': throw new WorkspaceError('a density is stated on the Library and saved at once, never kept in a draft')
+    case 'item.weight': throw new WorkspaceError('a weight is stated on the Library and saved at once, never kept in a draft')
   }
 }
 const CHANGE_COLUMNS = [
@@ -527,6 +532,10 @@ function itemCols(item: Item) {
     item.name.slice(0, 200), item.code ? item.code.slice(0, 60) : null, stockUnit(item), pack ? 'pack' : null, pack, state, item.category,
     item.weightKg ?? null, item.weightKg != null ? (ws?.label ?? 'not stated').slice(0, 500) : null, item.weightKg != null && ws ? ws.kind : null,
     item.weightKg != null ? ws?.url ?? null : null, item.weightKg != null ? ws?.year ?? null : null, item.material ?? null, item.recipeId ?? null,
+    // MOD-2: the density with where it comes from (a density is never kept without one).
+    item.densityKgPerL ?? null, item.densityKgPerL != null ? clip(item.densitySource?.label ?? 'not stated', 500) : null,
+    item.densityKgPerL != null ? item.densitySource?.kind ?? null : null, item.densityKgPerL != null ? item.densitySource?.url?.slice(0, 500) ?? null : null,
+    item.densityKgPerL != null ? item.densitySource?.year ?? null : null,
   ]
 }
 
@@ -534,8 +543,9 @@ async function insertItem(conn: Conn, orgId: number, key: string, item: Item, li
   const id = await ins(
     conn,
     `INSERT INTO stock_items (org_id, item_name, sku, stock_unit, purchase_unit, stock_per_purchase, per_purchase_state, category, weight_kg, weight_source,
-                              weight_source_kind, weight_source_url, weight_source_year, material, recipe_key, stocked, item_key, library)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, ?, ?)`,
+                              weight_source_kind, weight_source_url, weight_source_year, material, recipe_key,
+                              density_kg_per_l, density_source, density_source_kind, density_source_url, density_source_year, stocked, item_key, library)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, ?, ?)`,
     [orgId, ...itemCols(item), key.slice(0, 200), library],
   )
   for (const p of item.prices) await insertPrice(conn, orgId, id, p, p.validFrom ?? null)
@@ -554,9 +564,9 @@ async function insertFactor(conn: Conn, orgId: number, itemId: number, item: Ite
   const [scope, cat] = scopeOf(item, f)
   const factorId = await ins(
     conn,
-    `INSERT INTO ghg_factors (org_id, activity, scope, scope3_category, unit, co2e_kg, valid_from, valid_to, source, source_url, factor_set)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, `i${itemId}f${Number(c) + n}`.slice(0, 20), scope, cat, f.perUnit.slice(0, 20), f.value, from ?? OPEN_START, f.validTo ?? null, clip(f.source.label, 255), f.source.url?.slice(0, 500) ?? null, clip(f.source.label, 120)],
+    `INSERT INTO ghg_factors (org_id, activity, scope, scope3_category, unit, co2e_kg, valid_from, valid_to, source, source_url, factor_set, region_code)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [orgId, `i${itemId}f${Number(c) + n}`.slice(0, 20), scope, cat, f.perUnit.slice(0, 20), f.value, from ?? OPEN_START, f.validTo ?? null, clip(f.source.label, 255), f.source.url?.slice(0, 500) ?? null, clip(f.source.label, 120), f.region?.slice(0, 20) ?? null],
   )
   await conn.query(`INSERT INTO item_factors (org_id, item_id, factor_id, rule, source_kind, source_year) VALUES (?, ?, ?, ?, ?, ?)`, [orgId, itemId, factorId, f.rule, f.source.kind, f.source.year ?? null])
 }
@@ -581,7 +591,8 @@ async function writeItem(conn: Conn, orgId: number, meta: ItemRow, item: Item, d
   if (scalarsKey(item) !== meta.scalars) {
     await conn.query(
       `UPDATE stock_items SET item_name = ?, sku = ?, stock_unit = ?, purchase_unit = ?, stock_per_purchase = ?, per_purchase_state = ?, category = ?, weight_kg = ?,
-              weight_source = ?, weight_source_kind = ?, weight_source_url = ?, weight_source_year = ?, material = ?, recipe_key = ? WHERE org_id = ? AND item_id = ?`,
+              weight_source = ?, weight_source_kind = ?, weight_source_url = ?, weight_source_year = ?, material = ?, recipe_key = ?,
+              density_kg_per_l = ?, density_source = ?, density_source_kind = ?, density_source_url = ?, density_source_year = ? WHERE org_id = ? AND item_id = ?`,
       [...itemCols(item), orgId, meta.itemId],
     )
   }
@@ -650,8 +661,8 @@ async function insertRecipe(conn: Conn, orgId: number, itemId: number, r: Recipe
   while ((await q(conn, `SELECT 1 AS ok FROM recipes WHERE org_id = ? AND item_id = ? AND version = ?`, [orgId, itemId, label])).length) label = `${r.version.slice(0, 40)} (${day}${n > 2 ? ` ${n}` : ''})`, n++
   const recipeId = await ins(
     conn,
-    `INSERT INTO recipes (org_id, item_id, version, valid_from, valid_to, base_quantity, source, recipe_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, itemId, label, from, r.validTo ?? null, r.baseQuantity, `recipe version ${r.version}`.slice(0, 255), r.id.slice(0, 200)],
+    `INSERT INTO recipes (org_id, item_id, version, valid_from, valid_to, base_quantity, base_unit, source, recipe_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [orgId, itemId, label, from, r.validTo ?? null, r.baseQuantity, (r.unit ?? 'piece').slice(0, 20), `recipe version ${r.version}`.slice(0, 255), r.id.slice(0, 200)],
   )
   await writeRecipeBody(conn, orgId, recipeId, r, itemIds)
   return recipeId
@@ -681,7 +692,7 @@ async function writeModel(conn: Conn, orgId: number, key: string, model: Model, 
     if (row.createdOn === day || (row.from && row.from >= day)) {
       await conn.query(`DELETE FROM recipe_inputs WHERE org_id = ? AND recipe_id = ?`, [orgId, row.recipeId])
       await conn.query(`DELETE FROM operations WHERE org_id = ? AND recipe_id = ?`, [orgId, row.recipeId])
-      await conn.query(`UPDATE recipes SET base_quantity = ?, valid_to = ? WHERE org_id = ? AND recipe_id = ?`, [r.baseQuantity, r.validTo ?? null, orgId, row.recipeId])
+      await conn.query(`UPDATE recipes SET base_quantity = ?, base_unit = ?, valid_to = ? WHERE org_id = ? AND recipe_id = ?`, [r.baseQuantity, (r.unit ?? 'piece').slice(0, 20), r.validTo ?? null, orgId, row.recipeId])
       await writeRecipeBody(conn, orgId, row.recipeId, r, itemIds)
     } else {
       await conn.query(`UPDATE recipes SET valid_to = ? WHERE org_id = ? AND recipe_id = ?`, [dayBefore(day), orgId, row.recipeId])

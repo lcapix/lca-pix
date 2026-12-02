@@ -11,11 +11,12 @@ import { hotspots, howSure } from './insight'
 import { addFile, answerFile, fileById, fileState, lineCount, WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
 import { planAnswer, setStatus } from './plan'
-import { attachDocumentFactor, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveDraft, today, productsFromSap, setLibraryPrice, addLibraryItem, setSpendFactor, boughtItems } from './products'
+import { attachDocumentFactor, setDensity, setWeight, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveDraft, today, productsFromSap, setLibraryPrice, addLibraryItem, setSpendFactor, boughtItems } from './products'
 import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated, reportNeeds } from './reports'
 import { productReportPdf, productReportPptx } from './report-files'
 import { siteAnswer, siteWhatIf } from './site'
-import { coverageGrid, ties } from './records'
+import { coverageGrid, recordedCosts, recordedFor, ties } from './records'
+import { plausibility, productPlausibility } from './plausibility'
 import type { WorkspaceStore } from './store'
 import type { PlanStatus, Workspace, WsFile } from './types'
 import { BooksError } from '@/lib/ledger/books'
@@ -64,27 +65,35 @@ export function productDetail(ws: Workspace, id: string, asOf = today()) {
     // What the SAP build said about this product's records (MOD-1: copies counted once, BOMs flagged), for the Recipe tab.
     product: { id: p.id, name: p.name, code: model.items[p.itemId]?.code ?? null, notes: Array.isArray(p.answers?.sap_notes) ? (p.answers.sap_notes as string[]) : [], itemId: p.itemId, files: p.files.map((f) => ({ id: f, name: fileById(ws, f).name })), unitsPerYear: p.unitsPerYear ?? null, positions: p.positions, draft: p.draft.map((c) => c.note), revision: p.revision ?? 0 },
     question: `What does one ${p.name} cost and emit, and why?`,
+    // MOD-7: the gate on the saved version (the header's numbers), and on the draft while there is one, so an edit
+    // that fixes a unit is seen to pass before it is saved.
+    check: productPlausibility(ws, p, answer.saved),
+    draftCheck: answer.draft ? plausibility(answer.draft, model, p.name, recordedFor(recordedCosts(ws), p)) : null,
     answer, notCounted: notCountedAll(shown), hotspots: hotspots(shown), howSure: howSure(answer.saved), canvas: productTree(p.name, shown), model, recipeId: model.items[p.itemId].recipeId, versions,
     explosion: (() => { try { return productExplosion(p, asOf) } catch { return null } })(),
     library: Object.values(ws.library).map((i) => ({ id: i.id, name: i.name, category: i.category, unit: i.prices[0]?.perUnit ?? i.factors[0]?.perUnit ?? null })),
   }
 }
 
-function productRow(ws: Workspace, id: string) {
+function productRow(ws: Workspace, id: string, recorded = recordedCosts(ws)) {
   const p = productById(ws, id)
   // The company's own code for the product (ID-4): its sheet's reference or SAP's material number; null when none is given.
   const code = p.versions[p.versions.length - 1]?.model.items[p.itemId]?.code ?? null
   try {
     const a = productAnswer(p)
-    return { id: p.id, name: p.name, code, version: p.versions.length, cost: a.saved.cost, kg: a.saved.kg, massKg: a.saved.massKg, notCounted: notCountedAll(a.saved).length, draft: p.draft.length > 0 }
+    // MOD-7: a product whose mass check fails shows no number in the list; the check says why in plain words.
+    const g = productPlausibility(ws, p, a.saved, recorded)
+    const check = { status: g.mass.status, said: g.mass.said, warnings: g.warnings.length }
+    return { id: p.id, name: p.name, code, unit: a.saved.unit, version: p.versions.length, cost: g.showNumber ? a.saved.cost : null, kg: g.showNumber ? a.saved.kg : null, massKg: a.saved.massKg, check, notCounted: notCountedAll(a.saved).length, draft: p.draft.length > 0 }
   } catch (e) {
-    return { id: p.id, name: p.name, code, version: p.versions.length, cost: null, kg: null, massKg: null, notCounted: 0, draft: p.draft.length > 0, error: (e as Error).message }
+    return { id: p.id, name: p.name, code, unit: null, version: p.versions.length, cost: null, kg: null, massKg: null, check: null, notCounted: 0, draft: p.draft.length > 0, error: (e as Error).message }
   }
 }
+const productRows = (ws: Workspace, ps = ws.products) => { const rec = recordedCosts(ws); return ps.map((p) => productRow(ws, p.id, rec)) }
 
 export function summary(ws: Workspace) {
   return {
-    company: ws.company, files: ws.files.map((f) => fileRow(f, productNames(ws))), products: ws.products.map((p) => productRow(ws, p.id)),
+    company: ws.company, files: ws.files.map((f) => fileRow(f, productNames(ws))), products: productRows(ws),
     site: ws.site.record ? { plant: ws.site.record.plant.id, year: ws.site.year ?? null, file: ws.site.itacFile ?? null } : null,
     needsYou: ws.files.filter((f) => fileState(f) === 'needs you').length,
   }
@@ -139,7 +148,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
 
   // ── Library ──
   if (a === 'library') {
-    if (!b && GET) return ok({ items: Object.values(ws.library), bought: boughtItems(ws), classFactors: ws.classFactors })
+    if (!b && GET) return ok({ items: Object.values(ws.library), bought: boughtItems(ws), made: madeItems(ws), classFactors: ws.classFactors })
     if (b === 'items' && POST) return ok({ item: addLibraryItem(ws, { name: String(body.name ?? ''), category: body.category ? String(body.category) : undefined }) }, true)
     if (b === 'price' && POST) {
       const r = setLibraryPrice(ws, { itemId: String(body.itemId), value: String(body.value ?? ''), perUnit: String(body.perUnit ?? ''), source: String(body.source ?? ''), validFrom: body.validFrom ? String(body.validFrom) : undefined })
@@ -153,6 +162,12 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       if (!sf) return fail(400, `NAICS ${naics} is not in EPA's Supply Chain GHG Emission Factors v1.3`)
       return ok(setSpendFactor(ws, { itemId: String(body.itemId ?? ''), ...sf }), true)
     }
+    if (b === 'density' && POST) {
+      return ok(setDensity(ws, { itemId: String(body.itemId ?? ''), value: String(body.value ?? ''), unit: body.unit ? String(body.unit) : undefined, source: String(body.source ?? ''), year: body.year ? String(body.year) : undefined, url: body.url ? String(body.url) : undefined }), true)
+    }
+    if (b === 'weight' && POST) {
+      return ok(setWeight(ws, { itemId: String(body.itemId ?? ''), value: String(body.value ?? ''), unit: body.unit ? String(body.unit) : undefined, source: String(body.source ?? ''), year: body.year ? String(body.year) : undefined, url: body.url ? String(body.url) : undefined }), true)
+    }
     if (b === 'factor' && POST) {
       const r = attachDocumentFactor(ws, { fileId: String(body.fileId), figure: String(body.figure), itemId: String(body.itemId) })
       return ok(r, true)
@@ -161,14 +176,14 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
 
   // ── Products ──
   if (a === 'products') {
-    if (!b && GET) return ok({ question: 'What do our products cost and emit?', products: ws.products.map((p) => productRow(ws, p.id)) })
+    if (!b && GET) return ok({ question: 'What do our products cost and emit?', products: productRows(ws) })
     if (!b && POST) {
       const from = String(body.from ?? '')
       if (from === 'parts-list') { const p = productFromPartsList(ws, { listFileId: String(body.listFileId), specsFileId: body.specsFileId ? String(body.specsFileId) : undefined, name: String(body.name || 'New product') }); return ok({ products: [productRow(ws, p.id)] }, true) }
-      if (from === 'odoo') { const ps = productsFromOdoo(ws, body); return ok({ products: ps.map((p) => productRow(ws, p.id)) }, true) }
+      if (from === 'odoo') { const ps = productsFromOdoo(ws, body); return ok({ products: productRows(ws, ps) }, true) }
       if (from === 'blank') { const p = newProduct(ws, { name: String(body.name || 'New product') }); return ok({ products: [productRow(ws, p.id)] }, true) }
       if (from === 'site') { const p = productFromSite(ws); return ok({ products: [productRow(ws, p.id)] }, true) }
-      if (from === 'sap') { const ps = productsFromSap(ws, { files: (body.files ?? []).map(String) }); return ok({ products: ps.map((p) => productRow(ws, p.id)) }, true) }
+      if (from === 'sap') { const ps = productsFromSap(ws, { files: (body.files ?? []).map(String) }); return ok({ products: productRows(ws, ps) }, true) }
       return fail(400, 'from is parts-list, odoo, sap, blank or site')
     }
     if (b && !c && GET) return ok(productDetail(ws, b, asOf))

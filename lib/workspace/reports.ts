@@ -15,10 +15,13 @@ import path from 'node:path'
 import Decimal from 'decimal.js'
 import yaml from 'js-yaml'
 import type { ProductResult } from '@/lib/model/types'
+import { isPiece } from '@/lib/model/engine'
+import { convertQuantity, normalizeUnit, unitFamily } from '@/lib/units'
 import { WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
 import { planAnswer } from './plan'
 import { latestModel, productAnswer, productById, savedOrWhy, today } from './products'
+import { productPlausibility } from './plausibility'
 import { siteAnswer } from './site'
 import type { Product, Workspace } from './types'
 
@@ -97,8 +100,6 @@ export interface PactStated {
   ipccCharacterizationFactors?: string[]
   /** The standards the person followed, e.g. ["ISO14067"]. */
   crossSectoralStandards?: string[]
-  /** The share of emissions left out, when some inputs are not counted (never pre-filled: TR-1). */
-  exemptedEmissionsPercent?: string
   /** Why they are left out, in the person's words; written into the footprint's comment. */
   exemptedWhy?: string
   /** The code the customer knows the product by, when the records give none (D-B): used for this export, not saved. */
@@ -113,7 +114,8 @@ export function carbonLeftOut(res: ProductResult, under: string[] = []): Array<{
   const out: Array<{ label: string; under: string | null; why: string }> = []
   const at = under.length ? under.join(' > ') : null
   for (const o of res.operations) for (const i of o.inputs) {
-    if (i.made) out.push(...carbonLeftOut(i.made, [...under, i.label]))
+    if (i.made && i.madeQuantity == null) out.push({ label: i.label, under: at, why: i.notCounted.join('; ') || 'not in its own unit' })
+    else if (i.made) out.push(...carbonLeftOut(i.made, [...under, i.label]))
     else if (i.kg == null) out.push({ label: i.label, under: at, why: i.notCounted.join('; ') || 'no carbon factor' })
   }
   for (const i of res.unallocated) if (i.kg == null) out.push({ label: i.label, under: at, why: i.notCounted.join('; ') || 'not allocated to an operation' })
@@ -123,6 +125,48 @@ const listed = (xs: Array<{ label: string; under: string | null }>) => `${xs.sli
 /** A share as the person states it: a number from 0 to 100. */
 const isShare = (v: unknown) => typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) && Number(v) <= 100
 export interface PactNeed { field: string; why: string }
+
+/**
+ * FB-3 (decided 2026-12-02): the share of a footprint its uncounted inputs leave out, worked out from the product itself
+ * (the person adds only why). Their own emissions are not known, so it is an estimate, said as one: their share of the
+ * product's parts by mass when every part's mass is known, else their share of its cost when each of them has a cost.
+ * Null, with what is missing, when neither can be worked out.
+ */
+export function uncountedShare(res: ProductResult): { percent: string; said: string } | { percent: null; why: string } {
+  type Leaf = { label: string; component: boolean; counted: boolean; kg: Decimal | null; cost: Decimal | null; noQuantity: boolean }
+  const leaves: Leaf[] = []
+  const walk = (r: ProductResult, scale: Decimal) => {
+    for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
+      const inTotal = !r.unallocated.includes(i)
+      if (i.made && i.madeQuantity != null && inTotal) { walk(i.made, scale.times(i.madeQuantity)); continue }
+      leaves.push({
+        label: i.label, component: i.kind === 'component', counted: inTotal && i.kg != null,
+        kg: i.massKg != null ? D(i.massKg).times(scale) : null, cost: inTotal && i.cost != null ? D(i.cost).times(scale) : null,
+        noQuantity: i.quantity == null,
+      })
+    }
+  }
+  walk(res, D(1))
+  const left = leaves.filter((l) => !l.counted)
+  const pct = (a: Decimal, b: Decimal) => a.div(b).times(100).toDecimalPlaces(2)
+  const parts = leaves.filter((l) => l.component)
+  // By mass: every part weighs something known, and nothing uncounted is a driver (energy, time) with no mass.
+  if (parts.length && parts.every((l) => l.kg != null) && left.every((l) => l.component)) {
+    const total = parts.reduce((a, l) => a.plus(l.kg!), D(0)), out = left.reduce((a, l) => a.plus(l.kg!), D(0))
+    if (total.gt(0)) return { percent: pct(out, total).toFixed(), said: `share left out: ${pct(out, total).toFixed()}%, estimated by mass (the uncounted inputs weigh ${out.toSignificantDigits(4).toFixed()} kg of the ${total.toSignificantDigits(4).toFixed()} kg of parts; their own emissions are not known)` }
+  }
+  // By cost: each uncounted input has a cost.
+  const total = leaves.reduce((a, l) => a.plus(l.cost ?? 0), D(0))
+  if (left.every((l) => l.cost != null) && total.gt(0)) {
+    const out = left.reduce((a, l) => a.plus(l.cost!), D(0))
+    return { percent: pct(out, total).toFixed(), said: `share left out: ${pct(out, total).toFixed()}%, estimated by cost (the uncounted inputs cost ${out.toDecimalPlaces(4).toFixed()} of ${total.toDecimalPlaces(4).toFixed()}; their own emissions are not known)` }
+  }
+  const names = (ls: Leaf[]) => `${ls.slice(0, 3).map((l) => l.label).join(', ')}${ls.length > 3 ? ', ...' : ''}`
+  const noQty = left.filter((l) => l.noQuantity)
+  if (noQty.length) return { percent: null, why: `the share left out cannot be worked out: ${names(noQty)} ha${noQty.length > 1 ? 've' : 's'} no quantity recorded, so neither ${noQty.length > 1 ? 'their' : 'its'} weight nor ${noQty.length > 1 ? 'their' : 'its'} cost is known; record how much goes in` }
+  const unknown = left.filter((l) => l.kg == null && l.cost == null)
+  return { percent: null, why: `the share left out cannot be worked out: ${unknown.length ? `${names(unknown)} ha${unknown.length > 1 ? 've' : 's'} neither a weight nor a price` : 'the parts\' masses and the inputs\' costs are not all known'}; give ${unknown.length > 1 ? 'them' : 'it'} a weight (or a density) or a price` }
+}
 
 /** A stable UUID for a product version (SHA-1 name-based, version 5 bits), so the same version exports the same id. */
 function versionUuid(...parts: string[]) {
@@ -141,6 +185,25 @@ function reportsOf(res: ProductResult): string[] | null {
   return ars.every(Boolean) ? [...new Set(ars as string[])] : null
 }
 
+/**
+ * The product's declared unit in PACT's words (MOD-2): a volume as litres (cubic metres as such), a mass as kilograms, a
+ * piece as a piece, with how many of them one of the product is (a recipe per mL is 0.001 liter). Null: PACT has no word.
+ */
+export function pactUnit(unit: string): { unit: 'liter' | 'kilogram' | 'cubic meter' | 'piece'; amount: string } | null {
+  if (isPiece(unit)) return { unit: 'piece', amount: '1' }
+  const fam = unitFamily(unit)
+  if (fam === 'volume') {
+    if (normalizeUnit(unit) === 'm3') return { unit: 'cubic meter', amount: '1' }
+    const c = convertQuantity(1, unit, 'L')
+    return c ? { unit: 'liter', amount: D(String(c.factor)).toFixed() } : null
+  }
+  if (fam === 'mass') {
+    const c = convertQuantity(1, unit, 'kg')
+    return c ? { unit: 'kilogram', amount: D(String(c.factor)).toFixed() } : null
+  }
+  return null
+}
+
 export function pactFootprint(ws: Workspace, productId: string, stated: PactStated = {}, opts: { asOf?: string; created?: string } = {}) {
   const p = productById(ws, productId)
   const asOf = opts.asOf ?? today()
@@ -150,28 +213,47 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
   const version = p.versions[p.versions.length - 1].version
   const needs: PactNeed[] = []
   const assumptions: string[] = []
-  if (!D(res.massKg).gt(0)) needs.push({ field: 'productMassPerDeclaredUnit', why: `needs product mass: the engine knows no mass for ${p.name}${p.unitsPerYear ? ' (ITAC does not say what a unit is)' : ''}` })
+  // MOD-2: per the product's own declared unit; its mass by its own record (a density, a weight), else its parts' mass.
+  const declared = pactUnit(res.unit)
+  // MOD-7: a product whose mass check fails has no number to export.
+  const gate = productPlausibility(ws, p, res)
+  if (!gate.showNumber) needs.push({ field: 'plausibility', why: gate.mass.said })
+  if (!declared) needs.push({ field: 'declaredUnitOfMeasurement', why: `${p.name} is made per ${res.unit}, which PACT has no word for (it takes liters, kilograms, cubic meters or pieces)` })
+  // The parts' mass (net: the mass check's, packaging left out) stands in only when every part's mass is known; a
+  // partial sum would understate it.
+  const partsKg = gate.mass.partsComplete && gate.mass.partsKg && D(gate.mass.partsKg).gt(0) ? gate.mass.partsKg : null
+  const mass = res.ownMassKg ?? partsKg
+  const own = unitFamily(res.unit) === 'volume' ? 'density' : 'weight'
+  if (!mass) {
+    const noMass = gate.mass.status === 'not checked' ? gate.mass.rows.filter((r) => r.kg == null).map((r) => r.label) : []
+    needs.push({ field: 'productMassPerDeclaredUnit', why: `needs product mass: no record states what one ${res.unit === 'piece' ? p.name : `${res.unit} of ${p.name}`} weighs${p.unitsPerYear ? ' (ITAC does not say what a unit is)' : ''}${noMass.length ? `, and its parts' mass is not complete (${noMass.slice(0, 3).join(', ')}${noMass.length > 3 ? ', ...' : ''} ha${noMass.length > 1 ? 've' : 's'} no mass)` : ''}; state its ${own} on the Library` })
+  } else if (!res.ownMassKg) assumptions.push(`mass per ${res.unit}: what its parts weigh (${D(mass).toFixed()} kg, packaging left out); no record states the product's own ${own}`)
+  else if (unitFamily(res.unit) !== 'mass') assumptions.push(`mass per ${res.unit}: ${res.ownMassFrom}`)
   if (D(res.kg).lt(0)) needs.push({ field: 'fossilGhgEmissions', why: 'the footprint is below zero: removals are not modelled, so it cannot be exported as fossil emissions' })
-  if (stated.fossilCarbonContent == null || !/^[+]?\d+(\.\d+)?$/.test(stated.fossilCarbonContent)) needs.push({ field: 'fossilCarbonContent', why: 'the fossil carbon in one piece (kg C): the engine does not know the materials\' carbon, so you state it' })
+  if (stated.fossilCarbonContent == null || !/^[+]?\d+(\.\d+)?$/.test(stated.fossilCarbonContent)) needs.push({ field: 'fossilCarbonContent', why: `the fossil carbon in one ${res.unit} (kg C): the engine does not know the materials' carbon, so you state it` })
   const ipcc = stated.ipccCharacterizationFactors?.length ? stated.ipccCharacterizationFactors : reportsOf(res)
   if (!ipcc) needs.push({ field: 'ipccCharacterizationFactors', why: 'not every factor\'s source names its IPCC report: state which (AR6 is the current one)' })
   else if (!stated.ipccCharacterizationFactors?.length) assumptions.push(`IPCC report ${ipcc.join(', ')}: named by every factor's source`)
   if (!stated.crossSectoralStandards?.length) needs.push({ field: 'crossSectoralStandards', why: 'the standards you followed (ISO14067, GHGP-Product, PACT-3.0, ...): only you can say' })
-  // TR-1: with inputs left out, the share and why are the person's to state; nothing is pre-filled. With none left out, 0%.
+  // FB-3: with inputs left out, the share is worked out from the product (by mass, else by cost) and the person states
+  // only why. PACT v3.0.3 puts no upper bound on the share; a footprint that counts nothing at all is refused.
   const left = carbonLeftOut(res)
-  let exempted = stated.exemptedEmissionsPercent?.trim()
+  let exempted: string | undefined
   const exemptedWhy = stated.exemptedWhy?.trim()
   if (left.length) {
-    if (!isShare(exempted)) needs.push({ field: 'exemptedEmissionsPercent', why: `${left.length} input${left.length === 1 ? ' is' : 's are'} not counted (${listed(left)}): state the share of the footprint ${left.length === 1 ? 'it leaves' : 'they leave'} out, or give ${left.length === 1 ? 'it a factor' : 'them factors'}` })
-    if (!exemptedWhy) needs.push({ field: 'exemptedWhy', why: 'say why they are left out (no supplier figure yet, below your cut-off, ...): it is written into the footprint\'s comment' })
-    else if (isShare(exempted)) assumptions.push(`left out, as ${ws.company.name} states: ${exempted}% of emissions, ${exemptedWhy}`)
+    const share = uncountedShare(res)
+    if (D(res.kg).isZero()) needs.push({ field: 'exemptedEmissionsPercent', why: `nothing in ${p.name} is counted (${listed(left)} ${left.length === 1 ? 'has' : 'have'} no carbon): a footprint that leaves everything out cannot be exported; give ${left.length === 1 ? 'it a factor' : 'them factors'}` })
+    else if (share.percent == null) needs.push({ field: 'exemptedEmissionsPercent', why: share.why })
+    else { exempted = share.percent; assumptions.push(share.said) }
+    if (!exemptedWhy) needs.push({ field: 'exemptedWhy', why: `say why ${left.length === 1 ? 'it is' : 'they are'} left out (no supplier figure yet, below your cut-off, ...): it is written into the footprint's comment` })
+    else assumptions.push(`left out, as ${ws.company.name} states: ${exemptedWhy}`)
     assumptions.push(`not in the footprint: ${left.map((i) => `${i.label}${i.under ? ` (in ${i.under})` : ''}: ${i.why}`).join('; ')}`)
-  } else if (exempted == null || exempted === '') { exempted = '0'; assumptions.push('nothing in the recipe is left uncounted, so 0% exempted') }
+  } else { exempted = '0'; assumptions.push('nothing in the recipe is left uncounted, so 0% exempted') }
   // TR-5: the product id is the company's own code (D-B: stated for this export when the records give none, not saved).
   const code = model.items[p.itemId]?.code ?? (stated.productCode?.trim() || null)
   if (!code) needs.push({ field: 'productCode', why: `the records give no code for ${p.name}: state the code your customer knows it by (used for this export only, not saved)` })
   else if (!model.items[p.itemId]?.code) assumptions.push(`product code ${code}: stated by ${ws.company.name} on export (the records give none)`)
-  const said = (['fossilCarbonContent', 'ipccCharacterizationFactors', 'crossSectoralStandards', 'exemptedEmissionsPercent', 'exemptedWhy', 'productCode'] as const).filter((k) => stated[k] != null && stated[k] !== '')
+  const said = (['fossilCarbonContent', 'ipccCharacterizationFactors', 'crossSectoralStandards', 'exemptedWhy', 'productCode'] as const).filter((k) => stated[k] != null && stated[k] !== '')
   if (said.length) assumptions.push(`stated by ${ws.company.name} on export: ${said.join(', ')}`)
   assumptions.push('the factors give one cradle-to-gate figure per input, not split into fossil and biogenic: all of it is reported as fossil, and biogenic uptake is not modelled (including = excluding)')
   if (p.draft.length) assumptions.push(`the saved version ${version} is exported; the open draft is not`)
@@ -192,9 +274,9 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
     productNameCompany: p.name,
     comment: assumptions.join('\n'),
     pcf: {
-      declaredUnitOfMeasurement: 'piece',
-      declaredUnitAmount: '1',
-      productMassPerDeclaredUnit: D(res.massKg).toFixed(),
+      declaredUnitOfMeasurement: declared!.unit,
+      declaredUnitAmount: declared!.amount,
+      productMassPerDeclaredUnit: D(mass!).toFixed(),
       referencePeriodStart: isoDay(recipe.validFrom ?? asOf),
       referencePeriodEnd: isoDay(nextDay(recipe.validTo ?? asOf)),
       ...(/^[A-Z]{2}$/.test(state) ? { geographyCountrySubdivision: `US-${state}` } : {}),
@@ -221,7 +303,11 @@ export interface ReportStated { leftOut?: string; why?: string }
 
 /** Why a product report is not ready (TR-1): inputs left out with no share and why stated; null when it is ready. */
 export function reportNeeds(ws: Workspace, productId: string, stated: ReportStated = {}, asOf = today()): string | null {
-  const left = carbonLeftOut(productAnswer(productById(ws, productId), asOf).saved)
+  const p = productById(ws, productId), res = productAnswer(p, asOf).saved
+  // MOD-7: a product whose mass check fails has no number to report.
+  const gate = productPlausibility(ws, p, res)
+  if (!gate.showNumber) return gate.mass.said
+  const left = carbonLeftOut(res)
   if (!left.length || (isShare(stated.leftOut) && stated.why?.trim())) return null
   return `${left.length} input${left.length === 1 ? ' is' : 's are'} not counted (${listed(left)}): state the share of the footprint they leave out and why, or give them factors`
 }
@@ -242,18 +328,18 @@ export function productReport(ws: Workspace, productId: string, asOf = today(), 
     product: { id: p.id, name: p.name, version: v.version, savedAt: v.savedAt, note: v.note, asOf },
     review: 'Not critically reviewed (ISO 14044 section 6). Laid out in the order of ISO 14044 section 5; built by LCAPIX from the saved version.',
     goalAndScope: {
-      goal: `The cradle-to-gate carbon (kg CO2e) and cost of one ${p.name}, to compare versions and choices.`,
-      declaredUnit: '1 piece',
+      goal: `The cradle-to-gate carbon (kg CO2e) and cost of one ${isPiece(res.unit) ? '' : `${res.unit} of `}${p.name}, to compare versions and choices.`,
+      declaredUnit: `1 ${res.unit}`,
       boundary: 'Cradle to gate: the materials, energy, consumables and labour each operation uses. Use, end of life and transport to the customer are outside.',
       cutOff: left.length
         ? `${left.length} input${left.length === 1 ? ' is' : 's are'} not counted (listed under interpretation)${isShare(stated.leftOut) && stated.why?.trim() ? `; ${ws.company.name} states they leave out ${stated.leftOut!.trim()}% of the footprint, ${stated.why.trim()}` : ''}`
         : 'nothing in the recipe is left out',
-      allocation: 'Per piece: each operation\'s inputs over the recipe\'s base quantity',
+      allocation: `Per ${res.unit}: each operation's inputs over the recipe's base quantity`,
       impactCategory: 'Climate change, GWP100 (kg CO2e), as each factor\'s source states it',
     },
     inventory: inputs.map((i) => ({ operation: i.operation, input: i.label, quantity: i.quantity, unit: i.unit, cost: i.cost == null ? null : D(i.cost).toFixed(4), kg: i.kg == null ? null : D(i.kg).toFixed(4), priceSource: i.price?.source.label ?? null, factorSource: i.factor?.source.label ?? null, why: i.notCounted.join('; ') || null })),
     factors: uniq(factorRows),
-    impact: { kg: res.kg, cost: res.cost, massKg: res.massKg, kgByRule: res.kgByRule, costByCategory: res.costByCategory },
+    impact: { kg: res.kg, cost: res.cost, unit: res.unit, massKg: res.ownMassKg ?? res.massKg, kgByRule: res.kgByRule, costByCategory: res.costByCategory },
     interpretation: {
       contributions: byOp.map((o) => ({ operation: `${o.seq} ${o.name}`, kg: D(o.kg).toFixed(4), share: total.gt(0) ? D(o.kg).div(total).times(100).toFixed(1) : null })),
       notCounted: left.map((i) => ({ input: i.under ? `${i.label} (in ${i.under})` : i.label, why: i.why })),
@@ -273,7 +359,7 @@ body{font-family:Arial,sans-serif;max-width:900px;margin:24px auto;padding:0 16p
 table{border-collapse:collapse;width:100%;font-size:12px}th,td{border-bottom:1px solid #e3e8e5;padding:4px 6px;text-align:left;vertical-align:top}.big{font-size:28px;font-weight:bold}.muted{color:#5b6b61;font-size:12px}
 </style></head><body>
 <h1>${esc(r.title)}</h1><p class="muted">Version ${esc(r.product.version)}, saved ${esc(r.product.savedAt.slice(0, 10))}; figures as of ${esc(r.product.asOf)}. ${esc(r.review)}</p>
-<p><span class="big">${esc(D(r.impact.kg).toFixed(3))} kg CO2e</span> and <span class="big">$${esc(D(r.impact.cost).toFixed(4))}</span> per piece; mass ${esc(D(r.impact.massKg).toFixed(3))} kg</p>
+<p><span class="big">${esc(D(r.impact.kg).toFixed(3))} kg CO2e</span> and <span class="big">$${esc(D(r.impact.cost).toFixed(4))}</span> per ${esc(r.impact.unit)}; mass ${esc(D(r.impact.massKg).toFixed(3))} kg</p>
 <h2>1. Goal and scope</h2>${table(['', ''], [['Goal', gs.goal], ['Declared unit', gs.declaredUnit], ['System boundary', gs.boundary], ['Cut-off', gs.cutOff], ['Allocation', gs.allocation], ['Impact category', gs.impactCategory]])}
 <h2>2. Inventory</h2>${table(['Operation', 'Input', 'Quantity', 'Unit', 'Cost $', 'kg CO2e', 'Price source', 'Factor source'], r.inventory.map((i) => [i.operation, i.input, i.quantity ?? 'not known', i.unit, i.cost ?? '', i.kg ?? '', i.priceSource ?? '', i.factorSource ?? '']))}
 <h2>3. Impact assessment</h2>${table(['Factor for', 'Value', 'Per', 'Rule', 'Source', 'Year'], r.factors.map((f) => [f.item, f.value, f.perUnit, f.rule, f.source, f.year ?? '']))}
@@ -305,11 +391,12 @@ export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
     }
     // TR-1: not ready while inputs are left out; the person can still state the share and why when downloading.
     const leftNeed = reportNeeds(ws, p.id)
-    out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: carbon and cost`, about: 'Goal and scope, inventory, impact and interpretation (ISO 14044 section 5 order)', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: !leftNeed, needs: leftNeed ? [leftNeed] : [], stateable: !!leftNeed })
+    const gateFails = !!leftNeed && leftNeed.startsWith('Mass check fails')
+    out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: carbon and cost`, about: 'Goal and scope, inventory, impact and interpretation (ISO 14044 section 5 order)', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: !leftNeed, needs: leftNeed ? [leftNeed] : [], stateable: !!leftNeed && !gateFails })
     // What only the person can state at export (fossil carbon, the standards, the IPCC report) is asked there; what the
     // records lack (mass) blocks; inputs left out and a missing code make it not ready, stated at export (TR-1, TR-5).
     const pact = safe(() => pactFootprint(ws, p.id, { fossilCarbonContent: '0', crossSectoralStandards: ['ISO14067'], ipccCharacterizationFactors: ['AR6'] }))
-    const STATED_AT_EXPORT = ['exemptedEmissionsPercent', 'exemptedWhy', 'productCode']
+    const STATED_AT_EXPORT = ['exemptedWhy', 'productCode']
     const needs = pact ? pact.needs.filter((n) => !['fossilCarbonContent', 'crossSectoralStandards', 'ipccCharacterizationFactors', 'exemptedWhy'].includes(n.field)) : []
     const blocking = pact ? needs.filter((n) => !STATED_AT_EXPORT.includes(n.field)).map((n) => n.why) : ['the product cannot be evaluated']
     out.push({ id: `pact:${p.id}`, productId: p.id, title: `${p.name}: PACT v${PACT_SPEC.version} footprint`, about: 'The product footprint a customer\'s system reads (PACT data exchange); asks what only you can state', formats: ['json'], ready: needs.length === 0 && !!pact, needs: pact ? needs.map((n) => n.why) : blocking, stateable: !!pact && blocking.length === 0 && needs.length > 0 })

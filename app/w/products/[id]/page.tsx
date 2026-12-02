@@ -16,7 +16,7 @@ type Tab = 'made' | 'drivers' | 'results' | 'recipe' | 'history'
 
 export default function ProductPage() {
   const { id } = useParams<{ id: string }>()
-  const { data, setData, error, setError } = useWs<any>(`/products/${id}`)
+  const { data, setData, error, setError, reload } = useWs<any>(`/products/${id}`)
   const [tab, setTab] = useState<Tab>('made')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -31,6 +31,9 @@ export default function ProductPage() {
   if (!data) return <Pad><Problem error={error} /></Pad>
   const { saved, draft } = data.answer
   const shown = draft ?? saved
+  // MOD-2: what one of the product is (per L, per kg, per piece).
+  const per = saved.unit ?? 'piece'
+  const withheld = data.check && !data.check.showNumber
   // One version a day (Shreya, 2026-11-18): a save on the day of the latest version replaces it.
   const last = data.versions[data.versions.length - 1]
   const replacesToday = last && String(last.savedAt).slice(0, 10) === new Date().toISOString().slice(0, 10)
@@ -38,13 +41,17 @@ export default function ProductPage() {
     <>
       <Question q={data.question} actions={<Link className="ds-link" href="/w/reports">Reports</Link>}>
         <div style={{ display: 'flex', gap: 32, alignItems: 'baseline', flexWrap: 'wrap' }}>
-          <span><Num v={saved.cost} unit="$" dp={cents(saved.cost)} big /> <span style={{ color: 'var(--ds-text-2)' }}>per piece</span></span>
+          {/* MOD-7: a product whose mass check fails shows no number until its rows are fixed. */}
+          {withheld
+            ? <span><span style={{ fontSize: 28, fontWeight: 700 }}>No number</span> <span style={{ color: 'var(--ds-text-2)' }}>for cost or carbon: its mass check fails (below)</span></span>
+            : <span><Num v={saved.cost} unit="$" dp={cents(saved.cost)} big /> <span style={{ color: 'var(--ds-text-2)' }}>per {per}</span></span>}
           {/* Never a silent zero (TR-2): no carbon counted with inputs left out reads "not counted", not 0.000. */}
-          {data.notCounted.length && Number(saved.kg) === 0
+          {withheld ? null : data.notCounted.length && Number(saved.kg) === 0
             ? <span><span style={{ fontSize: 28, fontWeight: 700 }}>Not counted</span> <span style={{ color: 'var(--ds-text-2)' }}>kg CO2e: {data.notCounted.length} input{data.notCounted.length === 1 ? '' : 's'} with no factor</span></span>
-            : <span><Num v={saved.kg} unit="kg CO2e" dp={3} big />{data.notCounted.length ? <span style={{ color: 'var(--ds-text-2)' }}> counted so far</span> : null}</span>}
-          <span style={{ color: 'var(--ds-text-2)' }}>mass {Number(saved.massKg) > 0 ? <Num v={saved.massKg} unit="kg" dp={3} /> : 'not known (no weights in the records)'}; {data.notCounted.length ? `${data.notCounted.length} input${data.notCounted.length === 1 ? '' : 's'} not counted (Results says why)` : 'everything counted'}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}{(data.product.notes ?? []).some((n: string) => / is flagged: /.test(n)) ? '; its SAP BOM is flagged (Recipe says why)' : ''}</span>
+            : <span><Num v={saved.kg} unit="kg CO2e" dp={3} big /><span style={{ color: 'var(--ds-text-2)' }}> per {per}{data.notCounted.length ? ', counted so far' : ''}</span></span>}
+          <span style={{ color: 'var(--ds-text-2)' }}>{data.notCounted.length ? `${data.notCounted.length} input${data.notCounted.length === 1 ? '' : 's'} not counted (Results says why)` : 'everything counted'}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}{(data.product.notes ?? []).some((n: string) => / is flagged: /.test(n)) ? '; its SAP BOM is flagged (Recipe says why)' : ''}</span>
         </div>
+        {data.check && <Gate check={data.check} draftCheck={data.draftCheck} />}
         <p style={{ margin: '8px 0 0', fontSize: 13 }} data-testid="how-sure">
           <strong>How sure: </strong>
           {data.howSure.shares.filter((s: any) => Number(s.share) > 0).map((s: any) => `${s.share}% on ${s.rule} figures`).join(', ') || 'no carbon counted yet'}
@@ -70,10 +77,10 @@ export default function ProductPage() {
         ]} />
         <div style={{ marginTop: 16 }}>
           {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} onMoved={(nodeId, pos) => ws.post(`/products/${id}/positions`, { nodeId, ...pos }).catch((e) => setError(e.message))} />}
-          {tab === 'drivers' && <Drivers shown={shown} busy={busy} edit={edit} />}
-          {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} /></>}
+          {tab === 'drivers' && <Drivers shown={shown} per={per} busy={busy} edit={edit} />}
+          {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} reload={reload} setError={setError} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} /></>}
           {tab === 'recipe' && <Recipe ex={data.explosion} name={data.product.name} notes={data.product.notes ?? []} />}
-          {tab === 'history' && <Table head={['Version', 'Saved', 'Cost per piece', 'kg CO2e', 'What changed']} rows={[...data.versions].reverse().map((v: any) => [`v${v.version}`, when(v.savedAt), <Num key="c" v={v.cost} unit="$" dp={4} />, <Num key="k" v={v.kg} dp={3} />, v.note])} />}
+          {tab === 'history' && <Table head={['Version', 'Saved', `Cost per ${per}`, `kg CO2e per ${per}`, 'What changed']} rows={[...data.versions].reverse().map((v: any) => [`v${v.version}`, when(v.savedAt), <Num key="c" v={v.cost} unit="$" dp={4} />, <Num key="k" v={v.kg} dp={3} />, v.note])} />}
         </div>
       </Pad>
     </>
@@ -135,10 +142,15 @@ function AsMade({ data, shown, busy, edit, onMoved }: { data: any; shown: any; b
   )
 }
 
-/** What an operation's recipe makes: the product, or a made part inside it (its quantities are per one of that). */
+/**
+ * What an operation's recipe makes, as its quantities are per (MOD-2): one of the product or of a made part inside it
+ * ("Bike R10"), or one of its declared unit ("L of Paint Purple").
+ */
 function madeBy(model: any, opId: string): string | null {
   const r: any = Object.values(model.recipes).find((x: any) => x.operations.some((o: any) => o.id === opId))
-  return r ? model.items[r.itemId]?.name ?? null : null
+  if (!r) return null
+  const name = model.items[r.itemId]?.name ?? null
+  return name && r.unit && !['piece', 'pieces', 'pc', 'pcs', 'ea', 'each', 'unit', 'units'].includes(String(r.unit).toLowerCase()) ? `${r.unit} of ${name}` : name
 }
 
 /** An operation's result anywhere in the product, a made part's included. */
@@ -219,12 +231,12 @@ function OperationEditor({ op, ops, library, result, productName, busy, edit }: 
   )
 }
 
-function Drivers({ shown, busy, edit }: { shown: any; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void }) {
+function Drivers({ shown, per, busy, edit }: { shown: any; per: string; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void }) {
   const [qty, setQty] = useState<Record<string, string>>({})
   const rows = shown.operations.flatMap((o: any) => o.inputs.map((i: any) => ({ op: `${o.seq} ${o.name}`, ...i })))
   return (
     <Table
-      head={['Operation', 'Input', 'Quantity per piece', '', 'Cost', 'kg CO2e', 'Price from', 'Factor from']}
+      head={['Operation', 'Input', `Quantity per ${per}`, '', 'Cost', 'kg CO2e', 'Price from', 'Factor from']}
       rows={rows.map((i: any) => [
         i.op, i.label,
         <span key="q" style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><Field value={qty[i.inputId] ?? (i.quantity ?? '')} onChange={(v) => setQty({ ...qty, [i.inputId]: v })} width={80} placeholder="not known" /> {i.unit}</span>,
@@ -276,13 +288,13 @@ function Recipe({ ex, name, notes }: { ex: any; name: string; notes: string[] })
   const b = ex.bom
   const facts: Array<[string, string]> = b ? [
     ['BOM', b.version], ...(b.validFrom ? [['Valid from', new Date(`${b.validFrom}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })] as [string, string]] : []),
-    ['Base quantity', `${Number(b.baseQuantity).toLocaleString('en-US')} (the BOM's quantities are for this many)`], ...(b.plant ? [['Plant', b.plant] as [string, string]] : []),
+    ['Base quantity', `${Number(b.baseQuantity).toLocaleString('en-US')} ${b.unit && b.unit !== 'piece' ? b.unit : ''} (the BOM's quantities are for this ${b.unit && b.unit !== 'piece' ? 'much' : 'many'})`.replace('  ', ' ')], ...(b.plant ? [['Plant', b.plant] as [string, string]] : []),
     ['Levels', `${b.levels} (${b.levels === 1 ? 'no made parts inside' : `${b.levels - 1} level${b.levels === 2 ? '' : 's'} of made parts inside`})`],
   ] : []
   return (
     <>
       {facts.length > 0 && <Table head={['', '']} rows={facts.map(([k, v]) => [k, v])} />}
-      <p style={{ fontSize: 14 }}>One {name}: <strong>{Number(ex.pieces).toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong> pieces in <strong>{Number(ex.purchases).toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong> purchases{ex.byQuantity ? `, and ${ex.byQuantity} component${ex.byQuantity === 1 ? '' : 's'} by weight, length or volume` : ''}.</p>
+      <p style={{ fontSize: 14 }}>One {b?.unit && b.unit !== 'piece' ? `${b.unit} of ` : ''}{name}: <strong>{Number(ex.pieces).toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong> pieces in <strong>{Number(ex.purchases).toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong> purchases{ex.byQuantity ? `, and ${ex.byQuantity} component${ex.byQuantity === 1 ? '' : 's'} by weight, length or volume` : ''}.</p>
       <Table head={['Component', 'Code', 'Quantity', 'Unit', 'Pieces per purchase']} rows={ex.rows.map((r: any) => [r.name, r.code ?? '', Number(r.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 }), r.unit, r.byQuantity ? '' : r.piecesPerPurchase ?? 'not known'])} />
       {notes.length > 0 && (
         <div style={{ marginTop: 16 }} data-testid="sap-notes">
@@ -298,7 +310,7 @@ function Recipe({ ex, name, notes }: { ex: any; name: string; notes: string[] })
  * The product's open questions as questions with an answer (LANG-2), never ids: which operation uses an input the
  * record placed nowhere (moving it there answers it; keeping it where it is too), and how much of an input goes in.
  */
-function Questions({ data, shown, busy, edit }: { data: any; shown: any; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void }) {
+function Questions({ data, shown, busy, edit, reload, setError }: { data: any; shown: any; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void; reload: () => void; setError: (e: string | null) => void }) {
   const [pick, setPick] = useState<Record<string, string>>({})
   const inputs = new Map<string, { i: any; recipeId: string; op: any }>()
   const walk = (res: any) => { for (const o of res.operations) for (const i of o.inputs) { inputs.set(i.inputId, { i, recipeId: res.recipeId, op: o }); if (i.made) walk(i.made) } }
@@ -324,6 +336,7 @@ function Questions({ data, shown, busy, edit }: { data: any; shown: any; busy: b
     if (kind === 'quantity' && x) return [`How much ${x.i.label} goes into one ${data.product.name}?`, <QuantityAnswer key="q" unit={x.i.unit} busy={busy} onSet={(v) => edit('setQuantity', { inputId: ref, quantity: v, perOne: true })} />]
     if (kind === 'pack' && item) return [`How many pieces come in one pack of ${item.name}?`, 'answer it on Records, on the parts list that names the pack']
     if (kind === 'weight' && item) return [`What does one ${item.name} weigh?`, 'add its weight in the Library, or drop its spec sheet on Records']
+    if (kind === 'density' && item) return [`What does one litre of ${item.name} weigh? Without it, its litres and kilograms cannot be converted.`, <DensityAnswer key="d" itemId={ref} name={item.name} onDone={reload} setError={setError} />]
     return [`A question about ${x?.i.label ?? item?.name ?? 'an input'}`, '']
   })
   return (
@@ -335,7 +348,42 @@ function Questions({ data, shown, busy, edit }: { data: any; shown: any; busy: b
   )
 }
 
+/** A density with where it comes from (MOD-2), saved at once through the Library: one value, never a range. */
+function DensityAnswer({ itemId, name, onDone, setError }: { itemId: string; name: string; onDone: () => void; setError: (e: string | null) => void }) {
+  const [v, setV] = useState({ value: '', unit: 'kg/L', source: '' })
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true)
+    try { await ws.post('/library/density', { itemId, ...v }); setError(null); onDone() } catch (e: any) { setError(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+      <Field value={v.value} onChange={(x) => setV({ ...v, value: x })} width={70} placeholder="1.28" />
+      <select className="ds-input" aria-label={`Density unit for ${name}`} value={v.unit} onChange={(e) => setV({ ...v, unit: e.target.value })}><option value="kg/L">kg/L</option><option value="lb/gal">lb/gal</option></select>
+      <Field value={v.source} onChange={(x) => setV({ ...v, source: x })} width={200} placeholder="from (SDS, datasheet, formula sheet)" />
+      <Button size="small" busy={busy} disabled={!v.value.trim() || !v.source.trim()} onClick={save}>Save the density</Button>
+    </span>
+  )
+}
+
 function QuantityAnswer({ unit, busy, onSet }: { unit: string; busy: boolean; onSet: (v: string) => void }) {
   const [v, setV] = useState('')
   return <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Field value={v} onChange={setV} width={80} placeholder="quantity" /> {unit} <Button size="small" busy={busy} disabled={!v.trim()} onClick={() => onSet(v.trim())}>Answer</Button></span>
 }
+
+/**
+ * MOD-7 in the header: the mass check in plain words (red when it fails and no number is shown), the other warnings
+ * (no routing, the tie to the company's own cost), and what an open draft would make of the mass check.
+ */
+function Gate({ check, draftCheck }: { check: any; draftCheck: any }) {
+  const fails = check.mass.status === 'fails'
+  const others: string[] = check.warnings.filter((w: string) => w !== check.mass.said)
+  return (
+    <div style={{ margin: '8px 0 0', fontSize: 13 }} data-testid="mass-check">
+      <p role={fails ? 'alert' : undefined} style={{ margin: 0, color: fails ? 'var(--ds-danger, #b42318)' : undefined }}>{check.mass.said}</p>
+      {others.map((w) => <p key={w} style={{ margin: '4px 0 0', color: 'var(--ds-text-2)' }}>{w}</p>)}
+      {draftCheck && draftCheck.mass.said !== check.mass.said && <p style={{ margin: '4px 0 0', color: 'var(--ds-text-2)' }}>With the draft: {draftCheck.mass.said}</p>}
+    </div>
+  )
+}
+

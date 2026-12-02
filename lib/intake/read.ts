@@ -171,22 +171,28 @@ export function readOrder(t: Table, roles: Roles, file: string): Read {
 export function readOdooBoms(t: Table, roles: Roles, file: string): Read {
   const out = empty()
   const prod = column(roles, 'product')!, base = column(roles, 'product_quantity'), comp = column(roles, 'name')
-  const qty = column(roles, 'quantity'), op = column(roles, 'operation'), unit = column(roles, 'unit'), refCol = column(roles, 'reference')
-  const boms: Array<{ product: string; reference: string; ref: string; base: string; lines: Array<{ ref: string; component: string; op: string }> }> = []
+  const qty = column(roles, 'quantity'), op = column(roles, 'operation'), refCol = column(roles, 'reference')
+  // MOD-2: Odoo's BOM export has two unit columns, the BOM's own ("Unit/Unit Name": what its quantity makes) and each
+  // line's ("BoM Lines/Unit/Unit Name"). A line takes its own; the BOM's is its batch unit (per L, per kg, per piece).
+  // A sheet kept by hand with one unit column gives the lines' unit, as before.
+  const units = Object.entries(roles).filter(([, p]) => p.value === 'unit').map(([h]) => h)
+  const unit = units.find((h) => /^bom lines\//i.test(h.trim())) ?? (units.length === 1 ? units[0] : units[units.length - 1])
+  const baseUnit = units.length > 1 ? units.find((h) => h !== unit) : undefined
+  const boms: Array<{ product: string; reference: string; ref: string; base: string; baseUnit: string; lines: Array<{ ref: string; component: string; op: string }> }> = []
   for (const r of t.rows) {
     // Odoo writes the product on a BOM's first row only; a sheet kept by hand repeats it on every row. A row that names
     // the product of the BOM above (and no other BOM reference) is one more line of it, not a second BOM.
     const last = boms[boms.length - 1]
     const reference = refCol ? r.cells[refCol] : ''
     if (r.cells[prod] && !(last && last.product === r.cells[prod] && (!reference || reference === last.reference))) {
-      boms.push({ product: r.cells[prod], reference, ref: `${file} row ${r.row}`, base: base ? r.cells[base] || '1' : '1', lines: [] })
+      boms.push({ product: r.cells[prod], reference, ref: `${file} row ${r.row}`, base: base ? r.cells[base] || '1' : '1', baseUnit: baseUnit ? r.cells[baseUnit] ?? '' : '', lines: [] })
     }
     const bom = boms[boms.length - 1]
     const q = qty ? toNumber(r.cells[qty]) : null
     if (!bom || !comp || !r.cells[comp] || q === null) continue
     const ref = `${file} row ${r.row}`
     bom.lines.push({ ref, component: r.cells[comp], op: op ? r.cells[op] : '' })
-    out.lines.push({ ref, fields: { product: bom.product, bom: bom.ref, component: r.cells[comp], quantity: q, base: bom.base, operation: op ? r.cells[op] : '', ...(unit && r.cells[unit] ? { unit: r.cells[unit] } : {}) } })
+    out.lines.push({ ref, fields: { product: bom.product, bom: bom.ref, component: r.cells[comp], quantity: q, base: bom.base, ...(bom.baseUnit ? { base_unit: bom.baseUnit } : {}), operation: op ? r.cells[op] : '', ...(unit && r.cells[unit] ? { unit: r.cells[unit] } : {}) } })
   }
   out.values.boms = boms.length
   // Two BOMs for one product: only one can be in force on a date.

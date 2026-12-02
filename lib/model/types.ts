@@ -32,6 +32,8 @@ export type FactorRule = 'supplier' | 'industry' | 'global' | 'proxy'
 
 export interface FactorValue extends DatedValue {
   rule: FactorRule
+  /** Where the figure holds (EXP-4): a country, a region, "global", as its source says; none when it says nothing. */
+  region?: string | null
 }
 
 /** labour and charge (a demand charge, a fee) carry no carbon by definition; every other category needs a factor. */
@@ -48,6 +50,9 @@ export interface Item {
   /** Mass of one piece, in kg. */
   weightKg?: string | null
   weightSource?: Source
+  /** kg per litre, as a record or a person states it with its source (MOD-2): how litres and kilograms of it convert. */
+  densityKgPerL?: string | null
+  densitySource?: Source
   material?: string | null
   /** A made item: the recipe that makes it. */
   recipeId?: string | null
@@ -95,6 +100,8 @@ export interface Recipe {
   validFrom?: string | null
   validTo?: string | null
   baseQuantity: string
+  /** The unit baseQuantity is in, and so the item's declared unit: what one of it is (per L, per kg, per piece). 'piece' when absent (MOD-2). */
+  unit?: string
   operations: Operation[]
   /** Components the file names no operation for: shown, asked about, not counted. */
   unallocated: Input[]
@@ -119,6 +126,10 @@ export type Change =
   /** An operation's name, sequence, line or work centre changed (the editor's operation drawer). */
   | { kind: 'operation.update'; operationId: string; patch: Partial<Pick<Operation, 'name' | 'seq' | 'group' | 'workCentre' | 'remark'>>; note: string }
   | { kind: 'operation.remove'; operationId: string; note: string }
+  /** An item's density as stated (the Library's "State a density"): saved at once, never kept in an open draft. */
+  | { kind: 'item.density'; itemId: string; densityKgPerL: string; source: Source; note: string }
+  /** What one piece of an item weighs as stated (the Library's "State a weight"): saved at once, like a density. */
+  | { kind: 'item.weight'; itemId: string; weightKg: string; source: Source; note: string }
 
 export interface InputResult {
   inputId: string
@@ -141,6 +152,8 @@ export interface InputResult {
   trace: string
   /** A made component's own result. */
   made?: ProductResult
+  /** A made component: how many of its declared unit this input stands for (2 kg of a premix made per kg is 2). */
+  madeQuantity?: string | null
 }
 
 export interface OperationResult {
@@ -161,7 +174,14 @@ export interface ProductResult {
   kg: string
   kgByRule: Record<FactorRule, string>
   costByCategory: Record<string, string>
+  /** Mass of the components, per one of the declared unit. */
   massKg: string
+  /** The declared unit: what one of the product is (L, kg, piece). */
+  unit: string
+  /** What one of the declared unit weighs by the product's own record (a kg is 1 kg; a litre by its density; a piece by
+   *  its weight), and how that is known; null when no record says. */
+  ownMassKg: string | null
+  ownMassFrom: string | null
   operations: OperationResult[]
   unallocated: InputResult[]
   notCounted: InputResult[]

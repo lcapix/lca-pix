@@ -279,14 +279,16 @@ describe('happy path 5: the plan and the forecast from the site record', () => {
 })
 
 describe('happy path 6: reports from what the workspace holds', () => {
-  it('the bracket report in five formats; its PACT v3.0.3 footprint asks first, then validates with pCF = the product answer; the site unit is refused for its mass', async () => {
+  it('the bracket report in five formats; its PACT v3.0.3 footprint waits on the quantities its share left out needs (FB-3); the site unit is refused for its mass', async () => {
     const ctx = await company('Bracket company')
     const bracket = await bracketThroughApi(ctx)
     const answer = ok(await call(ctx, 'GET', `/products/${bracket}`)).answer.saved
     // TR-1: two inputs carry no carbon (Packaging tape, Tab (steel)), so neither the report nor the PACT footprint is
     // ready; both wait on what only the company can state (the share they leave out and why), and can be exported then.
     const cat = ok(await call(ctx, 'GET', '/reports')).reports
-    expect([`product:${bracket}`, `pact:${bracket}`, 'site'].map((id) => { const x = cat.find((y: any) => y.id === id); return [x.ready, !!x.stateable] })).toEqual([[false, true], [false, true], [false, false]])
+    // FB-3: the PACT footprint's share left out is worked out from the product, never typed; the bracket's two uncounted
+    // inputs have no quantity recorded, so it cannot be, and the footprint is not something the company can state.
+    expect([`product:${bracket}`, `pact:${bracket}`, 'site'].map((id) => { const x = cat.find((y: any) => y.id === id); return [x.ready, !!x.stateable] })).toEqual([[false, true], [false, false], [false, false]])
     expect(cat.find((x: any) => x.id === `product:${bracket}`).needs[0]).toMatch(/^2 inputs are not counted \(Tab \(steel\), Packaging tape|^2 inputs are not counted \(Packaging tape, Tab \(steel\)/)
     const refused = await call(ctx, 'GET', `/reports/product/${bracket}?format=html`)
     expect([refused.status, (refused.json as any).error]).toEqual([400, expect.stringMatching(/state the share of the footprint they leave out and why/)])
@@ -300,25 +302,19 @@ describe('happy path 6: reports from what the workspace holds', () => {
       expect([res.status, String(res.type).startsWith(type), String(res.body!.slice(0, 16)).startsWith(starts)]).toEqual([200, true, true])
     }
 
-    // Nothing stated: the export names what only the company can state, and makes nothing; no share is pre-filled (TR-1),
-    // and the bracket, built in the editor, has no code in any record (TR-5: asked for this export, not saved).
+    // Nothing stated: the export names what is missing and makes nothing; the bracket, built in the editor, has no code in
+    // any record (TR-5: asked for this export, not saved). FB-3: the share left out is the app's to work out (by mass, else
+    // by cost), the company states only why; the study measured neither the tab nor the tape, so neither the share by
+    // mass nor by cost is known, and the footprint waits on their quantities (worked exports: plausibility.test.ts).
     const asked = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated: {} }))
-    expect([asked.doc, asked.needs.map((n: any) => n.field).sort()]).toEqual([null, ['crossSectoralStandards', 'exemptedEmissionsPercent', 'exemptedWhy', 'fossilCarbonContent', 'ipccCharacterizationFactors', 'productCode']])
-    // Stated (illustrative): a valid PACT document, the product id the company's code in PACT's own URN form.
-    const stated = { fossilCarbonContent: '0', ipccCharacterizationFactors: ['AR6'], crossSectoralStandards: ['ISO14067'], exemptedEmissionsPercent: '0.5', exemptedWhy: 'no supplier figure yet; both under 1% of the mass', productCode: 'BRK-100' }
+    expect([asked.doc, asked.needs.map((n: any) => n.field).sort()]).toEqual([null, ['crossSectoralStandards', 'exemptedEmissionsPercent', 'exemptedWhy', 'fossilCarbonContent', 'ipccCharacterizationFactors', 'productCode', 'productMassPerDeclaredUnit']])
+    expect(asked.needs.find((n: any) => n.field === 'exemptedEmissionsPercent').why).toBe('the share left out cannot be worked out: Tab (steel), Packaging tape have no quantity recorded, so neither their weight nor their cost is known; record how much goes in')
+    // Everything else stated, and a share sent anyway: it is not taken, and still nothing is exported.
+    const stated = { fossilCarbonContent: '0', ipccCharacterizationFactors: ['AR6'], crossSectoralStandards: ['ISO14067'], exemptedWhy: 'no supplier figure yet', productCode: 'BRK-100', exemptedEmissionsPercent: '0.5' }
     const out = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated }))
-    expect([out.errors, validatePact(out.doc), out.doc.pcf.pcfExcludingBiogenicUptake, out.doc.pcf.productMassPerDeclaredUnit, out.doc.specVersion, out.doc.pcf.exemptedEmissionsPercent]).toEqual([[], [], new Decimal(answer.kg).toFixed(), new Decimal(answer.massKg).toFixed(), '3.0.3', '0.5'])
-    expect(out.doc.productIds).toEqual([expect.stringMatching(/^urn:pact:[a-z0-9-]+:product-id:BRK-100$/)])
-    expect(out.doc.comment).toMatch(/left out, as .+ states: 0\.5% of emissions, no supplier figure yet/)
-    expect(out.doc.comment).toMatch(/Tab \(steel\).*Packaging tape|Packaging tape.*Tab \(steel\)/)
-    // TR-5: the same footprint exports the same id; a changed footprint (the steel's quantity, saved) gets a new one.
-    const again = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated }))
-    expect(again.doc.id).toBe(out.doc.id)
-    const steel = ok(await call(ctx, 'GET', `/products/${bracket}`)).answer.saved.operations.flatMap((o: any) => o.inputs).find((i: any) => i.kg != null && Number(i.kg) > 0)
-    ok(await call(ctx, 'POST', `/products/${bracket}/edit`, { action: 'setQuantity', args: { inputId: steel.inputId, quantity: new Decimal(steel.quantity).times(2).toFixed(), perOne: true } }))
-    ok(await call(ctx, 'POST', `/products/${bracket}/save`, { note: 'twice the steel' }))
-    const changed = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated }))
-    expect([changed.doc.id === out.doc.id, changed.doc.pcf.pcfExcludingBiogenicUptake === out.doc.pcf.pcfExcludingBiogenicUptake]).toEqual([false, false])
+    // The tab has no mass either, so what one bracket weighs is not known: a sum of the other parts would understate it.
+    expect([out.doc, out.needs.map((n: any) => n.field)]).toEqual([null, ['productMassPerDeclaredUnit', 'exemptedEmissionsPercent']])
+    expect(out.needs[0].why).toBe("needs product mass: no record states what one Painted steel bracket weighs, and its parts' mass is not complete (Tab (steel) has no mass); state its weight on the Library")
 
     // The site's unit has no mass (ITAC does not say what a unit is): refused, with the reason.
     const wv: Company = (globalThis as any).__wv
@@ -459,20 +455,28 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
       expect(file.result.questions ?? [], files[i]).toEqual([])
     }
     const built = ok(await call(ctx, 'POST', '/products', { from: 'sap', files: ids })).products
-    // Finished materials (made, used in no other BOM) are the products; the Table at materials only before any rate.
+    // Finished materials (made, used in no other BOM) are the products.
     expect(built.map((p: any) => p.name).sort()).toEqual(['Desk Combination', 'Drawer', 'Plastic Laminate', 'Table', 'Table Kit'])
-    expect(r(built.find((p: any) => p.name === 'Table').cost, 2)).toBe('123.00')
+    // MOD-7: Odoo's demo gives every product a weight of 0.01 kg (a placeholder, carried into SAP's NetWeight), so the
+    // Table's parts weigh 0.19 kg for a Table of 0.01 kg (0.1 kg of screws alone): the mass check fails and the list
+    // shows no number, saying why and where the 0.01 kg comes from. The model is still worked: materials only before any
+    // rate, $123.00 (what the detail's answer holds; the screens hide it until the weight is fixed).
+    const tableRow = built.find((p: any) => p.name === 'Table')
+    expect([tableRow.cost, tableRow.kg, tableRow.check.status]).toEqual([null, null, 'fails'])
+    expect(tableRow.check.said).toMatch(/^Mass check fails: the parts weigh 0\.19 kg for one Table at 0\.01 kg, 19 times what it weighs\. Heaviest: Screw 0\.1 kg, .* What one weighs comes from its weight 0\.01 kg a piece \(SAP material FURN_9666/)
+    expect(r(ok(await call(ctx, 'GET', `/products/${tableRow.id}`)).answer.saved.cost, 2)).toBe('123.00')
     const lib = ok(await call(ctx, 'GET', '/library')).items.filter((i: any) => i.id.startsWith('wc-'))
     expect(lib.map((i: any) => [i.name, i.prices.length])).toEqual([['Assembly 1 time', 0], ['Drill 1 time', 0], ['Assembly 2 time', 0]])
     // The centres' time has no price until the person rates it: SAP prices activities in cost accounting, not these APIs.
     const rate = (itemId: string, value: string) => call(ctx, 'POST', '/library/price', { itemId, value, perUnit: 'h', source: "the company's rate card (Odoo work_centers.csv, Cost per hour)" })
     ok(await rate('wc-00000001', '33.56')); ok(await rate('wc-00000002', '31.34')); ok(await rate('wc-00000003', '33.56'))
     const table = ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.name === 'Table')
-    expect(table && r(table.cost, 2)).toBe('223.68')
+    expect([table.cost, table.check.status]).toEqual([null, 'fails'])
     // LANG-7: the Recipe view holds what one Table is made of (no minutes added to pieces) and the BOM it comes from.
     const td = ok(await call(ctx, 'GET', `/products/${table.id}`))
+    expect([r(td.answer.saved.cost, 2), td.check.mass.status, td.check.showNumber]).toEqual(['223.68', 'fails', false])
     expect([td.explosion.bom, td.explosion.pieces, td.explosion.purchases, td.explosion.rows.map((x: any) => `${x.name} ${x.quantity} ${x.unit}`)]).toEqual([
-      { version: 'BOM 00000008/1', validFrom: null, baseQuantity: '1', plant: 'ODOO', levels: 3 }, '26', '26', ['Ply Layer 6 piece', 'Wear Layer 2 piece', 'Table Leg 4 piece', 'Bolt 4 piece', 'Screw 10 piece'],
+      { version: 'BOM 00000008/1', validFrom: null, baseQuantity: '1', unit: 'piece', plant: 'ODOO', levels: 3 }, '26', '26', ['Ply Layer 6 piece', 'Wear Layer 2 piece', 'Table Leg 4 piece', 'Bolt 4 piece', 'Screw 10 piece'],
     ])
     // LANG-2: a line SAP placed at no operation is a question about that input, answered by choosing its operation;
     // keeping it where it is answers it too, and the draft says so in words (no ids).
@@ -506,7 +510,7 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     expect(bought.filter((b: any) => b.products.includes('Table')).map((b: any) => b.name).sort()).toEqual(['Bolt', 'Ply Layer', 'Screw', 'Table Leg', 'Wear Layer'])
     const naics: Record<string, string> = { 'Ply Layer': '321211', 'Wear Layer': '321211', 'Table Leg': '321999', Bolt: '332722', Screw: '332722' }
     for (const [name, code] of Object.entries(naics)) ok(await call(ctx, 'POST', '/library/spend', { itemId: bought.find((b: any) => b.name === name).id, naics: code }))
-    const carbon = ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.name === 'Table')
+    const carbon = ok(await call(ctx, 'GET', `/products/${table.id}`)).answer.saved
     expect([r(carbon.kg, 3), r(carbon.cost, 2)]).toEqual(['23.944', '223.68'])
     expect((await call(ctx, 'POST', '/library/spend', { itemId: bought[0].id, naics: '999999' })).status).toBe(400)
     // The SAP files are Records' readings, not the books' documents: the books' Documents inbox does not list them.
@@ -546,7 +550,10 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     const ids = first.map((f) => (f.file as any).id as string)
     const built = ok(await call(ctx, 'POST', '/products', { from: 'sap', files: ids })).products
     expect(built.map((p: any) => p.name).sort()).toEqual(['Desk Combination', 'Drawer', 'Plastic Laminate', 'Table', 'Table Kit'])
-    expect(r(built.find((p: any) => p.name === 'Table').cost, 2)).toBe('123.00')
+    // The Table's mass check fails on Odoo's 0.01 kg placeholder weight (see the file-drop test above): no number listed.
+    const tableRow = built.find((p: any) => p.name === 'Table')
+    expect([tableRow.cost, tableRow.check.status]).toEqual([null, 'fails'])
+    expect(r(ok(await call(ctx, 'GET', `/products/${tableRow.id}`)).answer.saved.cost, 2)).toBe('123.00')
     // ID-6: the same pull again takes nothing twice and refuses nothing; it says every entity is unchanged.
     const again = await filePulled((q) => request(ctx, q), await pullSap({ baseUrl: 'https://sap.example.test', auth: { kind: 'basic', user: 'COMM', password: 'x' }, paths: { WorkCenterHeader: '/sap/opu/odata4/WorkCenterHeader' } }, { pageSize: 7, fetch: sapServer }), refused)
     expect([again.map((f) => f.state), again.map((f) => (f.file as any).id)]).toEqual([Array(12).fill('unchanged'), ids])
@@ -723,5 +730,33 @@ describe('happy path 14 (Excel fixes): a plant that keeps its records in Excel',
     v = await verdicts(us)
     expect([v.site.grid.status, v.site.emissions.status.scope2Location.counted, v.report.ready, v.field?.verdict]).toEqual(['national', true, true, 'partial'])
     expect([v.site.grid.warning, v.report.warnings[0], v.site.emissions.status.scope2Location.note].every((w: string) => /US national average/.test(w))).toBe(true)
+  })
+})
+
+// Stage 2a (MOD-2): SAP's own sandbox, as pulled on 2026-11-19 (SAP_SANDBOX_FILES=<folder>, not in the corpus): a product
+// made per L is costed per L, and a density SAP's material master states is kept, with its source, through a reload.
+const SANDBOX = process.env.SAP_SANDBOX_FILES ?? ''
+describe.skipIf(!SANDBOX)('stage 2a: products made per L, from the SAP sandbox', () => {
+  it('Paint Purple is 215.10 EUR per L and PRIMAR500 1.6375 per L, read back from the database; NMP keeps SAP\'s 3 kg/L', async () => {
+    const ctx = await company('SAP sandbox units company')
+    const ids: string[] = []
+    for (const f of readdirSync(SANDBOX).filter((x) => x.endsWith('.json')).sort()) ids.push(await drop(ctx, path.join(SANDBOX, f)))
+    ok(await call(ctx, 'POST', '/products', { from: 'sap', files: ids }))
+    // Every request loads the workspace from the database, so this reads what was stored.
+    const listed = ok(await call(ctx, 'GET', '/products')).products
+    const paint = listed.find((p: any) => p.code === 'CH_C_001'), primer = listed.find((p: any) => p.code === 'PRIMAR500')
+    expect([paint.unit, r(paint.cost, 2), primer.unit, r(primer.cost, 4)]).toEqual(['L', '215.10', 'L', '1.6375'])
+    const [rec] = await query(ctx, `SELECT DISTINCT base_unit FROM recipes r JOIN stock_items s ON s.org_id = r.org_id AND s.item_id = r.item_id WHERE r.org_id = ? AND s.item_key COLLATE "C" LIKE '%/CH_C_001'`, [ctx.orgId])
+    expect(rec.base_unit).toBe('L')
+    // NMP: SAP's master states 3.000 KG per 1 L (its demo value, not NMP's real 1.03): kept as stated, with the record.
+    const nmp = ok(await call(ctx, 'GET', '/library')).bought.find((i: any) => i.id === 'NMP')
+    expect([nmp.densityKgPerL, nmp.densitySource]).toEqual(['3', expect.stringMatching(/material NMP: net weight 3.000 KG per 1 L/)])
+    // The same value restated on the Library by a person (the form's route): PRIMAR500 takes it (one version a day, so
+    // today's is replaced), and after a reload NMP carries the person's words as its source.
+    const set = ok(await call(ctx, 'POST', '/library/density', { itemId: 'NMP', value: '3.000', unit: 'kg/L', source: 'SAP material master NMP' }))
+    expect(set.products).toContain(primer.id)
+    const again = ok(await call(ctx, 'GET', '/library')).bought.find((i: any) => i.id === 'NMP')
+    expect([again.densityKgPerL, again.densitySource]).toEqual(['3', 'SAP material master NMP: 3 kg/L'])
+    expect(r(ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.code === 'PRIMAR500').cost, 4)).toBe('1.6375')
   })
 })

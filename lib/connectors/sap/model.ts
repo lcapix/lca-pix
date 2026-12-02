@@ -21,6 +21,8 @@ import Decimal from 'decimal.js'
 import type { IntakeResult } from '@/lib/intake'
 import type { Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
 import { sapDate, sapKey, sapUnit } from './odata'
+import { convertQuantity, unitFamily } from '@/lib/units'
+import { isPiece } from '@/lib/model/engine'
 
 type Lines = IntakeResult['read']['lines']
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -125,9 +127,15 @@ export function sapModel(e: Record<string, Lines>, opts: { exactCopiesOnce?: boo
     if (items[id]) return items[id]
     const p = products.get(id)
     const w = p ? kg(p.fields.NetWeight ?? p.fields.GrossWeight, p.fields.WeightUnit) : null
+    // SAP states a material's weight per one of its base unit (MOD-2): per piece for a counted material, per litre (a
+    // density) for one kept in litres or millilitres. A material kept in kg weighs a kg a kg, whatever it states.
+    const baseUnit = p ? sapUnit(p.fields.BaseUnit) : 'piece', fam = unitFamily(baseUnit)
+    const perL = w && fam === 'volume' ? (() => { const c = convertQuantity(1, baseUnit, 'L'); return c ? w.div(D(String(c.factor))) : null })() : null
+    const said = p ? `material ${id}: net weight ${p.fields.NetWeight ?? p.fields.GrossWeight} ${p.fields.WeightUnit} per 1 ${str(p.fields.BaseUnit)}` : ''
     items[id] = {
       id, name: name.get(id) || fallbackName || id, code: id, category: madeBy.has(id) ? 'made' : 'part', perPurchase: '1',
-      ...(w ? { weightKg: w.toFixed(), weightSource: rec(p!, `material ${id}: net weight ${p!.fields.NetWeight ?? p!.fields.GrossWeight} ${p!.fields.WeightUnit}`) } : {}),
+      ...(w && fam !== 'volume' && fam !== 'mass' ? { weightKg: w.toFixed(), weightSource: rec(p!, said) } : {}),
+      ...(perL ? { densityKgPerL: perL.toFixed(), densitySource: rec(p!, said) } : {}),
       prices: [],
       factors: [],
     }
@@ -258,7 +266,9 @@ export function sapModel(e: Record<string, Lines>, opts: { exactCopiesOnce?: boo
     }
     // The header's validity is the recipe version's (SAP's open end, 9999-12-31, is no end).
     const from = sapDate(h.fields.HeaderValidityStartDate), to = sapDate(h.fields.HeaderValidityEndDate)
-    recipes[rid] = { id: rid, itemId: material, version: `BOM ${bom}/${variant}`, ...(from ? { validFrom: from } : {}), ...(to && to < '9999-12-31' ? { validTo: to } : {}), baseQuantity: base.toFixed(), operations, unallocated: [] }
+    // MOD-2: the BOM header's unit is the product's declared unit (Paint Purple: 200 L, so per L).
+    const headerUnit = sapUnit(h.fields.BOMHeaderBaseUnit)
+    recipes[rid] = { id: rid, itemId: material, version: `BOM ${bom}/${variant}`, ...(from ? { validFrom: from } : {}), ...(to && to < '9999-12-31' ? { validTo: to } : {}), baseQuantity: base.toFixed(), ...(isPiece(headerUnit) ? {} : { unit: headerUnit }), operations, unallocated: [] }
   }
   // Prices, now every modelled BOM is known. A part takes the standard price of the plant whose modelled BOMs use it
   // (the plant using it most when several do; the other plants' prices are named); with no valuation at that plant,

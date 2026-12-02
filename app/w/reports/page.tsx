@@ -27,7 +27,7 @@ export default function ReportsPage() {
             <span key="m" style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
               {r.id.startsWith('pact:') ? <Button size="small" disabled={!r.ready && !r.stateable} onClick={() => setPact(r.productId)}>Export</Button>
                 : r.id.startsWith('product:') ? (r.ready ? r.formats.map((f: string) => <Button key={f} size="small" onClick={() => get(`/reports/product/${r.productId}?format=${f}`, `${r.productId}.${f}`)}>{f.toUpperCase()}</Button>)
-                  : <Button size="small" onClick={() => setLeftOut(r.productId)}>State what is left out</Button>)
+                  : r.stateable ? <Button size="small" onClick={() => setLeftOut(r.productId)}>State what is left out</Button> : null)
                 : r.ready ? r.formats.map((f: string) => <Button key={f} size="small" onClick={() => get(`/reports/${r.id}?format=${f}`, `${r.id}.${f}`)}>{f.toUpperCase()}</Button>) : null}
             </span>,
           ])}
@@ -40,7 +40,7 @@ export default function ReportsPage() {
 }
 
 function PactExport({ productId }: { productId: string }) {
-  const [stated, setStated] = useState({ fossilCarbonContent: '', ipcc: '', standards: '', exempted: '', why: '', code: '' })
+  const [stated, setStated] = useState({ fossilCarbonContent: '', ipcc: '', standards: '', why: '', code: '' })
   const [out, setOut] = useState<any>(null)
   const [error, setError] = useState<string | null>(null)
   const run = async () => {
@@ -48,7 +48,6 @@ function PactExport({ productId }: { productId: string }) {
     if (stated.fossilCarbonContent.trim()) body.fossilCarbonContent = stated.fossilCarbonContent.trim()
     if (stated.ipcc.trim()) body.ipccCharacterizationFactors = stated.ipcc.split(',').map((s) => s.trim()).filter(Boolean)
     if (stated.standards.trim()) body.crossSectoralStandards = stated.standards.split(',').map((s) => s.trim()).filter(Boolean)
-    if (stated.exempted.trim()) body.exemptedEmissionsPercent = stated.exempted.trim()
     if (stated.why.trim()) body.exemptedWhy = stated.why.trim()
     if (stated.code.trim()) body.productCode = stated.code.trim()
     try { setOut(await ws.post(`/reports/pact/${productId}`, { stated: body })); setError(null) } catch (e: any) { setError(e.message) }
@@ -57,11 +56,11 @@ function PactExport({ productId }: { productId: string }) {
     <div className="ds-card ds-card-pad" style={{ marginTop: 16 }} data-testid="pact-export">
       <h2 style={{ fontSize: 16, margin: '0 0 8px' }}>PACT v3.0.3 footprint: what only you can state</h2>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-        <Field label="Fossil carbon in one piece (kg C)" value={stated.fossilCarbonContent} onChange={(v) => setStated({ ...stated, fossilCarbonContent: v })} width={200} />
+        <Field label="Fossil carbon in one unit of it (kg C)" value={stated.fossilCarbonContent} onChange={(v) => setStated({ ...stated, fossilCarbonContent: v })} width={200} />
         <Field label="IPCC report(s), e.g. AR6" value={stated.ipcc} onChange={(v) => setStated({ ...stated, ipcc: v })} width={160} />
         <Field label="Standards followed, e.g. ISO14067" value={stated.standards} onChange={(v) => setStated({ ...stated, standards: v })} width={220} />
-        <Field label="Share left out % (if inputs are not counted)" value={stated.exempted} onChange={(v) => setStated({ ...stated, exempted: v })} width={240} />
-        <Field label="Why they are left out" value={stated.why} onChange={(v) => setStated({ ...stated, why: v })} width={260} />
+        {/* FB-3: the share left out is worked out from the product (by mass, else cost); only why is the person's. */}
+        <Field label="Why inputs are left out (if any are)" value={stated.why} onChange={(v) => setStated({ ...stated, why: v })} width={260} />
         <Field label="Product code (if the records give none)" value={stated.code} onChange={(v) => setStated({ ...stated, code: v })} width={220} />
         <Button variant="primary" onClick={run}>Check and make it</Button>
       </div>
@@ -70,7 +69,7 @@ function PactExport({ productId }: { productId: string }) {
       {out && out.doc && (
         out.errors.length ? <Table head={['Breaks the PACT schema']} rows={out.errors.map((e: string) => [e])} /> : (
           <div style={{ marginTop: 12 }}>
-            <p style={{ fontSize: 13 }}>Valid against the PACT v3.0.3 schema. pCF {out.doc.pcf.pcfExcludingBiogenicUptake} kg CO2e per piece. Assumptions written into its comment:</p>
+            <p style={{ fontSize: 13 }}>Valid against the PACT v3.0.3 schema. pCF {out.doc.pcf.pcfExcludingBiogenicUptake} kg CO2e per {out.doc.pcf.declaredUnitAmount} {out.doc.pcf.declaredUnitOfMeasurement}. Assumptions written into its comment:</p>
             <ul style={{ fontSize: 12 }}>{out.assumptions.map((a: string) => <li key={a}>{a}</li>)}</ul>
             <Button onClick={() => ws.saveJson(out.doc, `${productId}-pact.json`)}>Download JSON</Button>
           </div>

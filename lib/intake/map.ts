@@ -9,6 +9,7 @@ import Decimal from 'decimal.js'
 import type { FactorValue, Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
 import type { IntakeResult } from './index'
 import { materialClass, type MaterialClass } from './specs'
+import { isPiece } from '@/lib/model/engine'
 
 const rec = (ref: string): Source => ({ label: ref, kind: 'record' })
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -118,12 +119,12 @@ export function odooModel(set: { boms: IntakeResult; operations?: IntakeResult; 
     const id = `wc-${slug(String(w.fields.work_centre))}`
     items[id] = { id, name: `${w.fields.work_centre} time`, category: 'labour', prices: [{ value: String(w.fields.rate_per_hour), perUnit: 'h', source: rec(`${w.ref}, Cost per hour`) }], factors: [] }
   }
-  const bomsOf = new Map<string, Array<{ ref: string; base: string; lines: (typeof set.boms.read.lines) }>>()
+  const bomsOf = new Map<string, Array<{ ref: string; base: string; baseUnit: string; lines: (typeof set.boms.read.lines) }>>()
   for (const l of set.boms.read.lines) {
     const product = String(l.fields.product), ref = String(l.fields.bom)
     const list = bomsOf.get(product) ?? []
     let bom = list.find((b) => b.ref === ref)
-    if (!bom) { bom = { ref, base: String(l.fields.base || '1'), lines: [] }; list.push(bom) }
+    if (!bom) { bom = { ref, base: String(l.fields.base || '1'), baseUnit: String(l.fields.base_unit ?? '').trim(), lines: [] }; list.push(bom) }
     bom.lines.push(l)
     bomsOf.set(product, list)
   }
@@ -153,7 +154,8 @@ export function odooModel(set: { boms: IntakeResult; operations?: IntakeResult; 
       else if (answers.allocate === 'the first operation') first.inputs.push(input)
       else unallocated.push(input)
     }
-    recipes[rid] = { id: rid, itemId: made.id, version: bom.ref, baseQuantity: bom.base, operations, unallocated }
+    // MOD-2: the BOM's own unit is the product's declared unit (Odoo's "Units" is a piece).
+    recipes[rid] = { id: rid, itemId: made.id, version: bom.ref, baseQuantity: bom.base, ...(bom.baseUnit && !isPiece(bom.baseUnit) ? { unit: bom.baseUnit } : {}), operations, unallocated }
   }
   return { items, recipes }
 }
