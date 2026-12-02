@@ -113,11 +113,21 @@ export async function addItem(conn: Conn, orgId: number, b: z.infer<typeof ItemB
 export async function listItems(conn: Conn, orgId: number, itemId?: number, opts: { stockedOnly?: boolean } = {}) {
   const rows = await rowsOf(
     conn,
-    `SELECT item_id, item_name, sku, stock_unit, purchase_unit, stock_per_purchase, owner, customer_id, inventory_account_id, consumption_account_id,
-            kg_co2e_per_unit, carbon_source, is_active
-       FROM stock_items WHERE org_id = ? AND (?::integer IS NULL OR item_id = ?::integer) AND (NOT ?::boolean OR item_key IS NULL OR stocked) ORDER BY item_name`,
+    `SELECT s.item_id, s.item_name, s.sku, s.stock_unit, s.purchase_unit, s.stock_per_purchase, s.owner, s.customer_id, s.inventory_account_id, s.consumption_account_id,
+            s.kg_co2e_per_unit, s.carbon_source, s.is_active,
+            -- LNK-6: the price and factor in force today, from the item's one dated history (what the Library and products read).
+            (SELECT p.price::text || '|' || p.per_unit || '|' || p.source FROM item_prices p
+              WHERE p.org_id = s.org_id AND p.item_id = s.item_id AND coalesce(p.valid_from, '-infinity'::date) <= current_date AND (p.valid_to IS NULL OR p.valid_to >= current_date)
+              ORDER BY p.valid_from DESC NULLS LAST, p.price_id DESC LIMIT 1) AS price_now,
+            (SELECT g.co2e_kg::text || '|' || g.unit || '|' || g.source || ' (' || l.rule || ' factor)' FROM item_factors l JOIN ghg_factors g ON g.factor_id = l.factor_id AND g.org_id = l.org_id
+              WHERE l.org_id = s.org_id AND l.item_id = s.item_id AND g.valid_from <= current_date AND (g.valid_to IS NULL OR g.valid_to >= current_date)
+              ORDER BY array_position(ARRAY['supplier', 'industry', 'global', 'proxy']::text[], l.rule::text), l.link_id DESC LIMIT 1) AS factor_now
+       FROM stock_items s WHERE s.org_id = ? AND (?::integer IS NULL OR s.item_id = ?::integer) AND (NOT ?::boolean OR s.item_key IS NULL OR s.stocked) ORDER BY s.item_name`,
     [orgId, itemId ?? null, itemId ?? null, !!opts.stockedOnly],
   )
+  // A stored number as it was stated (1.92, not 1.920000000000000000).
+  const trim = (n: string) => (n.includes('.') ? n.replace(/0+$/, '').replace(/\.$/, '') : n)
+  const split3 = (v: unknown) => { if (v == null) return null; const [a, b, ...c] = String(v).split('|'); return { value: trim(a), per_unit: b, source: c.join('|') } }
   const n = (v: unknown) => (v === null ? null : Number(v))
   return rows.map((r) => ({
     item_id: Number(r.item_id),
@@ -133,7 +143,26 @@ export async function listItems(conn: Conn, orgId: number, itemId?: number, opts
     kg_co2e_per_unit: r.kg_co2e_per_unit === null ? null : String(r.kg_co2e_per_unit),
     carbon_source: r.carbon_source ?? null,
     is_active: flag(r.is_active),
+    price: split3(r.price_now),
+    factor: split3(r.factor_now),
   }))
+}
+
+const RULE_ORDER = ['supplier', 'industry', 'global', 'proxy']
+
+/**
+ * LNK-6: the item's factor in force on a day, per its stock unit, from its one dated factor history (the most specific
+ * rule first, as the product engine takes it), with where it comes from; null when it has none for that unit.
+ */
+export async function itemFactorOn(conn: Conn, orgId: number, itemId: number, unit: string, day: string): Promise<{ kg_per_unit: string; source: string } | null> {
+  const rows = await rowsOf(
+    conn,
+    `SELECT l.rule, g.co2e_kg, g.source FROM item_factors l JOIN ghg_factors g ON g.factor_id = l.factor_id AND g.org_id = l.org_id
+      WHERE l.org_id = ? AND l.item_id = ? AND lower(g.unit) = lower(?) AND g.valid_from <= ?::date AND (g.valid_to IS NULL OR g.valid_to >= ?::date)`,
+    [orgId, itemId, unit, day, day],
+  )
+  const pick = RULE_ORDER.map((r) => rows.find((x) => String(x.rule) === r)).find(Boolean)
+  return pick ? { kg_per_unit: String(pick.co2e_kg), source: `${pick.source} (${pick.rule} factor)` } : null
 }
 
 export const LocationBody = z.object({ location_name: z.string().trim().min(1).max(160), cost_center_id: id.optional() }).strict()
@@ -172,15 +201,28 @@ interface ItemRow {
   is_active: boolean
 }
 
-/** The item, locked for this transaction, so two moves on it never value against each other's half-written chain. */
+/**
+ * The item, locked for this transaction, so two moves on it never value against each other's half-written chain. S6: a
+ * stock move is allowed on any plant item; the first move of one the model keeps (a part, a material) brings it into
+ * stock with the starting chart's inventory and consumption accounts (1200 and 5000), as an item added here gets.
+ */
 async function lockItem(conn: Conn, orgId: number, itemId: number): Promise<ItemRow> {
-  const [r] = await rowsOf(
+  const read = async () => (await rowsOf(
     conn,
-    `SELECT item_id, item_name, stock_unit, purchase_unit, stock_per_purchase, owner, inventory_account_id, consumption_account_id, kg_co2e_per_unit, carbon_source, is_active
+    `SELECT item_id, item_name, stock_unit, purchase_unit, stock_per_purchase, owner, inventory_account_id, consumption_account_id, kg_co2e_per_unit, carbon_source, is_active, stocked
        FROM stock_items WHERE item_id = ? AND org_id = ? FOR UPDATE`,
     [itemId, orgId],
-  )
+  ))[0]
+  let r = await read()
   if (!r) throw new BooksError(`Item ${itemId} is not in these books.`)
+  if (!flag(r.stocked) && String(r.owner) === 'plant') {
+    const byNumber = async (n: string) => (await rowsOf(conn, `SELECT account_id FROM gl_accounts WHERE org_id = ? AND account_number = ?`, [orgId, n]))[0]?.account_id ?? null
+    const inventory = r.inventory_account_id ?? (await byNumber('1200'))
+    const consumption = r.consumption_account_id ?? (await byNumber('5000'))
+    if (inventory == null || consumption == null) throw new BooksError(`${r.item_name} has no stores yet, and the starting chart's 1200 and 5000 are not in these books to keep it in.`)
+    await conn.query(`UPDATE stock_items SET stocked = true, inventory_account_id = ?, consumption_account_id = ? WHERE item_id = ? AND org_id = ?`, [inventory, consumption, itemId, orgId])
+    r = await read()
+  }
   return {
     ...r,
     item_id: Number(r.item_id),
@@ -491,10 +533,16 @@ export async function receiveStock(conn: Conn, orgId: number, userId: number, b:
     if ((l.kg_co2e == null) !== (l.carbon_source == null)) throw new BooksError(`Line ${i + 1}: a carbon figure comes with its source.`)
     const qty = inStockUnits(item, l.quantity, l.unit)
     const value = amountOf(l.amount, `Line ${i + 1} amount`)
-    const kg = l.kg_co2e != null ? money(l.kg_co2e)! : item.kg_co2e_per_unit !== null ? qty.times(money(item.kg_co2e_per_unit)!) : null
-    const source = l.kg_co2e != null ? l.carbon_source! : item.kg_co2e_per_unit !== null ? item.carbon_source : null
-    return { l, item, qty, value, kg: kg === null ? null : kg.toDecimalPlaces(3), source }
+    return { l, item, qty, value, kg: null as Money | null, source: null as string | null }
   })
+  // LNK-6: a line with no carbon figure of its own reads the item's factor in force on the receipt's day (the one factor
+  // history the Library and the products read), per the item's stock unit; else the figure the books keep on the item.
+  for (const x of lines) {
+    const f = x.l.kg_co2e == null ? await itemFactorOn(conn, orgId, x.item.item_id, x.item.stock_unit, b.move_date) : null
+    const kg = x.l.kg_co2e != null ? money(x.l.kg_co2e)! : f ? x.qty.times(money(f.kg_per_unit)!) : x.item.kg_co2e_per_unit !== null ? x.qty.times(money(x.item.kg_co2e_per_unit)!) : null
+    x.source = x.l.kg_co2e != null ? x.l.carbon_source! : f ? f.source : x.item.kg_co2e_per_unit !== null ? x.item.carbon_source : null
+    x.kg = kg === null ? null : kg.toDecimalPlaces(3)
+  }
   if (b.freight) {
     const f = b.freight
     if ((f.kg_co2e == null) !== (f.carbon_source == null)) throw new BooksError("The freight's carbon comes with its source.")

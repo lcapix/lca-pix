@@ -99,8 +99,9 @@ describe('happy path 1: the rover from its parts list and spec records', () => {
       expect(r(rows.reduce((a, x) => a.plus(x.cost), new Decimal(0)), 2)).toBe(r(saved.cost, 2))
     }
     expect(new Decimal(h.byItems[0].kg).gte(h.byItems[1].kg)).toBe(true)
-    // Kept as rows in V2's tables (no document): its own items, its recipe lines, its files and its version.
-    const [kept] = await query(ctx, `SELECT (SELECT count(*) FROM stock_items s JOIN products p ON left(s.item_key, length(p.product_key) + 1) = p.product_key || '/' WHERE s.org_id = ?) AS items,
+    // Kept as rows in V2's tables (no document): the items its recipes name (its own, or the company's one row of a
+    // material, S6), its recipe lines, its files and its version.
+    const [kept] = await query(ctx, `SELECT (SELECT count(DISTINCT i.item_id) FROM recipe_inputs i WHERE i.org_id = ?) AS items,
                                             (SELECT count(*) FROM recipe_inputs WHERE org_id = ?) AS inputs,
                                             (SELECT count(*) FROM product_documents WHERE org_id = ?) AS files,
                                             (SELECT count(*) FROM product_versions WHERE org_id = ?) AS versions`, [ctx.orgId, ctx.orgId, ctx.orgId, ctx.orgId])

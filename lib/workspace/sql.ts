@@ -113,12 +113,22 @@ interface ValueRow { id: number; key: string; createdOn: string; from: string | 
 interface FactorRow extends ValueRow { factorId: number }
 interface ItemRow { itemId: number; scalars: string; prices: ValueRow[]; factors: FactorRow[] }
 interface RecipeRow { recipeId: number; content: string; createdOn: string; from: string | null }
-interface ProductMeta { itemId: number; revision: number; scenarioId: number | null; items: Map<string, ItemRow>; recipes: Map<string, RecipeRow> }
+/** shared: the product's items that are the company's one row (S6), by key; the rest of `items` are the product's own. */
+interface ProductMeta { itemId: number; revision: number; scenarioId: number | null; items: Map<string, ItemRow>; recipes: Map<string, RecipeRow>; shared: Set<string> }
+/**
+ * S6: a request's changes to the company's one row of an item. copies: the item as a product (or the Library) that held
+ * it changed it; linked: as a product that now uses it for the first time brought it (it only adds what the row lacks).
+ */
+interface SharedWrite { copies: Item[]; linked: Item[] }
 export interface Meta {
   library: Map<string, ItemRow>
   /** ledger: the row is V2's own draft (a bill, credit memo or utility bill); its status is V2's (held until approved). */
   files: Map<string, { documentId: number; draftId: number; reading: string; status: string; ledger: boolean; light?: boolean }>
   products: Map<string, ProductMeta>
+  /** S6: every row keyed by the model's own id (the Library's and the items the products share), and its content as read. */
+  shared: Map<string, ItemRow>
+  base: Map<string, Item>
+  writes: Map<string, SharedWrite>
 }
 
 // ---- loading -----------------------------------------------------------------------------------------------------
@@ -145,6 +155,24 @@ interface ItemsLoaded {
   items: Map<string, { row: any; item: Item; meta: ItemRow }>
 }
 
+const PRICE_COLS = `p.*, p.valid_from::text AS vf, p.valid_to::text AS vt, (p.created_at AT TIME ZONE 'UTC')::date::text AS created_on`
+const FACTOR_COLS = `l.link_id, l.item_id, l.rule, l.source_kind, l.source_year, (l.created_at AT TIME ZONE 'UTC')::date::text AS created_on,
+            g.factor_id, g.co2e_kg, g.unit, g.valid_from::text AS vf, g.valid_to::text AS vt, g.source, g.source_url, g.region_code`
+const priceOf = (p: any): DatedValue => ({ value: num(p.price)!, perUnit: p.per_unit, validFrom: p.vf, validTo: p.vt, source: sourceOf(p.source, p.source_kind, p.source_url, p.source_year) })
+const factorOf = (f: any): FactorValue => ({
+  value: num(f.co2e_kg)!, perUnit: f.unit, rule: f.rule, validFrom: f.vf === OPEN_START ? null : f.vf, validTo: f.vt, ...(f.region_code ? { region: f.region_code } : {}),
+  source: sourceOf(f.source, f.source_kind ?? (f.rule === 'proxy' ? 'proxy' : 'published'), f.source_url, f.source_year),
+})
+
+/** One item's rows as written (S6: a row a request just made, so the next copy in the request is compared with it). */
+async function itemRowOf(conn: Conn, orgId: number, itemId: number, item: Item): Promise<ItemRow> {
+  const prices = (await q(conn, `SELECT ${PRICE_COLS} FROM item_prices p WHERE p.org_id = ? AND p.item_id = ? ORDER BY p.price_id`, [orgId, itemId]))
+    .map((p) => ({ id: Number(p.price_id), key: valueKey(priceOf(p)), createdOn: p.created_on, from: p.vf, to: p.vt }))
+  const factors = (await q(conn, `SELECT ${FACTOR_COLS} FROM item_factors l JOIN ghg_factors g ON g.factor_id = l.factor_id AND g.org_id = l.org_id WHERE l.org_id = ? AND l.item_id = ? ORDER BY l.link_id`, [orgId, itemId]))
+    .map((f) => { const v = factorOf(f); return { id: Number(f.link_id), factorId: Number(f.factor_id), key: valueKey(v), createdOn: f.created_on, from: v.validFrom ?? null, to: f.vt } })
+  return { itemId, scalars: scalarsKey(item), prices, factors }
+}
+
 async function loadItems(conn: Conn, orgId: number): Promise<ItemsLoaded> {
   const items = new Map<string, { row: any; item: Item; meta: ItemRow }>()
   const byId = new Map<number, { item: Item; meta: ItemRow }>()
@@ -167,21 +195,20 @@ async function loadItems(conn: Conn, orgId: number): Promise<ItemsLoaded> {
   }
   for (const p of await q(
     conn,
-    `SELECT p.*, p.valid_from::text AS vf, p.valid_to::text AS vt, (p.created_at AT TIME ZONE 'UTC')::date::text AS created_on
+    `SELECT ${PRICE_COLS}
        FROM item_prices p JOIN stock_items s ON s.item_id = p.item_id AND s.org_id = p.org_id
       WHERE p.org_id = ? AND s.item_key IS NOT NULL ORDER BY p.price_id`,
     [orgId],
   )) {
     const at = byId.get(Number(p.item_id))
     if (!at) continue
-    const v: DatedValue = { value: num(p.price)!, perUnit: p.per_unit, validFrom: p.vf, validTo: p.vt, source: sourceOf(p.source, p.source_kind, p.source_url, p.source_year) }
+    const v = priceOf(p)
     at.item.prices.push(v)
     at.meta.prices.push({ id: Number(p.price_id), key: valueKey(v), createdOn: p.created_on, from: p.vf, to: p.vt })
   }
   for (const f of await q(
     conn,
-    `SELECT l.link_id, l.item_id, l.rule, l.source_kind, l.source_year, (l.created_at AT TIME ZONE 'UTC')::date::text AS created_on,
-            g.factor_id, g.co2e_kg, g.unit, g.valid_from::text AS vf, g.valid_to::text AS vt, g.source, g.source_url, g.region_code
+    `SELECT ${FACTOR_COLS}
        FROM item_factors l JOIN ghg_factors g ON g.factor_id = l.factor_id AND g.org_id = l.org_id
        JOIN stock_items s ON s.item_id = l.item_id AND s.org_id = l.org_id
       WHERE l.org_id = ? AND s.item_key IS NOT NULL ORDER BY l.link_id`,
@@ -189,13 +216,9 @@ async function loadItems(conn: Conn, orgId: number): Promise<ItemsLoaded> {
   )) {
     const at = byId.get(Number(f.item_id))
     if (!at) continue
-    const from = f.vf === OPEN_START ? null : f.vf
-    const v: FactorValue = {
-      value: num(f.co2e_kg)!, perUnit: f.unit, rule: f.rule, validFrom: from, validTo: f.vt, ...(f.region_code ? { region: f.region_code } : {}),
-      source: sourceOf(f.source, f.source_kind ?? (f.rule === 'proxy' ? 'proxy' : 'published'), f.source_url, f.source_year),
-    }
+    const v = factorOf(f)
     at.item.factors.push(v)
-    at.meta.factors.push({ id: Number(f.link_id), factorId: Number(f.factor_id), key: valueKey(v), createdOn: f.created_on, from, to: f.vt })
+    at.meta.factors.push({ id: Number(f.link_id), factorId: Number(f.factor_id), key: valueKey(v), createdOn: f.created_on, from: v.validFrom ?? null, to: f.vt })
   }
   for (const { item, meta } of items.values()) meta.scalars = scalarsKey(item)
   return { items }
@@ -242,7 +265,7 @@ async function loadRecipes(conn: Conn, orgId: number): Promise<RecipesLoaded> {
  * One product's model: its own items, and for each of its recipes (by key) the latest row, or the row in force on a
  * day (an earlier version is what was in force on its day).
  */
-function productModel(key: string, items: ItemsLoaded, recipes: RecipesLoaded, on?: string): { model: Model; meta: Pick<ProductMeta, 'items' | 'recipes'> } {
+function productModel(key: string, items: ItemsLoaded, recipes: RecipesLoaded, on?: string): { model: Model; meta: Pick<ProductMeta, 'items' | 'recipes' | 'shared'> } {
   const prefix = `${key}/`
   const local = (k: string) => (k.startsWith(prefix) ? k.slice(prefix.length) : k)
   const model: Model = { items: {}, recipes: {} }
@@ -251,6 +274,19 @@ function productModel(key: string, items: ItemsLoaded, recipes: RecipesLoaded, o
     if (!k.startsWith(prefix) || v.row.library) continue
     model.items[local(k)] = { ...structuredClone(v.item), id: local(k) }
     metaItems.set(local(k), v.meta)
+  }
+  // S6: the company's one row of each item the product's recipes use (any version of them), under its own key.
+  const shared = new Set<string>()
+  for (const r of recipes.rows) {
+    if (!String(r.item_key).startsWith(prefix)) continue
+    for (const i of recipes.inputs.get(Number(r.recipe_id)) ?? []) {
+      const k = String(i.input_item_key)
+      const v = isSharedKey(k) && !model.items[k] ? items.items.get(k) : undefined
+      if (!v) continue
+      model.items[k] = structuredClone(v.item)
+      metaItems.set(k, v.meta)
+      shared.add(k)
+    }
   }
   const groups = new Map<string, any[]>()
   for (const r of recipes.rows) {
@@ -286,8 +322,18 @@ function productModel(key: string, items: ItemsLoaded, recipes: RecipesLoaded, o
     model.recipes[id] = recipe
     metaRecipes.set(id, { recipeId: Number(pick.recipe_id), content: recipeKey(recipe), createdOn: pick.created_on, from: pick.vf })
   }
-  return { model, meta: { items: metaItems, recipes: metaRecipes } }
+  return { model, meta: { items: metaItems, recipes: metaRecipes, shared } }
 }
+
+/** S6: a row keyed by the model's own id (no product in front) is the company's one row of that item. */
+const isSharedKey = (k: string) => !k.includes('/') && k.trim().length > 0
+/**
+ * S6: what stays the product's own: its own item, a made item (its recipe is the product's), and an item whose id cannot
+ * be a key of its own (empty, or with a "/"). Everything else a product uses is the company's one row.
+ */
+const ownItem = (item: Item, productItemId: string) => item.id === productItemId || item.category === 'made' || !isSharedKey(item.id)
+/** An item's whole content: its facts, prices and factors (a copy that matches the row as read changed nothing). */
+const contentKey = (i: Item) => JSON.stringify([scalarsKey(i), i.prices.map(valueKey).sort(), i.factors.map(valueKey).sort()])
 
 /** A file loaded without its lines, given them from its row (persist posts a file's lines the first time it is stated). */
 async function ensureLines(conn: Conn, orgId: number, draftId: number, f: WsFile) {
@@ -326,10 +372,11 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   const [org] = await q(conn, `SELECT o.org_name, s.forecast_years, s.outlook_case, s.itac_plant, s.discount_rate::text AS discount_rate, s.reporting_year, s.books_kept_in FROM organizations o JOIN org_settings s ON s.org_id = o.org_id WHERE o.org_id = ?`, [orgId])
   const items = await loadItems(conn, orgId)
   const recipes = await loadRecipes(conn, orgId)
-  const meta: Meta = { library: new Map(), files: new Map(), products: new Map() }
+  const meta: Meta = { library: new Map(), files: new Map(), products: new Map(), shared: new Map(), base: new Map(), writes: new Map() }
 
   const library: Record<string, Item> = {}
   for (const [k, v] of items.items) if (v.row.library) { library[k] = structuredClone(v.item); meta.library.set(k, v.meta) }
+  for (const [k, v] of items.items) if (isSharedKey(k)) { meta.shared.set(k, v.meta); meta.base.set(k, structuredClone(v.item)) }
 
   // Files, their readings and answers; the site from the latest reading that holds an ITAC record.
   const files: WsFile[] = []
@@ -634,6 +681,113 @@ async function writeItem(conn: Conn, orgId: number, meta: ItemRow, item: Item, d
   for (const f of item.factors) if (!hadFactor.has(valueKey(f))) await insertFactor(conn, orgId, meta.itemId, item, f, f.validFrom ?? (removedFactor.length ? day : null), ++n)
 }
 
+/**
+ * S6: a product using a shared row for the first time links to it only where the two agree: each price it states is
+ * one the row holds or is for a unit the row has no price for, each factor likewise by rule and unit, and its weight,
+ * density and pack size are the row's. Otherwise the product's numbers are its own (a site's paid rate from its records
+ * beside the Library's national average, say), and its item stays its own row, as migration 244 leaves a copy that
+ * disagrees: no product's cost moves because another row of the same name exists.
+ */
+const agrees = (item: Item, base: Item) => {
+  const held = new Set([...base.prices, ...base.factors].map(valueKey))
+  const priced = new Set(base.prices.map((p) => p.perUnit)), factored = new Set(base.factors.map((f) => `${f.rule}|${f.perUnit}`))
+  const eq = (a: unknown, b: unknown) => num(a ?? null) === num(b ?? null)
+  return item.prices.every((p) => held.has(valueKey(p)) || !priced.has(p.perUnit))
+    && item.factors.every((f) => held.has(valueKey(f)) || !factored.has(`${f.rule}|${f.perUnit}`))
+    && eq(item.weightKg, base.weightKg) && eq(item.densityKgPerL, base.densityKgPerL) && eq(item.perPurchase, base.perPurchase)
+}
+
+/**
+ * S6: a product's (or the Library's) item that is the company's one row. A row no one held yet is written now, keyed by
+ * the item's own id; a copy that differs from the row as read is kept for flushShared, which writes the row once.
+ * `had`: the product used this row before the request (its copy may take values away); otherwise it only adds, and
+ * one that disagrees with the row (see `agrees`) is written as the product's own row under `ownKey`.
+ */
+async function shareItem(conn: Conn, orgId: number, meta: Meta, item: Item, had: boolean, ownKey: string | null = null): Promise<number> {
+  const row = meta.shared.get(item.id)
+  if (!row) {
+    const itemId = await insertItem(conn, orgId, item.id, item, false)
+    meta.shared.set(item.id, await itemRowOf(conn, orgId, itemId, item))
+    meta.base.set(item.id, structuredClone(item))
+    return itemId
+  }
+  if (!had && ownKey && !agrees(item, meta.base.get(item.id)!)) return insertItem(conn, orgId, ownKey, item, false)
+  if (contentKey(item) !== contentKey(meta.base.get(item.id)!)) {
+    const w = meta.writes.get(item.id) ?? meta.writes.set(item.id, { copies: [], linked: [] }).get(item.id)!
+    ;(had ? w.copies : w.linked).push(item)
+  }
+  return row.itemId
+}
+
+/**
+ * S6: write each shared row a request changed, once. Its own facts: the one change made to them (two different
+ * changes in one request are refused, naming the item). Its prices and factors: a value any copy took away ends (the
+ * day before its replacement starts, or goes when it was written today, as for a product's own row); a value any copy
+ * added starts, and a new price for a unit closes the one in force for that unit. A product that uses the row for the
+ * first time adds only prices and factors for units (and rules) the row has none of: what the row holds stands (one
+ * whose numbers disagree with it was written as the product's own row instead, see `agrees`).
+ */
+async function flushShared(conn: Conn, orgId: number, meta: Meta, day: string) {
+  for (const [key, w] of meta.writes) {
+    const row = meta.shared.get(key)!, base = meta.base.get(key)!
+    const copies = [...new Map(w.copies.map((c) => [contentKey(c), c])).values()]
+    const facts = [...new Map(copies.filter((c) => scalarsKey(c) !== row.scalars).map((c) => [scalarsKey(c), c])).values()]
+    if (facts.length > 1) throw new WorkspaceError(`${base.name} was changed two different ways at once (it is one item, used by several products): change it in one place, then the other`)
+    const item = facts[0] ?? copies[0] ?? base
+    if (facts.length) {
+      await conn.query(
+        `UPDATE stock_items SET item_name = ?, sku = ?, stock_unit = ?, purchase_unit = ?, stock_per_purchase = ?, per_purchase_state = ?, category = ?, weight_kg = ?,
+                weight_source = ?, weight_source_kind = ?, weight_source_url = ?, weight_source_year = ?, material = ?, recipe_key = ?,
+                density_kg_per_l = ?, density_source = ?, density_source_kind = ?, density_source_url = ?, density_source_year = ? WHERE org_id = ? AND item_id = ?`,
+        [...itemCols(facts[0]), orgId, row.itemId],
+      )
+    }
+    // Prices: what a copy took away, what any added; a unit's open price is closed by a new one.
+    const taken = (rows: ValueRow[], keys: (c: Item) => Set<string>) => rows.filter((r) => copies.some((c) => !keys(c).has(r.key)))
+    const removedPrices = taken(row.prices, (c) => new Set(c.prices.map(valueKey)))
+    const kept = row.prices.filter((r) => !removedPrices.includes(r))
+    const hadPrice = new Set(row.prices.map((r) => r.key))
+    const unitOf = (r: ValueRow) => r.key.split('|')[1]
+    const addedPrices = [...new Map([
+      ...copies.flatMap((c) => c.prices),
+      ...w.linked.flatMap((c) => c.prices).filter((p) => !kept.some((r) => unitOf(r) === p.perUnit)),
+    ].filter((p) => !hadPrice.has(valueKey(p))).map((p) => [valueKey(p), p])).values()]
+    const closed = kept.filter((r) => !r.to && addedPrices.some((p) => p.perUnit === unitOf(r) && !p.validTo))
+    for (const r of [...removedPrices, ...closed]) {
+      await retire(conn, r, day,
+        (to) => conn.query(`UPDATE item_prices SET valid_to = ? WHERE org_id = ? AND price_id = ?`, [to, orgId, r.id]),
+        () => conn.query(`DELETE FROM item_prices WHERE org_id = ? AND price_id = ?`, [orgId, r.id]),
+        replacedFrom(r, addedPrices, day))
+    }
+    for (const p of addedPrices) {
+      const ended = [...removedPrices, ...closed].some((r) => unitOf(r) === p.perUnit)
+      await insertPrice(conn, orgId, row.itemId, p, p.validFrom ?? (ended ? day : null))
+    }
+    // Factors: as a product's own row, with a first-time user adding only for a rule and unit the row has none of.
+    const removedFactors = taken(row.factors, (c) => new Set(c.factors.map(valueKey))) as FactorRow[]
+    const keptFactors = row.factors.filter((r) => !removedFactors.includes(r))
+    const hadFactor = new Set(row.factors.map((r) => r.key))
+    // A key ends with the rule and the region (a source label before them may hold a "|").
+    const ruleUnit = (r: ValueRow) => { const k = r.key.split('|'); return `${k[k.length - 2]}|${k[1]}` }
+    const addedFactors = [...new Map([
+      ...copies.flatMap((c) => c.factors),
+      ...w.linked.flatMap((c) => c.factors).filter((f) => !keptFactors.some((r) => ruleUnit(r) === `${f.rule}|${f.perUnit}`)),
+    ].filter((f) => !hadFactor.has(valueKey(f))).map((f) => [valueKey(f), f])).values()]
+    for (const r of removedFactors) {
+      await retire(conn, r, day,
+        (to) => conn.query(`UPDATE ghg_factors SET valid_to = ? WHERE org_id = ? AND factor_id = ?`, [to, orgId, r.factorId]),
+        async () => {
+          await conn.query(`DELETE FROM item_factors WHERE org_id = ? AND link_id = ?`, [orgId, r.id])
+          await conn.query(`DELETE FROM ghg_factors WHERE org_id = ? AND factor_id = ?`, [orgId, r.factorId])
+        },
+        replacedFrom(r, addedFactors, day))
+    }
+    let n = 0
+    for (const f of addedFactors) await insertFactor(conn, orgId, row.itemId, item, f, f.validFrom ?? (removedFactors.length ? day : null), ++n)
+  }
+  meta.writes.clear()
+}
+
 /** A work centre is one of the company's cost centres (V2's), at its first site (V2's own "Main site" if it has none). */
 async function workCentreId(conn: Conn, orgId: number, name: string): Promise<number> {
   const [found] = await q(conn, `SELECT cost_center_id FROM cost_centers WHERE org_id = ? AND center_name = ?`, [orgId, name.slice(0, 120)])
@@ -681,13 +835,15 @@ async function insertRecipe(conn: Conn, orgId: number, itemId: number, r: Recipe
  * Write a product's model as of `day`: new items and recipes as written; a changed item's facts, prices and factors;
  * a changed recipe ended the day before and started anew that day, or, when written that same day, replaced in place.
  */
-async function writeModel(conn: Conn, orgId: number, key: string, model: Model, day: string, known: Pick<ProductMeta, 'items' | 'recipes'> | null): Promise<Map<string, number>> {
+async function writeModel(conn: Conn, orgId: number, key: string, productItemId: string, model: Model, day: string, known: Pick<ProductMeta, 'items' | 'recipes' | 'shared'> | null, meta: Meta): Promise<Map<string, number>> {
   const ids = new Map<string, number>()
   for (const [id, row] of known?.items ?? []) ids.set(id, row.itemId)
   for (const item of Object.values(model.items)) {
     const row = known?.items.get(item.id)
-    if (row) await writeItem(conn, orgId, row, item, day)
-    else ids.set(item.id, await insertItem(conn, orgId, `${key}/${item.id}`, item, false))
+    // The product's own rows as before; an item the company shares goes to its one row (S6), written once per request.
+    if (row && !known!.shared.has(item.id)) await writeItem(conn, orgId, row, item, day)
+    else if (!row && ownItem(item, productItemId)) ids.set(item.id, await insertItem(conn, orgId, `${key}/${item.id}`, item, false))
+    else ids.set(item.id, await shareItem(conn, orgId, meta, item, !!row, `${key}/${item.id}`))
   }
   const itemIds = (k: string) => {
     const id = ids.get(k)
@@ -754,7 +910,7 @@ async function writePositions(conn: Conn, orgId: number, itemId: number, before:
 async function createProduct(conn: Conn, orgId: number, userId: number, p: Product, meta: Meta) {
   const last = p.versions[p.versions.length - 1]
   const day = last.savedAt.slice(0, 10)
-  const ids = await writeModel(conn, orgId, p.id, last.model, day, null)
+  const ids = await writeModel(conn, orgId, p.id, p.itemId, last.model, day, null, meta)
   const itemId = ids.get(p.itemId)
   if (itemId == null) throw new Error(`product ${p.id}: its model does not hold its item ${p.itemId}`)
   await conn.query(
@@ -771,13 +927,13 @@ async function createProduct(conn: Conn, orgId: number, userId: number, p: Produ
   for (const [code, answer] of Object.entries(p.answers)) {
     await conn.query(`INSERT INTO product_answers (item_id, org_id, code, answer) VALUES (?, ?, ?, ?)`, [itemId, orgId, code.slice(0, 60), JSON.stringify(answer)])
   }
-  const pm: ProductMeta = { itemId, revision: p.revision ?? 0, scenarioId: null, items: new Map(), recipes: new Map() }
+  const pm: ProductMeta = { itemId, revision: p.revision ?? 0, scenarioId: null, items: new Map(), recipes: new Map(), shared: new Set() }
   meta.products.set(p.id, pm)
   if (p.draft.length) await writeDraft(conn, orgId, userId, p, pm)
   await writePositions(conn, orgId, itemId, {}, p.positions)
 }
 
-async function updateProduct(conn: Conn, orgId: number, userId: number, b: Product, a: Product, pm: ProductMeta) {
+async function updateProduct(conn: Conn, orgId: number, userId: number, b: Product, a: Product, pm: ProductMeta, meta: Meta) {
   if (same(b, a)) return
   // A card moved on the canvas is where it sits, not a change to the product: no revision, so nobody's edit is refused.
   if (same({ ...b, positions: null }, { ...a, positions: null })) return writePositions(conn, orgId, pm.itemId, b.positions, a.positions)
@@ -790,7 +946,7 @@ async function updateProduct(conn: Conn, orgId: number, userId: number, b: Produ
   const bl = b.versions[b.versions.length - 1], al = a.versions[a.versions.length - 1]
   if (!same([bl.version, bl.savedAt, bl.note], [al.version, al.savedAt, al.note])) {
     const day = al.savedAt.slice(0, 10)
-    if (!same(bl.model, al.model)) await writeModel(conn, orgId, a.id, al.model, day, pm)
+    if (!same(bl.model, al.model)) await writeModel(conn, orgId, a.id, a.itemId, al.model, day, pm, meta)
     if (al.version === bl.version) {
       // D1: the day's version replaced, and the replacement kept in the books' history.
       await conn.query(`UPDATE product_versions SET note = ?, replaced = replaced + 1, saved_at = ?, saved_by = ? WHERE org_id = ? AND item_id = ? AND version_no = ?`, [
@@ -842,11 +998,18 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
     )
   }
 
-  // The Library: new items as written; a changed item's prices and factors as dated rows.
+  // The Library: new items as written; a changed item's prices and factors as dated rows. A Library item is the
+  // company's one row of it (S6): what the Library changed joins what products changed, written once at the end.
   for (const item of Object.values(after.library)) {
-    const row = meta.library.get(item.id)
-    if (!row) meta.library.set(item.id, { itemId: await insertItem(conn, orgId, item.id, item, true), scalars: scalarsKey(item), prices: [], factors: [] })
-    else if (!same(before.library[item.id], item)) await writeItem(conn, orgId, row, item, day)
+    const row = meta.shared.get(item.id)
+    if (!row) {
+      const itemId = await insertItem(conn, orgId, item.id, item, true)
+      const made = await itemRowOf(conn, orgId, itemId, item)
+      meta.library.set(item.id, made); meta.shared.set(item.id, made); meta.base.set(item.id, structuredClone(item))
+      continue
+    }
+    if (!meta.library.has(item.id)) { await conn.query(`UPDATE stock_items SET library = true WHERE org_id = ? AND item_id = ?`, [orgId, row.itemId]); meta.library.set(item.id, row) }
+    if (!same(before.library[item.id], item)) await shareItem(conn, orgId, meta, item, true)
   }
 
   // Files: each reading (the site's record with the ITAC file's), its status and the person's answers. A file loaded
@@ -988,8 +1151,11 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
     const b = before.products.find((x) => x.id === p.id)
     const pm = meta.products.get(p.id)
     if (!b || !pm) await createProduct(conn, orgId, userId, p, meta)
-    else await updateProduct(conn, orgId, userId, b, p, pm)
+    else await updateProduct(conn, orgId, userId, b, p, pm, meta)
   }
+
+  // S6: each shared row changed by this request, written once.
+  await flushShared(conn, orgId, meta, day)
 
   // A file's figure on products that were not built from it (an EPD's factor): kept as where the factor came from.
   for (const f of after.files) {

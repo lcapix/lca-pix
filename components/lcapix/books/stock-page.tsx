@@ -44,7 +44,9 @@ type Move = {
   negative_stock: boolean
   after: { quantity: string; value: string; average_cost: string }
 }
-type Item = { item_id: number; item_name: string; sku: string | null; stock_unit: string; owner: string; kg_co2e_per_unit: string | null; carbon_source: string | null; is_active: boolean }
+type Dated = { value: string; per_unit: string; source: string } | null
+// LNK-6: price and factor are the item's own dated histories (the ones the Library and the products read), in force today.
+type Item = { item_id: number; item_name: string; sku: string | null; stock_unit: string; owner: string; kg_co2e_per_unit: string | null; carbon_source: string | null; is_active: boolean; price?: Dated; factor?: Dated }
 type Location = { location_id: number; location_name: string }
 type Job = { job_id: number; job_number: string }
 
@@ -201,12 +203,15 @@ export function StockPage() {
       <BooksSection title="Items">
         <BooksTable
           empty="No stock items yet."
-          head={['Item', 'Unit', 'Owner', 'Carbon per unit']}
+          head={['Item', 'Unit', 'Owner', 'Price', 'Carbon per unit']}
           rows={(stocked.data?.items ?? []).map((i) => [
             `${i.item_name}${i.sku ? ` (${i.sku})` : ''}${i.is_active ? '' : ' (retired)'}`,
             i.stock_unit,
             i.owner === 'plant' ? 'the plant' : 'a customer',
-            i.kg_co2e_per_unit === null ? 'not given: received stock stays uncounted' : `${booksNumber(i.kg_co2e_per_unit, 4)} kg CO2e (${i.carbon_source ?? 'no source'})`,
+            i.price ? `${booksRate(i.price.value)} per ${i.price.per_unit} (${i.price.source})` : 'not given',
+            i.factor
+              ? `${booksNumber(i.factor.value, 4)} kg CO2e per ${i.factor.per_unit} (${i.factor.source})`
+              : i.kg_co2e_per_unit === null ? 'not given: received stock stays uncounted' : `${booksNumber(i.kg_co2e_per_unit, 4)} kg CO2e (${i.carbon_source ?? 'no source'})`,
           ])}
         />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 12 }}>

@@ -286,3 +286,31 @@ describe('the Stock list (UI-1)', () => {
     expect(await names(false)).toEqual(['Stock list: bolt of a product', 'Stock list: drum of solvent', 'Stock list: starter steel sheet']);
   });
 });
+
+describe('one item (S6, LNK-6): a receipt on an item the products and the Library share', () => {
+  it("brings it into stock with the starting chart's accounts and reads its one factor history: 100 kg of steel at worldsteel's 1.92 kg CO2e a kg", async () => {
+    // As the workspace keeps the Library's steel sheet (lib/workspace/library.ts): keyed, never stocked, its price and
+    // factor as dated rows with their sources (the Census import price; worldsteel's global average).
+    const steel = await inBooks(async () => {
+      const id = Number((await c().query(`INSERT INTO stock_items (org_id, item_name, stock_unit, category, stocked, item_key, library) VALUES (?, 'Steel sheet, 2 mm cold-rolled', 'kg', 'material', false, 'one-item-steel', true)`, [orgId]))[0].insertId);
+      await c().query(`INSERT INTO item_prices (org_id, item_id, price, per_unit, source, source_kind, source_year) VALUES (?, ?, '1.27872297', 'kg', 'U.S. Census Bureau FT-900A supplement, imports of cold-rolled sheet, Dec 2025', 'published', 2025)`, [orgId, id]);
+      const f = Number((await c().query(`INSERT INTO ghg_factors (org_id, activity, scope, scope3_category, unit, co2e_kg, valid_from, source, factor_set) VALUES (?, 'one-item-steel', 3, 1, 'kg', 1.92, '1900-01-01', 'worldsteel Sustainability Indicators 2025, global average', 'worldsteel')`, [orgId]))[0].insertId);
+      await c().query(`INSERT INTO item_factors (org_id, item_id, factor_id, rule, source_kind, source_year) VALUES (?, ?, ?, 'global', 'published', 2024)`, [orgId, id, f]);
+      return id;
+    });
+    const listed = async (stockedOnly: boolean) => (await inBooks(() => listItems(c(), orgId, steel, { stockedOnly })))[0];
+    // Stock reads the same price and factor the Library holds, before any receipt.
+    expect([(await listed(false)).price, (await listed(false)).factor]).toEqual([
+      { value: '1.27872297', per_unit: 'kg', source: 'U.S. Census Bureau FT-900A supplement, imports of cold-rolled sheet, Dec 2025' },
+      { value: '1.92', per_unit: 'kg', source: 'worldsteel Sustainability Indicators 2025, global average (global factor)' },
+    ]);
+    expect(await listed(true)).toBeUndefined();
+    // 100 kg received at the Census price ($127.87): no carbon figure on the line, so the item's factor: 192 kg.
+    const r = await receive('2024-03-20', [{ item_id: steel, quantity: 100, amount: '127.87' }]);
+    const [m] = await rows(conn, `SELECT kg_co2e::text AS kg, carbon_source FROM stock_moves WHERE org_id = ? AND move_id = ?`, [orgId, r.move_ids[0]]);
+    expect(m).toEqual({ kg: '192.000', carbon_source: 'worldsteel Sustainability Indicators 2025, global average (global factor)' });
+    const [s] = await rows(conn, `SELECT stocked, inventory_account_id, consumption_account_id FROM stock_items WHERE org_id = ? AND item_id = ?`, [orgId, steel]);
+    expect([Boolean(s.stocked), s.inventory_account_id, s.consumption_account_id]).toEqual([true, acct['1200'], acct['5000']]);
+    expect((await listed(true))?.item_name).toBe('Steel sheet, 2 mm cold-rolled');
+  });
+});
