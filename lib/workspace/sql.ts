@@ -609,8 +609,15 @@ function stockUnit(item: Item, lineUnit: string | null = null): string | null {
   return (item.prices[0]?.perUnit ?? item.factors[0]?.perUnit ?? lineUnit)?.slice(0, 20) ?? null
 }
 const BASE_UNIT: Record<Family, string> = { mass: 'kg', energy: 'kWh', volume: 'L', transport: 'tkm', time: 'h', area: 'm2', count: 'piece' }
-/** The base unit of the kind of the first recipe line that counts the item (kg for a line in grams), if any line names a unit of a known kind. */
+/**
+ * The base unit of the item's kind: the unit its own recipe declares one of it is in (a paint made per kg is kept in kg),
+ * else the kind of the first recipe line that counts it (kg for a line in grams), if either names a unit of a known kind.
+ */
 function lineUnitOf(model: Model, itemId: string): string | null {
+  for (const r of Object.values(model.recipes)) {
+    const family = r.itemId === itemId && r.unit ? unitFamily(r.unit) : null
+    if (family) return BASE_UNIT[family]
+  }
   for (const r of Object.values(model.recipes)) for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
     if (i.itemId !== itemId) continue
     const family = i.unit === 'pack' ? 'count' : unitFamily(i.unit)

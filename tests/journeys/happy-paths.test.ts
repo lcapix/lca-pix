@@ -924,6 +924,13 @@ describe('stage 2 check: two real paint formulations', () => {
     ])
     // Both batches are 1.0 kg, so each is made per kg, and 1 kg weighs 1 kg.
     expect([matt.unit, matt.massKg, trim.unit, trim.massKg]).toEqual(['kg', '1', 'kg', '1'])
+    // G3-1: every line is in grams, so the 24 ingredients are kept in kg, and so are the two paints, each made per kg:
+    // none in pieces.
+    const kept = await query(ctx, `SELECT s.stock_unit, count(*)::int AS n FROM stock_items s
+                                    WHERE s.org_id = ? AND (s.item_id IN (SELECT item_id FROM item_identities WHERE org_id = ? AND kind = 'formula_name')
+                                                            OR s.item_name COLLATE "C" LIKE '%(Evonik guide formulation)')
+                                    GROUP BY 1`, [ctx.orgId, ctx.orgId])
+    expect(kept.map((r: any) => [r.stock_unit, r.n])).toEqual([['kg', 26]])
     // The trim's parts sum to 1,000.0 g: it passes. The matt's listed parts also sum to 1,000.0 g, but the thickener has
     // no quantity, so its check is not done and says why.
     expect(trim.check.mass.said).toBe('Mass check passes: the parts weigh 1 kg for 1 kg of Semi-gloss trim paint (Evonik guide formulation) at 1 kg (within 5%).')
