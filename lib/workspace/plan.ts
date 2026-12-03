@@ -10,7 +10,8 @@
  */
 import Decimal from 'decimal.js'
 import { bestSet } from '@/lib/forecast/choose'
-import { D as X, cutIn, cutKg, lineCarbon, yearShare, type Exact } from '@/lib/forecast/changes'
+import { D as X, apportionExact, cutKg, cutYear, lineCarbon, type Exact } from '@/lib/forecast/changes'
+import { unitWords } from '@/lib/intake/rules'
 import { WorkspaceError } from './files'
 import { forecastCuts, forecastYear, optionId } from './forecast'
 import type { PlanStatus, Workspace } from './types'
@@ -45,16 +46,67 @@ export interface PlanOption {
   /** Each thing it saves a year: units, $ as its source states, and its carbon with the factor it was counted at. */
   lines: Array<{ code: string; words: string; quantity: string | null; unit: string | null; saved: string; method: string; kg: string | null; trace: string }>
   /** What one cut moves, by the same kg: the site's reporting year and the forecast's first year (in service from its date). */
-  effect: { site: { year: number; before: string; after: string } | null; forecast: { year: number; before: string; after: string } | null }
+  effect: { site: { year: number; before: string; after: string } | null; forecast: { year: number; before: string; after: string } | null; product: ProductEffect[] }
   /** What the books hold against it: actuals posted and open purchase orders (V2's initiative summary). */
   spent?: string
   committed?: string
+}
+
+/**
+ * What one cut moves on a product made at the site: the product's share of the site's bills (Stage 4's shares run, the
+ * "made" key) less the cut's kg at the same share, per unit when the records give the unit, else the share whole.
+ */
+export interface ProductEffect {
+  product: string
+  year: number
+  /** The units made and their unit as the records give it; unit null when they give none. */
+  units: string
+  unit: string | null
+  /** The unit as the screen says it ("thousand feet (the records do not say linear or square)"). */
+  unitWords: string | null
+  /** The cut's kg that reaches this product (all of it for the one product made at the site). */
+  kg: string
+  /** Per unit, to 10 places as the product carries it; null when the unit is missing. */
+  perUnit: { before: string; after: string; drop: string } | null
+  /** The share whole when there is no per-unit figure. */
+  whole: { before: string; after: string } | null
+  why: string | null
 }
 
 /** The NPV rate: the company's own discount rate (V2's settings), else OMB Circular A-94's 7% real. */
 export const npvRate = (ws: Workspace) => ws.company.discountRate ?? NPV_RATE
 
 const fix = (x: Exact, dp: number) => x.toDecimalPlaces(dp).toFixed(dp)
+
+/**
+ * The site's own place in the reporting year's shares run (a site place goes by its site's name). A cut names no line,
+ * so it sits at the site's place; its kg reaches the products there by the run's key, and the rest stays the remainder.
+ */
+function siteShares(ws: Workspace) {
+  const runs = (ws.site.shares ?? []).filter((r) => ws.site.year == null || r.year === ws.site.year)
+  const name = ws.facility?.name
+  return runs.find((r) => name != null && r.placeName === name) ?? (runs.length === 1 ? runs[0] : null)
+}
+
+function productEffect(ws: Workspace, cutKgAtSite: Exact): ProductEffect[] {
+  const run = siteShares(ws)
+  if (!run) return []
+  // The cut's gram figure shared as the run shares the site's kg: by each line's key quantity, to the gram, adding up to
+  // the cut exactly (the remainder takes part only when it carries a key, such as hours the routings do not explain).
+  const weights = run.lines.map((l) => X(l.keyQuantity ?? 0))
+  const parts = apportionExact(cutKgAtSite, weights, 3)
+  return run.lines.flatMap((l, k) => (l.name == null ? [] : [{ l, kg: parts[k] }])).map(({ l, kg }) => {
+    const qty = X(l.keyQuantity ?? 0)
+    const known = l.keyUnit != null && qty.gt(0)
+    const before = X(l.kg), after = before.minus(kg)
+    return {
+      product: String(l.name), year: run.year, units: qty.toFixed(), unit: l.keyUnit, unitWords: unitWords(l.keyUnit), kg: kg.toString(),
+      perUnit: known ? { before: before.div(qty).toDecimalPlaces(10).toFixed(), after: after.div(qty).toDecimalPlaces(10).toFixed(), drop: kg.div(qty).toString() } : null,
+      whole: known ? null : { before: before.toFixed(3), after: fix(after, 3) },
+      why: known ? null : `the records give no unit for the ${qty.toNumber().toLocaleString('en-US')} made: the cut lowers its share whole, not per unit`,
+    }
+  })
+}
 
 export function planOptions(ws: Workspace): PlanOption[] {
   const base = ws.forecast.base
@@ -79,8 +131,10 @@ export function planOptions(ws: Workspace): PlanOption[] {
     const cost = X(i.budget?.total ?? i.latest_revision?.total ?? 0)
     const done = c.status === 'completed' || c.status === 'cancelled'
     // A cut is measured alone, whole year at the site (ITAC estimates each alone), from its in-service date in the forecast.
-    const siteAfter = siteKg ? siteKg.minus(cutKg(c, siteFactors).kg) : null
-    const fyAfter = fyKg && base ? (done ? fyKg : fyKg.minus(cutIn(c, yearShare(c, base.year), now).kg)) : null
+    // Each "after" is its "before" as shown less the cut's own gram figure, so every place falls by the kg the cut shows.
+    const atSite = cutKg(c, siteFactors).kg.toDecimalPlaces(3)
+    const siteAfter = siteKg ? siteKg.toDecimalPlaces(3).minus(atSite) : null
+    const fyAfter = fyKg && base ? (done ? fyKg.toDecimalPlaces(3) : fyKg.toDecimalPlaces(3).minus(cutYear(c, base.year, now).kg)) : null
     return {
       id: c.id, number: n,
       // ITAC's own description of an ARC code is in ITAC's published list, not in the file: the code is shown, never a builder's words.
@@ -96,6 +150,7 @@ export function planOptions(ws: Workspace): PlanOption[] {
       effect: {
         site: siteKg && siteAfter && ws.site.year != null ? { year: ws.site.year, before: fix(siteKg, 3), after: fix(siteAfter, 3) } : null,
         forecast: fyKg && fyAfter && base ? { year: base.year, before: fix(fyKg, 3), after: fix(fyAfter, 3) } : null,
+        product: productEffect(ws, atSite),
       },
       spent: X(i.actual?.total ?? 0).toFixed(2), committed: X(i.committed ?? 0).toFixed(2),
     }
@@ -152,10 +207,14 @@ export function planAnswer(ws: Workspace, budget = '20000') {
   const sum = (os: PlanOption[], k: 'cost' | 'savesPerYear' | 'avoidsTPerYear') => k === 'avoidsTPerYear' ? X(kgOf(os)).div(1000).toFixed(3) : os.reduce((a, o) => a.plus(o[k]), D(0)).toFixed(2)
   const elec = ws.forecast.base?.factors.now.electricity
   const notCounted = [...new Set(options.flatMap((o) => o.lines.filter((l) => l.quantity != null && l.kg == null).map((l) => l.trace)))]
+  // When the site's year reaches no product (nothing made, or units that differ), a cut lowers its remainder: say why.
+  const run = siteShares(ws)
+  const productNote = run && !run.lines.some((l) => l.name != null) ? `a cut reaches no product: ${run.lines.find((l) => l.name == null)?.reason ?? ''}` : null
   return {
     question: 'What should we change, and what will it cost and save?',
     ...(elec && 'reason' in elec ? { carbonNote: `electricity saved is not counted as carbon: ${elec.reason}` } : {}),
     ...(notCounted.length ? { notCounted } : {}),
+    ...(productNote ? { productNote } : {}),
     waiting: waitingFiles(ws),
     options,
     open: { count: open.length, avoidsTPerYear: sum(open, 'avoidsTPerYear'), avoidsKgPerYear: kgOf(open), savesPerYear: sum(open, 'savesPerYear') },

@@ -5,7 +5,9 @@
  * the site's year, the forecast and a product's share by the same kg. Nothing here reads the database: the loader
  * (lib/forecast/base.ts) gives the factors and the bills, already picked and split.
  *
- * Figures stay exact (Decimal, unrounded) until a screen shows them; totals are summed before rounding.
+ * Figures stay exact (Decimal, unrounded) until a screen shows them; totals are summed before rounding. What a cut takes
+ * off a year is the one exception: it is rounded once to the gram (cutYear), and its months share that figure exactly
+ * (cutMonths), so the site, the forecast and the product each fall by the same kg the cut shows.
  */
 import Decimal from 'decimal.js'
 
@@ -121,4 +123,40 @@ export function cutIn(c: Cut, share: Exact, factors: Record<string, FactorUse>) 
     savedElectricity: c.lines.filter((l) => ['EC', 'ED', 'EF'].includes(l.code)).reduce((a, l) => a.plus(l.saved), D(0)).times(share),
     kg: cutKg(c, factors).kg.times(share),
   }
+}
+
+type CutSums = ReturnType<typeof cutIn>
+/** The places each of a cut's figures is shown to: kWh and $ to the cent, MMBtu and kg to the thousandth. */
+const PLACES: Readonly<Record<keyof CutSums, number>> = { kwh: 2, mmbtu: 3, saved: 2, savedElectricity: 2, kg: 3 }
+
+/**
+ * A cut's figures for a year, each rounded once to the place it is shown to: what it takes off the site's year, the
+ * forecast's year and the product is this one figure, so before less the cut is after, to the gram, everywhere.
+ */
+export function cutYear(c: Cut, year: number, factors: Record<string, FactorUse>): CutSums {
+  const x = cutIn(c, yearShare(c, year), factors)
+  return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v.toDecimalPlaces(PLACES[k as keyof CutSums], X.ROUND_HALF_UP)])) as CutSums
+}
+
+/** Parts of a rounded whole by weights that add up to it exactly (largest remainder, first part first on a tie). */
+export function apportionExact(whole: Exact, weights: Exact[], places: number): Exact[] {
+  const total = weights.reduce((a, w) => a.plus(w), D(0))
+  if (total.lte(0)) return weights.map(() => D(0))
+  const unit = D(10).pow(-places)
+  const sign = whole.isNegative() ? -1 : 1
+  const abs = whole.abs()
+  const exact = weights.map((w) => abs.times(w).div(total))
+  const parts = exact.map((x) => x.toDecimalPlaces(places, X.ROUND_DOWN))
+  let left = abs.minus(parts.reduce((a, p) => a.plus(p), D(0))).div(unit).round().toNumber()
+  const order = exact.map((x, i) => ({ i, frac: x.minus(parts[i]) })).sort((a, b) => b.frac.cmp(a.frac) || a.i - b.i)
+  for (let k = 0; left > 0; k = (k + 1) % order.length, left--) parts[order[k].i] = parts[order[k].i].plus(unit)
+  return parts.map((p) => p.times(sign))
+}
+
+/** A cut's year (cutYear) shared to its months by its days in service in each: the twelve add up to the year exactly. */
+export function cutMonths(c: Cut, year: number, factors: Record<string, FactorUse>): CutSums[] {
+  const y = cutYear(c, year, factors)
+  const days = Array.from({ length: 12 }, (_, i) => D(daysInService(c.inService, year, i + 1)))
+  const by = Object.fromEntries((Object.keys(PLACES) as Array<keyof CutSums>).map((k) => [k, apportionExact(y[k], days, PLACES[k])])) as Record<keyof CutSums, Exact[]>
+  return days.map((_, i) => Object.fromEntries((Object.keys(PLACES) as Array<keyof CutSums>).map((k) => [k, by[k][i]])) as CutSums)
 }

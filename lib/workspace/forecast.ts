@@ -12,7 +12,7 @@
  * and carbon stay at the rule's. Figures are exact until shown: each is rounded once, totals summed before rounding.
  */
 import outlook from './aeo2026-industrial.json'
-import { D, cutIn, daysInMonth, daysInYear, monthShare, yearShare, type Exact, type FactorUse } from '@/lib/forecast/changes'
+import { D, cutMonths, cutYear, daysInMonth, daysInYear, type Exact, type FactorUse } from '@/lib/forecast/changes'
 import { cutsOf } from '@/lib/forecast/cuts'
 import type { Stream } from '@/lib/forecast/base'
 import type { Workspace } from './types'
@@ -49,7 +49,7 @@ const kgOf = (qty: Exact, f: FactorUse) => ('reason' in f ? D(0) : qty.times(f.k
 /** A stream's quantity in the forecast's columns: kWh, or MMBtu (a therm is 0.1 MMBtu by definition). */
 const column = (s: Stream, qty: Exact): Partial<Sums> => (s.unit === 'kWh' ? { kwh: qty } : s.unit === 'MMBtu' ? { mmbtu: qty } : s.unit === 'therm' ? { mmbtu: qty.times('0.1') } : {})
 const fromStream = (s: Stream, qty: Exact, amount: Exact): Partial<Sums> => ({ ...column(s, qty), cost: amount, costElectricity: s.service === 'electricity' ? amount : D(0), kg: kgOf(qty, s.factor) })
-const fromCut = (x: ReturnType<typeof cutIn>): Partial<Sums> => ({ kwh: x.kwh, mmbtu: x.mmbtu, cost: x.saved, costElectricity: x.savedElectricity, kg: x.kg })
+const fromCut = (x: ReturnType<typeof cutYear>): Partial<Sums> => ({ kwh: x.kwh, mmbtu: x.mmbtu, cost: x.saved, costElectricity: x.savedElectricity, kg: x.kg })
 
 /** The plan's cuts with their status on Plan, split as the forecast takes them. */
 export function forecastCuts(ws: Workspace, chosen: string[] = []) {
@@ -73,6 +73,8 @@ export function forecastYear(ws: Workspace, year: number, take: ReturnType<typeo
   const yearly = base.streams.some((s) => s.yearly)
   let total = zero()
   const missing = new Set<string>()
+  // Each cut comes off as its year rounded once, shared to the months by its days in service (they add up to it exactly).
+  const parts = yearly ? [] : take.map((c) => cutMonths(c, year, factors))
   const months = yearly ? null : MONTHS.map((label, i) => {
     const mm = String(i + 1).padStart(2, '0')
     const n = daysInMonth(year, i + 1)
@@ -86,7 +88,7 @@ export function forecastYear(ws: Workspace, year: number, take: ReturnType<typeo
       sums = add(sums, fromStream(s, D(m.quantity).times(k), D(m.amount).times(k)))
       from.push({ stream: words(s.service), days: m.days, byYear: m.byYear })
     }
-    for (const c of take) sums = add(sums, fromCut(cutIn(c, monthShare(c, year, i + 1), factors)), -1)
+    for (const p of parts) sums = add(sums, fromCut(p[i]), -1)
     if (gaps.length) missing.add(label)
     total = add(total, sums)
     return { month: label, days: n, from, missing: gaps.length ? `no bill covers ${label} for ${gaps.join(', ')}` : null, sums }
@@ -96,7 +98,7 @@ export function forecastYear(ws: Workspace, year: number, take: ReturnType<typeo
       const k = D(daysInYear(year)).div(s.days)
       total = add(total, fromStream(s, D(s.quantity).times(k), D(s.amount).times(k)))
     }
-    for (const c of take) total = add(total, fromCut(cutIn(c, yearShare(c, year), factors)), -1)
+    for (const c of take) total = add(total, fromCut(cutYear(c, year, factors)), -1)
   }
   return { months, missing: [...missing], total }
 }
@@ -149,8 +151,8 @@ export function forecastAnswer(ws: Workspace, opts: { years?: number; chosen?: s
     total: { ...shown(one.total), withPlan: two ? shown(two.total) : null },
     streams: base.streams.map((s) => ({ what: words(s.service), unit: s.unit, factor: factorText(s.factor, s.unit) })),
     cuts: {
-      done: cuts.done.map((c) => ({ id: c.id, name: named(c), from: c.inService ?? `1 Jan ${Y} (no in-service date given)`, kg: fix(cutIn(c, yearShare(c, Y), base.factors.now).kg, 3) })),
-      accepted: cuts.accepted.map((c) => ({ id: c.id, name: named(c), from: c.inService ?? `1 Jan ${Y} (no in-service date given)`, kg: fix(cutIn(c, yearShare(c, Y), base.factors.now).kg, 3), saves: fix(cutIn(c, yearShare(c, Y), base.factors.now).saved, 2) })),
+      done: cuts.done.map((c) => ({ id: c.id, name: named(c), from: c.inService ?? `1 Jan ${Y} (no in-service date given)`, kg: fix(cutYear(c, Y, base.factors.now).kg, 3) })),
+      accepted: cuts.accepted.map((c) => ({ id: c.id, name: named(c), from: c.inService ?? `1 Jan ${Y} (no in-service date given)`, kg: fix(cutYear(c, Y, base.factors.now).kg, 3), saves: fix(cutYear(c, Y, base.factors.now).saved, 2) })),
       inBills: cuts.inBills.map((c) => ({ id: c.id, name: named(c), from: c.inService })),
     },
     prices: `${Y} is the bills' own dollars. From ${Y + 1}, electricity and the rest each move by ${PRICE_OUTLOOK.source}, against its ${Y} reference price: low is the High Oil and Gas Supply case, high the Low Oil and Gas Supply case. Quantities and carbon stay at the rule's`,

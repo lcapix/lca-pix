@@ -132,7 +132,10 @@ describe('one change mechanism: TT0355 cut 8 accepted moves the site and the for
     // In service from 1 July: the forecast takes 184 of 2026's 365 days of it; the site's year, a whole one, is unchanged.
     ok(await call(ctx, 'POST', `/plan/in-service?asOf=${AS_OF}`, { id: eight.id, date: '2026-07-01' }))
     const half = ok(await call(ctx, 'GET', `/forecast?asOf=${AS_OF}`))
-    expect(new Decimal(half.total.kg).minus(half.total.withPlan.kg).toFixed(3)).toBe(new Decimal('88152.714').times(184).div(365).toFixed(3))
+    // 327,700 kWh x 184/365 at the answer set's SRVC factor ((590.2 + 0.045 x 27.0 + 0.006 x 273) lb/MWh x 0.45359237 / 1000),
+    // rounded once.
+    const srvc = new Decimal('590.2').plus(new Decimal('0.045').times('27.0')).plus(new Decimal('0.006').times(273)).times('0.45359237').div(1000)
+    expect(new Decimal(half.total.kg).minus(half.total.withPlan.kg).toFixed(3)).toBe(new Decimal(327700).times(srvc).times(184).div(365).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).toFixed(3))
     // PLAN-1: the same cut typed by hand in plain units counts the same kg; with no $ given it is priced at the site's own
     // paid rate for electricity used (ITAC's EC: $220,714 for 2,948,091 kWh, the answer set's), and says so.
     p = ok(await call(ctx, 'POST', `/plan/cuts?asOf=${AS_OF}`, { name: 'Recommendation 8 typed by hand', source: 'TT0355-recommendations.xlsx row 9, typed', cost: '80240', saves: [{ resource: 'electricity', quantity: '327700', unit: 'kWh' }] }))
