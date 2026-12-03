@@ -1,0 +1,263 @@
+'use client'
+
+// Site: Plant map. The plant drawn from its own files: the agent proposes where each name the files print goes (a
+// line, a stage, an operation, a task, a product made here, an energy stream), only the names go to it, and a person
+// accepts or rejects each proposal once, then saves. Nothing is kept until Save; Enter never saves.
+
+import { useMemo, useState } from 'react'
+import { ResponsiveContainer, Sankey, Tooltip } from 'recharts'
+import { Button } from '@/components/lcapix/ds'
+import { Field, Pad, Problem, Question, Table, usd, useWs, ws } from '@/components/lcapix/workspace/ws'
+import type { Drawing } from '@/lib/agent/drawing'
+import type { Tier } from '@/lib/agent/payload'
+import type { ProposalRow, RunRow } from '@/lib/agent/store'
+import { PlantDrawing, PlantLegend } from './plant-drawing'
+
+interface MapState {
+  question: string
+  configured: boolean
+  namesReady: number
+  namesByKind: Record<string, number>
+  failed: { at: string; why: string | null } | null
+  canAsk: boolean
+  run: (RunRow & { costUsd: string | null }) | null
+  proposals: ProposalRow[]
+  drawing: Drawing
+  dropped?: Array<{ name: string; why: string; invented: boolean }>
+  saved?: { accepted: number; rejected: number; places: number }
+}
+interface Choice { accept: boolean | null; reason: string; tier: Tier | ''; parent: number | null }
+
+const PLACE: Tier[] = ['line', 'stage', 'operation', 'task']
+const RANK: Partial<Record<Tier, number>> = { line: 1, stage: 2, operation: 3, task: 4 }
+const TIER_WORDS: Record<Tier, string> = {
+  line: 'a line', stage: 'a stage of a line', operation: 'an operation', task: 'a task in an operation',
+  product: 'a product made here', energy: 'energy into the site', not_drawn: 'not on the map',
+}
+const KIND_WORDS: Record<string, string> = { work_centre: 'work centre', line: 'line', step: 'step', operation: 'operation', product: 'product', energy: 'energy stream' }
+const KIND_PLURAL: Record<string, [string, string]> = {
+  work_centre: ['work centre', 'work centres'], line: ['line', 'lines'], step: ['step', 'steps'], operation: ['operation', 'operations'],
+  product: ['product', 'products'], energy: ['energy stream', 'energy streams'],
+}
+/** "3 work centres, 5 operations and 6 products". */
+function namedWords(by: Record<string, number>): string {
+  const parts = Object.keys(KIND_PLURAL).filter((k) => by[k]).map((k) => `${by[k]} ${KIND_PLURAL[k][by[k] === 1 ? 0 : 1]}`)
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] ?? 'nothing'
+}
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
+/** Where a name is printed, short: "operations row 4" (the full file name on hover). */
+const printedAt = (c: ProposalRow['cites'][number]) => `${c.file.split(' › ').pop()!.replace(/\.csv$/i, '').replace(/_/g, ' ')} ${c.row.replace(/^.*?(row\s+\d+|[A-Z]+!?[A-Z]*\d+)$/i, '$1')}`
+
+export function PlantMapPage() {
+  const { data, setData, error, setError, reload } = useWs<MapState>('/plant-map')
+  const [busy, setBusy] = useState<'ask' | 'save' | null>(null)
+  const [choices, setChoices] = useState<Record<number, Choice>>({})
+  const [picked, setPicked] = useState<number | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+
+  const proposals = data?.proposals ?? []
+  const byId = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals])
+  const drafts = proposals.filter((p) => p.status === 'draft')
+  const chosen = Object.entries(choices).filter(([, c]) => c.accept !== null)
+  const choice = (id: number): Choice => choices[id] ?? { accept: null, reason: '', tier: '', parent: null }
+  const choose = (id: number, c: Partial<Choice>) => setChoices((all) => ({ ...all, [id]: { ...choice(id), ...c } }))
+
+  const ask = async () => {
+    setBusy('ask'); setNote(null)
+    try {
+      const out: MapState = await ws.post('/plant-map/propose')
+      setData(out); setChoices({}); setError(null)
+      setNote(out.dropped?.length ? null : 'Every answer the agent gave rests on the rows it was given.')
+    } catch (e: any) { setError(e.message); reload() } finally { setBusy(null) }
+  }
+  const save = async () => {
+    if (!data?.run) return
+    const decisions = chosen.map(([id, c]) => {
+      const p = byId.get(Number(id))!
+      return { proposal: Number(id), accept: !!c.accept, ...(c.reason.trim() ? { reason: c.reason.trim() } : {}), ...(p.question && c.accept && c.tier ? { tier: c.tier, parent: c.parent } : {}) }
+    })
+    setBusy('save'); setNote(null)
+    try {
+      const out: MapState = await ws.post('/plant-map/save', { run: data.run.id, decisions })
+      setData(out); setChoices({}); setError(null)
+      const s = out.saved!
+      setNote(`Saved: ${s.accepted} accepted, ${s.rejected} rejected. ${s.places} ${s.places === 1 ? 'place is' : 'places are'} now on the site's map.`)
+    } catch (e: any) { setError(e.message) } finally { setBusy(null) }
+  }
+
+  if (!data) return <Pad><Problem error={error} />{!error && <p style={{ color: 'var(--ds-text-2)' }}>Loading the plant map…</p>}</Pad>
+  const d = data.drawing
+  const run = data.run
+  const parentName = (p: ProposalRow) => (p.parentId == null ? 'the site' : byId.get(p.parentId)?.name ?? 'a name not on this map')
+  const servesNames = (p: ProposalRow) => p.serves.map((s) => byId.get(s)?.name).filter(Boolean).join(', ')
+  /** Places a question's answer can sit under: the site, or a place that is accepted or being accepted, at a higher tier. */
+  const parentsFor = (tier: Tier | '') => {
+    if (!tier || !PLACE.includes(tier)) return []
+    return proposals.filter((x) => {
+      const c = choices[x.id]
+      const t = (x.answeredTier ?? x.tier ?? (c?.accept ? c.tier : '')) as Tier | ''
+      const on = x.status === 'accepted' || (x.status === 'draft' && c?.accept === true)
+      return on && t && PLACE.includes(t) && (RANK[t] ?? 0) < (RANK[tier] ?? 0)
+    })
+  }
+
+  const proposed = (p: ProposalRow) => {
+    if (p.question) return <span>{p.question}</span>
+    const t = p.tier!
+    const under = PLACE.includes(t) ? `, under ${parentName(p)}` : ''
+    const serves = servesNames(p)
+    return <span><strong>{TIER_WORDS[t][0].toUpperCase() + TIER_WORDS[t].slice(1)}</strong>{under}{serves ? `. Serves ${serves}` : ''}</span>
+  }
+  const decided = (p: ProposalRow) => {
+    const what = p.status === 'accepted' ? (p.question ? `Put as ${TIER_WORDS[p.answeredTier!]}${p.answeredTier && PLACE.includes(p.answeredTier) ? `, under ${p.answeredParentId == null ? 'the site' : byId.get(p.answeredParentId)?.name}` : ''}` : 'Accepted') : 'Rejected'
+    return <span style={{ color: 'var(--ds-text-2)', fontSize: 12 }}>{what}{p.decidedBy ? ` by ${p.decidedBy}` : ''}, {when(p.decidedAt)}{p.reason ? `: "${p.reason}"` : ''}</span>
+  }
+  const decide = (p: ProposalRow) => {
+    if (p.status !== 'draft') return decided(p)
+    const c = choice(p.id)
+    return (
+      <div style={{ display: 'grid', gap: 6 }}>
+        {p.question && (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <select className="ds-input" style={{ width: 170 }} aria-label={`Where ${p.name} goes`} value={c.tier} onChange={(e) => choose(p.id, { tier: e.target.value as Tier | '', parent: null, accept: e.target.value ? true : null })}>
+              <option value="">Where does it go?</option>
+              {(['line', 'stage', 'operation', 'task', 'product', 'energy', 'not_drawn'] as Tier[]).map((t) => <option key={t} value={t}>{TIER_WORDS[t]}</option>)}
+            </select>
+            {c.tier && PLACE.includes(c.tier) && (
+              <select className="ds-input" style={{ width: 170 }} aria-label={`What ${p.name} sits under`} value={c.parent ?? ''} onChange={(e) => choose(p.id, { parent: e.target.value ? Number(e.target.value) : null })}>
+                <option value="">under the site</option>
+                {parentsFor(c.tier).map((x) => <option key={x.id} value={x.id}>under {x.name}</option>)}
+              </select>
+            )}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 6 }}>
+          {!p.question && <Button size="small" variant={c.accept === true ? 'primary' : 'secondary'} aria-pressed={c.accept === true} onClick={() => choose(p.id, { accept: c.accept === true ? null : true })}>Accept</Button>}
+          <Button size="small" variant={c.accept === false ? 'danger' : 'secondary'} aria-pressed={c.accept === false} onClick={() => choose(p.id, { accept: c.accept === false ? null : false, tier: '' })}>{p.question ? 'Leave it off' : 'Reject'}</Button>
+        </div>
+        {c.accept === false && <Field value={c.reason} onChange={(v) => choose(p.id, { reason: v })} placeholder="Why (optional)" width={200} />}
+      </div>
+    )
+  }
+  const order = (p: ProposalRow) => (p.status === 'draft' ? (p.question ? 0 : 1) : 2)
+  const listed = [...proposals].sort((a, b) => order(a) - order(b))
+  const placementDrafts = drafts.filter((p) => !p.question)
+
+  return (
+    <>
+      <Question q={data.question} actions={
+        <Button variant="primary" busy={busy === 'ask'} onClick={ask} disabled={!data.configured || !data.namesReady || !data.canAsk || busy !== null}
+          disabledReason={!data.configured ? 'The agent is not set up on this server' : !data.namesReady ? 'No names in the files yet' : !data.canAsk ? 'This map has decisions saved' : undefined}>
+          {run ? 'Ask the agent again' : 'Ask the agent to map the names'}
+        </Button>
+      }>
+        <h1 className="ds-h1" style={{ margin: 0 }}>Plant map</h1>
+        <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--ds-text-2)', maxWidth: 760 }}>
+          {data.namesReady
+            ? `The files name ${namedWords(data.namesByKind)}. The agent proposes where each goes; you accept or reject each one, then save.`
+            : 'No settled file names a work centre, an operation, a product or an energy stream yet. Add the plant\'s files on Records and answer what they ask; then the agent can map them.'}
+        </p>
+      </Question>
+      <Pad>
+        <div className="ds-callout" style={{ marginBottom: 12, fontSize: 13 }} data-testid="plant-boundary">
+          <span>What goes to the agent: only the names and the file rows they are printed at. No amounts, quantities, prices, dates, accounts, addresses or people; the bills and every reading stay here, and every figure below is worked out here.</span>
+        </div>
+        <Problem error={error} onClose={() => setError(null)} />
+        {data.failed && busy !== 'ask' && (
+          <div className="ds-callout" role="alert" style={{ margin: '8px 0' }}>
+            <span>The agent's last run, {when(data.failed.at)}, did not finish: {data.failed.why ?? 'no reason was given'}. {run ? 'The map below is from the run before it.' : 'Nothing was kept from it.'}</span>
+          </div>
+        )}
+        {busy === 'ask' && <p style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>The agent is reading {data.namesReady} names. This can take a minute or two.</p>}
+        {note && <p role="status" style={{ fontSize: 13, color: 'var(--ds-green-ink)' }}>{note}</p>}
+        {data.dropped && data.dropped.length > 0 && (
+          <div className="ds-callout" role="status" style={{ margin: '8px 0' }}>
+            <span>The check set aside {data.dropped.length} of the agent's answers: {data.dropped.map((x) => `${x.name} (${x.why})`).join('; ')}. Those names are asked below instead.</span>
+          </div>
+        )}
+
+        <div className="ds-card ds-card-pad" style={{ marginBottom: 16 }}>
+          <PlantDrawing drawing={d} picked={picked} onPick={(id) => setPicked((x) => (x === id ? null : id))} />
+          <div style={{ marginTop: 10 }}><PlantLegend /></div>
+          {!run && <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '10px 0 0' }}>The lines and products appear once the agent has proposed them. The energy comes from the year's bills.</p>}
+        </div>
+
+        <EnergyFlow drawing={d} />
+
+        {run && (
+          <div className="ds-card ds-card-pad" style={{ marginBottom: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
+              <h2 style={{ fontSize: 15, margin: 0 }}>What the agent proposed</h2>
+              <span style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>
+                {run.status === 'failed' ? `The last run did not finish: ${run.failure}` : `${when(run.startedAt)}: ${run.namesSent} names sent, ${run.kept ?? 0} answered, ${run.dropped ?? 0} set aside by the check.`}
+                {run.tokensIn != null ? ` ${run.tokensIn.toLocaleString('en-US')} tokens in, ${(run.tokensOut ?? 0).toLocaleString('en-US')} out${run.costUsd ? ` (about ${usd(run.costUsd)})` : ''}.` : ''}
+                {run.servedBy ? ` Answered by ${run.servedBy}.` : ''}
+              </span>
+            </div>
+            <Table head={['Name in the files', 'Proposed', 'Why', 'Printed at', 'Your decision']} rows={listed.map((p) => [
+              <span key="n" style={{ fontWeight: picked === p.id ? 700 : 500 }}>{p.name}<br /><span style={{ fontSize: 11, color: 'var(--ds-text-3)' }}>{KIND_WORDS[p.kind] ?? p.kind}</span></span>,
+              proposed(p),
+              <span key="w" style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{p.why ?? ''}</span>,
+              <span key="r" style={{ fontSize: 12 }}>{p.cites.map((c, i) => <span key={i} title={`${c.file} ${c.row}`} style={{ display: 'block' }}>{printedAt(c)}</span>)}</span>,
+              <div key="d">{decide(p)}</div>,
+            ])} />
+            {drafts.length > 0 && (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
+                {placementDrafts.length > 0 && <Button size="small" onClick={() => setChoices((all) => { const next = { ...all }; for (const p of placementDrafts) if (next[p.id]?.accept == null) next[p.id] = { accept: true, reason: '', tier: '', parent: null }; return next })}>Accept every proposal not yet chosen</Button>}
+                {chosen.length > 0 && <Button size="small" onClick={() => setChoices({})}>Clear my choices</Button>}
+                <Button variant="primary" busy={busy === 'save'} disabled={!chosen.length || busy !== null} disabledReason={!chosen.length ? 'Choose for at least one name first' : undefined} onClick={save}>
+                  Save {chosen.length} {chosen.length === 1 ? 'decision' : 'decisions'}
+                </Button>
+                <span style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>Each proposal is decided once. {drafts.length - chosen.length} still open.</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {d.leftOff.length > 0 && (
+          <div className="ds-card ds-card-pad">
+            <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>Not on the drawing</h2>
+            <Table head={['Name', 'Why not']} rows={d.leftOff.map((x) => [x.name, x.why])} />
+          </div>
+        )}
+      </Pad>
+    </>
+  )
+}
+
+/** The year's energy cost flowing into the site, and on to the products once the share run has worked it out. */
+function EnergyFlow({ drawing: d }: { drawing: Drawing }) {
+  const streams = d.streams.filter((s) => s.cost != null && Number(s.cost) > 0)
+  if (!streams.length) {
+    return <div className="ds-card ds-card-pad" style={{ marginBottom: 16, fontSize: 13, color: 'var(--ds-text-2)' }}>No energy bill is in the year yet: the energy into the site shows once the bills are on Records.</div>
+  }
+  const shared = d.products.filter((p) => p.share.cost != null && Number(p.share.cost) > 0)
+  const nodes = [...streams.map((s) => ({ name: s.name })), { name: d.site.name }, ...shared.map((p) => ({ name: p.name }))]
+  const site = streams.length
+  const links = [
+    ...streams.map((s, i) => ({ source: i, target: site, value: Number(s.cost) })),
+    ...shared.map((p, i) => ({ source: site, target: site + 1 + i, value: Number(p.share.cost) })),
+  ]
+  const unshared = d.products.some((p) => p.share.cost == null && p.share.said.startsWith('its share'))
+  return (
+    <div className="ds-card ds-card-pad" style={{ marginBottom: 16 }} data-testid="plant-energy-flow">
+      <h2 style={{ fontSize: 15, margin: '0 0 4px' }}>Where the year's energy cost goes</h2>
+      <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 8px' }}>
+        {usd(d.site.cost)} on the bills.{unshared ? " Each product's share of it is not worked out yet." : ''}
+      </p>
+      <div style={{ width: '100%', height: Math.max(160, streams.length * 44) }}>
+        <ResponsiveContainer>
+          <Sankey data={{ nodes, links }} nodePadding={18} nodeWidth={10} margin={{ top: 8, right: 160, bottom: 8, left: 8 }} link={{ stroke: 'var(--ds-warn)', strokeOpacity: 0.35 }}
+            node={(props: any) => (
+              <g>
+                <rect x={props.x} y={props.y} width={props.width} height={props.height} fill={props.index === site ? 'var(--ds-tier-machine)' : props.index < site ? 'var(--ds-warn)' : 'var(--ds-tier-product)'} />
+                <text x={props.x + props.width + 6} y={props.y + props.height / 2} fontSize={12} dominantBaseline="middle" fill="var(--ds-ink)">{`${props.payload.name} ${usd(props.payload.value)}`}</text>
+              </g>
+            )}>
+            <Tooltip formatter={(v: any) => usd(v)} />
+          </Sankey>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  )
+}
