@@ -67,13 +67,13 @@ export default function HomePage() {
         <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 6px' }}>{cap(products.said)}. Each opens on its process.</p>
         {products.rows.length > 0 && (
           <div data-testid="home-products"><Table
-            head={['Product', 'kg CO2e per unit', 'Cost per unit', 'Units made', `kg CO2e in ${data.year}`, 'Check']}
+            head={['Product', 'kg CO2e per unit', 'Cost per unit', 'Units made', `t CO2e in ${data.year}`, 'Check']}
             rows={products.rows.map((p: any) => [
               <Link key="n" className="ds-link" href={`/w/products/${p.id}`}>{p.name}</Link>,
               p.kg == null ? <span key="k" style={{ color: 'var(--ds-text-2)' }}>no number</span> : <Num key="k" v={p.kg} dp={3} />,
               p.cost == null ? <span key="c" style={{ color: 'var(--ds-text-2)' }}>no number</span> : usd(p.cost),
-              p.units == null ? <span key="u" style={{ color: 'var(--ds-text-2)' }}>not known</span> : <Num key="u" v={p.units} />,
-              p.yearKg == null ? '' : <Num key="y" v={p.yearKg} dp={0} />,
+              p.units == null ? <span key="u" style={{ color: 'var(--ds-text-2)' }}>not known</span> : <span key="u"><Num v={p.units} /> {p.unit ? <span style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{p.unit}</span> : null}</span>,
+              p.yearT == null ? '' : <Num key="y" v={p.yearT} dp={3} />,
               p.said ?? p.verdict,
             ])}
           /></div>

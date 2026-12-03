@@ -63,7 +63,7 @@ describe('stage 6: the pack and the Home on the NYCHA bill log', () => {
     // TR-9: all 15 categories, none counted, each with a reason; never "nothing".
     expect([pack.scope3.length, pack.scope3.filter((c: any) => c.counted).length, pack.scope3.every((c: any) => c.said.length > 0 && !/nothing/i.test(c.said))]).toEqual([15, 0, true])
     // No accepted cut, no product, no sales: said, not zeroed into silence.
-    expect([pack.retailer.projects, pack.retailer.avoidedTPerYear, pack.retailer.avoidedSaid]).toEqual([[], null, 'no accepted projects yet: approve a cut on Plan to report it'])
+    expect([pack.retailer.projects, pack.retailer.avoidedTPerYear, pack.retailer.avoidedSaid]).toEqual([[], null, 'no accepted cut avoids tonnes yet: approve one on Plan to report it'])
     expect(pack.cdp.allocations.needs.length).toBe(2)
     // The files: HTML and CSV of the same figures.
     const html = await call(ctx, 'GET', '/reports/pack?format=html')

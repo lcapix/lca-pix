@@ -12,6 +12,7 @@ import { fileStage } from '@/lib/workspace/files'
 import type { Workspace } from '@/lib/workspace/types'
 import type { YearTrace } from '@/lib/reports/trace'
 import { packAnswer } from '@/lib/reports/pack'
+import { unitWords } from '@/lib/intake/rules'
 
 const D = (x: Decimal.Value) => new Decimal(x)
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -55,7 +56,8 @@ export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
   const one = figures.find((f) => f.id === 'scope1'), two = figures.find((f) => f.id === 'scope2Location')
   const s3 = pack.scope3Summary ?? null
   const counted = [one, two].filter((f) => f?.counted)
-  const total = counted.reduce((a, f) => a.plus(f!.t!), D(0)).plus(s3?.t ?? 0)
+  // The exact kg added, rounded once at display (the rule on every screen).
+  const total = counted.reduce((a, f) => a.plus(f!.kg!), D(0)).plus(s3?.kg ?? 0).div(1000)
   const emissions = {
     scope1: { t: one?.t ?? null, note: one?.note ?? null },
     scope2: { t: two?.t ?? null, note: two?.note ?? null },
@@ -64,15 +66,21 @@ export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
     totalSaid: [one?.counted ? 'scope 1' : null, two?.counted ? 'scope 2 (location-based)' : null, s3?.t ? 'scope 3 as counted' : null].filter(Boolean).join(', '),
   }
   // The products that matter most: the most carbon made in the year (kg per unit x units made), else the most per unit.
+  // A product made at the site: its units and their unit from the site's shares run (Stage 4), its share whole when the
+  // records give no unit (never divided).
+  const run = new Map(((site.reconciliation?.lines ?? []) as Array<{ product: string; units: string; unit: string | null; unitWords: string | null; kg: string }>).map((l) => [l.product, l]))
   const products = ws.products.map((p) => {
+    const made = run.get(p.name)
     try {
       const a = productAnswer(p).saved
       const g = productCheck(ws, p, a)
       const kg = g.shows.carbon ? a.kg : null, cost = g.shows.cost ? a.cost : null
-      const units = p.unitsPerYear ?? null
-      return { id: p.id, name: p.name, unit: a.unit, kg, cost, units, yearKg: kg != null && units ? D(kg).times(units).toFixed(3) : null, verdict: g.verdict, said: g.said }
+      const units = p.unitsPerYear ?? made?.units ?? null
+      const unit = made ? (made.unitWords ?? 'unit not given') : unitWords(a.unit)
+      const yearKg = kg != null && units ? D(kg).times(units) : made ? D(made.kg) : null
+      return { id: p.id, name: p.name, unit, kg, cost, units, yearKg: yearKg?.toFixed() ?? null, yearT: yearKg ? yearKg.div(1000).toFixed(3) : null, verdict: g.verdict, said: g.said }
     } catch (e) {
-      return { id: p.id, name: p.name, unit: null, kg: null, cost: null, units: null, yearKg: null, verdict: 'fails' as const, said: (e as Error).message }
+      return { id: p.id, name: p.name, unit: null, kg: null, cost: null, units: null, yearKg: null, yearT: null, verdict: 'fails' as const, said: (e as Error).message }
     }
   })
   const byYear = products.some((p) => p.yearKg != null)
@@ -93,7 +101,7 @@ export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
       more: Math.max(0, products.length - 5),
       said: !products.length
         ? 'no products yet: drop a production log or a recipe on Records'
-        : byYear ? `ranked by carbon made in ${year}: kg CO2e per unit times units made` : 'ranked by carbon per unit (units made are not in the records yet)',
+        : byYear ? `ranked by carbon made in ${year}: kg CO2e per unit times units made, or the product's whole share of the site when the records give no unit` : 'ranked by carbon per unit (units made are not in the records yet)',
     },
     pack: { ready: pack.ready, verdict: pack.verdict ?? null },
     missing,

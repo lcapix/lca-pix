@@ -6,7 +6,9 @@
  * posted and names where each part came from.
  */
 import type { PoolConnection } from '@/lib/db'
-import { facilityInventory } from '@/lib/carbon/emissions'
+import Decimal from 'decimal.js'
+import { facilityInventory, factors as loadFactors } from '@/lib/carbon/emissions'
+import { toDb } from '@/lib/exact-money'
 
 type Conn = PoolConnection
 
@@ -23,8 +25,14 @@ export interface TraceRow {
   activity: string
   quantity: string
   unit: string
+  /** The kg as posted (each line rounded once to the gram): what ties to the site's figure. */
   kg: string
-  /** The factor as the run applied it: kg over the quantity, and the factor library's source for it. */
+  /**
+   * The same carbon exact: the quantity times the factor, unrounded (the rule on every screen: add the exact figures,
+   * round once at display). The posted kg when the factor's unit is not the posting's.
+   */
+  exactKg: string
+  /** The factor the run applied, kg CO2e per unit at full precision (else kg over the quantity), and its source. */
   kgPerUnit: string | null
   source: string
   region: string | null
@@ -86,7 +94,7 @@ export async function yearTrace(conn: Conn, orgId: number, year: number): Promis
   const from = `${year}-01-01`, to = `${year}-12-31`
   const grouped = await q(
     conn,
-    `SELECT p.scope, p.scope3_category, p.activity, p.unit, f.source, f.region_code,
+    `SELECT p.scope, p.scope3_category, p.activity, p.unit, f.source, f.region_code, f.factor_id, f.unit AS factor_unit,
             SUM(p.quantity)::text AS quantity, SUM(p.kg_co2e)::text AS kg,
             count(DISTINCT bl.bill_id)::int AS bills, count(DISTINCT bl.bill_line_id)::int AS lines,
             array_agg(DISTINCT bl.description) AS descs
@@ -94,16 +102,19 @@ export async function yearTrace(conn: Conn, orgId: number, year: number): Promis
        JOIN ghg_factors f ON f.factor_id = p.factor_id AND f.org_id = p.org_id
        JOIN bill_lines bl ON bl.bill_line_id = p.bill_line_id AND bl.org_id = p.org_id
       WHERE p.org_id = ? AND p.reversed_by_run_id IS NULL AND p.period_month BETWEEN ?::date AND ?::date
-      GROUP BY p.scope, p.scope3_category, p.activity, p.unit, f.source, f.region_code
+      GROUP BY p.scope, p.scope3_category, p.activity, p.unit, f.source, f.region_code, f.factor_id, f.unit
       ORDER BY p.scope, p.activity, f.source`,
     [orgId, from, to],
   )
+  const perUnit = new Map((await loadFactors(conn as any, orgId)).map((f) => [Number(f.factor_id), f]))
   const rows: TraceRow[] = grouped.map((g) => {
     const quantity = Number(g.quantity)
+    const f = perUnit.get(Number(g.factor_id))
+    const exact = f && String(g.factor_unit) === String(g.unit) ? new Decimal(num(g.quantity)).times(toDb(f.per_unit, 18)!) : null
     return {
       scope: Number(g.scope), category: g.scope3_category == null ? null : Number(g.scope3_category), activity: String(g.activity), unit: String(g.unit),
-      quantity: num(g.quantity), kg: num(g.kg),
-      kgPerUnit: quantity ? String(Number(g.kg) / quantity) : null,
+      quantity: num(g.quantity), kg: num(g.kg), exactKg: exact ? exact.toFixed() : num(g.kg),
+      kgPerUnit: exact ? new Decimal(toDb(f!.per_unit, 18)!).toFixed() : quantity ? String(Number(g.kg) / quantity) : null,
       source: String(g.source ?? ''), region: g.region_code ?? null,
       bills: Number(g.bills), lines: Number(g.lines), rows: rowsInWords(g.descs ?? []),
     }

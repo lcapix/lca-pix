@@ -48,6 +48,8 @@ export interface Scope3Row {
   counted: boolean
   /** Tonnes CO2e, three places; null when left out. */
   t: string | null
+  /** The exact kg behind it, for totals that round once; absent when left out. */
+  kg?: string
   /** Counted: what it came from. Left out: why, and what would count it. */
   said: string
 }
@@ -72,7 +74,7 @@ export function scope3Rows(x: Scope3Input): Scope3Row[] {
     const rest = c1.minus(D(x.category1.fromItemsKg)).minus(D(x.category1.spendKg)).minus(D(x.category1.receivedKg))
     if (rest.gt(0)) parts.push(`${t(rest)} t from purchased water`)
     const left = x.uncounted.filter((u) => /category 1\b/.test(u.reason))
-    said[1] = { n: 1, name: '', counted: true, t: t(c1), said: `${parts.join('; ')}${left.length ? `; ${plural(left.length, 'line')} still without a factor` : ''}` }
+    said[1] = { n: 1, name: '', counted: true, t: t(c1), kg: c1.toFixed(), said: `${parts.join('; ')}${left.length ? `; ${plural(left.length, 'line')} still without a factor` : ''}` }
   } else {
     said[1] = {
       n: 1, name: '', counted: false, t: null,
@@ -90,7 +92,7 @@ export function scope3Rows(x: Scope3Input): Scope3Row[] {
       : `not counted: no energy bills for ${y} in the records`,
   }
   said[4] = { n: 4, name: '', counted: false, t: null, said: notYet('freight bills for what the plant buys (weight and distance)') }
-  if (c5.gt(0)) said[5] = { n: 5, name: '', counted: true, t: t(c5), said: 'sewer and refuse bills at their factors' }
+  if (c5.gt(0)) said[5] = { n: 5, name: '', counted: true, t: t(c5), kg: c5.toFixed(), said: 'sewer and refuse bills at their factors' }
   else {
     const manifests = x.uncounted.filter((u) => /category 5\b/.test(u.reason))
     said[5] = {
@@ -114,13 +116,14 @@ export function scope3Rows(x: Scope3Input): Scope3Row[] {
 }
 
 /** Scope 3 in one line: the counted total, and how many categories are counted and left out. */
-export function scope3Summary(rows: Scope3Row[]): { t: string | null; counted: number; leftOut: number; said: string } {
+export function scope3Summary(rows: Scope3Row[]): { t: string | null; kg: string | null; counted: number; leftOut: number; said: string } {
   const counted = rows.filter((r) => r.counted)
-  const total = counted.reduce((a, r) => a.plus(r.t!), D(0))
+  // Added exact, rounded once.
+  const kg = counted.reduce((a, r) => a.plus(r.kg ?? D(r.t!).times(1000)), D(0))
   return {
-    t: counted.length ? total.toFixed(3) : null, counted: counted.length, leftOut: rows.length - counted.length,
+    t: counted.length ? t(kg) : null, kg: counted.length ? kg.toFixed() : null, counted: counted.length, leftOut: rows.length - counted.length,
     said: counted.length
-      ? `${total.toFixed(3)} t CO2e in ${plural(counted.length, 'category', 'categories')} (${counted.map((r) => r.n).join(', ')}); ${rows.length - counted.length} of 15 left out, each with its reason`
+      ? `${t(kg)} t CO2e in ${plural(counted.length, 'category', 'categories')} (${counted.map((r) => r.n).join(', ')}); ${rows.length - counted.length} of 15 left out, each with its reason`
       : `not counted: all 15 categories left out, each with its reason`,
   }
 }

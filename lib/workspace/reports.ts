@@ -23,6 +23,8 @@ import { planAnswer } from './plan'
 import { latestModel, productAnswer, productById, savedOrWhy, today } from './products'
 import { productCheck, withheld } from '@/lib/checks/verdict'
 import { siteAnswer } from './site'
+import { unitWords } from '@/lib/intake/rules'
+import { EGRID_2023 } from '@/lib/carbon/factors'
 import type { Product, Workspace } from './types'
 
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -316,6 +318,7 @@ export function reportNeeds(ws: Workspace, productId: string, stated: ReportStat
 
 /** The kinds of input a recipe can hold, in the order a boundary names them (TR-4). */
 const HOLDS = [
+  { id: 'site', words: "the site's energy bills, shared by units made", of: [] as string[] },
   { id: 'materials', words: 'materials and parts', of: ['material', 'part', 'made'] },
   { id: 'consumables', words: 'consumables', of: ['consumable'] },
   { id: 'packaging', words: 'packaging', of: ['packaging'] },
@@ -337,7 +340,8 @@ export function recipeHolds(model: ReturnType<typeof latestModel>, res: ProductR
       if (i.made) walk(i.made)
       const item = model.items[i.itemId]
       const category = item?.category ?? (i.kind === 'driver' ? 'charge' : 'part')
-      const kind = unitFamily(i.unit) === 'transport' ? 'transport' : HOLDS.find((h) => (h.of as readonly string[]).includes(category))?.id ?? 'materials'
+      // Stage 4: a product made at the site carries its share of the site's bills as one input (scope 1 and 2 by units made).
+      const kind = i.itemId === SITE_SHARE_ITEM ? 'site' : unitFamily(i.unit) === 'transport' ? 'transport' : HOLDS.find((h) => (h.of as readonly string[]).includes(category))?.id ?? 'materials'
       const k = kinds.get(kind) ?? { counted: new Set<string>(), uncounted: new Set<string>(), electricity: new Set<string>() }
       const name = item?.name ?? i.label
       // Counted inputs by their item (one name for the electricity of every operation); uncounted ones by their own label,
@@ -355,6 +359,7 @@ export function recipeHolds(model: ReturnType<typeof latestModel>, res: ProductR
     return { id: h.id, words: h.words, counted, uncounted: [...(k?.uncounted ?? [])], electricity: [...(k?.electricity ?? [])] }
   })
 }
+const SITE_SHARE_ITEM = 'site-energy'
 const some = (names: string[]) => `${names.slice(0, 3).join('; ')}${names.length > 3 ? `; and ${names.length - 3} more` : ''}`
 const RULE_WORDS: Record<string, [string, string]> = {
   supplier: ["supplier's own figure (primary)", "suppliers' own figures (primary)"],
@@ -384,7 +389,11 @@ export function productReport(ws: Workspace, productId: string, asOf = today(), 
   const withCarbon = holds.filter((h) => !byNature.includes(h.id) && h.counted.length)
   const uncountedKinds = holds.filter((h) => !byNature.includes(h.id) && h.uncounted.length)
   const costOnly = holds.filter((h) => byNature.includes(h.id) && names(h).length)
-  const absent = holds.filter((h) => !names(h).length && ['energy', 'consumables', 'packaging'].includes(h.id))
+  const siteShare = deep(res).find((i) => i.itemId === SITE_SHARE_ITEM) ?? null
+  const region = ws.site.region ?? ws.facility?.region ?? null
+  const gridName = region ? (EGRID_2023.find((r) => r.region === region)?.name ?? region) : null
+  // The site's bills are its energy: with a share of them, energy is in the figure.
+  const absent = holds.filter((h) => !names(h).length && ['energy', 'consumables', 'packaging'].includes(h.id) && !(h.id === 'energy' && siteShare))
   const energyAbsent = absent.some((h) => h.id === 'energy')
   const boundary = [
     `Cradle to gate, and partial: from making the inputs to one ${isPiece(res.unit) ? '' : `${res.unit} of `}${p.name} leaving the plant, counting only what the saved recipe holds.`,
@@ -407,16 +416,23 @@ export function productReport(ws: Workspace, productId: string, asOf = today(), 
     goalAndScope: {
       standard: 'Follows ISO 14067 for a partial carbon footprint (cradle to gate). Not critically reviewed or verified by a third party.',
       goal: `The cradle-to-gate carbon (kg CO2e) and cost of one ${isPiece(res.unit) ? '' : `${res.unit} of `}${p.name}, to compare versions and choices.`,
-      declaredUnit: `1 ${res.unit}`,
+      declaredUnit: `1 ${unitWords(res.unit) ?? res.unit}`,
       boundary,
-      method: `Each input's quantity per ${res.unit} times its emission factor (kg CO2e per unit of the input), added up over the operations; a part made in-house counts by its own recipe. ${facts.length ? `Of the ${facts.length} factor${facts.length === 1 ? '' : 's'}: ${rules.map(([r, n]) => `${n} ${RULE_WORDS[r]?.[n === 1 ? 0 : 1] ?? r}`).join(', ')}; each is listed with its source and year under impact assessment.` : 'No input has a factor yet.'}`,
+      method: [
+        `Each input's quantity per ${res.unit} times its emission factor (kg CO2e per unit of the input), added up over the operations; a part made in-house counts by its own recipe.`,
+        facts.length ? `Of the ${facts.length} factor${facts.length === 1 ? '' : 's'}: ${rules.map(([r, n]) => `${n} ${RULE_WORDS[r]?.[n === 1 ? 0 : 1] ?? r}`).join(', ')}; each is listed with its source and year under impact assessment.` : siteShare ? "The recipe's own inputs carry no factors of their own." : 'No input has a factor yet.',
+        siteShare ? `The share of the site's bills is the site's scope 1 and location-based scope 2 for the year, each bill line at its own factor (listed on the retailer and CDP pack), split by units made: ${siteShare.trace ?? siteShare.label}.` : null,
+      ].filter(Boolean).join(' '),
       cutOff: left.length
         ? `${left.length} input${left.length === 1 ? ' is' : 's are'} not counted (listed under interpretation)${isShare(stated.leftOut) && stated.why?.trim() ? `; ${ws.company.name} states they leave out ${stated.leftOut!.trim()}% of the footprint, ${stated.why.trim()}` : ''}`
         : 'No cut-off rule is used: every input in the saved recipe is counted.',
-      allocation: `Per ${res.unit}: each operation's inputs over the recipe's base quantity`,
+      allocation: `Per ${res.unit}: each operation's inputs over the recipe's base quantity${siteShare ? "; the site's bills over the units made at the site, by the shares run's key (units made)" : ''}`,
       impactCategory: 'Climate change, GWP100 (kg CO2e), as each factor\'s source states it',
-      electricity: electricity.length ? `At ${electricity.join('; ')}` : 'No electricity in the recipe.',
-      dataPeriod: `The recipe as saved on ${v.savedAt.slice(0, 10)} (version ${v.version}), figures as of ${asOf}; ${years.length ? `factors from ${years[0] === years[years.length - 1] ? years[0] : `${years[0]} to ${years[years.length - 1]}`}${noYear ? `, ${noYear} with no year given` : ''}` : facts.length ? 'no factor gives its year' : 'no factors'}.`,
+      electricity: [
+        electricity.length ? `At ${electricity.join('; ')}.` : null,
+        siteShare ? `In the share of the site's bills: the site's electricity at the grid's average${gridName ? ` for ${gridName}` : ''} (location-based).` : null,
+      ].filter(Boolean).join(' ') || 'No electricity in the recipe.',
+      dataPeriod: `The recipe as saved on ${v.savedAt.slice(0, 10)} (version ${v.version}), figures as of ${asOf}; ${years.length ? `factors from ${years[0] === years[years.length - 1] ? years[0] : `${years[0]} to ${years[years.length - 1]}`}${noYear ? `, ${noYear} with no year given` : ''}` : facts.length ? 'no factor gives its year' : siteShare ? 'no recipe factors' : 'no factors'}${siteShare && ws.site.year != null ? `; the site's bills for ${ws.site.year}` : ''}.`,
     },
     inventory: inputs.map((i) => ({ operation: i.operation, input: i.label, quantity: i.quantity, unit: i.unit, cost: i.cost == null ? null : D(i.cost).toFixed(4), kg: i.kg == null ? null : D(i.kg).toFixed(4), priceSource: i.price?.source.label ?? null, factorSource: i.factor?.source.label ?? null, why: i.notCounted.join('; ') || null })),
     factors: uniq(factorRows),
@@ -445,7 +461,7 @@ body{font-family:Arial,sans-serif;max-width:900px;margin:24px auto;padding:0 16p
 table{border-collapse:collapse;width:100%;font-size:12px}th,td{border-bottom:1px solid #e3e8e5;padding:4px 6px;text-align:left;vertical-align:top}.big{font-size:28px;font-weight:bold}.muted{color:#5b6b61;font-size:12px}
 </style></head><body>
 <h1>${esc(r.title)}</h1><p class="muted">Version ${esc(r.product.version)}, saved ${esc(r.product.savedAt.slice(0, 10))}; figures as of ${esc(r.product.asOf)}. ${esc(r.review)}</p>
-<p><span class="big">${esc(D(r.impact.kg).toFixed(3))} kg CO2e</span> and <span class="big">$${esc(D(r.impact.cost).toFixed(4))}</span> per ${esc(r.impact.unit)}; mass ${esc(D(r.impact.massKg).toFixed(3))} kg</p>
+<p><span class="big">${esc(D(r.impact.kg).toFixed(3))} kg CO2e</span> and <span class="big">$${esc(D(r.impact.cost).toFixed(4))}</span> per ${esc(r.impact.unit)}; ${D(r.impact.massKg).gt(0) ? `mass ${esc(D(r.impact.massKg).toFixed(3))} kg` : 'mass not known'}</p>
 <h2>1. Goal and scope</h2>${table(['', ''], scopeRows(gs))}
 <h2>2. Inventory</h2>${table(['Operation', 'Input', 'Quantity', 'Unit', 'Cost $', 'kg CO2e', 'Price source', 'Factor source'], r.inventory.map((i) => [i.operation, i.input, i.quantity ?? 'not known', i.unit, i.cost ?? '', i.kg ?? '', i.priceSource ?? '', i.factorSource ?? '']))}
 <h2>3. Impact assessment</h2>${table(['Factor for', 'Value', 'Per', 'Rule', 'Source', 'Year'], r.factors.map((f) => [f.item, f.value, f.perUnit, f.rule, f.source, f.year ?? '']))}

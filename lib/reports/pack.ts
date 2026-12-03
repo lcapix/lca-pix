@@ -36,19 +36,21 @@ export interface PackFigure {
   id: 'scope1' | 'scope2Location' | 'scope2Market'
   label: string
   counted: boolean
-  /** Tonnes to three places; null when not counted (never a silent zero, TR-2). */
+  /** Tonnes to three places, the exact kg rounded once; null when not counted (never a silent zero, TR-2). */
   t: string | null
+  /** The exact kg behind t (its lines' exact kg added, unrounded), for totals that round once. */
+  kg: string | null
   gas: Gas
   /** Why it is not counted, or what is left out of it. */
   note: string | null
   lines: PackLine[]
 }
-export interface PackProject { id: string; name: string; status: string; area: string; tPerYear: string; how: string; cost: string; source: string }
+export interface PackProject { id: string; number: number | null; name: string; nameSource: string | null; status: string; area: string; tPerYear: string; how: string; cost: string; source: string }
 export interface PackCheck { verdict: 'passes' | 'warns' | 'fails'; said: string }
 
 const lineOf = (r: TraceRow): PackLine => ({
   what: activityWords(r.activity), quantity: r.quantity, unit: r.unit,
-  kgPerUnit: r.kgPerUnit, t: T(r.kg), gas: 'CO2e', source: r.source,
+  kgPerUnit: r.kgPerUnit, t: T(r.exactKg), gas: 'CO2e', source: r.source,
   from: `${plural(r.bills, 'bill')}: ${r.rows}`,
 })
 
@@ -76,17 +78,20 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
   // Kg typed on a bill line as it is (no factor) is part of its scope's figure: it is a line of its own.
   const entered = (scope: 1 | 2): TraceRow[] => {
     const kg = scope === 1 ? trace.entered.scope1Kg : trace.entered.scope2Kg
-    return D(kg).isZero() ? [] : [{ scope, category: null, activity: 'carbon entered on bills', quantity: kg, unit: 'kg CO2e', kg, kgPerUnit: '1', source: 'as entered on the bill lines', region: null, bills: 0, lines: 0, rows: 'bill lines with their carbon typed in' }]
+    return D(kg).isZero() ? [] : [{ scope, category: null, activity: 'carbon entered on bills', quantity: kg, unit: 'kg CO2e', kg, exactKg: kg, kgPerUnit: '1', source: 'as entered on the bill lines', region: null, bills: 0, lines: 0, rows: 'bill lines with their carbon typed in' }]
   }
   const of = (scope: 1 | 2) => [...trace.rows.filter((r) => r.scope === scope), ...entered(scope)]
   const sum = (rs: Array<{ kg: string }>) => rs.reduce((a, r) => a.plus(r.kg), D(0))
+  const exact = (rs: TraceRow[]) => rs.reduce((a, r) => a.plus(r.exactKg), D(0))
   const figure = (id: PackFigure['id'], label: string, status: { counted: boolean; note: string | null }, siteKg: string, rows: TraceRow[] | null): PackFigure => {
     const lines = rows ? rows.map(lineOf) : []
     // Every figure traces to its rows: the lines add up to the site's own figure, to the gram (three places of kg).
     if (rows && status.counted && !sum(rows).toDecimalPlaces(3).eq(D(siteKg).toDecimalPlaces(3))) {
       checks.push({ verdict: 'fails', said: `${label}: the bills' lines add up to ${T(sum(rows))} t but the site's figure is ${T(siteKg)} t, so the figure cannot be traced to its rows` })
     }
-    return { id, label, counted: status.counted, t: status.counted ? T(siteKg) : null, gas: 'CO2e' as Gas, note: status.note, lines }
+    // Shown: the lines' exact kg added, rounded once (the rule on every screen); the tie above is on the posted grams.
+    const kg = rows && rows.length ? exact(rows).toFixed() : D(siteKg).toFixed()
+    return { id, label, counted: status.counted, t: status.counted ? T(kg) : null, kg: status.counted ? kg : null, gas: 'CO2e' as Gas, note: status.note, lines }
   }
   const s = em.status
   const scope1 = figure('scope1', 'Scope 1: fuels burned on site', s.scope1, em.scope1Kg, of(1))
@@ -102,27 +107,33 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
     `${trace.market.parts.length > 1 ? 'That part is ' : ''}CO2 only: Green-e publishes no CH4 or N2O residual rates.`,
   ].join(' ') : null
   const marketGas: Gas = marketLines.length && marketLines.every((l) => l.gas === 'CO2') ? 'CO2' : 'CO2e'
-  const scope2Market: PackFigure = { id: 'scope2Market', label: 'Scope 2, market-based: electricity at what was bought', counted: s.scope2Market.counted, t: s.scope2Market.counted ? T(em.scope2MarketKg) : null, gas: marketGas, note: [s.scope2Market.note, restSaid, ...trace.market.flags].filter(Boolean).join(' ') || null, lines: marketLines }
+  const scope2Market: PackFigure = { id: 'scope2Market', label: 'Scope 2, market-based: electricity at what was bought', counted: s.scope2Market.counted, t: s.scope2Market.counted ? T(em.scope2MarketKg) : null, kg: s.scope2Market.counted ? D(em.scope2MarketKg).toFixed() : null, gas: marketGas, note: [s.scope2Market.note, restSaid, ...trace.market.flags].filter(Boolean).join(' ') || null, lines: marketLines }
   if (scope2Market.counted && !sum(trace.market.parts).toDecimalPlaces(3).eq(D(em.scope2MarketKg).toDecimalPlaces(3))) {
     checks.push({ verdict: 'fails', said: `Scope 2, market-based: its parts add up to ${T(sum(trace.market.parts))} t but the site's figure is ${T(em.scope2MarketKg)} t` })
   }
-  const total = scope1.counted || scope2Location.counted ? T(D(scope1.counted ? em.scope1Kg : 0).plus(scope2Location.counted ? em.scope2LocationKg : 0)) : null
+  const totalKg = scope1.counted || scope2Location.counted ? D(scope1.kg ?? 0).plus(scope2Location.kg ?? 0).toFixed() : null
+  const total = totalKg == null ? null : T(totalKg)
   const totalSaid = [scope1, scope2Location].filter((f) => !f.counted).map((f) => f.label.split(':')[0].toLowerCase()).join(' and ')
 
-  // Projects: Plan's accepted cuts, t CO2e avoided a year (kWh x the grid factor + MMBtu x the fuel factor, as Plan works it).
+  // Projects: Plan's accepted cuts (Stage 5's change mechanism), each by ITAC's own wording for its ARC code, t CO2e
+  // avoided a year as Plan counts it (each line's units x the factor the emission run picks). A cut that saves only
+  // money (R1 personnel changes, R6 one-time revenue or avoided cost) avoids no tonnes: not counted, said so.
   const accepted = acceptedProjects(ws)
-  const projects: PackProject[] = accepted.map((o) => {
-    const parts = [
-      D(o.saved.kwh).gt(0) ? `${Number(o.saved.kwh).toLocaleString('en-US')} kWh a year less electricity` : null,
-      D(o.saved.mmbtu).gt(0) ? `${Number(o.saved.mmbtu).toLocaleString('en-US')} MMBtu a year less fuel` : null,
-    ].filter(Boolean)
+  const avoids = (o: PlanOption) => o.lines.some((l) => l.kg != null && !D(l.kg).isZero())
+  const counted = accepted.filter(avoids), moneyOnly = accepted.filter((o) => !avoids(o))
+  const qty = (q: string) => Number(D(q).abs().toFixed()).toLocaleString('en-US', { maximumFractionDigits: 3 })
+  const projects: PackProject[] = counted.map((o) => {
+    const parts = o.lines.filter((l) => l.kg != null && l.quantity != null).map((l) => `${qty(l.quantity!)} ${l.unit} a year ${D(l.quantity!).lt(0) ? 'more' : 'less'} ${l.words}`)
     return {
-      id: o.id, name: o.name, status: STATUS[o.status] ?? o.status, area: parts.length ? 'energy' : 'not energy',
-      tPerYear: T(o.avoidsKgPerYear), how: parts.length ? `${parts.join(' and ')}, at the site's own factors for ${year}` : 'no energy saved is recorded for it, so no carbon avoided is counted',
-      cost: o.cost, source: o.source,
+      id: o.id, number: o.number, name: o.name, nameSource: o.nameSource, status: STATUS[o.status] ?? o.status, area: 'energy',
+      tPerYear: T(o.avoidsKgPerYear), how: `${parts.join(' and ')}, at the site's own factors`,
+      cost: o.cost, source: o.row ?? o.source,
     }
   })
-  const avoided = accepted.reduce((a, o) => a.plus(o.avoidsKgPerYear), D(0))
+  const avoided = counted.reduce((a, o) => a.plus(o.avoidsKgPerYear), D(0))
+  const moneySaid = moneyOnly.length
+    ? `${plural(moneyOnly.length, 'accepted cut')} save${moneyOnly.length === 1 ? 's' : ''} money, not energy (${[...new Set(moneyOnly.flatMap((o) => o.lines.map((l) => l.words)))].join(', ')}), so ${moneyOnly.length === 1 ? 'it avoids' : 'they avoid'} no tonnes and ${moneyOnly.length === 1 ? 'is' : 'are'} not counted`
+    : null
   const open = planOptions(ws).filter((o) => o.status === 'candidate')
 
   // Scope 3 by category (TR-9).
@@ -157,9 +168,12 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
       projects,
       // Never a silent zero (TR-2): with no accepted project there is no figure, only what to do.
       avoidedTPerYear: projects.length ? T(avoided) : null,
-      avoidedSaid: projects.length
-        ? `${plural(projects.length, 'accepted project')} on Plan, ${T(avoided)} t CO2e avoided a year`
-        : `no accepted projects yet: approve a cut on Plan to report it${open.length ? ` (${plural(open.length, 'cut')} proposed there)` : ''}`,
+      avoidedSaid: [
+        projects.length
+          ? `${plural(projects.length, 'accepted cut')} on Plan, ${T(avoided)} t CO2e avoided a year, each counted alone as the assessment estimates it`
+          : `no accepted cut avoids tonnes yet: approve one on Plan to report it${open.length ? ` (${plural(open.length, 'cut')} proposed there)` : ''}`,
+        moneySaid,
+      ].filter(Boolean).join('; '),
     },
     cdp: {
       about: 'The figures a CDP supply-chain request asks a supplier for, named as the GHG Protocol names them.',
@@ -175,7 +189,7 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
         { name: 'Emission factor sources', value: sources.join('; ') || 'none yet' },
         { name: 'Verification', value: 'not verified by a third party' },
       ],
-      allocations: customerAllocations(ws),
+      allocations: customerAllocations(ws, site),
     },
     scope3,
     scope3Summary: s3,
@@ -184,14 +198,21 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
 
 /**
  * Customer allocations (TR-10): each customer's share of the site's emissions, by what it bought: its units of each
- * product times the product's kg CO2e per unit. Needs products with their share of the site's energy (Stage 4) and
- * sales by customer; until both are in the records it says which is missing.
+ * product times the product's kg CO2e per unit, read from the site's shares run (Stage 4's run lines). With no product
+ * made at the site, or a product whose unit the records do not give, or no sales by customer, it says which is missing
+ * (no file in the records gives sales by customer yet).
  */
-export function customerAllocations(ws: Workspace): { rows: Array<{ customer: string; t: string; how: string }>; needs: string[] } {
+export function customerAllocations(ws: Workspace, site: ReturnType<typeof siteAnswer>): { rows: Array<{ customer: string; t: string; how: string }>; basis: string[]; needs: string[] } {
+  const lines = (site?.reconciliation?.lines ?? []) as Array<{ product: string; perUnitKg: string | null; units: string; unit: string | null; unitWords: string | null; kg: string; why: string | null }>
   const needs: string[] = []
-  if (!ws.products.length) needs.push("products made at the site, with their share of the site's energy (drop a production log on Records)")
+  if (!lines.length) needs.push("products made at the site, with their share of the site's energy (drop a production log on Records)")
+  for (const l of lines.filter((x) => x.perUnitKg == null)) {
+    needs.push(`the unit ${l.product} is counted in: the records give no unit for the ${Number(l.units).toLocaleString('en-US')} made, so its carbon cannot be split by what each customer bought`)
+  }
   needs.push('what each customer bought in the year (a sales export: customer, product and quantity)')
-  return { rows: [], needs }
+  // What each customer's figure would be, per product, from the run (so the allocation is one multiplication away).
+  const basis = lines.filter((x) => x.perUnitKg != null).map((l) => `each customer's carbon from ${l.product} = what it bought x ${D(l.perUnitKg!).toDecimalPlaces(6).toFixed(6)} kg CO2e per ${l.unitWords ?? l.unit} (the site's ${T(l.kg)} t over the ${Number(l.units).toLocaleString('en-US')} made)`)
+  return { rows: [], basis, needs }
 }
 
 export type Pack = ReturnType<typeof packAnswer>

@@ -65,7 +65,10 @@ export function CarbonPack() {
         <div><div style={muted}>Projects, avoided a year</div>{r.avoidedTPerYear == null ? <span style={{ color: 'var(--ds-text-2)' }}>none yet</span> : <Num v={r.avoidedTPerYear} unit="t CO2e" dp={3} big />}<div style={muted}>{cap(r.avoidedSaid)}</div></div>
       </div>
       {r.projects.length > 0 && (
-        <Table head={['Project', 'Status', 'Area', 't CO2e avoided a year', 'How', 'Cost']} rows={r.projects.map((p: any) => [p.name, p.status, p.area, <Num key="t" v={p.tPerYear} dp={3} />, <span key="h" style={muted}>{p.how}; {p.source}</span>, usd(p.cost)])} />
+        <Table head={['Cut', 'Status', 't CO2e avoided a year', 'How', 'Cost']} rows={r.projects.map((p: any) => [
+          <span key="n">{p.number != null ? `${p.number}. ` : ''}{p.nameSource ? <a className="ds-link" href={p.nameSource} target="_blank" rel="noreferrer">{p.name}</a> : p.name}</span>,
+          p.status, <Num key="t" v={p.tPerYear} unit="t CO2e" dp={3} />, <span key="h" style={muted}>{p.how}; {p.source}</span>, usd(p.cost),
+        ])} />
       )}
 
       <h3 className="ds-section-label" style={{ marginTop: 16 }}>For a CDP supply-chain request</h3>
@@ -75,6 +78,7 @@ export function CarbonPack() {
         <b>Customer allocations: </b>
         {data.cdp.allocations.rows.length ? null : `not yet. Needs ${data.cdp.allocations.needs.join('; and ')}.`}
       </p>
+      {(data.cdp.allocations.basis ?? []).map((b: string) => <p key={b} style={{ ...muted, margin: '2px 0 0' }}>{cap(b)}.</p>)}
       {data.cdp.allocations.rows.length > 0 && <Table head={['Customer', 't CO2e', 'How']} rows={data.cdp.allocations.rows.map((a: any) => [a.customer, <Num key="t" v={a.t} dp={3} />, <span key="h" style={muted}>{a.how}</span>])} />}
 
       <h3 className="ds-section-label" style={{ marginTop: 16 }}>Scope 1 and 2, line by line</h3>

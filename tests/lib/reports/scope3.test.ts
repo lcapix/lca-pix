@@ -25,7 +25,7 @@ describe('scope 3 by category (TR-9)', () => {
     // Category 3 names the energy the records hold, so a reader sees what its upstream would be counted from.
     expect(rows[2].said).toBe('not counted: the energy bought is in the records (1,580,896.412 kWh electricity from the grid), but LCAPIX holds no factors yet for producing and delivering it (extraction, refining, grid losses)')
     expect(rows[0].said).toBe('not counted: no purchase bills or invoices for 2024 in the records; drop them on Records to count them')
-    expect(scope3Summary(rows)).toEqual({ t: null, counted: 0, leftOut: 15, said: 'not counted: all 15 categories left out, each with its reason' })
+    expect(scope3Summary(rows)).toEqual({ t: null, kg: null, counted: 0, leftOut: 15, said: 'not counted: all 15 categories left out, each with its reason' })
   })
 })
 

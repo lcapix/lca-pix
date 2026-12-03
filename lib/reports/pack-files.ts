@@ -22,11 +22,11 @@ ${p.checks.length ? `<p>${p.checks.map((c) => `${c.verdict === 'fails' ? 'Not re
 <h2>1. For a retailer's supplier programme</h2>
 <p><span class="big">${p.retailer.scope1And2.t ? `${esc(n(p.retailer.scope1And2.t, 3))} t CO2e` : 'not counted'}</span> ${esc(p.retailer.scope1And2.said)}</p>
 <p>${p.retailer.avoidedTPerYear ? `<span class="big">${esc(n(p.retailer.avoidedTPerYear, 3))} t CO2e avoided a year</span> ` : ''}${esc(p.retailer.avoidedSaid)}</p>
-${p.retailer.projects.length ? table(['Project', 'Status', 'Area', 't CO2e avoided a year', 'How', 'Cost $', 'Source'], p.retailer.projects.map((x) => [x.name, x.status, x.area, n(x.tPerYear, 3), x.how, n(x.cost, 2), x.source])) : ''}
+${p.retailer.projects.length ? table(['Cut', 'Status', 't CO2e avoided a year', 'How', 'Cost $', 'From', 'Words from'], p.retailer.projects.map((x) => [`${x.number != null ? `${x.number}. ` : ''}${x.name}`, x.status, n(x.tPerYear, 3), x.how, n(x.cost, 2), x.source, x.nameSource ?? ''])) : ''}
 <h2>2. For a CDP supply-chain request</h2>
 ${table(['Figure', 'Value', 'Why'], p.cdp.figures.map((f: any) => [f.name, f.value, f.why ?? '']))}
 <h3>Customer allocations</h3>
-${p.cdp.allocations.rows.length ? table(['Customer', 't CO2e', 'How'], p.cdp.allocations.rows.map((r) => [r.customer, n(r.t, 3), r.how])) : `<p>Not yet: needs ${esc(p.cdp.allocations.needs.join('; and '))}.</p>`}
+${p.cdp.allocations.rows.length ? table(['Customer', 't CO2e', 'How'], p.cdp.allocations.rows.map((r) => [r.customer, n(r.t, 3), r.how])) : `<p>Not yet: needs ${esc(p.cdp.allocations.needs.join('; and '))}.</p>`}${p.cdp.allocations.basis.map((b) => `<p class="muted">${esc(b)}.</p>`).join('')}
 <h2>3. Scope 1 and 2, line by line</h2>${scopes}
 <h2>4. Scope 3, category by category</h2>
 <p>${esc(p.scope3Summary.said)}.</p>

@@ -26,7 +26,7 @@ export function productReportPdf(r: Report): Promise<Buffer> {
   }
   doc.font('Helvetica-Bold').fontSize(18).fillColor('#1d2a22').text(ascii(r.title))
   doc.font('Helvetica').fontSize(9).fillColor('#5b6b61').text(ascii(`Version ${r.product.version}, figures as of ${r.product.asOf}. ${r.review}`))
-  doc.moveDown(0.6).font('Helvetica-Bold').fontSize(14).fillColor('#1d2a22').text(ascii(`${new Decimal(r.impact.kg).toFixed(3)} kg CO2e and $${new Decimal(r.impact.cost).toFixed(4)} per ${r.impact.unit}; mass ${new Decimal(r.impact.massKg).toFixed(3)} kg`))
+  doc.moveDown(0.6).font('Helvetica-Bold').fontSize(14).fillColor('#1d2a22').text(ascii(`${new Decimal(r.impact.kg).toFixed(3)} kg CO2e and $${new Decimal(r.impact.cost).toFixed(4)} per ${r.impact.unit}; ${new Decimal(r.impact.massKg).gt(0) ? `mass ${new Decimal(r.impact.massKg).toFixed(3)} kg` : 'mass not known'}`))
   doc.fillColor('#1d2a22')
   h('1. Goal and scope')
   const gs = r.goalAndScope
