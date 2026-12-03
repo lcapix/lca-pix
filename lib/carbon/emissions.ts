@@ -89,12 +89,14 @@ export async function seedFactors(conn: Conn, orgId: number): Promise<number> {
   const [market] = await rowsOf(conn, `SELECT COUNT(*)::int AS n FROM ghg_factors WHERE org_id = ? AND basis = 'market' AND factor_set = ?`, [orgId, GREEN_E_SET])
   if (market.n === 0) {
     for (const r of GREEN_E_2025_RESIDUAL) {
-      // lb CO2 per MWh to kg per kWh; CO2 only (Green-e publishes no CH4 or N2O residual rates).
+      // lb CO2 per MWh to kg per kWh; CO2 only (Green-e publishes no CH4 or N2O residual rates). The source keeps the rate as
+      // Green-e publishes it (the figure is counted at it, and an export cites it); screens show it to one place (LANG-4,
+      // tidyNumbers), never the stored record.
       const perKwh = money(r.co2_lb_per_mwh)!.times(money(KG_PER_LB)!).div(1000)
       await conn.query(
         `INSERT INTO ghg_factors (org_id, activity, scope, region_code, unit, co2_kg, valid_from, source, source_url, factor_set, gwp_set, basis)
          VALUES (?, 'electricity', 2, ?, 'kWh', ?, ?, ?, ?, ?, 'AR6', 'market')`,
-        [orgId, r.region, toDb(perKwh, 18), GREEN_E_2025.valid_from, `${GREEN_E_2025.title}: ${r.region} ${Number(r.co2_lb_per_mwh).toLocaleString('en-US', { maximumFractionDigits: 1 })} lb CO2/MWh`, GREEN_E_2025.url, GREEN_E_SET],
+        [orgId, r.region, toDb(perKwh, 18), GREEN_E_2025.valid_from, `${GREEN_E_2025.title}: ${r.region} ${r.co2_lb_per_mwh} lb CO2/MWh`, GREEN_E_2025.url, GREEN_E_SET],
       )
       added++
     }
