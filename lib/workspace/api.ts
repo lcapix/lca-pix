@@ -290,7 +290,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     if (!b && GET) return ok({ question: 'What do our products cost and emit?', products: productRows(ws) })
     if (!b && POST) {
       const from = String(body.from ?? '')
-      if (from === 'parts-list') { const p = productFromPartsList(ws, { listFileId: String(body.listFileId), specsFileId: body.specsFileId ? String(body.specsFileId) : undefined, name: String(body.name || 'New product') }); return ok({ products: [productRow(ws, p.id)] }, true) }
+      if (from === 'parts-list') { const p = productFromPartsList(ws, { listFileId: body.listFileId ? String(body.listFileId) : '', specsFileId: body.specsFileId ? String(body.specsFileId) : undefined, name: String(body.name || 'New product') }); return ok({ products: [productRow(ws, p.id)] }, true) }
       if (from === 'odoo') { const ps = productsFromOdoo(ws, body); return ok({ products: productRows(ws, ps) }, true) }
       if (from === 'blank') { const p = newProduct(ws, { name: String(body.name || 'New product') }); return ok({ products: [productRow(ws, p.id)] }, true) }
       if (from === 'site') { const ps = productFromSite(ws); return ok({ products: productRows(ws, ps) }, true) }

@@ -54,7 +54,7 @@ export const lineCount = (f: WsFile): number => LINES_NOT_LOADED.get(f.result.re
 
 export const fileById = (ws: Workspace, id: string): WsFile => {
   const f = ws.files.find((x) => x.id === id)
-  if (!f) throw new WorkspaceError(`no file ${id} in this workspace`)
+  if (!f) throw new WorkspaceError(id && id !== 'undefined' ? `no file ${id} in this workspace` : 'no file was chosen')
   return f
 }
 

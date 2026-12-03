@@ -158,6 +158,7 @@ export function productExplosion(p: Product, asOf = today()) {
 
 /** A parts list (confirmed) and, if dropped, its spec records with the person's answers about pages that moved. */
 export function productFromPartsList(ws: Workspace, opts: { listFileId: string; specsFileId?: string; name: string }): Product {
+  if (!opts.listFileId) throw new WorkspaceError('choose the parts list first (a parts list whose columns are confirmed on Records)')
   const list = statedResult(ws, opts.listFileId)
   const listFile = fileById(ws, opts.listFileId)
   if (list.read.lines.length === 0) throw new WorkspaceError(`${listFile.name} has no lines read: confirm its columns first`)
