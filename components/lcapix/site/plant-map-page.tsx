@@ -81,7 +81,8 @@ export function PlantMapPage() {
       const out: MapState = await ws.post('/plant-map/save', { run: data.run.id, decisions })
       setData(out); setChoices({}); setError(null)
       const s = out.saved!
-      setNote(`Saved: ${s.accepted} accepted, ${s.rejected} rejected. ${s.places} ${s.places === 1 ? 'place is' : 'places are'} now on the site's map.`)
+      const placed = s.places ? `${s.places} ${s.places === 1 ? 'place is' : 'places are'} now on the site's map.` : 'No line or step was added: what you accepted is energy into the site or a product made there.'
+      setNote(`Saved: ${s.accepted} accepted, ${s.rejected} rejected. ${placed}`)
     } catch (e: any) { setError(e.message) } finally { setBusy(null) }
   }
 
