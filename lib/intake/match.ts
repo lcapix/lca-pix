@@ -60,7 +60,7 @@ export async function matchItems(
       text: `${left.length} name${left.length > 1 ? 's' : ''} did not match an item by code or spelling: confirm or correct the proposed item for each.${note}`,
       covers: left.map((q) => q.ref),
       proposed: '',
-      reason: `spelling below ${MATCH_ACCEPT}; a match by meaning is only proposed (in the C2.4 bake-off it took the wrong size of a part 6 times in 58)`,
+      reason: `spelling below ${MATCH_ACCEPT}; a match by meaning is only proposed (tested on 58 parts, it took the wrong size of a part 6 times)`, // the C2.4 bake-off
       ...(proposals ? { proposals } : {}),
     },
   }

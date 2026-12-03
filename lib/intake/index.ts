@@ -179,7 +179,8 @@ function confirmReadingQuestion(read: Read, kind: Kind, file: string): Question 
     text: `This ${what}'s layout is new: check what was read, each value beside where it was read, and confirm it or correct any value. Nothing from this file is used until you do.`,
     covers: Object.keys(proposals),
     proposed: 'confirm as read',
-    reason: 'a layout this company has not confirmed is never stated on the fixed rules alone (C2.11)',
+    // Confirm first (C2.11): the code id stays here, never in what the person reads.
+    reason: 'a layout this company has not confirmed is never stated on the fixed rules alone',
     proposals,
   }
 }
@@ -510,7 +511,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
         // held, and its kind and columns are asked once (the ERGOS sheet, held-out batch 7, was stated unasked).
         layout = tableLayout
         const q = confirmColumns(t, kind, roles, file)
-        q.reason = `${kind.reason}; a layout this company has not confirmed is held until it is (C2.11)`
+        q.reason = `${kind.reason}; a layout this company has not confirmed is held until it is`
         read = readTable(t, kind.value, roles, file)
         read.questions.unshift(q)
         held = true

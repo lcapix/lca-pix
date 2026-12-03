@@ -343,7 +343,7 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
       share: share(usable, runs.length),
       groups: [],
       checks: {
-        C1: "The payroll journal's hours column, line by line (the provider's export, D18).",
+        C1: "The payroll journal's hours column, line by line (the provider's export).", // D18
         C2: 'Hours.',
         C3: 'Not range-checked.',
         C4: `${runs.length - usable} journal${runs.length - usable === 1 ? '' : 's'} with a production labour line and no hours on it.`,
