@@ -188,6 +188,23 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
  * distillate fuel oil No. 2, the same fuel (EPA Hub 2025: 0.138 MMBtu/gal x 73.96 = 10.21 kg CO2 per gallon). Null when
  * no rule knows the words.
  */
+/**
+ * ITAC's production level units (PRODUNITS), decoded by discovery 2026-12-03 from DOE's IAC database pages, each matched
+ * to the same record's production level in ITAC_Database_20260830.xlsx (15 records, all agree; answer set
+ * research/v2/redesign/answer-sets/itac-tt0355-gt1003.md). Code 6 is thousand feet, and ITAC does not say whether linear
+ * or square: the unit says "thousand feet", never square feet. A code not listed here stays a code.
+ */
+export const ITAC_PRODUCTION_UNITS: Record<string, { unit: string; note?: string }> = {
+  '1': { unit: 'pieces' }, '2': { unit: 'pounds' }, '3': { unit: 'tons' }, '5': { unit: 'thousand gallons' },
+  '6': { unit: 'thousand feet', note: 'ITAC does not say whether linear or square feet' },
+}
+
+/** A unit as a screen says it: "thousand feet" adds that the records do not say linear or square (never square feet). */
+export function unitWords(unit: string | null | undefined): string | null {
+  if (!unit) return null
+  return unit === 'thousand feet' ? 'thousand feet (the records do not say linear or square)' : unit
+}
+
 export function serviceOf(text: string): { service_kind: string; charge: 'energy' | 'demand' | 'fee'; said: string } | null {
   const w = ` ${low(text).replace(/[^a-z0-9#.]+/g, ' ')} `
   const charge = / demand /.test(w) ? 'demand' : / (fees?|taxes|tax|fixed|customer charge|service charge) /.test(w) ? 'fee' : 'energy'

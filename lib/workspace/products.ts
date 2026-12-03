@@ -16,6 +16,7 @@ import { fileById, statedResult, WorkspaceError } from './files'
 import type { ItacRecord } from './itac'
 import { siteFactors } from './site'
 import { unitFamily } from '@/lib/units'
+import { unitWords } from '@/lib/intake/rules'
 import type { Product, SiteShare, Workspace } from './types'
 
 export const today = () => new Date().toISOString().slice(0, 10)
@@ -59,7 +60,7 @@ function withSiteShare(res: ProductResult, share: SiteShare | undefined): Produc
   const operationId = 'site-share'
   const dollars = (x: string) => '$' + new Decimal(x).toFixed(2)
   const label = `${share.place}'s bills, ${share.year}: ${dollars(share.cost)} and ${new Decimal(share.kg).toFixed(3)} kg CO2e`
-  const made = `${new Decimal(share.units).toNumber().toLocaleString('en-US')} made${share.unit ? ` (unit: ${share.unit})` : ''}`
+  const made = `${new Decimal(share.units).toNumber().toLocaleString('en-US')} made${share.unit ? ` (unit: ${unitWords(share.unit)})` : ''}`
   const input: InputResult = {
     inputId: operationId, itemId: 'site-energy', label, kind: 'driver', operationId,
     quantity: share.perUnitCost != null ? '1' : null, unit: share.unit ?? 'unit not given', cost: share.perUnitCost, kg: share.perUnitKg, massKg: null,
@@ -508,6 +509,10 @@ export function productFromSite(ws: Workspace): Product[] {
     const out = made.filter((n) => !have.has(n.toLowerCase())).map((n) => {
       const p = newProduct(ws, { name: n })
       p.versions[0].note = "built from the site's production records: its share of the site's energy comes from what it made"
+      // What one of it is: the unit its production is counted in, or, when the records give none, that none is given.
+      const units = new Set((ws.site.made ?? []).filter((m) => m.name === n).map((m) => m.unit ?? ''))
+      const recipe = Object.values(p.versions[0].model.recipes)[0]
+      recipe.unit = units.size === 1 && !units.has('') ? [...units][0] : 'unit not given'
       return p
     })
     if (!out.length) throw new WorkspaceError(`the products the site made are here already: ${made.join(', ')}`)

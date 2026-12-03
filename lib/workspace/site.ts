@@ -7,6 +7,7 @@
  * when the company has one, is only evidence: the plant facts no bill states (sales, production level and hours).
  */
 import Decimal from 'decimal.js'
+import { unitWords } from '@/lib/intake/rules'
 import { priceSheet } from '@/lib/costing/should-cost'
 import { ELECTRICITY_INDUSTRIAL, NATURAL_GAS_BTU_PER_FT3, NATURAL_GAS_INDUSTRIAL } from '@/lib/costs/rate-book'
 import { gridVerdict } from '@/lib/carbon/grid-verdict'
@@ -262,7 +263,7 @@ function reconcile(ws: Workspace, records: Decimal) {
   const shares = ws.site.shares ?? []
   if (shares.length) {
     let billsCost = D(0), billsKg = D(0), cost = D(0), kg = D(0), leftCost = D(0), leftKg = D(0)
-    const lines: Array<{ product: string; perUnit: string | null; perUnitKg: string | null; units: string; unit: string | null; total: string; kg: string; why: string | null }> = []
+    const lines: Array<{ product: string; perUnit: string | null; perUnitKg: string | null; units: string; unit: string | null; unitWords: string | null; total: string; kg: string; why: string | null }> = []
     const remainder: Array<{ place: string; reason: string; cost: string; kg: string }> = []
     for (const s of shares) {
       billsCost = billsCost.plus(s.billsCost); billsKg = billsKg.plus(s.billsKg)
@@ -281,7 +282,7 @@ function reconcile(ws: Workspace, records: Decimal) {
         const tkg = perUnitKg ? perUnitKg.times(units).toDecimalPlaces(3, Decimal.ROUND_HALF_UP) : D(l.kg)
         cost = cost.plus(total); kg = kg.plus(tkg)
         lines.push({
-          product: l.name, perUnit: perUnit?.toFixed() ?? null, perUnitKg: perUnitKg?.toFixed() ?? null, units: units.toFixed(), unit: l.keyUnit, total: total.toFixed(2), kg: tkg.toFixed(3),
+          product: l.name, perUnit: perUnit?.toFixed() ?? null, perUnitKg: perUnitKg?.toFixed() ?? null, units: units.toFixed(), unit: l.keyUnit, unitWords: unitWords(l.keyUnit), total: total.toFixed(2), kg: tkg.toFixed(3),
           why: known ? null : `the records give no unit for the ${units.toNumber().toLocaleString('en-US')} made: its share is carried whole, not per unit`,
         })
       }

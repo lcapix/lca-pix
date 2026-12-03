@@ -74,9 +74,9 @@ describe('the made key (units made at a place in a year)', () => {
   const bills = { cost: D('396500.00'), kg: D('1207256.899') }
 
   it('one product takes the whole place; its remainder is zero and says why', () => {
-    const lines = splitMade('Main site', 2026, bills, [{ name: 'Carpet Underlay', itemId: 7, quantity: D(140400), unit: 'code 6' }])
+    const lines = splitMade('Main site', 2026, bills, [{ name: 'Carpet Underlay', itemId: 7, quantity: D(140400), unit: 'thousand feet' }])
     expect(lines.map((l) => [l.name, l.keyQuantity, l.keyUnit, l.cost.toFixed(2), l.kg.toFixed(3)])).toEqual([
-      ['Carpet Underlay', '140400', 'code 6', '396500.00', '1207256.899'], [null, null, null, '0.00', '0.000'],
+      ['Carpet Underlay', '140400', 'thousand feet', '396500.00', '1207256.899'], [null, null, null, '0.00', '0.000'],
     ])
     expect(lines[1].reason).toMatch(/^nothing left: Carpet Underlay is the one product made at Main site in 2026/)
   })

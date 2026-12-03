@@ -4,7 +4,7 @@
  * grouped: one question covers every row it asks about. Nothing is read
  * without its row; a line counts only when its quantity, amount or time was.
  */
-import { serviceOf, type Proposal } from './rules'
+import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Table } from './table'
 
 export interface Line {
@@ -315,7 +315,7 @@ export function readProduction(t: Table, roles: Roles, file: string): Read {
   const col = (r: string) => column(roles, r)
   const prod = col('product'), qty = col('quantity'), unit = col('unit'), year = col('year'), start = col('start'), end = col('end'), hours = col('hours'), place = col('place')
   const { day } = dayReader([start, end].filter(Boolean).flatMap((c) => t.rows.map((r) => r.cells[c!])))
-  const yearOnly = new Set<string>(), coded: string[] = [], missing: string[] = []
+  const yearOnly = new Set<string>(), coded: string[] = [], decoded: string[] = [], missing: string[] = []
   let units = 0
   for (const r of t.rows) {
     const q = qty ? toNumber(r.cells[qty]) : null
@@ -327,19 +327,23 @@ export function readProduction(t: Table, roles: Roles, file: string): Read {
     const fromYear = !!y && !from
     if (fromYear) { from = `${y}-01-01`; to = `${y}-12-31`; yearOnly.add(y!) }
     const said = unit ? String(r.cells[unit] ?? '').trim() : ''
-    // A bare number is a code; the header says whose ("Production level units (ITAC code)").
+    // A bare number is a code; the header says whose ("Production level units (ITAC code)"). ITAC's codes are decoded
+    // (ITAC_PRODUCTION_UNITS); any other code, or an ITAC code not in the table, is shown as the code.
     const code = /^\d+$/.test(said) ? said : null
-    if (code) coded.push(`${name}: ${code}`)
+    const itac = code && unit && /\bitac\b/i.test(unit) ? ITAC_PRODUCTION_UNITS[code] ?? null : null
+    if (code && itac) decoded.push(`${name}: code ${code} is ${itac.unit}${itac.note ? `; ${itac.note}` : ''}`)
+    else if (code) coded.push(`${name}: ${code}`)
     if (!said) missing.push(name)
     const h = hours ? toNumber(r.cells[hours]) : null
     units += q
     out.lines.push({ ref, fields: {
-      product: name, quantity: q, ...(said ? { unit: code ? `code ${code}` : said } : {}), ...(code ? { unit_code: code } : {}),
+      product: name, quantity: q, ...(said ? { unit: itac ? itac.unit : code ? `code ${code}` : said } : {}), ...(code ? { unit_code: code } : {}),
       ...(from ? { period_start: from } : {}), ...(to ? { period_end: to } : {}), ...(fromYear ? { year: y! } : {}),
       ...(h !== null ? { hours: h } : {}), ...(place && r.cells[place] ? { place: r.cells[place] } : {}),
     } })
   }
   if (yearOnly.size) out.flags.push({ code: 'year_no_dates', text: `The file gives ${[...yearOnly].sort().join(' and ')} and no dates: each row is counted as made over that calendar year, 1 January to 31 December.` })
+  if (decoded.length) out.flags.push({ code: 'unit_decoded', text: `The unit is ITAC's production units code, decoded from DOE's IAC records (${decoded.slice(0, 3).join('; ')}).` })
   if (coded.length) out.flags.push({ code: 'unit_code', text: `The unit is a code the file does not explain (${coded.slice(0, 3).join('; ')}): it is shown as the code, never as a guessed unit.` })
   if (missing.length) out.flags.push({ code: 'unit_missing', text: `No unit for what was made (${missing.slice(0, 3).join('; ')}): per-unit figures for it are not worked out.` })
   out.values.production_log = 'yes'
