@@ -10,7 +10,8 @@
  * - "the storage and the drawing" feeds the same path a model answer written here by hand in the shape the API
  *   returns, naming only the workbook's own names and rows, so the rows, the decided-once rule and the places are
  *   checked without the API. It is a check of the storage, not of the agent.
- * Saving places needs Stage 4's place columns (migrate-249): until they are in this branch's migrations, Save skips.
+ * Saving places uses Stage 4's place columns (migrate-249). The ITAC check drops TT0355's year and reads the product's
+ * share from Stage 4's share run (S13 rows), with a hand-written answer in the same way.
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -126,6 +127,58 @@ describe('the plant map journey', () => {
     // AG-2: decided once. A second decision on the same proposal is refused, and the row cannot be changed behind it.
     await expect(save(ctx.userId, ctx.orgId, runId, [{ proposal: a1.id, accept: false }])).rejects.toThrow('Assembly 1 was accepted already: a proposal is decided once')
     await expect(inBooks(ctx, (conn) => conn.query(`UPDATE agent_proposals SET status = 'rejected' WHERE proposal_id = ?`, [a1.id]))).rejects.toThrow()
+  })
+
+  it("an ITAC plant's year: one stream per service, the product drawn with its share from the share run (S13 rows)", async () => {
+    // TT0355's year as Stage 4's gate sets it up: an empty company drops the workbook, confirms both tabs, posts the energy.
+    const c = await company('Plant map ITAC')
+    const book = 'TT0355-annual-records.xlsx'
+    ok(await request(c, { method: 'POST', path: ['files'], file: { buf: readFileSync(path.join(CORPUS, 'itac', book)), name: book } }))
+    const files = ok(await call(c, 'GET', '/files')).files as any[]
+    const tab = (t: string) => files.find((f) => f.name === `${book} › ${t}.csv`)
+    for (const t of ['Energy', 'Production']) {
+      const q = ok(await call(c, 'GET', `/files/${tab(t).id}`)).result.asked.find((x: any) => x.code === 'confirm_columns')
+      if (q) ok(await call(c, 'POST', `/files/${tab(t).id}/answers`, { answers: { confirm_columns: q.proposed } }))
+    }
+    ok(await call(c, 'POST', `/files/${tab('Energy').id}/post`, { vendor: 'Utility (the ITAC record does not name it)' }))
+    ok(await call(c, 'POST', '/site/facility', { region_code: 'SRVC' }))
+
+    const names = await inBooks(c, (conn) => namesOf(conn, c.orgId))
+    expect(names.map((n) => `${n.kind}:${n.name}`)).toEqual([
+      'energy:Total yearly electricity consumption (kWh)', 'energy:Total yearly electricity demand (kW-month-year)', 'energy:Total yearly electricity fees',
+      'energy:Total yearly LPG consumption (MMBtu)', 'energy:Total yearly natural gas consumption (MMBtu)', 'product:Carpet Underlay',
+    ])
+    // A hand-written answer in the API's shape (each stream into the site, the product made at the site): the storage
+    // and the drawing, not the agent.
+    const { payload, key } = buildPayload(names)
+    const answer = { placed: payload.names.map((n) => ({ id: n.id, name: n.name, tier: n.kind === 'energy' ? 'energy' : 'product', parent: 'SITE', parent_name: 'the site', serves: [], rows: n.rows, why: 'written by hand for the storage check' })), questions: [] }
+    const g = ground(answer as any, payload, key)
+    expect(g.dropped).toEqual([])
+    const run = await inBooks(c, async (conn) => {
+      const site = await siteOf(conn, c.orgId)
+      const r = await startRun(conn, c.orgId, c.userId, site.facilityId, 'hand-written answer', payload.names.length)
+      await keepProposals(conn, c.orgId, r, 'hand-written answer', g)
+      await finishRun(conn, c.orgId, r, { status: 'done', servedBy: null, tokensIn: 0, tokensOut: 0, kept: g.placed.length, dropped: 0 })
+      return r
+    })
+    const before = await inBooks(c, (conn) => mapState(conn, c.orgId))
+    expect(await save(c.userId, c.orgId, run, acceptAll(before.proposals))).toEqual({ accepted: 6, rejected: 0, places: 0 })
+    const d = (await inBooks(c, (conn) => mapState(conn, c.orgId))).drawing
+
+    // No line: the site as a whole. One stream per service; electricity used, demand and fees are its three rows.
+    expect(d.lanes).toEqual([])
+    expect(d.streams.map((s) => [s.name, s.printed.length, s.look])).toEqual([['Electricity', 3, 'accepted'], ['Natural gas', 1, 'accepted'], ['LPG', 1, 'accepted']])
+    // The streams add up to the site's bills, to the cent (the engine's figures, as Site gives them).
+    const streams = d.streams.reduce((a, s) => a + Math.round(Number(s.cost) * 100), 0)
+    expect((streams / 100).toFixed(2)).toBe(Number(d.site.cost).toFixed(2))
+    // The product's share is the share run's own row (allocation_run_lines), and with the remainder it ties to the bills.
+    const lines = await query(c, `SELECT l.made_name, l.cost::text AS cost, l.kg_co2e::text AS kg, r.bills_cost::text AS bills_cost, r.bills_kg::text AS bills_kg
+                                    FROM allocation_run_lines l JOIN allocation_runs r ON r.run_id = l.run_id WHERE l.org_id = ? AND r.run_id = (SELECT max(run_id) FROM allocation_runs WHERE org_id = ?) ORDER BY l.line_id`, [c.orgId, c.orgId])
+    const mine = lines.find((l: any) => l.made_name === 'Carpet Underlay')
+    expect(mine).toBeTruthy()
+    expect(d.products.map((x) => [x.name, x.look, x.share.cost, x.share.kg])).toEqual([['Carpet Underlay', 'accepted', Number(mine.cost).toFixed(2), Number(mine.kg).toFixed(3)]])
+    expect(Number(d.products[0].share.cost) + Number(d.remainder?.cost ?? 0)).toBeCloseTo(Number(mine.bills_cost), 2)
+    expect(d.site.cost).toBe(Number(mine.bills_cost).toFixed(2))
   })
 
   it.skipIf(process.env.AGENT_JOURNEY !== '1' || !process.env.ANTHROPIC_API_KEY)('with the agent: ask, accept the drafts, save, and the drawing shows the plant', { timeout: 600_000 }, async (t) => {
