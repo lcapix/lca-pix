@@ -79,6 +79,9 @@ export default function PlanPage() {
   const [asked, setAsked] = useState('20000')
   const [by, setBy] = useState<'money' | 'carbon' | 'npv'>('money')
   const [put, setPut] = useState<string | null>(null)
+  // What the last press of "Choose within it" said, when the choice shown could not change: the same budget again, or
+  // a budget that is not a number. A new budget answers by itself (the sentence under it changes).
+  const [said, setSaid] = useState<string | null>(null)
   const { data, setData, error, setError, reload } = useWs<any>(`/plan?budget=${encodeURIComponent(asked)}`)
   if (!data) return <Pad><Problem error={error} /></Pad>
   const waiting = (data.waiting ?? []).length > 0 && (
@@ -101,6 +104,13 @@ export default function PlanPage() {
   const status = (id: string, s: string): Promise<void> => ws.post(`/plan/status?budget=${encodeURIComponent(asked)}`, { id, status: s }).then(setData).catch((e) => setError(e.message))
   const inService = (id: string, d: string) => ws.post(`/plan/in-service?budget=${encodeURIComponent(asked)}`, { id, date: d || null }).then(setData).catch((e) => setError(e.message))
   const label = (id: string) => { const o = data.options.find((x: any) => x.id === id); return o?.number != null ? `#${o.number}` : o?.name }
+  const choose = () => {
+    const n = Number(budget.replace(/[$,\s]/g, ''))
+    if (!budget.trim() || !Number.isFinite(n) || n < 0) { setSaid('Not chosen: type the budget in dollars, for example 20,000.'); return }
+    const b = String(n)
+    setSaid(b === asked ? `The choice below is already the best within $${n.toLocaleString('en-US')}. Type another budget to choose again.` : null)
+    setAsked(b)
+  }
   return (
     <>
       <Question q={data.question}>
@@ -112,10 +122,11 @@ export default function PlanPage() {
         {waiting}
         <div className="ds-card ds-card-pad" style={{ marginBottom: 16 }}>
           <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-            <Field label="Budget $" value={budget} onChange={setBudget} width={110} />
-            <button type="button" className="ds-btn ds-btn--small" onClick={() => setAsked(budget)}>Choose within it</button>
+            <Field label="Budget $" value={budget} onChange={(v) => { setBudget(v); setSaid(null) }} width={110} />
+            <button type="button" className="ds-btn ds-btn--small" onClick={choose}>Choose within it</button>
             <Segmented<'money' | 'carbon' | 'npv'> value={by} onChange={setBy} options={[{ value: 'money', label: 'Most saved' }, { value: 'carbon', label: 'Most carbon' }, { value: 'npv', label: 'Best NPV' }]} label="Rank by" />
           </div>
+          {said && <p role="status" style={{ margin: '12px 0 0' }} data-testid="plan-choose-said">{said}</p>}
           {choice.best ? (
             <p style={{ margin: '12px 0 0' }} data-testid="plan-choice">
               Within <Num v={data.budget} unit="$" dp={0} />: {choice.best.ids.map(label).join(' + ')}, costing <Num v={choice.best.cost} unit="$" dp={0} />, saving <Num v={choice.best.savesPerYear} unit="$" dp={0} /> and avoiding <Num v={choice.best.avoidsTPerYear} unit="t" dp={3} /> a year.
