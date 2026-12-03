@@ -6,6 +6,14 @@
       "label": "Site",
       "places": [
         {
+          "slug": "plant",
+          "label": "Plant map",
+          "v2": null,
+          "calls": "the base agent: the files' names only go to it (lib/agent/payload.ts)",
+          "component": "PlantMapPage",
+          "from": "@/components/lcapix/site/plant-map-page"
+        },
+        {
           "slug": "machines",
           "label": "Machines",
           "v2": "/books/assets",
