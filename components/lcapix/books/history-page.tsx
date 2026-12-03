@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { Button, Callout } from '@/components/lcapix/ds'
 import { apiRequest } from '@/lib/api-client'
 import { booksDate, booksMoney } from '@/lib/books/format'
+import { FIRST_YEAR, LAST_YEAR } from '@/lib/ledger/requests'
 import { BooksFrame } from './books-frame'
 import { BooksSection, Field, FormRow, words } from './books-shared'
 import { BooksTable } from './books-table'
@@ -92,9 +93,12 @@ export function HistoryPage() {
 
   const list = periods.data?.periods ?? []
   const years = [...new Set(list.map((p) => p.starts_on.slice(0, 4)))]
-  const nextYear = years.length ? Number(years[years.length - 1]) + 1 : new Date().getUTCFullYear()
+  // The books open years from 1990 to 2100 (FIRST_YEAR, LAST_YEAR): a year outside them is not offered, since it
+  // could only be refused.
+  const later = years.length ? Number(years[years.length - 1]) + 1 : new Date().getUTCFullYear()
+  const nextYear = later <= LAST_YEAR ? later : null
   // Older records (a bill from before the books began, the history a forecast backtests on) need the year before.
-  const earlierYear = years.length ? Number(years[0]) - 1 : null
+  const earlierYear = years.length && Number(years[0]) - 1 >= FIRST_YEAR ? Number(years[0]) - 1 : null
   const events = [...(history.data?.events ?? []), ...older]
 
   const reload = async () => {
@@ -147,9 +151,11 @@ export function HistoryPage() {
                 Open {earlierYear}, for older records
               </Button>
             ) : null}
-            <Button size="small" busy={action.busy} onClick={async () => (await action.run('/api/books/periods', 'POST', { year: nextYear })).ok && reload()}>
-              Open {nextYear}
-            </Button>
+            {nextYear ? (
+              <Button size="small" busy={action.busy} onClick={async () => (await action.run('/api/books/periods', 'POST', { year: nextYear })).ok && reload()}>
+                Open {nextYear}
+              </Button>
+            ) : null}
           </span>
         }
       >

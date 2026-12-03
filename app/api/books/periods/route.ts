@@ -4,7 +4,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { readJson } from '@/lib/http';
-import { parseBody, YearBody } from '@/lib/ledger/requests';
+import { FIRST_YEAR, LAST_YEAR, parseBody, YearBody } from '@/lib/ledger/requests';
 import { listPeriods, openFiscalYear, withBooks } from '@/lib/ledger/books';
 import { bad, booksCaller, booksError } from '@/lib/ledger/http';
 
@@ -26,7 +26,8 @@ export async function POST(request: NextRequest) {
     const json = await readJson(request);
     if (!json.ok) return json.response;
     const parsed = parseBody(YearBody, json.body);
-    if (!parsed.ok) return bad(parsed.error);
+    // In words: the schema's own message reads "year: Number must be greater than or equal to 1990".
+    if (!parsed.ok) return bad(`the books open a year from ${FIRST_YEAR} to ${LAST_YEAR}, given as four digits`);
     const orgId = caller.org.org_id;
     const out = await withBooks(caller.userId, orgId, async (conn) => ({
       added: await openFiscalYear(conn, orgId, parsed.data.year),
