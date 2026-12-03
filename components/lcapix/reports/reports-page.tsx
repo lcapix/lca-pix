@@ -36,14 +36,8 @@ export function ReportsPage() {
       return (
         <div className="np pc">
           <ReportsHead projectName={null} />
-          <EmptyState
-            line="A report is exported from a study with a run. Start a study first."
-            action={
-              <Link className="ds-btn ds-btn--primary" href="/project/new">
-                + New study
-              </Link>
-            }
-          />
+          {/* No "+ New study": V2 has no flow of its own that makes a study, and the classic one is not shown. */}
+          <EmptyState line="A report is exported from a study with a run, and the company has no study yet." />
         </div>
       )
     }

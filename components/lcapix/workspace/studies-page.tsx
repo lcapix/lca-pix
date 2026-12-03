@@ -50,7 +50,8 @@ export function StudiesPage() {
       <div className="ds-content">
         {error ? <ErrorCard title="The studies did not load" cause={error} onRetry={load} />
           : !studies ? <div className="ds-card ds-card-pad" aria-busy="true">Loading the studies…</div>
-          : !studies.length ? <div className="ds-card ds-card-pad">No studies yet. <Link href="/project/new">Start one</Link>.</div>
+          // No "Start one": V2 has no flow of its own that makes a study, and the classic one is not shown (her rule).
+          : !studies.length ? <div className="ds-card ds-card-pad">No studies yet.</div>
           : (
             <div className="ds-card">
               {studies.map((s) => (
