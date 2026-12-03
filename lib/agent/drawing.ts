@@ -10,6 +10,7 @@
  * share is "not worked out yet". The agent supplies structure only.
  */
 import Decimal from 'decimal.js'
+import { serviceOf } from '@/lib/intake/rules'
 import { sameName } from './names'
 import { PLACE_TIERS, type Tier } from './payload'
 import type { ProposalRow } from './store'
@@ -20,9 +21,14 @@ export interface DrawnPlace { id: number; name: string; tier: Tier; look: Look; 
 export interface DrawnLane { line: DrawnPlace; inside: DrawnPlace[] }
 export interface DrawnProduct { id: number; name: string; look: Look; through: number[]; share: ProductShare; cites: ProposalRow['cites'] }
 export interface DrawnStream {
+  /** The service in plain words ("Electricity"), or the printed name when no rule knows its service. */
   name: string
-  /** The proposal that names it, when the agent placed it; a stream known only from the bills has none. */
+  /** The first proposal that names it, when the agent placed one; a stream known only from the bills has none. */
   id: number | null
+  /** Every proposal that names it: a year's statement prints electricity used, demand and fees as rows of their own. */
+  ids: number[]
+  /** Those names as the files print them. */
+  printed: string[]
   look: Look
   /** The engine's charges for it this year: what the bills say, each with its source. */
   charges: Array<{ label: string; cost: string; quantity: string | null; unit: string | null; cell: string }>
@@ -31,11 +37,14 @@ export interface DrawnStream {
 }
 /** A product's share of the site's energy, from the engine's share run; null figures until that run exists. */
 export interface ProductShare { cost: string | null; kg: string | null; said: string }
+/** What the share run could not give to a product (S13's named remainder), with its reasons; null with no run. */
+export interface Remainder { cost: string; kg: string; reasons: string[] }
 export interface Drawing {
   site: { name: string; cost: string | null; scope1Kg: string | null; scope2Kg: string | null }
   streams: DrawnStream[]
   lanes: DrawnLane[]
   products: DrawnProduct[]
+  remainder: Remainder | null
   /** Not on the map: left off (not drawn), rejected, or a question still open. */
   leftOff: Array<{ id: number; name: string; why: string }>
 }
@@ -43,8 +52,8 @@ export interface Drawing {
 /** A charge as Site's answer gives it (lib/workspace/site-books.ts SiteCharge). */
 export interface EngineCharge { service: string; label: string; cost: string; quantity: string | null; unit: string | null; cell: string }
 export interface EngineSite { name: string; energyCost: string | null; scope1Kg: string | null; scope2LocationKg: string | null; charges: EngineCharge[] }
-/** A product's share as Stage 4's run gives it (S13), by the product's name. */
-export interface EngineShare { product: string; cost: string; kg: string }
+/** A product's share as Stage 4's run gives it (S13 rows), by the product's name; a null product is the remainder. */
+export interface EngineShare { product: string | null; cost: string; kg: string; year: number; reason: string | null }
 
 /** The bills' service a stream's printed name stands for. */
 const SERVICE_OF: Array<[RegExp, string[]]> = [
@@ -58,7 +67,11 @@ const SERVICE_OF: Array<[RegExp, string[]]> = [
 const WORD_OF: Record<string, string> = { electricity: 'Electricity', naturalGas: 'Natural gas', propane: 'Propane', lpg: 'LPG', fuelOil2: 'Fuel oil No. 2', steam: 'Steam', water: 'Water', heat: 'Heat', air: 'Compressed air' }
 export function servicesOf(name: string): string[] {
   const n = sameName(name)
-  return SERVICE_OF.find(([re]) => re.test(n))?.[1] ?? []
+  const exact = SERVICE_OF.find(([re]) => re.test(n))?.[1]
+  if (exact) return exact
+  // A row's own words ("Total yearly electricity demand (kW-month-year)"), by the rule the bill reader uses.
+  const said = serviceOf(name)
+  return said ? [said.service_kind] : []
 }
 
 const tierOf = (p: ProposalRow): Tier | null => p.answeredTier ?? p.tier
@@ -89,11 +102,19 @@ export function drawPlant(proposals: ProposalRow[], engine: EngineSite, shares: 
     return { line: drawn(top, 0), inside }
   })
 
+  // A product's lines at every place it was made, added up exactly (each line is already to the cent and the gram).
   const shareOf = (name: string): ProductShare => {
     if (!shares) return { cost: null, kg: null, said: "its share of the site's energy is not worked out yet" }
-    const s = shares.find((x) => sameName(x.product) === sameName(name))
-    return s ? { cost: s.cost, kg: s.kg, said: "its share of the site's energy, by what it made" } : { cost: null, kg: null, said: 'no share: nothing made of it is recorded for the year' }
+    const mine = shares.filter((x) => x.product != null && sameName(x.product) === sameName(name))
+    if (!mine.length) return { cost: null, kg: null, said: 'no share: nothing made of it is recorded for the year' }
+    const cost = mine.reduce((a, x) => a.plus(x.cost), new Decimal(0)).toFixed(2)
+    const kg = mine.reduce((a, x) => a.plus(x.kg), new Decimal(0)).toFixed(3)
+    return { cost, kg, said: `its share of the site's energy in ${mine[0].year}, by units made` }
   }
+  const rest = shares?.filter((x) => x.product == null) ?? null
+  const remainder: Remainder | null = rest && rest.length
+    ? { cost: rest.reduce((a, x) => a.plus(x.cost), new Decimal(0)).toFixed(2), kg: rest.reduce((a, x) => a.plus(x.kg), new Decimal(0)).toFixed(3), reasons: [...new Set(rest.map((x) => x.reason).filter((r): r is string => !!r))] }
+    : null
   const products: DrawnProduct[] = shown.filter((p) => tierOf(p) === 'product').map((p) => ({
     id: p.id, name: p.name, look: look(p), cites: p.cites, share: shareOf(p.name),
     through: places.filter((x) => x.serves.includes(p.id)).map((x) => x.id),
@@ -104,24 +125,36 @@ export function drawPlant(proposals: ProposalRow[], engine: EngineSite, shares: 
   const sum = (cs: EngineCharge[]) => (cs.length ? cs.reduce((a, c) => a.plus(c.cost), new Decimal(0)).toFixed(2) : null)
   const streams: DrawnStream[] = []
   const covered = new Set<string>()
-  for (const p of shown.filter((x) => tierOf(x) === 'energy')) {
+  // One stream per service: electricity used, its demand and its fees are three rows of one stream (their charges).
+  const byService = new Map<string, DrawnStream>()
+  for (const p of shown.filter((x) => tierOf(x) === 'energy').sort((a, b) => rowNo(a) - rowNo(b))) {
     const services = servicesOf(p.name)
+    const key = services.length ? services.join('|') : `printed:${sameName(p.name)}`
+    const at = byService.get(key)
+    if (at) {
+      at.ids.push(p.id)
+      at.printed.push(p.name)
+      if (look(p) === 'draft') at.look = 'draft'
+      continue
+    }
     services.forEach((s) => covered.add(s))
     const cs = charges(services)
-    streams.push({ name: p.name, id: p.id, look: look(p), charges: cs, cost: sum(cs) })
+    const stream: DrawnStream = { name: services.length ? WORD_OF[services[services.length - 1]] ?? p.name : p.name, id: p.id, ids: [p.id], printed: [p.name], look: look(p), charges: cs, cost: sum(cs) }
+    byService.set(key, stream)
+    streams.push(stream)
   }
   for (const service of [...new Set(engine.charges.map((c) => c.service))]) {
     if (covered.has(service)) continue
     const cs = charges([service])
-    streams.push({ name: WORD_OF[service] ?? cs[0]?.label ?? service, id: null, look: 'accepted', charges: cs, cost: sum(cs) })
+    streams.push({ name: WORD_OF[service] ?? cs[0]?.label ?? service, id: null, ids: [], printed: [], look: 'accepted', charges: cs, cost: sum(cs) })
   }
 
-  const leftOff = proposals.filter((p) => !placed.has(p.id) && !products.some((x) => x.id === p.id) && !streams.some((s) => s.id === p.id)).map((p) => ({
+  const leftOff = proposals.filter((p) => !placed.has(p.id) && !products.some((x) => x.id === p.id) && !streams.some((s) => s.ids.includes(p.id))).map((p) => ({
     id: p.id, name: p.name,
     why: p.status === 'rejected' ? 'rejected' : p.question && p.status === 'draft' ? 'a question is open' : tierOf(p) === 'not_drawn' ? 'not a place, a product made here or an energy stream' : 'the place above it is not on the map',
   }))
   return {
     site: { name: engine.name, cost: engine.energyCost, scope1Kg: engine.scope1Kg, scope2Kg: engine.scope2LocationKg },
-    streams, lanes, products, leftOff,
+    streams, lanes, products, remainder, leftOff,
   }
 }

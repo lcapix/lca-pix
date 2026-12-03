@@ -232,11 +232,14 @@ function EnergyFlow({ drawing: d }: { drawing: Drawing }) {
     return <div className="ds-card ds-card-pad" style={{ marginBottom: 16, fontSize: 13, color: 'var(--ds-text-2)' }}>No energy bill is in the year yet: the energy into the site shows once the bills are on Records.</div>
   }
   const shared = d.products.filter((p) => p.share.cost != null && Number(p.share.cost) > 0)
-  const nodes = [...streams.map((s) => ({ name: s.name })), { name: d.site.name }, ...shared.map((p) => ({ name: p.name }))]
+  // What the share run could not give to a product stays named, so the flow out of the site adds up to the bills.
+  const rest = d.remainder && Number(d.remainder.cost) > 0 ? d.remainder : null
+  const nodes = [...streams.map((s) => ({ name: s.name })), { name: d.site.name }, ...shared.map((p) => ({ name: p.name })), ...(rest ? [{ name: 'Not shared to a product' }] : [])]
   const site = streams.length
   const links = [
     ...streams.map((s, i) => ({ source: i, target: site, value: Number(s.cost) })),
     ...shared.map((p, i) => ({ source: site, target: site + 1 + i, value: Number(p.share.cost) })),
+    ...(rest ? [{ source: site, target: site + 1 + shared.length, value: Number(rest.cost) }] : []),
   ]
   const unshared = d.products.some((p) => p.share.cost == null && p.share.said.startsWith('its share'))
   return (
@@ -244,6 +247,7 @@ function EnergyFlow({ drawing: d }: { drawing: Drawing }) {
       <h2 style={{ fontSize: 15, margin: '0 0 4px' }}>Where the year's energy cost goes</h2>
       <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 8px' }}>
         {usd(d.site.cost)} on the bills.{unshared ? " Each product's share of it is not worked out yet." : ''}
+        {rest ? ` ${usd(rest.cost)} is not shared to a product: ${rest.reasons.join('; ')}.` : ''}
       </p>
       <div style={{ width: '100%', height: Math.max(160, streams.length * 44) }}>
         <ResponsiveContainer>

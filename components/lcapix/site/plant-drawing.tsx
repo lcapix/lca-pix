@@ -85,6 +85,7 @@ export function PlantDrawing({ drawing: d, onPick, picked }: { drawing: Drawing;
           <g key={`s${i}`} {...pick(s.id)} data-testid="plant-stream">
             <path d={`M ${STREAM_X + STREAM_W} ${y + BOX_H / 2} C ${STREAM_X + STREAM_W + 20} ${y + BOX_H / 2}, ${SITE_X - 20} ${siteMid}, ${SITE_X} ${siteMid}`} fill="none" stroke={TIER_COLOUR.energy} strokeWidth={2} strokeDasharray={dash(s.look)} markerEnd="url(#plant-arrow)" />
             <rect x={STREAM_X} y={y} width={STREAM_W} height={BOX_H} rx={7} fill="var(--ds-warn-bg)" stroke={TIER_COLOUR.energy} strokeDasharray={dash(s.look)} {...ring(s.id)} />
+            <title>{s.printed.length ? `${s.name}, as the files print it: ${s.printed.join('; ')}${s.look === 'draft' ? ' (draft)' : ''}` : `${s.name}, from the bills`}</title>
             <text x={STREAM_X + 10} y={y + 18} fontSize={12} fontWeight={600} fill="var(--ds-ink)">{clip(s.name, STREAM_W - 20)}</text>
             <text x={STREAM_X + 10} y={y + 35} fontSize={11} fill="var(--ds-text-2)">{s.cost != null ? `${usd(s.cost)} this year` : 'no bill in the year'}</text>
           </g>

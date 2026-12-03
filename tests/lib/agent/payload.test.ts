@@ -8,7 +8,7 @@ import { plantNames, type PlantName } from '@/lib/agent/names'
 import { agentRequest } from '@/lib/agent/call'
 import { buildPayload, SYSTEM, type AgentPayload } from '@/lib/agent/payload'
 import type { WsFile } from '@/lib/workspace/types'
-import { odooFiles, ODOO_BOOK } from './real-files'
+import { itacFiles, odooFiles, ODOO_BOOK } from './real-files'
 
 let files: WsFile[]
 let names: PlantName[]
@@ -97,5 +97,30 @@ describe('the names read from the real files', () => {
     const testing = p.names.find((n) => n.name === 'Testing')!
     const sameRow = p.names.filter((n) => n.rows.some((r) => testing.rows.includes(r))).map((n) => `${n.kind}:${n.name}`).sort()
     expect(sameRow).toEqual(['operation:Testing', 'product:Drawer', 'work_centre:Assembly 1'])
+  })
+})
+
+describe("what goes to the API for an ITAC plant's year (TT0355, GT1003)", () => {
+  it('carries each stream and the product as the file prints them, and no usage, cost, unit column, year or code', async () => {
+    for (const plant of ['TT0355', 'GT1003'] as const) {
+      const f = await itacFiles(plant)
+      const p = buildPayload(plantNames(f)).payload
+      expect(p.files.map((x) => x.kind)).toEqual(['utility_bill', 'production_log'])
+      expect(new Set(p.names.map((n) => n.kind))).toEqual(new Set(['energy', 'product']))
+      expect(leaves(p).filter((l) => typeof l.v !== 'string')).toEqual([])
+      // Every cell read that is not a name (usage, cost, unit, year, the period, ITAC's code and cells, hours, level).
+      const others = new Set<string>()
+      for (const x of f) for (const l of x.result.read.lines) for (const [k, v] of Object.entries(l.fields)) {
+        if (['service_said', 'product'].includes(k) || v === '' || v == null) continue
+        others.add(String(v))
+      }
+      expect(others.size).toBeGreaterThan(8)
+      const sentValues = leaves(p).filter((l) => !l.at.endsWith('.kind')).map((l) => String(l.v))
+      expect(sentValues.filter((v) => others.has(v) && !p.names.some((n) => n.name === v))).toEqual([])
+      const text = JSON.stringify(p)
+      expect(text).not.toMatch(/\b(19|20)\d{2}\b/)
+      expect(text).not.toContain(plant)
+      expect(text).not.toContain('annual-records')
+    }
   })
 })

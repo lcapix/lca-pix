@@ -10,10 +10,12 @@
  *           "F2 row 3" (the file's label and the row, or the cell for a workbook record read by cell).
  *   the fixed instructions below (SYSTEM), the same for every company.
  *
- * WHAT NEVER GOES: quantities, amounts, prices, rates, units, dates, meter numbers, account numbers, vendors, file
- * names, the company's or site's name, addresses, people, components and the item list's names (materials, never places),
- * and any other cell of any row. Bills and the reading of every
- * file stay on this machine; the agent sees names only, and the engine computes every number (AG-1).
+ * WHAT NEVER GOES: quantities, amounts, prices, rates, units, dates and years, meter numbers, account numbers, vendors,
+ * file names, the company's or site's name, addresses, people, components and the item list's names (materials, never
+ * places), codes and cell references, and any other cell of any row. One thing to know: a name goes exactly as printed,
+ * so a name that prints its unit goes with it (an ITAC year's stream is printed "Total yearly electricity consumption
+ * (kWh)"); the unit column, the usage and the cost of that row do not go. Bills and the reading of every file stay on
+ * this machine; the agent sees names only, and the engine computes every number (AG-1).
  *
  * tests/lib/agent/payload.test.ts asserts that a payload built from real readings carries only these fields.
  */

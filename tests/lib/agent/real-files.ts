@@ -28,3 +28,25 @@ export async function odooFiles(opts: { answerQuestions?: boolean } = {}): Promi
   }
   return out
 }
+
+/**
+ * An ITAC plant's year (corpus/itac/<plant>-annual-records.xlsx, written by scripts/corpus/itac-annual.mjs from DOE's
+ * ITAC record, values unchanged): its Energy and Production tabs, each its own file, read by the real local intake
+ * with its questions answered by its own proposals.
+ */
+export async function itacFiles(plant: 'TT0355' | 'GT1003'): Promise<WsFile[]> {
+  const book = `${plant}-annual-records.xlsx`
+  const buf = readFileSync(corpus('itac', book))
+  const ctx: IntakeContext = { company: 'test', memory: new MemoryAnswers(), kept: new Set() }
+  const out: WsFile[] = []
+  for (const [i, t] of workbookTabs(buf, book)!.entries()) {
+    const name = `${book} › ${t.sheet}.csv`
+    let result = await intake(Buffer.from(t.csv), name, ctx)
+    if (result.asked.length) {
+      answer(ctx, result, Object.fromEntries(result.asked.map((q) => [q.code, q.proposed])))
+      result = await intake(Buffer.from(t.csv), name, { ...ctx, kept: new Set() })
+    }
+    out.push({ id: `d${201 + i}`, name, sha256: String(i), bytes: t.csv.length, addedAt: '2026-12-03T00:00:00.000Z', result, answers: {}, usedBy: [] })
+  }
+  return out
+}

@@ -42,10 +42,11 @@ const NAME_FIELDS: Record<string, Partial<Record<string, NameKind>>> = {
   routing: { operation: 'operation', work_centre: 'work_centre', product: 'product' },
   work_center_time: { work_centre: 'work_centre' },
   production_orders: { product: 'product' },
-  // A production log (Stage 4, S11): the product made, and the line or step when the log names one.
-  production_log: { product: 'product', line: 'line', step: 'step', work_centre: 'work_centre' },
-  // A bill log: the service each row is for (electricity, natural gas, a fuel), as the file prints it.
-  utility_bill: { service: 'energy', stream: 'energy', energy: 'energy', fuel: 'energy' },
+  // A production log (Stage 4, readProduction): the product made, and the line when the log names where it was made.
+  production_log: { product: 'product', place: 'line' },
+  // A bill log: what each row is for, as the file prints it (readBillLog keeps the printed words as service_said:
+  // "Total yearly electricity consumption (kWh)"). Demand and fees rows print their own words and go as their own names.
+  utility_bill: { service_said: 'energy' },
 }
 
 /** A recipe for a product not made here: Odoo's kit (sold as a set of parts) or a subcontracted recipe (made elsewhere). */

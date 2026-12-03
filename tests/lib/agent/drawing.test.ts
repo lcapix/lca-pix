@@ -72,8 +72,8 @@ describe('the plant drawing', () => {
   it("says a product's share is not worked out yet until the share run exists, and shows it when it does", () => {
     const p = odoo()
     expect(drawPlant(p.all, noBills, null).products[0].share).toEqual({ cost: null, kg: null, said: "its share of the site's energy is not worked out yet" })
-    const shared = drawPlant(p.all, noBills, [{ product: 'drawer', cost: '12.34', kg: '5.678' }])
-    expect(shared.products.find((x) => x.name === 'Drawer')!.share).toEqual({ cost: '12.34', kg: '5.678', said: "its share of the site's energy, by what it made" })
+    // A run with no product line (the Odoo exports carry no bills): every product says it has no share this year.
+    const shared = drawPlant(p.all, noBills, [{ product: null, cost: '0.00', kg: '0.000', year: 2026, reason: 'nothing made at the site in 2026 is in the records, so its bills reach no product' }])
     expect(shared.products.find((x) => x.name === 'Table')!.share.said).toBe('no share: nothing made of it is recorded for the year')
   })
 })
@@ -107,7 +107,38 @@ describe('the energy into the site (ITAC TT0355)', () => {
     expect(d.products.map((x) => [x.name, x.through])).toEqual([['Carpet Underlay', []]])
   })
 
+  it("draws a year's statement's electricity used, demand and fees as one stream, its three rows named", () => {
+    next = 1
+    const used = row('Total yearly electricity consumption (kWh)', 'energy', null, { kind: 'energy', status: 'accepted' })
+    const demand = row('Total yearly electricity demand (kW-month-year)', 'energy', null, { kind: 'energy', status: 'draft' })
+    const fees = row('Total yearly electricity fees', 'energy', null, { kind: 'energy', status: 'accepted' })
+    const gas = row('Total yearly natural gas consumption (MMBtu)', 'energy', null, { kind: 'energy', status: 'accepted' })
+    const lpg = row('Total yearly LPG consumption (MMBtu)', 'energy', null, { kind: 'energy', status: 'accepted' })
+    const d = drawPlant([used, demand, fees, gas, lpg], tt0355, null)
+    expect(d.streams.map((s) => [s.name, s.cost, s.ids, s.look, s.charges.length])).toEqual([
+      ['Electricity', '298574.00', [used.id, demand.id, fees.id], 'draft', 3],
+      ['Natural gas', '77507.00', [gas.id], 'accepted', 1],
+      ['LPG', '20419.00', [lpg.id], 'accepted', 1],
+    ])
+    expect(d.streams[0].printed).toEqual(['Total yearly electricity consumption (kWh)', 'Total yearly electricity demand (kW-month-year)', 'Total yearly electricity fees'])
+    expect(d.leftOff).toEqual([])
+  })
+
+  it("gives a product its share from the share run's rows, and keeps the remainder named", () => {
+    next = 1
+    const p = row('Carpet Underlay', 'product', null, { kind: 'product', status: 'accepted' })
+    const d = drawPlant([p], tt0355, [
+      { product: 'Carpet Underlay', cost: '396500.00', kg: '1207256.899', year: 2026, reason: null },
+      { product: null, cost: '0.00', kg: '0.000', year: 2026, reason: 'nothing left: Carpet Underlay is the one product made at TT0355 in 2026, so it takes the whole of its bills' },
+    ])
+    expect(d.products[0].share).toEqual({ cost: '396500.00', kg: '1207256.899', said: "its share of the site's energy in 2026, by units made" })
+    expect(d.remainder?.cost).toBe('0.00')
+    expect(drawPlant([p], tt0355, null).products[0].share.said).toBe("its share of the site's energy is not worked out yet")
+  })
+
   it("matches a stream's printed name to the bills' service", () => {
+    expect(servicesOf('Total yearly electricity demand (kW-month-year)')).toEqual(['electricity'])
+    expect(servicesOf('Total yearly LPG consumption (MMBtu)')).toEqual(['lpg'])
     expect(servicesOf('Natural Gas')).toEqual(['naturalGas'])
     expect(servicesOf(' LPG ')).toEqual(['propane', 'lpg'])
     expect(servicesOf('Electricity')).toEqual(['electricity'])

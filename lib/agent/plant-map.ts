@@ -8,6 +8,7 @@ import type { PoolConnection } from '@/lib/db'
 import { withBooks } from '@/lib/ledger/books'
 import { loadWorkspace } from '@/lib/workspace/sql'
 import { siteAnswer } from '@/lib/workspace/site'
+import type { SharesRun } from '@/lib/workspace/shares'
 import { AgentFailed, agentConfigured, askAgent, costUsd } from './call'
 import { drawPlant, type EngineShare, type EngineSite } from './drawing'
 import { ground } from './ground'
@@ -27,11 +28,12 @@ export async function namesOf(conn: Conn, orgId: number) {
 }
 
 /**
- * Each product's share of the site's energy from Stage 4's share run (S13 rows), or null until that run exists.
- * Stage 4 is not merged into this branch yet: the shares stay "not worked out yet" on the drawing.
+ * Each product's share of the site's energy from Stage 4's share run (S13: allocation_run_lines, the latest run of each
+ * place for the workspace's year, as the workspace loads them), and the named remainder; null until a run exists.
  */
-async function shares(_conn: Conn, _orgId: number): Promise<EngineShare[] | null> {
-  return null
+function shares(runs: SharesRun[] | undefined): EngineShare[] | null {
+  if (!runs?.length) return null
+  return runs.flatMap((r) => r.lines.map((l) => ({ product: l.name, cost: l.cost, kg: l.kg, year: r.year, reason: l.reason })))
 }
 
 /** What the plant map screen shows: the site's figures from the engine, the latest run and its proposals, the drawing. */
@@ -62,7 +64,7 @@ export async function mapState(conn: Conn, orgId: number) {
     canAsk: !latest || latest.proposals.every((p) => p.status === 'draft'),
     run: latest ? { ...latest.run, costUsd: latest.run.tokensIn != null && latest.run.tokensOut != null ? costUsd(latest.run.tokensIn, latest.run.tokensOut).toFixed(4) : null } : null,
     proposals: latest?.proposals ?? [],
-    drawing: drawPlant(latest?.proposals ?? [], engine, await shares(conn, orgId)),
+    drawing: drawPlant(latest?.proposals ?? [], engine, shares(ws.site.shares)),
   }
 }
 
