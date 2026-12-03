@@ -65,6 +65,18 @@ describe('/auth/onboarding', () => {
     expect(urls.some((u) => u.startsWith('/api/example-project'))).toBe(false)
   })
 
+  it('Enter never saves: submitting the form, as Enter in a field does, sends nothing; only Continue saves', async () => {
+    await open()
+    const name = screen.getByLabelText('Full name')
+    fireEvent.keyDown(name, { key: 'Enter' })
+    fireEvent.submit(name.closest('form')!)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(sent).toEqual([])
+    expect(replace).not.toHaveBeenCalled()
+    // With no submit button in the form, a browser's Enter in a field submits nothing at all.
+    expect((screen.getByRole('button', { name: /Continue/ }) as HTMLButtonElement).type).toBe('button')
+  })
+
   it('company is optional', async () => {
     await open()
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }))

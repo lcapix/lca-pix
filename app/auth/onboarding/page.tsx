@@ -4,7 +4,7 @@
 // now" finishes onboarding with nothing saved. A failed save says so on the
 // form and keeps what was typed.
 
-import { useEffect, useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent, type MouseEvent } from "react"
 import { useRouter } from "next/navigation"
 import { AuthGuard } from "@/components/auth-guard"
 import { useAuthStore } from "@/lib/store"
@@ -54,7 +54,7 @@ export default function OnboardingPage() {
     }
   }, [router, storeUser])
 
-  const submit = async (e: FormEvent) => {
+  const submit = async (e: FormEvent | MouseEvent) => {
     e.preventDefault()
     if (!fullName.trim()) {
       setNameError("Enter your name. It is how people in your projects see you.")
@@ -102,7 +102,9 @@ export default function OnboardingPage() {
   return (
     <AuthGuard>
       <EduAuthShell pane="setup">
-        <form className="edu-setup-card" onSubmit={submit} aria-busy={loading || busy || undefined}>
+        {/* Enter never saves (her rule): the form has no submit button, so Enter in a field submits nothing; only
+            Continue saves. */}
+        <form className="edu-setup-card" onSubmit={(e) => e.preventDefault()} aria-busy={loading || busy || undefined}>
           <p className="edu-eyebrow">Step 1 of 1 · Quick setup</p>
           <h1 className="edu-h1">Tell us a little about you.</h1>
           <p className="edu-sub" style={{ marginBottom: 22 }}>
@@ -147,7 +149,7 @@ export default function OnboardingPage() {
           )}
 
           <div style={{ display: "flex", alignItems: "center", gap: 20, marginTop: 24 }}>
-            <button type="submit" className="edu-submit" disabled={loading || busy} aria-busy={busy || undefined} style={{ flex: 1 }}>
+            <button type="button" onClick={submit} className="edu-submit" disabled={loading || busy} aria-busy={busy || undefined} style={{ flex: 1 }}>
               {busy && <span className="ds-spinner" aria-hidden />}
               {busy ? "Saving…" : "Continue"}
               {!busy && (

@@ -10,6 +10,8 @@ import { useState } from 'react'
 import { Segmented } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Panel, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
 
+/** A figure as the screen shows it: grouped with commas, to a fixed number of places (traces read like the cells). */
+const grouped = (v: string | number, dp: number) => Number(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })
 const STATUSES: Array<[string, string]> = [['candidate', 'Proposed'], ['approved', 'Accepted'], ['in_progress', 'In progress'], ['completed', 'Done'], ['cancelled', 'Dropped']]
 const RESOURCES: Array<[string, string, string[]]> = [['electricity', 'Electricity used', ['kWh', 'MWh']], ['demand', 'Electricity demand', ['kW-month']], ['naturalGas', 'Natural gas', ['MMBtu', 'therm']], ['lpg', 'LPG', ['MMBtu']]]
 const t = (kg: string | null | undefined) => (kg == null ? null : (Number(kg) / 1000).toFixed(3))
@@ -56,6 +58,22 @@ function InService({ o, onSet }: { o: any; onSet: (id: string, d: string) => voi
   )
 }
 
+/**
+ * A cut's status, saved only by its Save button (her rule: an explicit Save; a pick alone saves nothing). The button shows
+ * once the pick differs from what is kept, as the in-service date's Set does beside it.
+ */
+function StatusPick({ o, onSave }: { o: any; onSave: (id: string, s: string) => Promise<void> }) {
+  const [s, setS] = useState<string>(o.status)
+  const [busy, setBusy] = useState(false)
+  const name = `${o.number != null ? `#${o.number} ` : ''}${o.name}`
+  return (
+    <span style={{ display: 'inline-flex', gap: 4 }}>
+      <select className="ds-input" value={s} onChange={(e) => setS(e.target.value)} aria-label={`Status of ${name}`}>{STATUSES.map(([v, w]) => <option key={v} value={v}>{w}</option>)}</select>
+      {s !== o.status && <button type="button" className="ds-btn ds-btn--small" disabled={busy} aria-label={`Save the status of ${name}`} onClick={() => { setBusy(true); onSave(o.id, s).finally(() => setBusy(false)) }}>Save</button>}
+    </span>
+  )
+}
+
 export default function PlanPage() {
   const [budget, setBudget] = useState('20000')
   const [asked, setAsked] = useState('20000')
@@ -80,7 +98,7 @@ export default function PlanPage() {
     </>
   )
   const choice = by === 'money' ? data.byMoney : by === 'carbon' ? data.byCarbon : data.byNpv
-  const status = (id: string, s: string) => ws.post(`/plan/status?budget=${encodeURIComponent(asked)}`, { id, status: s }).then(setData).catch((e) => setError(e.message))
+  const status = (id: string, s: string): Promise<void> => ws.post(`/plan/status?budget=${encodeURIComponent(asked)}`, { id, status: s }).then(setData).catch((e) => setError(e.message))
   const inService = (id: string, d: string) => ws.post(`/plan/in-service?budget=${encodeURIComponent(asked)}`, { id, date: d || null }).then(setData).catch((e) => setError(e.message))
   const label = (id: string) => { const o = data.options.find((x: any) => x.id === id); return o?.number != null ? `#${o.number}` : o?.name }
   return (
@@ -112,15 +130,15 @@ export default function PlanPage() {
           head={['#', 'Cut', 'Status', 'In service from', 'Cost $', 'Saves $ a year', 't CO2e a year', 'Site, its year (t)', 'Forecast, its year (t)', 'Product (kg per unit made)', 'Read from']}
           rows={data.options.map((o: any) => [
             o.number ?? '', o.nameSource ? <span key="n"><a href={o.nameSource} target="_blank" rel="noreferrer">{o.name}</a><span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>ITAC code {o.arc}</span></span> : o.name,
-            <select key="s" className="ds-input" value={o.status} onChange={(e) => status(o.id, e.target.value)} aria-label={`Status of ${o.number != null ? `#${o.number} ` : ''}${o.name}`}>{STATUSES.map(([v, w]) => <option key={v} value={v}>{w}</option>)}</select>,
+            <StatusPick key={`s${o.id}${o.status}`} o={o} onSave={status} />,
             <InService key={`d${o.id}${o.inService}`} o={o} onSet={inService} />,
             <Num key="c" v={o.cost} dp={0} />,
             <span key="s2"><Num v={o.savesPerYear} dp={2} trace={o.lines.map((l: any) => `${l.words}: ${l.quantity != null ? `${Number(l.quantity).toLocaleString('en-US')} ${l.unit}, ` : ''}$${Number(l.saved).toLocaleString('en-US')} ${l.code === 'R6' ? 'once' : 'a year'} (${l.method})`).join('; ')} />{o.oneTime != null && <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>plus <Num v={o.oneTime} unit="$" dp={0} /> once (one-time revenue or avoided cost)</span>}</span>,
             <Num key="t" v={t(o.avoidsKgPerYear)} dp={3} trace={o.lines.map((l: any) => l.trace).join('; ')} />,
-            o.effect.site ? <span key="es"><Num v={t(o.effect.site.before)} dp={3} /> to <Num v={t(o.effect.site.after)} dp={3} trace={`${o.effect.site.year}: ${o.effect.site.before} kg less this cut, a whole year at the site's factor: ${o.effect.site.after} kg`} /></span> : 'no site year',
-            o.effect.forecast ? <span key="ef"><Num v={t(o.effect.forecast.before)} dp={3} /> to <Num v={t(o.effect.forecast.after)} dp={3} trace={`${o.effect.forecast.year}: ${o.effect.forecast.before} kg less this cut from ${o.inService ?? '1 January (no date given)'}: ${o.effect.forecast.after} kg`} /></span> : 'no forecast',
+            o.effect.site ? <span key="es"><Num v={t(o.effect.site.before)} dp={3} /> to <Num v={t(o.effect.site.after)} dp={3} trace={`${o.effect.site.year}: ${grouped(o.effect.site.before, 3)} kg less this cut, a whole year at the site's factor: ${grouped(o.effect.site.after, 3)} kg`} /></span> : 'no site year',
+            o.effect.forecast ? <span key="ef"><Num v={t(o.effect.forecast.before)} dp={3} /> to <Num v={t(o.effect.forecast.after)} dp={3} trace={`${o.effect.forecast.year}: ${grouped(o.effect.forecast.before, 3)} kg less this cut from ${o.inService ?? '1 January (no date given)'}: ${grouped(o.effect.forecast.after, 3)} kg`} /></span> : 'no forecast',
             o.effect.product.length ? <span key="ep">{o.effect.product.map((p: any) => p.perUnit
-              ? <span key={p.product} style={{ display: 'block' }}>{p.product}: <Num v={p.perUnit.before} dp={6} /> to <Num v={p.perUnit.after} dp={6} trace={`${p.year}: its share of the site less ${Number(p.kg).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg of this cut, over ${Number(p.units).toLocaleString('en-US')} ${p.unitWords}: ${p.perUnit.drop} kg less a ${p.unit}`} /> kg per {p.unitWords} (<Num v={p.perUnit.drop} dp={6} /> less)</span>
+              ? <span key={p.product} style={{ display: 'block' }}>{p.product}: <Num v={p.perUnit.before} dp={6} /> to <Num v={p.perUnit.after} dp={6} trace={`${p.year}: its share of the site less ${Number(p.kg).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg of this cut, over ${Number(p.units).toLocaleString('en-US')} ${p.unitWords}: ${grouped(p.perUnit.drop, 6)} kg less a ${p.unit}`} /> kg per {p.unitWords} (<Num v={p.perUnit.drop} dp={6} /> less)</span>
               : <span key={p.product} style={{ display: 'block' }}>{p.product}, its share whole (kg): <Num v={p.whole.before} dp={3} /> to <Num v={p.whole.after} dp={3} trace={p.why} /></span>)}</span> : (data.productNote ? 'none' : 'no product yet'),
             o.row ?? o.source,
           ])}
