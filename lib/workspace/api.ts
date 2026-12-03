@@ -12,7 +12,7 @@ import { BILL_LOG_ROLES, readingInWords, roleWords, type ReadingWords } from '@/
 import { toTable } from '@/lib/intake/table'
 import { addFile, answerFile, fileById, fileStage, fileState, lineCount, WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
-import { planAnswer, setStatus } from './plan'
+import { initiativeOf, planAnswer, setStatus } from './plan'
 import { regionWords } from '@/lib/carbon/grid-regions'
 import { attachDocumentFactor, setDensity, setWeight, setCitedFactor, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, setSpendFactor, boughtItems } from './products'
 import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated, reportNeeds } from './reports'
@@ -35,6 +35,10 @@ export interface BooksHooks {
   names(): Promise<unknown[]>
   /** A person says which item a waiting name is (an item's key, or a new Library item); its lines' carbon runs again. */
   confirmName(id: number, body: any): Promise<{ itemId: number; bills: number }>
+  /** Stage 5: a cut typed in plain units (kWh, kW-months, MMBtu, an in-service date), kept as V2's initiative rows. */
+  cut(body: any): Promise<number>
+  /** Stage 5: the day a cut starts saving (every planned saving of it), or none. */
+  inService(initiativeId: number, date: string | null): Promise<void>
 }
 export interface ApiCtx { ws: Workspace; store: WorkspaceStore; orgId: number; books?: BooksHooks }
 /** file.skipIfKept: a pulled document whose exact bytes the company already keeps is answered as unchanged, not refused (ID-6). */
@@ -136,7 +140,9 @@ function siteEmpty(ws: Workspace): string {
 }
 
 /** ACT-1: what Forecast says to a company that keeps its books outside LCAPIX (a forecast from activity comes later). */
-export const NO_FORECAST = 'The forecast is made from the books kept in LCAPIX, and this company keeps its books elsewhere. A forecast from the bills alone is not built yet. Site and Reports count the bills now; to forecast, turn on books in LCAPIX in Settings.'
+/** Stage 5: what the forecast waits for, said plainly, on the screen and on its export (never an empty forecast). */
+export const NO_FORECAST = "The forecast is made from the site's utility bills, month by month: drop them (or an energy assessment) on Records and put them in the numbers."
+export const PLAN_EMPTY = "The plan is the cuts the company is weighing: drop an energy assessment's recommendations on Records, or add a cut here in plain units (kWh, kW-months, MMBtu) with where its figures come from."
 
 export function summary(ws: Workspace) {
   return {
@@ -211,7 +217,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     if (b && c === 'post' && POST) {
       if (!ctx.books) return fail(400, 'posting to the books needs the database (the HTTP route or a journey on it)')
       const f = fileById(ws, b)
-      if (!f.books && f.result.kind.value !== 'waste_manifest' && !f.result.read.values.bill_log) return fail(400, `${f.name} is not a bill or manifest the books take`)
+      if (!f.books && f.result.kind.value !== 'waste_manifest' && f.result.kind.value !== 'recommendations' && !f.result.read.values.bill_log) return fail(400, `${f.name} is not a bill, manifest or list of cuts the books take`)
       const out = await ctx.books.post(b, body)
       f.books = { becomes: f.books?.becomes ?? out.becomes ?? 'manifest', status: 'approved', postedId: out.postedId, ...(out.waiting ? { waiting: out.waiting } : {}) }
       return ok({ file: fileRow(f, productNames(ws), ws), posted: out }, true)
@@ -330,20 +336,34 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   }
   if (a === 'site' && GET) return ok(siteAnswer(ws) ?? { question: 'What does this site cost and emit, and what are we missing?', empty: siteEmpty(ws) })
   if (a === 'plan') {
-    // The plan is the company's initiatives (V2's, added under Plan, Projects), or a DOE ITAC workbook's recommendations.
-    if (!b && GET) return ok(ws.site.itac || ws.plan.initiatives?.length ? planAnswer(ws, q.budget || '20000') : { question: 'What should we change, and what will it cost and save?', empty: 'The plan is the changes the company is weighing: add one under Plan, Projects (its cost and what it saves), or drop an energy assessment on Records for its recommendations.' })
+    // Stage 5: the plan is the company's cuts (V2's initiatives): an assessment's recommendations file, an ITAC workbook's
+    // import, or a cut typed in plain units. A confirmed recommendations file not in the plan yet is offered here.
+    const plan = () => planAnswer(ws, q.budget || '20000')
+    if (!b && GET) {
+      const p = plan()
+      return ok(p.options.length || p.waiting.length ? p : { question: p.question, empty: PLAN_EMPTY, waiting: [] })
+    }
     if (b === 'status' && POST) {
       if (!STATUSES.includes(body.status)) return fail(400, `a status is one of ${STATUSES.join(', ')}`)
       setStatus(ws, String(body.id), body.status)
-      return ok(planAnswer(ws, q.budget || '20000'), true)
+      return ok(plan(), true)
+    }
+    if (b === 'cuts' && POST) {
+      if (!ctx.books) return fail(400, 'a cut is kept in the database')
+      await ctx.books.cut(body ?? {})
+      return ok(plan(), true)
+    }
+    if (b === 'in-service' && POST) {
+      if (!ctx.books) return fail(400, 'a cut is kept in the database')
+      const date = body?.date ? String(body.date) : null
+      await ctx.books.inService(initiativeOf(ws, String(body?.id ?? '')), date)
+      return ok(plan(), true)
     }
   }
   if (a === 'forecast' && GET) {
+    // Stage 5: from the bills, for every company (books kept here or elsewhere); a company with no bills is told so.
     const chosen = (q.chosen ?? '').split(',').filter(Boolean)
-    // ACT-1: the forecast's months come from the books; a forecast from the bills alone is not built yet, so a company
-    // that keeps its books elsewhere is told so (and where books in LCAPIX are turned on), never shown an empty forecast.
-    if (ws.books === 'elsewhere') return ok({ question: 'What will the coming years cost and emit?', empty: NO_FORECAST })
-    return ok(forecastAnswer(ws, { chosen, years: q.years ? Number(q.years) : undefined }) ?? { question: 'What will the coming years cost and emit?', empty: 'The forecast starts from the site\'s utility bills in the books: drop and post them on Records.' })
+    return ok(forecastAnswer(ws, { chosen, years: q.years ? Number(q.years) : undefined }) ?? { question: 'What will the coming years cost and emit?', empty: NO_FORECAST })
   }
 
   // ── Reports ──
@@ -370,8 +390,8 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     }
     if ((b === 'site' || b === 'plan' || b === 'forecast') && GET) {
       // The plan's report from the company's own initiatives or an ITAC record, as the Plan screen answers (Stage Z part 2).
-      const data: any = b === 'site' ? siteAnswer(ws) : b === 'plan' ? (ws.site.itac || ws.plan.initiatives?.length ? planAnswer(ws, q.budget || '20000') : null) : ws.books === 'elsewhere' ? null : forecastAnswer(ws, { chosen: (q.chosen ?? '').split(',').filter(Boolean) })
-      if (!data && b === 'forecast' && ws.books === 'elsewhere') return fail(400, NO_FORECAST)
+      const data: any = b === 'site' ? siteAnswer(ws) : b === 'plan' ? (ws.plan.initiatives?.length ? planAnswer(ws, q.budget || '20000') : null) : forecastAnswer(ws, { chosen: (q.chosen ?? '').split(',').filter(Boolean) })
+      if (!data && b === 'forecast') return fail(400, NO_FORECAST)
       if (!data) return fail(400, 'the site has no utility bills in the books yet (or no recommendations, for the plan)')
       if (q.format === 'csv') {
         const rows = b === 'site' ? data.cost.byKind : b === 'plan' ? data.options.map((o: any) => ({ ...o, saved: undefined, kwh: o.saved.kwh, mmbtu: o.saved.mmbtu })) : data.rows.map((r: any) => ({ year: r.year, kwh: r.kwh, mmbtu: r.mmbtu, cost: r.cost.reference, costLow: r.cost.low, costHigh: r.cost.high, carbonT: r.carbonT, withPlanCost: r.withPlan?.cost ?? '', withPlanCarbonT: r.withPlan?.carbonT ?? '' }))

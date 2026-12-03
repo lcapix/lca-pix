@@ -42,8 +42,8 @@ import { handle, type ApiRequest, type ApiResponse, type BooksHooks } from './ap
 import { fileState, lineCount, linesLoaded, WorkspaceError, withoutLines } from './files'
 import { importItac, superIdOf } from './itac-import'
 import { listInitiatives } from '@/lib/projects/initiatives'
-import { scenarioFromInitiatives } from '@/lib/forecast/plans'
-import { forecast as v2Forecast } from '@/lib/forecast/project'
+import { forecastBase } from '@/lib/forecast/base'
+import { addTypedCut, postRecommendations, setInService } from '@/lib/forecast/cuts'
 import { recordYears, siteFromBooks } from './site-books'
 import { CLASS_FACTORS, LIBRARY_ITEMS } from './library'
 import type { WorkspaceStore } from './store'
@@ -452,6 +452,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
       ...(r.becomes !== 'reading' ? { books: { becomes: r.becomes, status: r.status, postedId: r.posted_id == null ? null : Number(r.posted_id), ...(waiting.get(Number(r.document_id)) ? { waiting: waiting.get(Number(r.document_id)) } : {}) } } : {}),
       // A log of bills posted as one bill a row (Excel fix 2): its reading's draft records the first bill.
       ...(r.becomes === 'reading' && reading?.result?.read?.values?.bill_log && r.posted_id != null ? { books: { becomes: 'utility_bill', status: 'approved', postedId: Number(r.posted_id) } } : {}),
+      ...(r.becomes === 'reading' && reading?.result?.kind?.value === 'recommendations' && r.posted_id != null ? { books: { becomes: 'plan', status: 'approved', postedId: Number(r.posted_id) } } : {}),
     }
     const full = lines.get(Number(r.draft_id))
     if (full) f.result.read.lines = full as WsFile['result']['read']['lines']
@@ -1570,19 +1571,10 @@ export function sqlStore(conn: Conn, orgId: number, userId: number): WorkspaceSt
 export async function serveWorkspace(conn: Conn, orgId: number, userId: number, req: ApiRequest): Promise<ApiResponse> {
   const history = req.path[0] === 'products' && req.path[1] ? req.path[1] : undefined
   const { ws, meta } = await loadWorkspace(conn, orgId, { history, lines: linesFor(req) })
-  // The forecast's next twelve months are V2's (lib/forecast/project.ts) from the books, after the year the site's
-  // records cover, with the plan's changes done as one scenario of V2's (their planned savings lower the drivers).
-  if (ws.site.year != null && (req.path[0] === 'forecast' || (req.path[0] === 'reports' && req.path[1] === 'forecast'))) {
-    const done = (ws.plan.initiatives ?? []).filter((i: any) => i.status === 'completed').map((i: any) => Number(i.initiative_id))
-    const sc = await scenarioFromInitiatives(conn as any, orgId, userId, {
-      initiative_ids: done, scenario_name: 'Plan: the changes done', description: "The plan's completed initiatives' planned savings, kept in step with their statuses (lib/workspace/sql.ts)",
-    })
-    const asOf = `${ws.site.year + 1}-01-01`
-    const f = await v2Forecast(conn as any, orgId, { as_of: asOf, scenario_id: sc.scenario_id })
-    ws.forecast.months = {
-      asOf, history: f.history, note: f.note, months: f.totals.months, year: f.totals.year, byAccount: f.by_account,
-      scenario: { id: sc.scenario_id, name: 'Plan: the changes done', initiatives: done.length, notModelled: sc.not_modelled },
-    }
+  // Stage 5: the plan and the forecast read the books through one loader (lib/forecast/base.ts): the bills as activity by
+  // calendar month, and the factor the emission run picks for each saved resource, today and in the reporting year.
+  if (['plan', 'forecast', 'reports'].includes(req.path[0])) {
+    ws.forecast.base = await forecastBase(conn, orgId, { asOf: String(req.query?.asOf || today()), siteYear: ws.site.year ?? null })
   }
   const before = structuredClone(ws)
   const books: BooksHooks = {
@@ -1621,6 +1613,16 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       for (const y of await billYears(conn as any, orgId, out.bills)) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
       return { itemId: out.itemId, bills: out.bills.length }
     },
+    // Stage 5: a cut typed in plain units, and a cut's in-service date (lib/forecast/cuts.ts).
+    async cut(body) {
+      const id = await addTypedCut(conn, orgId, userId, ws, body)
+      ws.plan.initiatives = await listInitiatives(conn as any, orgId, today())
+      return id
+    },
+    async inService(initiativeId, date) {
+      await setInService(conn, orgId, initiativeId, date)
+      ws.plan.initiatives = await listInitiatives(conn as any, orgId, today())
+    },
     async post(fileId, body) {
       const known = meta.files.get(fileId)
       // A waste manifest (EPA e-Manifest) is V2's manifest once it has shipped: tracking number and shipped date from the
@@ -1655,6 +1657,16 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         })
         await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [id, orgId, known.draftId])
         return { postedId: id, becomes: 'manifest' }
+      }
+      // Stage 5: an assessment's recommendations file puts its cuts in the plan (lib/forecast/cuts.ts), once.
+      if (known && !known.ledger && String(file?.result.kind.value) === 'recommendations') {
+        const [done] = await q(conn, `SELECT posted_id FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
+        if (done?.posted_id != null) throw new WorkspaceError(`${file!.name}'s cuts are in the plan already`)
+        if (file!.result.status === 'held') throw new WorkspaceError(`${file!.name} is waiting for its columns to be confirmed`)
+        await ensureLines(conn, orgId, known.draftId, file!)
+        const out = await postRecommendations(conn, orgId, userId, file!, known.documentId)
+        await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [out.postedId, orgId, known.draftId])
+        return out
       }
       // A log of bills (Excel fix 2): one V2 utility bill a row, to the meter the person names, through V2's own
       // enterUtilityBill. Each row posts in its own savepoint, so a row V2's checks refuse is listed and the others still

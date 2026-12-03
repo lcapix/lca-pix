@@ -22,6 +22,14 @@ const ROLE_WORDS: Record<string, string> = {
   operation: 'the operation', work_centre: 'the work centre', minutes: 'minutes per run', setup_minutes: 'set-up minutes', cleanup_minutes: 'clean-up minutes',
   rate_per_hour: 'the rate per hour', unit_cost: 'the cost of one', sales_price: 'the sales price', weight_kg: 'the weight, in kg', volume: 'the volume',
   sequence: 'the step number', work_order: 'the work order', state: 'the state', start: 'the start', end: 'the end',
+  // An assessment's recommended cuts (Stage 5, DOE ITAC's RECC columns).
+  ref: "the cut's id", assessment: 'the assessment', number: 'the recommendation number', arc: "ITAC's recommendation code (ARC)",
+  status: 'whether it was carried out', cost: 'the implementation cost', capital: 'the capital part of the cost', other: 'the other part of the cost',
+  rebate: 'whether a rebate was involved', fiscal_year: 'the fiscal year', payback: 'simple payback, in years',
+  resource_1: 'the first resource it saves', conserved_1: 'how much of the first resource it saves a year', saved_1: 'the $ a year it saves on the first resource',
+  resource_2: 'the second resource it saves', conserved_2: 'how much of the second resource it saves a year', saved_2: 'the $ a year it saves on the second resource',
+  resource_3: 'the third resource it saves', conserved_3: 'how much of the third resource it saves a year', saved_3: 'the $ a year it saves on the third resource',
+  resource_4: 'the fourth resource it saves', conserved_4: 'how much of the fourth resource it saves a year', saved_4: 'the $ a year it saves on the fourth resource',
 }
 export const roleWords = (role: string) => ROLE_WORDS[role] ?? role.replace(/_/g, ' ')
 
