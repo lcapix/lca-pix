@@ -143,6 +143,29 @@
 .ds-sec-body--flush > .ds-table-wrap { border: 0; border-radius: 0; box-shadow: none; }
 .ds-sec-body > p { margin: 0; }
 .ds-sec-body .ds-kv { font-size: 14px; gap: 10px 18px; }
+/* Books sections as cards: a table runs edge to edge (V1's cards), an empty table's line sits in the body as plain text. */
+.ds-bsec .ds-sec-head { flex-wrap: wrap; }
+.ds-bsec > .ds-sec-body > .ds-table-wrap { margin: 0 -20px !important; border-left: 0; border-right: 0; border-radius: 0; box-shadow: none; }
+.ds-bsec > .ds-sec-body > .ds-table-wrap:first-child { margin-top: -18px !important; border-top: 0; }
+.ds-bsec > .ds-sec-body > .ds-table-wrap:last-child { margin-bottom: -18px !important; border-bottom: 0; }
+.ds-bsec > .ds-sec-body > .ds-empty-note { margin: 0 !important; padding: 0; border: 0; box-shadow: none; background: none; }
+.ds-sec-body--flush > p { margin: 0; padding: 14px 20px; }
+.ds-listbar { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; padding: 14px 20px; background: var(--ds-card-head); border-bottom: 1px solid var(--ds-line-strong); }
+.ds-notes p { margin: 0; }
+.ds-notes p + p { margin-top: 4px; }
+.ds-sec-body--flush > p + .ds-table-wrap { border-top: 1px solid var(--ds-line-strong); }
+/* A padded card whose first line is its title (a form card): the title as V1's card head, the hairline under it. */
+.ds-headed { padding-top: 0; }
+.ds-headed > .ds-headed-title { margin: 0 -20px 16px; padding: 15px 20px; background: var(--ds-card-head); border-bottom: 1px solid var(--ds-line-strong); }
+.ds-sec-foot { margin: 0; padding: 12px 20px; border-top: 1px solid var(--ds-line-soft); font-size: 13px; }
+
+/* 27 stat card, several figures (Home): each figure a cell, hairlines between, label on top, the note under it. */
+.ds-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); padding: 0; overflow: hidden; }
+.ds-tile { padding: 22px 24px; display: flex; flex-direction: column; gap: 8px; min-width: 0; box-shadow: 1px 0 0 var(--ds-line), 0 1px 0 var(--ds-line); } /* hairlines at any wrap; the card clips the outer ones */
+.ds-tile-label { font-family: var(--ds-mono); font-size: 12px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ds-text-2); }
+.ds-tile-fig .ds-num-big { font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -0.03em; font-family: inherit; }
+.ds-tile-fig .ds-num-big .ds-num-unit { font-family: var(--ds-mono); font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--ds-text-2); }
+.ds-tile-note { font-size: 12px; line-height: 17px; color: var(--ds-text-2); }
 
 /* ── Tables (33) ───────────────────────────────────────────────────────── */
 /* A table wider than its card scrolls sideways; nothing is cut off. */
@@ -153,6 +176,25 @@
 
 /* ── Callouts, buttons (16, 27) ────────────────────────────────────────── */
 .ds-callout { background: var(--ds-note-bg); border-color: var(--ds-warn-line); border-radius: 12px; padding: 14px 16px; font-size: 14px; line-height: 20px; }
+
+/* The checks' summary line and its opener (Site): the verdict's words, then "See the checks" as V1's green text link. */
+.ds-summary-line { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.ds-opener { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--ds-green-ink); cursor: pointer; text-decoration: none; }
+.ds-opener::after { content: ' \2192'; }
+.ds-opener[aria-expanded="true"]::after { content: ' \2191'; }
+.ds-opener:hover { text-decoration: underline; }
+.ds-opener:focus-visible { outline: 2px solid var(--ds-green); outline-offset: 2px; border-radius: 4px; }
+
+/* 27 "What builds this number": a bold name, the figure in mono grey, a 10px bar on its track; a rule, then the total. */
+.ds-builds { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; max-width: 760px; }
+.ds-build-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.ds-build-name { font-size: 15px; font-weight: 700; color: var(--ds-text); }
+.ds-build-fig { font-family: var(--ds-mono); font-size: 13px; color: var(--ds-text-2); }
+.ds-build-fig .ds-num { font-size: 13px; color: var(--ds-text-2); }
+.ds-build-track { height: 8px; border-radius: 999px; background: var(--ds-track); overflow: hidden; }
+.ds-build-bar { height: 100%; border-radius: 999px; background: var(--ds-bar-1); }
+.ds-build-total { display: flex; justify-content: space-between; align-items: baseline; max-width: 760px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--ds-line-strong); font-size: 15px; font-weight: 700; }
+.ds-build-total .ds-num { font-family: var(--ds-mono); font-weight: 600; }
 .ds-btn--primary { box-shadow: 0 1px 2px rgba(0, 72, 46, 0.18); }
 
 /* ── Phone tab bar, hidden off a phone ─────────────────────────────────── */
@@ -215,3 +257,6 @@
 /* A word where a figure would be ("No number", "Not counted"), as large as the figure. */
 .ds-big-word { font-size: 40px; line-height: 48px; font-weight: 700; letter-spacing: -0.03em; color: var(--ds-text); }
 @media (max-width: 767px) { .ds-big-word { font-size: 30px; line-height: 36px; } }
+
+/* A big value inside a stat tile (Carbon): V1's 30px figure, its unit in mono. */
+.ds-tile .ds-big-value-num { font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -0.03em; }

@@ -86,10 +86,12 @@ function Peers({ peers, share }: { peers: any; share: string | null }) {
 
 /**
  * CHK-1: the site's verdict, as every screen shows it: each finding that does not pass, in plain words, with the rows
- * causing it (the bills that overlap or repeat, the days no bill covers). A failing one is red. Then what passed
- * (G3-4), so a person sees what was checked.
+ * causing it (the bills that overlap or repeat, the days no bill covers). A failing one is red. When every check passes,
+ * V1's short summary line: the verdict's own words. What passed (G3-4) sits behind "See the checks", in the same words,
+ * so a person can still see what was checked.
  */
 function SiteChecks({ check }: { check: any }) {
+  const [shown, setShown] = useState(false)
   const open = (check?.findings ?? []).filter((f: any) => f.verdict !== 'passes')
   const passed = (check?.findings ?? []).filter((f: any) => f.verdict === 'passes')
   if (!open.length && !passed.length) return null
@@ -101,12 +103,41 @@ function SiteChecks({ check }: { check: any }) {
           {f.verdict === 'fails' && f.rows?.length > 2 ? <ul style={{ margin: '2px 0 0 16px', padding: 0 }}>{f.rows.map((r: string) => <li key={r}>{r}</li>)}</ul> : null}
         </div>
       ))}
-      {passed.length ? (
-        <p data-testid="site-checks-passed" style={{ margin: open.length ? '6px 0 0' : 0, color: 'var(--ds-text-2)' }}>
+      {passed.length ? (<>
+        <div className="ds-summary-line">
+          {open.length ? null : <p style={{ margin: 0 }}>{check.said}</p>}
+          <button type="button" className="ds-opener" aria-expanded={shown} aria-controls="site-checks-passed" onClick={() => setShown((x) => !x)}>See the checks</button>
+        </div>
+        <p id="site-checks-passed" data-testid="site-checks-passed" hidden={!shown} style={{ margin: '6px 0 0', color: 'var(--ds-text-2)' }}>
           Passes: {passed.map((f: any) => f.said).join(' ')}
         </p>
-      ) : null}
+      </>) : null}
     </div>
+  )
+}
+
+/**
+ * V1's "what builds this number": the year's scope 1 and 2 (location) total, stream by stream (electricity and each fuel
+ * the bills have), each stream's kg and its share as a bar. The figures are the emission run's own; a stream it could not
+ * count says so and has no bar.
+ */
+function Builds({ b }: { b: any }) {
+  if (!b?.streams?.length) return null
+  return (
+    <Section id="site-builds" title="What builds this number" aside="scope 1 and 2 (location), kg CO2e">
+      <ul className="ds-builds">
+        {b.streams.map((x: any) => (
+          <li key={x.name} className="ds-build">
+            <div className="ds-build-head">
+              <span className="ds-build-name">{x.name}</span>
+              <span className="ds-build-fig">{x.kg == null ? 'not counted' : <><Num v={x.kg} unit="kg" dp={1} /> · {x.share}%</>}</span>
+            </div>
+            <div className="ds-build-track" aria-hidden="true"><div className="ds-build-bar" style={{ width: `${x.share ?? 0}%` }} /></div>
+          </li>
+        ))}
+      </ul>
+      <div className="ds-build-total"><span>Scope 1 and 2 (location)</span><Num v={b.totalKg} unit="kg CO2e" dp={1} /></div>
+    </Section>
   )
 }
 
@@ -135,6 +166,7 @@ export default function SitePage() {
       <Pad>
         <SiteChecks check={data.check} />
         {held ? null : (<>
+        <Builds b={data.builds} />
         <Section title="Emissions" flush>
         <Table head={['Scope', 'kg CO2e', 'How']} rows={[
           ['Scope 1 (fuels burned on site)', <Scope key="1" kg={e.scope1Kg} status={st.scope1} trace={e.trace.scope1} />, st.scope1.counted ? [e.trace.scope1, st.scope1.note].filter(Boolean).join('. ') : st.scope1.note],

@@ -97,6 +97,7 @@ export function siteAnswer(ws: Workspace) {
   const grid = gridVerdict(ws.site.region ?? ws.site.facilities?.[0]?.region ?? null)
   const charges = ws.site.charges ?? []
   const status = scopeStatus(ws, scope1, scope2Location, scope2Market, grid.warning)
+  const builds = buildsOf(em, fuels, kwh, scope1, scope2Location, status)
   // CHK-1: the site's one verdict (its region; for the year, the days its bills cover, overlaps, the same bill twice).
   const check = siteCheck(ws)
   return {
@@ -117,6 +118,8 @@ export function siteAnswer(ws: Workspace) {
       // Never a silent zero: what the emission run could not count, and why (a bill line with no factor for its region, say).
       uncounted: em?.uncounted ?? [],
     },
+    // V1's "what builds this number": the scope 1 and 2 (location) total, stream by stream.
+    builds,
     // One verdict on the grid region, the same Readiness and Reports give (SITE-5).
     grid,
     check,
@@ -149,6 +152,28 @@ export function siteAnswer(ws: Workspace) {
 }
 
 type Status = { counted: boolean; note: string | null }
+
+/**
+ * What builds the year's scope 1 and 2 (location) total (V1's bars): electricity's kg and each fuel's, as the emission run
+ * counted them, largest first, with each one's share of the counted total. A share is the exact kg over the exact total,
+ * rounded once (to 0.1%); each kg is rounded once (to 0.1 kg), as the Emissions table rounds. Drawn only from the run's
+ * own figures: with no run, a fuel with no kg, or fuels whose kg do not add up to scope 1 exactly, the split is not known
+ * and there is no block. A stream the run could not count says "not counted" and has no bar (TR-2), never a zero.
+ */
+function buildsOf(em: Workspace['site']['emissions'], fuels: ReturnType<typeof siteFuels>, kwh: Decimal, scope1: Decimal, scope2Location: Decimal, status: { scope1: Status; scope2Location: Status }) {
+  if (!em || fuels.some((x) => x.kg == null)) return null
+  if (status.scope1.counted && !fuels.reduce((a, x) => a.plus(x.kg!), D(0)).eq(scope1)) return null
+  const rows: Array<{ name: string; kg: Decimal | null }> = []
+  if (kwh.gt(0) || status.scope2Location.counted) rows.push({ name: 'Electricity', kg: status.scope2Location.counted ? scope2Location : null })
+  if (status.scope1.counted) for (const x of fuels) rows.push({ name: x.name.charAt(0).toUpperCase() + x.name.slice(1), kg: x.kg })
+  const total = rows.reduce((a, r) => a.plus(r.kg ?? 0), D(0))
+  if (!rows.length || total.lte(0)) return null
+  rows.sort((a, b) => (a.kg == null ? 1 : b.kg == null ? -1 : b.kg.comparedTo(a.kg)))
+  return {
+    totalKg: total.toFixed(1),
+    streams: rows.map((r) => ({ name: r.name, kg: r.kg?.toFixed(1) ?? null, share: r.kg ? r.kg.div(total).times(100).toFixed(1) : null })),
+  }
+}
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 /**
