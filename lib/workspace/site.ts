@@ -304,7 +304,7 @@ function reconcile(ws: Workspace, records: Decimal) {
         const known = l.keyUnit != null && units.gt(0)
         // The same per-unit figures the product carries (lib/workspace/sql.ts, to 10 places), times units made.
         const perUnit = known ? D(l.cost).div(units).toDecimalPlaces(10) : null
-        const perUnitKg = known ? lkg.toDecimalPlaces(3, Decimal.ROUND_HALF_UP).div(units).toDecimalPlaces(10) : null
+        const perUnitKg = known ? lkg.div(units).toDecimalPlaces(10) : null
         const total = perUnit ? perUnit.times(units).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) : D(l.cost)
         const xkg = perUnitKg ? perUnitKg.times(units) : lkg
         const tkg = xkg.toDecimalPlaces(3, Decimal.ROUND_HALF_UP)

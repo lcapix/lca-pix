@@ -88,7 +88,8 @@ describe.skipIf(!existsSync(file('TT0355')))('Stage 4 gate, company C: ITAC TT03
     expect(made.map((p: any) => p.name)).toEqual(['Carpet Underlay'])
     const p = ok(await call(ctx, 'GET', '/products')).products.find((x: any) => x.name === 'Carpet Underlay')
     const perUnit = new Decimal('396500').div(140400).toDecimalPlaces(10).toFixed()
-    const perUnitKg = new Decimal('1207256.899').div(140400).toDecimalPlaces(10).toFixed()
+    // The exact share divided, rounded once (answer set, corrected 2026-12-03): 1,207,256.89918774 / 140,400 = 8.5986958632.
+    const perUnitKg = new Decimal('1207256.89918774').div(140400).toDecimalPlaces(10).toFixed()
     expect([p.cost, p.kg, p.unit]).toEqual([perUnit, perUnitKg, 'thousand feet'])
     // The answer set's figures, to its six places.
     expect([new Decimal(p.kg).toFixed(6), new Decimal(p.cost).toFixed(6)]).toEqual(['8.598696', '2.824074'])

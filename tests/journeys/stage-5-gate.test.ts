@@ -7,7 +7,7 @@
  * Every expected figure is discovery's answer set (research/v2/redesign/answer-sets/itac-tt0355-gt1003.md), worked from
  * the files by scripts that use none of the app's code:
  *   TT0355: the site's year 1,207,256.899 kg; cut 8 (ARC 2.4146) 88,152.714 kg; one product, Carpet Underlay, 140,400
- *     thousand feet: 8.598696 kg each, and cut 8 lowers it by 88,152.714 / 140,400 = 0.62786833 kg per thousand feet;
+ *     thousand feet: 8.598696 kg each, and cut 8 lowers it by 88,152.714289498 / 140,400 = 0.62786834 kg per thousand feet;
  *     the twelve cuts 287,974.191 kg in all.
  *   GT1003: the site's year 2,216,677.439 kg (2,216,677.438527178 exact); cut 2 210,049.611 kg (210,049.611367332);
  *     ten cuts 679,586.679 kg in all; production 141,003 with no unit, so no per-unit figure: the cut lowers the product's
@@ -72,7 +72,7 @@ async function plant(id: string, cuts: number) {
 }
 
 describe.skipIf(!existsSync(records('TT0355')) || !existsSync(recommendations('TT0355')))('Stage 5 gate, ITAC TT0355 (NC, carpet underlay)', () => {
-  it('answer 2: twelve cuts, 287,974.191 kg; cut 8 accepted lowers the site, the forecast and Carpet Underlay by 88,152.714 kg (0.62786833 kg per thousand feet)', async () => {
+  it('answer 2: twelve cuts, 287,974.191 kg; cut 8 accepted lowers the site, the forecast and Carpet Underlay by 88,152.714 kg (0.62786834 kg per thousand feet)', async () => {
     const ctx = await plant('TT0355', 12)
     const p = ok(await call(ctx, 'GET', `/plan?asOf=${AS_OF}`))
     expect(p.options.map((o: any) => [o.number, o.cost, o.savesPerYear, kg3(o.avoidsKgPerYear)])).toEqual([
@@ -91,11 +91,11 @@ describe.skipIf(!existsSync(records('TT0355')) || !existsSync(recommendations('T
     expect(fall(eight.effect.forecast)).toBe('88152.714')
     const [prod] = eight.effect.product
     expect([prod.product, prod.unit, prod.unitWords, prod.units, kg3(prod.kg)]).toEqual(['Carpet Underlay', 'thousand feet', 'thousand feet (the records do not say linear or square)', '140400', '88152.714'])
-    expect([new Decimal(prod.perUnit.before).toFixed(6), new Decimal(prod.perUnit.drop).toDecimalPlaces(8).toFixed(8)]).toEqual(['8.598696', '0.62786833'])
+    expect([new Decimal(prod.perUnit.before).toFixed(6), new Decimal(prod.perUnit.drop).toDecimalPlaces(8).toFixed(8)]).toEqual(['8.598696', '0.62786834'])
     // The product's per unit on Plan is the figure the product itself carries (Products), less the drop.
     const carpet = ok(await call(ctx, 'GET', '/products')).products.find((x: any) => x.name === 'Carpet Underlay')
     expect(prod.perUnit.before).toBe(carpet.kg)
-    expect(new Decimal(prod.perUnit.before).minus(prod.perUnit.after).toDecimalPlaces(8).toFixed(8)).toBe('0.62786833')
+    expect(new Decimal(prod.perUnit.before).minus(prod.perUnit.after).toDecimalPlaces(8).toFixed(8)).toBe('0.62786834')
 
     // Accepted: the forecast's year with the plan falls by the same kg (in service all of 2026: no date given).
     ok(await call(ctx, 'POST', `/plan/status?asOf=${AS_OF}`, { id: eight.id, status: 'approved' }))

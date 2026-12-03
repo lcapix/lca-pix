@@ -108,9 +108,9 @@ function productEffect(ws: Workspace, cutKgAtSite: Exact): ProductEffect[] {
     const qty = X(l.keyQuantity ?? 0)
     const known = l.keyUnit != null && qty.gt(0)
     const before = X(l.exactKg ?? l.kg), after = before.minus(kg)
-    // Per unit is a figure as shown divided by the units made, as the answer set divides it (1,207,256.899 / 140,400 and
-    // 88,152.714 / 140,400): the share, its after and the cut are each rounded once from exact, then divided.
-    const per = (x: Exact) => x.toDecimalPlaces(3).div(qty).toDecimalPlaces(10).toFixed()
+    // Per unit divides the exact figures by the units made and rounds once (the answer set, corrected 2026-12-03:
+    // 88,152.714289498 / 140,400 = 0.62786834 at 8 places; dividing the rounded cut rounds twice and gives ...33).
+    const per = (x: Exact) => x.div(qty).toDecimalPlaces(10).toFixed()
     return {
       product: String(l.name), year: run.year, units: qty.toFixed(), unit: l.keyUnit, unitWords: unitWords(l.keyUnit), kg: fix(kg, 3),
       perUnit: known ? { before: per(before), after: per(after), drop: per(kg) } : null,

@@ -527,9 +527,9 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
         p.siteShare = {
           year: period.year, place: s.placeName, cost: l.cost, kg: l.kg, units: units.toFixed(), unit: l.keyUnit,
           perUnitCost: known ? new Decimal(l.cost).div(units).toDecimalPlaces(10).toFixed() : null,
-          // Per unit: the share as shown (its exact kg rounded once to the gram) divided by the units made, as the answer
-          // set divides it (1,207,256.899 / 140,400).
-          perUnitKg: known ? new Decimal(l.exactKg ?? l.kg).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).div(units).toDecimalPlaces(10).toFixed() : null,
+          // Per unit: the share's exact kg divided by the units made, rounded once (the answer set, corrected 2026-12-03:
+          // 1,207,256.89918774 / 140,400 = 8.5986958632; dividing the rounded share rounds twice).
+          perUnitKg: known ? new Decimal(l.exactKg ?? l.kg).div(units).toDecimalPlaces(10).toFixed() : null,
           why: known ? null : `the records give no unit for the ${units.toNumber().toLocaleString('en-US')} made, so its share of the site's bills is not divided per unit`,
           billsCost: s.billsCost, billsKg: s.billsKg,
         }
