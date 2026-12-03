@@ -172,6 +172,9 @@ export function readOdooBoms(t: Table, roles: Roles, file: string): Read {
   const out = empty()
   const prod = column(roles, 'product')!, base = column(roles, 'product_quantity'), comp = column(roles, 'name')
   const qty = column(roles, 'quantity'), op = column(roles, 'operation'), refCol = column(roles, 'reference')
+  // Odoo's "BoM Type" (Manufacture this product, Kit, Subcontracting), kept on each line as printed: a kit is sold as a
+  // set of parts and not made here (the plant map reads it, lib/agent/names.ts).
+  const typeCol = column(roles, 'bom_type')
   // MOD-2: Odoo's BOM export has two unit columns, the BOM's own ("Unit/Unit Name": what its quantity makes) and each
   // line's ("BoM Lines/Unit/Unit Name"). A line takes its own; the BOM's is its batch unit (per L, per kg, per piece).
   // A sheet kept by hand with one unit column gives the lines' unit, as before.
@@ -180,7 +183,7 @@ export function readOdooBoms(t: Table, roles: Roles, file: string): Read {
   // The column rules name the BOM's own unit 'product_unit' on an Odoo export (lib/intake/rules.ts); a sheet whose two
   // unit columns are both 'unit' gives the BOM's as the one that is not the lines'.
   const baseUnit = column(roles, 'product_unit') ?? (units.length > 1 ? units.find((h) => h !== unit) : undefined)
-  const boms: Array<{ product: string; reference: string; ref: string; base: string; baseUnit: string; lines: Array<{ ref: string; component: string; op: string }> }> = []
+  const boms: Array<{ product: string; reference: string; ref: string; base: string; baseUnit: string; type: string; lines: Array<{ ref: string; component: string; op: string }> }> = []
   const noQuantity: string[] = []
   for (const r of t.rows) {
     // Odoo writes the product on a BOM's first row only; a sheet kept by hand repeats it on every row. A row that names
@@ -188,7 +191,7 @@ export function readOdooBoms(t: Table, roles: Roles, file: string): Read {
     const last = boms[boms.length - 1]
     const reference = refCol ? r.cells[refCol] : ''
     if (r.cells[prod] && !(last && last.product === r.cells[prod] && (!reference || reference === last.reference))) {
-      boms.push({ product: r.cells[prod], reference, ref: `${file} row ${r.row}`, base: base ? r.cells[base] || '1' : '1', baseUnit: baseUnit ? r.cells[baseUnit] ?? '' : '', lines: [] })
+      boms.push({ product: r.cells[prod], reference, ref: `${file} row ${r.row}`, base: base ? r.cells[base] || '1' : '1', baseUnit: baseUnit ? r.cells[baseUnit] ?? '' : '', type: typeCol ? (r.cells[typeCol] ?? '').trim() : '', lines: [] })
     }
     const bom = boms[boms.length - 1]
     const q = qty ? toNumber(r.cells[qty]) : null
@@ -198,7 +201,7 @@ export function readOdooBoms(t: Table, roles: Roles, file: string): Read {
     // never dropped: its cost and carbon are not counted, and every answer says so.
     if (q === null) noQuantity.push(`${ref}: ${r.cells[comp]}${qty && r.cells[qty] ? ` ("${r.cells[qty]}")` : ''}`)
     bom.lines.push({ ref, component: r.cells[comp], op: op ? r.cells[op] : '' })
-    out.lines.push({ ref, fields: { product: bom.product, bom: bom.ref, component: r.cells[comp], ...(q !== null ? { quantity: q } : {}), base: bom.base, ...(bom.baseUnit ? { base_unit: bom.baseUnit } : {}), operation: op ? r.cells[op] : '', ...(unit && r.cells[unit] ? { unit: r.cells[unit] } : {}) } })
+    out.lines.push({ ref, fields: { product: bom.product, bom: bom.ref, component: r.cells[comp], ...(q !== null ? { quantity: q } : {}), base: bom.base, ...(bom.baseUnit ? { base_unit: bom.baseUnit } : {}), operation: op ? r.cells[op] : '', ...(unit && r.cells[unit] ? { unit: r.cells[unit] } : {}), ...(bom.type ? { bom_type: bom.type } : {}) } })
   }
   if (noQuantity.length) out.flags.push({ code: 'no_quantity', text: `no quantity stated, so not counted: ${noQuantity.join('; ')}` })
   out.values.boms = boms.length
