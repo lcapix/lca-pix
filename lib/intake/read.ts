@@ -410,3 +410,48 @@ export function readBillLog(t: Table, roles: Roles, file: string): Read {
   out.totals.amount = Math.round(amount * 100) / 100
   return out
 }
+
+/**
+ * Stage 5: an assessment's recommended cuts (DOE ITAC's RECC rows, lib/intake/rules.ts recommendationRoles). One line a
+ * cut, every value as the row gives it: its id, ARC code, status, implementation cost (and its capital and other parts),
+ * and each resource it saves (code, units conserved, $ saved a year). Nothing is decoded by guess: a resource code the
+ * file does not explain stays a code. A cut whose capital and other parts do not add to its cost is flagged, not fixed.
+ */
+export function readRecommendations(t: Table, roles: Roles, file: string): Read {
+  const out = empty()
+  const col = (r: string) => column(roles, r)
+  const text = (r: string, row: Table['rows'][number]) => { const c = col(r); return c ? (row.cells[c] ?? '').trim() : '' }
+  const num = (r: string, row: Table['rows'][number]) => { const c = col(r); return c ? toNumber(row.cells[c]) : null }
+  let cost = 0, saved = 0
+  const unpaired: string[] = [], noCost: string[] = []
+  for (const r of t.rows) {
+    const ref = text('ref', r)
+    if (!ref) continue
+    const where = `${file} row ${r.row}`
+    const fields: Record<string, string | number> = { ref }
+    for (const k of ['assessment', 'status', 'rebate'] as const) if (text(k, r)) fields[k] = text(k, r)
+    for (const k of ['number', 'arc', 'cost', 'capital', 'other', 'fiscal_year', 'payback'] as const) { const v = num(k, r); if (v !== null) fields[k] = v }
+    for (let g = 1; g <= 4; g++) {
+      const code = text(`resource_${g}`, r)
+      if (!code) continue
+      fields[`resource_${g}`] = code
+      const c = num(`conserved_${g}`, r), s = num(`saved_${g}`, r)
+      if (c !== null) fields[`conserved_${g}`] = c
+      if (s !== null) { fields[`saved_${g}`] = s; saved += s }
+    }
+    if (typeof fields.cost === 'number') {
+      cost += fields.cost
+      const parts = [fields.capital, fields.other].filter((x): x is number => typeof x === 'number')
+      if (parts.length && Math.abs(parts.reduce((a, b) => a + b, 0) - fields.cost) > 0.005) unpaired.push(`${where}: ${parts.join(' + ')} against ${fields.cost}`)
+    } else noCost.push(where)
+    out.lines.push({ ref: where, fields })
+  }
+  if (unpaired.length) out.flags.push({ code: 'cost_parts_do_not_add_up', text: `${unpaired.length} cut(s) whose capital and other costs do not add up to the implementation cost: ${unpaired.slice(0, 5).join('; ')}` })
+  if (noCost.length) out.flags.push({ code: 'no_cost', text: `${noCost.length} cut(s) with no implementation cost read: ${noCost.slice(0, 5).join('; ')}` })
+  const assessments = [...new Set(out.lines.map((l) => String(l.fields.assessment ?? '')).filter(Boolean))]
+  if (assessments.length) out.values.assessment = assessments.join(', ')
+  out.values.recommendations = out.lines.length
+  out.totals.cost = cents(cost)
+  out.totals.saved = cents(saved)
+  return out
+}

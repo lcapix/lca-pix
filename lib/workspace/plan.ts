@@ -1,32 +1,28 @@
 /**
- * Plan (stage F, M4 of the finish plan; on V2's initiatives since plan 08's P2): "What should we change, and what will
- * it cost and save?" One list: every initiative the company has (an ITAC import's recommendations, or any other), each
- * with V2's budget (or latest revision), planned savings by resource and actuals; carbon avoided = saved kWh x the
- * site's grid factor + saved MMBtu x its gas factor (03b), both as V2's run applied them; statuses are V2's; the budget
- * chooser is V2's exact best set (lib/forecast/choose.ts) by money, carbon or NPV, with the next best searched in full
- * for a small plant; money tracking from the books (actuals posted against each initiative, open purchase orders).
+ * Plan (Stage 5, answer 2): "What should we change, and what will it cost and save?" One list: every cut the company
+ * has (an assessment's recommendations file, an ITAC workbook's import, or one typed in plain units), each from V2's
+ * initiatives: its implementation cost (budget, or latest revision), what it saves a year by resource with the $ its
+ * source states, and its in-service date. Carbon avoided is the change engine's (lib/forecast/changes.ts): each saved
+ * kWh or MMBtu times the factor the emission run picks for the site (its grid region, the fuel, today); never a
+ * figure the source did not give, never a fixed factor. Each cut says what it moves: the site's reporting year and the
+ * forecast's year by the same kg. Statuses are V2's; the budget chooser is V2's exact best set (lib/forecast/choose.ts)
+ * by money, carbon or NPV, with the next best searched in full for a small plant; money from the books.
  */
 import Decimal from 'decimal.js'
 import { bestSet } from '@/lib/forecast/choose'
+import { D as X, cutIn, cutKg, lineCarbon, yearShare, type Exact } from '@/lib/forecast/changes'
 import { WorkspaceError } from './files'
-import { siteFactors } from './site'
+import { forecastCuts, forecastYear, optionId } from './forecast'
 import type { PlanStatus, Workspace } from './types'
 
 const D = (x: Decimal.Value) => new Decimal(x)
-/** ARC categories by their first digits (DOE ITAC's Assessment Recommendation Code index, itac.university/index/arc). */
-const ARC: Array<[string, string]> = [
-  ['2.12', 'boilers'], ['2.13', 'fuel switching'], ['2.21', 'operations'], ['2.22', 'hardware'], ['2.25', 'heat containment'],
-  ['2.31', 'demand management'], ['2.32', 'power factor'], ['2.33', 'generation of power'], ['2.34', 'cogeneration'],
-  ['2.41', 'motors'], ['2.42', 'air compressors'], ['2.43', 'other equipment'], ['2.44', 'lighting'], ['2.61', 'maintenance'],
-  ['2.71', 'lighting'], ['2.72', 'space conditioning'], ['2.73', 'ventilation'],
-]
 /** The discount rate for NPV: OMB Circular A-94 (7% real, the long-standing base rate); the life is the person's assumption. */
 export const NPV_RATE = '0.07'
 export const NPV_YEARS = 10
 
 export interface PlanOption {
   id: string
-  /** The ITAC recommendation's number, when it is one. */
+  /** ITAC's recommendation number, when it is one. */
   number: number | null
   name: string
   arc: number | null
@@ -35,13 +31,21 @@ export interface PlanOption {
   cost: string
   savesPerYear: string
   avoidsTPerYear: string
-  /** The same carbon in kg at full precision: totals add these, not the rounded tonnes. */
+  /** The same carbon in kg, exact: totals add these, not the rounded tonnes. */
   avoidsKgPerYear: string
   payback: string | null
   costPerTonne: string | null
   npv: string
   saved: { kwh: string; kwMonths: string; mmbtu: string }
   source: string
+  /** Where it was read (a file and its row), when it came from a file. */
+  row: string | null
+  /** The first day it saves; null when none is given (the forecast then counts it from 1 January). */
+  inService: string | null
+  /** Each thing it saves a year: units, $ as its source states, and its carbon with the factor it was counted at. */
+  lines: Array<{ code: string; words: string; quantity: string | null; unit: string | null; saved: string; method: string; kg: string | null; trace: string }>
+  /** What one cut moves, by the same kg: the site's reporting year and the forecast's first year (in service from its date). */
+  effect: { site: { year: number; before: string; after: string } | null; forecast: { year: number; before: string; after: string } | null }
   /** What the books hold against it: actuals posted and open purchase orders (V2's initiative summary). */
   spent?: string
   committed?: string
@@ -50,57 +54,50 @@ export interface PlanOption {
 /** The NPV rate: the company's own discount rate (V2's settings), else OMB Circular A-94's 7% real. */
 export const npvRate = (ws: Workspace) => ws.company.discountRate ?? NPV_RATE
 
+const fix = (x: Exact, dp: number) => x.toDecimalPlaces(dp).toFixed(dp)
+
 export function planOptions(ws: Workspace): PlanOption[] {
-  const f = siteFactors(ws)
-  if (ws.plan.initiatives) {
-    const plant = ws.site.itac?.plant.id ?? ws.company.plantId ?? null
-    const rate = D(npvRate(ws))
-    const annuity = D(1).minus(D(1).plus(rate).pow(-NPV_YEARS)).div(rate)
-    return ws.plan.initiatives.map((i: any) => {
-      const ref = i.itac_ref ? String(i.itac_ref) : null
-      const n = plant && ref?.startsWith(plant) && /^\d+$/.test(ref.slice(plant.length)) ? Number(ref.slice(plant.length)) : null
-      const id = n != null ? `itac-${n}` : `i${i.initiative_id}`
-      const qty = (code: string) => (i.savings?.lines ?? []).filter((l: any) => l.kind === 'planned' && l.resource === code).reduce((a: Decimal, l: any) => a.plus(l.quantity ?? 0), D(0))
-      const saves = D(i.savings?.planned_per_year ?? 0)
-      // A carrier V2 could not count adds no carbon avoided (Plan's note says why); never a zero factor taken as known.
-      const kg = qty('EC').times(f.grid.value ?? 0).plus(qty('E2').times(f.gas.value ?? 0))
-      const cost = D(i.budget?.total ?? i.latest_revision?.total ?? 0)
-      const arc = i.arc_code == null ? null : Number(i.arc_code)
-      const category = arc == null ? null : ARC.find(([p]) => String(arc).startsWith(p))?.[1] ?? 'other'
-      return {
-        id, number: n, name: category ? `${category} (ARC ${arc})` : String(i.initiative_name), arc,
-        status: ws.plan.status[id] ?? i.status,
-        touches: 'site' as const,
-        cost: cost.toFixed(2), savesPerYear: saves.toFixed(2), avoidsTPerYear: kg.div(1000).toFixed(2), avoidsKgPerYear: kg.toFixed(),
-        payback: saves.gt(0) ? cost.div(saves).toFixed(2) : null,
-        costPerTonne: kg.gt(0) ? cost.div(kg.div(1000)).toFixed(2) : null,
-        npv: saves.times(annuity).minus(cost).toFixed(2),
-        saved: { kwh: qty('EC').toFixed(), kwMonths: qty('ED').toFixed(), mmbtu: qty('E2').toFixed() },
-        source: String(i.source),
-        spent: D(i.actual?.total ?? 0).toFixed(2), committed: D(i.committed ?? 0).toFixed(2),
-      }
-    })
-  }
-  const rec = ws.site.itac
-  if (!rec) return []
-  return rec.recommendations.map((r) => {
-    const id = `itac-${r.number}`
-    const conserved = (code: string) => D(r.resources.find((x) => x.code === code)?.conserved ?? 0)
-    const saves = r.resources.reduce((a, x) => a.plus(D(x.savedCents ?? 0).div(100)), D(0))
-    const kg = conserved('EC').times(f.grid.value ?? 0).plus(conserved('E2').times(f.gas.value ?? 0))
-    const cost = D(r.costCents ?? 0).div(100)
-    const annuity = D(1).minus(D(1).plus(NPV_RATE).pow(-NPV_YEARS)).div(NPV_RATE)
-    const category = ARC.find(([p]) => String(r.arc ?? '').startsWith(p))?.[1] ?? 'other'
+  const base = ws.forecast.base
+  const now = base?.factors.now ?? {}
+  const siteFactors = base?.factors.site ?? now
+  const rate = D(npvRate(ws))
+  const annuity = D(1).minus(D(1).plus(rate).pow(-NPV_YEARS)).div(rate)
+  const cuts = forecastCuts(ws)
+  // The two "before" figures every cut is measured against: the site's reporting year as Site counts it (scope 1 and
+  // location-based scope 2), and the forecast's first year with the cuts done.
+  const e = ws.site.emissions
+  const siteKg = e ? X(e.scope1Kg).plus(e.scope2LocationKg) : null
+  const fyKg = base?.streams.length ? forecastYear(ws, base.year, cuts.done).total.kg : null
+  return cuts.all.map((c) => {
+    const i = c.i
+    const ref = i.itac_ref ? String(i.itac_ref) : null
+    const n = ref && /^[A-Z]{2}\d{6}$/.test(ref) ? Number(ref.slice(-2)) : null
+    const arc = i.arc_code == null ? null : Number(i.arc_code)
+    const qty = (unit: string) => c.lines.filter((l) => l.unit === unit && l.quantity != null).reduce((a, l) => a.plus(l.quantity!), X(0))
+    const saves = X(i.savings?.planned_per_year ?? 0)
+    const kg = cutKg(c, now).kg
+    const cost = X(i.budget?.total ?? i.latest_revision?.total ?? 0)
+    const done = c.status === 'completed' || c.status === 'cancelled'
+    // A cut is measured alone, whole year at the site (ITAC estimates each alone), from its in-service date in the forecast.
+    const siteAfter = siteKg ? siteKg.minus(cutKg(c, siteFactors).kg) : null
+    const fyAfter = fyKg && base ? (done ? fyKg : fyKg.minus(cutIn(c, yearShare(c, base.year), now).kg)) : null
     return {
-      id, number: r.number, name: `${category} (ARC ${r.arc})`, arc: r.arc,
-      status: ws.plan.status[id] ?? (r.implemented ? 'completed' : 'candidate'),
-      touches: 'site',
-      cost: cost.toFixed(2), savesPerYear: saves.toFixed(2), avoidsTPerYear: kg.div(1000).toFixed(2), avoidsKgPerYear: kg.toFixed(),
-      payback: saves.gt(0) ? cost.div(saves).toFixed(2) : null,
-      costPerTonne: kg.gt(0) ? cost.div(kg.div(1000)).toFixed(2) : null,
-      npv: saves.times(annuity).minus(cost).toFixed(2),
-      saved: { kwh: conserved('EC').toFixed(), kwMonths: conserved('ED').toFixed(), mmbtu: conserved('E2').toFixed() },
-      source: `DOE ITAC ${rec.plant.id}, ${r.row}`,
+      id: c.id, number: n,
+      // ITAC's own description of an ARC code is in ITAC's published list, not in the file: the code is shown, never a builder's words.
+      name: n != null && arc != null ? `Recommendation ${n}, ITAC code ${arc}` : String(i.initiative_name),
+      arc, status: c.status as PlanStatus, touches: 'site' as const,
+      cost: cost.toFixed(2), savesPerYear: saves.toFixed(2), avoidsTPerYear: fix(kg.div(1000), 3), avoidsKgPerYear: kg.toString(),
+      payback: saves.gt(0) ? fix(cost.div(saves), 2) : null,
+      costPerTonne: kg.gt(0) ? fix(cost.div(kg.div(1000)), 2) : null,
+      npv: D(saves.toString()).times(annuity).minus(cost.toString()).toFixed(2),
+      saved: { kwh: qty('kWh').toString(), kwMonths: qty('kW-month').toString(), mmbtu: qty('MMBtu').toString() },
+      source: String(i.source), row: i.description ? String(i.description) : null, inService: c.inService,
+      lines: c.lines.map((l) => { const x = lineCarbon(l, now); return { ...l, kg: x.kg, trace: x.trace } }),
+      effect: {
+        site: siteKg && siteAfter && ws.site.year != null ? { year: ws.site.year, before: fix(siteKg, 3), after: fix(siteAfter, 3) } : null,
+        forecast: fyKg && fyAfter && base ? { year: base.year, before: fix(fyKg, 3), after: fix(fyAfter, 3) } : null,
+      },
+      spent: X(i.actual?.total ?? 0).toFixed(2), committed: X(i.committed ?? 0).toFixed(2),
     }
   })
 }
@@ -108,12 +105,13 @@ export function planOptions(ws: Workspace): PlanOption[] {
 const isOpen = (o: PlanOption) => o.status !== 'completed' && o.status !== 'cancelled'
 
 export type Rank = 'money' | 'carbon' | 'npv'
-export interface Choice { ids: string[]; cost: string; savesPerYear: string; avoidsTPerYear: string; npv: string }
+export interface Choice { ids: string[]; cost: string; savesPerYear: string; avoidsTPerYear: string; avoidsKgPerYear: string; npv: string }
 
 const choice = (picked: PlanOption[]): Choice => ({
   ids: picked.map((o) => o.id), cost: picked.reduce((a, o) => a.plus(o.cost), D(0)).toFixed(2),
   savesPerYear: picked.reduce((a, o) => a.plus(o.savesPerYear), D(0)).toFixed(2),
-  avoidsTPerYear: picked.reduce((a, o) => a.plus(o.avoidsKgPerYear), D(0)).div(1000).toFixed(2),
+  avoidsTPerYear: picked.reduce((a, o) => a.plus(o.avoidsKgPerYear), X(0)).div(1000).toFixed(3),
+  avoidsKgPerYear: picked.reduce((a, o) => a.plus(o.avoidsKgPerYear), X(0)).toString(),
   npv: picked.reduce((a, o) => a.plus(o.npv), D(0)).toFixed(2),
 })
 
@@ -130,14 +128,8 @@ export function chooseWithin(options: PlanOption[], budget: Decimal.Value, by: R
   const sets: Choice[] = []
   for (let mask = 1; mask < 1 << open.length; mask++) {
     const picked = open.filter((_, i) => mask & (1 << i))
-    const cost = picked.reduce((a, o) => a.plus(o.cost), D(0))
-    if (cost.gt(budget)) continue
-    sets.push({
-      ids: picked.map((o) => o.id), cost: cost.toFixed(2),
-      savesPerYear: picked.reduce((a, o) => a.plus(o.savesPerYear), D(0)).toFixed(2),
-      avoidsTPerYear: picked.reduce((a, o) => a.plus(o.avoidsKgPerYear), D(0)).div(1000).toFixed(2),
-      npv: picked.reduce((a, o) => a.plus(o.npv), D(0)).toFixed(2),
-    })
+    if (picked.reduce((a, o) => a.plus(o.cost), D(0)).gt(budget)) continue
+    sets.push(choice(picked))
   }
   const key = (c: Choice) => D(by === 'money' ? c.savesPerYear : by === 'carbon' ? c.avoidsTPerYear : c.npv)
   sets.sort((a, b) => key(b).comparedTo(key(a)) || D(a.cost).comparedTo(b.cost))
@@ -145,17 +137,31 @@ export function chooseWithin(options: PlanOption[], budget: Decimal.Value, by: R
   return { best, next: sets.find((c) => !same(c)) ?? null, considered: sets.length }
 }
 
+/** Recommendations files read and confirmed whose cuts are not in the plan yet: Plan offers to put them in. */
+function waitingFiles(ws: Workspace) {
+  return ws.files
+    .filter((f) => String(f.result.kind.value) === 'recommendations' && f.result.status !== 'held' && !f.result.asked.length && !f.books)
+    .map((f) => ({ id: f.id, name: f.name, cuts: Number(f.result.read.values.recommendations ?? 0) }))
+}
+
 export function planAnswer(ws: Workspace, budget = '20000') {
   const options = planOptions(ws)
   const open = options.filter(isOpen)
   const done = options.filter((o) => !isOpen(o))
-  const sum = (os: PlanOption[], k: 'cost' | 'savesPerYear' | 'avoidsTPerYear') => k === 'avoidsTPerYear' ? os.reduce((a, o) => a.plus(o.avoidsKgPerYear), D(0)).div(1000).toFixed(2) : os.reduce((a, o) => a.plus(o[k]), D(0)).toFixed(2)
+  const kgOf = (os: PlanOption[]) => os.reduce((a, o) => a.plus(o.avoidsKgPerYear), X(0)).toString()
+  const sum = (os: PlanOption[], k: 'cost' | 'savesPerYear' | 'avoidsTPerYear') => k === 'avoidsTPerYear' ? X(kgOf(os)).div(1000).toFixed(3) : os.reduce((a, o) => a.plus(o[k]), D(0)).toFixed(2)
+  const elec = ws.forecast.base?.factors.now.electricity
+  const notCounted = [...new Set(options.flatMap((o) => o.lines.filter((l) => l.quantity != null && l.kg == null).map((l) => l.trace)))]
   return {
     question: 'What should we change, and what will it cost and save?',
-    ...(siteFactors(ws).grid.value ? {} : { carbonNote: `electricity's carbon avoided is ${siteFactors(ws).grid.label}` }),
+    ...(elec && 'reason' in elec ? { carbonNote: `electricity saved is not counted as carbon: ${elec.reason}` } : {}),
+    ...(notCounted.length ? { notCounted } : {}),
+    waiting: waitingFiles(ws),
     options,
-    open: { count: open.length, avoidsTPerYear: sum(open, 'avoidsTPerYear'), savesPerYear: sum(open, 'savesPerYear') },
-    done: { count: done.length, savesPerYear: sum(done, 'savesPerYear'), avoidsTPerYear: sum(done, 'avoidsTPerYear') },
+    open: { count: open.length, avoidsTPerYear: sum(open, 'avoidsTPerYear'), avoidsKgPerYear: kgOf(open), savesPerYear: sum(open, 'savesPerYear') },
+    done: { count: done.length, savesPerYear: sum(done, 'savesPerYear'), avoidsTPerYear: sum(done, 'avoidsTPerYear'), avoidsKgPerYear: kgOf(done) },
+    // ITAC estimates each cut alone: a total of several is an upper reference, not a combined result.
+    alone: 'Each cut is estimated alone, as the assessors give it: the total of several is an upper reference, not what they save together.',
     budget,
     byMoney: chooseWithin(options, budget, 'money'),
     byCarbon: chooseWithin(options, budget, 'carbon'),
@@ -163,22 +169,23 @@ export function planAnswer(ws: Workspace, budget = '20000') {
     npvAssumption: ws.company.discountRate
       ? `NPV at the company's discount rate, ${D(ws.company.discountRate).times(100)}%, over ${NPV_YEARS} years (an assumption, shown)`
       : `NPV at ${D(NPV_RATE).times(100)}% (OMB Circular A-94; the company has set no discount rate) over ${NPV_YEARS} years (an assumption, shown)`,
-    money: ws.plan.initiatives
-      ? {
-          approved: sum(options.filter((o) => ['approved', 'in_progress', 'completed'].includes(o.status)), 'cost'),
-          spent: options.reduce((a, o) => a.plus(o.spent ?? 0), D(0)).toFixed(2),
-          committed: options.reduce((a, o) => a.plus(o.committed ?? 0), D(0)).toFixed(2),
-          note: 'costs are the initiatives\' budgets; spent is what the books hold against them (actuals posted), committed their open purchase orders',
-        }
-      : {
-          approved: sum(options.filter((o) => ['approved', 'in_progress', 'completed'].includes(o.status)), 'cost'),
-          spent: sum(done, 'cost'),
-          note: "costs are the DOE record's implementation costs; purchase orders and bills are not connected yet",
-        },
+    money: {
+      approved: sum(options.filter((o) => ['approved', 'in_progress', 'completed'].includes(o.status)), 'cost'),
+      spent: options.reduce((a, o) => a.plus(o.spent ?? 0), D(0)).toFixed(2),
+      committed: options.reduce((a, o) => a.plus(o.committed ?? 0), D(0)).toFixed(2),
+      note: 'costs are the cuts\' implementation costs; spent is what the books hold against them (actuals posted), committed their open purchase orders',
+    },
   }
 }
 
 export function setStatus(ws: Workspace, id: string, status: PlanStatus) {
-  if (!planOptions(ws).some((o) => o.id === id)) throw new WorkspaceError(`no plan option ${id}`)
+  if (!(ws.plan.initiatives ?? []).some((i: any) => optionId(ws, i) === id)) throw new WorkspaceError(`no plan option ${id}`)
   ws.plan.status[id] = status
+}
+
+/** The initiative behind an option id (for writes that go straight to the books: an in-service date). */
+export function initiativeOf(ws: Workspace, id: string): number {
+  const i = (ws.plan.initiatives ?? []).find((x: any) => optionId(ws, x) === id)
+  if (!i) throw new WorkspaceError(`no plan option ${id}`)
+  return Number(i.initiative_id)
 }

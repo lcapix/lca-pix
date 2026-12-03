@@ -10,7 +10,7 @@ import type { ColumnProfile, Table } from './table'
 export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time'
   | 'energy_assessment' | 'utility_bill' | 'invoice' | 'credit_note' | 'bank_statement' | 'waste_manifest'
-  | 'epd' | 'supplier_pcf' | 'sds' | 'spec_sheet' | 'workbook' | 'unknown'
+  | 'epd' | 'supplier_pcf' | 'sds' | 'spec_sheet' | 'workbook' | 'recommendations' | 'unknown'
 
 export interface Proposal<T> {
   value: T
@@ -84,6 +84,29 @@ export function billLogRoles(headers: string[]): Record<string, Proposal<string>
   return out
 }
 
+/**
+ * Stage 5: an energy assessment's recommended cuts, one a row, as the DOE ITAC database's RECC sheet keeps them (a plant's
+ * rows of it kept in Excel, `corpus/itac/<plant>-recommendations.xlsx`). Each column is known by RECC's own column code,
+ * bare (SUPERID) or in brackets after its words ("Total implementation cost (IMPCOST)"); the four resource groups (P, S,
+ * T, Q) each give a resource code, the units conserved and the cost saved. Nothing is read by header words alone.
+ */
+const RECC: Record<string, string> = {
+  SUPERID: 'ref', ID: 'assessment', AR_NUMBER: 'number', ARC2: 'arc', IMPSTATUS: 'status', IMPCOST: 'cost',
+  IC_CAPITAL: 'capital', IC_OTHER: 'other', REBATE: 'rebate', FY: 'fiscal_year', PAYBACK: 'payback',
+}
+const RECC_GROUP: Record<string, number> = { P: 1, S: 2, T: 3, Q: 4 }
+export function recommendationRoles(headers: string[]): Record<string, Proposal<string>> {
+  const out: Record<string, Proposal<string>> = {}
+  for (const h of headers) {
+    const code = (/\(([A-Z0-9_]+)\)\s*$/.exec(h.trim()) ?? /^([A-Z0-9_]+)$/.exec(h.trim()))?.[1]
+    if (!code) continue
+    const g = /^([PSTQ])(SOURCCODE|CONSERVED|SAVED)$/.exec(code)
+    const role = g ? `${g[2] === 'SOURCCODE' ? 'resource' : g[2] === 'CONSERVED' ? 'conserved' : 'saved'}_${RECC_GROUP[g[1]]}` : RECC[code]
+    if (role) out[h] = { value: role, reason: `DOE ITAC's RECC column ${code}`, sure: true }
+  }
+  return out
+}
+
 export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind> {
   const hs = new Set(t.headers.map(low))
   const has = (...names: string[]) => names.every((n) => hs.has(n))
@@ -94,6 +117,11 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
     if (has('work center', 'duration', 'loss reason')) return { value: 'work_center_time', reason: "Odoo's work-centre time tracking export (Work Center, Loss Reason, Duration)", sure: true }
     if (hs.has('quantity to produce')) return { value: 'production_orders', reason: "Odoo's manufacturing orders export (Quantity To Produce, State)", sure: true }
     if (has('internal reference', 'name') && (hs.has('cost') || hs.has('weight'))) return { value: 'item_master', reason: "Odoo's products export (Internal Reference, Name, Cost, Weight)", sure: true }
+  }
+  // An assessment's recommendations (Stage 5): RECC's own columns, the cut's id, its ARC code, its cost and a resource saved.
+  const recc = new Set(Object.values(recommendationRoles(t.headers)).map((r) => r.value))
+  if (['ref', 'arc', 'cost', 'resource_1', 'saved_1'].every((r) => recc.has(r))) {
+    return { value: 'recommendations', reason: "an energy assessment's recommended cuts in DOE ITAC's own columns (SUPERID, ARC2, IMPCOST, PSOURCCODE, PSAVED)", sure: true }
   }
   // A distributor's order: per-line availability or backorders, an order index, extended prices.
   const orderSignals = ['backorder', 'available', 'customer reference', 'index'].filter((n) => hs.has(n))
@@ -121,6 +149,7 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
 /** Each column's role, with the reason; columns no rule names are left out (kept as data). */
 export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<string, Proposal<string>> {
   if (kind === 'utility_bill') return billLogRoles(t.headers)
+  if (kind === 'recommendations') return recommendationRoles(t.headers)
   const out: Record<string, Proposal<string>> = {}
   if (isOdooExport(t) || ['routing', 'work_centers', 'item_master', 'production_orders', 'work_center_time'].includes(kind) && t.headers.some((h) => ODOO[low(h)])) {
     for (const h of t.headers) {

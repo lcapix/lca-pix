@@ -23,6 +23,7 @@ import { listOriginals } from '@/lib/books/document-store'
 import { readiness } from '@/lib/checks/readiness'
 import { facilityInventory } from '@/lib/carbon/emissions'
 import { filePulled, pulledSaid } from '@/lib/workspace/sap-pull'
+import { daysInYear } from '@/lib/forecast/changes'
 
 const ROOT = process.cwd()
 const CORPUS = process.env.ANSWERS_CORPUS_DIR ?? path.resolve(ROOT, '..', 'corpus')
@@ -242,64 +243,55 @@ describe('happy path 4: the site from its DOE ITAC record', () => {
   }, 300000)
 })
 
-// ACT-1: happy paths 5 and 6 run in a company that keeps its books in LCAPIX. A company that keeps them elsewhere (a new
-// company's default) is told plainly what the forecast waits for, on the screen and on its export, never shown an empty one.
-describe('the forecast in a company that keeps its books elsewhere', () => {
-  it('says it is made from books kept in LCAPIX, that a forecast from the bills is not built yet, and where to turn books on', async () => {
+// Stage 5: the forecast is made from the bills for every company, books kept here or elsewhere (NYCHA's log, in a
+// company that keeps them elsewhere, is tests/journeys/stage5.test.ts). With no bills it says what it waits for, on the
+// screen and on its export, never an empty forecast.
+describe('the forecast with no bills yet', () => {
+  it('says it is made from the site\'s utility bills, and where to drop them', async () => {
     const ctx = await company('Books elsewhere forecast company')
     const f = ok(await call(ctx, 'GET', '/forecast'))
-    expect(f.empty).toBe('The forecast is made from the books kept in LCAPIX, and this company keeps its books elsewhere. A forecast from the bills alone is not built yet. Site and Reports count the bills now; to forecast, turn on books in LCAPIX in Settings.')
+    expect(f.empty).toBe("The forecast is made from the site's utility bills, month by month: drop them (or an energy assessment) on Records and put them in the numbers.")
     const csv = await call(ctx, 'GET', '/reports/forecast?format=csv')
     expect(csv.status).toBe(400)
   })
 })
 
 describe('happy path 5: the plan and the forecast from the site record', () => {
-  it('33.8 t open; within $20k by money #2+#3 (saves $9,714), by carbon #1+#6 (20.28 t); 7 done; year 1: 450,238 kWh, 3,311 MMBtu, $95,381, 362.92 t', async () => {
+  it('33.8 t open; within $20k by money #2+#3 (saves $9,714), by carbon #1+#6 (20.28 t); 7 done; the forecast from the record\'s year, by the rule', async () => {
     const ctx: Company = (globalThis as any).__wv
     expect(ctx, 'happy path 4 runs first').toBeTruthy()
     const p = ok(await call(ctx, 'GET', '/plan?budget=20000'))
-    expect(r(p.open.avoidsTPerYear, 1)).toBe('33.8')
+    expect(r(new Decimal(p.open.avoidsKgPerYear).div(1000), 1)).toBe('33.8')
     const num = (ids: string[]) => ids.map((i) => p.options.find((o: any) => o.id === i).number).sort((a: number, b: number) => a - b)
     // 03b, L2: by money #2 + #3 cost $19,444, save $9,714 a year, avoid 13.48 t; by carbon #1 + #6 cost $19,614, save $7,633, avoid 20.28 t.
-    expect([num(p.byMoney.best.ids), r(p.byMoney.best.cost, 0), r(p.byMoney.best.savesPerYear, 0), r(p.byMoney.best.avoidsTPerYear, 2)]).toEqual([[2, 3], '19444', '9714', '13.48'])
-    expect([num(p.byCarbon.best.ids), r(p.byCarbon.best.cost, 0), r(p.byCarbon.best.savesPerYear, 0), r(p.byCarbon.best.avoidsTPerYear, 2)]).toEqual([[1, 6], '19614', '7633', '20.28'])
-    expect([p.done.count, r(p.done.savesPerYear, 0), r(p.done.avoidsTPerYear, 2), r(p.money.spent, 0)]).toEqual([7, '5769', '35.27', '16677'])
+    expect([num(p.byMoney.best.ids), r(p.byMoney.best.cost, 0), r(p.byMoney.best.savesPerYear, 0), r(new Decimal(p.byMoney.best.avoidsKgPerYear).div(1000), 2)]).toEqual([[2, 3], '19444', '9714', '13.48'])
+    expect([num(p.byCarbon.best.ids), r(p.byCarbon.best.cost, 0), r(p.byCarbon.best.savesPerYear, 0), r(new Decimal(p.byCarbon.best.avoidsKgPerYear).div(1000), 2)]).toEqual([[1, 6], '19614', '7633', '20.28'])
+    expect([p.done.count, r(p.done.savesPerYear, 0), r(new Decimal(p.done.avoidsKgPerYear).div(1000), 2), r(p.money.spent, 0)]).toEqual([7, '5769', '35.27', '16677'])
     // A person approves #2: it is committed money, and it leaves the open set the chooser searches only when done.
     const p2 = ok(await call(ctx, 'POST', '/plan/status?budget=20000', { id: p.byMoney.best.ids[0], status: 'approved' }))
     expect(p2.options.find((o: any) => o.id === p.byMoney.best.ids[0]).status).toBe('approved')
     expect((await call(ctx, 'POST', '/plan/status', { id: 'itac-999', status: 'completed' })).status).toBe(400)
 
-    const f = ok(await call(ctx, 'GET', '/forecast'))
-    const y1 = f.rows[0]
-    // V2's method (Shreya, 2026-11-18): the seven done take their saved kWh, kW-months and MMBtu off the drivers at the
-    // plant's paid rates. V2's next twelve months from the books, with them as V2's own scenario: $95,386.32 and 362.92 t;
-    // year 1 is the same. The assessors' dollar savings ($5,769) would give $95,381. V2's forecast first gave $97,256.32:
-    // it repeated the changes' one-time implementation cost ($1,870, posted against their initiatives) every year (fixed).
-    const v2 = f.nextTwelveMonths
-    expect([v2.asOf, v2.scenario.initiatives, v2.scenario.notModelled.length, r(new Decimal(v2.year.kg_co2e).div(1000), 2), v2.year.cost]).toEqual(['2025-01-01', 7, 0, '362.92', '95386.32'])
-    expect([r(y1.kwh, 0), r(y1.mmbtu, 0), y1.cost.reference, y1.carbonT]).toEqual(['450238', '3311', r(v2.year.cost, 0), '362.92'])
+    // Stage 5: the forecast is made from the bills by discovery's rule, starting this calendar year. The ITAC record is a
+    // fiscal year with no dates, so it gives the year and no months (never months spread from it).
+    const f = ok(await call(ctx, 'GET', `/forecast?asOf=${AS_OF}`))
+    expect([f.year, f.months, f.cuts.done.length]).toEqual([2026, null, 7])
     expect(f.prices).toMatch(/Annual Energy Outlook 2026/)
-    // By hand, from the site's streams and the plan's done changes: each carrier after them (electricity EC + ED + EF less
-    // saved kWh and kW-months at their paid rates; gas E2 less saved MMBtu at its rate), moved by its own AEO2026 Table 3
-    // index, year 2 (2026) over the reference's 2025.
+    // By hand from Site and Plan: the record's kWh over its days, times 2026's 365, less the seven done (none has an
+    // in-service date, so each comes off the whole year).
     const site = ok(await call(ctx, 'GET', '/site'))
-    // Site shows each charge on its own row (SITE-4) and demand as peaks (SITE-3); the year's kW-months stay with demand.
-    const CHARGE: Record<string, string> = { EC: 'electricity:energy', ED: 'electricity:demand', EF: 'electricity:fee', E2: 'naturalGas:energy' }
-    const k = (code: string) => { const x = site.cost.byKind.find((y: any) => y.code === CHARGE[code]); return { cost: x.cost, usage: code === 'ED' ? site.demand.kwMonths : x.usage } }
-    const paid = (code: string) => new Decimal(k(code).cost).div(k(code).usage)
-    const doneOpts = p.options.filter((o: any) => o.status === 'completed')
-    const saved = (key: 'kwh' | 'kwMonths' | 'mmbtu') => doneOpts.reduce((a: Decimal, o: any) => a.plus(o.saved[key]), new Decimal(0))
-    const elec = ['EC', 'ED', 'EF'].reduce((a, c) => a.plus(k(c).cost), new Decimal(0)).minus(saved('kwh').times(paid('EC'))).minus(saved('kwMonths').times(paid('ED')))
-    const gas = new Decimal(k('E2').cost).minus(saved('mmbtu').times(paid('E2')))
-    // V2 rounds each month to the cent before adding them: the year by hand is within 12 half-cents ($0.06) of it.
-    expect(elec.plus(gas).minus(v2.year.cost).abs().lte('0.06'), `by hand ${elec.plus(gas).toFixed(4)} against V2's ${v2.year.cost}`).toBe(true)
-    const t = (c: 'reference' | 'low' | 'high', kind: 'electricity' | 'gas', y: number) => new Decimal((aeo as any)[c][kind][String(y)]).div((aeo as any).reference[kind]['2025'])
+    const fy = Number(site.plant.fiscalYear.value)
+    const kwhRecord = site.cost.byKind.find((y: any) => y.code === 'electricity:energy').usage
+    const doneKwh = p.options.filter((o: any) => o.status === 'completed').reduce((a: Decimal, o: any) => a.plus(o.saved.kwh), new Decimal(0))
+    expect(f.rows[0].kwh).toBe(new Decimal(kwhRecord).times(365).div(daysInYear(fy)).minus(doneKwh).toFixed(2))
+    // Year 2 (2027) by the outlook: each carrier's dollars moved by its AEO2026 Table 3 case over 2026's reference price.
+    const t = (c: 'reference' | 'low' | 'high', kind: 'electricity' | 'gas', y: number) => new Decimal((aeo as any)[c][kind][String(y)]).div((aeo as any).reference[kind]['2026'])
     for (const c of ['reference', 'low', 'high'] as const) {
-      const byHand = elec.times(t(c, 'electricity', 2026)).plus(gas.times(t(c, 'gas', 2026)))
-      expect([c, f.rows[1].cost[c]]).toEqual([c, byHand.toFixed(0)])
+      const byHand = new Decimal(f.rows[1].dollars.electricity).times(t(c, 'electricity', 2027)).plus(new Decimal(f.rows[1].dollars.rest).times(t(c, 'gas', 2027)))
+      expect(byHand.minus(f.rows[1].cost[c]).abs().lte('0.01'), `${c}: by hand ${byHand.toFixed(4)} against ${f.rows[1].cost[c]}`).toBe(true)
     }
-    const f2 = ok(await call(ctx, 'GET', `/forecast?chosen=${p.byCarbon.best.ids.join(',')}`))
+    // Cuts tried on the forecast (by carbon, #1 and #6) and the one accepted (#2) make the second line, lower.
+    const f2 = ok(await call(ctx, 'GET', `/forecast?asOf=${AS_OF}&chosen=${p.byCarbon.best.ids.join(',')}`))
     expect(new Decimal(f2.rows[1].withPlan.carbonT).lt(f2.rows[1].carbonT)).toBe(true)
   })
 })
@@ -489,7 +481,7 @@ describe('happy path 9 (plan 08 P2): a company with no ITAC record, its site fro
     // Plan without an ITAC record (found by Stage Z on SAP): empty until the company names a change, and the message
     // says where; then the company's own initiatives (V2's, added under Plan, Projects) are the plan.
     const none = ok(await call(ctx, 'GET', '/plan'))
-    expect(none.empty).toMatch(/add one under Plan, Projects/)
+    expect(none.empty).toMatch(/add a cut here in plain units/)
     await withBooks(ctx.userId, ctx.orgId, (conn) => addInitiative(conn as any, ctx.orgId, ctx.userId, { initiative_name: 'Compressed air leak survey', source: 'the plant engineer', kind: 'improvement' }))
     const plan = ok(await call(ctx, 'GET', '/plan'))
     expect([plan.empty, plan.options.map((o: any) => [o.name, o.status, o.cost, o.savesPerYear])]).toEqual([undefined, [['Compressed air leak survey', 'candidate', '0.00', '0.00']]])
