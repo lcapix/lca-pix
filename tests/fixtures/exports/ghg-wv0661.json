@@ -110,7 +110,7 @@
         "name": "Fuel- and energy-related activities (not in scope 1 or 2)",
         "counted": false,
         "t_co2e": null,
-        "said": "not counted: the energy bought is in the records (466,871 undefined electricity from the grid, 3,845 undefined natural gas), but LCAPIX holds no factors yet for producing and delivering it (extraction, refining, grid losses)"
+        "said": "not counted: the energy bought is in the records (466,871 kWh electricity from the grid, 3,845 MMBtu natural gas), but LCAPIX holds no factors yet for producing and delivering it (extraction, refining, grid losses)"
       },
       {
         "category": 4,

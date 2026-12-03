@@ -3,7 +3,7 @@
   "results": [
     {
       "file": "ghg-wv0661.json",
-      "sha256": "448f6c94ed07576bcb9b8ba8f69a93c683f1bb7a06cdabcfcb42ac4b0ba7b160",
+      "sha256": "f4f990e24ad8b8f6041afa6907f6ebcb50e0abb11d7ce9e6a5ed1c09668b594c",
       "schema": "GHG Protocol chapter 9 required information (as written down by LCAPIX)",
       "valid": true,
       "errors": []

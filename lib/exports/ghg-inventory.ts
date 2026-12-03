@@ -32,7 +32,7 @@ export async function ghgInventory(conn: Conn, orgId: number, q: { from: string;
   // Each posting's gases: its quantity in the factor's unit times the factor's kg of each gas.
   const postings = await rowsOf(
     conn,
-    `SELECT p.scope, p.activity, p.quantity, p.kg_co2e, f.co2_kg, f.ch4_kg, f.n2o_kg, f.co2e_kg, f.source
+    `SELECT p.scope, p.activity, p.quantity, p.unit, p.kg_co2e, f.co2_kg, f.ch4_kg, f.n2o_kg, f.co2e_kg, f.source
        FROM emission_postings p JOIN ghg_factors f ON f.factor_id = p.factor_id AND f.org_id = p.org_id
       WHERE p.org_id = ? AND p.reversed_by_run_id IS NULL AND p.period_month BETWEEN date_trunc('month', ?::date)::date AND ?::date`,
     [orgId, q.from, q.to],
