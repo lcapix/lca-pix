@@ -14,6 +14,7 @@
 import outlook from './aeo2026-industrial.json'
 import { D, cutMonths, cutYear, daysInMonth, daysInYear, type Exact, type FactorUse } from '@/lib/forecast/changes'
 import { cutsOf } from '@/lib/forecast/cuts'
+import { arcLabel } from '@/lib/forecast/itac-codes'
 import type { Stream } from '@/lib/forecast/base'
 import type { Workspace } from './types'
 
@@ -133,7 +134,12 @@ export function forecastAnswer(ws: Workspace, opts: { years?: number; chosen?: s
     }
   })
   const factorText = (f: FactorUse, unit: string | null) => ('reason' in f ? `not counted: ${f.reason}` : `${D(f.kgPerUnit).toDecimalPlaces(6).toString()} kg CO2e a ${unit} (${f.source})`)
-  const named = (c: (typeof cuts.all)[number]) => (c.i.itac_ref ? `recommendation ${Number(String(c.i.itac_ref).slice(-2))}` : String(c.i.initiative_name))
+  // As Plan names it: ITAC's number and its own wording for the code (lib/forecast/itac-codes.ts).
+  const named = (c: (typeof cuts.all)[number]) => {
+    const ref = c.i.itac_ref ? String(c.i.itac_ref) : null
+    if (!ref || !/^[A-Z]{2}\d{6}$/.test(ref)) return String(c.i.initiative_name)
+    return `#${Number(ref.slice(-2))}${c.i.arc_code != null ? ` ${arcLabel(c.i.arc_code).words}` : ''}`
+  }
   const yearlyBill = base.streams.find((s) => s.yearly)?.yearly
   return {
     question: 'What will the coming years cost and emit?',

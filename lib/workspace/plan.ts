@@ -202,7 +202,9 @@ export function chooseWithin(options: PlanOption[], budget: Decimal.Value, by: R
   const key = (c: Choice) => D(by === 'money' ? c.savesPerYear : by === 'carbon' ? c.avoidsTPerYear : c.npv)
   sets.sort((a, b) => key(b).comparedTo(key(a)) || D(a.cost).comparedTo(b.cost))
   const same = (c: Choice) => best != null && c.ids.length === best.ids.length && c.ids.every((x) => best.ids.includes(x))
-  return { best, next: sets.find((c) => !same(c)) ?? null, considered: sets.length }
+  // The best set plus cuts that add nothing by the ranking (a one-time amount only, ranked by money) is not a choice.
+  const adds = (c: Choice) => best != null && best.ids.every((x) => c.ids.includes(x)) && key(c).eq(key(best))
+  return { best, next: sets.find((c) => !same(c) && !adds(c)) ?? null, considered: sets.length }
 }
 
 /** Recommendations files read and confirmed whose cuts are not in the plan yet: Plan offers to put them in. */
@@ -245,7 +247,7 @@ export function planAnswer(ws: Workspace, budget = '20000') {
       approved: sum(options.filter((o) => ['approved', 'in_progress', 'completed'].includes(o.status)), 'cost'),
       spent: options.reduce((a, o) => a.plus(o.spent ?? 0), D(0)).toFixed(2),
       committed: options.reduce((a, o) => a.plus(o.committed ?? 0), D(0)).toFixed(2),
-      note: 'costs are the cuts\' implementation costs; spent is what the books hold against them (actuals posted), committed their open purchase orders',
+      note: 'Costs are the cuts\' implementation costs; spent is what the books hold against them (actuals posted), committed their open purchase orders',
     },
   }
 }
