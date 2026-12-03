@@ -119,7 +119,7 @@ describe.skipIf(!existsSync(records('TT0355')) || !existsSync(recommendations('T
     expect(gs.boundary).toMatch(/In the recipe, with their carbon: the site's energy bills, shared by units made \(Main site's bills, 2026/)
     expect(gs.boundary).not.toMatch(/Nothing in the recipe carries carbon|Not in the recipe, so not in this figure: [^.]*energy/)
     expect(gs.electricity).toBe("In the share of the site's bills: the site's electricity at the grid's average for SERC Virginia/Carolina (location-based).")
-    expect(gs.method).toMatch(/1207256\.899 kg \/ 140,400 made/)
+    expect(gs.method).toMatch(/1,207,256\.899 kg \/ 140,400 made/)
   }, 300000)
 })
 
