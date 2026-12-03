@@ -5,6 +5,7 @@
  */
 import type { CaseTreeNode, FlatCaseNode } from '@/lib/case-tree-adapter-types'
 import type { ProductResult } from '@/lib/model/types'
+import { stepName } from '@/lib/ui/format'
 
 export function productTree(name: string, res: ProductResult): { root: CaseTreeNode; flat: FlatCaseNode[] } {
   const build = (r: ProductResult, id: string, label: string, type: CaseTreeNode['type']): CaseTreeNode => {
@@ -12,7 +13,7 @@ export function productTree(name: string, res: ProductResult): { root: CaseTreeN
     const top: CaseTreeNode[] = []
     for (const o of r.operations) {
       const kids = o.inputs.filter((i) => i.made).map((i) => build(i.made!, `${id}/${o.operationId}/${i.inputId}`, `${i.label} (made)`, 'Subprocess'))
-      const node: CaseTreeNode = { id: `${id}/${o.operationId}`, type: 'Operation', label: `${o.seq} ${o.name}`, flows: o.inputs.length, cost: Number(o.cost), ...(kids.length ? { children: kids } : {}) }
+      const node: CaseTreeNode = { id: `${id}/${o.operationId}`, type: 'Operation', label: stepName(o), flows: o.inputs.length, cost: Number(o.cost), ...(kids.length ? { children: kids } : {}) }
       if (o.group) {
         if (!groups.has(o.group)) { const g: CaseTreeNode = { id: `${id}/line:${o.group}`, type: 'Machine', label: o.group, flows: 0, cost: 0, children: [] }; groups.set(o.group, g); top.push(g) }
         groups.get(o.group)!.children!.push(node)

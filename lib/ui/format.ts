@@ -78,6 +78,11 @@ export function cents(x: number | null | undefined): string {
   return `${x < 0 ? '−' : ''}$${Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
+/** A step as a screen names it: its number and name ("10 Cut"); one the recipe does not number by its name alone. */
+export function stepName(o: { seq: number; name: string; unnumbered?: true }): string {
+  return o.unnumbered ? o.name : `${o.seq} ${o.name}`
+}
+
 /** Thousands grouped for reading ("1,520.158"). Display only: Number() cannot read it back. */
 export function grouped(s: string): string {
   const [int, dec] = s.split('.')

@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, Segmented, Tabs } from '@/components/lcapix/ds'
 import { TreeCanvas } from '@/components/lcapix/case/tree-canvas'
 import { Field, Num, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
+import { stepName } from '@/lib/ui/format'
 
 type Tab = 'made' | 'drivers' | 'results' | 'recipe' | 'history'
 
@@ -254,7 +255,7 @@ function OperationEditor({ op, ops, library, result, productName, busy, edit }: 
 
 function Drivers({ shown, per, busy, edit }: { shown: any; per: string; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void }) {
   const [qty, setQty] = useState<Record<string, string>>({})
-  const rows = shown.operations.flatMap((o: any) => o.inputs.map((i: any) => ({ op: `${o.seq} ${o.name}`, ...i })))
+  const rows = shown.operations.flatMap((o: any) => o.inputs.map((i: any) => ({ op: stepName(o), ...i })))
   return (
     <Table
       head={['Operation', 'Input', `Quantity per ${per}`, '', 'Cost', 'kg CO2e', 'Price from', 'Factor from']}
@@ -290,7 +291,7 @@ function Hotspots({ h }: { h: any }) {
 function Results({ r, notCounted }: { r: any; notCounted: any[] }) {
   return (
     <div style={{ display: 'grid', gap: 20 }}>
-      <Table head={['Operation', 'Cost $', 'kg CO2e']} rows={r.operations.map((o: any) => [`${o.seq} ${o.name}`, <Num key="c" v={o.cost} dp={4} />, <Num key="k" v={o.kg} dp={4} />])} />
+      <Table head={['Operation', 'Cost $', 'kg CO2e']} rows={r.operations.map((o: any) => [stepName(o), <Num key="c" v={o.cost} dp={4} />, <Num key="k" v={o.kg} dp={4} />])} />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
         <Table head={['Factor rule', 'kg CO2e']} rows={[...(r.kgFromSiteRecords ? [["the site's own records (its energy bills)", r.kgFromSiteRecords]] : []), ...Object.entries(r.kgByRule)].map(([k, v]) => [k, <Num key="k" v={v as string} dp={4} />])} />
         <Table head={['Cost category', '$']} rows={Object.entries(r.costByCategory).map(([k, v]) => [k, <Num key="c" v={v as string} dp={4} />])} />

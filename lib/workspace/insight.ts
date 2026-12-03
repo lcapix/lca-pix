@@ -9,6 +9,7 @@
 import Decimal from 'decimal.js'
 import type { FactorRule, FactorValue, InputResult, ProductResult } from '@/lib/model/types'
 import { madeCount, notCountedAll } from './products'
+import { stepName } from '@/lib/ui/format'
 
 const D = (x: Decimal.Value) => new Decimal(x)
 const RULES: FactorRule[] = ['supplier', 'industry', 'global', 'proxy']
@@ -25,7 +26,7 @@ function bought(res: ProductResult, scale = D(1), path: string[] = []): Bought[]
       } else out.push({ input: i, path, cost: D(i.cost ?? 0).times(scale), kg: D(i.kg ?? 0).times(scale), step, centre })
     }
   }
-  for (const o of res.operations) walk(o.inputs, [...path, `${o.seq} ${o.name}`].join(' > '), o.group ?? 'no line given')
+  for (const o of res.operations) walk(o.inputs, [...path, stepName(o)].join(' > '), o.group ?? 'no line given')
   walk(res.unallocated, [...path, 'not allocated to an operation'].join(' > '), 'no line given')
   return out
 }

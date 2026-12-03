@@ -17,6 +17,7 @@ import type { ItacRecord } from './itac'
 import { siteFactors } from './site'
 import { unitFamily } from '@/lib/units'
 import { unitWords } from '@/lib/intake/rules'
+import { grouped } from '@/lib/ui/format'
 import type { Product, SiteShare, Workspace } from './types'
 
 export const today = () => new Date().toISOString().slice(0, 10)
@@ -58,18 +59,21 @@ export function productAnswer(p: Product, asOf = today()): { saved: ProductResul
 function withSiteShare(res: ProductResult, share: SiteShare | undefined): ProductResult {
   if (!share) return res
   const operationId = 'site-share'
-  const dollars = (x: string) => '$' + new Decimal(x).toFixed(2)
-  const label = `${share.place}'s bills, ${share.year}: ${dollars(share.cost)} and ${new Decimal(share.kg).toFixed(3)} kg CO2e`
+  // Thousands grouped, as every other screen shows them ("$396,500.00 and 1,207,256.899 kg").
+  const dollars = (x: string) => '$' + grouped(new Decimal(x).toFixed(2))
+  const kgShown = grouped(new Decimal(share.kg).toFixed(3))
+  const label = `${share.place}'s bills, ${share.year}: ${dollars(share.cost)} and ${kgShown} kg CO2e`
   const made = `${new Decimal(share.units).toNumber().toLocaleString('en-US')} made${share.unit ? ` (unit: ${unitWords(share.unit)})` : ''}`
   const input: InputResult = {
     inputId: operationId, itemId: 'site-energy', label, kind: 'driver', operationId,
     quantity: share.perUnitCost != null ? '1' : null, unit: share.unit ?? 'unit not given', cost: share.perUnitCost, kg: share.perUnitKg, massKg: null,
     price: null, factor: null, notCounted: share.why ? [share.why] : [], questions: [],
     trace: share.perUnitCost != null
-      ? `${dollars(share.cost)} / ${made} = $${share.perUnitCost}; ${new Decimal(share.kg).toFixed(3)} kg / ${made} = ${share.perUnitKg} kg`
-      : `${dollars(share.cost)} and ${new Decimal(share.kg).toFixed(3)} kg for the ${made}, not divided: ${share.why}`,
+      ? `${dollars(share.cost)} / ${made} = $${share.perUnitCost}; ${kgShown} kg / ${made} = ${share.perUnitKg} kg`
+      : `${dollars(share.cost)} and ${kgShown} kg for the ${made}, not divided: ${share.why}`,
   }
-  const operation = { operationId, seq: 9999, name: `Share of the site's energy, ${share.year}`, group: 'Site', cost: share.perUnitCost ?? '0', kg: share.perUnitKg ?? '0', inputs: [input] }
+  // Its seq only orders it after the recipe's own steps; it is never shown (unnumbered).
+  const operation = { operationId, seq: 9999, unnumbered: true as const, name: `Share of the site's energy, ${share.year}`, group: 'Site', cost: share.perUnitCost ?? '0', kg: share.perUnitKg ?? '0', inputs: [input] }
   // Not divided: on the product as an input not counted, with why (as the engine marks any input it cannot count).
   if (share.perUnitCost == null) return { ...res, operations: [...res.operations, operation], notCounted: [...res.notCounted, input] }
   const add = (a: string, b: string) => new Decimal(a).plus(b).toFixed()

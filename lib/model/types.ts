@@ -159,6 +159,9 @@ export interface InputResult {
 export interface OperationResult {
   operationId: string
   seq: number
+  /** Shown by its name alone: an operation the recipe does not number (a product's share of its site's bills, whose seq
+   *  only orders it last). */
+  unnumbered?: true
   name: string
   group?: string
   cost: string

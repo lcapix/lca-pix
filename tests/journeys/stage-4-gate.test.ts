@@ -90,6 +90,10 @@ describe.skipIf(!existsSync(file('TT0355')))('Stage 4 gate, company C: ITAC TT03
     const d = ok(await call(ctx, 'GET', `/products/${p.id}`))
     const share = d.answer.saved.operations.find((o: any) => o.operationId === 'site-share')
     expect([share.name, share.inputs[0].unit]).toEqual(["Share of the site's energy, 2026", 'thousand feet'])
+    // On the canvas: the share is named, never numbered (no internal sequence), and its figures are grouped.
+    expect(share.inputs[0].label).toMatch(/: \$396,500\.00 and 1,207,256\.899 kg CO2e$/)
+    expect(d.canvas.flat.filter((n: any) => n.type === 'Operation').map((n: any) => n.label)).toContain("Share of the site's energy, 2026")
+    expect(d.canvas.flat.some((n: any) => /\b9999\b/.test(n.label))).toBe(false)
     // It says thousand feet and that the records do not say linear or square; never square feet.
     expect(share.inputs[0].label + share.inputs[0].trace).toMatch(/thousand feet \(the records do not say linear or square\)/)
     expect(JSON.stringify(d.answer.saved)).not.toMatch(/sq\.? ?ft|square feet/i)
@@ -120,7 +124,7 @@ describe.skipIf(!existsSync(file('GT1003')))('Stage 4 gate, company D: ITAC GT10
     const share = d.answer.saved.operations.find((o: any) => o.operationId === 'site-share')
     expect([share.cost, share.inputs[0].cost, share.inputs[0].kg]).toEqual(['0', null, null])
     expect(share.inputs[0].notCounted).toEqual([expect.stringMatching(/the records give no unit for the 141,003 made, so its share of the site's bills is not divided per unit/)])
-    expect(d.notCounted.map((x: any) => x.label)).toEqual([expect.stringMatching(/bills, 2026: \$443074\.00 and 2216677\.439 kg CO2e$/i)])
+    expect(d.notCounted.map((x: any) => x.label)).toEqual([expect.stringMatching(/bills, 2026: \$443,074\.00 and 2,216,677\.439 kg CO2e$/i)])
     // The list shows no figure for it, and its unit is said to be missing, never "piece".
     expect([p.cost, p.kg, p.unit]).toEqual([null, null, 'unit not given'])
 

@@ -25,6 +25,7 @@ import { productCheck, withheld } from '@/lib/checks/verdict'
 import { siteAnswer } from './site'
 import { unitWords } from '@/lib/intake/rules'
 import { EGRID_2023 } from '@/lib/carbon/factors'
+import { stepName } from '@/lib/ui/format'
 import type { Product, Workspace } from './types'
 
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -260,7 +261,7 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
   if (said.length) assumptions.push(`stated by ${ws.company.name} on export: ${said.join(', ')}`)
   assumptions.push('the factors give one cradle-to-gate figure per input, not split into fossil and biogenic: all of it is reported as fossil, and biogenic uptake is not modelled (including = excluding)')
   if (p.draft.length) assumptions.push(`the saved version ${version} is exported; the open draft is not`)
-  const ops = res.operations.map((o) => `${o.seq} ${o.name}: ${o.inputs.map((i) => `${i.quantity ?? '?'} ${i.unit} ${i.label}`).join(', ')}`).join('\n')
+  const ops = res.operations.map((o) => `${stepName(o)}: ${o.inputs.map((i) => `${i.quantity ?? '?'} ${i.unit} ${i.label}`).join(', ')}`).join('\n')
   const state = ws.site.itac && p.unitsPerYear ? String(ws.site.itac.plant.state.value ?? '') : ''
   if (needs.length) return { doc: null, needs, assumptions, errors: [] as string[] }
   const kg = D(res.kg).toFixed()
@@ -378,7 +379,7 @@ export function productReport(ws: Workspace, productId: string, asOf = today(), 
   const left = carbonLeftOut(res)
   const model = latestModel(p)
   const v = p.versions[p.versions.length - 1]
-  const inputs = res.operations.flatMap((o) => o.inputs.map((i) => ({ ...i, operation: `${o.seq} ${o.name}` }))).concat(res.unallocated.map((i) => ({ ...i, operation: 'not allocated to an operation' })))
+  const inputs = res.operations.flatMap((o) => o.inputs.map((i) => ({ ...i, operation: stepName(o) }))).concat(res.unallocated.map((i) => ({ ...i, operation: 'not allocated to an operation' })))
   // Every factor the figure uses, made parts' included (a rover's carbon is all in its assemblies' recipes).
   const deep = (r: ProductResult): ProductResult['operations'][number]['inputs'] => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated].flatMap((i) => (i.made ? [i, ...deep(i.made)] : [i]))
   const factorRows = deep(res).filter((i) => i.factor).map((i) => ({ item: model.items[i.itemId]?.name ?? i.itemId, value: i.factor!.value, perUnit: i.factor!.perUnit, rule: i.factor!.rule, source: i.factor!.source.label, year: i.factor!.source.year ?? null }))
@@ -441,7 +442,7 @@ export function productReport(ws: Workspace, productId: string, asOf = today(), 
     factors: uniq(factorRows),
     impact: { kg: res.kg, cost: res.cost, unit: res.unit, massKg: res.ownMassKg ?? res.massKg, kgByRule: res.kgByRule, costByCategory: res.costByCategory },
     interpretation: {
-      contributions: byOp.map((o) => ({ operation: `${o.seq} ${o.name}`, kg: D(o.kg).toFixed(4), share: total.gt(0) ? D(o.kg).div(total).times(100).toFixed(1) : null })),
+      contributions: byOp.map((o) => ({ operation: stepName(o), kg: D(o.kg).toFixed(4), share: total.gt(0) ? D(o.kg).div(total).times(100).toFixed(1) : null })),
       notCounted: left.map((i) => ({ input: i.under ? `${i.label} (in ${i.under})` : i.label, why: i.why })),
       dataQuality: `${[...(D(res.kgFromSiteRecords ?? 0).gt(0) ? [`the site's own records (its energy bills) ${D(res.kgFromSiteRecords!).toFixed(3)} kg`] : []), ...Object.entries(res.kgByRule).filter(([, kg]) => D(kg).gt(0)).map(([rule, kg]) => `${rule} factors ${D(kg).toFixed(3)} kg`)].join('; ') || 'no carbon counted'}`,
       limitations: ['One figure per input from each factor\'s source: fossil and biogenic are not split.', 'Prices and factors carry their sources and years; the oldest set the data\'s age.'],
