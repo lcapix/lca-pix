@@ -101,7 +101,7 @@ describe.skipIf(!existsSync(records('TT0355')) || !existsSync(recommendations('T
     const f = ok(await call(ctx, 'GET', `/forecast?asOf=${AS_OF}`))
     expect(f.year).toBe(2026)
     expect(kg3(new Decimal(f.total.kg).minus(f.total.withPlan.kg))).toBe('88152.714')
-    expect(f.cuts.accepted.map((c: any) => [c.name, c.kg])).toEqual([['recommendation 8', '88152.714']])
+    expect(f.cuts.accepted.map((c: any) => [c.name, c.kg])).toEqual([['#8 Use adjustable frequency drive or multiple speed motors on existing system', '88152.714']])
   }, 300000)
 })
 

@@ -48,7 +48,7 @@ export default function ForecastPage() {
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 6 }}>
               {open.map((o: any) => (
                 <label key={o.id} style={{ fontSize: 13 }}>
-                  <input type="checkbox" checked={chosen.includes(o.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, o.id] : chosen.filter((x) => x !== o.id))} /> {o.name}
+                  <input type="checkbox" checked={chosen.includes(o.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, o.id] : chosen.filter((x) => x !== o.id))} /> {o.number != null ? `#${o.number} ` : ''}{o.name}
                 </label>
               ))}
             </div>

@@ -103,15 +103,15 @@ export default function PlanPage() {
               Within <Num v={data.budget} unit="$" dp={0} />: {choice.best.ids.map(label).join(' + ')}, costing <Num v={choice.best.cost} unit="$" dp={0} />, saving <Num v={choice.best.savesPerYear} unit="$" dp={0} /> and avoiding <Num v={choice.best.avoidsTPerYear} unit="t" dp={3} /> a year.
               {choice.next && <span style={{ color: 'var(--ds-text-2)' }}> Next best: {choice.next.ids.map(label).join(' + ')} (<Num v={choice.next.savesPerYear} unit="$" dp={0} />, <Num v={choice.next.avoidsTPerYear} unit="t" dp={3} />). {choice.considered} sets considered.</span>}
             </p>
-          ) : <p>No open cut fits the budget.</p>}
+          ) : data.options.some((o: any) => !['completed', 'cancelled'].includes(o.status)) ? <p>No open cut fits the budget.</p> : null}
           <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '6px 0 0' }}>{data.alone} {data.npvAssumption}. {data.money.note}.</p>
           {data.carbonNote && <p style={{ fontSize: 12, margin: '6px 0 0' }}>{data.carbonNote}.</p>}
         </div>
         <Table
           head={['#', 'Cut', 'Status', 'In service from', 'Cost $', 'Saves $ a year', 't CO2e a year', 'Site, its year (t)', 'Forecast, its year (t)', 'Product (kg per unit made)', 'Read from']}
           rows={data.options.map((o: any) => [
-            o.number ?? '', o.nameSource ? <a key="n" href={o.nameSource} target="_blank" rel="noreferrer" title={`ITAC's wording for code ${o.arc}`}>{o.name}</a> : o.name,
-            <select key="s" className="ds-input" value={o.status} onChange={(e) => status(o.id, e.target.value)} aria-label={`Status of ${o.name}`}>{STATUSES.map(([v, w]) => <option key={v} value={v}>{w}</option>)}</select>,
+            o.number ?? '', o.nameSource ? <span key="n"><a href={o.nameSource} target="_blank" rel="noreferrer">{o.name}</a><span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>ITAC code {o.arc}</span></span> : o.name,
+            <select key="s" className="ds-input" value={o.status} onChange={(e) => status(o.id, e.target.value)} aria-label={`Status of ${o.number != null ? `#${o.number} ` : ''}${o.name}`}>{STATUSES.map(([v, w]) => <option key={v} value={v}>{w}</option>)}</select>,
             <InService key={`d${o.id}${o.inService}`} o={o} onSet={inService} />,
             <Num key="c" v={o.cost} dp={0} />,
             <span key="s2"><Num v={o.savesPerYear} dp={2} trace={o.lines.map((l: any) => `${l.words}: ${l.quantity != null ? `${Number(l.quantity).toLocaleString('en-US')} ${l.unit}, ` : ''}$${Number(l.saved).toLocaleString('en-US')} ${l.code === 'R6' ? 'once' : 'a year'} (${l.method})`).join('; ')} />{o.oneTime != null && <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>plus <Num v={o.oneTime} unit="$" dp={0} /> once (one-time revenue or avoided cost)</span>}</span>,

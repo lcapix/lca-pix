@@ -138,7 +138,7 @@ describe('one change mechanism: TT0355 cut 8 accepted moves the site and the for
     p = ok(await call(ctx, 'POST', `/plan/status?asOf=${AS_OF}`, { id: eight.id, status: 'approved' }))
     const f = ok(await call(ctx, 'GET', `/forecast?asOf=${AS_OF}`))
     expect(new Decimal(f.total.kg).minus(f.total.withPlan.kg).toFixed(3)).toBe('88152.714')
-    expect(f.cuts.accepted.map((c: any) => [c.name, c.from, c.kg])).toEqual([['recommendation 8', '1 Jan 2026 (no in-service date given)', '88152.714']])
+    expect(f.cuts.accepted.map((c: any) => [c.name, c.from, c.kg])).toEqual([['#8 Use adjustable frequency drive or multiple speed motors on existing system', '1 Jan 2026 (no in-service date given)', '88152.714']])
     // In service from 1 July: the forecast takes 184 of 2026's 365 days of it; the site's year, a whole one, is unchanged.
     ok(await call(ctx, 'POST', `/plan/in-service?asOf=${AS_OF}`, { id: eight.id, date: '2026-07-01' }))
     const half = ok(await call(ctx, 'GET', `/forecast?asOf=${AS_OF}`))
