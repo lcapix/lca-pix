@@ -95,6 +95,12 @@ export interface Coverage {
   drivers: number
   /** Inputs counted at zero carbon by definition (labour, fees: lib/model/engine.ts NO_CARBON): never "carbon counted" (G3-3). */
   carbonFree: number
+  /**
+   * The inputs' own reasons for no price (no factor), when every input not counted gives one other than a missing price
+   * (factor): the share of the site that is not divided because the records give no unit, say. Null otherwise.
+   */
+  notCostedSaid?: string[] | null
+  notCarbonedSaid?: string[] | null
 }
 
 export function coverage(res: ProductResult, model: Model): Coverage {
@@ -102,10 +108,13 @@ export function coverage(res: ProductResult, model: Model): Coverage {
   let costedDrivers = 0, carbonedDrivers = 0, drivers = 0, carbonFree = 0
   let parts = D(0), costKg = D(0), carbonKg = D(0), anyMass = false
   const notCosted: string[] = [], notCarboned: string[] = []
+  // Each input not counted, its own reasons beside a plain missing price (factor), and none about the other figure.
+  const costWhy: string[][] = [], carbonWhy: string[][] = []
+  const own = (i: { notCounted?: string[] }, skip: RegExp) => (i.notCounted ?? []).filter((r) => !skip.test(r))
   for (const { input: i, kg, packaging } of walkInputs(res, model)) {
     inputs++
-    if (i.cost != null) costed++; else notCosted.push(i.label)
-    if (i.kg != null) carboned++; else notCarboned.push(i.label)
+    if (i.cost != null) costed++; else { notCosted.push(i.label); costWhy.push(own(i, /^(no price for |no factor for |carbon: )/)) }
+    if (i.kg != null) carboned++; else { notCarboned.push(i.label); carbonWhy.push(own(i, /^(no factor for |no price for |cost: )/)) }
     if (i.kind === 'driver') { drivers++; if (i.cost != null) costedDrivers++; if (i.kg != null) carbonedDrivers++ }
     if (i.kg != null && NO_CARBON.has(model.items[i.itemId]?.category ?? '')) carbonFree++
     if (i.kind !== 'component' || packaging) continue
@@ -118,8 +127,10 @@ export function coverage(res: ProductResult, model: Model): Coverage {
   // A name on more than one line says how many ("Water, 2 lines"), so the names add up to the inputs not counted.
   const lines = (xs: string[]) => [...new Set(xs)].map((x) => { const n = xs.filter((y) => y === x).length; return n > 1 ? `${x}, ${n} lines` : x })
   const share = (x: Decimal) => (anyMass && parts.gt(0) ? x.div(parts).times(100).toDecimalPlaces(1).toFixed(1) : null)
+  const said = (xs: string[][]) => (xs.length && xs.every((x) => x.length) ? [...new Set(xs.flat())] : null)
   return {
     inputs, costed, carboned, unknownMass, notCosted: lines(notCosted), notCarboned: lines(notCarboned),
+    notCostedSaid: said(costWhy), notCarbonedSaid: said(carbonWhy),
     costedDrivers, carbonedDrivers, drivers, carbonFree,
     partsKg: anyMass ? parts.toFixed() : null, costKg: anyMass ? costKg.toFixed() : null, carbonKg: anyMass ? carbonKg.toFixed() : null,
     costShare: share(costKg), carbonShare: share(carbonKg),

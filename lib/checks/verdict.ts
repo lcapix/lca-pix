@@ -149,7 +149,12 @@ function coverageFinding(kind: Kind, c: Coverage): Finding {
     const others = c.inputs - free
     // One input reads "its one input has no factor", never "none of its 1 input".
     const none = (n: number, besides: string) => n === 1 ? `its one input${besides} has no ${what.slice(2)}` : `none of its ${plural(n, 'input')}${besides} has ${what}`
-    const said = free
+    // When every input not counted says its own reason (the records give no unit, so the site's share is not divided),
+    // the reason is that, not a missing price or factor.
+    const own = kind === 'cost' ? c.notCostedSaid : c.notCarbonedSaid
+    const said = own?.length
+      ? `No ${kind} counted: ${own.join('; ')}.`
+      : free
       ? `No ${kind} counted: ${none(others, ' besides labour and fees')} (labour and fees carry no carbon by definition), so no ${kind} is shown.`
       : `No ${kind} counted: ${none(c.inputs, '')}, so no ${kind} is shown.`
     return { check, verdict: 'fails', short: `no ${kind} counted`, said, rows: missing, withholds: [kind] }
