@@ -314,6 +314,56 @@ export function reportNeeds(ws: Workspace, productId: string, stated: ReportStat
   return `${left.length} input${left.length === 1 ? ' is' : 's are'} not counted (${listed(left)}): state the share of the footprint they leave out and why, or give them factors`
 }
 
+/** The kinds of input a recipe can hold, in the order a boundary names them (TR-4). */
+const HOLDS = [
+  { id: 'materials', words: 'materials and parts', of: ['material', 'part', 'made'] },
+  { id: 'consumables', words: 'consumables', of: ['consumable'] },
+  { id: 'packaging', words: 'packaging', of: ['packaging'] },
+  { id: 'energy', words: 'energy', of: ['energy'] },
+  { id: 'transport', words: 'transport', of: [] as string[] },
+  { id: 'labour', words: 'labour', of: ['labour'] },
+  { id: 'charges', words: 'other charges', of: ['charge'] },
+] as const
+
+/**
+ * TR-4: what the saved recipe holds, kind by kind, made parts' recipes included: the names in each kind whose carbon is
+ * counted and those whose carbon is not (yet). The report's boundary says only this, so a product built from records with
+ * no energy at its operations never claims energy.
+ */
+export function recipeHolds(model: ReturnType<typeof latestModel>, res: ProductResult) {
+  const kinds = new Map<string, { counted: Set<string>; uncounted: Set<string>; electricity: Set<string> }>()
+  const walk = (r: ProductResult) => {
+    for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
+      if (i.made) walk(i.made)
+      const item = model.items[i.itemId]
+      const category = item?.category ?? (i.kind === 'driver' ? 'charge' : 'part')
+      const kind = unitFamily(i.unit) === 'transport' ? 'transport' : HOLDS.find((h) => (h.of as readonly string[]).includes(category))?.id ?? 'materials'
+      const k = kinds.get(kind) ?? { counted: new Set<string>(), uncounted: new Set<string>(), electricity: new Set<string>() }
+      const name = item?.name ?? i.label
+      // Counted inputs by their item (one name for the electricity of every operation); uncounted ones by their own label,
+      // as the interpretation lists them (the bracket's tab is steel, like its counted sheet).
+      if (i.kg != null && !r.unallocated.includes(i)) k.counted.add(name)
+      else k.uncounted.add(i.label)
+      if (kind === 'energy' && i.factor && (normalizeUnit(i.unit) === 'kWh' || /electric/i.test(name))) k.electricity.add(i.factor.source.label)
+      kinds.set(kind, k)
+    }
+  }
+  walk(res)
+  return HOLDS.map((h) => {
+    const k = kinds.get(h.id)
+    const counted = [...(k?.counted ?? [])]
+    return { id: h.id, words: h.words, counted, uncounted: [...(k?.uncounted ?? [])], electricity: [...(k?.electricity ?? [])] }
+  })
+}
+const some = (names: string[]) => `${names.slice(0, 3).join('; ')}${names.length > 3 ? `; and ${names.length - 3} more` : ''}`
+const RULE_WORDS: Record<string, [string, string]> = {
+  supplier: ["supplier's own figure (primary)", "suppliers' own figures (primary)"],
+  industry: ['industry average (secondary)', 'industry averages (secondary)'],
+  global: ['global average (secondary)', 'global averages (secondary)'],
+  proxy: ['stand-in for a similar input (secondary)', 'stand-ins for similar inputs (secondary)'],
+}
+const RULE_ORDER = ['supplier', 'industry', 'global', 'proxy']
+
 export function productReport(ws: Workspace, productId: string, asOf = today(), stated: ReportStated = {}) {
   const p = productById(ws, productId)
   const res = productAnswer(p, asOf).saved
@@ -321,23 +371,52 @@ export function productReport(ws: Workspace, productId: string, asOf = today(), 
   const model = latestModel(p)
   const v = p.versions[p.versions.length - 1]
   const inputs = res.operations.flatMap((o) => o.inputs.map((i) => ({ ...i, operation: `${o.seq} ${o.name}` }))).concat(res.unallocated.map((i) => ({ ...i, operation: 'not allocated to an operation' })))
-  const factorRows = inputs.filter((i) => i.factor).map((i) => ({ item: model.items[i.itemId]?.name ?? i.itemId, value: i.factor!.value, perUnit: i.factor!.perUnit, rule: i.factor!.rule, source: i.factor!.source.label, year: i.factor!.source.year ?? null }))
+  // Every factor the figure uses, made parts' included (a rover's carbon is all in its assemblies' recipes).
+  const deep = (r: ProductResult): ProductResult['operations'][number]['inputs'] => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated].flatMap((i) => (i.made ? [i, ...deep(i.made)] : [i]))
+  const factorRows = deep(res).filter((i) => i.factor).map((i) => ({ item: model.items[i.itemId]?.name ?? i.itemId, value: i.factor!.value, perUnit: i.factor!.perUnit, rule: i.factor!.rule, source: i.factor!.source.label, year: i.factor!.source.year ?? null }))
   const uniq = <T,>(xs: T[]) => [...new Map(xs.map((x) => [JSON.stringify(x), x])).values()]
   const byOp = [...res.operations].sort((a, b) => D(b.kg).comparedTo(a.kg))
   const total = D(res.kg)
+  // TR-4: the boundary, the method and the cut-off say only what the saved recipe holds.
+  const holds = recipeHolds(model, res)
+  const byNature = ['labour', 'charges']
+  const names = (h: (typeof holds)[number]) => [...h.counted, ...h.uncounted]
+  const withCarbon = holds.filter((h) => !byNature.includes(h.id) && h.counted.length)
+  const uncountedKinds = holds.filter((h) => !byNature.includes(h.id) && h.uncounted.length)
+  const costOnly = holds.filter((h) => byNature.includes(h.id) && names(h).length)
+  const absent = holds.filter((h) => !names(h).length && ['energy', 'consumables', 'packaging'].includes(h.id))
+  const energyAbsent = absent.some((h) => h.id === 'energy')
+  const boundary = [
+    `Cradle to gate, and partial: from making the inputs to one ${isPiece(res.unit) ? '' : `${res.unit} of `}${p.name} leaving the plant, counting only what the saved recipe holds.`,
+    withCarbon.length ? `In the recipe, with their carbon: ${withCarbon.map((h) => `${h.words} (${some(h.counted)})`).join(', ')}.` : 'Nothing in the recipe carries carbon yet.',
+    uncountedKinds.length ? `In the recipe, with no carbon counted yet (see the cut-off): ${uncountedKinds.map((h) => `${h.words} (${some(h.uncounted)})`).join(', ')}.` : null,
+    costOnly.length ? `In the recipe for their cost only, as they carry no carbon of their own: ${costOnly.map((h) => `${h.words} (${some(names(h))})`).join(', ')}.` : null,
+    absent.length ? `Not in the recipe, so not in this figure: ${absent.map((h) => h.words).join(', ')}${energyAbsent ? " (no operation records the electricity or fuel it uses, so the plant's energy bills are not in this figure)" : ''}.` : null,
+    `Not modelled by LCAPIX yet: ${names(holds.find((h) => h.id === 'transport')!).length ? '' : 'transport of the inputs to the plant, and '}waste from the operations.`,
+    'Use, end of life and transport to the customer are outside.',
+  ].filter(Boolean).join(' ')
+  const facts = uniq(factorRows)
+  const rules = Object.entries(facts.reduce<Record<string, number>>((a, f) => ({ ...a, [f.rule]: (a[f.rule] ?? 0) + 1 }), {})).sort(([a], [b]) => RULE_ORDER.indexOf(a) - RULE_ORDER.indexOf(b))
+  const years = facts.map((f) => f.year).filter((y): y is number => y != null).sort((a, b) => a - b)
+  const noYear = facts.length - years.length
+  const electricity = holds.find((h) => h.id === 'energy')?.electricity ?? []
   return {
     title: `${p.name}: carbon and cost`,
     product: { id: p.id, name: p.name, version: v.version, savedAt: v.savedAt, note: v.note, asOf },
     review: 'Not critically reviewed (ISO 14044 section 6). Laid out in the order of ISO 14044 section 5; built by LCAPIX from the saved version.',
     goalAndScope: {
+      standard: 'Follows ISO 14067 for a partial carbon footprint (cradle to gate). Not critically reviewed or verified by a third party.',
       goal: `The cradle-to-gate carbon (kg CO2e) and cost of one ${isPiece(res.unit) ? '' : `${res.unit} of `}${p.name}, to compare versions and choices.`,
       declaredUnit: `1 ${res.unit}`,
-      boundary: 'Cradle to gate: the materials, energy, consumables and labour each operation uses. Use, end of life and transport to the customer are outside.',
+      boundary,
+      method: `Each input's quantity per ${res.unit} times its emission factor (kg CO2e per unit of the input), added up over the operations; a part made in-house counts by its own recipe. ${facts.length ? `Of the ${facts.length} factor${facts.length === 1 ? '' : 's'}: ${rules.map(([r, n]) => `${n} ${RULE_WORDS[r]?.[n === 1 ? 0 : 1] ?? r}`).join(', ')}; each is listed with its source and year under impact assessment.` : 'No input has a factor yet.'}`,
       cutOff: left.length
         ? `${left.length} input${left.length === 1 ? ' is' : 's are'} not counted (listed under interpretation)${isShare(stated.leftOut) && stated.why?.trim() ? `; ${ws.company.name} states they leave out ${stated.leftOut!.trim()}% of the footprint, ${stated.why.trim()}` : ''}`
-        : 'nothing in the recipe is left out',
+        : 'No cut-off rule is used: every input in the saved recipe is counted.',
       allocation: `Per ${res.unit}: each operation's inputs over the recipe's base quantity`,
       impactCategory: 'Climate change, GWP100 (kg CO2e), as each factor\'s source states it',
+      electricity: electricity.length ? `At ${electricity.join('; ')}` : 'No electricity in the recipe.',
+      dataPeriod: `The recipe as saved on ${v.savedAt.slice(0, 10)} (version ${v.version}), figures as of ${asOf}; ${years.length ? `factors from ${years[0] === years[years.length - 1] ? years[0] : `${years[0]} to ${years[years.length - 1]}`}${noYear ? `, ${noYear} with no year given` : ''}` : facts.length ? 'no factor gives its year' : 'no factors'}.`,
     },
     inventory: inputs.map((i) => ({ operation: i.operation, input: i.label, quantity: i.quantity, unit: i.unit, cost: i.cost == null ? null : D(i.cost).toFixed(4), kg: i.kg == null ? null : D(i.kg).toFixed(4), priceSource: i.price?.source.label ?? null, factorSource: i.factor?.source.label ?? null, why: i.notCounted.join('; ') || null })),
     factors: uniq(factorRows),
@@ -353,6 +432,11 @@ export function productReport(ws: Workspace, productId: string, asOf = today(), 
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
+/** Goal and scope as the report's rows, in the order ISO 14067 asks a partial footprint to state them (TR-4). */
+export function scopeRows(gs: ReturnType<typeof productReport>['goalAndScope']): string[][] {
+  return [['Standard', gs.standard], ['Goal', gs.goal], ['Declared unit', gs.declaredUnit], ['System boundary', gs.boundary], ['Method', gs.method], ['Cut-off', gs.cutOff], ['Allocation', gs.allocation], ['Impact category', gs.impactCategory], ['Electricity', gs.electricity], ['Data period', gs.dataPeriod]]
+}
+
 export function productReportHtml(r: ReturnType<typeof productReport>): string {
   const table = (head: string[], rows: unknown[][]) => `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
   const gs = r.goalAndScope
@@ -362,11 +446,11 @@ table{border-collapse:collapse;width:100%;font-size:12px}th,td{border-bottom:1px
 </style></head><body>
 <h1>${esc(r.title)}</h1><p class="muted">Version ${esc(r.product.version)}, saved ${esc(r.product.savedAt.slice(0, 10))}; figures as of ${esc(r.product.asOf)}. ${esc(r.review)}</p>
 <p><span class="big">${esc(D(r.impact.kg).toFixed(3))} kg CO2e</span> and <span class="big">$${esc(D(r.impact.cost).toFixed(4))}</span> per ${esc(r.impact.unit)}; mass ${esc(D(r.impact.massKg).toFixed(3))} kg</p>
-<h2>1. Goal and scope</h2>${table(['', ''], [['Goal', gs.goal], ['Declared unit', gs.declaredUnit], ['System boundary', gs.boundary], ['Cut-off', gs.cutOff], ['Allocation', gs.allocation], ['Impact category', gs.impactCategory]])}
+<h2>1. Goal and scope</h2>${table(['', ''], scopeRows(gs))}
 <h2>2. Inventory</h2>${table(['Operation', 'Input', 'Quantity', 'Unit', 'Cost $', 'kg CO2e', 'Price source', 'Factor source'], r.inventory.map((i) => [i.operation, i.input, i.quantity ?? 'not known', i.unit, i.cost ?? '', i.kg ?? '', i.priceSource ?? '', i.factorSource ?? '']))}
 <h2>3. Impact assessment</h2>${table(['Factor for', 'Value', 'Per', 'Rule', 'Source', 'Year'], r.factors.map((f) => [f.item, f.value, f.perUnit, f.rule, f.source, f.year ?? '']))}
 <h2>4. Interpretation</h2>${table(['Operation', 'kg CO2e', 'Share %'], r.interpretation.contributions.map((c) => [c.operation, c.kg, c.share ?? '']))}
-<p>Not counted: ${r.interpretation.notCounted.length ? r.interpretation.notCounted.map((n) => `${esc(n.input)} (${esc(n.why)})`).join('; ') : 'nothing'}.</p>
+<p>Not counted: ${r.interpretation.notCounted.length ? r.interpretation.notCounted.map((n) => `${esc(n.input)} (${esc(n.why)})`).join('; ') : 'none; every input in the recipe is counted'}.</p>
 <p>Data quality: ${esc(r.interpretation.dataQuality)}.</p><ul>${r.interpretation.limitations.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
 </body></html>`
 }
