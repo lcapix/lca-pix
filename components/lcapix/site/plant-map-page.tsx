@@ -24,6 +24,8 @@ interface MapState {
   proposals: ProposalRow[]
   drawing: Drawing
   dropped?: Array<{ name: string; why: string; invented: boolean }>
+  /** Right after asking: the names its first answer left out, asked about once more, and what still is not answered. */
+  asked?: { again: string[]; stillLeftOut: string[]; retryFailed: string | null }
   saved?: { accepted: number; rejected: number; places: number }
 }
 interface Choice { accept: boolean | null; reason: string; tier: Tier | ''; parent: number | null }
@@ -67,7 +69,11 @@ export function PlantMapPage() {
     try {
       const out: MapState = await ws.post('/plant-map/propose')
       setData(out); setChoices({}); setError(null)
-      setNote(out.dropped?.length ? null : 'Every answer the agent gave rests on the rows it was given.')
+      const again = out.asked?.again ?? []
+      const retried = !again.length ? '' : out.asked!.retryFailed
+        ? ` Its first answer left ${again.length === 1 ? '1 name' : `${again.length} names`} out; asking once more about ${again.length === 1 ? 'it' : 'them'} did not finish (${out.asked!.retryFailed}), so ${again.length === 1 ? 'it is' : 'they are'} asked below.`
+        : ` Its first answer left ${again.length === 1 ? '1 name' : `${again.length} names`} out, so it was asked once more about ${again.length === 1 ? 'that name' : 'those'}${out.asked!.stillLeftOut.length ? `; ${out.asked!.stillLeftOut.length} still ${out.asked!.stillLeftOut.length === 1 ? 'is' : 'are'} not placed and asked below` : ''}.`
+      setNote(((out.dropped?.length ? '' : 'Every answer the agent gave rests on the rows it was given.') + retried).trim() || null)
     } catch (e: any) { setError(e.message); reload() } finally { setBusy(null) }
   }
   const save = async () => {

@@ -9,9 +9,9 @@ import { withBooks } from '@/lib/ledger/books'
 import { loadWorkspace } from '@/lib/workspace/sql'
 import { siteAnswer } from '@/lib/workspace/site'
 import type { SharesRun } from '@/lib/workspace/shares'
-import { AgentFailed, agentConfigured, askAgent, costUsd } from './call'
+import { answerNames } from './answer'
+import { AgentFailed, agentConfigured, costUsd } from './call'
 import { drawPlant, type EngineShare, type EngineSite } from './drawing'
-import { ground } from './ground'
 import { plantNames } from './names'
 import { AGENT_MODEL, buildPayload } from './payload'
 import { finishRun, keepProposals, lastAttempt, latestRun, MapError, saveDecisions, siteOf, startRun, type Decision } from './store'
@@ -84,13 +84,15 @@ export async function propose(userId: number, orgId: number) {
     return { runId, payload, key }
   })
   try {
-    const answer = await askAgent(prep.payload)
-    const g = ground(answer.output, prep.payload, prep.key)
+    // One call, and one more about only the names its answer left out (lib/agent/answer.ts).
+    const answer = await answerNames(prep.payload, prep.key)
+    const g = answer.grounded
     await withBooks(userId, orgId, async (conn) => {
       await keepProposals(conn, orgId, prep.runId, answer.servedBy, g)
       await finishRun(conn, orgId, prep.runId, { status: 'done', servedBy: answer.servedBy, tokensIn: answer.tokensIn, tokensOut: answer.tokensOut, kept: g.placed.length + g.questions.length, dropped: g.dropped.length })
     })
-    return { runId: prep.runId, dropped: g.dropped }
+    const nameOf = (id: string) => prep.payload.names.find((n) => n.id === id)!.name
+    return { runId: prep.runId, dropped: g.dropped, resent: answer.resent.map(nameOf), stillLeftOut: g.leftOut.map(nameOf), retryFailed: answer.retryFailed }
   } catch (e) {
     const failed = e instanceof AgentFailed ? e : new AgentFailed('The answer could not be kept')
     await withBooks(userId, orgId, (conn) => finishRun(conn, orgId, prep.runId, { status: 'failed', servedBy: failed.servedBy, tokensIn: failed.tokensIn, tokensOut: failed.tokensOut, failure: failed.message }))

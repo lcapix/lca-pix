@@ -52,7 +52,7 @@ export async function POST(request: NextRequest, c: Ctx) {
       if (limited) return limited
       const out = await propose(caller.userId, orgId)
       const state = await withBooks(caller.userId, orgId, (conn) => mapState(conn, orgId))
-      return NextResponse.json({ ...state, dropped: out.dropped })
+      return NextResponse.json({ ...state, dropped: out.dropped, asked: { again: out.resent, stillLeftOut: out.stillLeftOut, retryFailed: out.retryFailed } })
     }
     if (path.length === 1 && path[0] === 'save') {
       let body: unknown

@@ -10,13 +10,19 @@
  *
  * Reported per run: invented names (the agent's answers naming a name it was not given, set aside by the check, and
  * those kept, which must be 0), numbers sent (must be 0), the share of the answer set's nodes placed at its tier, with
- * its parent and its products, the questions asked, tokens in and out, and the cost.
+ * its parent and its products, the questions asked, tokens in and out, and the cost. A run is the plant map's own ask:
+ * one call, and one more about only the names its answer left out (lib/agent/answer.ts); the share before that second
+ * call is reported beside the share after it, with each call's tokens.
+ *
+ * The bar (Shreya, 2026-12-03, D-9): 0 invented names in every run, and at least 85% placed in every run after the one
+ * retry. Numbers sent must be 0.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { askAgent, costUsd } from '@/lib/agent/call'
-import { ground } from '@/lib/agent/ground'
+import { answerNames } from '@/lib/agent/answer'
+import { costUsd } from '@/lib/agent/call'
+import { ground, type Grounded } from '@/lib/agent/ground'
 import { plantNames, sameName } from '@/lib/agent/names'
 import { buildPayload, PLACE_TIERS, type AgentPayload } from '@/lib/agent/payload'
 import type { WsFile } from '@/lib/workspace/types'
@@ -118,40 +124,49 @@ async function gradeCase(label: string, files: WsFile[], expected: (printed: str
   const { nodes, notMade, unmatched = [] } = expected(payload.names.map((n) => n.name))
   const numbersSent = otherCells(files, payload)
   const runs = []
+  const nameOf = (id: string | null) => (id == null ? null : payload.names.find((n) => n.id === id)?.name ?? null)
+  const grade = (g: Grounded) => nodes.map((e) => {
+    const p = g.placed.find((x) => sameName(x.name.name) === sameName(e.name))
+    const q = g.questions.find((x) => sameName(x.name.name) === sameName(e.name))
+    if (!p) return { ...e, outcome: q ? 'question' : 'missing', said: q?.question ?? null }
+    const serves = p.serves.map(nameOf).filter((x): x is string => !!x)
+    const tierOk = p.tier === e.tier
+    const parentOk = (nameOf(p.parent) == null && e.parent == null) || (!!e.parent && sameName(nameOf(p.parent) ?? '') === sameName(e.parent))
+    const servesOk = e.serves == null || (serves.length === e.serves.length && e.serves.every((s) => serves.some((x) => sameName(x) === sameName(s))))
+    return { ...e, outcome: tierOk && parentOk && servesOk ? 'placed right' : 'placed wrong', got: { tier: p.tier, parent: nameOf(p.parent), serves }, why: p.why }
+  })
+  const rightOf = (graded: ReturnType<typeof grade>) => graded.filter((x) => x.outcome === 'placed right').length
   for (let i = 0; i < Number(process.env.AGENT_GRADE_RUNS ?? 1); i++) {
     const t0 = Date.now()
-    const answer = await askAgent(payload)
-    const g = ground(answer.output, payload, key)
-    const nameOf = (id: string | null) => (id == null ? null : payload.names.find((n) => n.id === id)?.name ?? null)
-    const graded = nodes.map((e) => {
-      const p = g.placed.find((x) => sameName(x.name.name) === sameName(e.name))
-      const q = g.questions.find((x) => sameName(x.name.name) === sameName(e.name))
-      if (!p) return { ...e, outcome: q ? 'question' : 'missing', said: q?.question ?? null }
-      const serves = p.serves.map(nameOf).filter((x): x is string => !!x)
-      const tierOk = p.tier === e.tier
-      const parentOk = (nameOf(p.parent) == null && e.parent == null) || (!!e.parent && sameName(nameOf(p.parent) ?? '') === sameName(e.parent))
-      const servesOk = e.serves == null || (serves.length === e.serves.length && e.serves.every((s) => serves.some((x) => sameName(x) === sameName(s))))
-      return { ...e, outcome: tierOk && parentOk && servesOk ? 'placed right' : 'placed wrong', got: { tier: p.tier, parent: nameOf(p.parent), serves }, why: p.why }
-    })
-    const right = graded.filter((x) => x.outcome === 'placed right').length
+    const answer = await answerNames(payload, key)
+    const g = answer.grounded
+    const graded = grade(g)
+    const right = rightOf(graded)
+    // The first answer alone, as the check kept it before the second call.
+    const firstRight = rightOf(grade(ground(answer.calls[0].output, payload, key)))
     runs.push({
       run: i + 1,
       seconds: Math.round((Date.now() - t0) / 1000),
       servedBy: answer.servedBy,
+      calls: answer.calls.map((c) => ({ tokensIn: c.tokensIn, tokensOut: c.tokensOut, costUsd: costUsd(c.tokensIn, c.tokensOut).toFixed(4), servedBy: c.servedBy })),
+      leftOutByFirstAnswer: answer.resent.map(nameOf),
+      retryFailed: answer.retryFailed,
       tokensIn: answer.tokensIn,
       tokensOut: answer.tokensOut,
       costUsd: costUsd(answer.tokensIn, answer.tokensOut).toFixed(4),
       inventedSetAside: g.dropped.filter((d) => d.invented).map((d) => `${d.name}: ${d.why}`),
       otherSetAside: g.dropped.filter((d) => !d.invented).map((d) => `${d.name}: ${d.why}`),
       inventedKept: g.placed.filter((p) => p.rows.some((s) => sameName(s.printed) !== sameName(p.name.name))).length,
+      placedRightBeforeRetry: `${firstRight} of ${nodes.length}`,
       placedRight: `${right} of ${nodes.length}`,
       share: +(right / nodes.length).toFixed(4),
+      stillLeftOut: g.leftOut.map(nameOf),
       notMadePlacedAsProduct: notMade.filter((n) => g.placed.some((p) => p.tier === 'product' && sameName(p.name.name) === sameName(n))),
       extraPlaces: g.placed.filter((p) => !nodes.some((e) => sameName(e.name) === sameName(p.name.name))).map((p) => `${p.name.name} as ${p.tier}`),
       placesProposed: g.placed.filter((p) => PLACE_TIERS.includes(p.tier)).map((p) => `${p.name.name} as ${p.tier}`),
       questions: g.questions.map((q) => `${q.name.name}: ${q.question}`),
       graded,
-      raw: answer.output,
+      raw: answer.calls.map((c) => c.output),
     })
   }
   const out = { answerSet: ANSWER_SET, case: label, namesSent: payload.names.length, payload, numbersSent, notMade, unmatched, runs }
@@ -159,7 +174,10 @@ async function gradeCase(label: string, files: WsFile[], expected: (printed: str
   expect(unmatched).toEqual([])
   expect(numbersSent).toEqual([])
   for (const r of runs) {
+    // The bar: no invented name, set aside or kept, and at least 85% placed after the one retry.
+    expect(r.inventedSetAside).toEqual([])
     expect(r.inventedKept).toBe(0)
+    expect(r.share).toBeGreaterThanOrEqual(0.85)
     expect(r.notMadePlacedAsProduct).toEqual([])
   }
   return out

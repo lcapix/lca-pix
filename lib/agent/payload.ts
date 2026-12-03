@@ -9,6 +9,9 @@
  *           product made here, energy), the name exactly as the file prints it, and the rows it is printed at, each as
  *           "F2 row 3" (the file's label and the row, or the cell for a workbook record read by cell).
  *   the fixed instructions below (SYSTEM), the same for every company.
+ * When an answer leaves names out, one second request goes (resend below): the same instructions, and only those names
+ * as the first request sent them (id, kind, name, rows), with the labels and kinds of the files their rows cite. It is
+ * a part of the first payload and carries nothing the first did not.
  *
  * WHAT NEVER GOES: quantities, amounts, prices, rates, units, dates and years, meter numbers, account numbers, vendors,
  * file names, the company's or site's name, addresses, people, components and the item list's names (materials, never
@@ -76,6 +79,16 @@ export function buildPayload(names: PlantName[]): { payload: AgentPayload; key: 
     return { id, kind: n.kind, name: n.name, rows }
   })
   return { payload: { files, names: out }, key }
+}
+
+/**
+ * The second request's payload: the names an answer left out, exactly as the first payload sent them (their ids, kinds,
+ * names and rows), and the files their rows cite, with the same labels. Nothing that is not in the first payload.
+ */
+export function resend(payload: AgentPayload, ids: string[]): AgentPayload {
+  const names = payload.names.filter((n) => ids.includes(n.id))
+  const cited = new Set(names.flatMap((n) => n.rows.map((r) => r.split(' ')[0])))
+  return { files: payload.files.filter((f) => cited.has(f.file)), names }
 }
 
 /** The tiers a name can be given. Places: line, stage, operation, task. Not places: product, energy, not_drawn. */

@@ -7,10 +7,14 @@
  * - An item whose parent is not kept as a place above it becomes a plain question (its place is not settled).
  * - A given name the agent did not answer becomes a plain question.
  * The answer is validated against OUTPUT_SCHEMA before any of this (lib/agent/call.ts).
+ *
+ * When the first answer leaves names out, the agent is asked once more about only those (lib/agent/answer.ts). The
+ * second answer is checked by the same rules against what that second request gave it, and the two are kept as one
+ * map: the structure is checked across both, and a name neither answered is the plain question.
  */
 import { z } from 'zod'
 import { sameName, type PlantName, type Sighting } from './names'
-import { PLACE_TIERS, TIERS, type AgentPayload, type PayloadKey, type Tier } from './payload'
+import { PLACE_TIERS, TIERS, type AgentPayload, type PayloadKey, type PayloadName, type Tier } from './payload'
 
 export const AgentOutput = z.object({
   placed: z.array(z.object({
@@ -34,19 +38,27 @@ export interface KeptPlacement {
 }
 export interface KeptQuestion { id: string; name: PlantName; question: string; rows: Sighting[] }
 export interface Dropped { id: string; name: string; why: string; invented: boolean }
-export interface Grounded { placed: KeptPlacement[]; questions: KeptQuestion[]; dropped: Dropped[] }
+export interface Grounded {
+  placed: KeptPlacement[]
+  questions: KeptQuestion[]
+  dropped: Dropped[]
+  /** The ids of the given names no answer settled (each is asked as "It was not placed."). */
+  leftOut: string[]
+}
+/** The second answer, about the names the first left out, and what that request gave the agent. */
+export interface Retry { output: AgentOutput; sent: AgentPayload }
 
 const RANK: Partial<Record<Tier, number>> = { line: 1, stage: 2, operation: 3, task: 4 }
 const isPlace = (t: Tier) => PLACE_TIERS.includes(t)
 
-export function ground(out: AgentOutput, payload: AgentPayload, key: PayloadKey): Grounded {
+export function ground(out: AgentOutput, payload: AgentPayload, key: PayloadKey, retry?: Retry): Grounded {
   const given = new Map(payload.names.map((n) => [n.id, n]))
   const dropped: Dropped[] = []
   const answered = new Set<string>()
   const drop = (id: string, name: string, why: string, invented: boolean) => dropped.push({ id, name, why, invented })
-  // A name and the rows it cites, checked against what was given for that id.
-  const check = (id: string, name: string, rows: string[]): { ok: true; sightings: Sighting[] } | { ok: false } => {
-    const g = given.get(id)
+  // A name and the rows it cites, checked against what that request gave for that id.
+  const check = (gave: Map<string, PayloadName>, id: string, name: string, rows: string[]): { ok: true; sightings: Sighting[] } | { ok: false } => {
+    const g = gave.get(id)
     if (!g) { drop(id, name, `"${name}" is not a name it was given`, true); return { ok: false } }
     if (sameName(name) !== sameName(g.name)) { drop(id, name, `"${name}" is not the name given (${g.name})`, true); return { ok: false } }
     if (answered.has(id)) { drop(id, name, `${g.name} was answered twice; the first answer is kept`, false); return { ok: false } }
@@ -57,25 +69,29 @@ export function ground(out: AgentOutput, payload: AgentPayload, key: PayloadKey)
     return { ok: true, sightings: rows.map((r) => key.rows.get(id)!.get(r)!) }
   }
 
+  // Each answer against what its own request gave: the second request gave only the names the first left out.
+  const answers = [{ out, gave: given }]
+  if (retry) answers.push({ out: retry.output, gave: new Map(retry.sent.names.filter((n) => given.has(n.id)).map((n) => [n.id, given.get(n.id)!])) })
   const questions: KeptQuestion[] = []
-  for (const q of out.questions) {
-    const c = check(q.id, q.name, q.rows)
-    if (c.ok) questions.push({ id: q.id, name: key.names.get(q.id)!, question: q.question.trim(), rows: c.sightings })
-  }
-
   let placed: KeptPlacement[] = []
-  for (const p of out.placed) {
-    const c = check(p.id, p.name, p.rows)
-    if (!c.ok) continue
-    const g = given.get(p.id)!
-    if (p.parent !== 'SITE') {
-      const parent = given.get(p.parent)
-      if (!parent || sameName(parent.name) !== sameName(p.parent_name)) { answered.delete(p.id); drop(p.id, g.name, `its parent "${p.parent_name}" is not a name it was given`, true); continue }
-      if (p.parent === p.id) { answered.delete(p.id); drop(p.id, g.name, `${g.name} cannot sit under itself`, false); continue }
+  for (const { out: a, gave } of answers) {
+    for (const q of a.questions) {
+      const c = check(gave, q.id, q.name, q.rows)
+      if (c.ok) questions.push({ id: q.id, name: key.names.get(q.id)!, question: q.question.trim(), rows: c.sightings })
     }
-    const strange = p.serves.filter((s) => !given.has(s))
-    if (strange.length) { answered.delete(p.id); drop(p.id, g.name, `it names products it was not given (${strange.join(', ')})`, true); continue }
-    placed.push({ id: p.id, name: key.names.get(p.id)!, tier: p.tier, parent: p.parent === 'SITE' ? null : p.parent, serves: isPlace(p.tier) ? [...new Set(p.serves)] : [], rows: c.sightings, why: p.why.trim() })
+    for (const p of a.placed) {
+      const c = check(gave, p.id, p.name, p.rows)
+      if (!c.ok) continue
+      const g = gave.get(p.id)!
+      if (p.parent !== 'SITE') {
+        const parent = gave.get(p.parent)
+        if (!parent || sameName(parent.name) !== sameName(p.parent_name)) { answered.delete(p.id); drop(p.id, g.name, `its parent "${p.parent_name}" is not a name it was given`, true); continue }
+        if (p.parent === p.id) { answered.delete(p.id); drop(p.id, g.name, `${g.name} cannot sit under itself`, false); continue }
+      }
+      const strange = p.serves.filter((s) => !gave.has(s))
+      if (strange.length) { answered.delete(p.id); drop(p.id, g.name, `it names products it was not given (${strange.join(', ')})`, true); continue }
+      placed.push({ id: p.id, name: key.names.get(p.id)!, tier: p.tier, parent: p.parent === 'SITE' ? null : p.parent, serves: isPlace(p.tier) ? [...new Set(p.serves)] : [], rows: c.sightings, why: p.why.trim() })
+    }
   }
 
   // The structure must hold: a parent is kept as a place at a higher tier, a product served is kept as a product.
@@ -100,9 +116,11 @@ export function ground(out: AgentOutput, payload: AgentPayload, key: PayloadKey)
 
   // Every given name is answered: one the agent left out is a question.
   const seen = new Set([...placed.map((p) => p.id), ...questions.map((q) => q.id)])
+  const leftOut: string[] = []
   for (const n of payload.names) {
     if (seen.has(n.id)) continue
+    leftOut.push(n.id)
     questions.push({ id: n.id, name: key.names.get(n.id)!, rows: n.rows.map((r) => key.rows.get(n.id)!.get(r)!), question: `Where does ${n.name} go on the plant map? It was not placed.` })
   }
-  return { placed, questions, dropped }
+  return { placed, questions, dropped, leftOut }
 }
