@@ -48,6 +48,8 @@ function WhatIf() {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const monthName = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1] ?? ym} ${ym.slice(0, 4)}`
+// A per-unit figure on screen: rounded once, to 6 places, thousands grouped. The tie is worked on the unrounded figure.
+const six = (x: string | number) => Number(x).toLocaleString('en-US', { minimumFractionDigits: 6, maximumFractionDigits: 6 })
 const METRIC: Record<string, { label: string; unit?: string; pct?: boolean; dp: number }> = {
   energy_cost_per_sales: { label: 'Energy cost as a share of sales', pct: true, dp: 2 },
   non_kwh_share: { label: 'Demand and fees as a share of the electricity bill', pct: true, dp: 1 },
@@ -212,7 +214,9 @@ export default function SitePage() {
             [`The site's bills, ${data.reconciliation.year}`, <Num key="r" v={data.reconciliation.records} unit="$" dp={2} />, <Num key="rk" v={data.reconciliation.kg.records} unit="kg" dp={3} />],
             ...data.reconciliation.lines.map((l: any) => [
               l.perUnit != null
-                ? `${l.product}: $${l.perUnit} and ${l.perUnitKg} kg per unit x ${Number(l.units).toLocaleString('en-US')} made (unit: ${l.unitWords ?? l.unit})`
+                // Each per-unit figure rounded once, to 6 places (round once, at display); the tie is worked on the
+                // unrounded figures, and the sentence says so.
+                ? `${l.product}: $${six(l.perUnit)} and ${six(l.perUnitKg)} kg per unit x ${Number(l.units).toLocaleString('en-US')} made (unit: ${l.unitWords ?? l.unit}); worked on the unrounded figures, this gives its share to the cent and the gram`
                 : `${l.product}: ${Number(l.units).toLocaleString('en-US')} made, its share whole (${l.why})`,
               <Num key={l.product} v={l.total} unit="$" dp={2} />, <Num key={`${l.product}-kg`} v={l.kg} unit="kg" dp={3} />,
             ]),
@@ -221,7 +225,7 @@ export default function SitePage() {
         </>) : (
         <Table head={['', '$']} rows={[
           ['Energy in the records', <Num key="r" v={data.reconciliation.records} unit="$" dp={2} />],
-          ...data.reconciliation.lines.map((l: any) => [`${l.product}: ${l.perUnit} x ${l.units} units`, <Num key={l.product} v={l.total} unit="$" dp={2} />]),
+          ...data.reconciliation.lines.map((l: any) => [`${l.product}: $${six(l.perUnit)} x ${Number(l.units).toLocaleString('en-US')} units; worked on the unrounded figure, this gives its share to the cent`, <Num key={l.product} v={l.total} unit="$" dp={2} />]),
           ['Not allocated to any product', <Num key="n" v={data.reconciliation.notAllocated} unit="$" dp={2} />],
         ]} />
         )}

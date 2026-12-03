@@ -425,7 +425,7 @@ export function productReport(ws: Workspace, productId: string, asOf = today(), 
       method: [
         `Each input's quantity per ${res.unit} times its emission factor (kg CO2e per unit of the input), added up over the operations; a part made in-house counts by its own recipe.`,
         facts.length ? `Of the ${facts.length} factor${facts.length === 1 ? '' : 's'}: ${rules.map(([r, n]) => `${n} ${RULE_WORDS[r]?.[n === 1 ? 0 : 1] ?? r}`).join(', ')}; each is listed with its source and year under impact assessment.` : siteShare ? "The recipe's own inputs carry no factors of their own." : 'No input has a factor yet.',
-        siteShare ? `The share of the site's bills is the site's scope 1 and location-based scope 2 for the year, each bill line at its own factor (listed on the retailer and CDP pack), split by units made: ${siteShare.trace ?? siteShare.label}.` : null,
+        siteShare ? `The share of the site's bills is the site's scope 1 and location-based scope 2 for the year, each bill line at its own factor (listed on the retailer and CDP pack), split by units made: ${siteShare.traceExact ?? siteShare.trace ?? siteShare.label}.` : null,
       ].filter(Boolean).join(' '),
       cutOff: left.length
         ? `${left.length} input${left.length === 1 ? ' is' : 's are'} not counted (listed under interpretation)${isShare(stated.leftOut) && stated.why?.trim() ? `; ${ws.company.name} states they leave out ${stated.leftOut!.trim()}% of the footprint, ${stated.why.trim()}` : ''}`

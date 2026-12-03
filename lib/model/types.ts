@@ -150,6 +150,8 @@ export interface InputResult {
   /** Questions this input raises for a person (pack, quantity, weight). */
   questions: string[]
   trace: string
+  /** The trace with its figures unrounded, where the screen's is rounded at display (an export cites this one). */
+  traceExact?: string
   /** A made component's own result. */
   made?: ProductResult
   /** A made component: how many of its declared unit this input stands for (2 kg of a premix made per kg is 2). */

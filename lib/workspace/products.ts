@@ -62,15 +62,21 @@ function withSiteShare(res: ProductResult, share: SiteShare | undefined): Produc
   // Thousands grouped, as every other screen shows them ("$396,500.00 and 1,207,256.899 kg").
   const dollars = (x: string) => '$' + grouped(new Decimal(x).toFixed(2))
   const kgShown = grouped(new Decimal(share.kg).toFixed(3))
+  const six = (x: string) => grouped(new Decimal(x).toFixed(6))
   const label = `${share.place}'s bills, ${share.year}: ${dollars(share.cost)} and ${kgShown} kg CO2e`
   const made = `${new Decimal(share.units).toNumber().toLocaleString('en-US')} made${share.unit ? ` (unit: ${unitWords(share.unit)})` : ''}`
   const input: InputResult = {
     inputId: operationId, itemId: 'site-energy', label, kind: 'driver', operationId,
     quantity: share.perUnitCost != null ? '1' : null, unit: share.unit ?? 'unit not given', cost: share.perUnitCost, kg: share.perUnitKg, massKg: null,
     price: null, factor: null, notCounted: share.why ? [share.why] : [], questions: [],
+    // On screen each per-unit figure is rounded once, to 6 places, and the tie is said to be worked on the unrounded
+    // figure; the product report (an export) cites the unrounded figures (traceExact).
     trace: share.perUnitCost != null
-      ? `${dollars(share.cost)} / ${made} = $${share.perUnitCost}; ${kgShown} kg / ${made} = ${share.perUnitKg} kg`
+      ? `${dollars(share.cost)} / ${made} = $${six(share.perUnitCost)}; ${kgShown} kg / ${made} = ${six(share.perUnitKg ?? '0')} kg (each to 6 places; worked on the unrounded figures, times the ${grouped(new Decimal(share.units).toFixed())} made they give the site's share to the cent and the gram)`
       : `${dollars(share.cost)} and ${kgShown} kg for the ${made}, not divided: ${share.why}`,
+    traceExact: share.perUnitCost != null
+      ? `${dollars(share.cost)} / ${made} = $${share.perUnitCost}; ${kgShown} kg / ${made} = ${share.perUnitKg} kg`
+      : undefined,
   }
   // Its seq only orders it after the recipe's own steps; it is never shown (unnumbered).
   const operation = { operationId, seq: 9999, unnumbered: true as const, name: `Share of the site's energy, ${share.year}`, group: 'Site', cost: share.perUnitCost ?? '0', kg: share.perUnitKg ?? '0', inputs: [input] }
