@@ -28,6 +28,7 @@ import { draftFrom } from '@/lib/books/read-invoice'
 import { setUpBooks } from '@/lib/ledger/setup'
 import { FacilityPatch } from '@/lib/ledger/sites'
 import { addHours, addJob } from '@/lib/costing/jobs'
+import { latestShares, runShares } from './shares'
 import { addManifest, CONTAINER_TYPES, MANIFEST_UNITS } from '@/lib/ledger/manifests'
 import { fiscalYearOf, openFiscalYear } from '@/lib/ledger/books'
 import { facilityInventory, runEmissions, runFacilityYears } from '@/lib/carbon/emissions'
@@ -503,6 +504,32 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
     }
     products.push(p)
     meta.products.set(key, { itemId, revision: Number(r.revision), scenarioId: scenario ? Number(scenario.scenario_id) : null, ...latest.meta })
+  }
+
+  // LNK-1, LNK-2: the year's production (the jobs that say what they made) and the shares run's rows; each product its
+  // share, per unit only when the unit is known.
+  if (period.year != null) {
+    const madeRows = await q(conn, `SELECT made_name, quantity::text AS quantity, unit, source_row FROM jobs WHERE org_id = ? AND made_name IS NOT NULL AND quantity IS NOT NULL AND extract(year FROM opened_on) = ? ORDER BY job_id`, [orgId, period.year])
+    if (madeRows.length) site = { ...site, made: madeRows.map((r) => ({ name: String(r.made_name), quantity: String(Number(r.quantity)), unit: r.unit == null ? null : String(r.unit), year: period.year!, row: r.source_row ?? null })) }
+    const shares = await latestShares(conn as any, orgId, period.year)
+    if (shares.length) {
+      site = { ...site, shares }
+      for (const p of products) {
+        const itemId = meta.products.get(p.id)?.itemId
+        const s = shares.find((x) => x.lines.some((l) => l.itemId != null && l.itemId === itemId))
+        const l = s?.lines.find((x) => x.itemId === itemId)
+        if (!s || !l) continue
+        const units = new Decimal(l.keyQuantity ?? 0)
+        const known = l.keyUnit != null && units.gt(0)
+        p.siteShare = {
+          year: period.year, place: s.placeName, cost: l.cost, kg: l.kg, units: units.toFixed(), unit: l.keyUnit,
+          perUnitCost: known ? new Decimal(l.cost).div(units).toDecimalPlaces(10).toFixed() : null,
+          perUnitKg: known ? new Decimal(l.kg).div(units).toDecimalPlaces(10).toFixed() : null,
+          why: known ? null : `the records give no unit for the ${units.toNumber().toLocaleString('en-US')} made, so its share of the site's bills is not divided per unit`,
+          billsCost: s.billsCost, billsKg: s.billsKg,
+        }
+      }
+    }
   }
 
   // Plan statuses: the initiatives' (V2's), keyed back to the plan's option ids (itac-<number>) for the site's plant.
@@ -1114,6 +1141,29 @@ async function updateProduct(conn: Conn, orgId: number, userId: number, b: Produ
 }
 
 /** The facility initiatives hang on: the company's first site (V2's own "Main site" when it has none). */
+/**
+ * Where a job was made (S10, S11): the line a record names, when the site has a place of that name, else the site's own
+ * place (each facility has one, migrate-249). Line depth on screen waits for a plant with sub-meters (trim 3).
+ */
+async function placeOf(conn: Conn, orgId: number, line: string | null): Promise<{ facility: number; place: number }> {
+  const facility = await firstFacility(conn, orgId)
+  if (line) {
+    const [c] = await q(conn, `SELECT cost_center_id FROM cost_centers WHERE org_id = ? AND facility_id = ? AND center_name = ? AND place_kind <> 'site'`, [orgId, facility, line.slice(0, 160)])
+    if (c) return { facility, place: Number(c.cost_center_id) }
+  }
+  const [s] = await q(conn, `SELECT cost_center_id FROM cost_centers WHERE org_id = ? AND facility_id = ? AND place_kind = 'site'`, [orgId, facility])
+  return { facility, place: Number(s.cost_center_id) }
+}
+
+/** The row a job came from as a person sees it: a workbook tab's line names its file already, a file's line does not. */
+const rowOf = (file: string, ref: string) => (ref.startsWith(file) ? ref : `${file}, ${ref}`).slice(0, 255)
+
+/** The company's product of a name, when it has one (a job finds its product by what the record calls it). */
+async function madeItem(conn: Conn, orgId: number, name: string): Promise<number | null> {
+  const [p] = await q(conn, `SELECT p.item_id FROM products p WHERE p.org_id = ? AND p.product_name = ? ORDER BY p.item_id LIMIT 1`, [orgId, name.slice(0, 200)])
+  return p ? Number(p.item_id) : null
+}
+
 async function firstFacility(conn: Conn, orgId: number): Promise<number> {
   await seedSite(conn as any, orgId)
   const [f] = await q(conn, `SELECT facility_id FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
@@ -1260,9 +1310,12 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
   // Records into Books (P2 step 3b): a stated export of manufacturing orders makes V2's jobs (confirmed and done ones; a
   // draft order is not a job yet), and a time log that names its order makes V2's job hours at its work centre (the
   // productive ones; a centre's time with no order stays as the reading's evidence). Once per file, by order number.
+  // LNK-2 (S11): a production log's rows are jobs too, and every job says what it made (its product by name, the item
+  // once the company has it), where (the site, or the line the row names), when, and the file row it came from.
+  let made = false
   for (const f of after.files) {
     const kind = String(f.result.kind.value)
-    if ((kind !== 'production_orders' && kind !== 'work_center_time') || fileState(f) !== 'stated') continue
+    if ((kind !== 'production_orders' && kind !== 'work_center_time' && kind !== 'production_log') || fileState(f) !== 'stated') continue
     const known = meta.files.get(f.id)
     if (!known || known.ledger) continue
     const [d] = await q(conn, `SELECT posted_id FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
@@ -1271,17 +1324,38 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
     await ensureLines(conn, orgId, known.draftId, f)
     for (const l of f.result.read.lines) {
       const x = l.fields as Record<string, unknown>
-      if (kind === 'production_orders') {
+      if (kind === 'production_log') {
+        const name = String(x.product ?? '').trim()
+        const qty = Number(x.quantity)
+        if (!name || !(qty > 0)) continue
+        const when = String(x.year ?? x.period_start ?? day)
+        const number = `${name.slice(0, 30)} ${when}`.slice(0, 40)
+        const [had] = await q(conn, `SELECT job_id FROM jobs WHERE org_id = ? AND job_number = ?`, [orgId, number])
+        const where = await placeOf(conn, orgId, x.place ? String(x.place) : null)
+        const id = had ? Number(had.job_id) : await addJob(conn as any, orgId, {
+          job_number: number, description: `${name}: ${qty} made${x.unit ? ` (${x.unit})` : ', no unit given'}${x.year ? `, the year ${x.year} (no dates)` : ''}`.slice(0, 255),
+          quantity: qty, unit: x.unit ? String(x.unit).slice(0, 20) : null, opened_on: String(x.period_start ?? day).slice(0, 10),
+          closed_on: x.period_end ? String(x.period_end).slice(0, 10) : null, item_id: await madeItem(conn, orgId, name), made_name: name.slice(0, 200),
+          facility_id: where.facility, cost_center_id: where.place, document_id: known.documentId, source_row: rowOf(f.name, l.ref),
+        })
+        first ??= id
+        made = true
+      } else if (kind === 'production_orders') {
         const state = String(x.state ?? '').trim().toLowerCase()
         if (!x.reference || state === 'draft' || state === 'cancelled') continue
         const number = String(x.reference).slice(0, 40)
         const [had] = await q(conn, `SELECT job_id FROM jobs WHERE org_id = ? AND job_number = ?`, [orgId, number])
         const qty = Number(x.quantity)
+        const name = x.product ? String(x.product).trim() : null
+        const where = await placeOf(conn, orgId, null)
         const id = had ? Number(had.job_id) : await addJob(conn as any, orgId, {
           job_number: number, description: `${x.product ?? 'an order'} (${x.state ?? 'state not given'} in ${f.name}, ${l.ref})`.slice(0, 255),
           quantity: qty > 0 ? qty : null, unit: qty > 0 ? 'units' : null, opened_on: String(x.start ?? '').slice(0, 10) || day,
+          ...(name ? { item_id: await madeItem(conn, orgId, name), made_name: name.slice(0, 200) } : {}),
+          facility_id: where.facility, cost_center_id: where.place, document_id: known.documentId, source_row: rowOf(f.name, l.ref),
         })
         first ??= id
+        made = true
       } else {
         if (!x.work_order || String(x.category ?? '').toLowerCase() !== 'productive' || !(Number(x.minutes) > 0)) continue
         const [job] = await q(conn, `SELECT job_id FROM jobs WHERE org_id = ? AND job_number = ?`, [orgId, String(x.work_order).split(' - ')[0].trim().slice(0, 40)])
@@ -1360,6 +1434,103 @@ async function postEffect(conn: Conn, orgId: number, facility: number, kind: str
   }
   const effect = { bills: ids.length, quantity: l?.qty ?? null, unit, service: kind, from: b?.ss ?? b?.d0 ?? null, to: b?.se ?? b?.d1 ?? null, site: String(f?.facility_name ?? 'the site'), region: f?.region_code ?? null, scope, byYear }
   return { ...effect, said: effectWords(effect) }
+}
+
+/** A unit as a meter keeps it ("kWh", "MMBtu", "therm", "gal"), from the words a log writes it in. */
+function meterUnit(u: string | null | undefined): string | null {
+  const w = String(u ?? '').trim()
+  if (!w) return null
+  const k = w.toLowerCase().replace(/[^a-z0-9]+/g, '')
+  return ({ kwh: 'kWh', mwh: 'MWh', mmbtu: 'MMBtu', therm: 'therm', therms: 'therm', ccf: 'ccf', mcf: 'Mcf', dth: 'Dth', gal: 'gal', gallon: 'gal', gallons: 'gal', kbtu: 'kBtu' } as Record<string, string>)[k] ?? w.slice(0, 20)
+}
+
+/**
+ * SITE-1: a log whose rows each name what they are for (a year's statement: electricity used, demand, fees, natural
+ * gas, LPG; a diesel delivery read as fuel oil No. 2). One bill per service and period, on that service's meter at the
+ * site, its rows as the bill's lines (charge, quantity, cost), each traced to its row. A row the books refuse is listed;
+ * the others post. Each year the bills reach then runs its emissions, and what changed is said per service.
+ */
+async function postStatement(conn: Conn, orgId: number, userId: number, file: any, known: { draftId: number; documentId: number | null }, body: any) {
+  const facility = await firstFacility(conn, orgId)
+  const ledger = await keepsLedger(conn as any, orgId)
+  const amountOf = (x: unknown) => (x == null || x === '' ? null : String(x))
+  const header = (role: string) => Object.entries((file.result as any).roles ?? {}).find(([, p]: any) => (p?.value ?? p) === role)?.[0]
+  type Group = { kind: string; said: string; x: Record<string, any>; lines: any[]; refs: string[]; unit: string | null }
+  const groups = new Map<string, Group>()
+  const refused: string[] = []
+  for (const l of file.result.read.lines as Array<{ ref: string; fields: Record<string, any> }>) {
+    const x = l.fields
+    if (!x.service_kind) { refused.push(`${l.ref}: what the row is for was not read`); continue }
+    if (!x.bill_date) { refused.push(`${l.ref}: no bill date was read`); continue }
+    const amount = amountOf(x.amount)
+    if (amount == null) { refused.push(`${l.ref}: no cost was read`); continue }
+    const key = [x.service_kind, x.bill_date, x.period_start ?? '', x.period_end ?? '', x.vendor ?? '', x.bill_number ?? ''].join('|')
+    const g = groups.get(key) ?? { kind: String(x.service_kind), said: String(x.service_said ?? x.service_kind), x, lines: [], refs: [], unit: null }
+    const q1 = x.quantity != null ? Number(x.quantity) : null
+    const unit = meterUnit(x.unit)
+    // The row's own words, without brackets (Site reads a line's description up to its first bracket as its column).
+    const words = String(x.service_said ?? x.service_kind).replace(/\s*\(([^)]*)\)/g, ', $1').slice(0, 300)
+    const col = header('service')
+    const description = `${words}${col ? `, column "${col}"` : ''} (${l.ref})`.slice(0, 500)
+    if (x.charge === 'demand') g.lines.push({ charge_type: 'demand', amount, quantity: q1, unit: q1 != null ? (/kw.?month/i.test(String(x.unit ?? '')) ? 'kW-month' : unit ?? 'kW') : null, description })
+    else if (x.charge === 'fee') g.lines.push({ charge_type: 'fee', amount, description })
+    else {
+      g.lines.push({ charge_type: 'energy', amount, quantity: q1, unit: q1 != null ? unit : null, description })
+      if (q1 != null && unit && !g.unit) g.unit = unit
+      if (x.charge === 'energy' && x.service_kind === 'electricity' && !g.said.startsWith('electricity')) g.said = 'electricity'
+    }
+    g.refs.push(l.ref)
+    groups.set(key, g)
+  }
+  // A service whose rows carry no quantity (its fees alone) takes the unit its energy reads in elsewhere in the file.
+  const unitOf = new Map<string, string>()
+  for (const g of groups.values()) if (g.unit && !unitOf.has(g.kind)) unitOf.set(g.kind, g.unit)
+  const vendors = new Map<string, number>()
+  const vendorId = async (name: string) => {
+    if (!vendors.has(name)) {
+      const [v] = await q(conn, `SELECT vendor_id FROM vendors WHERE org_id = ? AND vendor_name = ?`, [orgId, name])
+      vendors.set(name, v ? Number(v.vendor_id) : Number((await addParty(conn as any, orgId, 'vendor', { name })).id))
+    }
+    return vendors.get(name)!
+  }
+  const posted: number[] = []
+  const byKind = new Map<string, { unit: string; ids: number[] }>()
+  for (const g of groups.values()) {
+    const unit = g.unit ?? unitOf.get(g.kind) ?? null
+    if (!unit) { refused.push(`${g.refs.join(', ')}: no quantity with a unit for ${g.said}, so no meter to put it on`); continue }
+    const vendor = String(g.x.vendor ?? body?.vendor ?? '').trim().slice(0, 200)
+    if (!vendor) throw new WorkspaceError(`${file.name} names no utility or supplier: say who the bills are from (a name)`)
+    const [m] = await q(conn, `SELECT meter_id FROM meters WHERE org_id = ? AND facility_id = ? AND service_kind = ? AND unit = ?`, [orgId, facility, g.kind, unit])
+    const meterId = m ? Number(m.meter_id) : await ins(conn, `INSERT INTO meters (org_id, facility_id, service_kind, unit) VALUES (?, ?, ?, ?)`, [orgId, facility, g.kind.slice(0, 40), unit.slice(0, 20)])
+    const vid = await vendorId(vendor)
+    const when = g.x.year ? String(g.x.year) : String(g.x.bill_date)
+    const memo = g.x.year
+      ? `${file.name}, ${g.refs.join(', ')}: ${g.x.year}'s total as the file states it; it gives the year and no dates, so it is counted 1 January to 31 December ${g.x.year}`
+      : `${file.name}, ${g.refs.join(', ')}`
+    await conn.query('SAVEPOINT bill_row')
+    try {
+      if (ledger) await openFiscalYear(conn as any, orgId, await fiscalYearOf(conn as any, orgId, new Date(`${g.x.bill_date}T12:00:00Z`)))
+      const id = await enterUtilityBill(conn as any, orgId, userId, {
+        vendor_id: vid, meter_id: meterId, bill_number: String(g.x.bill_number ?? `${g.said} ${when}`).slice(0, 60), bill_date: g.x.bill_date,
+        ...(g.x.period_start && g.x.period_end ? { service_start: g.x.period_start, service_end: g.x.period_end } : {}),
+        document_id: known.documentId, memo: memo.slice(0, 500), lines: g.lines,
+      }, { ledger })
+      await conn.query('RELEASE SAVEPOINT bill_row')
+      posted.push(id)
+      const k = byKind.get(g.kind) ?? { unit, ids: [] }
+      k.ids.push(id); byKind.set(g.kind, k)
+    } catch (e) {
+      await conn.query('ROLLBACK TO SAVEPOINT bill_row')
+      refused.push(`${g.refs.join(', ')}: ${(e as Error).message}`)
+    }
+  }
+  if (!posted.length) throw new WorkspaceError(`no bill in ${file.name} could be posted: ${refused.slice(0, 3).join('; ')}`)
+  await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [posted[0], orgId, known.draftId])
+  const years = await billYears(conn as any, orgId, posted)
+  for (const y of years) await runEmissions(conn as any, orgId, userId, { period_from: `${y}-01-01`, period_to: `${y}-12-31` })
+  const effects = [] as Array<Awaited<ReturnType<typeof postEffect>>>
+  for (const [kind, k] of byKind) effects.push(await postEffect(conn, orgId, facility, kind, k.unit, k.ids, await billYears(conn as any, orgId, k.ids)))
+  return { postedId: posted[0], becomes: 'utility_bill', posted: posted.length, refused, effect: { ...effects[0], said: effects.map((e) => e.said).join(' ') }, effects }
 }
 
 const MONTH_WORDS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -1493,6 +1664,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         if (done?.posted_id != null) throw new WorkspaceError(`${file.name} is in the books already`)
         if (file.result.status === 'held') throw new WorkspaceError(`${file.name} is waiting for its columns to be confirmed`)
         await ensureLines(conn, orgId, known.draftId, file)
+        if (file.result.read.lines.some((l) => (l.fields as any).service_kind)) return await postStatement(conn, orgId, userId, file, known, body)
         const kind = String(body?.meter?.service_kind ?? '').trim()
         const stated = String(file.result.read.values.unit ?? '')
         const unit = String(body?.meter?.unit ?? (stated && stated !== 'per row' ? stated : '')).trim()
@@ -1594,5 +1766,8 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
   const out = await handle({ ws, store: sqlStore(conn, orgId, userId), orgId, books }, req)
   if (out.status >= 400) throw new WorkspaceRollback(out)
   if (out.changed) await persistWorkspace(conn, orgId, userId, before, ws, meta)
+  // LNK-1: after anything that may change a year's bills, production or products, its shares run again (a run is
+  // written only for a place whose shares changed; a company with no production in its records runs nothing).
+  if (req.method !== 'GET') await runShares(conn as any, orgId, userId)
   return out
 }

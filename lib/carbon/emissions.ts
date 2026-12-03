@@ -205,7 +205,7 @@ export async function factors(conn: Conn, orgId: number): Promise<Factor[]> {
 }
 
 /** A quantity as the factor's unit: the same unit, a unit by definition, or by the fuel's EPA heat content. Null when none applies. */
-function inFactorUnit(qty: Money, unit: string, f: Factor): Money | null {
+export function inFactorUnit(qty: Money, unit: string, f: Factor): Money | null {
   if (unit === f.unit) return qty
   const d = DEFINED_UNITS[unit]
   if (d && d.to === f.unit) return qty.times(money(d.factor)!)
@@ -372,6 +372,12 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
     }
     const wanted = new Set<string>()
     const notCounted: { qty: Money; reason: string } = { qty: money(0)!, reason: '' }
+    // Stage 4 gate: a line's carbon is rounded once, not once a month. Each month's kg is the line's running quantity
+    // through that month at the factor, rounded, less the same through the month before, so a line's months add up to
+    // its whole quantity x factor to the gram (TT0355's 6,520 MMBtu of gas over twelve months: 346,305.236 kg, not .238).
+    const through = new Map<string, Money>()
+    let running = money(0)!
+    for (const x of l.months) { running = running.plus(money(x.quantity ?? '0')!); through.set(x.month, running) }
     for (const p of l.months.filter((x) => range(x.month))) {
       wanted.add(p.month)
       const done = mine.get(p.month)
@@ -394,7 +400,9 @@ export async function runEmissions(conn: Conn, orgId: number, userId: number, b:
         takeBack(l, p.month, done, `Bill ${l.bill_number} line ${l.line_no}, ${p.month}, ${why}`)
         reposted.push({ source_line_id: l.journal_line_id, bill_line_id: l.bill_line_id, month: p.month, bill_number: l.bill_number, line_no: l.line_no, was_kg: String(done.kg_co2e), was_factor_id: Number(done.factor_id) })
       }
-      const kg = qty.times(got.factor.per_unit).toDecimalPlaces(3).times(l.credit ? -1 : 1)
+      const upTo = through.get(p.month)!, before = upTo.minus(money(p.quantity!)!)
+      const kgAt = (q: Money) => got.qtyFactor(q).times(got.factor.per_unit).toDecimalPlaces(3)
+      const kg = kgAt(upTo).minus(kgAt(before)).times(l.credit ? -1 : 1)
       const memo = `${activity}, bill ${l.bill_number} line ${l.line_no}, ${p.month} (${p.days} of ${p.of} days): ${p.quantity} ${l.unit} x ${toDb(got.factor.per_unit, 8)} kg CO2e/${got.factor.unit} (${got.factor.source}; ${GWP_AR6.source})`
       postings.push({ line: l, month: p.month, factor: got.factor, activity, qty, kg, memo: memo.slice(0, 500) })
     }

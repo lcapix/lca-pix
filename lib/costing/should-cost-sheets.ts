@@ -106,7 +106,7 @@ async function resolve(conn: Conn, orgId: number, asOf: string, l: Body['lines']
       return { price: r.loaded, source: `BLS OEWS May 2025 national mean, ${o.title} (${p.occupation_code}), $${r.wage}/h, loaded by ${ECEC_MANUFACTURING_2026_06.source} (${r.burden})` }
     }
     case 'activity': {
-      const [run] = await rowsOf(conn, `SELECT run_id, basis, period_from::text AS f, period_to::text AS t, result FROM allocation_runs WHERE run_id = ? AND org_id = ?`, [p.run_id, orgId])
+      const [run] = await rowsOf(conn, `SELECT run_id, basis, period_from::text AS f, period_to::text AS t, result FROM allocation_runs WHERE run_id = ? AND org_id = ? AND basis <> 'both'`, [p.run_id, orgId])
       if (!run) throw new BooksError(`${l.name}: allocation run ${p.run_id} is not in these books.`)
       const result = typeof run.result === 'string' ? JSON.parse(run.result) : run.result
       const rate = ((result.activity_rates ?? []) as any[]).find((r) => Number(r.cost_center_id) === p.cost_center_id && r.rate !== undefined)

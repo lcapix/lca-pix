@@ -74,11 +74,19 @@ export const JobBody = z
     quantity: z.number().positive().nullable().optional(),
     unit: z.string().trim().min(1).max(20).nullable().optional(),
     opened_on: date,
+    /** S11 (LNK-2): production activity. The period's last day closes it (a year's production is done). */
+    closed_on: date.nullable().optional(),
+    item_id: id.nullable().optional(),
+    made_name: z.string().trim().min(1).max(200).nullable().optional(),
+    cost_center_id: id.nullable().optional(),
+    document_id: id.nullable().optional(),
+    source_row: z.string().trim().min(1).max(255).nullable().optional(),
   })
   .strict()
 
 export async function addJob(conn: Conn, orgId: number, b: z.infer<typeof JobBody>): Promise<number> {
-  if ((b.quantity == null) !== (b.unit == null)) throw new BooksError("A job's quantity comes with its unit.")
+  // S11: a record may state a quantity with no unit (ITAC GT1003's production level); a unit still needs a quantity.
+  if (b.unit != null && b.quantity == null) throw new BooksError("A job's unit comes with its quantity.")
   let facility = b.facility_id ?? null
   if (facility === null) {
     const [f] = await rowsOf(
@@ -90,8 +98,10 @@ export async function addJob(conn: Conn, orgId: number, b: z.infer<typeof JobBod
     facility = Number(f.facility_id)
   }
   const [r] = await conn.query(
-    `INSERT INTO jobs (org_id, facility_id, customer_id, job_number, description, quantity, unit, opened_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, facility, b.customer_id ?? null, b.job_number, b.description ?? null, b.quantity ?? null, b.unit ?? null, b.opened_on],
+    `INSERT INTO jobs (org_id, facility_id, customer_id, job_number, description, quantity, unit, opened_on, status, closed_on, item_id, made_name, cost_center_id, document_id, source_row)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [orgId, facility, b.customer_id ?? null, b.job_number, b.description ?? null, b.quantity ?? null, b.unit ?? null, b.opened_on, b.closed_on ? 'closed' : 'open', b.closed_on ?? null,
+      b.item_id ?? null, b.made_name ?? null, b.cost_center_id ?? null, b.document_id ?? null, b.source_row ?? null],
   )
   return Number((r as any).insertId)
 }
@@ -280,7 +290,7 @@ interface RunRate {
 }
 
 async function costRun(conn: Conn, orgId: number, runId: number) {
-  const [r] = await rowsOf(conn, `SELECT run_id, basis, period_from::text AS period_from, period_to::text AS period_to, result FROM allocation_runs WHERE run_id = ? AND org_id = ?`, [runId, orgId])
+  const [r] = await rowsOf(conn, `SELECT run_id, basis, period_from::text AS period_from, period_to::text AS period_to, result FROM allocation_runs WHERE run_id = ? AND org_id = ? AND basis <> 'both'`, [runId, orgId])
   if (!r) return null
   const result = typeof r.result === 'string' ? JSON.parse(r.result) : r.result
   const rates: RunRate[] = ((result.activity_rates ?? []) as any[]).filter((x) => x.rate !== undefined && !x.error)

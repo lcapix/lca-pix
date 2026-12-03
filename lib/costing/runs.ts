@@ -188,11 +188,13 @@ export async function runAllocation(conn: Conn, orgId: number, userId: number, b
   return { run_id: Number((res as any).insertId), basis, period_from: body.period_from, period_to: body.period_to, reconciled, ...stored }
 }
 
+// The cost and carbon runs of the allocation rules; a site's shares run (basis 'both', its lines as rows, S13) is read
+// by lib/workspace/shares.ts and has no result of this shape.
 export async function listRuns(conn: Conn, orgId: number) {
   const rows = await rowsOf(
     conn,
     `SELECT run_id, basis, period_from::text AS period_from, period_to::text AS period_to, reconciled, run_at, result FROM allocation_runs
-      WHERE org_id = ? ORDER BY run_at DESC, run_id DESC LIMIT 100`,
+      WHERE org_id = ? AND basis <> 'both' ORDER BY run_at DESC, run_id DESC LIMIT 100`,
     [orgId],
   )
   return rows.map((r) => ({ ...r, run_id: Number(r.run_id), reconciled: r.reconciled === true || Number(r.reconciled) === 1 }))

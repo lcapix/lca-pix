@@ -141,7 +141,8 @@ export const NO_FORECAST = 'The forecast is made from the books kept in LCAPIX, 
 export function summary(ws: Workspace) {
   return {
     company: ws.company, files: ws.files.map((f) => fileRow(f, productNames(ws), ws)), products: productRows(ws),
-    site: ws.site.record ? { plant: ws.site.record.plant.id, year: ws.site.year ?? null, file: ws.site.itacFile ?? null } : null,
+    // LNK-2: what the site's records say it made, so Products offers to build those (each gets its share of the energy).
+    site: ws.site.record ? { plant: ws.site.record.plant.id, year: ws.site.year ?? null, file: ws.site.itacFile ?? null, made: [...new Set((ws.site.made ?? []).map((m) => m.name))] } : null,
     // INT-1: every file that waits on the person, a bill held for approval included.
     needsYou: ws.files.filter((f) => fileStage(ws, f).stage === 'needs you').length,
     period: ws.period ?? null,
@@ -280,7 +281,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       if (from === 'parts-list') { const p = productFromPartsList(ws, { listFileId: String(body.listFileId), specsFileId: body.specsFileId ? String(body.specsFileId) : undefined, name: String(body.name || 'New product') }); return ok({ products: [productRow(ws, p.id)] }, true) }
       if (from === 'odoo') { const ps = productsFromOdoo(ws, body); return ok({ products: productRows(ws, ps) }, true) }
       if (from === 'blank') { const p = newProduct(ws, { name: String(body.name || 'New product') }); return ok({ products: [productRow(ws, p.id)] }, true) }
-      if (from === 'site') { const p = productFromSite(ws); return ok({ products: [productRow(ws, p.id)] }, true) }
+      if (from === 'site') { const ps = productFromSite(ws); return ok({ products: productRows(ws, ps) }, true) }
       if (from === 'sap') { const ps = productsFromSap(ws, { files: (body.files ?? []).map(String) }); return ok({ products: productRows(ws, ps) }, true) }
       return fail(400, 'from is parts-list, odoo, sap, blank or site')
     }

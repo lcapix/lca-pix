@@ -259,6 +259,7 @@ describe('schema after the baseline and every migration', () => {
     // migrate-215 (forecast): an approved operating budget revision and its lines never change.
     // migrate-233 (product model): one price per item and unit and one recipe version per item in force on a
     // day; a product run never changes; a stock move names only a stocked item.
+    // migrate-249 (places): a facility gets its site place; a place's parent is filled in and never makes a loop.
     expect(triggers.filter((r) => r.fn !== 'set_updated_at').map((r) => `${r.t}: ${r.fn}`)).toEqual([
       'account: lcapix_account_org',
       'asset_usage: lcapix_usage_window',
@@ -270,7 +271,9 @@ describe('schema after the baseline and every migration', () => {
       'bills: lcapix_void_only',
       'books_events: lcapix_books_event_append_only',
       'center_capacity: lcapix_capacity_window',
+      'cost_centers: lcapix_place_parent',
       'facilities: lcapix_facility_event',
+      'facilities: lcapix_site_place',
       'fiscal_periods: lcapix_period_close_rules',
       'fiscal_periods: lcapix_period_event',
       'fiscal_periods: lcapix_period_no_overlap',
@@ -345,6 +348,7 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_period_close_rules',
       'lcapix_period_event',
       'lcapix_period_no_overlap',
+      'lcapix_place_parent',
       'lcapix_price_window',
       'lcapix_project_org',
       'lcapix_rate_window',
@@ -352,6 +356,7 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_run_frozen',
       'lcapix_settings_event',
       'lcapix_settings_lock',
+      'lcapix_site_place',
       'lcapix_stock_move_guard',
       'lcapix_tax_window',
       'lcapix_usage_window',
