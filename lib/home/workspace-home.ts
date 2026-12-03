@@ -78,17 +78,25 @@ export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
       const units = p.unitsPerYear ?? made?.units ?? null
       const unit = made ? (made.unitWords ?? 'unit not given') : unitWords(a.unit)
       const yearKg = kg != null && units ? D(kg).times(units) : made ? D(made.kg) : null
-      return { id: p.id, name: p.name, unit, kg, cost, units, yearKg: yearKg?.toFixed() ?? null, yearT: yearKg ? yearKg.div(1000).toFixed(3) : null, verdict: g.verdict, said: g.said }
+      // Carried whole (no unit in the records): the per-unit check has nothing to say about the year's figure shown here.
+      const whole = p.siteShare?.why && kg == null && cost == null
+      const said = whole ? `No figure per unit: ${p.siteShare!.why}. The year's figure is its whole share of the site.` : g.said
+      return { id: p.id, name: p.name, unit, kg, cost, units, yearKg: yearKg?.toFixed() ?? null, yearT: yearKg ? yearKg.div(1000).toFixed(3) : null, verdict: whole ? ('warns' as const) : g.verdict, said }
     } catch (e) {
       return { id: p.id, name: p.name, unit: null, kg: null, cost: null, units: null, yearKg: null, yearT: null, verdict: 'fails' as const, said: (e as Error).message }
     }
   })
   const byYear = products.some((p) => p.yearKg != null)
   products.sort((a, b) => (byYear ? D(b.yearKg ?? -1).comparedTo(a.yearKg ?? -1) : D(b.kg ?? -1).comparedTo(a.kg ?? -1)) || a.name.localeCompare(b.name))
+  // Site names sales and production as one gap while the sales value is missing; once units made are in (the products
+  // above read them), only the sales are missing, and the costs per unit are already shown.
+  const made = [...run.values()].filter((l) => Number(l.units) > 0)
+  const gap = (what: string, why: string): [string, string] =>
+    what === 'Sales and production' && made.length ? ['Sales', `energy as a share of sales (units made are in: ${made.map((l) => `${Number(l.units).toLocaleString('en-US')} ${l.product}`).join(', ')})`] : [what, why]
   // What is missing: the site's coverage gaps and the checks that warn or fail, then the files that wait.
   const missing: HomeMissing[] = [
     ...site.check.findings.filter((f) => f.verdict !== 'passes').map((f) => ({ what: f.short, why: f.said, where: '/w/site', place: 'Site' })),
-    ...site.coverage.filter((c) => c.status !== 'yes' && !/day by day/.test(c.what)).map((c) => ({ what: c.what, why: [c.from, c.blocks].filter(Boolean).join(': '), where: /Carbon of/.test(c.what) ? '/w/site' : '/w/records', place: /Carbon of/.test(c.what) ? 'Site' : 'Records' })),
+    ...site.coverage.filter((c) => c.status !== 'yes' && !/day by day/.test(c.what)).map((c) => gap(c.what, [c.from, c.blocks].filter(Boolean).join(': '))).map(([what, why]) => ({ what, why, where: /Carbon of/.test(what) ? '/w/site' : '/w/records', place: /Carbon of/.test(what) ? 'Site' : 'Records' })),
     ...(s3 && s3.leftOut ? [{ what: `Scope 3: ${s3.leftOut} of 15 categories left out`, why: 'each with its reason in the retailer and CDP pack', where: '/w/reports', place: 'Reports' }] : []),
     ...waitingLine,
   ]

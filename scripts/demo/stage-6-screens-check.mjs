@@ -18,9 +18,9 @@ const OUT = path.resolve(arg('out', 'stage-6-screens-out'))
 const ENV_FILE = path.resolve(arg('env', '.env.stage6-screens.local'))
 const PREFIX = arg('prefix', 'STAGE_3')
 // --plant TT0355 (or GT1003): with no sign-in in the env file yet, sign up a new company on the screen and drop the
-// plant's two real ITAC files (corpus/itac) on Records; the steps that belong to Stage 4's and Stage 5's screens (confirm
-// the tabs, post the energy, name the grid region, build the product from the site, put the cuts in the plan, accept
-// some) go through the app's own API with the signed-in person's token. Then Home and the pack are read as below.
+// plant's two real ITAC files (corpus/itac) on Records after the site step (NC, SERC Virginia/Carolina); the steps that
+// belong to Stage 4's and Stage 5's screens (confirm the tabs, post the energy, build the product from the site, put the
+// cuts in the plan, accept some) go through the app's own API with the signed-in person's token. Then Home and the pack are read as below.
 const PLANT = arg('plant', null)
 const ACCEPT = (arg('accept', '') || '').split(',').filter(Boolean).map(Number)
 const CORPUS = path.resolve(arg('corpus', path.join(process.cwd(), '..', 'corpus')))
@@ -79,13 +79,22 @@ async function makePlant() {
     const q = (await api('GET', `/files/${id}`)).result.asked.find((x) => x.code === 'confirm_columns')
     if (q) await api('POST', `/files/${id}/answers`, { answers: { confirm_columns: q.proposed } })
   }
+  // A new company's first screen is the site step, filled as a person fills it: the region comes before any bill.
   await go('/w/records')
+  const step = page.getByRole('region', { name: 'Where is your site?' })
+  if (await step.count()) {
+    await step.getByLabel('Site name').fill(`ITAC ${PLANT}`)
+    await step.getByLabel('State').selectOption({ label: 'North Carolina' })
+    await page.waitForTimeout(300)
+    await step.getByLabel('Grid region').selectOption('SRVC')
+    await step.getByRole('button', { name: 'Save the site' }).click()
+    await step.waitFor({ state: 'detached', timeout: 60000 })
+  }
   await page.locator('[data-testid=drop-input]').setInputFiles([records])
   const energy = await named(`${PLANT}-annual-records.xlsx › Energy.csv`)
   const production = await named(`${PLANT}-annual-records.xlsx › Production.csv`)
   await confirm(energy.id); await confirm(production.id)
   await api('POST', `/files/${energy.id}/post`, { vendor: 'Utility (the ITAC record does not name it)' })
-  await api('POST', '/site/facility', { region_code: 'SRVC' })
   await api('POST', '/products', { from: 'site' })
   await go('/w/records')
   await page.locator('[data-testid=drop-input]').setInputFiles([recs])

@@ -99,7 +99,7 @@ describe.skipIf(!existsSync(records('TT0355')) || !existsSync(recommendations('T
     // One product: a customer's share is what it bought x the product's kg per thousand feet; it needs the volumes.
     expect(p.cdp.allocations.rows).toEqual([])
     expect(p.cdp.allocations.needs).toEqual([expect.stringMatching(/^what each customer bought/)])
-    expect(p.cdp.allocations.basis).toEqual([`each customer's carbon from Carpet Underlay = what it bought x 8.598696 kg CO2e per ${THOUSAND_FEET} (the site's 1207.257 t over the 140,400 made)`])
+    expect(p.cdp.allocations.basis).toEqual([`each customer's carbon from Carpet Underlay = what it bought x 8.598696 kg CO2e per ${THOUSAND_FEET} (the site's 1,207.257 t over the 140,400 made)`])
     for (const f of ['html', 'csv']) expect((await call(ctx, 'GET', `/reports/pack?format=${f}`)).status).toBe(200)
 
     // Home: the same year, spend and carbon, the product with its unit as decoded.
@@ -107,6 +107,9 @@ describe.skipIf(!existsSync(records('TT0355')) || !existsSync(recommendations('T
     dump('gate-tt0355-home', home)
     expect([home.year, home.spend.energy, home.emissions.total]).toEqual([2026, '396500.00', '1207.257'])
     expect(home.products.rows.map((x: any) => [x.name, x.units, x.unit, x.yearT])).toEqual([['Carpet Underlay', '140400', THOUSAND_FEET, '1207.257']])
+    // What is missing: the sales value, not the production (140,400 made are in); scope 3 said, never "nothing".
+    expect(home.missing.map((m: any) => m.what)).toEqual(['Sales', 'Materials and purchases', 'Labour', 'Waste', 'Scope 3: 15 of 15 categories left out'])
+    expect(home.missing[0].why).toBe('energy as a share of sales (units made are in: 140,400 Carpet Underlay)')
 
     // TR-4 on Stage 4's rows: the product report counts the site's share with its carbon, per thousand feet as decoded.
     const id = home.products.rows[0].id
@@ -145,8 +148,13 @@ describe.skipIf(!existsSync(records('GT1003')) || !existsSync(recommendations('G
     dump('gate-gt1003-home', home)
     expect([home.spend.energy, home.emissions.total]).toEqual(['443074.00', '2216.677'])
     expect(home.products.rows.map((x: any) => [x.name, x.kg, x.unit, x.yearT])).toEqual([['Truck and Agriculture Rubber Mats', null, 'unit not given', '2216.677']])
-    // Answer 4: no per-unit figure, so no product report; it says why.
+    // Its check names the missing unit, not "no carbon counted" beside the year's tonnes; only the sales are missing.
+    expect([home.products.rows[0].verdict, home.products.rows[0].said]).toEqual(['warns', "No figure per unit: the records give no unit for the 141,003 made, so its share of the site's bills is not divided per unit. The year's figure is its whole share of the site."])
+    expect(home.missing[0]).toMatchObject({ what: 'Sales', why: 'energy as a share of sales (units made are in: 141,003 Truck and Agriculture Rubber Mats)' })
+    // The CDP figures read as the retailer's do: thousands grouped.
+    expect(p.cdp.figures.find((f: any) => f.name === 'Gross scope 1 emissions').value).toBe('1,500.373 metric tons CO2e')
+    // TR-4: no unit, so no per-unit report; it says why and where the year's whole share is.
     const r = await call(ctx, 'GET', `/reports/product/${home.products.rows[0].id}`)
-    expect([r.status, String((r.json as any).error)]).toEqual([400, expect.stringMatching(/No carbon counted/)])
+    expect([r.status, String((r.json as any).error)]).toEqual([400, "No per-unit report: the records give no unit for the 141,003 made, so its share of the site's bills is not divided per unit. Its whole share for 2026, 2,216.677 t CO2e, is on Home and in the retailer and CDP pack"])
   }, 300000)
 })

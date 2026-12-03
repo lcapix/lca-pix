@@ -307,6 +307,9 @@ export interface ReportStated { leftOut?: string; why?: string }
 /** Why a product report is not ready (TR-1): inputs left out with no share and why stated; null when it is ready. */
 export function reportNeeds(ws: Workspace, productId: string, stated: ReportStated = {}, asOf = today()): string | null {
   const p = productById(ws, productId), res = productAnswer(p, asOf).saved
+  // A product made at the site with no unit in the records: its share of the site's bills is carried whole, so there is
+  // no "per one" to report. Said first, with where the year's whole share is shown.
+  if (p.siteShare?.why) return `No per-unit report: ${p.siteShare.why}. Its whole share for ${p.siteShare.year}, ${new Decimal(p.siteShare.kg).div(1000).toFixed(3).replace(/^\d+/, (n) => Number(n).toLocaleString('en-US'))} t CO2e, is on Home and in the retailer and CDP pack`
   // CHK-1: a product whose verdict holds a figure back (the mass check fails; nothing counted, G3-3) has no number to
   // report: the report states both.
   const gate = productCheck(ws, p, res)

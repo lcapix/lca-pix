@@ -24,6 +24,8 @@ import { activityWords } from './words'
 
 const D = (x: Decimal.Value) => new Decimal(x)
 const T = (kg: Decimal.Value) => D(kg).div(1000).toFixed(3)
+/** A figure as words show it: the integer part grouped by thousands, the decimals as they are ("1500.373" to "1,500.373"). */
+const grouped = (x: string) => x.replace(/^(-?\d+)/, (n) => Number(n).toLocaleString('en-US'))
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 /** A note without its "not counted:" lead, for beside a value that already says "not counted". */
 const bare = (note: string | null) => (note ? note.replace(/^not counted(?: \([^)]*\))?:\s*/, '') : null)
@@ -180,9 +182,9 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
       figures: [
         { name: 'Reporting year', value: `1 January to 31 December ${year}` },
         { name: 'Boundary', value: `${siteName}: the sites whose utility bills are in the records${region ? `, on the ${regionWords(region)} grid` : ''}` },
-        { name: 'Gross scope 1 emissions', value: scope1.t ? `${scope1.t} metric tons CO2e` : 'not counted', why: bare(scope1.note) },
-        { name: 'Gross scope 2 emissions, location-based', value: scope2Location.t ? `${scope2Location.t} metric tons CO2e` : 'not counted', why: bare(scope2Location.note) },
-        { name: 'Gross scope 2 emissions, market-based', value: scope2Market.t ? `${scope2Market.t} metric tons ${scope2Market.gas}` : 'not counted', why: bare(scope2Market.note) },
+        { name: 'Gross scope 1 emissions', value: scope1.t ? `${grouped(scope1.t)} metric tons CO2e` : 'not counted', why: bare(scope1.note) },
+        { name: 'Gross scope 2 emissions, location-based', value: scope2Location.t ? `${grouped(scope2Location.t)} metric tons CO2e` : 'not counted', why: bare(scope2Location.note) },
+        { name: 'Gross scope 2 emissions, market-based', value: scope2Market.t ? `${grouped(scope2Market.t)} metric tons ${scope2Market.gas}` : 'not counted', why: bare(scope2Market.note) },
         { name: 'Scope 3', value: s3.said },
         { name: 'Standard and method', value: "GHG Protocol Corporate Standard; scope 2 both ways, as its Scope 2 Guidance asks; activity from the bills times published factors" },
         { name: 'Gases and warming potentials', value: `CO2, CH4 and N2O; ${GWP_AR6.source}${rest && scope2Market.counted ? '. Market-based scope 2 at the residual mix is CO2 only' : ''}` },
@@ -211,7 +213,7 @@ export function customerAllocations(ws: Workspace, site: ReturnType<typeof siteA
   }
   needs.push('what each customer bought in the year (a sales export: customer, product and quantity)')
   // What each customer's figure would be, per product, from the run (so the allocation is one multiplication away).
-  const basis = lines.filter((x) => x.perUnitKg != null).map((l) => `each customer's carbon from ${l.product} = what it bought x ${D(l.perUnitKg!).toDecimalPlaces(6).toFixed(6)} kg CO2e per ${l.unitWords ?? l.unit} (the site's ${T(l.kg)} t over the ${Number(l.units).toLocaleString('en-US')} made)`)
+  const basis = lines.filter((x) => x.perUnitKg != null).map((l) => `each customer's carbon from ${l.product} = what it bought x ${D(l.perUnitKg!).toDecimalPlaces(6).toFixed(6)} kg CO2e per ${l.unitWords ?? l.unit} (the site's ${grouped(T(l.kg))} t over the ${Number(l.units).toLocaleString('en-US')} made)`)
   return { rows: [], basis, needs }
 }
 
