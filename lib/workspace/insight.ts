@@ -66,19 +66,30 @@ export function factorQuality(f: FactorValue) {
   }
 }
 
-/** EXP-4: the share of a product's counted carbon on primary figures (the supplier rule), one decimal; null when none is counted. */
+/**
+ * EXP-4: the share of a product's counted carbon on primary figures, one decimal; null when none is counted. Primary is
+ * the company's own records (its share of the site's bills) and its suppliers' own figures (the supplier rule).
+ */
 export function primaryShare(res: ProductResult): string | null {
   const kg = D(res.kg)
-  return kg.gt(0) ? D(res.kgByRule.supplier ?? 0).div(kg).times(100).toFixed(1) : null
+  return kg.gt(0) ? D(res.kgByRule.supplier ?? 0).plus(res.kgFromSiteRecords ?? 0).div(kg).times(100).toFixed(1) : null
 }
+
+/** What a share of the site's bills rests on, in words. */
+const SITE_RECORDS = "the site's own records (its share of the site's energy bills, counted at published grid and fuel factors)"
 
 export function howSure(res: ProductResult) {
   const kg = D(res.kg)
   const shares = RULES.map((rule) => ({ rule, kg: D(res.kgByRule[rule] ?? 0).toFixed(4), share: kg.gt(0) ? D(res.kgByRule[rule] ?? 0).div(kg).times(100).toFixed(1) : null }))
   const primary = primaryShare(res)
   const secondary = shares.filter((x) => x.rule !== 'supplier' && Number(x.share) > 0)
+  const site = D(res.kgFromSiteRecords ?? 0), supplier = D(res.kgByRule.supplier ?? 0)
+  const rest = secondary.length ? `, ${secondary.map((x) => `${x.share}% on ${SECONDARY[x.rule]}s`).join(', ')}` : ''
+  // A share of the site's bills is named as the site's own records, never as an average.
   const sharesSaid = primary == null ? 'no carbon counted yet'
-    : `${primary}% of the counted carbon on primary figures (the company's own records, its suppliers' EPDs or footprints)${secondary.length ? `, ${secondary.map((x) => `${x.share}% on ${SECONDARY[x.rule]}s`).join(', ')}` : ''}`
+    : site.gt(0) && supplier.isZero() ? `${primary}% of the counted carbon on primary figures: ${SITE_RECORDS}${rest}`
+    : site.gt(0) ? `${primary}% of the counted carbon on primary figures: ${site.div(kg).times(100).toFixed(1)}% on ${SITE_RECORDS}, ${supplier.div(kg).times(100).toFixed(1)}% on its suppliers' EPDs or footprints${rest}`
+    : `${primary}% of the counted carbon on primary figures (the company's own records, its suppliers' EPDs or footprints)${rest}`
   const missing = notCountedAll(res)
   const missingMass = missing.reduce((a, m) => a.plus(m.massKg ?? 0), D(0))
   let improveFirst: { input: string; under: string | null; why: string } | null = null

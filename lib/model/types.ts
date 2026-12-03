@@ -173,6 +173,9 @@ export interface ProductResult {
   cost: string
   kg: string
   kgByRule: Record<FactorRule, string>
+  /** The product's share of its site's own bills, kg CO2e per unit (the shares run): the company's own records, counted
+   *  at published grid and fuel factors. Outside kgByRule, which is by the rule of an input's own factor. */
+  kgFromSiteRecords?: string
   costByCategory: Record<string, string>
   /** Mass of the components, per one of the declared unit. */
   massKg: string

@@ -76,7 +76,8 @@ function withSiteShare(res: ProductResult, share: SiteShare | undefined): Produc
   return {
     ...res,
     cost: add(res.cost, share.perUnitCost), kg: add(res.kg, share.perUnitKg!),
-    kgByRule: { ...res.kgByRule, global: add(res.kgByRule.global ?? '0', share.perUnitKg!) },
+    // The site's own records, never a factor rule: its carbon is the bills' quantities at the site's factors.
+    kgFromSiteRecords: add(res.kgFromSiteRecords ?? '0', share.perUnitKg!),
     costByCategory: { ...res.costByCategory, energy: add(res.costByCategory.energy ?? '0', share.perUnitCost) },
     operations: [...res.operations, operation],
   }

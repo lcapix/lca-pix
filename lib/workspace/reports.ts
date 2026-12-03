@@ -443,7 +443,7 @@ export function productReport(ws: Workspace, productId: string, asOf = today(), 
     interpretation: {
       contributions: byOp.map((o) => ({ operation: `${o.seq} ${o.name}`, kg: D(o.kg).toFixed(4), share: total.gt(0) ? D(o.kg).div(total).times(100).toFixed(1) : null })),
       notCounted: left.map((i) => ({ input: i.under ? `${i.label} (in ${i.under})` : i.label, why: i.why })),
-      dataQuality: `${Object.entries(res.kgByRule).filter(([, kg]) => D(kg).gt(0)).map(([rule, kg]) => `${rule} factors ${D(kg).toFixed(3)} kg`).join('; ') || 'no carbon counted'}`,
+      dataQuality: `${[...(D(res.kgFromSiteRecords ?? 0).gt(0) ? [`the site's own records (its energy bills) ${D(res.kgFromSiteRecords!).toFixed(3)} kg`] : []), ...Object.entries(res.kgByRule).filter(([, kg]) => D(kg).gt(0)).map(([rule, kg]) => `${rule} factors ${D(kg).toFixed(3)} kg`)].join('; ') || 'no carbon counted'}`,
       limitations: ['One figure per input from each factor\'s source: fossil and biogenic are not split.', 'Prices and factors carry their sources and years; the oldest set the data\'s age.'],
     },
   }

@@ -292,7 +292,7 @@ function Results({ r, notCounted }: { r: any; notCounted: any[] }) {
     <div style={{ display: 'grid', gap: 20 }}>
       <Table head={['Operation', 'Cost $', 'kg CO2e']} rows={r.operations.map((o: any) => [`${o.seq} ${o.name}`, <Num key="c" v={o.cost} dp={4} />, <Num key="k" v={o.kg} dp={4} />])} />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-        <Table head={['Factor rule', 'kg CO2e']} rows={Object.entries(r.kgByRule).map(([k, v]) => [k, <Num key="k" v={v as string} dp={4} />])} />
+        <Table head={['Factor rule', 'kg CO2e']} rows={[...(r.kgFromSiteRecords ? [["the site's own records (its energy bills)", r.kgFromSiteRecords]] : []), ...Object.entries(r.kgByRule)].map(([k, v]) => [k, <Num key="k" v={v as string} dp={4} />])} />
         <Table head={['Cost category', '$']} rows={Object.entries(r.costByCategory).map(([k, v]) => [k, <Num key="c" v={v as string} dp={4} />])} />
       </div>
       <Table head={['Not counted', 'In', 'Mass kg', 'Why']} rows={notCounted.map((i: any) => [i.label, i.under ?? 'the product', i.massKg ?? '', i.why])} empty="Everything in the recipe is counted." />
