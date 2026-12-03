@@ -181,7 +181,7 @@ export default function SitePage() {
             [`The site's bills, ${data.reconciliation.year}`, <Num key="r" v={data.reconciliation.records} unit="$" dp={2} />, <Num key="rk" v={data.reconciliation.kg.records} unit="kg" dp={3} />],
             ...data.reconciliation.lines.map((l: any) => [
               l.perUnit != null
-                ? `${l.product}: $${l.perUnit} and ${l.perUnitKg} kg per unit x ${Number(l.units).toLocaleString('en-US')} made (unit: ${l.unit})`
+                ? `${l.product}: $${l.perUnit} and ${l.perUnitKg} kg per unit x ${Number(l.units).toLocaleString('en-US')} made (unit: ${l.unitWords ?? l.unit})`
                 : `${l.product}: ${Number(l.units).toLocaleString('en-US')} made, its share whole (${l.why})`,
               <Num key={l.product} v={l.total} unit="$" dp={2} />, <Num key={`${l.product}-kg`} v={l.kg} unit="kg" dp={3} />,
             ]),

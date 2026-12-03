@@ -7,8 +7,9 @@
  * The answer set is the checklist's (Claude, from the code's factors: SRVC 593.053 lb CO2e/MWh; natural gas 53.1143 and
  * LPG 61.9548 kg CO2e/MMBtu at AR6). Region SRVC is the checklist's inference (ITAC gives only the state, NC).
  *   TT0355: scope 2 2,948,091 kWh = 793,049.202 kg; natural gas 6,520 MMBtu = 346,305.236 kg; LPG 1,096 MMBtu =
- *     67,902.461 kg; total 1,207.257 t; $396,500. One product (Carpet Underlay, 140,400 at ITAC unit code 6, not yet
- *     decoded): its share is the whole site and the remainder is 0; answer 4 shows the code, never a guessed unit.
+ *     67,902.461 kg; total 1,207.257 t; $396,500. One product (Carpet Underlay, 140,400 at ITAC unit code 6, thousand
+ *     feet, linear or square not stated): its share is the whole site and the remainder is 0; answer 4 is 8.598696 kg
+ *     and $2.824074 per thousand feet (answer-sets/itac-tt0355-gt1003.md, "Answer 4").
  *   GT1003: electricity 2,662,800 kWh ($306,919) = 716,304.692 kg; gas 28,248 MMBtu ($136,155) = 1,500,372.746 kg;
  *     total 2,216.677 t, $443,074. Production 141,003 with no unit: answer 4 says the unit is missing, never divides.
  */
@@ -57,12 +58,12 @@ async function postedKg(ctx: Company, year: number) {
 }
 
 describe.skipIf(!existsSync(file('TT0355')))('Stage 4 gate, company C: ITAC TT0355 (NC, carpet underlay)', () => {
-  it('answer 1: scope 1 by fuel and scope 2 to the gram, $396,500; answer 4: Carpet Underlay takes the whole site per unit of ITAC code 6, and it ties', async () => {
+  it('answer 1: scope 1 by fuel and scope 2 to the gram, $396,500; answer 4: Carpet Underlay, 8.598696 kg and $2.824074 per thousand feet, and it ties', async () => {
     const { ctx, energy, production, posted } = await plant('TT0355')
     expect([energy.result.kind.value, production.result.kind.value]).toEqual(['utility_bill', 'production_log'])
     // The file says what it does not have: the year has no dates, and the unit is ITAC's code.
     expect(energy.result.read.flags.map((f: any) => f.code)).toEqual(['year_no_dates'])
-    expect(production.result.read.flags.map((f: any) => f.code)).toEqual(['year_no_dates', 'unit_code'])
+    expect(production.result.read.flags.map((f: any) => f.code)).toEqual(['year_no_dates', 'unit_decoded'])
     expect(posted.posted.refused).toEqual([])
 
     // Answer 1, the site.
@@ -74,7 +75,7 @@ describe.skipIf(!existsSync(file('TT0355')))('Stage 4 gate, company C: ITAC TT03
 
     // The production row is a job: what it made, how many, the code as its unit, the row it came from.
     const jobs = await query(ctx, `SELECT made_name, quantity::float AS q, unit, source_row FROM jobs WHERE org_id = ?`, [ctx.orgId])
-    expect(jobs).toEqual([{ made_name: 'Carpet Underlay', q: 140400, unit: 'code 6', source_row: 'TT0355-annual-records.xlsx › Production.csv row 4' }])
+    expect(jobs).toEqual([{ made_name: 'Carpet Underlay', q: 140400, unit: 'thousand feet', source_row: 'TT0355-annual-records.xlsx › Production.csv row 4' }])
 
     // Answer 4: the product built from the site's production carries its share.
     const made = ok(await call(ctx, 'POST', '/products', { from: 'site' })).products
@@ -82,15 +83,20 @@ describe.skipIf(!existsSync(file('TT0355')))('Stage 4 gate, company C: ITAC TT03
     const p = ok(await call(ctx, 'GET', '/products')).products.find((x: any) => x.name === 'Carpet Underlay')
     const perUnit = new Decimal('396500').div(140400).toDecimalPlaces(10).toFixed()
     const perUnitKg = new Decimal('1207256.899').div(140400).toDecimalPlaces(10).toFixed()
-    expect([p.cost, p.kg]).toEqual([perUnit, perUnitKg])
+    expect([p.cost, p.kg, p.unit]).toEqual([perUnit, perUnitKg, 'thousand feet'])
+    // The answer set's figures, to its six places.
+    expect([new Decimal(p.kg).toFixed(6), new Decimal(p.cost).toFixed(6)]).toEqual(['8.598696', '2.824074'])
     const d = ok(await call(ctx, 'GET', `/products/${p.id}`))
     const share = d.answer.saved.operations.find((o: any) => o.operationId === 'site-share')
-    expect([share.name, share.inputs[0].unit]).toEqual(["Share of the site's energy, 2026", 'code 6'])
+    expect([share.name, share.inputs[0].unit]).toEqual(["Share of the site's energy, 2026", 'thousand feet'])
+    // It says thousand feet and that the records do not say linear or square; never square feet.
+    expect(share.inputs[0].label + share.inputs[0].trace).toMatch(/thousand feet \(the records do not say linear or square\)/)
+    expect(JSON.stringify(d.answer.saved)).not.toMatch(/sq\.? ?ft|square feet/i)
 
     // The tie: per unit x units made + the remainder = the site's bills, to the cent and the gram.
     const t = ok(await call(ctx, 'GET', '/site')).reconciliation
     expect([t.by, t.records, t.kg.records, t.allocated, t.kg.allocated, t.notAllocated, t.kg.notAllocated, t.tied]).toEqual(['units made', '396500.00', '1207256.899', '396500.00', '1207256.899', '0.00', '0.000', true])
-    expect(t.lines.map((l: any) => [l.product, l.unit, l.units])).toEqual([['Carpet Underlay', 'code 6', '140400']])
+    expect(t.lines.map((l: any) => [l.product, l.unit, l.unitWords, l.units])).toEqual([['Carpet Underlay', 'thousand feet', 'thousand feet (the records do not say linear or square)', '140400']])
     expect(t.remainder.map((r: any) => r.reason)).toEqual([expect.stringMatching(/^nothing left: Carpet Underlay is the one product made/)])
   })
 })
@@ -114,8 +120,8 @@ describe.skipIf(!existsSync(file('GT1003')))('Stage 4 gate, company D: ITAC GT10
     expect([share.cost, share.inputs[0].cost, share.inputs[0].kg]).toEqual(['0', null, null])
     expect(share.inputs[0].notCounted).toEqual([expect.stringMatching(/the records give no unit for the 141,003 made, so its share of the site's bills is not divided per unit/)])
     expect(d.notCounted.map((x: any) => x.label)).toEqual([expect.stringMatching(/bills, 2026: \$443074\.00 and 2216677\.438 kg CO2e$/i)])
-    // The list shows no figure for it, and says why.
-    expect([p.cost, p.kg]).toEqual([null, null])
+    // The list shows no figure for it, and its unit is said to be missing, never "piece".
+    expect([p.cost, p.kg, p.unit]).toEqual([null, null, 'unit not given'])
 
     const t = ok(await call(ctx, 'GET', '/site')).reconciliation
     expect([t.records, t.kg.records, t.allocated, t.kg.allocated, t.notAllocated, t.tied]).toEqual(['443074.00', '2216677.438', '443074.00', '2216677.438', '0.00', true])

@@ -4,6 +4,7 @@
  * from the ITAC database, values unchanged). The answer set is the record itself (checklist Stage 4):
  *   TT0355 energy: EC 2,948,091 kWh $220,714; ED 12,961 kW-month-year $42,890; EF $34,970; E2 6,520 MMBtu $77,507;
  *     E3 LPG 1,096 MMBtu $20,419 (total $396,500); production: Carpet Underlay 140,400 at ITAC unit code 6, 4,160 hours.
+ *     Code 6 is thousand feet, linear or square not stated (discovery, 2026-12-03, answer-sets/itac-tt0355-gt1003.md).
  *   GT1003 energy: EC 2,662,800 kWh $306,919; E2 28,248 MMBtu $136,155 ($443,074); production: Truck and Agriculture
  *     Rubber Mats 141,003 with no unit, 4,300 hours.
  * Both give ITAC's fiscal year 2026 and no dates.
@@ -50,12 +51,13 @@ describe.skipIf(!existsSync(file('TT0355')))('a plant year as two tabs (the ITAC
     expect(read.flags[0].text).toMatch(/gives 2026 and no dates: each row is counted over that calendar year, 1 January to 31 December/)
   })
 
-  it("TT0355's production tab is a production log; its unit is ITAC's code 6, kept as the code", async () => {
+  it("TT0355's production tab is a production log; its unit, ITAC's code 6, reads as thousand feet, linear or square not stated", async () => {
     const { first, roles, read } = await tab('TT0355', 'Production')
     expect(first.kind.value).toBe('production_log')
     expect(roles).toEqual({ Product: 'product', 'Fiscal year': 'year', 'Production level': 'quantity', 'Production level units (ITAC code)': 'unit', 'Production hours': 'hours' })
-    expect(read.lines.map((l) => l.fields)).toEqual([{ product: 'Carpet Underlay', quantity: 140400, unit: 'code 6', unit_code: '6', period_start: '2026-01-01', period_end: '2026-12-31', year: '2026', hours: 4160 }])
-    expect(read.flags.map((f) => f.code)).toEqual(['year_no_dates', 'unit_code'])
+    expect(read.lines.map((l) => l.fields)).toEqual([{ product: 'Carpet Underlay', quantity: 140400, unit: 'thousand feet', unit_code: '6', period_start: '2026-01-01', period_end: '2026-12-31', year: '2026', hours: 4160 }])
+    expect(read.flags.map((f) => f.code)).toEqual(['year_no_dates', 'unit_decoded'])
+    expect(read.flags[1].text).toMatch(/Carpet Underlay: code 6 is thousand feet; ITAC does not say whether linear or square feet/)
   })
 
   it("GT1003: electricity and gas; its production has no unit, and the reading says so rather than give one", async () => {
@@ -65,6 +67,19 @@ describe.skipIf(!existsSync(file('TT0355')))('a plant year as two tabs (the ITAC
     const prod = await tab('GT1003', 'Production')
     expect(prod.read.lines.map((l) => l.fields)).toEqual([{ product: 'Truck and Agriculture Rubber Mats', quantity: 141003, period_start: '2026-01-01', period_end: '2026-12-31', year: '2026', hours: 4300 }])
     expect(prod.read.flags.map((f) => f.code)).toEqual(['year_no_dates', 'unit_missing'])
+  })
+})
+
+describe("a unit that is a bare number (LNK-2)", () => {
+  it("forced red: a bare number under a header that does not say ITAC stays a code, never a guessed unit", async () => {
+    const buf = Buffer.from('Product,Year,Quantity made,Unit\nWidget,2026,10,6\n'), name = 'made.csv'
+    const ctx = context()
+    const first = await intake(buf, name, ctx)
+    const q = first.asked.find((x) => x.code === 'confirm_columns')
+    if (q) answer(ctx, first, { confirm_columns: q.proposed })
+    const read = (await intake(buf, name, { ...ctx, kept: new Set() })).read
+    expect([first.kind.value, read.lines[0].fields.unit, read.lines[0].fields.unit_code]).toEqual(['production_log', 'code 6', '6'])
+    expect(read.flags.map((f) => f.code)).toEqual(['year_no_dates', 'unit_code'])
   })
 })
 
