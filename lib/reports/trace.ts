@@ -34,7 +34,7 @@ export interface TraceRow {
   rows: string
 }
 
-export interface MarketPart { kwh: string; basis: string; kgPerKwh: string | null; source: string; kg: string }
+export interface MarketPart { kwh: string; basis: string; kgPerKwh: string | null; source: string; kg: string; region: string | null }
 
 export interface YearTrace {
   year: number
@@ -113,8 +113,8 @@ export async function yearTrace(conn: Conn, orgId: number, year: number): Promis
   const parts: MarketPart[] = []
   const flags: string[] = []
   for (const f of mkt?.by_facility ?? []) {
-    for (const i of f.instruments ?? []) parts.push({ kwh: num(i.kwh_used), basis: String(i.kind), kgPerKwh: Number(i.kwh_used) ? String(Number(i.kg_co2e) / Number(i.kwh_used)) : null, source: `${i.kind} ${i.certificate_id ?? i.instrument_id}`, kg: num(i.kg_co2e) })
-    if (f.rest) parts.push({ kwh: num(f.rest.kwh), basis: String(f.rest.basis), kgPerKwh: f.rest.rate_kg_per_kwh ?? null, source: String(f.rest.source ?? ''), kg: num(f.rest.kg_co2e) })
+    for (const i of f.instruments ?? []) parts.push({ kwh: num(i.kwh_used), basis: String(i.kind), kgPerKwh: Number(i.kwh_used) ? String(Number(i.kg_co2e) / Number(i.kwh_used)) : null, source: `${i.kind} ${i.certificate_id ?? i.instrument_id}`, kg: num(i.kg_co2e), region: f.region ?? null })
+    if (f.rest) parts.push({ kwh: num(f.rest.kwh), basis: String(f.rest.basis), kgPerKwh: f.rest.rate_kg_per_kwh ?? null, source: String(f.rest.source ?? ''), kg: num(f.rest.kg_co2e), region: f.region ?? null })
     flags.push(...(f.flags ?? []).map(String))
   }
   const s3 = (inv as any).scope_3

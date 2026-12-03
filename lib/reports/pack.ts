@@ -14,10 +14,11 @@
 import Decimal from 'decimal.js'
 import { GWP_AR6 } from '@/lib/carbon/factors'
 import { regionWords } from '@/lib/carbon/grid-regions'
+import { EGRID_2023 } from '@/lib/carbon/factors'
 import { siteAnswer } from '@/lib/workspace/site'
 import { planOptions, type PlanOption } from '@/lib/workspace/plan'
 import type { Workspace } from '@/lib/workspace/types'
-import type { TraceRow, YearTrace } from './trace'
+import type { MarketPart, TraceRow, YearTrace } from './trace'
 import { scope3Rows, scope3Summary, type Scope3Row } from './scope3'
 import { activityWords } from './words'
 
@@ -28,13 +29,16 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const bare = (note: string | null) => (note ? note.replace(/^not counted(?: \([^)]*\))?:\s*/, '') : null)
 
 /** One line of a figure: quantity x factor = kg, and where it came from. */
-export interface PackLine { what: string; quantity: string; unit: string; kgPerUnit: string | null; t: string; source: string; from: string }
+/** CO2e for every line but the residual mix, which Green-e publishes for CO2 only. */
+export type Gas = 'CO2e' | 'CO2'
+export interface PackLine { what: string; quantity: string; unit: string; kgPerUnit: string | null; t: string; gas: Gas; source: string; from: string }
 export interface PackFigure {
   id: 'scope1' | 'scope2Location' | 'scope2Market'
   label: string
   counted: boolean
-  /** t CO2e to three places; null when not counted (never a silent zero, TR-2). */
+  /** Tonnes to three places; null when not counted (never a silent zero, TR-2). */
   t: string | null
+  gas: Gas
   /** Why it is not counted, or what is left out of it. */
   note: string | null
   lines: PackLine[]
@@ -44,7 +48,7 @@ export interface PackCheck { verdict: 'passes' | 'warns' | 'fails'; said: string
 
 const lineOf = (r: TraceRow): PackLine => ({
   what: activityWords(r.activity), quantity: r.quantity, unit: r.unit,
-  kgPerUnit: r.kgPerUnit, t: T(r.kg), source: r.source,
+  kgPerUnit: r.kgPerUnit, t: T(r.kg), gas: 'CO2e', source: r.source,
   from: `${plural(r.bills, 'bill')}: ${r.rows}`,
 })
 
@@ -82,14 +86,23 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
     if (rows && status.counted && !sum(rows).toDecimalPlaces(3).eq(D(siteKg).toDecimalPlaces(3))) {
       checks.push({ verdict: 'fails', said: `${label}: the bills' lines add up to ${T(sum(rows))} t but the site's figure is ${T(siteKg)} t, so the figure cannot be traced to its rows` })
     }
-    return { id, label, counted: status.counted, t: status.counted ? T(siteKg) : null, note: status.note, lines }
+    return { id, label, counted: status.counted, t: status.counted ? T(siteKg) : null, gas: 'CO2e' as Gas, note: status.note, lines }
   }
   const s = em.status
   const scope1 = figure('scope1', 'Scope 1: fuels burned on site', s.scope1, em.scope1Kg, of(1))
   const scope2Location = figure('scope2Location', "Scope 2, location-based: electricity at the grid's average", s.scope2Location, em.scope2LocationKg, of(2))
   // Market-based: the inventory's own parts (certificates and contracts, then the residual mix or its flagged stand-in).
-  const marketLines: PackLine[] = trace.market.parts.map((p) => ({ what: `Electricity, ${p.basis}`, quantity: p.kwh, unit: 'kWh', kgPerUnit: p.kgPerKwh, t: T(p.kg), source: p.source, from: scope2Location.lines[0]?.from ?? 'the electricity bills' }))
-  const scope2Market: PackFigure = { id: 'scope2Market', label: 'Scope 2, market-based: electricity at what was bought', counted: s.scope2Market.counted, t: s.scope2Market.counted ? T(em.scope2MarketKg) : null, note: [s.scope2Market.note, ...trace.market.flags].filter(Boolean).join(' ') || null, lines: marketLines }
+  // With no certificates and no supplier rate, the Scope 2 Guidance's hierarchy falls back to the residual mix, which
+  // Green-e publishes for CO2 only (no CH4 or N2O): said in plain words, and the figure is t CO2 when that is all of it.
+  const residual = (p: MarketPart) => p.basis === 'residual mix'
+  const marketLines: PackLine[] = trace.market.parts.map((p) => ({ what: residual(p) ? 'Electricity, at the residual mix' : `Electricity, ${p.basis}`, quantity: p.kwh, unit: 'kWh', kgPerUnit: p.kgPerKwh, t: T(p.kg), gas: residual(p) ? 'CO2' : 'CO2e', source: p.source, from: scope2Location.lines[0]?.from ?? 'the electricity bills' }))
+  const rest = trace.market.parts.find(residual)
+  const restSaid = rest ? [
+    `${trace.market.parts.length > 1 ? `The ${Number(rest.kwh).toLocaleString('en-US', { maximumFractionDigits: 3 })} kWh no certificate covers has no supplier rate on record either` : 'No certificates or supplier rate on record'}, so the residual mix applies (${rest.source.match(/^Green-e \d{4}/)?.[0] ?? rest.source}, ${EGRID_2023.find((r) => r.region === rest.region)?.name ?? rest.region ?? 'the grid region'}).`,
+    `${trace.market.parts.length > 1 ? 'That part is ' : ''}CO2 only: Green-e publishes no CH4 or N2O residual rates.`,
+  ].join(' ') : null
+  const marketGas: Gas = marketLines.length && marketLines.every((l) => l.gas === 'CO2') ? 'CO2' : 'CO2e'
+  const scope2Market: PackFigure = { id: 'scope2Market', label: 'Scope 2, market-based: electricity at what was bought', counted: s.scope2Market.counted, t: s.scope2Market.counted ? T(em.scope2MarketKg) : null, gas: marketGas, note: [s.scope2Market.note, restSaid, ...trace.market.flags].filter(Boolean).join(' ') || null, lines: marketLines }
   if (scope2Market.counted && !sum(trace.market.parts).toDecimalPlaces(3).eq(D(em.scope2MarketKg).toDecimalPlaces(3))) {
     checks.push({ verdict: 'fails', said: `Scope 2, market-based: its parts add up to ${T(sum(trace.market.parts))} t but the site's figure is ${T(em.scope2MarketKg)} t` })
   }
@@ -154,7 +167,7 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
         { name: 'Boundary', value: `${siteName}: the sites whose utility bills are in the records${region ? `, on the ${regionWords(region)} grid` : ''}` },
         { name: 'Gross scope 1 emissions', value: scope1.t ? `${scope1.t} metric tons CO2e` : 'not counted', why: bare(scope1.note) },
         { name: 'Gross scope 2 emissions, location-based', value: scope2Location.t ? `${scope2Location.t} metric tons CO2e` : 'not counted', why: bare(scope2Location.note) },
-        { name: 'Gross scope 2 emissions, market-based', value: scope2Market.t ? `${scope2Market.t} metric tons CO2e` : 'not counted', why: bare(scope2Market.note) },
+        { name: 'Gross scope 2 emissions, market-based', value: scope2Market.t ? `${scope2Market.t} metric tons ${scope2Market.gas}` : 'not counted', why: bare(scope2Market.note) },
         { name: 'Scope 3', value: s3.said },
         { name: 'Standard and method', value: "GHG Protocol Corporate Standard; scope 2 both ways, as its Scope 2 Guidance asks; activity from the bills times published factors" },
         { name: 'Gases and warming potentials', value: `CO2, CH4 and N2O; ${GWP_AR6.source}` },

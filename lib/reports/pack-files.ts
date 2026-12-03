@@ -11,7 +11,7 @@ const per = (v: string | null) => (v == null ? '' : new Decimal(v).toSignificant
 
 export function packHtml(p: Ready): string {
   const table = (head: string[], rows: unknown[][]) => `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
-  const scopes = p.scopes.map((s) => `<h3>${esc(s.label)}: ${s.t ? `${esc(n(s.t, 3))} t CO2e` : 'not counted'}</h3>${s.note ? `<p class="muted">${esc(s.note)}</p>` : ''}${s.lines.length ? table(['What', 'Quantity', 'Unit', 'kg CO2e per unit', 't CO2e', 'Factor source', 'From'], s.lines.map((l) => [l.what, n(l.quantity), l.unit, per(l.kgPerUnit), n(l.t, 3), l.source, l.from])) : ''}`).join('')
+  const scopes = p.scopes.map((s) => `<h3>${esc(s.label)}: ${s.t ? `${esc(n(s.t, 3))} t ${s.gas}` : 'not counted'}</h3>${s.note ? `<p class="muted">${esc(s.note)}</p>` : ''}${s.lines.length ? table(['What', 'Quantity', 'Unit', 'kg per unit', 'Tonnes', 'Gas', 'Factor source', 'From'], s.lines.map((l) => [l.what, n(l.quantity), l.unit, per(l.kgPerUnit), n(l.t, 3), l.gas, l.source, l.from])) : ''}`).join('')
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(p.company)}: carbon ${p.year}</title><style>
 body{font-family:Arial,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;color:#1d2a22}h1{font-size:22px}h2{font-size:16px;border-bottom:1px solid #cfd8d2;padding-bottom:4px;margin-top:28px}h3{font-size:14px;margin:18px 0 6px}
 table{border-collapse:collapse;width:100%;font-size:12px}th,td{border-bottom:1px solid #e3e8e5;padding:4px 6px;text-align:left;vertical-align:top}.big{font-size:26px;font-weight:bold}.muted{color:#5b6b61;font-size:12px}
@@ -36,15 +36,15 @@ ${table(['Category', 'Counted', 't CO2e', 'What it came from, or why it is left 
 
 export function packCsv(p: Ready): string {
   const q = (s: unknown) => { const t = String(s ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t }
-  const rows: unknown[][] = [['section', 'figure', 'what', 'quantity', 'unit', 'kg_co2e_per_unit', 't_co2e', 'source', 'from']]
+  const rows: unknown[][] = [['section', 'figure', 'what', 'quantity', 'unit', 'kg_per_unit', 'tonnes', 'gas', 'source', 'from']]
   for (const s of p.scopes) {
-    rows.push(['scope', s.label, 'total', '', '', '', s.t ?? 'not counted', '', s.note ?? ''])
-    for (const l of s.lines) rows.push(['scope', s.label, l.what, l.quantity, l.unit, per(l.kgPerUnit), l.t, l.source, l.from])
+    rows.push(['scope', s.label, 'total', '', '', '', s.t ?? 'not counted', s.gas, '', s.note ?? ''])
+    for (const l of s.lines) rows.push(['scope', s.label, l.what, l.quantity, l.unit, per(l.kgPerUnit), l.t, l.gas, l.source, l.from])
   }
-  rows.push(['retailer', 'scope 1 and 2', 'total', '', '', '', p.retailer.scope1And2.t ?? 'not counted', '', p.retailer.scope1And2.said])
-  rows.push(['retailer', 'projects avoided a year', 'total', '', '', '', p.retailer.avoidedTPerYear ?? 'none', '', p.retailer.avoidedSaid])
-  for (const x of p.retailer.projects) rows.push(['retailer', 'project avoided a year', x.name, '', '', '', x.tPerYear, x.source, `${x.status}; ${x.how}`])
-  for (const f of p.cdp.figures as any[]) rows.push(['cdp', f.name, '', '', '', '', '', '', [f.value, f.why].filter(Boolean).join('; ')])
-  for (const r of p.scope3) rows.push(['scope 3', `${r.n}. ${r.name}`, r.counted ? 'counted' : 'left out', '', '', '', r.t ?? '', '', r.said])
+  rows.push(['retailer', 'scope 1 and 2', 'total', '', '', '', p.retailer.scope1And2.t ?? 'not counted', 'CO2e', '', p.retailer.scope1And2.said])
+  rows.push(['retailer', 'projects avoided a year', 'total', '', '', '', p.retailer.avoidedTPerYear ?? 'none', 'CO2e', '', p.retailer.avoidedSaid])
+  for (const x of p.retailer.projects) rows.push(['retailer', 'project avoided a year', x.name, '', '', '', x.tPerYear, 'CO2e', x.source, `${x.status}; ${x.how}`])
+  for (const f of p.cdp.figures as any[]) rows.push(['cdp', f.name, '', '', '', '', '', '', '', [f.value, f.why].filter(Boolean).join('; ')])
+  for (const r of p.scope3) rows.push(['scope 3', `${r.n}. ${r.name}`, r.counted ? 'counted' : 'left out', '', '', '', r.t ?? '', r.t ? 'CO2e' : '', '', r.said])
   return rows.map((r) => r.map(q).join(',')).join('\n') + '\n'
 }

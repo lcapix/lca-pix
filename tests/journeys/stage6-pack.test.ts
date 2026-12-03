@@ -53,7 +53,11 @@ describe('stage 6: the pack and the Home on the NYCHA bill log', () => {
       ['Electricity from the grid', '1580896.412', 'kWh', '700.012', '12 bills: nycha-electric-bills-holmes-towers-2024.csv rows 2 to 13'],
     ])
     expect(two.lines[0].source).toMatch(/eGRID2023.*NYC\/Westchester/)
-    expect(market.lines.map((l: any) => [l.what, l.t])).toEqual([['Electricity, residual mix', '620.810']])
+    expect(market.lines.map((l: any) => [l.what, l.t, l.gas])).toEqual([['Electricity, at the residual mix', '620.810', 'CO2']])
+    // Discovery, 2026-12-03: with no certificates or supplier rate the residual mix applies, said plainly, and it is CO2 only.
+    expect(market.gas).toBe('CO2')
+    expect(market.note).toBe('No certificates or supplier rate on record, so the residual mix applies (Green-e 2025, NPCC NYC/Westchester). CO2 only: Green-e publishes no CH4 or N2O residual rates.')
+    expect(pack.cdp.figures.find((f: any) => f.name === 'Gross scope 2 emissions, market-based').value).toBe('620.810 metric tons CO2')
     // TR-9: all 15 categories, none counted, each with a reason; never "nothing".
     expect([pack.scope3.length, pack.scope3.filter((c: any) => c.counted).length, pack.scope3.every((c: any) => c.said.length > 0 && !/nothing/i.test(c.said))]).toEqual([15, 0, true])
     // No accepted cut, no product, no sales: said, not zeroed into silence.

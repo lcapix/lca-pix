@@ -15,12 +15,12 @@ function Lines({ lines }: { lines: any[] }) {
   if (!lines.length) return null
   return (
     <Table
-      head={['What', 'Quantity', 'kg CO2e per unit', 't CO2e', 'Factor', 'From']}
+      head={['What', 'Quantity', 'kg per unit', 'Tonnes', 'Factor', 'From']}
       rows={lines.map((l) => [
         l.what,
         <span key="q"><Num v={l.quantity} dp={3} /> {l.unit}</span>,
         l.kgPerUnit == null ? '' : <Num key="f" v={Number(l.kgPerUnit).toPrecision(6)} />,
-        <Num key="t" v={l.t} dp={3} />,
+        <Num key="t" v={l.t} dp={3} unit={`t ${l.gas}`} />,
         <span key="s" style={muted}>{l.source}</span>,
         <span key="r" style={muted}>{l.from}</span>,
       ])}
@@ -82,7 +82,7 @@ export function CarbonPack() {
         <div key={s.id} style={{ marginTop: 8 }}>
           <div style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}>
             <span style={{ fontWeight: 600, fontSize: 13, flex: 1 }}>{s.label}</span>
-            {s.t == null ? <span style={{ color: 'var(--ds-text-2)' }}>not counted</span> : <Num v={s.t} unit="t CO2e" dp={3} />}
+            {s.t == null ? <span style={{ color: 'var(--ds-text-2)' }}>not counted</span> : <Num v={s.t} unit={`t ${s.gas}`} dp={3} />}
             {s.lines.length > 0 && <button type="button" className="ds-link" onClick={() => setOpen(open === s.id ? null : s.id)}>{open === s.id ? 'Hide the lines' : 'Show the lines'}</button>}
           </div>
           {s.note && <div style={muted}>{cap(s.note)}</div>}
