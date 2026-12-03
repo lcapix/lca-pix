@@ -7,7 +7,7 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { Button, KeyValue } from '@/components/lcapix/ds'
-import { Field, Num, Pad, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { Field, Num, Pad, Problem, Question, Section, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
 
 /** L3: a tariff, the volume or the electricity supplier changed, the site before and after (nothing is saved). */
 function WhatIf() {
@@ -21,8 +21,7 @@ function WhatIf() {
   }
   const row = (label: string, k: string, unit?: string, dp = 0) => [label, <Num key="b" v={out.before[k]} unit={unit} dp={dp} />, <Num key="a" v={out.after[k]} unit={unit} dp={dp} />, <Num key="d" v={(Number(out.after[k]) - Number(out.before[k])).toFixed(dp)} unit={unit} dp={dp} />]
   return (
-    <div className="ds-card ds-card-pad" style={{ marginTop: 20 }} data-testid="site-what-if">
-      <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>What if we change a tariff, the volume or the electricity supplier?</h2>
+    <Section id="site-what-if" title="What if we change a tariff, the volume or the electricity supplier?">
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <Field label="Electricity $/kWh" value={c.electricityPerKwh} onChange={(v) => setC({ ...c, electricityPerKwh: v })} width={110} />
         <Field label="Demand $/kW-month" value={c.demandPerKwMonth} onChange={(v) => setC({ ...c, demandPerKwMonth: v })} width={120} />
@@ -43,7 +42,7 @@ function WhatIf() {
           ]} />
         </>
       )}
-    </div>
+    </Section>
   )
 }
 
@@ -75,11 +74,10 @@ function Peers({ peers, share }: { peers: any; share: string | null }) {
     })
     if (!rows.length) return null
     return (
-      <>
-        <h2 className="ds-section-label" style={{ marginTop: 20 }}>Beside plants of the same industry</h2>
+      <Section title="Beside plants of the same industry">
         <Table head={['', 'This site', 'Peers (median)', 'Peers', 'Where this site sits']} rows={rows} />
         <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{peers.peers?.source}</p>
-      </>
+      </Section>
     )
   }
   if (!peers.plants || peers.energyShareOfSalesMedian == null) return null
@@ -96,7 +94,7 @@ function SiteChecks({ check }: { check: any }) {
   const passed = (check?.findings ?? []).filter((f: any) => f.verdict === 'passes')
   if (!open.length && !passed.length) return null
   return (
-    <div className="ds-callout" role="status" data-testid="site-checks" style={{ fontSize: 13, padding: '8px 12px', border: '1px solid var(--ds-border)', borderRadius: 6, display: 'block', marginBottom: 12 }}>
+    <div className={open.length ? 'ds-callout' : 'ds-summary'} role="status" data-testid="site-checks" style={{ display: 'block' }}>
       {open.map((f: any) => (
         <div key={`${f.check}:${f.said}`} style={{ margin: '2px 0' }}>
           <p role={f.verdict === 'fails' ? 'alert' : undefined} style={{ margin: 0, color: f.verdict === 'fails' ? 'var(--ds-danger, #b42318)' : undefined }}>{f.said}</p>
@@ -124,54 +122,55 @@ export default function SitePage() {
   return (
     <>
       <Question q={data.question}>
-        <div style={{ display: 'flex', gap: 32, alignItems: 'baseline', flexWrap: 'wrap' }}>
+        <div className="ds-stats">
           {/* CHK-1: a failing site verdict (the same bill twice) holds the year's numbers back until it is fixed. */}
-          {held ? <span><span style={{ fontSize: 28, fontWeight: 700 }}>No number</span> <span style={{ color: 'var(--ds-text-2)' }}>for energy, cost or carbon: {held.short} (below)</span></span>
+          {held ? <span className="ds-stat"><span className="ds-big-word">No number</span> <span className="ds-stat-label">for energy, cost or carbon: {held.short} (below)</span></span>
           : leftOut.length === 2
-            ? <span><span style={{ fontSize: 28, fontWeight: 700 }}>Not counted</span> <span style={{ color: 'var(--ds-text-2)' }}>scope 1 and 2: see Emissions for why</span></span>
-            : <span><Num v={e.totalLocationT} unit="t CO2e" dp={1} big /> <span style={{ color: 'var(--ds-text-2)' }}>scope 1 and 2 (location){leftOut.length ? `, ${leftOut[0]} not counted` : ''}</span></span>}
-          {held ? null : <span><Num v={data.cost.energy} unit="$" dp={0} big /> <span style={{ color: 'var(--ds-text-2)' }}>energy{data.cost.shareOfSales != null ? `, ${data.cost.shareOfSales}% of sales` : ''}</span></span>}
-          {plant && <span style={{ color: 'var(--ds-text-2)' }}>{plant}</span>}
+            ? <span className="ds-stat"><span className="ds-big-word">Not counted</span> <span className="ds-stat-label">scope 1 and 2: see Emissions for why</span></span>
+            : <span className="ds-stat"><Num v={e.totalLocationT} unit="t CO2e" dp={1} big /> <span className="ds-stat-label">scope 1 and 2 (location){leftOut.length ? `, ${leftOut[0]} not counted` : ''}</span></span>}
+          {held ? null : <span className="ds-stat"><Num v={data.cost.energy} unit="$" dp={0} big /> <span className="ds-stat-label">energy{data.cost.shareOfSales != null ? `, ${data.cost.shareOfSales}% of sales` : ''}</span></span>}
+          {plant && <span className="ds-stat ds-stat-side">{plant}</span>}
         </div>
       </Question>
       <Pad>
         <SiteChecks check={data.check} />
         {held ? null : (<>
-        <h2 className="ds-section-label">Emissions</h2>
+        <Section title="Emissions" flush>
         <Table head={['Scope', 'kg CO2e', 'How']} rows={[
           ['Scope 1 (fuels burned on site)', <Scope key="1" kg={e.scope1Kg} status={st.scope1} trace={e.trace.scope1} />, st.scope1.counted ? [e.trace.scope1, st.scope1.note].filter(Boolean).join('. ') : st.scope1.note],
           ['Scope 2, location', <Scope key="2" kg={e.scope2LocationKg} status={st.scope2Location} trace={e.trace.scope2Location} />, st.scope2Location.counted ? [e.trace.scope2Location, st.scope2Location.note].filter(Boolean).join('. ') : st.scope2Location.note],
           ['Scope 2, market', <Scope key="3" kg={e.scope2MarketKg} status={st.scope2Market} trace={e.trace.scope2Market} />, st.scope2Market.counted ? [e.trace.scope2Market, st.scope2Market.note].filter(Boolean).join('. ') : st.scope2Market.note],
           ['Scope 3', <Scope key="4" kg={e.scope3Kg} status={st.scope3} />, e.scope3],
         ]} />
-        <h2 className="ds-section-label" style={{ marginTop: 20 }}>Energy and cost</h2>
+        </Section>
+        <Section title="Energy and cost">
         <KeyValue rows={[['Electricity', <Num key="e" v={data.energy.electricityMWh} unit="MWh" dp={1} />], ['Natural gas', data.energy.gasMWh == null ? 'no gas bills in the records' : <Num key="g" v={data.energy.gasMWh} unit="MWh" dp={1} />], ...(data.energy.fuels ?? []).map((x: any) => [x.name.charAt(0).toUpperCase() + x.name.slice(1), <Num key={x.name} v={x.mwh} unit="MWh" dp={1} />]), ['Total', <Num key="t" v={data.energy.totalMWh} unit="MWh" dp={1} />], ['Renewable', data.energy.renewable]]} />
         <Table head={['Charge', 'Cost', 'Usage', 'Where it comes from']} rows={data.cost.byKind.map((k: any) => [k.label ?? k.code, <Num key="c" v={k.cost} unit="$" dp={2} />, k.usage != null ? <Num key="u" v={k.usage} unit={k.unit ?? undefined} dp={Number(k.usage) % 1 ? 1 : 0} /> : '', k.cell])} />
+        {d && d.unit === 'kW-months' && <p style={{ fontSize: 13 }}>Electricity demand: <Num v={d.kwMonths} unit="kW-months" dp={0} /> for the year, as the record states it (it gives no monthly peaks).</p>}
+        </Section>
         {d && d.unit === 'kW' && d.months.length > 0 && (
-          <>
-            <h2 className="ds-section-label" style={{ marginTop: 20 }}>Electricity demand: peak kW by month</h2>
+          <Section title="Electricity demand: peak kW by month">
             <p style={{ fontSize: 13, margin: '0 0 6px' }}>Highest in the year: <Num v={d.peakKw} unit="kW" dp={1} /> ({monthName(d.peakMonth)}). Each bill states its month's peak; peaks are never added up.</p>
             <Table head={d.months.map((m: any) => monthName(m.month))} rows={[d.months.map((m: any) => <Num key={m.month} v={m.kw} unit="kW" dp={1} />)]} />
-          </>
+          </Section>
         )}
-        {d && d.unit === 'kW-months' && <p style={{ fontSize: 13 }}>Electricity demand: <Num v={d.kwMonths} unit="kW-months" dp={0} /> for the year, as the record states it (it gives no monthly peaks).</p>}
         {u && (
-          <>
-            <h2 className="ds-section-label" style={{ marginTop: 20 }}>Energy cost per unit: three answers, and why</h2>
+          <Section title="Energy cost per unit: three answers, and why" flush>
             <Table head={['', '$ per unit', 'Why']} rows={[
               ['Paid', <Num key="p" v={u.paid.value} dp={4} />, u.paid.why],
               ['Should cost', <Num key="s" v={u.shouldCost.value} dp={4} />, u.shouldCost.why],
               ['Charged to the job', <Num key="c" v={u.charged.value} dp={4} />, u.charged.why],
             ]} />
-          </>
+          </Section>
         )}
         </>)}
-        <h2 className="ds-section-label" style={{ marginTop: 20 }}>What we have, and what is missing</h2>
+        <Section title="What we have, and what is missing" flush>
         <Table head={['Records', 'Have', 'From', 'Missing blocks']} rows={data.coverage.map((c: any) => [c.what, c.status === 'yes' ? 'yes' : c.status === 'partial' ? 'in part' : 'missing', c.from ?? '', c.blocks ?? ''])} />
+        </Section>
         {held ? null : (<>
         <Peers peers={data.peers} share={data.cost.shareOfSales} />
         <WhatIf />
-        <h2 className="ds-section-label" style={{ marginTop: 20 }}>Records against the products</h2>
+        <Section title="Records against the products">
         {data.reconciliation.by === 'units made' ? (<>
           <p style={{ fontSize: 13, margin: '0 0 6px' }}>
             The site&apos;s bills for {data.reconciliation.year} reach what it made, by units made: each product&apos;s cost and carbon per unit, times the units made, plus what is left, add up to the bills.
@@ -194,6 +193,7 @@ export default function SitePage() {
           ['Not allocated to any product', <Num key="n" v={data.reconciliation.notAllocated} unit="$" dp={2} />],
         ]} />
         )}
+        </Section>
         </>)}
       </Pad>
     </>

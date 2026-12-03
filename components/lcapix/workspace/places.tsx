@@ -17,6 +17,14 @@ const SCREENS = places.screens as Screen[]
 /** The screen a path belongs to. */
 export const screenOf = (path: string): Screen | undefined => SCREENS.find((s) => path === s.href || path.startsWith(`${s.href}/`))
 
+/** The label of where a path is within its screen: its place's label, or the screen's own first tab; null elsewhere. */
+export const placeLabel = (path: string): string | null => {
+  const s = screenOf(path)
+  if (!s) return null
+  if (path === s.href) return s.href === '/w/settings' ? 'All settings' : s.label
+  return s.places.find((p) => path === `${s.href}/${p.slug}` || path.startsWith(`${s.href}/${p.slug}/`))?.label ?? null
+}
+
 /** ACT-1: whether a /w path is one of the ledger's own places (hidden while the books are kept elsewhere). */
 export const isBooksPlace = (path: string): boolean => {
   const s = screenOf(path)
@@ -32,16 +40,14 @@ export function PlaceTabs({ path }: { path: string }) {
   const places = s ? shown(s.places, books) : []
   if (!s || !places.length) return null
   const tabs = [{ href: s.href, label: s.href === '/w/settings' ? 'All settings' : s.label }, ...places.map((p) => ({ href: `${s.href}/${p.slug}`, label: p.label }))]
+  // V1's tab row under the page head: the place a person is on is bold, with the green line under it.
   return (
-    <nav aria-label={`${s.label} places`} className="ds-content" style={{ paddingBottom: 0 }}>
-      <div style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+    <nav aria-label={`${s.label} places`} className="ds-placetabs">
       {tabs.map((t) => (
-        <Link key={t.href} href={t.href} className="ds-btn ds-btn--small" aria-current={path === t.href ? 'page' : undefined}
-          style={path === t.href ? { background: 'var(--ds-row-selected)', borderColor: 'var(--ds-green)', fontWeight: 600 } : undefined}>
+        <Link key={t.href} href={t.href} className="ds-placetab" aria-current={path === t.href ? 'page' : undefined}>
           {t.label}
         </Link>
       ))}
-      </div>
     </nav>
   )
 }

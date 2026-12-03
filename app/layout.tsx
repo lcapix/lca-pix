@@ -4,6 +4,8 @@ import { Inter_Tight, IBM_Plex_Mono } from "next/font/google"
 import "./globals.css"
 import "./lcapix.css"
 import "./ds.css"
+// V1's look on V2, on top of ds.css (research/v2/redesign/v1-look/LOOK-PORT.md).
+import "./look.css"
 import { ThemeProvider } from "@/components/theme-provider"
 import { GlobalCommandPalette } from "@/components/global/command-palette"
 import { ShortcutHelp } from "@/components/global/shortcut-help"

@@ -44,6 +44,23 @@ const paths: Record<string, ReactElement> = {
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   out: <path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" />,
+  // The /w sidebar's tiles (V1's look, LOOK-PORT.md).
+  box: (
+    <>
+      <path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z" />
+      <path d="M4 8.5 12 13l8-4.5M12 13v7" />
+    </>
+  ),
+  flag: <path d="M6 21V4M6 4h10l-2 4 2 4H6" />,
+  trend: <path d="M4 17l5-5 4 3 7-8M15 7h5v5" />,
+  folder: <path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />,
+  library: <path d="M5 5h3v14H5zM10 5h3v14h-3zM15 5.6l2.8-.8 3.2 13.6-2.8.8z" />,
+  gear: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" />
+    </>
+  ),
 }
 
 export function ShellIcon({ name, size = 18 }: { name: keyof typeof paths | string; size?: number }) {

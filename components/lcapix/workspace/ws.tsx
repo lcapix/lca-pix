@@ -2,15 +2,15 @@
 
 // The redesign's screens (finish plan M1 to M7): the shell with its sidebar (Site, Products, Plan, Forecast, Records,
 // Reports, then Library), the calls to /api/w, and the small pieces every screen uses: the question with its
-// answer, a number with its trace, a quantity field where Enter never saves. Minimal, model-first; Kavish restyles.
+// answer, a number with its trace, a quantity field where Enter never saves. The look is V1's (LOOK-PORT.md, app/look.css).
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { createContext, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { AuthGuard } from '@/components/auth-guard'
 import { apiRequest } from '@/lib/api-client'
-import { PixelMark } from '@/components/lcapix/shell/shell-icons'
-import { PlaceTabs } from './places'
+import { PixelMark, ShellIcon } from '@/components/lcapix/shell/shell-icons'
+import { PlaceTabs, placeLabel, screenOf } from './places'
 import { PeriodBar, PeriodContext, type Period } from './period'
 import { SiteFirst, type SiteFacility } from './site-first'
 
@@ -63,72 +63,142 @@ export function useWs<T = any>(path: string | null) {
 /** ACT-1: where the company keeps its books ('lcapix', 'erp' or 'elsewhere'), null until the shell has loaded. */
 export const BooksContext = createContext<string | null>(null)
 
-const PLACES: Array<{ href: string; label: string }> = [
-  { href: '/w', label: 'Home' },
-  { href: '/w/site', label: 'Site' },
-  { href: '/w/products', label: 'Products' },
-  { href: '/w/plan', label: 'Plan' },
-  { href: '/w/forecast', label: 'Forecast' },
-  { href: '/w/records', label: 'Records' },
-  { href: '/w/reports', label: 'Reports' },
+// V1's look (research/v2/redesign/v1-look/LOOK-PORT.md): each place has a tile with its icon, tinted as V1 tints them.
+// The words, links and order are V2's own.
+type Place = { href: string; label: string; icon: string; tint: string }
+const PLACES: Place[] = [
+  { href: '/w', label: 'Home', icon: 'home', tint: 'green' },
+  { href: '/w/site', label: 'Site', icon: 'pin', tint: 'rust' },
+  { href: '/w/products', label: 'Products', icon: 'box', tint: 'green' },
+  { href: '/w/plan', label: 'Plan', icon: 'flag', tint: 'amber' },
+  { href: '/w/forecast', label: 'Forecast', icon: 'trend', tint: 'amber' },
+  { href: '/w/records', label: 'Records', icon: 'folder', tint: 'blue' },
+  { href: '/w/reports', label: 'Reports', icon: 'report', tint: 'blue' },
 ]
+const MORE: Place[] = [
+  { href: '/w/library', label: 'Library', icon: 'library', tint: 'violet' },
+  { href: '/w/settings', label: 'Settings', icon: 'gear', tint: 'grey' },
+]
+// The phone's tab bar (V1: four places and Menu, which opens the whole sidebar).
+const PHONE = ['/w', '/w/site', '/w/products', '/w/records']
+const isHere = (path: string, href: string) => (href === '/w' ? path === '/w' : path.startsWith(href))
+const initials = (s: string | null | undefined) => (s ?? '').split(/\s+/).filter((w) => /^[A-Za-z0-9]/.test(w)).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')
+
+/** V1's crumb row: the area as a grey chip with its icon, then where you are in it, bold. Text only (no controls). */
+function Crumbs({ path, company }: { path: string; company: string | null }) {
+  const s = screenOf(path)
+  const p = [...PLACES, ...MORE].find((x) => isHere(path, x.href) && x.href !== '/w') ?? PLACES[0]!
+  const here = s ? placeLabel(path) : path === '/w' ? company : null
+  return (
+    <div className="ds-crumbs">
+      <span className="ds-crumb-chip"><ShellIcon name={p.icon} size={13} />{s?.label ?? p.label}</span>
+      {here ? <><ShellIcon name="chevron" size={12} /><span className="ds-crumb-here">{here}</span></> : null}
+    </div>
+  )
+}
 
 export function WsShell({ children }: { children: ReactNode }) {
   const path = usePathname() ?? ''
   const { data, error, reload } = useWs<{ company: { name: string }; needsYou: number; period: Period | null; facility: SiteFacility | null; books: string }>('')
   useWsChanged(reload)
+  // The person's own name for the sidebar's chip (their profile's full name; never the sign-in's username).
+  const [fullName, setFullName] = useState<string | null>(null)
+  useEffect(() => {
+    apiRequest('/api/auth/profile').then((r) => (r.ok ? r.json() : null)).then((b) => setFullName(b?.profile?.fullName ?? null)).catch(() => {})
+  }, [])
+  // On a phone the sidebar opens over the screen from the tab bar's Menu, and closes when a place is picked.
+  const [menu, setMenu] = useState(false)
+  useEffect(() => setMenu(false), [path])
   // PER-1: a year picked is saved, then every screen loads again in it.
   const savePeriod = async (year: number | null) => { await ws.post('/period', { year }); window.location.reload() }
   // UI-8: while the site has no grid region, the site step stands in for every screen (nothing asks for a bill first).
   const siteFirst = data?.facility && data.facility.region == null ? data.facility : null
   const saveSite = async (o: { name: string; region: string }) => { await ws.post('/site/facility', { facility_name: o.name, region_code: o.region }); window.location.reload() }
-  const item = (p: { href: string; label: string }) => (
-    <Link key={p.href} href={p.href} className="ds-nav-item" aria-current={(p.href === '/w' ? path === '/w' : path.startsWith(p.href)) ? 'page' : undefined}>
-      {p.label}
-      {p.href === '/w/records' && data?.needsYou ? <span className="ds-count" style={{ marginLeft: 'auto' }}>{data.needsYou}</span> : null}
+  const count = (p: Place) => (p.href === '/w/records' && data?.needsYou ? <span className="ds-count">{data.needsYou}</span> : null)
+  const item = (p: Place) => (
+    <Link key={p.href} href={p.href} className="ds-nav-item" aria-current={isHere(path, p.href) ? 'page' : undefined}>
+      <span className="ds-nav-tile" data-tint={p.tint}><ShellIcon name={p.icon} size={16} /></span>
+      <span className="ds-nav-label">{p.label}</span>
+      {count(p)}
     </Link>
   )
   return (
     <AuthGuard requireAuth={true}>
       <div className="ds-page">
         <div className="ds-shell">
-          <nav className="ds-sidebar" aria-label="Main">
+          <nav id="ws-sidebar" className="ds-sidebar" aria-label="Main" data-open={menu ? 'true' : undefined}>
             <Link href="/w" className="ds-brand">
               <PixelMark />
-              <span>
+              <span className="ds-brand-words">
                 <span className="ds-brand-name" style={{ display: 'block' }}>LCAPIX</span>
                 <span className="ds-brand-sub">{data?.company.name ?? 'Cost and carbon'}</span>
               </span>
             </Link>
             <div className="ds-nav">{PLACES.map(item)}</div>
-            <div className="ds-divider" />
-            <div className="ds-nav">{item({ href: '/w/library', label: 'Library' })}{item({ href: '/w/settings', label: 'Settings' })}</div>
+            <div className="ds-spacer" />
+            <div className="ds-nav">{MORE.map(item)}</div>
+            <div className="ds-side-rule" />
+            {fullName ? (
+              <div className="ds-user">
+                <span className="ds-avatar" aria-hidden>{initials(fullName)}</span>
+                <span className="ds-user-name">{fullName}</span>
+              </div>
+            ) : null}
           </nav>
+          {menu ? <div className="ds-side-scrim" onClick={() => setMenu(false)} /> : null}
           <main id="main" className="ds-main" tabIndex={-1}>
             {siteFirst ? <SiteFirst facility={siteFirst} onSave={saveSite} /> : (<>
               <BooksContext.Provider value={data?.books ?? null}>
-                <PeriodBar period={data?.period ?? null} onSave={savePeriod} />
+                <div className="ds-crumbbar">
+                  <Crumbs path={path} company={data?.company.name ?? null} />
+                  <PeriodBar period={data?.period ?? null} onSave={savePeriod} />
+                </div>
                 <PlaceTabs path={path} />
                 <PeriodContext.Provider value={{ loaded: !!data || !!error, period: data?.period ?? null }}>{children}</PeriodContext.Provider>
               </BooksContext.Provider>
             </>)}
           </main>
+          <nav className="ds-tabbar" aria-label="Main, on a phone">
+            {PLACES.filter((p) => PHONE.includes(p.href)).map((p) => (
+              <Link key={p.href} href={p.href} className="ds-tabbar-item" aria-current={isHere(path, p.href) ? 'page' : undefined}>
+                <ShellIcon name={p.icon} size={20} /><span>{p.label}</span>{count(p)}
+              </Link>
+            ))}
+            <button type="button" className="ds-tabbar-item" aria-expanded={menu} aria-controls="ws-sidebar" onClick={() => setMenu((m) => !m)}>
+              <ShellIcon name="menu" size={20} /><span>Menu</span>
+            </button>
+          </nav>
         </div>
       </div>
     </AuthGuard>
   )
 }
 
-/** Every screen opens with its question and the answer. */
+/**
+ * Every screen opens with its question and the answer. V1's page head: the question is the head's title (beside the
+ * screen's actions); the answer sits under the head in its own card.
+ */
 export function Question({ q, children, actions }: { q: string; children?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="ds-header" style={{ alignItems: 'flex-start' }}>
-      <div className="ds-header-titles">
-        <div className="ds-breadcrumb">{q}</div>
-        <div style={{ marginTop: 6 }}>{children}</div>
-      </div>
-      {actions && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{actions}</div>}
-    </header>
+    <>
+      <header className="ds-header ds-qhead">
+        <div className="ds-header-titles">
+          <div className="ds-q">{q}</div>
+        </div>
+        {actions && <div className="ds-head-actions">{actions}</div>}
+      </header>
+      {children != null && children !== false ? <div className="ds-answer">{children}</div> : null}
+    </>
+  )
+}
+
+/** V1's card with a head: the section's title (an h2, as before) in the head bar, its content below. */
+export function Section({ title, aside, children, flush, id }: { title: ReactNode; aside?: ReactNode; children: ReactNode; flush?: boolean; id?: string }) {
+  return (
+    <section className="ds-card ds-sec" data-testid={id}>
+      <div className="ds-sec-head"><h2 className="ds-sec-title">{title}</h2>{aside ? <span className="ds-sec-aside">{aside}</span> : null}</div>
+      <div className={flush ? 'ds-sec-body ds-sec-body--flush' : 'ds-sec-body'}>{children}</div>
+    </section>
   )
 }
 
@@ -143,8 +213,8 @@ export function Num({ v, unit, dp, trace, big }: { v: string | number | null | u
     : n.toLocaleString('en-US', Math.abs(n) >= 1 || n === 0 ? { maximumFractionDigits: 3 } : { maximumSignificantDigits: 4 })
   return (
     <span style={{ position: 'relative', whiteSpace: 'nowrap' }}>
-      <span className="ds-num" style={big ? { fontSize: 28, fontWeight: 700 } : undefined} title={trace ?? undefined} onClick={() => trace && setOpen((o) => !o)}>
-        {unit === '$' ? (shown.startsWith('-') ? `-$${shown.slice(1)}` : `$${shown}`) : shown}{unit && unit !== '$' ? <span style={{ fontSize: big ? 14 : undefined, color: 'var(--ds-text-2)' }}> {unit}</span> : null}
+      <span className={big ? 'ds-num ds-num-big' : 'ds-num'} title={trace ?? undefined} onClick={() => trace && setOpen((o) => !o)}>
+        {unit === '$' ? (shown.startsWith('-') ? `-$${shown.slice(1)}` : `$${shown}`) : shown}{unit && unit !== '$' ? <span className="ds-num-unit"> {unit}</span> : null}
       </span>
       {open && trace && <span className="ds-popover" style={{ position: 'absolute', top: '100%', left: 0, zIndex: 20, width: 360, whiteSpace: 'normal', padding: 10, fontSize: 12 }}>{trace}</span>}
     </span>
@@ -193,4 +263,4 @@ export function Table({ head, rows, empty }: { head: ReactNode[]; rows: ReactNod
   )
 }
 
-export const Pad = ({ children }: { children: ReactNode }) => <div className="ds-content" style={{ padding: '16px 24px 48px' }}>{children}</div>
+export const Pad = ({ children }: { children: ReactNode }) => <div className="ds-content ds-pad">{children}</div>

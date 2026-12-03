@@ -37,7 +37,7 @@ export function PeriodBar({ period, onSave }: { period: Period | null; onSave: (
     try { await onSave(y) } catch (e: any) { setError(e.message); setBusy(false) }
   }
   return (
-    <div role="region" aria-label="Reporting period" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '8px 0 12px', fontSize: 13, color: 'var(--ds-text-2)' }}>
+    <div role="region" aria-label="Reporting period" className="ds-period">
       <label htmlFor={id} className="ds-label" style={{ margin: 0 }}>Reporting year</label>
       <select id={id} className="ds-input" style={{ width: 'auto' }} value={pick} onChange={(e) => setPick(e.target.value)}>
         {period.years.map((y) => <option key={y} value={String(y)}>{y}</option>)}
