@@ -46,9 +46,10 @@ export async function DELETE(request: NextRequest) {
     if (!json.ok) return json.response;
     const parsed = DeleteBody.safeParse(json.body);
     if (!parsed.success) {
-      return NextResponse.json({ error: 'confirm_name: the organisation\'s name, typed back; acknowledge_retention: true, once its records are kept as the law asks' }, { status: 400 });
+      // In words a person reads: the fields' own names (confirm_name, acknowledge_retention) are the app's, never shown.
+      return NextResponse.json({ error: 'Not deleted: type the organisation\'s name, and tick that the records the law asks you to keep are kept elsewhere.' }, { status: 400 });
     }
-    if (parsed.data.confirm_name.trim() !== org.org_name) return NextResponse.json({ error: 'confirm_name: not this organisation\'s name' }, { status: 400 });
+    if (parsed.data.confirm_name.trim() !== org.org_name) return NextResponse.json({ error: 'Not deleted: that is not this organisation\'s name. Type it exactly as it is.' }, { status: 400 });
     const gone = await withOrg(org.org_id, (conn) => deleteOrg(conn as any, org.org_id, userId));
     await recordAudit({ userId, action: 'delete', table: 'organizations', recordId: org.org_id, before: { org_name: org.org_name }, request });
     return NextResponse.json({ success: true, deleted: gone });

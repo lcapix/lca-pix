@@ -131,7 +131,9 @@ export async function onboardingStatus(conn: Conn, orgId: number, today = new Da
 
   const year = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`
   const r = await readiness(conn, orgId, { from: year, to: today })
-  const ready = r.capabilities.filter((c) => c.ready).map((c) => c.capability)
+  // Each capability in words (never its own name, scope_2).
+  const WORDS: Record<string, string> = { forecast_model: 'a forecast model', benchmarks: 'benchmarks beside peer plants', scope_2: 'scope 2', labour_allocation: 'labour allocation', product_footprint: 'product footprints', cash: 'cash' }
+  const ready = r.capabilities.filter((c) => c.ready).map((c) => WORDS[c.capability] ?? c.capability.replace(/_/g, ' '))
   steps.push({
     step: 'readiness',
     done: r.ready,
