@@ -164,7 +164,7 @@ export function SubstancesPage({ embedded = false }: { embedded?: boolean } = {}
             as="h1"
             eyebrow="LIBRARY"
             title="Substance catalog"
-            sub={`${rows.length.toLocaleString()} substances across ${groupCounts.length} categories.`}
+            sub={`${rows.length.toLocaleString('en-US')} substances across ${groupCounts.length} categories.`}
             style={{ marginBottom: 28 }}
           />
 
@@ -260,7 +260,7 @@ export function SubstancesPage({ embedded = false }: { embedded?: boolean } = {}
                         color: 'var(--text-primary)',
                       }}
                     >
-                      {count}
+                      {count.toLocaleString('en-US')}
                     </div>
                     <div
                       style={{
@@ -401,7 +401,7 @@ export function SubstancesPage({ embedded = false }: { embedded?: boolean } = {}
                     borderTop: '1px solid var(--border-subtle)',
                   }}
                 >
-                  Showing first 200 of {filtered.length}. Narrow the search to
+                  Showing first 200 of {filtered.length.toLocaleString('en-US')}. Narrow the search to
                   see more.
                 </div>
               )}

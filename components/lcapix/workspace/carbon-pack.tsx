@@ -7,6 +7,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { Num, Problem, Table, useWs, usd, ws } from '@/components/lcapix/workspace/ws'
+import { tidyNumbers } from '@/lib/text/clip'
 
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
 const muted = { fontSize: 12, color: 'var(--ds-text-2)' } as const
@@ -21,7 +22,8 @@ function Lines({ lines }: { lines: any[] }) {
         <span key="q"><Num v={l.quantity} dp={3} /> {l.unit}</span>,
         l.kgPerUnit == null ? '' : <Num key="f" v={Number(l.kgPerUnit).toPrecision(6)} />,
         <Num key="t" v={l.t} dp={3} unit={`t ${l.gas}`} />,
-        <span key="s" style={muted}>{l.source}</span>,
+        // A published rate is cited exactly in the export; the screen rounds it ("NYCW 865.7 lb CO2/MWh").
+        <span key="s" style={muted}>{tidyNumbers(String(l.source ?? ''))}</span>,
         <span key="r" style={muted}>{l.from}</span>,
       ])}
     />
@@ -73,7 +75,7 @@ export function CarbonPack() {
 
       <h3 className="ds-sub-title">For a CDP supply-chain request</h3>
       <p style={{ ...muted, margin: '0 0 6px' }}>{data.cdp.about}</p>
-      <Table head={['Figure', 'Value']} rows={data.cdp.figures.map((f: any) => [f.name, <span key="v">{f.value}{f.why ? <span style={muted}> ({f.why})</span> : null}</span>])} />
+      <Table head={['Figure', 'Value']} rows={data.cdp.figures.map((f: any) => [f.name, <span key="v">{tidyNumbers(String(f.value ?? ''))}{f.why ? <span style={muted}> ({tidyNumbers(String(f.why))})</span> : null}</span>])} />
       <p style={{ fontSize: 13, margin: '8px 0 0' }}>
         <b>Customer allocations: </b>
         {data.cdp.allocations.rows.length ? null : `not yet. Needs ${data.cdp.allocations.needs.join('; and ')}.`}

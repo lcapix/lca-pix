@@ -139,7 +139,7 @@ export function CarbonPage() {
             <p key={f.facility_id} style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '8px 0 0' }}>
               Market-based, {withFacilityNames(`facility ${f.facility_id}`, facilities.data?.facilities)}: {booksNumber(f.kwh, 0)} kWh
               {f.instruments.filter((x) => !x.problems.length).length ? `, ${f.instruments.filter((x) => !x.problems.length).length} instrument(s) counted` : ''}
-              {f.rest ? `; ${booksNumber(f.rest.kwh, 0)} kWh at the ${f.rest.basis} (${f.rest.source})` : ''}
+              {f.rest ? `; ${booksNumber(f.rest.kwh, 0)} kWh at the ${f.rest.basis} (${tidyNumbers(f.rest.source)})` : ''}
               {f.instruments.filter((x) => x.problems.length).map((x) => `; ${x.kind} ${x.certificate_id ?? x.instrument_id} not counted: ${x.problems.join(', ')}`).join('')}
               {f.flags.length ? `; ${f.flags.join('; ')}` : ''}.
             </p>

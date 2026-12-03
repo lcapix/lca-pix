@@ -37,7 +37,8 @@ function Answer({ rate, items }: { rate: Rate; items: LibItem[] }) {
   }
   return (
     <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
-      <div><strong>{rate.rateValue} {rate.unit}</strong> <span style={{ color: 'var(--ds-text-3)' }}>({rate.source}, from {rate.effectiveDate})</span></div>
+      {/* Shown to 4 places (no float noise); the rate kept, if used, is the one answered. */}
+      <div><strong>{rate.rateValue.toLocaleString('en-US', Math.abs(rate.rateValue) >= 1 ? { maximumFractionDigits: 4 } : { maximumSignificantDigits: 4 })} {rate.unit}</strong> <span style={{ color: 'var(--ds-text-3)' }}>({rate.source}, from {rate.effectiveDate})</span></div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <label>Use as the rate of{' '}
           <select className="ds-input" value={itemId} onChange={(e) => setItemId(e.target.value)}>
