@@ -13,7 +13,7 @@
  * Saving places uses Stage 4's place columns (migrate-249). The ITAC check drops TT0355's year and reads the product's
  * share from Stage 4's share run (S13 rows), with a hand-written answer in the same way.
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { company, query, request, type Company } from './support'
@@ -189,8 +189,12 @@ describe('the plant map journey', () => {
     expect(state.run?.status).toBe('done')
     expect(state.drawing.lanes.length).toBeGreaterThan(0)
     if (!(await hasPlaces(ctx))) { t.skip(); return }
-    await save(ctx.userId, ctx.orgId, out.runId, acceptAll(state.proposals))
+    // A person accepts the drafts once, and answers a question about a product as made here: its recipe's type in the
+    // workbook is "Manufacture this product" (a question about anything else is left open).
+    const answers: Decision[] = state.proposals.filter((p) => p.question && p.kind === 'product').map((p) => ({ proposal: p.id, accept: true, tier: 'product', parent: null }))
+    const saved = await save(ctx.userId, ctx.orgId, out.runId, [...acceptAll(state.proposals), ...answers])
     state = await inBooks(ctx, (conn) => mapState(conn, ctx.orgId))
+    if (process.env.AGENT_JOURNEY_OUT) writeFileSync(process.env.AGENT_JOURNEY_OUT, JSON.stringify({ run: state.run, saved, questions: state.proposals.filter((p) => p.question).map((p) => `${p.name}: ${p.question}`), lanes: state.drawing.lanes.map((l) => [l.line.name, l.line.look, l.inside.map((x) => `${x.name}:${x.look}`)]), products: state.drawing.products.map((x) => [x.name, x.look, x.through.length]), leftOff: state.drawing.leftOff }, null, 2))
     expect(state.drawing.lanes.every((l) => l.line.look === 'accepted')).toBe(true)
     expect(state.drawing.products.map((x) => x.name).sort()).toEqual(['Desk Combination', 'Drawer', 'Plastic Laminate', 'Table', 'Table Top', 'Wood Panel'])
   })
