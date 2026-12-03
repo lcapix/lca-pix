@@ -6,6 +6,7 @@
  * Worked out when the file is shown, from its kept bytes and the question; nothing here is stored.
  */
 import type { Table } from './table'
+import { ITAC_PRODUCTION_UNITS, unitWords } from './rules'
 
 /** What a column of a bill log can be (lib/intake/rules.ts billLogRoles), in the order a bill reads. */
 export const BILL_LOG_ROLES = ['vendor', 'bill_number', 'service', 'year', 'bill_date', 'period_start', 'period_end', 'meter_number', 'quantity', 'unit', 'energy_amount', 'demand_kw', 'demand_amount', 'other_amount', 'amount', 'estimated']
@@ -31,7 +32,29 @@ const ROLE_WORDS: Record<string, string> = {
   resource_3: 'the third resource it saves', conserved_3: 'how much of the third resource it saves a year', saved_3: 'the $ a year it saves on the third resource',
   resource_4: 'the fourth resource it saves', conserved_4: 'how much of the fourth resource it saves a year', saved_4: 'the $ a year it saves on the fourth resource',
 }
-export const roleWords = (role: string) => ROLE_WORDS[role] ?? role.replace(/_/g, ' ')
+/**
+ * Words a role takes in one kind of table, where the same role means something else there: a production log's quantity
+ * is how much was made, never energy used (a bill log's).
+ */
+const KIND_WORDS: Record<string, Record<string, string>> = {
+  production_log: {
+    quantity: 'how much was made', unit: 'the unit it was counted in', start: 'when it was made (or the first day)', end: 'the last day',
+    hours: 'the production hours', place: 'where it was made',
+  },
+}
+export const roleWords = (role: string, kind?: string | null) => (kind ? KIND_WORDS[kind]?.[role] : undefined) ?? ROLE_WORDS[role] ?? role.replace(/_/g, ' ')
+
+/**
+ * A production log's unit cell as the records give it: a word as written; an ITAC code decoded (ITAC_PRODUCTION_UNITS,
+ * as the reader decodes it), with the code beside it; any other code as the code; an empty cell as no unit.
+ */
+function producedUnit(said: string, header: string): { words: string | null; cell: string } {
+  const s = said.trim()
+  if (!s) return { words: null, cell: 'no unit given' }
+  if (!/^\d+$/.test(s)) return { words: unitWords(s), cell: unitWords(s)! }
+  const itac = /\bitac\b/i.test(header) ? ITAC_PRODUCTION_UNITS[s] ?? null : null
+  return itac ? { words: unitWords(itac.unit), cell: `${s}: ITAC's code for ${unitWords(itac.unit)}` } : { words: `code ${s}`, cell: `${s}: a code the file does not explain` }
+}
 
 /** A unit a quantity column names in its header ("consumption_kwh": kWh). */
 function headerUnit(h: string): string | null {
@@ -59,12 +82,24 @@ const num = (s: string | undefined) => { const n = Number(String(s ?? '').replac
  * The reading of a table whose layout is new, in words. `roles` is the proposal (column to role; '' or absent: not used),
  * `kindWords` what the file is read as ("a log of bills"), `reason` why the rules read it so.
  */
-export function readingInWords(t: Table, roles: Record<string, string>, kindWords: string, reason: string): ReadingWords {
+export function readingInWords(t: Table, roles: Record<string, string>, kindWords: string, reason: string, kind?: string | null): ReadingWords {
   const first = t.rows[0]
+  const produced = kind === 'production_log'
+  const unitCol = Object.keys(roles).find((h) => roles[h] === 'unit')
+  const made = produced ? producedUnit(unitCol ? String(first?.cells[unitCol] ?? '') : '', unitCol ?? '') : null
   const columns = t.headers.filter((h) => roles[h]).map((h) => {
     const role = roles[h]
+    const cell = first?.cells[h] ?? ''
+    // A production log's quantity is how much was made, in the unit the records give ("140,400 thousand feet"), or
+    // said to have none; its unit column says what the code is.
+    if (produced && role === 'quantity') {
+      const n = Number(String(cell).replace(/[,\s]/g, ''))
+      const shown = String(cell).trim() !== '' && Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 6 }) : cell
+      return { column: h, as: roleWords(role, kind), row1: made?.words ? `${shown} ${made.words}` : `${shown} (no unit given)` }
+    }
+    if (produced && role === 'unit') return { column: h, as: roleWords(role, kind), row1: made!.cell }
     const unit = role === 'quantity' ? headerUnit(h) : null
-    return { column: h, as: unit ? `${roleWords(role)}, in ${unit}` : roleWords(role), row1: first?.cells[h] ?? '' }
+    return { column: h, as: unit ? `${roleWords(role, kind)}, in ${unit}` : roleWords(role, kind), row1: cell }
   })
   const unused = t.headers.filter((h) => !roles[h])
   const col = (role: string) => Object.keys(roles).find((h) => roles[h] === role)

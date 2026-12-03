@@ -43,7 +43,8 @@ async function plant(id: string) {
     const f = ok(await call(ctx, 'GET', `/files/${tab(t).id}`))
     const q = f.result.asked.find((x: any) => x.code === 'confirm_columns')
     if (q) ok(await call(ctx, 'POST', `/files/${tab(t).id}/answers`, { answers: { confirm_columns: q.proposed } }))
-    return ok(await call(ctx, 'GET', `/files/${tab(t).id}`))
+    // With what Records showed before it was confirmed: the reading in words.
+    return { ...ok(await call(ctx, 'GET', `/files/${tab(t).id}`)), shown: f.reading }
   }
   const energy = await confirm('Energy')
   const production = await confirm('Production')
@@ -65,6 +66,10 @@ describe.skipIf(!existsSync(file('TT0355')))('Stage 4 gate, company C: ITAC TT03
     // The file says what it does not have: the year has no dates, and the unit is ITAC's code.
     expect(energy.result.read.flags.map((f: any) => f.code)).toEqual(['year_no_dates'])
     expect(production.result.read.flags.map((f: any) => f.code)).toEqual(['year_no_dates', 'unit_decoded'])
+    // Records reads the production column as how much was made, in the unit the records give: never energy used.
+    expect(production.shown.columns.filter((c: any) => ['how much was made', 'the unit it was counted in'].includes(c.as)).map((c: any) => [c.as, c.row1]))
+      .toEqual([['how much was made', '140,400 thousand feet (the records do not say linear or square)'], ['the unit it was counted in', "6: ITAC's code for thousand feet (the records do not say linear or square)"]])
+    expect(JSON.stringify(production.shown)).not.toMatch(/energy used/)
     expect(posted.posted.refused).toEqual([])
 
     // Answer 1, the site.
@@ -110,6 +115,8 @@ describe.skipIf(!existsSync(file('GT1003')))('Stage 4 gate, company D: ITAC GT10
   it('answer 1: 716,304.692 + 1,500,372.746 kg, $443,074; answer 4: the unit is missing, so the share is carried whole and not divided', async () => {
     const { ctx, production, posted } = await plant('GT1003')
     expect(production.result.read.flags.map((f: any) => f.code)).toEqual(['year_no_dates', 'unit_missing'])
+    expect(production.shown.columns.filter((c: any) => c.as === 'how much was made').map((c: any) => c.row1)).toEqual(['141,003 (no unit given)'])
+    expect(JSON.stringify(production.shown)).not.toMatch(/energy used/)
     expect(posted.posted.refused).toEqual([])
     const s = ok(await call(ctx, 'GET', '/site'))
     expect(s.cost.energy).toBe('443074.00')

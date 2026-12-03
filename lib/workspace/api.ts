@@ -212,9 +212,9 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
         if (buf) {
           const proposal = JSON.parse(q1.proposed) as { kind: string | null; roles: Record<string, string> }
           const log = proposal.kind === 'utility_bill'
-          const words = readingInWords(toTable(buf, f.name), proposal.roles, log ? 'a log of bills' : String(proposal.kind ?? 'a table').replace(/_/g, ' '), q1.reason)
+          const words = readingInWords(toTable(buf, f.name), proposal.roles, log ? 'a log of bills' : String(proposal.kind ?? 'a table').replace(/_/g, ' '), q1.reason, proposal.kind)
           const roles = log ? BILL_LOG_ROLES : [...new Set(Object.values(proposal.roles).filter(Boolean))]
-          reading = { ...words, kind: proposal.kind, roles: proposal.roles, choices: roles.map((role) => ({ role, words: roleWords(role) })) }
+          reading = { ...words, kind: proposal.kind, roles: proposal.roles, choices: roles.map((role) => ({ role, words: roleWords(role, proposal.kind) })) }
         }
       }
       return ok({ file: fileRow(f, productNames(ws), ws), result: f.result, answers: f.answers, reading })
