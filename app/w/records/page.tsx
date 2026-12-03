@@ -60,7 +60,9 @@ export default function RecordsPage() {
       const empties = j.pulled.flatMap((p: any) => Object.entries(p.empties ?? {}).map(([k, n]) => `${p.entity}.${k} ${n}`))
       setPulled(`${j.said}${empties.length ? `; SAP sent fields with no value, read as no value: ${empties.join(', ')}` : ''}`)
       setError(null)
-    } catch (e: any) { setError(e.message) } finally { setBusy(false); reload() }
+      reload()
+    } catch (e: any) { setError(e.message) } finally { setBusy(false) }
+    // A refused pull keeps its reason on screen: a reload clears the error when the list loads, so it follows success only.
   }
   const files: any[] = data?.files ?? []
   const waiting = files.filter((f) => (f.stage ?? f.state) === 'needs you').length

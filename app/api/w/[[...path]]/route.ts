@@ -49,7 +49,8 @@ async function serve(request: NextRequest, method: ApiRequest['method'], params:
     // before any transaction; each document it gets is then dropped as a file, as an extract would be, in one transaction.
     if (method === 'POST' && path[0] === 'connect' && path[1] === 'sap' && path.length === 2) {
       const conn = sapConnectionFromEnv()
-      if (!conn) return bad('SAP is not connected: set SAP_BASE_URL with SAP_API_KEY, or SAP_USER and SAP_PASSWORD, in the secrets', 400)
+      // In words a person reads (the settings' names stay in lib/connectors/sap/pull.ts).
+      if (!conn) return bad('SAP is not connected, so nothing was pulled. Connecting it takes the company\'s SAP address and a read-only SAP user, kept with LCAPIX\'s secrets.', 400)
       const limited = await enforceRateLimit(RATE_LIMITS.uploads, [caller.userId])
       if (limited) return limited
       const entities = Array.isArray(req.body?.entities) ? req.body.entities.map(String) : undefined
