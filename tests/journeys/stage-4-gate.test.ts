@@ -109,6 +109,13 @@ describe.skipIf(!existsSync(file('TT0355')))('Stage 4 gate, company C: ITAC TT03
     expect([t.by, t.records, t.kg.records, t.allocated, t.kg.allocated, t.notAllocated, t.kg.notAllocated, t.tied]).toEqual(['units made', '396500.00', '1207256.899', '396500.00', '1207256.899', '0.00', '0.000', true])
     expect(t.lines.map((l: any) => [l.product, l.unit, l.unitWords, l.units])).toEqual([['Carpet Underlay', 'thousand feet', 'thousand feet (the records do not say linear or square)', '140400']])
     expect(t.remainder.map((r: any) => r.reason)).toEqual([expect.stringMatching(/^nothing left: Carpet Underlay is the one product made/)])
+
+    // The volume what-if scales from the 140,400 made (the record states no production level, the production log does):
+    // twice the units, twice the energy, and it says where the 140,400 comes from.
+    const v = ok(await call(ctx, 'POST', '/site/what-if', { unitsPerYear: '280800' }))
+    expect([v.before.units, v.after.units]).toEqual(['140400', '280800'])
+    expect(Math.abs(Number(v.after.kwh) - 2 * Number(v.before.kwh))).toBeLessThanOrEqual(1)
+    expect(v.changes[0]).toMatch(/^280,800 units a year \(the 140,400 made in \d{4} \(Carpet Underlay, in thousand feet\), from the site's production records\)/)
   })
 })
 
@@ -135,9 +142,20 @@ describe.skipIf(!existsSync(file('GT1003')))('Stage 4 gate, company D: ITAC GT10
     expect(d.notCounted.map((x: any) => x.label)).toEqual([expect.stringMatching(/bills, 2026: \$443,074\.00 and 2,216,677\.439 kg CO2e$/i)])
     // The list shows no figure for it, and its unit is said to be missing, never "piece".
     expect([p.cost, p.kg, p.unit]).toEqual([null, null, 'unit not given'])
+    // The headline's reason for no number is the missing unit, never a missing price or factor.
+    const heldSaid = (k: string) => d.check.findings.find((f: any) => f.verdict === 'fails' && f.withholds?.includes(k))?.said
+    expect([heldSaid('cost'), heldSaid('carbon')]).toEqual([
+      expect.stringMatching(/^No cost counted: the records give no unit for the 141,003 made, so its share of the site's bills is not divided per unit\.$/),
+      expect.stringMatching(/^No carbon counted: the records give no unit for the 141,003 made/),
+    ])
 
     const t = ok(await call(ctx, 'GET', '/site')).reconciliation
     expect([t.records, t.kg.records, t.allocated, t.kg.allocated, t.notAllocated, t.tied]).toEqual(['443074.00', '2216677.439', '443074.00', '2216677.439', '0.00', true])
     expect(t.lines.map((l: any) => [l.product, l.perUnit, l.unit, l.why])).toEqual([['Truck and Agriculture Rubber Mats', null, null, expect.stringMatching(/no unit/)]])
+
+    // The volume what-if scales the count the production log gives; with no unit, it shows no cost per unit.
+    const v = ok(await call(ctx, 'POST', '/site/what-if', { unitsPerYear: '282006' }))
+    expect([v.before.units, v.after.units, v.before.perUnit, v.after.perUnit]).toEqual(['141003', '282006', null, null])
+    expect(v.changes[0]).toMatch(/^282,006 units a year \(the 141,003 made in \d{4} \(Truck and Agriculture Rubber Mats, unit not given\), from the site's production records\)/)
   })
 })

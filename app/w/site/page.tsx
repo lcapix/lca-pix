@@ -19,7 +19,7 @@ function WhatIf() {
     if (c.factor.trim()) body.electricityFactor = { value: c.factor, source: c.factorSource }
     try { setOut(await ws.post('/site/what-if', body)); setError(null) } catch (e: any) { setError(e.message) }
   }
-  const row = (label: string, k: string, unit?: string, dp = 0) => [label, <Num key="b" v={out.before[k]} unit={unit} dp={dp} />, <Num key="a" v={out.after[k]} unit={unit} dp={dp} />, <Num key="d" v={(Number(out.after[k]) - Number(out.before[k])).toFixed(dp)} unit={unit} dp={dp} />]
+  const row = (label: string, k: string, unit?: string, dp = 0) => [label, <Num key="b" v={out.before[k]} unit={unit} dp={dp} />, <Num key="a" v={out.after[k]} unit={unit} dp={dp} />, <Num key="d" v={out.after[k] == null || out.before[k] == null ? null : (Number(out.after[k]) - Number(out.before[k])).toFixed(dp)} unit={unit} dp={dp} />]
   return (
     <Section id="site-what-if" title="What if we change a tariff, the volume or the electricity supplier?">
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>

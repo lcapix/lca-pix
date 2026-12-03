@@ -363,10 +363,28 @@ export function siteWhatIf(ws: Workspace, change: SiteChange) {
   const ePrice = num(change.electricityPerKwh, 'the electricity price')
   const dPrice = num(change.demandPerKwMonth, 'the demand charge')
   const gPrice = num(change.gasPerMMBtu, 'the gas price')
-  const units0 = D(rec.plant.productionLevel.value ?? 0)
+  // A tariff or supplier what-if needs no production figure; a volume what-if scales from the site's units a year (no
+  // bill states it): the record's production level, or, when it states none, what the site's jobs say it made that
+  // year (ws.site.made, the same figure the products' shares divide by), when that is one figure: one product, or
+  // products counted in one unit.
+  const level = D(rec.plant.productionLevel.value ?? 0)
+  const madeRows = ws.site.made ?? []
+  const madeNames = [...new Set(madeRows.map((m) => m.name))]
+  const madeUnits = [...new Set(madeRows.map((m) => m.unit ?? ''))]
+  const fromMade = level.lte(0) && madeRows.length > 0 && (madeNames.length === 1 || (madeUnits.length === 1 && madeUnits[0] !== ''))
+  const units0 = fromMade ? madeRows.reduce((a, m) => a.plus(D(m.quantity)), D(0)) : level
+  const unit0 = madeUnits.length === 1 && madeUnits[0] !== '' ? `in ${madeUnits[0]}` : 'unit not given'
+  // A cost per unit only when the unit is known, as the products divide (a count with no unit scales, but is no unit).
+  const perUnitShown = !fromMade || unit0 !== 'unit not given'
+  const units0Words = fromMade
+    ? `the ${grouped(units0)} made in ${madeRows[0].year} (${madeNames.length === 1 ? `${madeNames[0]}, ` : ''}${unit0}), from the site's production records`
+    : `the record's production level of ${grouped(units0)}`
+  if (change.unitsPerYear != null && units0.lte(0)) {
+    throw new WorkspaceError(madeRows.length
+      ? `the site's production records count its ${madeNames.length} products in ${madeUnits.includes('') ? 'no unit or ' : ''}different units, so one figure for units a year cannot scale them`
+      : "nothing on the site's records says how many units it makes a year (a production log, or the record's production level), so a volume what-if has nothing to scale from")
+  }
   const units1 = num(change.unitsPerYear, 'units a year') ?? units0
-  // A tariff or supplier what-if needs no production figure; a volume what-if scales from the record's (no bill states it).
-  if (change.unitsPerYear != null && units0.lte(0)) throw new WorkspaceError('the site states no production level, so a volume what-if has nothing to scale from')
   if (change.unitsPerYear != null && units1.lte(0)) throw new WorkspaceError('units a year must be more than zero')
   const fValue = num(change.electricityFactor?.value, 'the supplier factor')
   const fSource = change.electricityFactor?.source?.trim()
@@ -379,7 +397,7 @@ export function siteWhatIf(ws: Workspace, change: SiteChange) {
     const cost = kwh.times(prices.e).plus(kwm.times(prices.d)).plus(mmbtu.times(prices.g)).plus(money(s('EF')?.costCents ?? 0))
     const units = units0.times(k)
     return {
-      units: units.toFixed(0), kwh: kwh.toFixed(0), mmbtu: mmbtu.toFixed(0), cost: cost.toFixed(2), perUnit: units.gt(0) ? cost.div(units).toFixed(4) : null,
+      units: units.toFixed(0), kwh: kwh.toFixed(0), mmbtu: mmbtu.toFixed(0), cost: cost.toFixed(2), perUnit: units.gt(0) && perUnitShown ? cost.div(units).toFixed(4) : null,
       scope1T: f.gas.value ? mmbtu.times(f.gas.value).div(1000).toFixed(2) : null,
       scope2LocationT: f.grid.value ? kwh.times(f.grid.value).div(1000).toFixed(2) : null,
       scope2MarketT: factor ? kwh.times(factor).div(1000).toFixed(2) : null,
@@ -393,7 +411,7 @@ export function siteWhatIf(ws: Workspace, change: SiteChange) {
   if (ePrice) changes.push(`electricity at $${ePrice}/kWh (paid $${now.e.toFixed(4)})`)
   if (dPrice) changes.push(`demand at $${dPrice}/kW-month (paid $${now.d.toFixed(2)})`)
   if (gPrice) changes.push(`natural gas at $${gPrice}/MMBtu (paid $${now.g.toFixed(4)})`)
-  if (!units1.eq(units0)) changes.push(`${units1} units a year (the record's ${units0}): energy scales with units at the record's energy per unit and fees stay; one year of records cannot split base load from production`)
+  if (!units1.eq(units0)) changes.push(`${grouped(units1)} units a year (${units0Words}): energy scales with units at the year's energy per unit and fees stay; one year of records cannot split base load from production`)
   if (fValue) changes.push(`market-based scope 2 at the supplier's ${fValue} kg/kWh (${fSource}); location-based stays the grid's`)
   return { question: 'What if we change a tariff, the volume or the electricity supplier?', changes, before, after }
 }
