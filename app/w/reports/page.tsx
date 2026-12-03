@@ -1,12 +1,13 @@
 'use client'
 
-// Reports (stage H): "What can I hand to someone else?" The catalogue of what the workspace can make now and what
+// Reports (stage H): "What can I hand to someone else?" First the retailer and CDP pack (Stage 6), then the catalogue of what the workspace can make now and what
 // each still needs; the product report as HTML, PDF, PowerPoint, CSV or JSON; the PACT v3.0.3 footprint, which asks
 // what only the company can state and is checked against the published schema before it is offered.
 
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
+import { CarbonPack } from '@/components/lcapix/workspace/carbon-pack'
 
 export default function ReportsPage() {
   const { data, error, setError } = useWs<any>('/reports')
@@ -20,6 +21,9 @@ export default function ReportsPage() {
       <Question q={data.question}><span style={{ fontSize: 18, fontWeight: 600 }}>{reports.filter((r) => r.ready).length} of {reports.length} ready</span></Question>
       <Pad>
         <Problem error={error} onClose={() => setError(null)} />
+        {/* Stage 6: what the first user hands a customer who asked for its carbon, first. */}
+        <CarbonPack />
+        <h2 className="ds-section-label" style={{ marginTop: 20 }}>Every report</h2>
         <Table
           head={['Report', 'What it holds', 'State', 'Make it']}
           rows={reports.map((r) => [

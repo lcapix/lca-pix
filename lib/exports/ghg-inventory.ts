@@ -16,6 +16,8 @@ import { money, toDb, type Money } from '@/lib/exact-money'
 import { type Conn } from '@/lib/ledger/books'
 import { GWP_AR6 } from '@/lib/carbon/factors'
 import { facilityInventory } from '@/lib/carbon/emissions'
+import { scope3Rows, scope3Summary } from '@/lib/reports/scope3'
+import { activityWords } from '@/lib/reports/words'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -60,6 +62,34 @@ export async function ghgInventory(conn: Conn, orgId: number, q: { from: string;
     if (f.rest?.basis === 'residual mix') marketCo2 = marketCo2.plus(money(f.rest.kg_co2e)!)
     else if (f.rest) marketUnsplit = marketUnsplit.plus(money(f.rest.kg_co2e)!)
   }
+  // TR-9: every scope 3 category, counted or left out with its reason (never "left out: nothing").
+  const [counts] = await rowsOf(
+    conn,
+    `SELECT (SELECT count(*)::int FROM bills WHERE org_id = ? AND meter_id IS NULL AND kind = 'bill' AND NOT is_void
+                AND (CASE WHEN service_start IS NOT NULL AND service_end IS NOT NULL THEN service_start <= ?::date AND service_end >= ?::date
+                          ELSE bill_date BETWEEN ?::date AND ?::date END)) AS purchases,
+            (SELECT count(*)::int FROM waste_manifests WHERE org_id = ? AND shipped_on BETWEEN ?::date AND ?::date) AS waste`,
+    [orgId, q.to, q.from, q.from, q.to, orgId, q.from, q.to],
+  )
+  const energyBy = new Map<string, { quantity: Money; unit: string }>()
+  for (const p of postings.filter((p) => Number(p.scope) <= 2)) {
+    const k = `${p.activity}|${p.unit}`
+    const e = energyBy.get(k) ?? { quantity: zero(), unit: String(p.unit) }
+    e.quantity = e.quantity.plus(money(String(p.quantity))!)
+    energyBy.set(k, e)
+  }
+  const sameYear = q.from.slice(0, 4) === q.to.slice(0, 4) && q.from.slice(5) === '01-01' && q.to.slice(5) === '12-31'
+  const categories = scope3Rows({
+    period: sameYear ? q.from.slice(0, 4) : `${q.from} to ${q.to}`,
+    category1: {
+      kg: String(inv.scope_3.category_1_purchased_goods.kg_co2e), fromItemsKg: String(inv.scope_3.category_1_purchased_goods.from_items),
+      spendKg: String(inv.scope_3.category_1_purchased_goods.spend_based), receivedKg: String(inv.scope_3.category_1_purchased_goods.received),
+    },
+    category5Kg: String(inv.scope_3.category_5_waste.kg_co2e),
+    purchaseBills: Number(counts?.purchases ?? 0), wasteManifests: Number(counts?.waste ?? 0),
+    energy: [...energyBy].map(([k, e]) => ({ what: activityWords(k.split('|')[0]).toLowerCase(), quantity: toDb(e.quantity, 6)!, unit: e.unit })),
+    uncounted: inv.uncounted.map((u) => ({ what: u.what, reason: u.reason })),
+  })
   return {
     standard: 'GHG Protocol Corporate Accounting and Reporting Standard (revised edition), chapter 9',
     organization: org?.org_name ?? null,
@@ -83,6 +113,9 @@ export async function ghgInventory(conn: Conn, orgId: number, q: { from: string;
       category_1_share_from_supplier_data: inv.scope_3.category_1_purchased_goods.share_from_supplier_data,
       category_5_waste_t_co2e: t(money(inv.scope_3.category_5_waste.kg_co2e)!),
       note: 'Optional under the Standard. Category 1: stock received with its carbon, purchased water, and spend by NAICS code at EPA Supply Chain GHG Emission Factors v1.3 (AR5, per 2022 USD by the CPI-U). Category 5: sewer and refuse bills at a factor in these books.',
+      // TR-9: the 15 categories of the Scope 3 Standard, each counted (its tonnes) or left out with its reason.
+      categories: categories.map((c) => ({ category: c.n, name: c.name, counted: c.counted, t_co2e: c.t, said: c.said })),
+      summary: scope3Summary(categories).said,
     },
     biogenic_co2_t: null,
     biogenic_note: 'No biologically sequestered carbon among the activities counted.',

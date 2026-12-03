@@ -64,6 +64,7 @@ export function useWs<T = any>(path: string | null) {
 export const BooksContext = createContext<string | null>(null)
 
 const PLACES: Array<{ href: string; label: string }> = [
+  { href: '/w', label: 'Home' },
   { href: '/w/site', label: 'Site' },
   { href: '/w/products', label: 'Products' },
   { href: '/w/plan', label: 'Plan' },
@@ -82,7 +83,7 @@ export function WsShell({ children }: { children: ReactNode }) {
   const siteFirst = data?.facility && data.facility.region == null ? data.facility : null
   const saveSite = async (o: { name: string; region: string }) => { await ws.post('/site/facility', { facility_name: o.name, region_code: o.region }); window.location.reload() }
   const item = (p: { href: string; label: string }) => (
-    <Link key={p.href} href={p.href} className="ds-nav-item" aria-current={path.startsWith(p.href) ? 'page' : undefined}>
+    <Link key={p.href} href={p.href} className="ds-nav-item" aria-current={(p.href === '/w' ? path === '/w' : path.startsWith(p.href)) ? 'page' : undefined}>
       {p.label}
       {p.href === '/w/records' && data?.needsYou ? <span className="ds-count" style={{ marginLeft: 'auto' }}>{data.needsYou}</span> : null}
     </Link>
@@ -92,7 +93,7 @@ export function WsShell({ children }: { children: ReactNode }) {
       <div className="ds-page">
         <div className="ds-shell">
           <nav className="ds-sidebar" aria-label="Main">
-            <Link href="/w/products" className="ds-brand">
+            <Link href="/w" className="ds-brand">
               <PixelMark />
               <span>
                 <span className="ds-brand-name" style={{ display: 'block' }}>LCAPIX</span>

@@ -89,7 +89,115 @@
     "category_1_purchased_goods_t_co2e": "0.000000",
     "category_1_share_from_supplier_data": null,
     "category_5_waste_t_co2e": "0.000000",
-    "note": "Optional under the Standard. Category 1: stock received with its carbon, purchased water, and spend by NAICS code at EPA Supply Chain GHG Emission Factors v1.3 (AR5, per 2022 USD by the CPI-U). Category 5: sewer and refuse bills at a factor in these books."
+    "note": "Optional under the Standard. Category 1: stock received with its carbon, purchased water, and spend by NAICS code at EPA Supply Chain GHG Emission Factors v1.3 (AR5, per 2022 USD by the CPI-U). Category 5: sewer and refuse bills at a factor in these books.",
+    "categories": [
+      {
+        "category": 1,
+        "name": "Purchased goods and services",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: no purchase bills or invoices for 2024 in the records; drop them on Records to count them"
+      },
+      {
+        "category": 2,
+        "name": "Capital goods",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: needs capital purchases (equipment, buildings) kept apart from other purchases, which LCAPIX does not read yet"
+      },
+      {
+        "category": 3,
+        "name": "Fuel- and energy-related activities (not in scope 1 or 2)",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: the energy bought is in the records (466,871 undefined electricity from the grid, 3,845 undefined natural gas), but LCAPIX holds no factors yet for producing and delivering it (extraction, refining, grid losses)"
+      },
+      {
+        "category": 4,
+        "name": "Upstream transportation and distribution",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: needs freight bills for what the plant buys (weight and distance), which LCAPIX does not read yet"
+      },
+      {
+        "category": 5,
+        "name": "Waste generated in operations",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: no waste manifests, refuse or sewer bills for 2024 in the records"
+      },
+      {
+        "category": 6,
+        "name": "Business travel",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: needs travel records (flights, hotels, mileage), which LCAPIX does not read yet"
+      },
+      {
+        "category": 7,
+        "name": "Employee commuting",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: needs how employees travel to work (a commuting survey), which LCAPIX does not read yet"
+      },
+      {
+        "category": 8,
+        "name": "Upstream leased assets",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: needs the bills of buildings or equipment the company leases, which LCAPIX does not read yet"
+      },
+      {
+        "category": 9,
+        "name": "Downstream transportation and distribution",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: needs shipments to customers (weight and distance), which LCAPIX does not read yet"
+      },
+      {
+        "category": 10,
+        "name": "Processing of sold products",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: needs how customers process the products, which LCAPIX does not read yet"
+      },
+      {
+        "category": 11,
+        "name": "Use of sold products",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: needs the energy the products use in use, which LCAPIX does not read yet"
+      },
+      {
+        "category": 12,
+        "name": "End-of-life treatment of sold products",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: needs how the products are disposed of, which LCAPIX does not read yet"
+      },
+      {
+        "category": 13,
+        "name": "Downstream leased assets",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: needs records of assets the company leases to others, which LCAPIX does not read yet"
+      },
+      {
+        "category": 14,
+        "name": "Franchises",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: needs franchise records, which LCAPIX does not read yet"
+      },
+      {
+        "category": 15,
+        "name": "Investments",
+        "counted": false,
+        "t_co2e": null,
+        "said": "not counted: needs records of the company's investments, which LCAPIX does not read yet"
+      }
+    ],
+    "summary": "not counted: all 15 categories left out, each with its reason"
   },
   "biogenic_co2_t": null,
   "biogenic_note": "No biologically sequestered carbon among the activities counted.",

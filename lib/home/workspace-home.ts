@@ -1,0 +1,101 @@
+/**
+ * Home (HOME-1): "Your finances and your carbon in one place", for the first user, a plant a customer has asked for
+ * carbon. For the reporting year (the period bar's, PER-1): what the site spent and emitted, the products that matter
+ * most with their process one click away, and what is missing. Every figure is Site's or the pack's (the same answer,
+ * the same trace), never a copy worked out here.
+ */
+import Decimal from 'decimal.js'
+import { productCheck } from '@/lib/checks/verdict'
+import { siteAnswer } from '@/lib/workspace/site'
+import { productAnswer } from '@/lib/workspace/products'
+import { fileStage } from '@/lib/workspace/files'
+import type { Workspace } from '@/lib/workspace/types'
+import type { YearTrace } from '@/lib/reports/trace'
+import { packAnswer } from '@/lib/reports/pack'
+
+const D = (x: Decimal.Value) => new Decimal(x)
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+export interface HomeMissing { what: string; why: string; where: string; place: string }
+
+export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
+  const question = 'Your finances and your carbon in one place'
+  const waiting = ws.files.filter((f) => fileStage(ws, f).stage === 'needs you')
+  const waitingLine: HomeMissing[] = waiting.length
+    ? [{ what: `${plural(waiting.length, 'file')} wait${waiting.length === 1 ? 's' : ''} for you`, why: waiting.slice(0, 3).map((f) => f.name).join(', ') + (waiting.length > 3 ? ', ...' : ''), where: '/w/records', place: 'Records' }]
+    : []
+  const site = siteAnswer(ws)
+  if (!site || !trace) {
+    return {
+      question, year: ws.period?.chosen ?? ws.period?.year ?? null, empty: true as const,
+      start: [
+        { step: "Drop the site's utility bills on Records: a log of bills, each bill, or a year's energy file", where: '/w/records', place: 'Records' },
+        { step: 'Say where the site is, for its grid region', where: '/w/site', place: 'Site' },
+        { step: 'Drop a production log, to give each product its share of the energy', where: '/w/records', place: 'Records' },
+      ],
+      missing: waitingLine,
+    }
+  }
+  const year = trace.year
+  const held = new Set(site.withheld)
+  // Spend: the energy bills (Site's year, rounded once) and the purchase bills on no meter.
+  const energy = D(site.cost.energy)
+  const purchases = D(trace.purchases.total)
+  const spend = {
+    energy: held.has('spend') ? null : energy.toFixed(2),
+    energySaid: `${plural(site.facilities.reduce((a, f) => a + f.bills, 0) || ws.site.periodBills?.length || 0, 'utility bill')}, their days in ${year}`,
+    purchases: trace.purchases.bills ? purchases.toFixed(2) : null,
+    purchasesSaid: trace.purchases.bills ? `${plural(trace.purchases.bills, 'purchase bill')} of ${year}` : `no purchase bills for ${year} in the records`,
+    total: held.has('spend') ? null : energy.plus(purchases).toFixed(2),
+    withheld: held.has('spend') ? site.check.findings.filter((f) => f.withholds?.includes('spend')).map((f) => f.said).join(' ') : null,
+  }
+  // Emissions: the pack's figures (scope 1 and 2 traced to rows; scope 3 counted by category or left out).
+  const pack = packAnswer(ws, trace)
+  const figures = pack.scopes ?? []
+  const one = figures.find((f) => f.id === 'scope1'), two = figures.find((f) => f.id === 'scope2Location')
+  const s3 = pack.scope3Summary ?? null
+  const counted = [one, two].filter((f) => f?.counted)
+  const total = counted.reduce((a, f) => a.plus(f!.t!), D(0)).plus(s3?.t ?? 0)
+  const emissions = {
+    scope1: { t: one?.t ?? null, note: one?.note ?? null },
+    scope2: { t: two?.t ?? null, note: two?.note ?? null },
+    scope3: { t: s3?.t ?? null, note: s3?.said ?? null },
+    total: counted.length || s3?.t ? total.toFixed(3) : null,
+    totalSaid: [one?.counted ? 'scope 1' : null, two?.counted ? 'scope 2 (location-based)' : null, s3?.t ? 'scope 3 as counted' : null].filter(Boolean).join(', '),
+  }
+  // The products that matter most: the most carbon made in the year (kg per unit x units made), else the most per unit.
+  const products = ws.products.map((p) => {
+    try {
+      const a = productAnswer(p).saved
+      const g = productCheck(ws, p, a)
+      const kg = g.shows.carbon ? a.kg : null, cost = g.shows.cost ? a.cost : null
+      const units = p.unitsPerYear ?? null
+      return { id: p.id, name: p.name, unit: a.unit, kg, cost, units, yearKg: kg != null && units ? D(kg).times(units).toFixed(3) : null, verdict: g.verdict, said: g.said }
+    } catch (e) {
+      return { id: p.id, name: p.name, unit: null, kg: null, cost: null, units: null, yearKg: null, verdict: 'fails' as const, said: (e as Error).message }
+    }
+  })
+  const byYear = products.some((p) => p.yearKg != null)
+  products.sort((a, b) => (byYear ? D(b.yearKg ?? -1).comparedTo(a.yearKg ?? -1) : D(b.kg ?? -1).comparedTo(a.kg ?? -1)) || a.name.localeCompare(b.name))
+  // What is missing: the site's coverage gaps and the checks that warn or fail, then the files that wait.
+  const missing: HomeMissing[] = [
+    ...site.check.findings.filter((f) => f.verdict !== 'passes').map((f) => ({ what: f.short, why: f.said, where: '/w/site', place: 'Site' })),
+    ...site.coverage.filter((c) => c.status !== 'yes' && !/day by day/.test(c.what)).map((c) => ({ what: c.what, why: [c.from, c.blocks].filter(Boolean).join(': '), where: /Carbon of/.test(c.what) ? '/w/site' : '/w/records', place: /Carbon of/.test(c.what) ? 'Site' : 'Records' })),
+    ...(s3 && s3.leftOut ? [{ what: `Scope 3: ${s3.leftOut} of 15 categories left out`, why: 'each with its reason in the retailer and CDP pack', where: '/w/reports', place: 'Reports' }] : []),
+    ...waitingLine,
+  ]
+  return {
+    question, year, empty: false as const,
+    site: ws.facility?.name ?? site.plant.id,
+    spend, emissions,
+    products: {
+      rows: products.slice(0, 5),
+      more: Math.max(0, products.length - 5),
+      said: !products.length
+        ? 'no products yet: drop a production log or a recipe on Records'
+        : byYear ? `ranked by carbon made in ${year}: kg CO2e per unit times units made` : 'ranked by carbon per unit (units made are not in the records yet)',
+    },
+    pack: { ready: pack.ready, verdict: pack.verdict ?? null },
+    missing,
+  }
+}
