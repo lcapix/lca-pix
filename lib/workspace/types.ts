@@ -7,6 +7,7 @@
  * Since plan 08's P1 (2026-11-18) this is a request's view of the company, loaded from V2's tables and written back to
  * them (lib/workspace/sql.ts); nothing is kept as a document. The logic works on it unchanged.
  */
+import type { SharesRun } from './shares'
 import type { IntakeResult } from '@/lib/intake'
 import type { ClassFactors } from '@/lib/intake/map'
 import type { Change, Item, Model } from '@/lib/model/types'
@@ -44,6 +45,23 @@ export interface ProductVersion {
   asOf?: string
 }
 
+export interface SiteShare {
+  year: number
+  place: string
+  cost: string
+  kg: string
+  units: string
+  /** As the record gives it ("units", "code 6"); null when it gives none. */
+  unit: string | null
+  perUnitCost: string | null
+  perUnitKg: string | null
+  /** Why no per-unit figure (the record gives no unit). */
+  why: string | null
+  /** The place's whole bills for the year, which the share is part of. */
+  billsCost: string
+  billsKg: string
+}
+
 export interface Product {
   id: string
   name: string
@@ -60,6 +78,11 @@ export interface Product {
   answers: Record<string, unknown>
   /** Units a year, when known (the site's production level for its one product). */
   unitsPerYear?: string
+  /**
+   * LNK-1: its share of the site's bills for the reporting year, from the shares run's rows (lib/workspace/shares.ts):
+   * the share, the units made and their unit, and per unit when the unit is known (never divided by a missing unit).
+   */
+  siteShare?: SiteShare
   /** Raised on every change; a change sent with an older revision is refused (another person changed it first). */
   revision?: number
 }
@@ -78,7 +101,7 @@ export interface Workspace {
    * The site. record and emissions come from Books each load (lib/workspace/site-books.ts: the year's utility bills and V2's
    * emission run); itac is the ITAC record kept as evidence with its reading (plant facts, recommendations), when there is one.
    */
-  site: { itac?: ItacRecord; itacFile?: string; peers?: Peers; record?: ItacRecord; emissions?: SiteEmissions; year?: number; facilities?: SiteFacility[]; charges?: SiteCharge[]; demand?: SiteDemand | null; records?: SiteRecords; region?: string | null; periodBills?: SiteBill[]; cost?: string }
+  site: { itac?: ItacRecord; itacFile?: string; peers?: Peers; record?: ItacRecord; emissions?: SiteEmissions; year?: number; facilities?: SiteFacility[]; charges?: SiteCharge[]; demand?: SiteDemand | null; records?: SiteRecords; region?: string | null; periodBills?: SiteBill[]; cost?: string; shares?: SharesRun[]; made?: Array<{ name: string; quantity: string; unit: string | null; year: number; row: string | null }> }
   /** Plan statuses set by people, by option id (ITAC recommendations start at their recorded status). */
   /** initiatives: V2's initiative summaries (listInitiatives), loaded each request; status: what people set, by option id. */
   plan: { status: Record<string, PlanStatus>; initiatives?: any[] }

@@ -38,6 +38,8 @@ export interface SiteEmissions {
   uncounted: Array<{ what: string; quantity: string | null; unit: string | null; reason: string }>
   /** Scope 3 as the inventory counts it (purchased goods received with their carbon or by spend, and waste bills). */
   scope3Kg: string
+  /** Scope 1 by fuel (SITE-1): each fuel the run counted, its quantity in the factor's unit (MMBtu) and its kg CO2e. */
+  fuels?: Array<{ activity: string; quantity: string; unit: string; kg: string }>
 }
 
 /** One facility's year (the company view): its bills' cost, its scopes, and where it sits among DOE-assessed peers. */
@@ -104,16 +106,32 @@ export async function periodBills(conn: Conn, orgId: number, from: string, to: s
 const CODE: Record<string, Record<string, string>> = {
   electricity: { energy: 'EC', demand: 'ED', fee: 'EF', fixed: 'EF', tax: 'EF', other: 'EF', credit: 'EF' },
   naturalGas: { energy: 'E2' },
+  // The ITAC codes of the other fuels the books take (E3 LPG, E5 No. 2 fuel oil, which a diesel bill is read as); propane
+  // keeps its own name.
+  lpg: { energy: 'E3' }, fuelOil2: { energy: 'E5' },
 }
-const LABEL: Record<string, string> = { EC: 'Electricity used', ED: 'Electricity demand', EF: 'Electricity fees and other charges', E2: 'Natural gas' }
-const SERVICE: Record<string, string> = { electricity: 'Electricity', naturalGas: 'Natural gas', propane: 'Propane', water: 'Water', steam: 'Steam', fuelOil: 'Fuel oil' }
+const LABEL: Record<string, string> = { EC: 'Electricity used', ED: 'Electricity demand', EF: 'Electricity fees and other charges', E2: 'Natural gas', E3: 'LPG', E5: 'Fuel oil No. 2' }
+const SERVICE: Record<string, string> = { electricity: 'Electricity', naturalGas: 'Natural gas', propane: 'Propane', water: 'Water', steam: 'Steam', fuelOil: 'Fuel oil', fuelOil2: 'Fuel oil No. 2', lpg: 'LPG' }
+const FUEL_NAME: Record<string, string> = { naturalGas: 'Natural gas', propane: 'Propane', lpg: 'LPG', fuelOil2: 'Fuel oil No. 2' }
 const CHARGE: Record<string, string> = { energy: 'used', demand: 'demand', fee: 'fees', fixed: 'fixed charges', tax: 'taxes', other: 'other charges', credit: 'credits' }
 const words = (k: string) => k.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
 /** A charge's own name from its meter service and charge type, never from whichever bill line came last. */
 export function chargeLabel(service: string, charge: string): string {
-  if (service === 'naturalGas' && charge === 'energy') return 'Natural gas'
+  if (charge === 'energy' && service !== 'electricity' && FUEL_NAME[service]) return FUEL_NAME[service]
   const s = SERVICE[service] ?? words(service).replace(/^./, (c) => c.toUpperCase())
   return `${s} ${CHARGE[charge] ?? words(charge)}`
+}
+
+/** Scope 1 by fuel from the inventory's postings (every facility's added up), in the order fuels are named. */
+function scope1Fuels(rows: Array<{ scope: number; activity: string; quantity: string; unit: string; kg_co2e: string }>) {
+  const by = new Map<string, { activity: string; quantity: Money; unit: string; kg: Money }>()
+  for (const r of rows) {
+    if (Number(r.scope) !== 1) continue
+    const f = by.get(`${r.activity}|${r.unit}`) ?? { activity: String(r.activity), quantity: money(0)!, unit: String(r.unit), kg: money(0)! }
+    f.quantity = f.quantity.plus(money(r.quantity)!); f.kg = f.kg.plus(money(r.kg_co2e)!)
+    by.set(`${r.activity}|${r.unit}`, f)
+  }
+  return [...by.values()].map((f) => ({ activity: f.activity, quantity: toDb(f.quantity, 6)!, unit: f.unit, kg: toDb(f.kg, 3)! }))
 }
 
 /** PER-2: each bill with every calendar year its service period reaches (its bill date's, with none). */
@@ -272,6 +290,7 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
     },
     uncounted: ((inv as any).uncounted ?? []).map((u: any) => ({ what: String(u.what), quantity: u.quantity == null ? null : String(u.quantity), unit: u.unit ?? null, reason: String(u.reason) })),
     scope3Kg: String(Number((inv as any).scope_3?.category_1_purchased_goods?.kg_co2e ?? 0) + Number((inv as any).scope_3?.category_5_waste?.kg_co2e ?? 0)),
+    fuels: scope1Fuels((inv as any).by_activity ?? []),
   }
   // The company view: every facility with bills in the year, its own figures and its peers (V2's benchmark; the plant's
   // production hours from the ITAC record when there is one, for kWh per production hour).

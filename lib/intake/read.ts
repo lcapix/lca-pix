@@ -4,7 +4,7 @@
  * grouped: one question covers every row it asks about. Nothing is read
  * without its row; a line counts only when its quantity, amount or time was.
  */
-import type { Proposal } from './rules'
+import { serviceOf, type Proposal } from './rules'
 import { toNumber, type Table } from './table'
 
 export interface Line {
@@ -304,6 +304,50 @@ export function readOrders(t: Table, roles: Roles, file: string): Read {
   return out
 }
 
+/**
+ * A production log (LNK-2): each row what was made, how much, in what unit, and when; a row that gives a year and no
+ * dates totals that calendar year (1 January to 31 December), and the file says so. A unit that is a bare number is a
+ * code the file does not explain (ITAC's production level units): kept as the code, never turned into a guessed unit. A
+ * row with no unit keeps none, and per-unit figures for it are not worked out.
+ */
+export function readProduction(t: Table, roles: Roles, file: string): Read {
+  const out = empty()
+  const col = (r: string) => column(roles, r)
+  const prod = col('product'), qty = col('quantity'), unit = col('unit'), year = col('year'), start = col('start'), end = col('end'), hours = col('hours'), place = col('place')
+  const { day } = dayReader([start, end].filter(Boolean).flatMap((c) => t.rows.map((r) => r.cells[c!])))
+  const yearOnly = new Set<string>(), coded: string[] = [], missing: string[] = []
+  let units = 0
+  for (const r of t.rows) {
+    const q = qty ? toNumber(r.cells[qty]) : null
+    const name = prod ? String(r.cells[prod] ?? '').trim() : ''
+    if (q === null || !name) continue
+    const ref = `${file} row ${r.row}`
+    let from = start ? day(r.cells[start]) : null, to = end ? day(r.cells[end]) : null
+    const y = year ? /^(19|20)\d{2}$/.exec(String(r.cells[year] ?? '').trim())?.[0] ?? null : null
+    const fromYear = !!y && !from
+    if (fromYear) { from = `${y}-01-01`; to = `${y}-12-31`; yearOnly.add(y!) }
+    const said = unit ? String(r.cells[unit] ?? '').trim() : ''
+    // A bare number is a code; the header says whose ("Production level units (ITAC code)").
+    const code = /^\d+$/.test(said) ? said : null
+    if (code) coded.push(`${name}: ${code}`)
+    if (!said) missing.push(name)
+    const h = hours ? toNumber(r.cells[hours]) : null
+    units += q
+    out.lines.push({ ref, fields: {
+      product: name, quantity: q, ...(said ? { unit: code ? `code ${code}` : said } : {}), ...(code ? { unit_code: code } : {}),
+      ...(from ? { period_start: from } : {}), ...(to ? { period_end: to } : {}), ...(fromYear ? { year: y! } : {}),
+      ...(h !== null ? { hours: h } : {}), ...(place && r.cells[place] ? { place: r.cells[place] } : {}),
+    } })
+  }
+  if (yearOnly.size) out.flags.push({ code: 'year_no_dates', text: `The file gives ${[...yearOnly].sort().join(' and ')} and no dates: each row is counted as made over that calendar year, 1 January to 31 December.` })
+  if (coded.length) out.flags.push({ code: 'unit_code', text: `The unit is a code the file does not explain (${coded.slice(0, 3).join('; ')}): it is shown as the code, never as a guessed unit.` })
+  if (missing.length) out.flags.push({ code: 'unit_missing', text: `No unit for what was made (${missing.slice(0, 3).join('; ')}): per-unit figures for it are not worked out.` })
+  out.values.production_log = 'yes'
+  out.values.products = new Set(out.lines.map((l) => String(l.fields.product))).size
+  out.totals.units = units
+  return out
+}
+
 /** Odoo's work-centre time tracking: each stretch of time a centre logged, productive or lost, in minutes. */
 export function readTimeLogs(t: Table, roles: Roles, file: string): Read {
   const out = empty()
@@ -368,12 +412,14 @@ export function readBillLog(t: Table, roles: Roles, file: string): Read {
   const col = (r: string) => column(roles, r)
   const start = col('period_start'), end = col('period_end'), date = col('bill_date'), num = col('bill_number'), vendor = col('vendor'), meter = col('meter_number')
   const qty = col('quantity'), unit = col('unit'), kw = col('demand_kw'), eAmt = col('energy_amount'), dAmt = col('demand_amount'), oAmt = col('other_amount'), total = col('amount'), est = col('estimated')
+  const service = col('service'), yearCol = col('year')
   const dates = [start, end, date].filter(Boolean).flatMap((c) => t.rows.map((r) => r.cells[c!]))
   const { day, ambiguous } = dayReader(dates)
   if (ambiguous) out.flags.push({ code: 'dates_ambiguous', text: 'every slashed date reads both ways (month first or day first): give the dates as YYYY-MM-DD, or say which' })
   const headerUnit = unitFromHeader(qty)
   let quantity = 0, amount = 0
-  const unpaired: string[] = [], undated: string[] = []
+  const unpaired: string[] = [], undated: string[] = [], unknown: string[] = [], yearOnly = new Set<string>()
+  const services = new Set<string>()
   for (const r of t.rows) {
     const q = qty ? toNumber(r.cells[qty]) : null
     const parts = { energy: eAmt ? toNumber(r.cells[eAmt]) : null, demand: dAmt ? toNumber(r.cells[dAmt]) : null, other: oAmt ? toNumber(r.cells[oAmt]) : null }
@@ -382,8 +428,17 @@ export function readBillLog(t: Table, roles: Roles, file: string): Read {
     const a = stated ?? sum
     if (q === null && a === null) continue
     const ref = `${file} row ${r.row}`
-    const periodStart = start ? day(r.cells[start]) : null, periodEnd = end ? day(r.cells[end]) : null
-    const billDate = (date ? day(r.cells[date]) : null) ?? periodEnd
+    let periodStart = start ? day(r.cells[start]) : null, periodEnd = end ? day(r.cells[end]) : null
+    let billDate = (date ? day(r.cells[date]) : null) ?? periodEnd
+    // A row that gives a year and no dates (an ITAC record's fiscal year totals): counted over that calendar year, 1
+    // January to 31 December, dated its last day, and the file says so (never a date the record does not state).
+    const y = yearCol ? /^(19|20)\d{2}$/.exec(String(r.cells[yearCol] ?? '').trim())?.[0] ?? null : null
+    const fromYear = !!y && !billDate && !periodStart
+    if (fromYear) { periodStart = `${y}-01-01`; periodEnd = `${y}-12-31`; billDate = periodEnd; yearOnly.add(y!) }
+    const said = service ? String(r.cells[service] ?? '').trim() : ''
+    const svc = said ? serviceOf(said) : null
+    if (service && !svc) unknown.push(`${ref}: "${said}"`)
+    if (svc) services.add(svc.said)
     if (!billDate) undated.push(ref)
     if (stated !== null && sum !== null && Math.abs(stated - sum) > 0.01) unpaired.push(`${ref}: ${sum} against ${stated}`)
     const u = (unit && r.cells[unit]) || headerUnit
@@ -394,6 +449,7 @@ export function readBillLog(t: Table, roles: Roles, file: string): Read {
       ...(billDate ? { bill_date: billDate } : {}), ...(periodStart && periodEnd ? { period_start: periodStart, period_end: periodEnd } : {}),
       ...(num && r.cells[num] ? { bill_number: r.cells[num] } : {}), ...(vendor && r.cells[vendor] ? { vendor: r.cells[vendor] } : {}),
       ...(meter && r.cells[meter] ? { meter_number: r.cells[meter] } : {}),
+      ...(svc ? { service_kind: svc.service_kind, charge: svc.charge, service_said: said } : {}), ...(fromYear ? { year: y! } : {}),
       ...(q !== null ? { quantity: q } : {}), ...(u ? { unit: u } : {}),
       ...(demandKw !== null ? { demand_kw: demandKw } : {}),
       ...(parts.energy !== null ? { energy_amount: parts.energy } : {}), ...(parts.demand !== null ? { demand_amount: parts.demand } : {}),
@@ -403,6 +459,9 @@ export function readBillLog(t: Table, roles: Roles, file: string): Read {
   }
   if (unpaired.length) out.flags.push({ code: 'charges_do_not_add_up', text: `${unpaired.length} bill(s) whose charges do not add up to the total: ${unpaired.slice(0, 5).join('; ')}` })
   if (undated.length) out.flags.push({ code: 'undated', text: `${undated.length} bill(s) with no date read: ${undated.slice(0, 5).join('; ')}` })
+  if (unknown.length) out.flags.push({ code: 'service_unknown', text: `${unknown.length} row(s) whose service no rule knows, not posted: ${unknown.slice(0, 5).join('; ')}` })
+  if (yearOnly.size) out.flags.push({ code: 'year_no_dates', text: `The file gives ${[...yearOnly].sort().join(' and ')} and no dates: each row is counted over that calendar year, 1 January to 31 December, as the year's total.` })
+  if (services.size) out.values.services = [...services].join(', ')
   out.values.bill_log = 'yes'
   out.values.bills = out.lines.length
   if (headerUnit || unit) out.values.unit = headerUnit ?? 'per row'
