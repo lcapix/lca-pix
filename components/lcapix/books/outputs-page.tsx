@@ -60,8 +60,14 @@ export function OutputsPage() {
   const range = year ? `from=${year}-01-01&to=${year}-12-31` : null
   const checks = useBooksApi<{ checks: Checks }>(range ? `/api/books/checks?${range}` : null)
   const bench = useBooksApi<{ benchmark: Benchmark }>(range && fid ? `/api/books/benchmarks?facility_id=${fid}&${range}` : null)
-  const ghg = useBooksApi<Ghg>(range ? `/api/books/exports/facility-inventory?${range}` : null)
-  const yearEnd = useBooksApi<YearEnd>(year ? `/api/books/year-end?fiscal_year=${year}&format=json` : null)
+  // The inventory and the year-end set are exports, and exports are limited (60 an hour a person). Read to show here,
+  // each is read once and kept until the books change (their entries' count, newest entry and cancellations), never on
+  // every open.
+  const list = (entries.data?.entries ?? []) as Array<{ entry_id?: number | string; is_cancelled?: boolean }>
+  const mark = entries.data ? `${list.length}:${list.reduce((m, e) => Math.max(m, Number(e.entry_id) || 0), 0)}:${list.filter((e) => e.is_cancelled).length}` : undefined
+  const ghg = useBooksApi<Ghg>(range && mark ? `/api/books/exports/facility-inventory?${range}` : null, mark)
+  const yearEnd = useBooksApi<YearEnd>(year && mark ? `/api/books/year-end?fiscal_year=${year}&format=json` : null, mark)
+  const notShown = [ghg.error && 'the GHG Protocol inventory', yearEnd.error && 'the year-end set'].filter(Boolean) as string[]
   const [busy, setBusy] = useState<string | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
 
@@ -90,6 +96,12 @@ export function OutputsPage() {
     >
       {years.length === 0 && <div className="ds-card ds-card-pad">Nothing posted yet: the checks and exports read the books.</div>}
       {failed && <ErrorCard title="The download did not start" cause={failed} />}
+      {notShown.length > 0 && (
+        <Callout lead={`Not shown: ${notShown.join(' and ')}.`}>
+          {/* Said, never silent: both are read as exports, and a refusal (the hour's limit) gives its wait. */}
+          {ghg.error ?? yearEnd.error}{/^Too many requests/.test(ghg.error ?? yearEnd.error ?? '') ? ' Each is read as an export, and exports are limited to 60 an hour for each person.' : ''}
+        </Callout>
+      )}
 
       {checks.data && (
         <BooksSection title={`Ledger checks · ${year}`}>

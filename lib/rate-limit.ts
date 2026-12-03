@@ -312,6 +312,15 @@ export async function rateLimitStatus(
   }
 }
 
+/** A wait as a person reads it: seconds under a minute, else whole minutes (rounded up), never "3390 seconds". */
+export function waitWords(seconds: number): string {
+  if (seconds < 60) return `${seconds} second${seconds === 1 ? '' : 's'}`
+  const m = Math.ceil(seconds / 60)
+  if (m <= 90) return `about ${m} minute${m === 1 ? '' : 's'}`
+  const h = Math.round(m / 6) / 10
+  return `about ${h.toLocaleString('en-US')} hour${h === 1 ? '' : 's'}`
+}
+
 /** A 429 carrying Retry-After (seconds) and the usual X-RateLimit headers. */
 export function rateLimitResponse(
   result: RateLimitResult,
@@ -320,7 +329,7 @@ export function rateLimitResponse(
   const retryAfter = Math.max(1, Math.ceil(result.retryAfterMs / 1000));
   return NextResponse.json(
     {
-      error: `Too many requests. Try again in ${retryAfter} second${retryAfter === 1 ? '' : 's'}.`,
+      error: `Too many requests. Try again in ${waitWords(retryAfter)}.`,
       retry_after: retryAfter,
       ...extra,
     },
