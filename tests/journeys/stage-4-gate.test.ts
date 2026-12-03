@@ -11,7 +11,8 @@
  *     feet, linear or square not stated): its share is the whole site and the remainder is 0; answer 4 is 8.598696 kg
  *     and $2.824074 per thousand feet (answer-sets/itac-tt0355-gt1003.md, "Answer 4").
  *   GT1003: electricity 2,662,800 kWh ($306,919) = 716,304.692 kg; gas 28,248 MMBtu ($136,155) = 1,500,372.746 kg;
- *     total 2,216.677 t, $443,074. Production 141,003 with no unit: answer 4 says the unit is missing, never divides.
+ *     total 2,216.677 t, $443,074; to the gram 2,216,677.439 kg: the exact figures added, 2,216,677.4385..., rounded once
+ *     (never the gram-rounded fuels added, .438). Production 141,003 with no unit: answer 4 says the unit is missing.
  */
 import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
@@ -119,12 +120,12 @@ describe.skipIf(!existsSync(file('GT1003')))('Stage 4 gate, company D: ITAC GT10
     const share = d.answer.saved.operations.find((o: any) => o.operationId === 'site-share')
     expect([share.cost, share.inputs[0].cost, share.inputs[0].kg]).toEqual(['0', null, null])
     expect(share.inputs[0].notCounted).toEqual([expect.stringMatching(/the records give no unit for the 141,003 made, so its share of the site's bills is not divided per unit/)])
-    expect(d.notCounted.map((x: any) => x.label)).toEqual([expect.stringMatching(/bills, 2026: \$443074\.00 and 2216677\.438 kg CO2e$/i)])
+    expect(d.notCounted.map((x: any) => x.label)).toEqual([expect.stringMatching(/bills, 2026: \$443074\.00 and 2216677\.439 kg CO2e$/i)])
     // The list shows no figure for it, and its unit is said to be missing, never "piece".
     expect([p.cost, p.kg, p.unit]).toEqual([null, null, 'unit not given'])
 
     const t = ok(await call(ctx, 'GET', '/site')).reconciliation
-    expect([t.records, t.kg.records, t.allocated, t.kg.allocated, t.notAllocated, t.tied]).toEqual(['443074.00', '2216677.438', '443074.00', '2216677.438', '0.00', true])
+    expect([t.records, t.kg.records, t.allocated, t.kg.allocated, t.notAllocated, t.tied]).toEqual(['443074.00', '2216677.439', '443074.00', '2216677.439', '0.00', true])
     expect(t.lines.map((l: any) => [l.product, l.perUnit, l.unit, l.why])).toEqual([['Truck and Agriculture Rubber Mats', null, null, expect.stringMatching(/no unit/)]])
   })
 })

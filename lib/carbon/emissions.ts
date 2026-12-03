@@ -205,7 +205,7 @@ export async function factors(conn: Conn, orgId: number): Promise<Factor[]> {
 }
 
 /** A quantity as the factor's unit: the same unit, a unit by definition, or by the fuel's EPA heat content. Null when none applies. */
-function inFactorUnit(qty: Money, unit: string, f: Factor): Money | null {
+export function inFactorUnit(qty: Money, unit: string, f: Factor): Money | null {
   if (unit === f.unit) return qty
   const d = DEFINED_UNITS[unit]
   if (d && d.to === f.unit) return qty.times(money(d.factor)!)

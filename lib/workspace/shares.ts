@@ -1,8 +1,9 @@
 /**
  * LNK-1 (S10, S12, S13): a site's energy reaches what was made there.
  *
- * For a year, each place's bills (their cost to the cent, the year's days of each; their kg CO2e from V2's emission run,
- * scope 1 and scope 2 location-based, to the gram) are shared to the products made there by one rule for cost and
+ * For a year, each place's bills (their cost to the cent, the year's days of each; their kg CO2e as V2's emission run
+ * counts them, scope 1 and scope 2 location-based: each line's exact quantity in the year x its factor, added exact and
+ * rounded once to the gram, never a sum of figures already rounded) are shared to the products made there by one rule for cost and
  * carbon: the "made" key, units made, read from the jobs (S11). What cannot be shared is a named remainder, never a
  * silent gap. The run's results are rows (allocation_run_lines), and they tie: the products' shares plus the remainder
  * are the place's bills, to the cent and the gram.
@@ -23,6 +24,8 @@ import Decimal from 'decimal.js'
 import type { PoolConnection } from '@/lib/db'
 import { activityLines, inRange } from '@/lib/activity/bills'
 import { shareIn } from '@/lib/activity/split'
+import { factors, inFactorUnit } from '@/lib/carbon/emissions'
+import { money } from '@/lib/exact-money'
 
 type Conn = PoolConnection
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -162,19 +165,34 @@ export async function workShares(conn: Conn, orgId: number, year: number) {
     // Kg entered on a line count in its months as its quantity does.
     for (const m of l.months) if (inYear(m.month) && m.entered_kg != null) p.kg = p.kg.plus(m.entered_kg)
   }
-  // Their carbon, as V2's run posted it: scope 1 and scope 2 location-based, the year's months.
+  // Their carbon, as V2's run counts it: scope 1 and scope 2 location-based, the year's months. Each line's months at
+  // one factor add their quantities (the parts add up to the bill exactly) and take the factor once, unrounded; the
+  // place's total is rounded once, at the end (the rule on every screen: add the exact figures, round once). A posting
+  // whose factor or unit cannot be found again keeps its posted kg.
   if (lineAt.size) {
     const posted = await q(
       conn,
-      `SELECT p.bill_line_id, SUM(p.kg_co2e)::text AS kg FROM emission_postings p
+      `SELECT p.bill_line_id, to_char(p.period_month, 'YYYY-MM') AS month, p.factor_id, p.kg_co2e::text AS kg FROM emission_postings p
         WHERE p.org_id = ? AND p.reversed_by_run_id IS NULL AND p.scope IN (1, 2) AND p.period_month BETWEEN ?::date AND ?::date AND p.bill_line_id = ANY(?::integer[])
-        GROUP BY 1`,
+        ORDER BY 1, 2`,
       [orgId, from, to, [...lineAt.keys()]],
     )
+    const byId = new Map((await factors(conn as any, orgId)).map((f) => [f.factor_id, f]))
+    const line = new Map(lines.map((l) => [l.bill_line_id, l]))
+    const groups = new Map<string, { line: number; factor: number; months: Set<string>; kg: Decimal }>()
     for (const r of posted) {
-      const place = lineAt.get(Number(r.bill_line_id))!
-      const p = pools.get(place)!
-      p.kg = p.kg.plus(r.kg)
+      const k = `${r.bill_line_id}|${r.factor_id}`
+      const g = groups.get(k) ?? groups.set(k, { line: Number(r.bill_line_id), factor: Number(r.factor_id), months: new Set(), kg: D(0) }).get(k)!
+      g.months.add(String(r.month))
+      g.kg = g.kg.plus(r.kg)
+    }
+    for (const g of groups.values()) {
+      const l = line.get(g.line)!, f = byId.get(g.factor)
+      const qty = l.months.filter((m) => g.months.has(m.month) && m.quantity != null).reduce((a, m) => a.plus(money(m.quantity!)!), money(0)!)
+      const inUnit = f && l.unit ? inFactorUnit(qty, l.unit, f) : null
+      const exact = inUnit && f ? D(inUnit.times(f.per_unit).toString()).times(l.credit ? -1 : 1) : g.kg
+      const p = pools.get(lineAt.get(g.line)!)!
+      p.kg = p.kg.plus(exact)
     }
   }
   for (const j of jobs) {
