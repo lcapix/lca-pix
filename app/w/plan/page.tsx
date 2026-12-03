@@ -1,32 +1,97 @@
 'use client'
 
-// Plan (stage F): "What should we change, and what will it cost and save?" Every option with its status, cost,
-// saving, carbon, payback and NPV; statuses set by people; the budget chooser (best set and next best, by money,
-// carbon or NPV, searched in full).
+// Plan (Stage 5, answer 2): "What should we change, and what will it cost and save?" Every cut with its status, cost,
+// what it saves a year (as its source gives it), its carbon (each saved kWh or MMBtu at the site's own factor, traced),
+// its in-service date, and what it moves: the site's year and the forecast's year, by the same kg. A confirmed
+// recommendations file is put in the plan from here; a cut can be typed in plain units. The budget chooser picks the
+// best set by money, carbon or NPV.
 
 import { useState } from 'react'
 import { Segmented } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
 
-const STATUSES = ['candidate', 'approved', 'in_progress', 'completed', 'cancelled']
+const STATUSES: Array<[string, string]> = [['candidate', 'Proposed'], ['approved', 'Accepted'], ['in_progress', 'In progress'], ['completed', 'Done'], ['cancelled', 'Dropped']]
+const RESOURCES: Array<[string, string, string[]]> = [['electricity', 'Electricity used', ['kWh', 'MWh']], ['demand', 'Electricity demand', ['kW-month']], ['naturalGas', 'Natural gas', ['MMBtu', 'therm']], ['lpg', 'LPG', ['MMBtu']]]
+const t = (kg: string | null | undefined) => (kg == null ? null : (Number(kg) / 1000).toFixed(3))
+
+function AddCut({ onDone, onError }: { onDone: (d: any) => void; onError: (e: string) => void }) {
+  const [f, setF] = useState({ name: '', source: '', cost: '', resource: 'electricity', quantity: '', unit: 'kWh', saved: '', inService: '' })
+  const set = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v })
+  const units = RESOURCES.find((r) => r[0] === f.resource)![2]
+  const add = () => ws.post('/plan/cuts', {
+    name: f.name, source: f.source, cost: f.cost, inService: f.inService || null,
+    saves: [{ resource: f.resource, quantity: f.quantity, unit: f.unit, saved: f.saved || null }],
+  }).then((d) => { setF({ ...f, name: '', quantity: '', saved: '' }); onDone(d) }).catch((e) => onError(e.message))
+  return (
+    <div className="ds-card ds-card-pad" style={{ marginTop: 16 }} data-testid="plan-add-cut">
+      <strong style={{ fontSize: 13 }}>Add a cut in plain units</strong>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 8 }}>
+        <Field label="What it changes" value={f.name} onChange={set('name')} width={200} />
+        <Field label="Where its figures come from" value={f.source} onChange={set('source')} width={220} placeholder="a quote, an audit" />
+        <Field label="Cost $" value={f.cost} onChange={set('cost')} width={90} />
+        <label style={{ fontSize: 12 }}>It saves<br />
+          <select className="ds-input" value={f.resource} onChange={(e) => { const r = RESOURCES.find((x) => x[0] === e.target.value)!; setF({ ...f, resource: r[0], unit: r[2][0] }) }}>
+            {RESOURCES.map(([v, w]) => <option key={v} value={v}>{w}</option>)}
+          </select>
+        </label>
+        <Field label="How much a year" value={f.quantity} onChange={set('quantity')} width={110} />
+        <label style={{ fontSize: 12 }}>Unit<br />
+          <select className="ds-input" value={f.unit} onChange={(e) => set('unit')(e.target.value)}>{units.map((u) => <option key={u}>{u}</option>)}</select>
+        </label>
+        <Field label="$ it saves a year (blank: at your paid rate)" value={f.saved} onChange={set('saved')} width={120} />
+        <Field label="In service from" value={f.inService} onChange={set('inService')} width={120} placeholder="YYYY-MM-DD" />
+        <button type="button" className="ds-btn ds-btn--small" onClick={add}>Add the cut</button>
+      </div>
+    </div>
+  )
+}
+
+function InService({ o, onSet }: { o: any; onSet: (id: string, d: string) => void }) {
+  const [d, setD] = useState(o.inService ?? '')
+  return (
+    <span style={{ display: 'inline-flex', gap: 4 }}>
+      <input className="ds-input" style={{ width: 110 }} value={d} placeholder="not given" onChange={(e) => setD(e.target.value)} aria-label="In service from" />
+      {d !== (o.inService ?? '') && <button type="button" className="ds-btn ds-btn--small" onClick={() => onSet(o.id, d)}>Set</button>}
+    </span>
+  )
+}
 
 export default function PlanPage() {
   const [budget, setBudget] = useState('20000')
   const [asked, setAsked] = useState('20000')
   const [by, setBy] = useState<'money' | 'carbon' | 'npv'>('money')
-  const { data, setData, error, setError } = useWs<any>(`/plan?budget=${encodeURIComponent(asked)}`)
+  const [put, setPut] = useState<string | null>(null)
+  const { data, setData, error, setError, reload } = useWs<any>(`/plan?budget=${encodeURIComponent(asked)}`)
   if (!data) return <Pad><Problem error={error} /></Pad>
-  if (data.empty) return <Question q={data.question}><span>{data.empty}</span></Question>
+  const waiting = (data.waiting ?? []).length > 0 && (
+    <div className="ds-card ds-card-pad" style={{ marginBottom: 16 }} data-testid="plan-waiting">
+      {data.waiting.map((w: any) => (
+        <div key={w.id} style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <span>{w.name}: {w.cuts} recommended cuts, read and confirmed.</span>
+          <button type="button" className="ds-btn ds-btn--small" onClick={() => ws.post(`/files/${w.id}/post`, {}).then((d: any) => { setPut(`${d.posted.posted} cuts from ${w.name} are in the plan${d.posted.already?.length ? `; ${d.posted.already.length} were in it already` : ''}.`); reload?.() }).catch((e) => setError(e.message))}>Put them in the plan</button>
+        </div>
+      ))}
+    </div>
+  )
+  if (data.empty) return (
+    <>
+      <Question q={data.question}><span>{data.empty}</span></Question>
+      <Pad><Problem error={error} onClose={() => setError(null)} />{put && <p>{put}</p>}<AddCut onDone={setData} onError={setError} /></Pad>
+    </>
+  )
   const choice = by === 'money' ? data.byMoney : by === 'carbon' ? data.byCarbon : data.byNpv
   const status = (id: string, s: string) => ws.post(`/plan/status?budget=${encodeURIComponent(asked)}`, { id, status: s }).then(setData).catch((e) => setError(e.message))
-  const name = (id: string) => data.options.find((o: any) => o.id === id)
+  const inService = (id: string, d: string) => ws.post(`/plan/in-service?budget=${encodeURIComponent(asked)}`, { id, date: d || null }).then(setData).catch((e) => setError(e.message))
+  const label = (id: string) => { const o = data.options.find((x: any) => x.id === id); return o?.number != null ? `#${o.number}` : o?.name }
   return (
     <>
       <Question q={data.question}>
-        <span style={{ fontSize: 18, fontWeight: 600 }}><Num v={data.open.avoidsTPerYear} unit="t CO2e" dp={2} /> a year still open in {data.open.count} options; {data.done.count} done save <Num v={data.done.savesPerYear} unit="$" dp={0} /> and avoid <Num v={data.done.avoidsTPerYear} unit="t" dp={2} /> a year</span>
+        <span style={{ fontSize: 18, fontWeight: 600 }}><Num v={data.open.avoidsTPerYear} unit="t CO2e" dp={3} /> a year in {data.open.count} open cuts; {data.done.count} done save <Num v={data.done.savesPerYear} unit="$" dp={0} /> and avoid <Num v={data.done.avoidsTPerYear} unit="t" dp={3} /> a year</span>
       </Question>
       <Pad>
         <Problem error={error} onClose={() => setError(null)} />
+        {put && <p data-testid="plan-put">{put}</p>}
+        {waiting}
         <div className="ds-card ds-card-pad" style={{ marginBottom: 16 }}>
           <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <Field label="Budget $" value={budget} onChange={setBudget} width={110} />
@@ -35,21 +100,33 @@ export default function PlanPage() {
           </div>
           {choice.best ? (
             <p style={{ margin: '12px 0 0' }} data-testid="plan-choice">
-              Within <Num v={data.budget} unit="$" dp={0} />: {choice.best.ids.map((i: string) => `#${name(i)?.number}`).join(' + ')}, costing <Num v={choice.best.cost} unit="$" dp={0} />, saving <Num v={choice.best.savesPerYear} unit="$" dp={0} /> and avoiding <Num v={choice.best.avoidsTPerYear} unit="t" dp={2} /> a year.
-              {choice.next && <span style={{ color: 'var(--ds-text-2)' }}> Next best: {choice.next.ids.map((i: string) => `#${name(i)?.number}`).join(' + ')} (<Num v={choice.next.savesPerYear} unit="$" dp={0} />, <Num v={choice.next.avoidsTPerYear} unit="t" dp={2} />). {choice.considered} sets considered.</span>}
+              Within <Num v={data.budget} unit="$" dp={0} />: {choice.best.ids.map(label).join(' + ')}, costing <Num v={choice.best.cost} unit="$" dp={0} />, saving <Num v={choice.best.savesPerYear} unit="$" dp={0} /> and avoiding <Num v={choice.best.avoidsTPerYear} unit="t" dp={3} /> a year.
+              {choice.next && <span style={{ color: 'var(--ds-text-2)' }}> Next best: {choice.next.ids.map(label).join(' + ')} (<Num v={choice.next.savesPerYear} unit="$" dp={0} />, <Num v={choice.next.avoidsTPerYear} unit="t" dp={3} />). {choice.considered} sets considered.</span>}
             </p>
-          ) : <p>No open option fits the budget.</p>}
-          <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '6px 0 0' }}>{data.npvAssumption}. {data.money.note}.</p>
+          ) : <p>No open cut fits the budget.</p>}
+          <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '6px 0 0' }}>{data.alone} {data.npvAssumption}. {data.money.note}.</p>
+          {data.carbonNote && <p style={{ fontSize: 12, margin: '6px 0 0' }}>{data.carbonNote}.</p>}
         </div>
         <Table
-          head={['#', 'Change', 'Status', 'Cost $', 'Saves $/yr', 't CO2e/yr', 'Payback yr', 'NPV $', 'From']}
+          head={['#', 'Cut', 'Status', 'In service from', 'Cost $', 'Saves $ a year', 't CO2e a year', 'Site, its year (t)', 'Forecast, its year (t)', 'Product (kg per unit made)', 'Read from']}
           rows={data.options.map((o: any) => [
-            o.number, o.name,
-            <select key="s" className="ds-input" value={o.status} onChange={(e) => status(o.id, e.target.value)}>{STATUSES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}</select>,
-            <Num key="c" v={o.cost} dp={0} />, <Num key="s2" v={o.savesPerYear} dp={0} />, <Num key="t" v={o.avoidsTPerYear} dp={2} trace={`${o.saved.kwh} kWh x 0.415467 + ${o.saved.mmbtu} MMBtu x 53.1143, over 1000`} />,
-            o.payback ?? '', <Num key="n" v={o.npv} dp={0} />, o.source,
+            o.number ?? '', o.nameSource ? <a key="n" href={o.nameSource} target="_blank" rel="noreferrer" title={`ITAC's wording for code ${o.arc}`}>{o.name}</a> : o.name,
+            <select key="s" className="ds-input" value={o.status} onChange={(e) => status(o.id, e.target.value)} aria-label={`Status of ${o.name}`}>{STATUSES.map(([v, w]) => <option key={v} value={v}>{w}</option>)}</select>,
+            <InService key={`d${o.id}${o.inService}`} o={o} onSet={inService} />,
+            <Num key="c" v={o.cost} dp={0} />,
+            <span key="s2"><Num v={o.savesPerYear} dp={2} trace={o.lines.map((l: any) => `${l.words}: ${l.quantity != null ? `${Number(l.quantity).toLocaleString('en-US')} ${l.unit}, ` : ''}$${Number(l.saved).toLocaleString('en-US')} ${l.code === 'R6' ? 'once' : 'a year'} (${l.method})`).join('; ')} />{o.oneTime != null && <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>plus <Num v={o.oneTime} unit="$" dp={0} /> once (one-time revenue or avoided cost)</span>}</span>,
+            <Num key="t" v={t(o.avoidsKgPerYear)} dp={3} trace={o.lines.map((l: any) => l.trace).join('; ')} />,
+            o.effect.site ? <span key="es"><Num v={t(o.effect.site.before)} dp={3} /> to <Num v={t(o.effect.site.after)} dp={3} trace={`${o.effect.site.year}: ${o.effect.site.before} kg less this cut, a whole year at the site's factor: ${o.effect.site.after} kg`} /></span> : 'no site year',
+            o.effect.forecast ? <span key="ef"><Num v={t(o.effect.forecast.before)} dp={3} /> to <Num v={t(o.effect.forecast.after)} dp={3} trace={`${o.effect.forecast.year}: ${o.effect.forecast.before} kg less this cut from ${o.inService ?? '1 January (no date given)'}: ${o.effect.forecast.after} kg`} /></span> : 'no forecast',
+            o.effect.product.length ? <span key="ep">{o.effect.product.map((p: any) => p.perUnit
+              ? <span key={p.product} style={{ display: 'block' }}>{p.product}: <Num v={p.perUnit.before} dp={6} /> to <Num v={p.perUnit.after} dp={6} trace={`${p.year}: its share of the site less ${Number(p.kg).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg of this cut, over ${Number(p.units).toLocaleString('en-US')} ${p.unitWords}: ${p.perUnit.drop} kg less a ${p.unit}`} /> kg per {p.unitWords} (<Num v={p.perUnit.drop} dp={6} /> less)</span>
+              : <span key={p.product} style={{ display: 'block' }}>{p.product}, its share whole (kg): <Num v={p.whole.before} dp={3} /> to <Num v={p.whole.after} dp={3} trace={p.why} /></span>)}</span> : (data.productNote ? 'none' : 'no product yet'),
+            o.row ?? o.source,
           ])}
         />
+        {data.productNote && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>On products: {data.productNote}.</p>}
+        {data.notCounted && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>Not counted as carbon: {data.notCounted.join('; ')}.</p>}
+        <AddCut onDone={setData} onError={setError} />
       </Pad>
     </>
   )
