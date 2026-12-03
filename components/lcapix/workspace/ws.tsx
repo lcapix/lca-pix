@@ -178,12 +178,13 @@ export function WsShell({ children }: { children: ReactNode }) {
  * Every screen opens with its question and the answer. V1's page head: the question is the head's title (beside the
  * screen's actions); the answer sits under the head in its own card.
  */
-export function Question({ q, children, actions }: { q: string; children?: ReactNode; actions?: ReactNode }) {
+export function Question({ q, children, actions, sub }: { q: string; children?: ReactNode; actions?: ReactNode; sub?: ReactNode }) {
   return (
     <>
       <header className="ds-header ds-qhead">
         <div className="ds-header-titles">
           <div className="ds-q">{q}</div>
+          {sub ? <p className="ds-q-sub">{sub}</p> : null}
         </div>
         {actions && <div className="ds-head-actions">{actions}</div>}
       </header>

@@ -313,8 +313,18 @@
 
 /* ---- The plant map as V1's editable map (step 3): bands on a dotted canvas, tier-tinted nodes, a floating toolbar,
    the side panel, the step menu, the Tiers chip, the keyboard hint and the minimap. On a phone, the outline. ---- */
-.pm-card { overflow: hidden; }
-.pm-card > .ds-sec-head { border-bottom: 1px solid var(--ds-line-soft); }
+/* The head's grey line under the question (V1's line under a case's name). */
+.ds-q-sub { margin: 4px 0 0; max-width: 860px; font-size: 14px; line-height: 20px; font-weight: 400; color: var(--ds-text-2); }
+/* Notes above the map, one slim strip; the agent note as one line with its opener. */
+.pm-notes { display: flex; flex-direction: column; gap: 8px; padding: 10px 24px; background: #fff; border-bottom: 1px solid var(--ds-line); font-size: 13px; line-height: 19px; }
+.pm-notes:empty { display: none; }
+.pm-notes .ds-callout { margin: 0; }
+.pm-note { margin: 0; color: var(--ds-text-2); }
+.pm-boundary { color: var(--ds-text-2); }
+.pm-boundary .ds-summary-line { gap: 10px; }
+.pm-boundary p { margin: 4px 0 0; }
+/* The map is the work area: full width, down to the bottom of the window (its height is set from where it starts). */
+.pm-work { position: relative; border-bottom: 1px solid var(--ds-line); }
 .pm { position: relative; height: clamp(480px, 70vh, 780px); background-color: #fafbfa;
   background-image: radial-gradient(circle, rgba(15, 23, 20, 0.11) 1px, transparent 1.2px); background-size: 16px 16px; }
 .pm-viewport { position: absolute; inset: 0; overflow: auto; outline: none; }
@@ -322,6 +332,7 @@
 .pm-content { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .pm-band { position: absolute; left: 0; right: 0; border-top: 1px solid var(--ds-line-soft); }
 .pm-band[data-alt] { background: rgba(15, 23, 20, 0.018); }
+.pm-bandlabels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
 .pm-band-label { position: absolute; left: 12px; top: 4px; display: inline-flex; align-items: center; gap: 7px; padding: 1px 6px 1px 4px;
   font-family: var(--ds-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ds-text-2); background: #fafbfa; border-radius: 4px; white-space: nowrap; }
 .pm-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
@@ -332,7 +343,7 @@
 .pm-slot { position: absolute; }
 .pm-node { --c: var(--ds-line-strong); position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 6px;
   padding: 10px 11px 9px; text-align: left; font: inherit; color: var(--ds-ink); cursor: pointer; background: #fff;
-  border: 1.5px solid color-mix(in srgb, var(--c) 60%, #fff); border-radius: 9px; box-shadow: 0 1px 2px rgba(15, 23, 20, 0.05);
+  border: 1.6px solid color-mix(in srgb, var(--c) 82%, #fff); border-radius: 9px; box-shadow: 0 1px 2px rgba(15, 23, 20, 0.06);
   transition: opacity 120ms ease, box-shadow 120ms ease, border-color 120ms ease; }
 .pm-node:hover { border-color: var(--c); box-shadow: 0 2px 8px rgba(15, 23, 20, 0.08); }
 .pm-node:focus-visible { outline: 2px solid var(--ds-green); outline-offset: 2px; }
@@ -346,9 +357,9 @@
 .pm-node-head { display: flex; align-items: flex-start; gap: 7px; min-width: 0; }
 .pm-node-head .pm-dot { margin-top: 3px; background: color-mix(in srgb, var(--c) 75%, #fff); }
 .pm-node-name { font-size: 13px; line-height: 17px; font-weight: 650; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
-.pm-node-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--ds-text-3); }
+.pm-node-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--ds-text-2); }
 .pm-node-foot > span:first-child { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pm-printed { min-width: 0; font-family: var(--ds-mono); font-size: 10.5px; color: var(--ds-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-printed { min-width: 0; font-family: var(--ds-mono); font-size: 10.5px; color: var(--ds-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pm-fig { font-family: var(--ds-mono); font-size: 11.5px; font-weight: 600; color: var(--ds-ink); white-space: nowrap; }
 .pm-fold { position: absolute; left: 50%; bottom: -9px; transform: translateX(-50%); min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px;
   border: 1px solid var(--ds-line-strong); background: #fff; color: var(--ds-text-2); font: 600 11px/16px var(--ds-mono); cursor: pointer; z-index: 2; }
@@ -356,6 +367,8 @@
 
 .pm-toolbar { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; gap: 10px; align-items: center; pointer-events: none; z-index: 3; }
 .pm-toolbar > * { pointer-events: auto; }
+.pm-title { margin: 0; display: inline-flex; align-items: center; height: 36px; padding: 0 14px; background: #fff; border: 1px solid var(--ds-line); border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 20, 0.08); font-size: 14px; font-weight: 700; letter-spacing: 0; color: var(--ds-text); }
 .pm-toolbar .ds-seg { background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 20, 0.1); }
 .pm-zoom { display: inline-flex; align-items: center; height: 36px; padding: 0 4px; background: #fff; border: 1px solid var(--ds-line); border-radius: 10px; box-shadow: 0 1px 3px rgba(15, 23, 20, 0.08); }
 .pm-tool { min-width: 30px; height: 28px; border: 0; background: none; border-radius: 7px; font: 600 15px/1 var(--ds-font); color: var(--ds-ink); cursor: pointer; }
@@ -407,9 +420,14 @@
 .pm-out-row[data-look='draft'] .pm-out-name, .pm-out-row[data-look='open'] .pm-out-name { text-decoration: underline dashed var(--ds-line-strong); text-underline-offset: 4px; }
 .pm-out-name { flex: 1; min-width: 0; font-weight: 600; word-break: break-word; }
 .pm-out-fold { width: 28px; height: 28px; flex: none; border: 1px solid var(--ds-line-strong); border-radius: 999px; background: #fff; font: 600 14px/1 var(--ds-mono); color: var(--ds-text-2); }
+.pm-out-title { margin: 0; padding: 14px 16px 10px; font-size: 17px; line-height: 22px; font-weight: 700; border-bottom: 1px solid var(--ds-line-soft); }
 .pm-out-note { margin: 0; padding: 12px 16px; font-size: 13px; color: var(--ds-text-2); }
 @media (max-width: 1279px) { .pm-keys { display: none; } .pm-panel { width: 320px; } }
 @media (max-width: 767px) {
   .pm { display: none; }
   .pm-outline { display: block; }
 }
+/* With a name open, the minimap sits just left of the panel (V1's sheet 58) and the key hints step aside. */
+.pm:has(.pm-panel) .pm-corner--right { right: 384px; }
+.pm:has(.pm-panel) .pm-keys { display: none; }
+@media (max-width: 1279px) { .pm:has(.pm-panel) .pm-corner--right { right: 344px; } }

@@ -30,7 +30,7 @@ const NODE_WORDS: Record<Band, string> = {
 /** V2's tier colours (the drawing's): line rust, stage amber, operation blue, task purple, product green, energy warn. */
 const COLOUR: Record<Band, string> = {
   energy: 'var(--ds-warn)', site: 'var(--ds-text-3)', line: 'var(--ds-tier-machine)', stage: 'var(--ds-tier-subprocess)',
-  operation: 'var(--ds-tier-operation)', task: 'var(--ds-tier-task)', product: 'var(--ds-tier-product)', question: 'var(--ds-line-strong)',
+  operation: 'var(--ds-tier-operation)', task: 'var(--ds-tier-task)', product: 'var(--ds-tier-product)', question: 'var(--ds-text-3)',
 }
 const QUESTION_RULE = 'Change a proposal by rejecting it; only a question takes an answer.'
 /** What kind of name the files print (the proposals table's words). */
@@ -57,7 +57,11 @@ interface MapNode {
   printed: string | null
 }
 
-const NODE_W = 208, NODE_H = 72, GAP_X = 20, BAND_H = 112, LEFT = 32, TOP_PAD = 8, RIGHT_PAD = 40
+// V1's node: about 158 by 70 px on screen at the 90% the map opens at.
+const NODE_W = 176, NODE_H = 78, GAP_X = 18, BAND_H = 118, LEFT = 32, TOP_PAD = 8, RIGHT_PAD = 40
+const OPEN_AT = 0.9
+/** The room above the map for the toolbar (look.css .pm-stage margin-top). */
+const STAGE_TOP = 64
 
 const kgWords = (kg: string) => `${Number(kg).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kg`
 const figureOf = (n: MapNode, mode: Mode) => (mode === 'carbon' ? (n.carbon != null ? kgWords(n.carbon) : null) : n.cost != null ? usd(n.cost) : null)
@@ -177,7 +181,10 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
   const [active, setActive] = useState<string>('site')
   const [menu, setMenu] = useState<string | null>(null)
   const [legend, setLegend] = useState(false)
-  const [scale, setScale] = useState(1)
+  const [scale, setScale] = useState(OPEN_AT)
+  const [tall, setTall] = useState<number | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const centred = useRef(false)
   const [view, setView] = useState({ left: 0, top: 0, w: 0, h: 0 })
   const viewport = useRef<HTMLDivElement>(null)
   const refs = useRef(new Map<string, HTMLButtonElement | null>())
@@ -215,8 +222,24 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
     const s = Math.min(1, (v.clientWidth - 24) / width, (v.clientHeight - 140) / height)
     setScale(Math.max(0.3, Math.round(s * 100) / 100))
   }, [width, height])
-  // Fit once the map is drawn, and again when its shape changes (a new run, a fold).
-  useLayoutEffect(() => { fit() }, [fit])
+  // The map fills the work area: from where it starts down to the bottom of the window (V1's canvas under the tabs).
+  useLayoutEffect(() => {
+    const size = () => {
+      const el = root.current
+      if (!el) return
+      const main = el.closest('.ds-main')
+      const top = el.getBoundingClientRect().top + (main?.scrollTop ?? 0) - (main?.getBoundingClientRect().top ?? 0)
+      setTall(Math.max(460, Math.round((main?.clientHeight ?? window.innerHeight) - top)))
+    }
+    size()
+    window.addEventListener('resize', size)
+    // Whatever sits above the map (the notes, an opened "See what is sent") moves its top, so measure again when it changes.
+    const above: Element[] = []
+    for (let n = root.current?.parentElement?.previousElementSibling; n; n = n.previousElementSibling) above.push(n)
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => size())
+    above.forEach((n) => ro?.observe(n))
+    return () => { window.removeEventListener('resize', size); ro?.disconnect() }
+  }, [])
   const track = () => { const v = viewport.current; if (v) setView({ left: v.scrollLeft, top: v.scrollTop, w: v.clientWidth, h: v.clientHeight }) }
   useEffect(() => { track() }, [scale, width, height])
   // A window that changes size changes how wide the bands run and where the tree sits.
@@ -290,6 +313,13 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
   const dx = Math.max(0, (fullW - width) / 2)
   // The one name Tab lands on: the last one moved to, or the site when that one is folded away.
   const tabStop = at.has(active) ? active : 'site'
+  // It opens at V1's size with the site in the middle of the view; Fit shows the whole map.
+  useLayoutEffect(() => {
+    const v = viewport.current, s = at.get('site')
+    if (centred.current || !v || !s || !view.w) return
+    centred.current = true
+    v.scrollLeft = Math.max(0, (dx + s.x + NODE_W / 2) * scale - v.clientWidth / 2)
+  })
   const pickedNode = picked ? nodes.get(picked) ?? null : null
   const pickedProposal = pickedNode?.id != null ? byId.get(pickedNode.id) ?? null : null
   const zoom = (by: number) => setScale((s) => Math.min(1.5, Math.max(0.3, Math.round((s + by) * 10) / 10)))
@@ -298,8 +328,9 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
 
   return (
     <>
-      <div className="pm" data-testid="plant-map">
+      <div className="pm" data-testid="plant-map" ref={root} style={tall ? { height: tall } : undefined}>
         <div className="pm-toolbar">
+          <h1 id="plant-map-title" className="pm-title">Plant map</h1>
           <Segmented<Mode> label="Show" value={mode} onChange={setMode} options={[{ value: 'carbon', label: 'Carbon' }, { value: 'cost', label: 'Cost' }]} />
           <div className="pm-zoom" role="group" aria-label="Zoom">
             <button type="button" className="pm-tool" aria-label="Zoom out" onClick={() => zoom(-0.1)}>−</button>
@@ -314,9 +345,7 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
           <div className="pm-stage" style={{ width: fullW * scale, height: height * scale }}>
             <div className="pm-content" style={{ width: fullW, height, transform: `scale(${scale})` }}>
               {bands.map((b, i) => (
-                <div key={b} className="pm-band" style={{ top: TOP_PAD + i * BAND_H, height: BAND_H }} data-alt={i % 2 ? 'true' : undefined}>
-                  <span className="pm-band-label"><i className="pm-dot" style={{ background: COLOUR[b] }} />{BAND_WORDS[b]}</span>
-                </div>
+                <div key={b} className="pm-band" style={{ top: TOP_PAD + i * BAND_H, height: BAND_H }} data-alt={i % 2 ? 'true' : undefined} />
               ))}
               <div className="pm-tree" style={{ left: dx, width, height }}>
               <svg className="pm-edges" width={width} height={height} aria-hidden focusable="false">
@@ -354,7 +383,7 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
                       onContextMenu={(e) => { if (menuFor(key)) { e.preventDefault(); setActive(key); setMenu(key) } }}
                     >
                       <span className="pm-node-head"><i className="pm-dot" style={{ background: COLOUR[n.band] }} /><span className="pm-node-name">{n.name}</span></span>
-                      <span className="pm-node-foot"><span>{n.look === 'draft' ? `${NODE_WORDS[n.band]}, draft` : fig || !noFigure(n, drawing) ? NODE_WORDS[n.band] : noFigure(n, drawing)}</span>{fig ? <span className="pm-fig">{fig}</span> : n.printed ? <span className="pm-printed">{n.printed}</span> : null}</span>
+                      <span className="pm-node-foot"><span>{n.look === 'draft' ? `${NODE_WORDS[n.band]}, draft` : fig || !noFigure(n, drawing) ? NODE_WORDS[n.band] : noFigure(n, drawing)}</span>{fig ? <span className="pm-fig">{fig}</span> : n.printed ? <span className="pm-printed" title={n.printed}>{n.printed}</span> : null}</span>
                     </button>
                     {count > 0 && (
                       <button type="button" tabIndex={-1} className="pm-fold" aria-label={folded.has(key) ? `Unfold ${n.name}` : `Fold ${n.name}`} aria-expanded={!folded.has(key)} onClick={() => toggleFold(key)}>
@@ -372,6 +401,14 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
           </div>
         </div>
 
+        {/* The band labels stay at the left edge as the map scrolls sideways (V1), following it up and down and the zoom. */}
+        <div className="pm-bandlabels">
+          {bands.map((b, i) => (
+            <span key={b} className="pm-band-label" style={{ top: STAGE_TOP + (TOP_PAD + i * BAND_H) * scale + 4 - view.top }}>
+              <i className="pm-dot" style={{ background: COLOUR[b] }} />{BAND_WORDS[b]}
+            </span>
+          ))}
+        </div>
         <div className="pm-corner pm-corner--left">
           <button type="button" className="pm-tiers" aria-expanded={legend} aria-controls="pm-legend" onClick={() => setLegend((x) => !x)}>
             <span aria-hidden className="pm-tiers-dots">{bands.filter((b) => b !== 'site').map((b) => <i key={b} style={{ background: COLOUR[b] }} />)}</span>Tiers
@@ -495,6 +532,8 @@ function Outline({ nodes, mode }: { nodes: Map<string, MapNode>; mode: Mode }) {
   const all = [...nodes.values()]
   return (
     <div className="pm-outline">
+      {/* The canvas (and its heading) is hidden on a phone: the outline carries the same heading. */}
+      <h1 className="pm-out-title">Plant map</h1>
       <ul className="pm-out">
         {all.filter((n) => n.band === 'energy').map((n) => row(n, 0))}
         {row(nodes.get('site')!, 0)}

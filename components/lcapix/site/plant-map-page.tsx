@@ -149,45 +149,37 @@ export function PlantMapPage() {
 
   return (
     <>
-      <Question q={data.question} actions={
+      <Question q={data.question} sub={data.namesReady
+        ? `The files name ${namedWords(data.namesByKind)}. The agent proposes where each goes; you accept or reject each one, then save.`
+        : 'No settled file names a work centre, an operation, a product or an energy stream yet. Add the plant\'s files on Records and answer what they ask; then the agent can map them.'}
+      actions={
         <Button variant="primary" busy={busy === 'ask'} onClick={ask} disabled={!data.configured || !data.namesReady || !data.canAsk || busy !== null}
           disabledReason={!data.configured ? 'The agent is not set up on this server' : !data.namesReady ? 'No names in the files yet' : !data.canAsk ? 'This map has decisions saved' : undefined}>
           {run ? 'Ask the agent again' : 'Ask the agent to map the names'}
         </Button>
-      }>
-        <p style={{ margin: 0, maxWidth: 760 }}>
-          {data.namesReady
-            ? `The files name ${namedWords(data.namesByKind)}. The agent proposes where each goes; you accept or reject each one, then save.`
-            : 'No settled file names a work centre, an operation, a product or an energy stream yet. Add the plant\'s files on Records and answer what they ask; then the agent can map them.'}
-        </p>
-      </Question>
-      <Pad>
-        <div className="ds-callout" style={{ marginBottom: 12, fontSize: 13 }} data-testid="plant-boundary">
-          <span>What goes to the agent: only the names and the file rows they are printed at. No amounts, quantities, prices, dates, accounts, addresses or people; the bills and every reading stay here, and every figure below is worked out here.</span>
-        </div>
+      } />
+      <div className="pm-notes">
+        <Boundary />
         <Problem error={error} onClose={() => setError(null)} />
         {data.failed && busy !== 'ask' && (
-          <div className="ds-callout" role="alert" style={{ margin: '8px 0' }}>
+          <div className="ds-callout" role="alert">
             <span>The agent's last run, {when(data.failed.at)}, did not finish: {data.failed.why ?? 'no reason was given'}. {run ? 'The map below is from the run before it.' : 'Nothing was kept from it.'}</span>
           </div>
         )}
-        {busy === 'ask' && <p style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>The agent is reading {data.namesReady} names. This can take a minute or two.</p>}
-        {note && <p role="status" style={{ fontSize: 13, color: 'var(--ds-green-ink)' }}>{note}</p>}
+        {busy === 'ask' && <p className="pm-note">The agent is reading {data.namesReady} names. This can take a minute or two.</p>}
+        {note && <p role="status" className="pm-note" style={{ color: 'var(--ds-green-ink)' }}>{note}</p>}
         {data.dropped && data.dropped.length > 0 && (
-          <div className="ds-callout" role="status" style={{ margin: '8px 0' }}>
+          <div className="ds-callout" role="status">
             <span>The check set aside {data.dropped.length} of the agent's answers: {data.dropped.map((x) => `${x.name} (${x.why})`).join('; ')}. Those names are asked below instead.</span>
           </div>
         )}
-
-        <section className="ds-card ds-sec pm-card" aria-labelledby="plant-map-title">
-          <div className="ds-sec-head">
-            <h1 id="plant-map-title" className="ds-sec-title">Plant map</h1>
-          </div>
-          <PlantMap drawing={d} proposals={proposals} chosen={(id) => choices[id]?.accept ?? null} decision={decide} proposed={proposed}
-            accept={(id) => choose(id, { accept: true })} reject={(id) => choose(id, { accept: false, tier: '' })} onPick={setPicked} />
-          {!run && <p className="ds-sec-foot" style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>The lines and products appear once the agent has proposed them. The energy comes from the year's bills.</p>}
-        </section>
-
+        {!run && <p className="pm-note">The lines and products appear once the agent has proposed them. The energy comes from the year's bills.</p>}
+      </div>
+      <section className="pm-work" aria-labelledby="plant-map-title">
+        <PlantMap drawing={d} proposals={proposals} chosen={(id) => choices[id]?.accept ?? null} decision={decide} proposed={proposed}
+          accept={(id) => choose(id, { accept: true })} reject={(id) => choose(id, { accept: false, tier: '' })} onPick={setPicked} />
+      </section>
+      <Pad>
         <EnergyFlow drawing={d} />
 
         {run && (
@@ -228,6 +220,20 @@ export function PlantMapPage() {
         )}
       </Pad>
     </>
+  )
+}
+
+/** What goes to the agent, as one line; the rest of the same words behind "See what is sent" (Site's checks pattern). */
+function Boundary() {
+  const [shown, setShown] = useState(false)
+  return (
+    <div className="pm-boundary" data-testid="plant-boundary">
+      <div className="ds-summary-line">
+        <span>What goes to the agent: only the names and the file rows they are printed at.</span>
+        <button type="button" className="ds-opener" aria-expanded={shown} aria-controls="plant-boundary-rest" onClick={() => setShown((x) => !x)}>See what is sent</button>
+      </div>
+      <p id="plant-boundary-rest" hidden={!shown}>No amounts, quantities, prices, dates, accounts, addresses or people; the bills and every reading stay here, and every figure below is worked out here.</p>
+    </div>
   )
 }
 
