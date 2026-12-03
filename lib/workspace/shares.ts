@@ -126,7 +126,66 @@ async function placesOf(conn: Conn, orgId: number) {
   return { site, kind }
 }
 
-export interface SharesRun { runId: number; year: number; facility: number; place: number; placeName: string; billsCost: string; billsKg: string; lines: Array<{ name: string | null; itemId: number | null; reason: string | null; keyQuantity: string | null; keyUnit: string | null; cost: string; kg: string }> }
+export interface SharesRun {
+  runId: number; year: number; facility: number; place: number; placeName: string; billsCost: string; billsKg: string
+  /** The place's kg exact (unrounded), when the books still give the run's figure: what screens add and round once. */
+  exactKg?: string
+  lines: Array<{ name: string | null; itemId: number | null; reason: string | null; keyQuantity: string | null; keyUnit: string | null; cost: string; kg: string; exactKg?: string }>
+}
+
+/**
+ * The scope 1 and location-based scope 2 carbon of each bill line in a period, exact: a line's months at one factor add
+ * their quantities (the month parts add up to the bill exactly) and take the factor once, unrounded, as V2's emission run
+ * counts them before it rounds each posting to the gram. With it, what the posting holds (to the gram). A line whose
+ * factor or unit cannot be found again keeps its posted kg. The rule on every screen: add the exact figures, round once.
+ */
+export async function exactCarbon(conn: Conn, orgId: number, from: string, to: string, lines?: Awaited<ReturnType<typeof activityLines>>): Promise<Map<number, { exact: Decimal; posted: Decimal }>> {
+  const posted = await q(
+    conn,
+    `SELECT p.bill_line_id, to_char(p.period_month, 'YYYY-MM') AS month, p.factor_id, p.kg_co2e::text AS kg FROM emission_postings p
+      WHERE p.org_id = ? AND p.reversed_by_run_id IS NULL AND p.scope IN (1, 2) AND p.bill_line_id IS NOT NULL AND p.period_month BETWEEN ?::date AND ?::date
+      ORDER BY 1, 2`,
+    [orgId, from, to],
+  )
+  const out = new Map<number, { exact: Decimal; posted: Decimal }>()
+  if (!posted.length) return out
+  const byId = new Map((await factors(conn as any, orgId)).map((f) => [f.factor_id, f]))
+  const line = new Map((lines ?? (await activityLines(conn as any, orgId, { from, to, metered: true }))).map((l) => [l.bill_line_id, l]))
+  const groups = new Map<string, { line: number; factor: number; months: Set<string>; kg: Decimal }>()
+  for (const r of posted) {
+    const k = `${r.bill_line_id}|${r.factor_id}`
+    const g = groups.get(k) ?? groups.set(k, { line: Number(r.bill_line_id), factor: Number(r.factor_id), months: new Set(), kg: D(0) }).get(k)!
+    g.months.add(String(r.month))
+    g.kg = g.kg.plus(r.kg)
+  }
+  for (const g of groups.values()) {
+    const l = line.get(g.line), f = byId.get(g.factor)
+    const qty = l ? l.months.filter((m) => g.months.has(m.month) && m.quantity != null).reduce((a, m) => a.plus(money(m.quantity!)!), money(0)!) : null
+    const inUnit = l && f && l.unit && qty ? inFactorUnit(qty, l.unit, f) : null
+    const exact = inUnit && f && l ? D(inUnit.times(f.per_unit).toString()).times(l.credit ? -1 : 1) : g.kg
+    const was = out.get(g.line) ?? { exact: D(0), posted: D(0) }
+    out.set(g.line, { exact: was.exact.plus(exact), posted: was.posted.plus(g.kg) })
+  }
+  return out
+}
+
+/**
+ * Each run with its place's exact kg and each line's exact share (the place's exact kg by the run's key), when the books
+ * as they stand still give the run's rounded figure; else the run as stored.
+ */
+export function withExact(runs: SharesRun[], worked: Awaited<ReturnType<typeof workShares>>): SharesRun[] {
+  if (!worked) return runs
+  return runs.map((r) => {
+    const w = worked.find((x) => x.place === r.place)
+    if (!w || !D(r.billsKg).eq(w.kg)) return r
+    const weights = r.lines.map((l) => D(l.keyQuantity ?? 0))
+    const total = weights.reduce((a, x) => a.plus(x), D(0))
+    return {
+      ...r, exactKg: w.exactKg.toString(),
+      lines: r.lines.map((l, i) => ({ ...l, exactKg: (total.gt(0) ? w.exactKg.times(weights[i]).div(total) : l.name == null ? w.exactKg : D(0)).toString() })),
+    }
+  })
+}
 
 /**
  * The year's shares for every place that has bills or production, worked out from the books (pure of any earlier run).
@@ -165,34 +224,11 @@ export async function workShares(conn: Conn, orgId: number, year: number) {
     // Kg entered on a line count in its months as its quantity does.
     for (const m of l.months) if (inYear(m.month) && m.entered_kg != null) p.kg = p.kg.plus(m.entered_kg)
   }
-  // Their carbon, as V2's run counts it: scope 1 and scope 2 location-based, the year's months. Each line's months at
-  // one factor add their quantities (the parts add up to the bill exactly) and take the factor once, unrounded; the
-  // place's total is rounded once, at the end (the rule on every screen: add the exact figures, round once). A posting
-  // whose factor or unit cannot be found again keeps its posted kg.
+  // Their carbon, as V2's run counts it, exact (exactCarbon): the place's total is rounded once, at the end.
   if (lineAt.size) {
-    const posted = await q(
-      conn,
-      `SELECT p.bill_line_id, to_char(p.period_month, 'YYYY-MM') AS month, p.factor_id, p.kg_co2e::text AS kg FROM emission_postings p
-        WHERE p.org_id = ? AND p.reversed_by_run_id IS NULL AND p.scope IN (1, 2) AND p.period_month BETWEEN ?::date AND ?::date AND p.bill_line_id = ANY(?::integer[])
-        ORDER BY 1, 2`,
-      [orgId, from, to, [...lineAt.keys()]],
-    )
-    const byId = new Map((await factors(conn as any, orgId)).map((f) => [f.factor_id, f]))
-    const line = new Map(lines.map((l) => [l.bill_line_id, l]))
-    const groups = new Map<string, { line: number; factor: number; months: Set<string>; kg: Decimal }>()
-    for (const r of posted) {
-      const k = `${r.bill_line_id}|${r.factor_id}`
-      const g = groups.get(k) ?? groups.set(k, { line: Number(r.bill_line_id), factor: Number(r.factor_id), months: new Set(), kg: D(0) }).get(k)!
-      g.months.add(String(r.month))
-      g.kg = g.kg.plus(r.kg)
-    }
-    for (const g of groups.values()) {
-      const l = line.get(g.line)!, f = byId.get(g.factor)
-      const qty = l.months.filter((m) => g.months.has(m.month) && m.quantity != null).reduce((a, m) => a.plus(money(m.quantity!)!), money(0)!)
-      const inUnit = f && l.unit ? inFactorUnit(qty, l.unit, f) : null
-      const exact = inUnit && f ? D(inUnit.times(f.per_unit).toString()).times(l.credit ? -1 : 1) : g.kg
-      const p = pools.get(lineAt.get(g.line)!)!
-      p.kg = p.kg.plus(exact)
+    for (const [id, x] of await exactCarbon(conn, orgId, from, to, lines)) {
+      const place = lineAt.get(id)
+      if (place != null) pools.get(place)!.kg = pools.get(place)!.kg.plus(x.exact)
     }
   }
   for (const j of jobs) {
@@ -203,7 +239,7 @@ export async function workShares(conn: Conn, orgId: number, year: number) {
   return [...pools.entries()].map(([place, p]) => {
     const name = kind.get(place)?.name ?? 'the site'
     const cost = p.cost.toDecimalPlaces(2, Decimal.ROUND_HALF_UP), kg = p.kg.toDecimalPlaces(3, Decimal.ROUND_HALF_UP)
-    return { place, placeName: name, facility: p.facility, cost, kg, lines: splitMade(name, year, { cost, kg }, p.made) }
+    return { place, placeName: name, facility: p.facility, cost, kg, exactKg: p.kg, lines: splitMade(name, year, { cost, kg }, p.made) }
   })
 }
 

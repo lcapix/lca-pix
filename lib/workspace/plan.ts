@@ -10,7 +10,7 @@
  */
 import Decimal from 'decimal.js'
 import { bestSet } from '@/lib/forecast/choose'
-import { D as X, apportionExact, cutKg, cutYear, isOnce, lineCarbon, type Exact } from '@/lib/forecast/changes'
+import { D as X, cutIn, cutKg, isOnce, lineCarbon, yearShare, type Exact } from '@/lib/forecast/changes'
 import { arcLabel } from '@/lib/forecast/itac-codes'
 import { unitWords } from '@/lib/intake/rules'
 import { WorkspaceError } from './files'
@@ -98,18 +98,23 @@ function siteShares(ws: Workspace) {
 function productEffect(ws: Workspace, cutKgAtSite: Exact): ProductEffect[] {
   const run = siteShares(ws)
   if (!run) return []
-  // The cut's gram figure shared as the run shares the site's kg: by each line's key quantity, to the gram, adding up to
-  // the cut exactly (the remainder takes part only when it carries a key, such as hours the routings do not explain).
+  // The cut's exact kg shared as the run shares the site's kg, by each line's key quantity (the remainder takes part only
+  // when it carries a key, such as hours the routings do not explain). Before is the line's exact share, after is that
+  // less its exact part of the cut, each rounded once as shown (the rule on every screen: add exact, round once).
   const weights = run.lines.map((l) => X(l.keyQuantity ?? 0))
-  const parts = apportionExact(cutKgAtSite, weights, 3)
+  const total = weights.reduce((a, w) => a.plus(w), X(0))
+  const parts = weights.map((w) => (total.gt(0) ? cutKgAtSite.times(w).div(total) : X(0)))
   return run.lines.flatMap((l, k) => (l.name == null ? [] : [{ l, kg: parts[k] }])).map(({ l, kg }) => {
     const qty = X(l.keyQuantity ?? 0)
     const known = l.keyUnit != null && qty.gt(0)
-    const before = X(l.kg), after = before.minus(kg)
+    const before = X(l.exactKg ?? l.kg), after = before.minus(kg)
+    // Per unit is a figure as shown divided by the units made, as the answer set divides it (1,207,256.899 / 140,400 and
+    // 88,152.714 / 140,400): the share, its after and the cut are each rounded once from exact, then divided.
+    const per = (x: Exact) => x.toDecimalPlaces(3).div(qty).toDecimalPlaces(10).toFixed()
     return {
-      product: String(l.name), year: run.year, units: qty.toFixed(), unit: l.keyUnit, unitWords: unitWords(l.keyUnit), kg: kg.toString(),
-      perUnit: known ? { before: before.div(qty).toDecimalPlaces(10).toFixed(), after: after.div(qty).toDecimalPlaces(10).toFixed(), drop: kg.div(qty).toString() } : null,
-      whole: known ? null : { before: before.toFixed(3), after: fix(after, 3) },
+      product: String(l.name), year: run.year, units: qty.toFixed(), unit: l.keyUnit, unitWords: unitWords(l.keyUnit), kg: fix(kg, 3),
+      perUnit: known ? { before: per(before), after: per(after), drop: per(kg) } : null,
+      whole: known ? null : { before: fix(before, 3), after: fix(after, 3) },
       why: known ? null : `the records give no unit for the ${qty.toNumber().toLocaleString('en-US')} made: the cut lowers its share whole, not per unit`,
     }
   })
@@ -125,7 +130,8 @@ export function planOptions(ws: Workspace): PlanOption[] {
   // The two "before" figures every cut is measured against: the site's reporting year as Site counts it (scope 1 and
   // location-based scope 2), and the forecast's first year with the cuts done.
   const e = ws.site.emissions
-  const siteKg = e ? X(e.scope1Kg).plus(e.scope2LocationKg) : null
+  // Site's year exact (its lines' exact carbon, site-books.ts), so it is rounded once here as on Site.
+  const siteKg = e ? (e.exactKg != null ? X(e.exactKg) : X(e.scope1Kg).plus(e.scope2LocationKg)) : null
   const fyKg = base?.streams.length ? forecastYear(ws, base.year, cuts.done).total.kg : null
   return cuts.all.map((c) => {
     const i = c.i
@@ -140,10 +146,12 @@ export function planOptions(ws: Workspace): PlanOption[] {
     const cost = X(i.budget?.total ?? i.latest_revision?.total ?? 0)
     const done = c.status === 'completed' || c.status === 'cancelled'
     // A cut is measured alone, whole year at the site (ITAC estimates each alone), from its in-service date in the forecast.
-    // Each "after" is its "before" as shown less the cut's own gram figure, so every place falls by the kg the cut shows.
-    const atSite = cutKg(c, siteFactors).kg.toDecimalPlaces(3)
-    const siteAfter = siteKg ? siteKg.toDecimalPlaces(3).minus(atSite) : null
-    const fyAfter = fyKg && base ? (done ? fyKg.toDecimalPlaces(3) : fyKg.toDecimalPlaces(3).minus(cutYear(c, base.year, now).kg)) : null
+    // Each "after" is its exact "before" less the cut's exact kg, rounded once as shown (answer set, 2026-12-03: GT1003 cut
+    // 2 leaves 2,006,627.827, never .828, which subtracts the rounded cut from the rounded whole). Two shown figures can
+    // then differ by a gram more or less than the cut shown, the rule's own consequence.
+    const atSite = cutKg(c, siteFactors).kg
+    const siteAfter = siteKg ? siteKg.minus(atSite) : null
+    const fyAfter = fyKg && base ? (done ? fyKg : fyKg.minus(cutIn(c, yearShare(c, base.year), now).kg)) : null
     return {
       id: c.id, number: n,
       // An ITAC recommendation goes by ITAC's own wording for its ARC code (lib/forecast/itac-codes.ts), with the page it is

@@ -268,26 +268,30 @@ function reconcile(ws: Workspace, records: Decimal) {
     for (const s of shares) {
       billsCost = billsCost.plus(s.billsCost); billsKg = billsKg.plus(s.billsKg)
       for (const l of s.lines) {
+        // A line's kg exact when the run carries it (shares.ts withExact), each figure rounded once as shown.
+        const lkg = D(l.exactKg ?? l.kg)
         if (l.name == null) {
-          leftCost = leftCost.plus(l.cost); leftKg = leftKg.plus(l.kg)
-          remainder.push({ place: s.placeName, reason: l.reason ?? '', cost: D(l.cost).toFixed(2), kg: D(l.kg).toFixed(3) })
+          leftCost = leftCost.plus(l.cost); leftKg = leftKg.plus(lkg)
+          remainder.push({ place: s.placeName, reason: l.reason ?? '', cost: D(l.cost).toFixed(2), kg: lkg.toFixed(3) })
           continue
         }
         const units = D(l.keyQuantity ?? 0)
         const known = l.keyUnit != null && units.gt(0)
         // The same per-unit figures the product carries (lib/workspace/sql.ts, to 10 places), times units made.
         const perUnit = known ? D(l.cost).div(units).toDecimalPlaces(10) : null
-        const perUnitKg = known ? D(l.kg).div(units).toDecimalPlaces(10) : null
+        const perUnitKg = known ? lkg.toDecimalPlaces(3, Decimal.ROUND_HALF_UP).div(units).toDecimalPlaces(10) : null
         const total = perUnit ? perUnit.times(units).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) : D(l.cost)
-        const tkg = perUnitKg ? perUnitKg.times(units).toDecimalPlaces(3, Decimal.ROUND_HALF_UP) : D(l.kg)
-        cost = cost.plus(total); kg = kg.plus(tkg)
+        const xkg = perUnitKg ? perUnitKg.times(units) : lkg
+        const tkg = xkg.toDecimalPlaces(3, Decimal.ROUND_HALF_UP)
+        cost = cost.plus(total); kg = kg.plus(xkg)
         lines.push({
           product: l.name, perUnit: perUnit?.toFixed() ?? null, perUnitKg: perUnitKg?.toFixed() ?? null, units: units.toFixed(), unit: l.keyUnit, unitWords: unitWords(l.keyUnit), total: total.toFixed(2), kg: tkg.toFixed(3),
           why: known ? null : `the records give no unit for the ${units.toNumber().toLocaleString('en-US')} made: its share is carried whole, not per unit`,
         })
       }
     }
-    const tied = cost.plus(leftCost).eq(billsCost.toDecimalPlaces(2)) && kg.plus(leftKg).eq(billsKg.toDecimalPlaces(3))
+    // Carbon ties when the exact parts, added and rounded once, give the records' figure (parts shown may be a gram off).
+    const tied = cost.plus(leftCost).eq(billsCost.toDecimalPlaces(2)) && kg.plus(leftKg).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).eq(billsKg.toDecimalPlaces(3))
     return {
       by: 'units made' as const, year: shares[0].year,
       records: billsCost.toFixed(2), allocated: cost.toFixed(2), notAllocated: leftCost.toFixed(2),

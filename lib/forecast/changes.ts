@@ -5,9 +5,10 @@
  * the site's year, the forecast and a product's share by the same kg. Nothing here reads the database: the loader
  * (lib/forecast/base.ts) gives the factors and the bills, already picked and split.
  *
- * Figures stay exact (Decimal, unrounded) until a screen shows them; totals are summed before rounding. What a cut takes
- * off a year is the one exception: it is rounded once to the gram (cutYear), and its months share that figure exactly
- * (cutMonths), so the site, the forecast and the product each fall by the same kg the cut shows.
+ * Figures stay exact (Decimal, unrounded) until a screen shows them; totals are summed before rounding, and what a cut
+ * takes off is exact too (cutIn), so every "after" is its exact "before" less the exact cut, rounded once as shown
+ * (answer set itac-tt0355-gt1003.md, decided 2026-12-03). A fall worked from two shown figures can then be a gram off
+ * the cut shown. cutYear is the cut's own figures as shown.
  */
 import Decimal from 'decimal.js'
 

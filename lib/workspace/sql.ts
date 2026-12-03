@@ -29,7 +29,7 @@ import { draftFrom } from '@/lib/books/read-invoice'
 import { setUpBooks } from '@/lib/ledger/setup'
 import { FacilityPatch } from '@/lib/ledger/sites'
 import { addHours, addJob } from '@/lib/costing/jobs'
-import { latestShares, runShares } from './shares'
+import { latestShares, runShares, withExact, workShares } from './shares'
 import { addManifest, CONTAINER_TYPES, MANIFEST_UNITS } from '@/lib/ledger/manifests'
 import { fiscalYearOf, openFiscalYear } from '@/lib/ledger/books'
 import { facilityInventory, runEmissions, runFacilityYears } from '@/lib/carbon/emissions'
@@ -513,7 +513,8 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   if (period.year != null) {
     const madeRows = await q(conn, `SELECT made_name, quantity::text AS quantity, unit, source_row FROM jobs WHERE org_id = ? AND made_name IS NOT NULL AND quantity IS NOT NULL AND extract(year FROM opened_on) = ? ORDER BY job_id`, [orgId, period.year])
     if (madeRows.length) site = { ...site, made: madeRows.map((r) => ({ name: String(r.made_name), quantity: String(Number(r.quantity)), unit: r.unit == null ? null : String(r.unit), year: period.year!, row: r.source_row ?? null })) }
-    const shares = await latestShares(conn as any, orgId, period.year)
+    const stored = await latestShares(conn as any, orgId, period.year)
+    const shares = stored.length ? withExact(stored, await workShares(conn as any, orgId, period.year)) : stored
     if (shares.length) {
       site = { ...site, shares }
       for (const p of products) {
@@ -526,7 +527,9 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
         p.siteShare = {
           year: period.year, place: s.placeName, cost: l.cost, kg: l.kg, units: units.toFixed(), unit: l.keyUnit,
           perUnitCost: known ? new Decimal(l.cost).div(units).toDecimalPlaces(10).toFixed() : null,
-          perUnitKg: known ? new Decimal(l.kg).div(units).toDecimalPlaces(10).toFixed() : null,
+          // Per unit: the share as shown (its exact kg rounded once to the gram) divided by the units made, as the answer
+          // set divides it (1,207,256.899 / 140,400).
+          perUnitKg: known ? new Decimal(l.exactKg ?? l.kg).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).div(units).toDecimalPlaces(10).toFixed() : null,
           why: known ? null : `the records give no unit for the ${units.toNumber().toLocaleString('en-US')} made, so its share of the site's bills is not divided per unit`,
           billsCost: s.billsCost, billsKg: s.billsKg,
         }

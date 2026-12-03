@@ -14,6 +14,7 @@
 import { tidyNumbers } from '@/lib/text/clip'
 import type { PoolConnection } from '@/lib/db'
 import { facilityInventory } from '@/lib/carbon/emissions'
+import { exactCarbon } from './shares'
 import { facilityBenchmark } from '@/lib/checks/benchmarks'
 import type { ItacFact, ItacRecord, ItacStream } from './itac'
 import type { SiteBill } from '@/lib/checks/verdict'
@@ -40,6 +41,8 @@ export interface SiteEmissions {
   scope3Kg: string
   /** Scope 1 by fuel (SITE-1): each fuel the run counted, its quantity in the factor's unit (MMBtu) and its kg CO2e. */
   fuels?: Array<{ activity: string; quantity: string; unit: string; kg: string }>
+  /** Scope 1 and location-based scope 2 together, exact (unrounded): what Plan's effect subtracts from and rounds once. */
+  exactKg?: string
 }
 
 /** One facility's year (the company view): its bills' cost, its scopes, and where it sits among DOE-assessed peers. */
@@ -291,6 +294,8 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
     uncounted: ((inv as any).uncounted ?? []).map((u: any) => ({ what: String(u.what), quantity: u.quantity == null ? null : String(u.quantity), unit: u.unit ?? null, reason: String(u.reason) })),
     scope3Kg: String(Number((inv as any).scope_3?.category_1_purchased_goods?.kg_co2e ?? 0) + Number((inv as any).scope_3?.category_5_waste?.kg_co2e ?? 0)),
     fuels: scope1Fuels((inv as any).by_activity ?? []),
+    // The inventory adds postings rounded to the gram; each line's exact figure replaces its posted one (exactCarbon).
+    exactKg: [...(await exactCarbon(conn as any, orgId, from, to)).values()].reduce((a, x) => a.plus(x.exact).minus(x.posted), money(String(inv.scope_1.kg_co2e))!.plus(String(loc.kg_co2e))).toString(),
   }
   // The company view: every facility with bills in the year, its own figures and its peers (V2's benchmark; the plant's
   // production hours from the ITAC record when there is one, for kWh per production hour).

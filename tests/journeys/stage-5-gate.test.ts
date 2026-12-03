@@ -9,8 +9,9 @@
  *   TT0355: the site's year 1,207,256.899 kg; cut 8 (ARC 2.4146) 88,152.714 kg; one product, Carpet Underlay, 140,400
  *     thousand feet: 8.598696 kg each, and cut 8 lowers it by 88,152.714 / 140,400 = 0.62786833 kg per thousand feet;
  *     the twelve cuts 287,974.191 kg in all.
- *   GT1003: the site's year 2,216,677.438 kg; cut 2 210,049.611 kg; ten cuts 679,586.679 kg in all; production 141,003
- *     with no unit, so no per-unit figure: the cut lowers the product's share whole (2,216,677.438 less 210,049.611).
+ *   GT1003: the site's year 2,216,677.439 kg (2,216,677.438527178 exact); cut 2 210,049.611 kg (210,049.611367332);
+ *     ten cuts 679,586.679 kg in all; production 141,003 with no unit, so no per-unit figure: the cut lowers the product's
+ *     share whole, 2,006,627.827 after (2,006,627.827159846: the exact figures less each other, rounded once).
  * The forecast from NYCHA's monthly bill log (answer 5 month by month) is tests/journeys/stage5.test.ts.
  *
  *   pnpm test:journeys tests/journeys/stage-5-gate.test.ts   (needs ../corpus and the local Postgres)
@@ -116,14 +117,20 @@ describe.skipIf(!existsSync(records('GT1003')) || !existsSync(recommendations('G
     expect(kg3(p.options.reduce((a: Decimal, o: any) => a.plus(o.avoidsKgPerYear), new Decimal(0)))).toBe('679586.679')
 
     const two = p.options.find((o: any) => o.number === 2)
-    expect([two.effect.site.before, fall(two.effect.site), fall(two.effect.forecast)]).toEqual(['2216677.438', '210049.611', '210049.611'])
+    // Rounded once from the exact figures (answer set, the rounding rule): the site falls from .439 to .827, so the two
+    // shown figures are .612 apart while the cut shows .611; the answer set's figures are the before and the after.
+    expect([two.effect.site.before, two.effect.site.after]).toEqual(['2216677.439', '2006627.827'])
+    expect(new Decimal(two.effect.forecast.before).minus(two.effect.forecast.after).minus('210049.611').abs().lte('0.001')).toBe(true)
     const [prod] = two.effect.product
     expect([prod.product, prod.unit, prod.perUnit]).toEqual(['Truck and Agriculture Rubber Mats', null, null])
-    expect([prod.whole.before, prod.whole.after]).toEqual(['2216677.438', '2006627.827'])
+    expect([prod.whole.before, prod.whole.after]).toEqual(['2216677.439', '2006627.827'])
     expect(prod.why).toMatch(/the records give no unit for the 141,003 made: the cut lowers its share whole, not per unit/)
 
     ok(await call(ctx, 'POST', `/plan/status?asOf=${AS_OF}`, { id: two.id, status: 'approved' }))
     const f = ok(await call(ctx, 'GET', `/forecast?asOf=${AS_OF}`))
-    expect(kg3(new Decimal(f.total.kg).minus(f.total.withPlan.kg))).toBe('210049.611')
+    // The year with the plan is the exact year less the exact cut, rounded once, so the two years shown can be a gram off
+    // the cut shown (the answer set's rule); the cut itself shows .611.
+    expect(f.cuts.accepted.map((c: any) => c.kg)).toEqual(['210049.611'])
+    expect(new Decimal(f.total.kg).minus(f.total.withPlan.kg).minus('210049.611').abs().lte('0.001')).toBe(true)
   }, 300000)
 })
