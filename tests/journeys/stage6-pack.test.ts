@@ -58,6 +58,8 @@ describe('stage 6: the pack and the Home on the NYCHA bill log', () => {
     expect(market.gas).toBe('CO2')
     expect(market.note).toBe('No certificates or supplier rate on record, so the residual mix applies (Green-e 2025, NPCC NYC/Westchester). CO2 only: Green-e publishes no CH4 or N2O residual rates.')
     expect(pack.cdp.figures.find((f: any) => f.name === 'Gross scope 2 emissions, market-based').value).toBe('620.810 metric tons CO2')
+    expect(pack.cdp.figures.find((f: any) => f.name === 'Emission factor sources').value).toMatch(/^EPA eGRID2023 .*; Green-e 2025 Residual Mix/)
+    expect(pack.cdp.figures.find((f: any) => f.name === 'Gases and warming potentials').value).toMatch(/\. Market-based scope 2 at the residual mix is CO2 only$/)
     // TR-9: all 15 categories, none counted, each with a reason; never "nothing".
     expect([pack.scope3.length, pack.scope3.filter((c: any) => c.counted).length, pack.scope3.every((c: any) => c.said.length > 0 && !/nothing/i.test(c.said))]).toEqual([15, 0, true])
     // No accepted cut, no product, no sales: said, not zeroed into silence.

@@ -138,7 +138,8 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
 
   const siteName = ws.facility?.name ?? site.plant.id
   const region = ws.site.region ?? ws.facility?.region ?? null
-  const sources = [...new Set(trace.rows.filter((r) => r.scope <= 2).map((r) => r.source))]
+  // The location-based rows' factors, then the market-based parts' own (the residual mix, certificates).
+  const sources = [...new Set([...trace.rows.filter((r) => r.scope <= 2).map((r) => r.source), ...(scope2Market.counted ? trace.market.parts.filter((x) => x.source).map((x) => x.source) : [])])]
   const verdict: PackCheck['verdict'] = checks.some((c) => c.verdict === 'fails') ? 'fails' : checks.length ? 'warns' : 'passes'
   return {
     question,
@@ -170,7 +171,7 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
         { name: 'Gross scope 2 emissions, market-based', value: scope2Market.t ? `${scope2Market.t} metric tons ${scope2Market.gas}` : 'not counted', why: bare(scope2Market.note) },
         { name: 'Scope 3', value: s3.said },
         { name: 'Standard and method', value: "GHG Protocol Corporate Standard; scope 2 both ways, as its Scope 2 Guidance asks; activity from the bills times published factors" },
-        { name: 'Gases and warming potentials', value: `CO2, CH4 and N2O; ${GWP_AR6.source}` },
+        { name: 'Gases and warming potentials', value: `CO2, CH4 and N2O; ${GWP_AR6.source}${rest && scope2Market.counted ? '. Market-based scope 2 at the residual mix is CO2 only' : ''}` },
         { name: 'Emission factor sources', value: sources.join('; ') || 'none yet' },
         { name: 'Verification', value: 'not verified by a third party' },
       ],
