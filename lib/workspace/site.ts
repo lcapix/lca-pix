@@ -22,6 +22,25 @@ const D = (x: Decimal.Value) => new Decimal(x)
 const grouped = (x: Decimal) => x.toNumber().toLocaleString('en-US', { maximumFractionDigits: 1 })
 const money = (cents: number | null) => D(cents ?? 0).div(100)
 
+const FUEL_WORDS: Record<string, string> = { naturalGas: 'natural gas', propane: 'propane', lpg: 'LPG', fuelOil2: 'fuel oil No. 2' }
+/** The ITAC codes of the fuels a record states in MMBtu (its Terms): E2 natural gas, E3 LPG, E5 No. 2 fuel oil. */
+const FUEL_CODE: Record<string, string> = { E2: 'naturalGas', E3: 'lpg', E5: 'fuelOil2' }
+
+/**
+ * The fuels burned on site in the year (SITE-1): each one's MMBtu and kg CO2e as the emission run counted them (it turns
+ * gallons into MMBtu at the EPA Hub's heat contents); with no run, the record's streams stated in MMBtu.
+ */
+export function siteFuels(ws: Workspace): Array<{ activity: string; name: string; mmbtu: Decimal; kg: Decimal | null; cell: string | null }> {
+  const rec = ws.site.record, em = ws.site.emissions
+  const cellOf = (activity: string) => rec?.streams.find((x) => FUEL_CODE[x.code] === activity || x.code === `${activity}:energy`)?.usageCell ?? null
+  if (em?.fuels?.length) {
+    return em.fuels.filter((f) => /^mmbtu$/i.test(f.unit)).map((f) => ({ activity: f.activity, name: FUEL_WORDS[f.activity] ?? f.activity, mmbtu: D(f.quantity), kg: D(f.kg), cell: cellOf(f.activity) }))
+  }
+  return (rec?.streams ?? [])
+    .filter((x) => FUEL_CODE[x.code] && x.usage != null && /^mmbtu$/i.test(x.usageUnit ?? 'MMBtu'))
+    .map((x) => ({ activity: FUEL_CODE[x.code], name: FUEL_WORDS[FUEL_CODE[x.code]], mmbtu: D(x.usage!), kg: null, cell: x.usageCell }))
+}
+
 export interface Peers { naics: number | string | null; plants: number; energyShareOfSalesMedian: string | null; source: string }
 
 /**
@@ -44,7 +63,8 @@ export function siteFactors(ws: Workspace) {
   const why = 'not counted: the emission run has no factor for it (set the site\'s grid region on Site, Carbon)'
   const grid = per(em?.scope2LocationKg, kwh, elec, SITE_FACTORS.gridLocation.value)
   const market = per(em?.scope2MarketKg, kwh, elec, SITE_FACTORS.gridResidual.value)
-  const fuel = per(em?.scope1Kg, mmbtu, gas, SITE_FACTORS.naturalGas.value)
+  const ng = em?.fuels?.find((x) => x.activity === 'naturalGas' && /^mmbtu$/i.test(x.unit))
+  const fuel = ng && D(ng.quantity).gt(0) ? D(ng.kg).div(ng.quantity) : per(em?.fuels?.length ? '0' : em?.scope1Kg, mmbtu, gas, SITE_FACTORS.naturalGas.value)
   return {
     grid: { value: grid, label: grid ? em?.sources.scope2Location ?? SITE_FACTORS.gridLocation.source.label : why },
     market: { value: market, label: market ? em?.sources.scope2Market ?? SITE_FACTORS.gridResidual.source.label : why },
@@ -66,6 +86,12 @@ export function siteAnswer(ws: Workspace) {
   const energyCost = ws.site.cost != null ? D(ws.site.cost) : rec.streams.reduce((a, x) => a.plus(money(x.costCents)), D(0))
   const sales = money(Number(rec.plant.salesCents.value ?? 0))
   const mwhGas = mmbtu.times(KWH_PER_MMBTU).div(1000)
+  // Every fuel burned on site (SITE-1), not natural gas alone: the energy total and the scope 1 trace name each one.
+  const fuels = siteFuels(ws)
+  const fuelMMBtu = fuels.reduce((a, x) => a.plus(x.mmbtu), D(0))
+  const scope1Trace = fuels.length > 1
+    ? `${fuels.map((x) => `${grouped(x.mmbtu)} MMBtu ${x.name}${x.kg ? ` (${grouped(x.kg)} kg)` : ''}`).join(', ')}: ${f.gas.label}`
+    : `${grouped(mmbtu)} MMBtu natural gas (${s('E2')?.usageCell ?? 'no gas bills'}): ${f.gas.label}`
   const units = D(rec.plant.productionLevel.value ?? 0)
   const grid = gridVerdict(ws.site.region ?? ws.site.facilities?.[0]?.region ?? null)
   const charges = ws.site.charges ?? []
@@ -79,7 +105,7 @@ export function siteAnswer(ws: Workspace) {
       scope1Kg: scope1.toFixed(1), scope2LocationKg: scope2Location.toFixed(1), scope2MarketKg: scope2Market.toFixed(1),
       totalLocationT: scope1.plus(scope2Location).div(1000).toFixed(2),
       trace: {
-        scope1: `${grouped(mmbtu)} MMBtu natural gas (${s('E2')?.usageCell ?? 'no gas bills'}): ${f.gas.label}`,
+        scope1: fuels.length === 1 && fuels[0].activity !== 'naturalGas' ? `${grouped(fuels[0].mmbtu)} MMBtu ${fuels[0].name}${fuels[0].cell ? ` (${fuels[0].cell})` : ''}: ${f.gas.label}` : scope1Trace,
         scope2Location: `${grouped(kwh)} kWh (${s('EC')?.usageCell ?? 'no electricity bills'}): ${f.grid.label}`,
         scope2Market: `${grouped(kwh)} kWh: ${f.market.label}`,
       },
@@ -96,7 +122,10 @@ export function siteAnswer(ws: Workspace) {
     /** Figures the verdict holds back (the same bill twice holds back energy, spend and carbon). */
     withheld: (['energy', 'spend', 'scope1', 'scope2'] as const).filter((f) => withheld(check, f)),
     energy: {
-      electricityMWh: kwh.div(1000).toFixed(1), gasMWh: s('E2') ? mwhGas.toFixed(1) : null, totalMWh: kwh.div(1000).plus(mwhGas).toFixed(1),
+      electricityMWh: kwh.div(1000).toFixed(1), gasMWh: s('E2') ? mwhGas.toFixed(1) : null,
+      // Each fuel beside gas, in MWh (MMBtu at 293.07 kWh each); the total adds every fuel, not gas alone.
+      fuels: fuels.filter((x) => x.activity !== 'naturalGas').map((x) => ({ name: x.name, mmbtu: x.mmbtu.toFixed(3), mwh: x.mmbtu.times(KWH_PER_MMBTU).div(1000).toFixed(1) })),
+      totalMWh: kwh.div(1000).plus((fuels.length ? fuelMMBtu : mmbtu).times(KWH_PER_MMBTU).div(1000)).toFixed(1),
       renewable: 'unknown: no contracts or certificates in the records',
     },
     cost: {
@@ -223,8 +252,48 @@ function unitCosts(rec: ItacRecord, units: Decimal, total: Decimal) {
   }
 }
 
-/** Records against what the products carry for the year; what no product carries is the named "not allocated" line. */
+/**
+ * LNK-1, the tie: the site's bills for the year against what its products carry. With a shares run (production in the
+ * records), each product's per unit x units made, plus the named remainder, against the bills, to the cent and the gram;
+ * a product whose unit the records do not give carries its share whole (not divided). Without one, the products' saved
+ * cost x units a year against the records, as before.
+ */
 function reconcile(ws: Workspace, records: Decimal) {
+  const shares = ws.site.shares ?? []
+  if (shares.length) {
+    let billsCost = D(0), billsKg = D(0), cost = D(0), kg = D(0), leftCost = D(0), leftKg = D(0)
+    const lines: Array<{ product: string; perUnit: string | null; perUnitKg: string | null; units: string; unit: string | null; total: string; kg: string; why: string | null }> = []
+    const remainder: Array<{ place: string; reason: string; cost: string; kg: string }> = []
+    for (const s of shares) {
+      billsCost = billsCost.plus(s.billsCost); billsKg = billsKg.plus(s.billsKg)
+      for (const l of s.lines) {
+        if (l.name == null) {
+          leftCost = leftCost.plus(l.cost); leftKg = leftKg.plus(l.kg)
+          remainder.push({ place: s.placeName, reason: l.reason ?? '', cost: D(l.cost).toFixed(2), kg: D(l.kg).toFixed(3) })
+          continue
+        }
+        const units = D(l.keyQuantity ?? 0)
+        const known = l.keyUnit != null && units.gt(0)
+        // The same per-unit figures the product carries (lib/workspace/sql.ts, to 10 places), times units made.
+        const perUnit = known ? D(l.cost).div(units).toDecimalPlaces(10) : null
+        const perUnitKg = known ? D(l.kg).div(units).toDecimalPlaces(10) : null
+        const total = perUnit ? perUnit.times(units).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) : D(l.cost)
+        const tkg = perUnitKg ? perUnitKg.times(units).toDecimalPlaces(3, Decimal.ROUND_HALF_UP) : D(l.kg)
+        cost = cost.plus(total); kg = kg.plus(tkg)
+        lines.push({
+          product: l.name, perUnit: perUnit?.toFixed() ?? null, perUnitKg: perUnitKg?.toFixed() ?? null, units: units.toFixed(), unit: l.keyUnit, total: total.toFixed(2), kg: tkg.toFixed(3),
+          why: known ? null : `the records give no unit for the ${units.toNumber().toLocaleString('en-US')} made: its share is carried whole, not per unit`,
+        })
+      }
+    }
+    const tied = cost.plus(leftCost).eq(billsCost.toDecimalPlaces(2)) && kg.plus(leftKg).eq(billsKg.toDecimalPlaces(3))
+    return {
+      by: 'units made' as const, year: shares[0].year,
+      records: billsCost.toFixed(2), allocated: cost.toFixed(2), notAllocated: leftCost.toFixed(2),
+      kg: { records: billsKg.toFixed(3), allocated: kg.toFixed(3), notAllocated: leftKg.toFixed(3) },
+      lines, remainder, tied,
+    }
+  }
   let allocated = D(0)
   const lines: Array<{ product: string; perUnit: string; units: string; total: string }> = []
   for (const p of ws.products) {

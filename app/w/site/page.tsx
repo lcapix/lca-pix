@@ -145,7 +145,7 @@ export default function SitePage() {
           ['Scope 3', <Scope key="4" kg={e.scope3Kg} status={st.scope3} />, e.scope3],
         ]} />
         <h2 className="ds-section-label" style={{ marginTop: 20 }}>Energy and cost</h2>
-        <KeyValue rows={[['Electricity', <Num key="e" v={data.energy.electricityMWh} unit="MWh" dp={1} />], ['Natural gas', data.energy.gasMWh == null ? 'no gas bills in the records' : <Num key="g" v={data.energy.gasMWh} unit="MWh" dp={1} />], ['Total', <Num key="t" v={data.energy.totalMWh} unit="MWh" dp={1} />], ['Renewable', data.energy.renewable]]} />
+        <KeyValue rows={[['Electricity', <Num key="e" v={data.energy.electricityMWh} unit="MWh" dp={1} />], ['Natural gas', data.energy.gasMWh == null ? 'no gas bills in the records' : <Num key="g" v={data.energy.gasMWh} unit="MWh" dp={1} />], ...(data.energy.fuels ?? []).map((x: any) => [x.name.charAt(0).toUpperCase() + x.name.slice(1), <Num key={x.name} v={x.mwh} unit="MWh" dp={1} />]), ['Total', <Num key="t" v={data.energy.totalMWh} unit="MWh" dp={1} />], ['Renewable', data.energy.renewable]]} />
         <Table head={['Charge', 'Cost', 'Usage', 'Where it comes from']} rows={data.cost.byKind.map((k: any) => [k.label ?? k.code, <Num key="c" v={k.cost} unit="$" dp={2} />, k.usage != null ? <Num key="u" v={k.usage} unit={k.unit ?? undefined} dp={Number(k.usage) % 1 ? 1 : 0} /> : '', k.cell])} />
         {d && d.unit === 'kW' && d.months.length > 0 && (
           <>
@@ -172,11 +172,28 @@ export default function SitePage() {
         <Peers peers={data.peers} share={data.cost.shareOfSales} />
         <WhatIf />
         <h2 className="ds-section-label" style={{ marginTop: 20 }}>Records against the products</h2>
+        {data.reconciliation.by === 'units made' ? (<>
+          <p style={{ fontSize: 13, margin: '0 0 6px' }}>
+            The site&apos;s bills for {data.reconciliation.year} reach what it made, by units made: each product&apos;s cost and carbon per unit, times the units made, plus what is left, add up to the bills.
+            {' '}{data.reconciliation.tied ? 'They tie to the cent and the gram.' : 'They do not tie: see the lines below.'}
+          </p>
+          <Table head={['', '$', 'kg CO2e']} rows={[
+            [`The site's bills, ${data.reconciliation.year}`, <Num key="r" v={data.reconciliation.records} unit="$" dp={2} />, <Num key="rk" v={data.reconciliation.kg.records} unit="kg" dp={3} />],
+            ...data.reconciliation.lines.map((l: any) => [
+              l.perUnit != null
+                ? `${l.product}: $${l.perUnit} and ${l.perUnitKg} kg per unit x ${Number(l.units).toLocaleString('en-US')} made (unit: ${l.unit})`
+                : `${l.product}: ${Number(l.units).toLocaleString('en-US')} made, its share whole (${l.why})`,
+              <Num key={l.product} v={l.total} unit="$" dp={2} />, <Num key={`${l.product}-kg`} v={l.kg} unit="kg" dp={3} />,
+            ]),
+            ...data.reconciliation.remainder.map((r: any, i: number) => [`Not shared to a product: ${r.reason}`, <Num key={`n${i}`} v={r.cost} unit="$" dp={2} />, <Num key={`nk${i}`} v={r.kg} unit="kg" dp={3} />]),
+          ]} />
+        </>) : (
         <Table head={['', '$']} rows={[
           ['Energy in the records', <Num key="r" v={data.reconciliation.records} unit="$" dp={2} />],
           ...data.reconciliation.lines.map((l: any) => [`${l.product}: ${l.perUnit} x ${l.units} units`, <Num key={l.product} v={l.total} unit="$" dp={2} />]),
           ['Not allocated to any product', <Num key="n" v={data.reconciliation.notAllocated} unit="$" dp={2} />],
         ]} />
+        )}
         </>)}
       </Pad>
     </>

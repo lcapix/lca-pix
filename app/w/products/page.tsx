@@ -73,7 +73,7 @@ export default function ProductsPage() {
         <Button onClick={() => setMode('parts-list')}>From a parts list</Button>
         <Button onClick={() => setMode('odoo')}>From BOMs and routings</Button>
         {sapFiles.length ? <Button busy={busy} onClick={() => make({ from: 'sap', files: sapFiles.map((f) => f.id) })}>From SAP ({sapFiles.length} files)</Button> : null}
-        {data?.site && <Button busy={busy} onClick={() => make({ from: 'site' })}>From the site record</Button>}
+        {data?.site && <Button busy={busy} onClick={() => make({ from: 'site' })}>{data.site.made?.length ? `From the site's production (${data.site.made.join(', ')})` : 'From the site record'}</Button>}
         <Button variant="primary" onClick={() => setMode('blank')}>New product</Button>
       </>}>
         <span style={{ fontSize: 18, fontWeight: 600 }}>{products.length ? `${products.length} product${products.length === 1 ? '' : 's'}` : 'No products yet'}</span>

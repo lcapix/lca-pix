@@ -27,7 +27,7 @@ import { emptiesSaid, parseOData, readSapDocument, SAP_ENTITIES, sapDocument } f
 import { pactFootprints, readPact } from '@/lib/connectors/pact'
 import { isOdooFormat, proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
 import {
-  readBillLog, readItems, readOdooBoms, readOperations, readOrder, readOrders, readPartsList, readRecommendations, readTimeLogs, readWorkCentres,
+  readBillLog, readItems, readOdooBoms, readOperations, readOrder, readOrders, readPartsList, readProduction, readRecommendations, readTimeLogs, readWorkCentres,
   type Flag, type Line, type Question, type Read,
 } from './read'
 
@@ -372,6 +372,7 @@ function readTable(t: Table, kind: Kind, roles: Record<string, Proposal<string>>
   if (kind === 'production_orders') return readOrders(t, roles, file)
   if (kind === 'work_center_time') return readTimeLogs(t, roles, file)
   if (kind === 'utility_bill') return readBillLog(t, roles, file)
+  if (kind === 'production_log') return readProduction(t, roles, file)
   if (kind === 'recommendations') return readRecommendations(t, roles, file)
   return { lines: [], totals: {}, values: {}, questions: [], flags: [] }
 }

@@ -8,7 +8,7 @@
 import type { Table } from './table'
 
 /** What a column of a bill log can be (lib/intake/rules.ts billLogRoles), in the order a bill reads. */
-export const BILL_LOG_ROLES = ['vendor', 'bill_number', 'bill_date', 'period_start', 'period_end', 'meter_number', 'quantity', 'unit', 'energy_amount', 'demand_kw', 'demand_amount', 'other_amount', 'amount', 'estimated']
+export const BILL_LOG_ROLES = ['vendor', 'bill_number', 'service', 'year', 'bill_date', 'period_start', 'period_end', 'meter_number', 'quantity', 'unit', 'energy_amount', 'demand_kw', 'demand_amount', 'other_amount', 'amount', 'estimated']
 
 /** A column's role in words; a role with no entry reads as its name with spaces. */
 const ROLE_WORDS: Record<string, string> = {
@@ -16,6 +16,7 @@ const ROLE_WORDS: Record<string, string> = {
   period_end: 'the end of the service period', meter_number: 'the meter number', estimated: 'whether the reading was estimated',
   amount: 'the bill total', quantity: 'energy used', energy_amount: 'the charge for energy used', demand_kw: 'peak demand, in kW',
   demand_amount: 'the charge for peak demand', other_amount: 'other charges', unit: 'the unit',
+  service: 'what the row is for (electricity used, demand, fees, a fuel)', year: 'the year the row totals (no dates)',
   product: 'the product', product_quantity: 'how many the recipe makes', product_unit: "the product's unit", part_number: 'the part number',
   supplier_part_number: "the supplier's part number", reference: 'the reference', code: 'the code', name: 'the name', category: 'the category',
   operation: 'the operation', work_centre: 'the work centre', minutes: 'minutes per run', setup_minutes: 'set-up minutes', cleanup_minutes: 'clean-up minutes',

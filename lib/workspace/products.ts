@@ -9,14 +9,14 @@
 import { clip } from '@/lib/text/clip'
 import Decimal from 'decimal.js'
 import { applyChanges, checkModel, evaluate, explode, inForce, isPack, isPiece, ModelError, modelOf } from '@/lib/model/engine'
-import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, ProductResult, Recipe } from '@/lib/model/types'
+import type { Change, DatedValue, FactorValue, Input, InputResult, Item, Model, Operation, ProductResult, Recipe } from '@/lib/model/types'
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
 import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
 import { fileById, statedResult, WorkspaceError } from './files'
 import type { ItacRecord } from './itac'
 import { siteFactors } from './site'
 import { unitFamily } from '@/lib/units'
-import type { Product, Workspace } from './types'
+import type { Product, SiteShare, Workspace } from './types'
 
 export const today = () => new Date().toISOString().slice(0, 10)
 const now = () => new Date().toISOString()
@@ -44,9 +44,41 @@ function addProduct(ws: Workspace, p: Omit<Product, 'draft' | 'positions'>): Pro
 /** The product's answer as of a date: the saved version's, and with the open draft applied (before and after). */
 export function productAnswer(p: Product, asOf = today()): { saved: ProductResult; draft: ProductResult | null; unitsPerYear?: string } {
   const model = latestModel(p)
-  const saved = evaluate(model, p.itemId, { asOf })
-  const draft = p.draft.length ? evaluate(model, p.itemId, { asOf, changes: p.draft }) : null
+  const saved = withSiteShare(evaluate(model, p.itemId, { asOf }), p.siteShare)
+  const draft = p.draft.length ? withSiteShare(evaluate(model, p.itemId, { asOf, changes: p.draft }), p.siteShare) : null
   return { saved, draft, ...(p.unitsPerYear ? { unitsPerYear: p.unitsPerYear } : {}) }
+}
+
+/**
+ * LNK-1: a product made at the site carries its share of the site's bills for the year (the shares run, by units made),
+ * per one of what it made: one operation, "Share of the site's energy", beside its own recipe. When the records give no
+ * unit for what was made, the share is not divided: it is named as not counted per unit, with why, never a guess.
+ */
+function withSiteShare(res: ProductResult, share: SiteShare | undefined): ProductResult {
+  if (!share) return res
+  const operationId = 'site-share'
+  const dollars = (x: string) => '$' + new Decimal(x).toFixed(2)
+  const label = `${share.place}'s bills, ${share.year}: ${dollars(share.cost)} and ${new Decimal(share.kg).toFixed(3)} kg CO2e`
+  const made = `${new Decimal(share.units).toNumber().toLocaleString('en-US')} made${share.unit ? ` (unit: ${share.unit})` : ''}`
+  const input: InputResult = {
+    inputId: operationId, itemId: 'site-energy', label, kind: 'driver', operationId,
+    quantity: share.perUnitCost != null ? '1' : null, unit: share.unit ?? 'unit not given', cost: share.perUnitCost, kg: share.perUnitKg, massKg: null,
+    price: null, factor: null, notCounted: share.why ? [share.why] : [], questions: [],
+    trace: share.perUnitCost != null
+      ? `${dollars(share.cost)} / ${made} = $${share.perUnitCost}; ${new Decimal(share.kg).toFixed(3)} kg / ${made} = ${share.perUnitKg} kg`
+      : `${dollars(share.cost)} and ${new Decimal(share.kg).toFixed(3)} kg for the ${made}, not divided: ${share.why}`,
+  }
+  const operation = { operationId, seq: 9999, name: `Share of the site's energy, ${share.year}`, group: 'Site', cost: share.perUnitCost ?? '0', kg: share.perUnitKg ?? '0', inputs: [input] }
+  // Not divided: on the product as an input not counted, with why (as the engine marks any input it cannot count).
+  if (share.perUnitCost == null) return { ...res, operations: [...res.operations, operation], notCounted: [...res.notCounted, input] }
+  const add = (a: string, b: string) => new Decimal(a).plus(b).toFixed()
+  return {
+    ...res,
+    cost: add(res.cost, share.perUnitCost), kg: add(res.kg, share.perUnitKg!),
+    kgByRule: { ...res.kgByRule, global: add(res.kgByRule.global ?? '0', share.perUnitKg!) },
+    costByCategory: { ...res.costByCategory, energy: add(res.costByCategory.energy ?? '0', share.perUnitCost) },
+    operations: [...res.operations, operation],
+  }
 }
 
 /**
@@ -467,7 +499,24 @@ const itacSource = (rec: ItacRecord, what: string) => ({ label: `DOE ITAC ${rec.
  * The site's one product from its ITAC record: one operation drawing the year's energy, per unit of its production. The
  * FY record's recipe holds from the start of that year until a newer record replaces it (no end date).
  */
-export function productFromSite(ws: Workspace): Product {
+export function productFromSite(ws: Workspace): Product[] {
+  // LNK-2: a site whose records say what it made builds those products; each takes its share of the site's bills
+  // (the shares run, lib/workspace/shares.ts) once it exists. A product of that name already there is kept.
+  const made = [...new Set((ws.site.made ?? []).map((m) => m.name))]
+  if (made.length) {
+    const have = new Set(ws.products.map((p) => p.name.toLowerCase()))
+    const out = made.filter((n) => !have.has(n.toLowerCase())).map((n) => {
+      const p = newProduct(ws, { name: n })
+      p.versions[0].note = "built from the site's production records: its share of the site's energy comes from what it made"
+      return p
+    })
+    if (!out.length) throw new WorkspaceError(`the products the site made are here already: ${made.join(', ')}`)
+    return out
+  }
+  return [productFromItac(ws)]
+}
+
+function productFromItac(ws: Workspace): Product {
   const rec = ws.site.record
   if (!rec) throw new WorkspaceError('the site has no utility bills in the books yet: drop its bills or ITAC workbook on Records')
   if (!(Number(rec.plant.productionLevel.value) > 0)) throw new WorkspaceError('the site states no production level (units a year), so there is no unit to put its energy on')
