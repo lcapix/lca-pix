@@ -168,7 +168,8 @@ export async function addFile(ws: Workspace, store: WorkspaceStore, orgId: numbe
 export async function answerFile(ws: Workspace, store: WorkspaceStore, orgId: number, fileId: string, answers: Record<string, string>): Promise<WsFile> {
   const f = fileById(ws, fileId)
   const known = new Set(f.result.asked.map((q) => q.code))
-  for (const code of Object.keys(answers)) if (!known.has(code)) throw new WorkspaceError(`${f.name} does not ask "${code}" now`)
+  // In words: a question's code is the app's own name for it, never shown (an answer to one already answered lands here).
+  for (const code of Object.keys(answers)) if (!known.has(code)) throw new WorkspaceError(`${f.name} is not waiting on that answer now: it may have been answered already. Open the file again to see where it is.`)
   Object.assign(f.answers, answers)
   const { confirm_reading: confirm, ...rest } = answers
   if (Object.keys(rest).length) {

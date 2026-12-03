@@ -82,7 +82,7 @@ describe('answer 2: the cuts from the two plants\' recommendations files, each a
     expect(all.toDecimalPlaces(3).toFixed(3)).toBe('287974.191')
     // Every figure traced: the row it was read from, and the factor each kWh was counted at.
     const eight = p.options.find((o: any) => o.number === 8)
-    expect([eight.name, eight.row, eight.lines[0].trace]).toEqual(['Use adjustable frequency drive or multiple speed motors on existing system', 'TT0355-recommendations.xlsx row 9', expect.stringMatching(/^327700 kWh x 0\.26900432 kg a kWh \(.*SRVC\)$/)])
+    expect([eight.name, eight.row, eight.lines[0].trace]).toEqual(['Use adjustable frequency drive or multiple speed motors on existing system', 'TT0355-recommendations.xlsx row 9', expect.stringMatching(/^327,700 kWh x 0\.269004 kg a kWh \(.*SRVC\)$/)])
     // The label is ITAC's own wording, linked to the page it is from (the answer set's "Decoded 2026-12-03").
     expect([eight.arc, eight.nameSource]).toEqual(['2.4146', 'https://itac.university/index/arc/2.4146'])
     expect(p.options.map((o: any) => o.name)).not.toContainEqual(expect.stringMatching(/^ITAC recommendation /))

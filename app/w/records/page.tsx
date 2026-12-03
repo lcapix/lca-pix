@@ -8,6 +8,7 @@ import Link from 'next/link'
 import { apiRequest } from '@/lib/api-client'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Panel, Problem, Question, Table, useWs, useWsChanged, ws } from '@/components/lcapix/workspace/ws'
+import { roleWords } from '@/lib/intake/words'
 
 /** What each kind of record is, in words (UI-3). */
 const KIND: Record<string, string> = {
@@ -17,6 +18,30 @@ const KIND: Record<string, string> = {
   supplier_pcf: 'supplier footprint (PACT)', sds: 'safety data sheet', spec_sheet: 'spec sheet', workbook: 'workbook', unknown: 'not known yet',
 }
 const kindWords = (k: string | null | undefined) => (k ? KIND[k] ?? k.replace(/_/g, ' ') : 'not known yet')
+
+/** What a reader's own key for a value is, in words (UI-3): never the reader's name for it (bill_log, productive_minutes). */
+const VALUE_WORDS: Record<string, string> = {
+  bill_log: 'a log of bills', production_log: 'a log of production', bills: 'bills', services: 'what the bills are for', unit: 'the unit',
+  products: 'products', assessment: 'the assessment', recommendations: 'recommended cuts', boms: 'BOMs', items: 'items', groups: 'groups',
+  levels: 'levels', done: 'done', issue_date: 'the issue date', sap_entity: "SAP's name for the records", tabs: 'tabs',
+  productive_minutes: 'productive minutes', lost_minutes: 'minutes lost', weight_g: 'the weight, in g', material: 'the material',
+}
+const keyWords = (k: string): string => {
+  const of = /^([a-z0-9_]+):(.+)$/i.exec(k)
+  if (of) return `${keyWords(of[1])}, ${of[2]}`
+  const line = /^line(\d+)_(.+)$/.exec(k)
+  if (line) return `line ${line[1]}, ${keyWords(line[2])}`
+  return VALUE_WORDS[k] ?? roleWords(k)
+}
+/** Keys whose values name something (codes, numbers, years, dates, references): shown as the file prints them. */
+const NAMES = /(^|_)(code|number|year|date|id|ref|arc|sku|meter|account|invoice|zip|phone|order|period|start|end)s?($|_)/i
+/** A value as the screen shows it: a quantity grouped with commas (LANG-4), a name as printed, yes or no for a flag. */
+const shown = (k: string, v: unknown): string => {
+  if (typeof v === 'boolean') return v ? 'yes' : 'no'
+  const s = String(v ?? '')
+  if (NAMES.test(k.split(':')[0]) || !/^-?\d+(\.\d+)?$/.test(s.trim())) return s
+  return Number(s).toLocaleString('en-US', { maximumFractionDigits: 10 })
+}
 
 export default function RecordsPage() {
   const { data, reload, error, setError } = useWs<any>('/files')
@@ -382,11 +407,14 @@ function ConfirmReading({ q, busy, onAnswer }: { q: any; busy: boolean; onAnswer
 
 function ReadingTable({ r }: { r: any }) {
   const vals = Object.entries(r.read.values ?? {})
+  // The lines' columns in words, as the reading step names them (a production log's quantity is how much was made).
+  const kind = r.read.values?.production_log ? 'production_log' : r.kind?.value
+  const cols = r.read.lines.length ? Object.keys(r.read.lines[0].fields).slice(0, 6) : []
   return (
     <>
-      {vals.length > 0 && <Table head={['Value', 'Read', 'Where']} rows={vals.map(([k, v]) => [k, String(v), r.read.refs?.[k] ?? ''])} />}
+      {vals.length > 0 && <Table head={['Value', 'Read', 'Where']} rows={vals.map(([k, v]) => [keyWords(k), shown(k, v), r.read.refs?.[k] ?? ''])} />}
       {r.read.lines.length > 0 && (
-        <Table head={['Line', ...Object.keys(r.read.lines[0].fields).slice(0, 6)]} rows={r.read.lines.slice(0, 50).map((l: any) => [l.ref, ...Object.keys(r.read.lines[0].fields).slice(0, 6).map((k) => String(l.fields[k] ?? ''))])} />
+        <Table head={['Line', ...cols.map((k) => roleWords(k, kind))]} rows={r.read.lines.slice(0, 50).map((l: any) => [l.ref, ...cols.map((k) => shown(k, l.fields[k] ?? ''))])} />
       )}
       {r.read.lines.length > 50 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{r.read.lines.length - 50} more lines.</p>}
     </>
@@ -422,7 +450,7 @@ function Ties() {
       <h3 className="ds-sub-title">Whole plant</h3>
       <Table head={['', 'Records $', 'Model $', 'Not explained $', 'How']} rows={data.plant.map((p: any) => [p.what, <Num key="r" v={p.records} dp={2} />, <Num key="m" v={p.model} dp={2} />, <Num key="n" v={p.notExplained} dp={2} />, p.basis])} empty="No plant-wide records to tie yet." />
       <h3 className="ds-sub-title">By centre</h3>
-      <Table head={['Centre', '$/h', 'Model min', 'Logged min', 'Lost min', 'Model $', 'Logged $', 'Not explained']} rows={data.centres.map((c: any) => [c.centre, c.ratePerHour ?? 'no rate', c.modelMinutes, c.loggedMinutes ?? 'no log', c.lostMinutes, <Num key="m" v={c.model} dp={2} />, <Num key="l" v={c.logged} dp={2} />, c.notExplained == null ? 'no log' : <span key="n"><Num v={c.notExplained} unit="$" dp={2} /> ({c.notExplainedMinutes} min)</span>])} empty="No centre time to tie: drop the work centres, the done manufacturing orders and the centres' time logs." />
+      <Table head={['Centre', '$/h', 'Model min', 'Logged min', 'Lost min', 'Model $', 'Logged $', 'Not explained']} rows={data.centres.map((c: any) => [c.centre, c.ratePerHour ?? 'no rate', <Num key="mm" v={c.modelMinutes} />, c.loggedMinutes == null ? 'no log' : <Num key="lm" v={c.loggedMinutes} />, <Num key="xm" v={c.lostMinutes} />, <Num key="m" v={c.model} dp={2} />, <Num key="l" v={c.logged} dp={2} />, c.notExplained == null ? 'no log' : <span key="n"><Num v={c.notExplained} unit="$" dp={2} /> (<Num v={c.notExplainedMinutes} /> min)</span>])} empty="No centre time to tie: drop the work centres, the done manufacturing orders and the centres' time logs." />
       <h3 className="ds-sub-title">By item</h3>
       <Table head={['Item', 'Model $ each', 'Recorded $ each', 'Not explained $', 'How']} rows={data.items.map((i: any) => [i.item, <Num key="m" v={i.model} dp={4} />, i.recorded == null ? 'no record' : <Num key="r" v={i.recorded} dp={4} />, i.notExplained == null ? '' : <Num key="n" v={i.notExplained} dp={4} />, i.basis])} empty="No products yet." />
       {data.notes.map((n: string) => <p key={n} style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{n}</p>)}

@@ -1338,7 +1338,7 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
         const [had] = await q(conn, `SELECT job_id FROM jobs WHERE org_id = ? AND job_number = ?`, [orgId, number])
         const where = await placeOf(conn, orgId, x.place ? String(x.place) : null)
         const id = had ? Number(had.job_id) : await addJob(conn as any, orgId, {
-          job_number: number, description: `${name}: ${qty} made${x.unit ? ` (${x.unit})` : ', no unit given'}${x.year ? `, the year ${x.year} (no dates)` : ''}`.slice(0, 255),
+          job_number: number, description: `${name}: ${qty.toLocaleString('en-US', { maximumFractionDigits: 6 })} made${x.unit ? ` (${x.unit})` : ', no unit given'}${x.year ? `, the year ${x.year} (no dates)` : ''}`.slice(0, 255),
           quantity: qty, unit: x.unit ? String(x.unit).slice(0, 20) : null, opened_on: String(x.period_start ?? day).slice(0, 10),
           closed_on: x.period_end ? String(x.period_end).slice(0, 10) : null, item_id: await madeItem(conn, orgId, name), made_name: name.slice(0, 200),
           facility_id: where.facility, cost_center_id: where.place, document_id: known.documentId, source_row: rowOf(f.name, l.ref),

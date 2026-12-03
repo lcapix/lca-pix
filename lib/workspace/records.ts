@@ -108,7 +108,7 @@ export function coverageGrid(ws: Workspace) {
   }
   for (const g of grouped.values()) put(g.centre, g.month, `production: ${g.n === 1 ? '1 order' : `${g.n.toLocaleString('en-US')} orders`} of ${g.product} (${g.qty.toNumber().toLocaleString('en-US')} made)${g.why ? `; ${g.why}` : ''}`)
   const logs = timeLogs(ws)
-  for (const l of logs) { centres.add(l.centre); put(l.centre, l.month, `time: ${D(l.minutes).toFixed(0)} min ${l.productive ? 'productive' : `lost (${l.loss})`}`) }
+  for (const l of logs) { centres.add(l.centre); put(l.centre, l.month, `time: ${D(l.minutes).toNumber().toLocaleString('en-US', { maximumFractionDigits: 0 })} min ${l.productive ? 'productive' : `lost (${l.loss})`}`) }
   const months = [...new Set([...cells.values()].flatMap((r) => [...r.keys()]))].sort()
 
   const gaps: Array<{ centre: string; month: string | null; what: string; blocks: string; fix: string }> = []

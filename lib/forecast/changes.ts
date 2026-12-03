@@ -83,7 +83,9 @@ export function lineCarbon(l: ChangeLine, factors: Record<string, FactorUse>): L
   if (!f) return { kg: null, trace: `${r.words}: no factor loaded`, reason: `no factor for ${r.words}` }
   if ('reason' in f) return { kg: null, trace: `${r.words}: ${f.reason}`, reason: f.reason }
   const kg = D(l.quantity).times(f.kgPerUnit)
-  return { kg: kg.toString(), trace: `${D(l.quantity).toString()} ${l.unit} x ${D(f.kgPerUnit).toDecimalPlaces(8).toString()} kg a ${f.unit} (${f.source})` }
+  // On screen: the quantity grouped with commas, the factor rounded to 6 places (the cell carries the exact product).
+  const qty = D(l.quantity).toNumber().toLocaleString('en-US', { maximumFractionDigits: 10 })
+  return { kg: kg.toString(), trace: `${qty} ${l.unit} x ${D(f.kgPerUnit).toDecimalPlaces(6).toString()} kg a ${f.unit} (${f.source})` }
 }
 
 /** A cut's kg a year at these factors: the sum of its lines' (exact); and the lines with none, said. */
