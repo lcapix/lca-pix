@@ -11,7 +11,7 @@ import { Field, Pad, Problem, Question, Table, usd, useWs, ws } from '@/componen
 import type { Drawing } from '@/lib/agent/drawing'
 import type { Tier } from '@/lib/agent/payload'
 import type { ProposalRow, RunRow } from '@/lib/agent/store'
-import { PlantDrawing, PlantLegend } from './plant-drawing'
+import { KIND_WORDS, PlantMap, printedAt } from './plant-map'
 
 interface MapState {
   question: string
@@ -36,7 +36,6 @@ const TIER_WORDS: Record<Tier, string> = {
   line: 'a line', stage: 'a stage of a line', operation: 'an operation', task: 'a task in an operation',
   product: 'a product made here', energy: 'energy into the site', not_drawn: 'not on the map',
 }
-const KIND_WORDS: Record<string, string> = { work_centre: 'work centre', line: 'line', step: 'step', operation: 'operation', product: 'product', energy: 'energy stream' }
 const KIND_PLURAL: Record<string, [string, string]> = {
   work_centre: ['work centre', 'work centres'], line: ['line', 'lines'], step: ['step', 'steps'], operation: ['operation', 'operations'],
   product: ['product', 'products'], energy: ['energy stream', 'energy streams'],
@@ -47,8 +46,6 @@ function namedWords(by: Record<string, number>): string {
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] ?? 'nothing'
 }
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
-/** Where a name is printed, short: "operations row 4" (the full file name on hover). */
-const printedAt = (c: ProposalRow['cites'][number]) => `${c.file.split(' › ').pop()!.replace(/\.csv$/i, '').replace(/_/g, ' ')} ${c.row.replace(/^.*?(row\s+\d+|[A-Z]+!?[A-Z]*\d+)$/i, '$1')}`
 
 export function PlantMapPage() {
   const { data, setData, error, setError, reload } = useWs<MapState>('/plant-map')
@@ -158,8 +155,7 @@ export function PlantMapPage() {
           {run ? 'Ask the agent again' : 'Ask the agent to map the names'}
         </Button>
       }>
-        <h1 className="ds-h1" style={{ margin: 0 }}>Plant map</h1>
-        <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--ds-text-2)', maxWidth: 760 }}>
+        <p style={{ margin: 0, maxWidth: 760 }}>
           {data.namesReady
             ? `The files name ${namedWords(data.namesByKind)}. The agent proposes where each goes; you accept or reject each one, then save.`
             : 'No settled file names a work centre, an operation, a product or an energy stream yet. Add the plant\'s files on Records and answer what they ask; then the agent can map them.'}
@@ -183,11 +179,14 @@ export function PlantMapPage() {
           </div>
         )}
 
-        <div className="ds-card ds-card-pad" style={{ marginBottom: 16 }}>
-          <PlantDrawing drawing={d} picked={picked} onPick={(id) => setPicked((x) => (x === id ? null : id))} />
-          <div style={{ marginTop: 10 }}><PlantLegend /></div>
-          {!run && <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '10px 0 0' }}>The lines and products appear once the agent has proposed them. The energy comes from the year's bills.</p>}
-        </div>
+        <section className="ds-card ds-sec pm-card" aria-labelledby="plant-map-title">
+          <div className="ds-sec-head">
+            <h1 id="plant-map-title" className="ds-sec-title">Plant map</h1>
+          </div>
+          <PlantMap drawing={d} proposals={proposals} chosen={(id) => choices[id]?.accept ?? null} decision={decide} proposed={proposed}
+            accept={(id) => choose(id, { accept: true })} reject={(id) => choose(id, { accept: false, tier: '' })} onPick={setPicked} />
+          {!run && <p className="ds-sec-foot" style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>The lines and products appear once the agent has proposed them. The energy comes from the year's bills.</p>}
+        </section>
 
         <EnergyFlow drawing={d} />
 

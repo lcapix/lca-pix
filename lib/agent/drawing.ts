@@ -34,13 +34,15 @@ export interface DrawnStream {
   charges: Array<{ label: string; cost: string; quantity: string | null; unit: string | null; cell: string }>
   /** The charges' cost added up (to the cent), or null when no bill of it is in the year. */
   cost: string | null
+  /** Its kg CO2e in the year as the emission run counted it (Site's "what builds this number"), or null when not known. */
+  kg: string | null
 }
 /** A product's share of the site's energy, from the engine's share run; null figures until that run exists. */
 export interface ProductShare { cost: string | null; kg: string | null; said: string }
 /** What the share run could not give to a product (S13's named remainder), with its reasons; null with no run. */
 export interface Remainder { cost: string; kg: string; reasons: string[] }
 export interface Drawing {
-  site: { name: string; cost: string | null; scope1Kg: string | null; scope2Kg: string | null }
+  site: { name: string; cost: string | null; scope1Kg: string | null; scope2Kg: string | null; totalKg: string | null }
   streams: DrawnStream[]
   lanes: DrawnLane[]
   products: DrawnProduct[]
@@ -51,7 +53,12 @@ export interface Drawing {
 
 /** A charge as Site's answer gives it (lib/workspace/site-books.ts SiteCharge). */
 export interface EngineCharge { service: string; label: string; cost: string; quantity: string | null; unit: string | null; cell: string }
-export interface EngineSite { name: string; energyCost: string | null; scope1Kg: string | null; scope2LocationKg: string | null; charges: EngineCharge[] }
+export interface EngineSite {
+  name: string; energyCost: string | null; scope1Kg: string | null; scope2LocationKg: string | null; charges: EngineCharge[]
+  /** Site's scope 1 and 2 (location) total and each stream's kg in it, by the stream's word ("Electricity"), when known. */
+  totalKg?: string | null
+  streamKg?: Record<string, string | null>
+}
 /** A product's share as Stage 4's run gives it (S13 rows), by the product's name; a null product is the remainder. */
 export interface EngineShare { product: string | null; cost: string; kg: string; year: number; reason: string | null }
 
@@ -139,14 +146,16 @@ export function drawPlant(proposals: ProposalRow[], engine: EngineSite, shares: 
     }
     services.forEach((s) => covered.add(s))
     const cs = charges(services)
-    const stream: DrawnStream = { name: services.length ? WORD_OF[services[services.length - 1]] ?? p.name : p.name, id: p.id, ids: [p.id], printed: [p.name], look: look(p), charges: cs, cost: sum(cs) }
+    const word = services.length ? WORD_OF[services[services.length - 1]] ?? p.name : p.name
+    const stream: DrawnStream = { name: word, id: p.id, ids: [p.id], printed: [p.name], look: look(p), charges: cs, cost: sum(cs), kg: engine.streamKg?.[word] ?? null }
     byService.set(key, stream)
     streams.push(stream)
   }
   for (const service of [...new Set(engine.charges.map((c) => c.service))]) {
     if (covered.has(service)) continue
     const cs = charges([service])
-    streams.push({ name: WORD_OF[service] ?? cs[0]?.label ?? service, id: null, ids: [], printed: [], look: 'accepted', charges: cs, cost: sum(cs) })
+    const word = WORD_OF[service] ?? cs[0]?.label ?? service
+    streams.push({ name: word, id: null, ids: [], printed: [], look: 'accepted', charges: cs, cost: sum(cs), kg: engine.streamKg?.[word] ?? null })
   }
 
   const leftOff = proposals.filter((p) => !placed.has(p.id) && !products.some((x) => x.id === p.id) && !streams.some((s) => s.ids.includes(p.id))).map((p) => ({
@@ -154,7 +163,7 @@ export function drawPlant(proposals: ProposalRow[], engine: EngineSite, shares: 
     why: p.status === 'rejected' ? 'rejected' : p.question && p.status === 'draft' ? 'a question is open' : tierOf(p) === 'not_drawn' ? 'not a place, a product made here or an energy stream' : 'the place above it is not on the map',
   }))
   return {
-    site: { name: engine.name, cost: engine.energyCost, scope1Kg: engine.scope1Kg, scope2Kg: engine.scope2LocationKg },
+    site: { name: engine.name, cost: engine.energyCost, scope1Kg: engine.scope1Kg, scope2Kg: engine.scope2LocationKg, totalKg: engine.totalKg ?? null },
     streams, lanes, products, remainder, leftOff,
   }
 }

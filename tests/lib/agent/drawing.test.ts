@@ -103,8 +103,19 @@ describe('the energy into the site (ITAC TT0355)', () => {
     ])
     const sum = d.streams.reduce((a, s) => a + Number(s.cost), 0)
     expect(sum.toFixed(2)).toBe(d.site.cost)
-    expect(d.site).toEqual({ name: 'TT0355', cost: '396500.00', scope1Kg: '414207.697', scope2Kg: '793049.202' })
+    expect(d.site).toEqual({ name: 'TT0355', cost: '396500.00', scope1Kg: '414207.697', scope2Kg: '793049.202', totalKg: null })
     expect(d.products.map((x) => [x.name, x.through])).toEqual([['Carpet Underlay', []]])
+    // With no split from Site, no stream carries a kg (never a zero).
+    expect(d.streams.map((s) => s.kg)).toEqual([null, null, null])
+  })
+
+  it("gives each stream the kg Site's split gives it, by the stream's word, and the site its total", () => {
+    next = 1
+    // The split as Site gives it for TT0355 (the emission run's kg, each rounded once to 0.1 kg).
+    const withSplit = { ...tt0355, totalKg: '1207256.9', streamKg: { Electricity: '793049.2', 'Natural gas': '346305.2', LPG: '67902.5' } }
+    const d = drawPlant([], withSplit, null)
+    expect(d.streams.map((s) => [s.name, s.kg])).toEqual([['Electricity', '793049.2'], ['Natural gas', '346305.2'], ['LPG', '67902.5']])
+    expect(d.site.totalKg).toBe('1207256.9')
   })
 
   it("draws a year's statement's electricity used, demand and fees as one stream, its three rows named", () => {

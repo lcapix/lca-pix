@@ -47,6 +47,9 @@ export async function mapState(conn: Conn, orgId: number) {
     scope1Kg: a?.emissions.scope1Kg ?? null,
     scope2LocationKg: a?.emissions.scope2LocationKg ?? null,
     charges: (ws.site.charges ?? []).map((c) => ({ service: c.service, label: c.label, cost: c.cost, quantity: c.quantity, unit: c.unit, cell: c.cell })),
+    // The same split Site shows under "What builds this number" (the emission run's own kg), when it is known.
+    totalKg: a?.builds?.totalKg ?? null,
+    streamKg: Object.fromEntries((a?.builds?.streams ?? []).map((x) => [x.name, x.kg])),
   }
   const latest = await latestRun(conn, orgId, site.facilityId)
   const attempt = await lastAttempt(conn, orgId, site.facilityId)
