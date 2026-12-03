@@ -5,7 +5,7 @@
 import PDFDocument from 'pdfkit'
 import PptxGenJS from 'pptxgenjs'
 import Decimal from 'decimal.js'
-import type { productReport } from './reports'
+import { scopeRows, type productReport } from './reports'
 
 type Report = ReturnType<typeof productReport>
 const ascii = (s: unknown) => String(s ?? '').replace(/[‐-―]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x09\x0a\x0d\x20-\x7e]/g, '?')
@@ -26,11 +26,11 @@ export function productReportPdf(r: Report): Promise<Buffer> {
   }
   doc.font('Helvetica-Bold').fontSize(18).fillColor('#1d2a22').text(ascii(r.title))
   doc.font('Helvetica').fontSize(9).fillColor('#5b6b61').text(ascii(`Version ${r.product.version}, figures as of ${r.product.asOf}. ${r.review}`))
-  doc.moveDown(0.6).font('Helvetica-Bold').fontSize(14).fillColor('#1d2a22').text(ascii(`${new Decimal(r.impact.kg).toFixed(3)} kg CO2e and $${new Decimal(r.impact.cost).toFixed(4)} per ${r.impact.unit}; mass ${new Decimal(r.impact.massKg).toFixed(3)} kg`))
+  doc.moveDown(0.6).font('Helvetica-Bold').fontSize(14).fillColor('#1d2a22').text(ascii(`${new Decimal(r.impact.kg).toFixed(3)} kg CO2e and $${new Decimal(r.impact.cost).toFixed(4)} per ${r.impact.unit}; ${new Decimal(r.impact.massKg).gt(0) ? `mass ${new Decimal(r.impact.massKg).toFixed(3)} kg` : 'mass not known'}`))
   doc.fillColor('#1d2a22')
   h('1. Goal and scope')
   const gs = r.goalAndScope
-  for (const [k, v] of [['Goal', gs.goal], ['Declared unit', gs.declaredUnit], ['System boundary', gs.boundary], ['Cut-off', gs.cutOff], ['Allocation', gs.allocation], ['Impact category', gs.impactCategory]]) row([k, v], [110, 390])
+  for (const [k, v] of scopeRows(gs)) row([k, v], [110, 390])
   h('2. Inventory')
   row(['Operation', 'Input', 'Quantity', 'Cost $', 'kg CO2e', 'Factor source'], [90, 100, 70, 50, 50, 140])
   for (const i of r.inventory) row([i.operation, i.input, `${i.quantity ?? 'not known'} ${i.unit}`, i.cost ?? '', i.kg ?? '', i.factorSource ?? i.why ?? ''], [90, 100, 70, 50, 50, 140])
@@ -38,7 +38,7 @@ export function productReportPdf(r: Report): Promise<Buffer> {
   for (const f of r.factors) row([f.item, `${f.value} kg CO2e/${f.perUnit}`, f.rule, `${f.source}${f.year ? ` (${f.year})` : ''}`], [110, 100, 50, 240])
   h('4. Interpretation')
   for (const c of r.interpretation.contributions) row([c.operation, `${c.kg} kg`, c.share != null ? `${c.share}%` : ''], [250, 120, 130])
-  doc.moveDown(0.4).text(ascii(`Not counted: ${r.interpretation.notCounted.length ? r.interpretation.notCounted.map((n) => `${n.input} (${n.why})`).join('; ') : 'nothing'}.`), doc.page.margins.left)
+  doc.moveDown(0.4).text(ascii(`Not counted: ${r.interpretation.notCounted.length ? r.interpretation.notCounted.map((n) => `${n.input} (${n.why})`).join('; ') : 'none; every input in the recipe is counted'}.`), doc.page.margins.left)
   doc.text(ascii(`Data quality: ${r.interpretation.dataQuality}.`))
   for (const l of r.interpretation.limitations) doc.text(ascii(`- ${l}`))
   doc.end()
@@ -60,7 +60,7 @@ export async function productReportPptx(r: Report): Promise<Buffer> {
   s3.addTable([[cell('Operation'), cell('Input'), cell('Quantity'), cell('Cost $'), cell('kg CO2e')], ...r.inventory.slice(0, 14).map((i) => [cell(i.operation), cell(i.input), cell(`${i.quantity ?? 'not known'} ${i.unit}`), cell(i.cost ?? ''), cell(i.kg ?? '')])], { x: 0.6, y: 1.4, w: 12.1, colW: [3.2, 3.6, 2.1, 1.6, 1.6], border: { type: 'solid', color: 'CFD8D2', pt: 0.5 } })
   if (r.inventory.length > 14) s3.addText(`${r.inventory.length - 14} more lines in the PDF and CSV`, { x: 0.6, y: 6.8, w: 12, h: 0.4, fontSize: 10, color: '5B6B61' })
   const s4 = pptx.addSlide(); title(s4, 'Scope and limits')
-  const lines = [`Boundary: ${r.goalAndScope.boundary}`, `Cut-off: ${r.goalAndScope.cutOff}`, `Not counted: ${r.interpretation.notCounted.map((n) => n.input).join(', ') || 'nothing'}`, `Data quality: ${r.interpretation.dataQuality}`, ...r.interpretation.limitations]
+  const lines = [r.goalAndScope.standard, `Boundary: ${r.goalAndScope.boundary}`, `Method: ${r.goalAndScope.method}`, `Cut-off: ${r.goalAndScope.cutOff}`, `Not counted: ${r.interpretation.notCounted.map((n) => n.input).join(', ') || 'none; every input in the recipe is counted'}`, `Data quality: ${r.interpretation.dataQuality}`, ...r.interpretation.limitations]
   s4.addText(lines.map((t) => ({ text: t, options: { bullet: true } })), { x: 0.6, y: 1.4, w: 12.1, h: 5, fontSize: 14, fontFace: 'Arial', valign: 'top' })
   return (await pptx.write({ outputType: 'nodebuffer' })) as unknown as Buffer
 }

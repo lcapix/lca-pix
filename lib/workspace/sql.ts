@@ -17,6 +17,7 @@
  *   settings   org_settings (forecast years and case, the ITAC plant); intake's layout answers
  * A product row carries a revision; a write made from an older one is refused (WorkspaceConflict, HTTP 409).
  */
+import { yearTrace } from '@/lib/reports/trace'
 import { clip } from '@/lib/text/clip'
 import Decimal from 'decimal.js'
 import type { PoolConnection } from '@/lib/db'
@@ -1606,6 +1607,9 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
     },
     async names() {
       return waitingNames(conn as any, orgId)
+    },
+    async trace(year) {
+      return yearTrace(conn as any, orgId, year)
     },
     async confirmName(id, body) {
       const out = await confirmName(conn as any, orgId, userId, id, { item: body?.item ? String(body.item) : undefined, newItem: body?.newItem ? { name: String(body.newItem.name ?? ''), category: body.newItem.category ? String(body.newItem.category) : undefined } : undefined })

@@ -23,6 +23,10 @@ import { productCheck, productVerdict, itemVerdicts, type ProductVerdict } from 
 import type { WorkspaceStore } from './store'
 import type { PlanStatus, Workspace, WsFile } from './types'
 import { BooksError } from '@/lib/ledger/books'
+import type { YearTrace } from '@/lib/reports/trace'
+import { packAnswer, type PackReady } from '@/lib/reports/pack'
+import { packCsv, packHtml } from '@/lib/reports/pack-files'
+import { homeAnswer } from '@/lib/home/workspace-home'
 
 /** What a request may do in the books themselves (given by serveWorkspace, on the caller's own transaction). */
 export interface BooksHooks {
@@ -35,6 +39,8 @@ export interface BooksHooks {
   names(): Promise<unknown[]>
   /** A person says which item a waiting name is (an item's key, or a new Library item); its lines' carbon runs again. */
   confirmName(id: number, body: any): Promise<{ itemId: number; bills: number }>
+  /** Stage 6: the calendar year's carbon by scope and activity, each part with the bills and file rows behind it. */
+  trace(year: number): Promise<YearTrace>
   /** Stage 5: a cut typed in plain units (kWh, kW-months, MMBtu, an in-service date), kept as V2's initiative rows. */
   cut(body: any): Promise<number>
   /** Stage 5: the day a cut starts saving (every planned saving of it), or none. */
@@ -366,9 +372,24 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     return ok(forecastAnswer(ws, { chosen, years: q.years ? Number(q.years) : undefined }) ?? { question: 'What will the coming years cost and emit?', empty: NO_FORECAST })
   }
 
+  // ── Home (HOME-1) ──
+  if (a === 'home' && GET) return ok(homeAnswer(ws, ctx.books && ws.site.year != null ? await ctx.books.trace(ws.site.year) : null))
+
   // ── Reports ──
   if (a === 'reports') {
     if (!b && GET) return ok({ question: 'What can I hand to someone else?', reports: reportCatalogue(ws) })
+    // Stage 6: the retailer and CDP pack for the reporting year, every figure traced to its bills and rows.
+    if (b === 'pack' && GET) {
+      const pack = packAnswer(ws, ctx.books && ws.site.year != null ? await ctx.books.trace(ws.site.year) : null)
+      if (!q.format || q.format === 'json') return ok(pack)
+      if (pack.empty != null) return fail(400, pack.empty)
+      const ready = pack as PackReady
+      if (!ready.ready) return fail(400, `the pack is not ready: ${ready.checks.filter((c) => c.verdict === 'fails').map((c) => c.said).join('; ') || 'no scope is counted yet'}`)
+      const name = `carbon-pack-${ready.year}`
+      if (q.format === 'csv') return download(packCsv(ready), 'text/csv; charset=utf-8', `${name}.csv`)
+      if (q.format === 'html') return download(packHtml(ready), 'text/html; charset=utf-8', `${name}.html`)
+      return fail(400, 'a pack is json, csv or html')
+    }
     if (b === 'product' && c && GET) {
       // TR-1: with inputs left out, the person states the share and why (it goes into the cut-off); never a silent 0%.
       const stated = { leftOut: q.leftOut, why: q.why }

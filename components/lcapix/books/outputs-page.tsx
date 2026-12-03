@@ -29,6 +29,7 @@ type Ghg = {
   scope_2: { location_based: { t_co2e: string }; market_based: unknown; market_based_note: string }
   exclusions: Array<{ what: string; reason: string }>
   methodologies: { emission_factor_sources: string[] }
+  scope_3: { summary: string; categories: Array<{ category: number; name: string; counted: boolean; t_co2e: string | null; said: string }> }
 }
 type YearEnd = {
   fiscal_year: number
@@ -170,8 +171,16 @@ export function OutputsPage() {
                 ['Scope 2, location-based', `${booksNumber(ghg.data.scope_2.location_based.t_co2e, 3)} t CO2e`],
                 ['Scope 2, market-based', ghg.data.scope_2.market_based === null ? ghg.data.scope_2.market_based_note : 'in the file'],
                 ['Factors', ghg.data.methodologies.emission_factor_sources.join('; ')],
-                ['Left out', ghg.data.exclusions.length ? ghg.data.exclusions.map((x) => `${withFacilityNames(x.what, facilities.data?.facilities)}: ${x.reason}`).join('; ') : 'nothing'],
+                // TR-9: never "Left out: nothing". Scope 1 and 2 lines not counted, then scope 3 category by category.
+                ['Scope 1 and 2 lines left out', ghg.data.exclusions.length ? ghg.data.exclusions.map((x) => `${withFacilityNames(x.what, facilities.data?.facilities)}: ${x.reason}`).join('; ') : 'none: every bill line of the period is counted'],
+                ['Scope 3', ghg.data.scope_3.summary],
               ]}
+            />
+            <BooksTable
+              empty="No categories."
+              head={['Scope 3 category', 't CO2e', 'What it came from, or why it is left out']}
+              numeric={[1]}
+              rows={ghg.data.scope_3.categories.map((c) => [`${c.category}. ${c.name}`, c.t_co2e ?? 'left out', c.said])}
             />
           </Card>
         </BooksSection>
