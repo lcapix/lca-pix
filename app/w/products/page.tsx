@@ -7,7 +7,7 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
-import { Field, Num, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
+import { Field, Num, Pad, Panel, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
 
 const NO_CODE = 'no code in the records'
 type SortKey = 'name' | 'code' | 'cost' | 'kg'
@@ -91,13 +91,11 @@ export default function ProductsPage() {
             {mode !== 'blank' && !files.length && <p style={{ fontSize: 12, color: 'var(--ds-text-2)', width: '100%' }}>Drop and confirm the files on Records first.</p>}
           </div>
         )}
-        {all.length > 0 && (
-          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', margin: '0 0 10px' }}>
+        <Panel bar={all.length > 0 ? (<>
             <Field label="Find a product by name or code" value={find} onChange={setFind} width={260} />
             <span style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{products.length === all.length ? `${all.length} products` : `${products.length} of ${all.length} products`}</span>
             <Button size="small" onClick={() => downloadCsv(products)}>Download the list (CSV)</Button>
-          </div>
-        )}
+          </>) : null}>
         <Table
           head={[by('code', 'Code'), by('name', 'Product'), 'Per', 'Version', by('cost', 'Cost'), by('kg', 'kg CO2e'), 'Primary', 'Checks', 'Not counted', '']}
           rows={products.map((p) => [
@@ -118,6 +116,7 @@ export default function ProductsPage() {
           ])}
           empty={all.length ? 'No product matches that name or code.' : 'Drop a parts list on Records, or start a new product and build it from the Library.'}
         />
+        </Panel>
       </Pad>
     </>
   )

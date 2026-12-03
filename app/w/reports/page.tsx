@@ -6,7 +6,7 @@
 
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
-import { Field, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
+import { Field, Pad, Problem, Question, Section, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { CarbonPack } from '@/components/lcapix/workspace/carbon-pack'
 
 export default function ReportsPage() {
@@ -23,7 +23,7 @@ export default function ReportsPage() {
         <Problem error={error} onClose={() => setError(null)} />
         {/* Stage 6: what the first user hands a customer who asked for its carbon, first. */}
         <CarbonPack />
-        <h2 className="ds-section-label" style={{ marginTop: 20 }}>Every report</h2>
+        <Section title="Every report" flush>
         <Table
           head={['Report', 'What it holds', 'State', 'Make it']}
           rows={reports.map((r) => [
@@ -36,6 +36,7 @@ export default function ReportsPage() {
             </span>,
           ])}
         />
+        </Section>
         {pact && <PactExport productId={pact} key={pact} />}
         {leftOut && <LeftOutReport productId={leftOut} key={leftOut} get={get} />}
       </Pad>
@@ -57,8 +58,8 @@ function PactExport({ productId }: { productId: string }) {
     try { setOut(await ws.post(`/reports/pact/${productId}`, { stated: body })); setError(null) } catch (e: any) { setError(e.message) }
   }
   return (
-    <div className="ds-card ds-card-pad" style={{ marginTop: 16 }} data-testid="pact-export">
-      <h2 style={{ fontSize: 16, margin: '0 0 8px' }}>PACT v3.0.3 footprint: what only you can state</h2>
+    <div className="ds-card ds-card-pad ds-headed" data-testid="pact-export">
+      <h2 className="ds-sec-title ds-headed-title">PACT v3.0.3 footprint: what only you can state</h2>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <Field label="Fossil carbon in one unit of it (kg C)" value={stated.fossilCarbonContent} onChange={(v) => setStated({ ...stated, fossilCarbonContent: v })} width={200} />
         <Field label="IPCC report(s), e.g. AR6" value={stated.ipcc} onChange={(v) => setStated({ ...stated, ipcc: v })} width={160} />
@@ -93,8 +94,8 @@ function LeftOutReport({ productId, get }: { productId: string; get: (path: stri
   const ok = /^\d+(\.\d+)?$/.test(share.trim()) && Number(share) <= 100 && why.trim().length > 0
   const qs = `leftOut=${encodeURIComponent(share.trim())}&why=${encodeURIComponent(why.trim())}`
   return (
-    <div className="ds-card ds-card-pad" style={{ marginTop: 16 }} data-testid="left-out-report">
-      <h2 style={{ fontSize: 16, margin: '0 0 8px' }}>Some inputs are not counted: say what they leave out</h2>
+    <div className="ds-card ds-card-pad ds-headed" data-testid="left-out-report">
+      <h2 className="ds-sec-title ds-headed-title">Some inputs are not counted: say what they leave out</h2>
       <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 8px' }}>The report lists them; your share and reason go into its cut-off. Or give them factors in the Library first.</p>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <Field label="Share of the footprint left out %" value={share} onChange={setShare} width={200} />

@@ -58,13 +58,15 @@ export function PlaceList({ screen, question, children }: { screen: string; ques
   const s = SCREENS.find((x) => x.href === screen)
   return (
     <>
-      <Question q={question}><h1 className="ds-h1" style={{ margin: 0 }}>{s?.label}</h1></Question>
-      <div className="ds-content" style={{ display: 'grid', gap: 16 }}>
+      <Question q={question} />
+      <div className="ds-content ds-pad">
         {children}
-        <div className="ds-card">
+        {/* The screen's name heads its list of places, as V1's card head (it sat in the answer before). */}
+        <div className="ds-card ds-sec">
+          <div className="ds-sec-head"><h1 className="ds-sec-title">{s?.label}</h1></div>
           {shown(s?.places ?? [], books).map((p) => (
-            <div key={p.slug} className="ds-row" style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 16px', borderTop: '1px solid var(--ds-border)' }}>
-              <Link href={`${screen}/${p.slug}`}>{p.label}</Link>
+            <div key={p.slug} className="ds-row ds-place-row">
+              <Link className="ds-place-link" href={`${screen}/${p.slug}`}>{p.label}</Link>
               <span style={{ color: 'var(--ds-text-3)' }}>{p.ledger ? 'the books: read-only when they are kept in an ERP' : ''}</span>
             </div>
           ))}

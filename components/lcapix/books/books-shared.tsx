@@ -118,16 +118,15 @@ export function FormRow({ children }: { children: ReactNode }) {
 }
 
 /** A section of a Books page: its label as a heading, then what it holds. */
+/** A section as V1's card: a head with its title (and anything at its end), the body under it; tables run edge to edge. */
 export function BooksSection({ title, children, end }: { title: ReactNode; children: ReactNode; end?: ReactNode }) {
   return (
-    <section style={{ marginTop: 20 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <h2 className="ds-section-label" style={{ margin: 0 }}>
-          {title}
-        </h2>
+    <section className="ds-card ds-sec ds-bsec">
+      <div className="ds-sec-head">
+        <h2 className="ds-sec-title">{title}</h2>
         {end && <div style={{ marginLeft: 'auto' }}>{end}</div>}
       </div>
-      {children}
+      <div className="ds-sec-body">{children}</div>
     </section>
   )
 }

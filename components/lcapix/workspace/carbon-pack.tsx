@@ -35,8 +35,8 @@ export function CarbonPack() {
   if (!data) return <Problem error={error} />
   if (data.empty) {
     return (
-      <div className="ds-card ds-card-pad" data-testid="carbon-pack">
-        <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>The retailer and CDP pack</h2>
+      <div className="ds-card ds-card-pad ds-headed" data-testid="carbon-pack">
+        <h2 className="ds-sec-title ds-headed-title">The retailer and CDP pack</h2>
         <p style={{ fontSize: 13, margin: 0 }}>{data.empty}</p>
       </div>
     )
@@ -44,9 +44,9 @@ export function CarbonPack() {
   const get = (f: 'html' | 'csv') => ws.download(`/reports/pack?format=${f}`, `carbon-pack-${data.year}.${f}`).catch((e) => setFileError(e.message))
   const r = data.retailer
   return (
-    <div className="ds-card ds-card-pad" data-testid="carbon-pack">
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
-        <h2 style={{ fontSize: 16, margin: 0, flex: 1 }}>The retailer and CDP pack, {data.year}</h2>
+    <div className="ds-card ds-card-pad ds-headed" data-testid="carbon-pack">
+      <div className="ds-headed-title" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <h2 className="ds-sec-title" style={{ flex: 1 }}>The retailer and CDP pack, {data.year}</h2>
         <Button size="small" disabled={!data.ready} onClick={() => get('html')}>HTML</Button>
         <Button size="small" disabled={!data.ready} onClick={() => get('csv')}>CSV</Button>
       </div>
@@ -58,7 +58,7 @@ export function CarbonPack() {
         </ul>
       )}
 
-      <h3 className="ds-section-label" style={{ marginTop: 16 }}>For a retailer's supplier programme</h3>
+      <h3 className="ds-sub-title">For a retailer's supplier programme</h3>
       <p style={{ ...muted, margin: '0 0 6px' }}>{r.about}</p>
       <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
         <div><div style={muted}>Scope 1 and 2</div>{r.scope1And2.t == null ? <span style={{ color: 'var(--ds-text-2)' }}>not counted</span> : <Num v={r.scope1And2.t} unit="t CO2e" dp={3} big />}<div style={muted}>{cap(r.scope1And2.said)}</div></div>
@@ -71,7 +71,7 @@ export function CarbonPack() {
         ])} />
       )}
 
-      <h3 className="ds-section-label" style={{ marginTop: 16 }}>For a CDP supply-chain request</h3>
+      <h3 className="ds-sub-title">For a CDP supply-chain request</h3>
       <p style={{ ...muted, margin: '0 0 6px' }}>{data.cdp.about}</p>
       <Table head={['Figure', 'Value']} rows={data.cdp.figures.map((f: any) => [f.name, <span key="v">{f.value}{f.why ? <span style={muted}> ({f.why})</span> : null}</span>])} />
       <p style={{ fontSize: 13, margin: '8px 0 0' }}>
@@ -81,7 +81,7 @@ export function CarbonPack() {
       {(data.cdp.allocations.basis ?? []).map((b: string) => <p key={b} style={{ ...muted, margin: '2px 0 0' }}>{cap(b)}.</p>)}
       {data.cdp.allocations.rows.length > 0 && <Table head={['Customer', 't CO2e', 'How']} rows={data.cdp.allocations.rows.map((a: any) => [a.customer, <Num key="t" v={a.t} dp={3} />, <span key="h" style={muted}>{a.how}</span>])} />}
 
-      <h3 className="ds-section-label" style={{ marginTop: 16 }}>Scope 1 and 2, line by line</h3>
+      <h3 className="ds-sub-title">Scope 1 and 2, line by line</h3>
       {data.scopes.map((s: any) => (
         <div key={s.id} style={{ marginTop: 8 }}>
           <div style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}>
@@ -94,7 +94,7 @@ export function CarbonPack() {
         </div>
       ))}
 
-      <h3 className="ds-section-label" style={{ marginTop: 16 }}>Scope 3, category by category</h3>
+      <h3 className="ds-sub-title">Scope 3, category by category</h3>
       <p style={{ ...muted, margin: '0 0 6px' }}>{cap(data.scope3Summary.said)}.</p>
       <Table head={['Category', 't CO2e', 'What it came from, or why it is left out']} rows={data.scope3.map((c: any) => [`${c.n}. ${c.name}`, c.t == null ? <span key="t" style={{ color: 'var(--ds-text-2)' }}>left out</span> : <Num key="t" v={c.t} dp={3} />, <span key="s" style={muted}>{cap(c.said)}</span>])} />
     </div>

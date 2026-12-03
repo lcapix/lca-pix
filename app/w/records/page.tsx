@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { apiRequest } from '@/lib/api-client'
 import { Button } from '@/components/lcapix/ds'
-import { Field, Num, Pad, Problem, Question, Table, ws, useWs, useWsChanged } from '@/components/lcapix/workspace/ws'
+import { Field, Num, Pad, Panel, Problem, Question, Table, useWs, useWsChanged, ws } from '@/components/lcapix/workspace/ws'
 
 /** What each kind of record is, in words (UI-3). */
 const KIND: Record<string, string> = {
@@ -76,13 +76,14 @@ export default function RecordsPage() {
         <label
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); drop(e.dataTransfer.files) }}
-          style={{ display: 'block', border: '1.5px dashed var(--ds-border)', borderRadius: 10, padding: 28, textAlign: 'center', cursor: 'pointer', marginBottom: 16 }}
+          className="ds-drop"
         >
           <input type="file" multiple hidden onChange={(e) => drop(e.target.files)} data-testid="drop-input" />
           {busy ? 'Reading...' : 'Drop files here, or click to choose: parts lists, spec records, EPDs, supplier footprints (PACT), bills, Odoo exports, SAP extracts, the DOE ITAC workbook'}
         </label>
         <Problem error={error} onClose={() => setError(null)} />
         {pulled ? <p role="status" style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{pulled}</p> : null}
+        <Panel id="records-files">
         <Table
           head={['File', 'Read as', 'State', 'Read', 'Used by', '']}
           rows={[
@@ -95,6 +96,7 @@ export default function RecordsPage() {
           ]}
           empty="No files yet. Drop the first one above."
         />
+        </Panel>
         {open && record && <p role="note" style={{ fontSize: 13, margin: '16px 0 0' }}>The record the source names: <span className="ds-mono">{record}</span></p>}
         {open && <FilePanel id={open} onDone={reload} key={open} />}
         <Coverage key={`c${files.length}${waiting}`} />
@@ -141,8 +143,8 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
   const step = columnsQ ? 1 : data.file.books ? 4 : 2
   const others = r.asked.filter((q: any) => q.code !== 'confirm_columns' || !data.reading)
   return (
-    <div className="ds-card ds-card-pad" style={{ marginTop: 16 }} data-testid="file-panel">
-      <h2 style={{ fontSize: 16, margin: '0 0 4px' }}>{data.file.name}</h2>
+    <div className="ds-card ds-card-pad ds-headed" data-testid="file-panel">
+      <h2 className="ds-sec-title ds-headed-title">{data.file.name}</h2>
       <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 12px' }}>
         <Stage stage={data.file.stage ?? data.file.state} /> Read as {log ? 'a log of bills' : kindWords(r.kind.value)}{data.file.stageSaid ? `: ${data.file.stageSaid}` : ''}. {r.message}
       </p>
@@ -395,12 +397,14 @@ function Coverage() {
   useWsChanged(reload)
   if (!data) return null
   return (
-    <section style={{ marginTop: 28 }} data-testid="coverage">
-      <h2 className="ds-section-label">{data.question}</h2>
+    <section className="ds-card ds-sec ds-bsec" data-testid="coverage">
+      <div className="ds-sec-head"><h2 className="ds-sec-title">{data.question}</h2></div>
+      <div className="ds-sec-body">
       {data.months.length ? (
         <Table head={['Centre', ...data.months]} rows={data.rows.map((r: any) => [r.centre, ...data.months.map((m: string) => r.cells[m].length ? <span key={m} style={{ fontSize: 12 }}>{r.cells[m].join('; ')}</span> : <span key={m} style={{ color: 'var(--ds-rust, #a0522d)', fontSize: 12 }}>nothing</span>)])} />
       ) : <p style={{ fontSize: 13 }}>No dated records yet.</p>}
       <Table head={['Missing', 'Where', 'Blocks', 'What fills it']} rows={data.gaps.map((g: any) => [g.what, `${g.centre}${g.month ? `, ${g.month}` : ''}`, g.blocks, g.fix])} empty="Nothing missing for the records dropped." />
+      </div>
     </section>
   )
 }
@@ -410,15 +414,17 @@ function Ties() {
   const { data } = useWs<any>('/ties')
   if (!data) return null
   return (
-    <section style={{ marginTop: 28 }} data-testid="ties">
-      <h2 className="ds-section-label">{data.question}</h2>
-      <h3 style={{ fontSize: 14, margin: '12px 0 6px' }}>Whole plant</h3>
+    <section className="ds-card ds-sec ds-bsec" data-testid="ties">
+      <div className="ds-sec-head"><h2 className="ds-sec-title">{data.question}</h2></div>
+      <div className="ds-sec-body">
+      <h3 className="ds-sub-title">Whole plant</h3>
       <Table head={['', 'Records $', 'Model $', 'Not explained $', 'How']} rows={data.plant.map((p: any) => [p.what, <Num key="r" v={p.records} dp={2} />, <Num key="m" v={p.model} dp={2} />, <Num key="n" v={p.notExplained} dp={2} />, p.basis])} empty="No plant-wide records to tie yet." />
-      <h3 style={{ fontSize: 14, margin: '12px 0 6px' }}>By centre</h3>
+      <h3 className="ds-sub-title">By centre</h3>
       <Table head={['Centre', '$/h', 'Model min', 'Logged min', 'Lost min', 'Model $', 'Logged $', 'Not explained']} rows={data.centres.map((c: any) => [c.centre, c.ratePerHour ?? 'no rate', c.modelMinutes, c.loggedMinutes ?? 'no log', c.lostMinutes, <Num key="m" v={c.model} dp={2} />, <Num key="l" v={c.logged} dp={2} />, c.notExplained == null ? 'no log' : <span key="n"><Num v={c.notExplained} unit="$" dp={2} /> ({c.notExplainedMinutes} min)</span>])} empty="No centre time to tie: drop the work centres, the done manufacturing orders and the centres' time logs." />
-      <h3 style={{ fontSize: 14, margin: '12px 0 6px' }}>By item</h3>
+      <h3 className="ds-sub-title">By item</h3>
       <Table head={['Item', 'Model $ each', 'Recorded $ each', 'Not explained $', 'How']} rows={data.items.map((i: any) => [i.item, <Num key="m" v={i.model} dp={4} />, i.recorded == null ? 'no record' : <Num key="r" v={i.recorded} dp={4} />, i.notExplained == null ? '' : <Num key="n" v={i.notExplained} dp={4} />, i.basis])} empty="No products yet." />
       {data.notes.map((n: string) => <p key={n} style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{n}</p>)}
+      </div>
     </section>
   )
 }

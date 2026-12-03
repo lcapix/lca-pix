@@ -8,7 +8,7 @@
 
 import { useState } from 'react'
 import { Segmented } from '@/components/lcapix/ds'
-import { Field, Num, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
+import { Field, Num, Pad, Panel, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
 
 const STATUSES: Array<[string, string]> = [['candidate', 'Proposed'], ['approved', 'Accepted'], ['in_progress', 'In progress'], ['completed', 'Done'], ['cancelled', 'Dropped']]
 const RESOURCES: Array<[string, string, string[]]> = [['electricity', 'Electricity used', ['kWh', 'MWh']], ['demand', 'Electricity demand', ['kW-month']], ['naturalGas', 'Natural gas', ['MMBtu', 'therm']], ['lpg', 'LPG', ['MMBtu']]]
@@ -23,9 +23,9 @@ function AddCut({ onDone, onError }: { onDone: (d: any) => void; onError: (e: st
     saves: [{ resource: f.resource, quantity: f.quantity, unit: f.unit, saved: f.saved || null }],
   }).then((d) => { setF({ ...f, name: '', quantity: '', saved: '' }); onDone(d) }).catch((e) => onError(e.message))
   return (
-    <div className="ds-card ds-card-pad" style={{ marginTop: 16 }} data-testid="plan-add-cut">
-      <strong style={{ fontSize: 13 }}>Add a cut in plain units</strong>
-      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 8 }}>
+    <div className="ds-card ds-sec" data-testid="plan-add-cut">
+      <div className="ds-sec-head"><strong className="ds-sec-title">Add a cut in plain units</strong></div>
+      <div className="ds-sec-body" style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
         <Field label="What it changes" value={f.name} onChange={set('name')} width={200} />
         <Field label="Where its figures come from" value={f.source} onChange={set('source')} width={220} placeholder="a quote, an audit" />
         <Field label="Cost $" value={f.cost} onChange={set('cost')} width={90} />
@@ -107,6 +107,7 @@ export default function PlanPage() {
           <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '6px 0 0' }}>{data.alone} {data.npvAssumption}. {data.money.note}.</p>
           {data.carbonNote && <p style={{ fontSize: 12, margin: '6px 0 0' }}>{data.carbonNote}.</p>}
         </div>
+        <Panel id="plan-cuts">
         <Table
           head={['#', 'Cut', 'Status', 'In service from', 'Cost $', 'Saves $ a year', 't CO2e a year', 'Site, its year (t)', 'Forecast, its year (t)', 'Product (kg per unit made)', 'Read from']}
           rows={data.options.map((o: any) => [
@@ -124,6 +125,7 @@ export default function PlanPage() {
             o.row ?? o.source,
           ])}
         />
+        </Panel>
         {data.productNote && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>On products: {data.productNote}.</p>}
         {data.notCounted && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>Not counted as carbon: {data.notCounted.join('; ')}.</p>}
         <AddCut onDone={setData} onError={setError} />

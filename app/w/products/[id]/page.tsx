@@ -10,7 +10,7 @@ import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Segmented, Tabs } from '@/components/lcapix/ds'
 import { TreeCanvas } from '@/components/lcapix/case/tree-canvas'
-import { Field, Num, Pad, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
+import { Field, Num, Pad, Panel, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { stepName } from '@/lib/ui/format'
 
 type Tab = 'made' | 'drivers' | 'results' | 'recipe' | 'history'
@@ -45,23 +45,23 @@ export default function ProductPage() {
   return (
     <>
       <Question q={data.question} actions={<Link className="ds-link" href="/w/reports">Reports</Link>}>
-        <div style={{ display: 'flex', gap: 32, alignItems: 'baseline', flexWrap: 'wrap' }}>
+        <div className="ds-stats">
           {/* MOD-7: a product whose mass check fails shows no number until its rows are fixed. */}
           {bothHeld
-            ? <span data-testid="no-number"><span style={{ fontSize: 28, fontWeight: 700 }}>No number</span> <span style={{ color: 'var(--ds-text-2)' }}>for cost or carbon: its mass check fails (below)</span></span>
+            ? <span className="ds-stat" data-testid="no-number"><span className="ds-big-word">No number</span> <span className="ds-stat-label">for cost or carbon: its mass check fails (below)</span></span>
             : heldCost
-              ? <span data-testid="no-number-cost"><span style={{ fontSize: 28, fontWeight: 700 }}>No number</span> <span style={{ color: 'var(--ds-text-2)' }}>for cost: {heldCost.said}</span></span>
-              : <span><Num v={saved.cost} unit="$" dp={cents(saved.cost)} big /> <span style={{ color: 'var(--ds-text-2)' }}>per {per}{data.check?.covers?.cost ? `; ${data.check.covers.cost}` : ''}</span></span>}
+              ? <span className="ds-stat" data-testid="no-number-cost"><span className="ds-big-word">No number</span> <span className="ds-stat-label">for cost: {heldCost.said}</span></span>
+              : <span className="ds-stat"><Num v={saved.cost} unit="$" dp={cents(saved.cost)} big /> <span className="ds-stat-label">per {per}{data.check?.covers?.cost ? `; ${data.check.covers.cost}` : ''}</span></span>}
           {/* Never a silent zero (TR-2): no carbon counted with inputs left out reads "not counted", not 0.000. */}
           {bothHeld ? null : heldCarbon
-            ? <span data-testid="no-number-carbon"><span style={{ fontSize: 28, fontWeight: 700 }}>No number</span> <span style={{ color: 'var(--ds-text-2)' }}>for carbon: {heldCarbon.said}</span></span>
+            ? <span className="ds-stat" data-testid="no-number-carbon"><span className="ds-big-word">No number</span> <span className="ds-stat-label">for carbon: {heldCarbon.said}</span></span>
             : data.notCounted.length && Number(saved.kg) === 0
-            ? <span><span style={{ fontSize: 28, fontWeight: 700 }}>Not counted</span> <span style={{ color: 'var(--ds-text-2)' }}>kg CO2e: {data.notCounted.length} input{data.notCounted.length === 1 ? '' : 's'} with no factor</span></span>
-            : <span><Num v={saved.kg} unit="kg CO2e" dp={3} big /><span style={{ color: 'var(--ds-text-2)' }}> per {per}{data.check?.covers?.carbon ? `; ${data.check.covers.carbon}` : data.notCounted.length ? ', counted so far' : ''}</span></span>}
-          <span style={{ color: 'var(--ds-text-2)' }}>{data.notCounted.length ? `${data.notCounted.length} input${data.notCounted.length === 1 ? '' : 's'} not counted (Results says why)` : 'everything counted'}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}{(data.product.notes ?? []).some((n: string) => / is flagged: /.test(n)) ? '; its SAP BOM is flagged (Recipe says why)' : ''}</span>
+            ? <span className="ds-stat"><span className="ds-big-word">Not counted</span> <span className="ds-stat-label">kg CO2e: {data.notCounted.length} input{data.notCounted.length === 1 ? '' : 's'} with no factor</span></span>
+            : <span className="ds-stat"><Num v={saved.kg} unit="kg CO2e" dp={3} big /><span className="ds-stat-label"> per {per}{data.check?.covers?.carbon ? `; ${data.check.covers.carbon}` : data.notCounted.length ? ', counted so far' : ''}</span></span>}
+          <span className="ds-stat ds-stat-side">{data.notCounted.length ? `${data.notCounted.length} input${data.notCounted.length === 1 ? '' : 's'} not counted (Results says why)` : 'everything counted'}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}{(data.product.notes ?? []).some((n: string) => / is flagged: /.test(n)) ? '; its SAP BOM is flagged (Recipe says why)' : ''}</span>
         </div>
         {data.check && <Gate check={data.check} draftCheck={data.draftCheck} />}
-        <p style={{ margin: '8px 0 0', fontSize: 13 }} data-testid="how-sure">
+        <p className="ds-howsure" data-testid="how-sure">
           <strong>How sure: </strong>
           {data.howSure.sharesSaid}
           {data.howSure.notCounted.count ? `; ${data.howSure.notCounted.count} input${data.howSure.notCounted.count === 1 ? '' : 's'} not counted${Number(data.howSure.notCounted.massKg) > 0 ? ` (${data.howSure.notCounted.massKg} kg)` : ''}` : ''}.
@@ -96,13 +96,13 @@ export default function ProductPage() {
           {tab === 'drivers' && <Drivers shown={shown} per={per} busy={busy} edit={edit} />}
           {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} reload={reload} setError={setError} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} /></>}
           {tab === 'recipe' && <Recipe ex={data.explosion} name={data.product.name} notes={data.product.notes ?? []} />}
-          {tab === 'history' && <Table head={['Version', 'Saved', `Cost per ${per}`, `kg CO2e per ${per}`, 'What changed']} rows={[...data.versions].reverse().map((v: any) => [
+          {tab === 'history' && <Panel><Table head={['Version', 'Saved', `Cost per ${per}`, `kg CO2e per ${per}`, 'What changed']} rows={[...data.versions].reverse().map((v: any) => [
             `v${v.version}`, when(v.savedAt),
             // A figure the version cannot show (saved again later that day, or held back by its checks) is "no number", never 0.
             v.cost == null ? <span key="c" data-testid="version-no-cost">no number</span> : <Num key="c" v={v.cost} unit="$" dp={4} />,
             v.kg == null ? <span key="k" data-testid="version-no-carbon">no number</span> : <Num key="k" v={v.kg} dp={3} />,
             v.said ? <span key="n">{v.note}<br /><span style={{ color: 'var(--ds-text-2)' }}>{v.said}</span></span> : v.note,
-          ])} />}
+          ])} /></Panel>}
         </div>
       </Pad>
     </>
@@ -127,7 +127,7 @@ function AsMade({ data, shown, busy, edit, onMoved }: { data: any; shown: any; b
   const canvasKey = useMemo(() => JSON.stringify(data.canvas.flat.map((n: any) => n.id)), [data.canvas])
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 380px', gap: 16 }}>
-      <div style={{ position: 'relative', height: 560, border: '1px solid var(--ds-border-subtle)', borderRadius: 10, overflow: 'hidden' }}>
+      <div className="ds-canvas-frame" style={{ position: 'relative', height: 560 }}>
         <TreeCanvas key={canvasKey} root={data.canvas.root} flat={data.canvas.flat} selected={selected} onSelect={setSelected} saved={data.product.positions} onMoved={onMoved} legend={false} />
       </div>
       <aside className="ds-card ds-card-pad" style={{ alignSelf: 'start' }}>
@@ -257,6 +257,7 @@ function Drivers({ shown, per, busy, edit }: { shown: any; per: string; busy: bo
   const [qty, setQty] = useState<Record<string, string>>({})
   const rows = shown.operations.flatMap((o: any) => o.inputs.map((i: any) => ({ op: stepName(o), ...i })))
   return (
+    <Panel>
     <Table
       head={['Operation', 'Input', `Quantity per ${per}`, '', 'Cost', 'kg CO2e', 'Price from', 'Factor from']}
       rows={rows.map((i: any) => [
@@ -270,20 +271,23 @@ function Drivers({ shown, per, busy, edit }: { shown: any; per: string; busy: bo
       ])}
       empty="No inputs yet: add operations and what they use on As made."
     />
+    </Panel>
   )
 }
 
 function Hotspots({ h }: { h: any }) {
   const [by, setBy] = useState<'bySteps' | 'byItems' | 'byCentres'>('byItems')
   return (
-    <div style={{ marginBottom: 24 }} data-testid="hotspots">
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
-        <strong style={{ fontSize: 14 }}>{h.question}</strong>
+    <div className="ds-card ds-sec" style={{ marginBottom: 18 }} data-testid="hotspots">
+      <div className="ds-sec-head" style={{ flexWrap: 'wrap' }}>
+        <strong className="ds-sec-title">{h.question}</strong>
         <Segmented<'bySteps' | 'byItems' | 'byCentres'> label="Hotspots by" value={by} onChange={setBy} options={[{ value: 'byItems', label: 'Items' }, { value: 'bySteps', label: 'Steps' }, { value: 'byCentres', label: 'Lines' }]} />
       </div>
+      <div className="ds-sec-body ds-sec-body--flush">
       <Table head={['', 'kg CO2e', '% of carbon', 'Cost $', '% of cost']} rows={h[by].slice(0, 15).map((r: any) => [r.name, <Num key="k" v={r.kg} dp={4} />, r.kgShare ?? '', <Num key="c" v={r.cost} dp={4} />, r.costShare ?? ''])} />
       {h[by].length > 15 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{h[by].length - 15} more, each smaller.</p>}
       <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{h.note}</p>
+      </div>
     </div>
   )
 }
@@ -291,12 +295,12 @@ function Hotspots({ h }: { h: any }) {
 function Results({ r, notCounted }: { r: any; notCounted: any[] }) {
   return (
     <div style={{ display: 'grid', gap: 20 }}>
-      <Table head={['Operation', 'Cost $', 'kg CO2e']} rows={r.operations.map((o: any) => [stepName(o), <Num key="c" v={o.cost} dp={4} />, <Num key="k" v={o.kg} dp={4} />])} />
+      <Panel><Table head={['Operation', 'Cost $', 'kg CO2e']} rows={r.operations.map((o: any) => [stepName(o), <Num key="c" v={o.cost} dp={4} />, <Num key="k" v={o.kg} dp={4} />])} /></Panel>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-        <Table head={['Factor rule', 'kg CO2e']} rows={[...(r.kgFromSiteRecords ? [["the site's own records (its energy bills)", r.kgFromSiteRecords]] : []), ...Object.entries(r.kgByRule)].map(([k, v]) => [k, <Num key="k" v={v as string} dp={4} />])} />
-        <Table head={['Cost category', '$']} rows={Object.entries(r.costByCategory).map(([k, v]) => [k, <Num key="c" v={v as string} dp={4} />])} />
+        <Panel><Table head={['Factor rule', 'kg CO2e']} rows={[...(r.kgFromSiteRecords ? [["the site's own records (its energy bills)", r.kgFromSiteRecords]] : []), ...Object.entries(r.kgByRule)].map(([k, v]) => [k, <Num key="k" v={v as string} dp={4} />])} /></Panel>
+        <Panel><Table head={['Cost category', '$']} rows={Object.entries(r.costByCategory).map(([k, v]) => [k, <Num key="c" v={v as string} dp={4} />])} /></Panel>
       </div>
-      <Table head={['Not counted', 'In', 'Mass kg', 'Why']} rows={notCounted.map((i: any) => [i.label, i.under ?? 'the product', i.massKg ?? '', i.why])} empty="Everything in the recipe is counted." />
+      <Panel><Table head={['Not counted', 'In', 'Mass kg', 'Why']} rows={notCounted.map((i: any) => [i.label, i.under ?? 'the product', i.massKg ?? '', i.why])} empty="Everything in the recipe is counted." /></Panel>
 
     </div>
   )

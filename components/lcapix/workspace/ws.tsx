@@ -202,6 +202,16 @@ export function Section({ title, aside, children, flush, id }: { title: ReactNod
   )
 }
 
+/** A card with no title of its own (V1's list card): an optional bar of controls on top, then its table edge to edge. */
+export function Panel({ bar, children, id }: { bar?: ReactNode; children: ReactNode; id?: string }) {
+  return (
+    <div className="ds-card ds-sec" data-testid={id}>
+      {bar ? <div className="ds-listbar">{bar}</div> : null}
+      <div className="ds-sec-body ds-sec-body--flush">{children}</div>
+    </div>
+  )
+}
+
 /** A number with its trace one hover (or one tap) away. */
 export function Num({ v, unit, dp, trace, big }: { v: string | number | null | undefined; unit?: string; dp?: number; trace?: string | null; big?: boolean }) {
   const [open, setOpen] = useState(false)

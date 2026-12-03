@@ -10,7 +10,7 @@
 import { regionWords } from '@/lib/carbon/grid-regions'
 import { tidyNumbers } from '@/lib/text/clip'
 import { useMemo, useState } from 'react'
-import { BigValue, Button, Callout, Card, ErrorCard, SavedLine, SectionLabel } from '@/components/lcapix/ds'
+import { BigValue, Button, Callout, ErrorCard, SavedLine } from '@/components/lcapix/ds'
 import { booksDate, booksMoney, booksNumber, booksTonnes } from '@/lib/books/format'
 import { ActionForm } from './action-form'
 import { BooksFrame } from './books-frame'
@@ -113,27 +113,27 @@ export function CarbonPage() {
     >
       {i && (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16 }}>
-            <Card>
-              <SectionLabel>Scope 1</SectionLabel>
+          <div className="ds-card ds-tiles">
+            <div className="ds-tile">
+              <div className="ds-tile-label">Scope 1</div>
               <BigValue value={booksTonnes(i.scope_1.kg_co2e)} unit="t CO2e" />
-            </Card>
-            <Card>
-              <SectionLabel>Scope 2, location-based</SectionLabel>
+            </div>
+            <div className="ds-tile">
+              <div className="ds-tile-label">Scope 2, location-based</div>
               <BigValue value={booksTonnes(i.scope_2_location_based.kg_co2e)} unit="t CO2e" />
-            </Card>
-            <Card>
-              <SectionLabel>Scope 2, market-based</SectionLabel>
+            </div>
+            <div className="ds-tile">
+              <div className="ds-tile-label">Scope 2, market-based</div>
               <BigValue value={booksTonnes(i.scope_2_market_based.kg_co2e)} unit="t CO2e" />
-            </Card>
-            <Card>
-              <SectionLabel>Scope 3, purchased goods</SectionLabel>
+            </div>
+            <div className="ds-tile">
+              <div className="ds-tile-label">Scope 3, purchased goods</div>
               <BigValue value={booksTonnes(i.scope_3.category_1_purchased_goods.kg_co2e)} unit="t CO2e" />
-            </Card>
-            <Card>
-              <SectionLabel>Scope 3, waste</SectionLabel>
+            </div>
+            <div className="ds-tile">
+              <div className="ds-tile-label">Scope 3, waste</div>
               <BigValue value={booksTonnes(i.scope_3.category_5_waste.kg_co2e)} unit="t CO2e" />
-            </Card>
+            </div>
           </div>
           {i.scope_2_market_based.by_facility.map((f) => (
             <p key={f.facility_id} style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '8px 0 0' }}>

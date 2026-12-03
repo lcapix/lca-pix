@@ -24,7 +24,7 @@ export function BooksTable({
   /** A totals row. */
   foot?: ReactNode[]
 }) {
-  if (!rows.length) return <div className="ds-card ds-card-pad" style={{ marginTop: 8 }}>{empty}</div>
+  if (!rows.length) return <div className="ds-card ds-card-pad ds-empty-note" style={{ marginTop: 8 }}>{empty}</div>
   const num = (i: number) => numeric.includes(i)
   return (
     <div className="ds-table-wrap" style={{ marginTop: 8, overflowX: 'auto', position: 'relative' }}>

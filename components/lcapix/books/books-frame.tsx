@@ -126,7 +126,7 @@ export function BooksFrame({
           </div>
         ))}
       </nav>}
-      <div className="ds-content">
+      <div className="ds-content ds-pad">
         {refused ? (
           <div className="ds-card ds-card-pad" role="status">
             <strong>{refused}.</strong> The books hold payroll, margins and debts; ask the owner to make you an admin if you need them.

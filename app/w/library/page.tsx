@@ -7,7 +7,7 @@
 import type React from 'react'
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
-import { Pad, Problem, Question, Table, ws, useWs, usd } from '@/components/lcapix/workspace/ws'
+import { Pad, Panel, Problem, Question, Table, usd, useWs, ws } from '@/components/lcapix/workspace/ws'
 
 export default function LibraryPage() {
   const { data, reload, error, setError } = useWs<any>('/library')
@@ -80,7 +80,7 @@ export default function LibraryPage() {
       <Pad>
         <Problem error={error} onClose={() => setError(null)} />
         {epds.length > 0 && (
-          <div className="ds-card ds-card-pad" style={{ marginBottom: 16, display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <div className="ds-card ds-card-pad ds-formcard" style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <strong style={{ width: '100%', fontSize: 13 }}>Put an EPD's or a supplier footprint's figure on an item</strong>
             <select className="ds-input" value={pick.fileId} onChange={(e) => setPick({ ...pick, fileId: e.target.value, figure: '' })}><option value="">EPD</option>{epds.map((f: any) => <option key={f.id} value={f.id}>{f.name}{f.status === 'held' ? ' (confirm it first)' : ''}</option>)}</select>
             <select className="ds-input" value={pick.figure} onChange={(e) => setPick({ ...pick, figure: e.target.value })}><option value="">Figure</option>{figures.map((k) => <option key={k} value={k}>{k} = {String(epdFile.result.read.values[k])}</option>)}</select>
@@ -89,7 +89,7 @@ export default function LibraryPage() {
             {done && <span style={{ fontSize: 13, width: '100%' }} role="status">{done}</span>}
           </div>
         )}
-        <form className="ds-card ds-card-pad" onSubmit={(e) => e.preventDefault()} style={{ marginBottom: 16, display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>Set an item's price or rate</strong>
           <select className="ds-input" aria-label="Item for the price" value={rate.itemId} onChange={(e) => setRate({ ...rate, itemId: e.target.value })}><option value="">Item</option>{itemOptions}</select>
           <input className="ds-input" aria-label="Price ($)" placeholder="Price or rate ($)" inputMode="decimal" size={8} value={rate.value} onKeyDown={noEnter} onChange={(e) => setRate({ ...rate, value: e.target.value })} />
@@ -97,7 +97,7 @@ export default function LibraryPage() {
           <input className="ds-input" aria-label="Where the price comes from" placeholder="Where it comes from (rate card, contract, price list), with its year" size={34} value={rate.source} onKeyDown={noEnter} onChange={(e) => setRate({ ...rate, source: e.target.value })} />
           <Button variant="primary" disabled={!rate.itemId || !rate.value || !rate.source} onClick={saveRate}>Save the rate</Button>
         </form>
-        <form className="ds-card ds-card-pad" onSubmit={(e) => e.preventDefault()} style={{ marginBottom: 16, display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>Type a cited factor for an item</strong>
           <span style={{ width: '100%', fontSize: 12, color: 'var(--ds-text-2)' }}>A figure from an EPD, a supplier&apos;s footprint, your own records or a database, with its year and where it holds. Primary: your own records or your supplier&apos;s own figure. Secondary: an industry or global average, a database.</span>
           <select className="ds-input" aria-label="Item for the factor" value={cited.itemId} onChange={(e) => setCited({ ...cited, itemId: e.target.value })}><option value="">Item</option>{itemOptions}</select>
@@ -110,7 +110,7 @@ export default function LibraryPage() {
           <input className="ds-input" aria-label="Link to the source (if any)" placeholder="Link (if any)" size={20} value={cited.url} onKeyDown={noEnter} onChange={(e) => setCited({ ...cited, url: e.target.value })} />
           <Button variant="primary" disabled={!cited.itemId || !cited.value || !cited.perUnit.trim() || !cited.kind || !cited.geography.trim() || !cited.year || !cited.source.trim()} onClick={saveCited}>Save the factor</Button>
         </form>
-        <form className="ds-card ds-card-pad" onSubmit={(e) => e.preventDefault()} style={{ marginBottom: 16, display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>State an item&apos;s density</strong>
           <span style={{ width: '100%', fontSize: 12, color: 'var(--ds-text-2)' }}>Needed when an item is bought or used by the litre and priced or counted by the kg. One value, as the company uses it: a safety data sheet often gives a range, so pick the value you use.</span>
           <select className="ds-input" aria-label="Item for the density" value={density.itemId} onChange={(e) => setDensityForm({ ...density, itemId: e.target.value })}><option value="">Item</option>{massOptions}</select>
@@ -120,7 +120,7 @@ export default function LibraryPage() {
           <input className="ds-input" aria-label="Year of the source" placeholder="Year" inputMode="numeric" size={5} value={density.year} onKeyDown={noEnter} onChange={(e) => setDensityForm({ ...density, year: e.target.value })} />
           <Button variant="primary" disabled={!density.itemId || !density.value || !density.source.trim()} onClick={saveDensity}>Save the density</Button>
         </form>
-        <form className="ds-card ds-card-pad" onSubmit={(e) => e.preventDefault()} style={{ marginBottom: 16, display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>State what one piece weighs</strong>
           <span style={{ width: '100%', fontSize: 12, color: 'var(--ds-text-2)' }}>The mass check weighs a product&apos;s parts against what one of it weighs. When a record gives a wrong weight (a placeholder, a pack weighed as a piece), state the right one here.</span>
           <select className="ds-input" aria-label="Item for the weight" value={weight.itemId} onChange={(e) => setWeightForm({ ...weight, itemId: e.target.value })}><option value="">Item</option>{massOptions}</select>
@@ -130,20 +130,21 @@ export default function LibraryPage() {
           <input className="ds-input" aria-label="Year of the weight's source" placeholder="Year" inputMode="numeric" size={5} value={weight.year} onKeyDown={noEnter} onChange={(e) => setWeightForm({ ...weight, year: e.target.value })} />
           <Button variant="primary" disabled={!weight.itemId || !weight.value || !weight.source.trim()} onClick={saveWeight}>Save the weight</Button>
         </form>
-        <form className="ds-card ds-card-pad" onSubmit={(e) => e.preventDefault()} style={{ marginBottom: 16, display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>No supplier figure? Count an item by its spend</strong>
           <span style={{ width: '100%', fontSize: 12, color: 'var(--ds-text-2)' }}>Its price times EPA&apos;s Supply Chain GHG Emission Factor for the NAICS code you name (v1.3, per 2022 USD). It is a proxy: a supplier&apos;s or an industry figure is always taken before it.</span>
           <select className="ds-input" value={spend.itemId} onChange={(e) => setSpend({ ...spend, itemId: e.target.value })}><option value="">Item</option>{itemOptions}</select>
           <input className="ds-input" placeholder="NAICS (6 digits)" size={14} value={spend.naics} onKeyDown={noEnter} onChange={(e) => setSpend({ ...spend, naics: e.target.value })} />
           <Button disabled={!spend.itemId || !/^\d{6}$/.test(spend.naics)} onClick={saveSpend}>Count it by spend</Button>
         </form>
-        <form className="ds-card ds-card-pad" onSubmit={(e) => e.preventDefault()} style={{ marginBottom: 16, display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>Add an item the company buys</strong>
           <input className="ds-input" placeholder="Name" size={34} value={newItem.name} onKeyDown={noEnter} onChange={(e) => setNewItem({ ...newItem, name: e.target.value })} />
           <select className="ds-input" value={newItem.category} onChange={(e) => setNewItem({ ...newItem, category: e.target.value })}>{['material', 'part', 'consumable', 'packaging', 'energy', 'labour', 'charge'].map((c) => <option key={c} value={c}>{c}</option>)}</select>
           <Button disabled={!newItem.name.trim()} onClick={addItem}>Add it</Button>
         </form>
         {done && !epds.length ? <p style={{ fontSize: 13 }} role="status">{done}</p> : null}
+        <Panel>
         <Table
           head={['Item', 'Kind', 'Price', 'Price source', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'What one weighs', 'Check']}
           rows={data.items.map((i: any) => [
@@ -152,22 +153,23 @@ export default function LibraryPage() {
             mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />,
           ])}
         />
+        </Panel>
         {bought.length ? (
-          <div style={{ marginTop: 16 }}>
+          <Panel>
             <Table
               head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'What one weighs', 'Check']}
               // The record's own code beside its name: SAP can give two materials one name (NMP and FURFURAL are both "Furfural").
               rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.join(', '), i.price ? `${usd(i.price.value)} / ${i.price.perUnit}` : 'none', i.factor ? `${i.factor.value} / ${i.factor.perUnit}` : 'none: not counted', i.factor ? quality(i.factor) : '', i.factor?.source.label ?? '', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />])}
             />
-          </div>
+          </Panel>
         ) : null}
         {made.length ? (
-          <div style={{ marginTop: 16 }}>
+          <Panel>
             <Table
               head={['Code', 'Product or made part', 'In', 'What one weighs']}
               rows={made.map((i: any) => [i.id, i.name, i.isProduct ? 'a product' : i.products.join(', '), mass(i) || 'not stated: the mass check cannot weigh it'])}
             />
-          </div>
+          </Panel>
         ) : null}
       </Pad>
     </>

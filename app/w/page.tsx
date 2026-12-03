@@ -6,18 +6,19 @@
 
 import type { ReactNode } from 'react'
 import Link from 'next/link'
-import { Num, Pad, Problem, Question, Table, useWs, usd } from '@/components/lcapix/workspace/ws'
+import { Num, Pad, Problem, Question, Section, Table, useWs, usd } from '@/components/lcapix/workspace/ws'
 
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
 /** A note without its "not counted:" lead, under a figure that already says "not counted". */
 const bare = (note: string | null) => (note ? cap(note.replace(/^not counted(?: \([^)]*\))?:\s*/, '')) : null)
 
+/** One figure of V1's stat card: its label, the number, and what it rests on. */
 function Tile({ label, children, note }: { label: string; children: ReactNode; note?: string | null }) {
   return (
-    <div className="ds-card ds-card-pad" style={{ flex: '1 1 200px', minWidth: 200 }}>
-      <div style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{label}</div>
-      <div style={{ marginTop: 4 }}>{children}</div>
-      {note && <div style={{ fontSize: 12, color: 'var(--ds-text-2)', marginTop: 6 }}>{note}</div>}
+    <div className="ds-tile">
+      <div className="ds-tile-label">{label}</div>
+      <div className="ds-tile-fig">{children}</div>
+      {note && <div className="ds-tile-note">{note}</div>}
     </div>
   )
 }
@@ -32,11 +33,12 @@ export default function HomePage() {
       <>
         <Question q={data.question}><span style={{ fontSize: 18, fontWeight: 600 }}>Nothing in the records yet</span></Question>
         <Pad>
-          <h2 className="ds-section-label">Where to start</h2>
-          <ol style={{ fontSize: 14, lineHeight: 1.8 }} data-testid="home-start">
-            {data.start.map((s: any) => <li key={s.step}>{s.step}: <Link className="ds-link" href={s.where}>{s.place}</Link></li>)}
-          </ol>
-          {data.missing.length > 0 && <Table head={['Waiting', 'Which', '']} rows={data.missing.map((m: any) => [m.what, m.why, <Link key="l" className="ds-link" href={m.where}>{m.place}</Link>])} />}
+          <Section title="Where to start">
+            <ol style={{ fontSize: 14, lineHeight: 1.8, margin: 0 }} data-testid="home-start">
+              {data.start.map((s: any) => <li key={s.step}>{s.step}: <Link className="ds-link" href={s.where}>{s.place}</Link></li>)}
+            </ol>
+          </Section>
+          {data.missing.length > 0 && <div className="ds-card ds-sec"><div className="ds-sec-body ds-sec-body--flush"><Table head={['Waiting', 'Which', '']} rows={data.missing.map((m: any) => [m.what, m.why, <Link key="l" className="ds-link" href={m.where}>{m.place}</Link>])} /></div></div>}
         </Pad>
       </>
     )
@@ -45,10 +47,8 @@ export default function HomePage() {
   return (
     <>
       <Question q={data.question}>
-        <span style={{ fontSize: 18, fontWeight: 600 }}>{data.site}, {data.year}</span>
-      </Question>
-      <Pad>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }} data-testid="home-figures">
+        <div className="ds-answer-eyebrow">{data.site}, {data.year}</div>
+        <div className="ds-tiles ds-tiles--in" data-testid="home-figures">
           <Tile label={`Spent in ${data.year}`} note={spend.withheld ?? [spend.energy != null ? `energy ${usd(spend.energy)} (${spend.energySaid})` : null, spend.purchases != null ? `purchases ${usd(spend.purchases)} (${spend.purchasesSaid})` : spend.purchasesSaid].filter(Boolean).join('; ')}>
             {spend.total == null ? <span style={{ color: 'var(--ds-text-2)' }}>held back</span> : <Num v={spend.total} unit="$" dp={2} big />}
           </Tile>
@@ -59,12 +59,13 @@ export default function HomePage() {
           <Tile label="Scope 2: electricity (location-based)" note={bare(emissions.scope2.note)}>{tonnes(emissions.scope2.t, emissions.scope2.note)}</Tile>
           <Tile label="Scope 3" note={bare(emissions.scope3.note)}>{tonnes(emissions.scope3.t, emissions.scope3.note)}</Tile>
         </div>
-        <p style={{ fontSize: 13, marginTop: 10 }}>
+      </Question>
+      <Pad>
+        <p className="ds-summary" style={{ margin: 0 }}>
           The customer pack for {data.year} is {data.pack.ready ? (data.pack.verdict === 'warns' ? 'ready, with a note' : 'ready') : 'not ready yet'}: <Link className="ds-link" href="/w/reports">Reports</Link>.
         </p>
 
-        <h2 className="ds-section-label" style={{ marginTop: 20 }}>The products that matter most</h2>
-        <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 6px' }}>{cap(products.said)}. Each opens on its process.</p>
+        <Section title="The products that matter most" aside={`${cap(products.said)}. Each opens on its process.`} flush>
         {products.rows.length > 0 && (
           <div data-testid="home-products"><Table
             head={['Product', 'kg CO2e per unit', 'Cost per unit', 'Units made', `t CO2e in ${data.year}`, 'Check']}
@@ -78,14 +79,16 @@ export default function HomePage() {
             ])}
           /></div>
         )}
-        {products.more > 0 && <p style={{ fontSize: 12 }}><Link className="ds-link" href="/w/products">{products.more} more on Products</Link></p>}
+        {products.more > 0 && <p className="ds-sec-foot"><Link className="ds-link" href="/w/products">{products.more} more on Products</Link></p>}
+        </Section>
 
-        <h2 className="ds-section-label" style={{ marginTop: 20 }}>What is missing</h2>
+        <Section title="What is missing" flush>
         <Table
           head={['What', 'Why it matters', 'Where']}
           rows={data.missing.map((m: any) => [cap(m.what), m.why, <Link key="l" className="ds-link" href={m.where}>{m.place}</Link>])}
           empty="Nothing: every record the year needs is in."
         />
+        </Section>
       </Pad>
     </>
   )

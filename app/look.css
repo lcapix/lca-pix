@@ -114,6 +114,8 @@
   border: 1px solid var(--ds-line); border-radius: var(--ds-r-card); box-shadow: var(--ds-shadow-card);
   font-size: 14px; color: var(--ds-text-2);
 }
+/* An answer that is one sentence or a count (Products, Plan, Records, Reports): V1's summary line, a slimmer card. */
+.ds-main > .ds-answer:not(:has(.ds-stats, .ds-tiles, .ds-howsure)) { padding: 16px 28px; font-size: 17px; line-height: 24px; font-weight: 600; color: var(--ds-text); }
 .ds-num-big { font-size: 28px; font-weight: 700; }
 .ds-num-big .ds-num-unit { font-size: 14px; }
 .ds-num-unit { color: var(--ds-text-2); }
@@ -157,11 +159,40 @@
 /* A padded card whose first line is its title (a form card): the title as V1's card head, the hairline under it. */
 .ds-headed { padding-top: 0; }
 .ds-headed > .ds-headed-title { margin: 0 -20px 16px; padding: 15px 20px; background: var(--ds-card-head); border-bottom: 1px solid var(--ds-line-strong); }
+/* A sub-title inside a card (the pack's parts): V1's 15px bold, a hairline above to part it from what went before. */
+.ds-sub-title { margin: 20px -20px 8px; padding: 14px 20px 0; border-top: 1px solid var(--ds-line-soft); font-size: 15px; line-height: 20px; font-weight: 700; color: var(--ds-text); letter-spacing: 0; text-transform: none; font-family: inherit; }
+/* A form card whose first line is its title in bold (Library's forms): that line as V1's card head. */
+.ds-formcard { padding-top: 0 !important; }
+.ds-formcard > strong:first-child { flex: 0 0 auto; width: calc(100% + 40px) !important; margin: 0 -20px 8px; padding: 14px 20px; background: var(--ds-card-head); border-bottom: 1px solid var(--ds-line-strong); font-size: 15px !important; line-height: 20px; }
+.ds-sec-body > .ds-sub-title:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.ds-sec-body > .ds-sub-title { margin-top: 6px; margin-bottom: 0; }
+/* 31 the drop zone: white, a dashed 3:1 line, rounded as V1's cards, the words centred. */
+.ds-drop { display: block; background: var(--ds-card); border: 1.5px dashed var(--ds-control); border-radius: 16px; padding: 32px 24px; text-align: center; cursor: pointer; font-size: 14px; color: var(--ds-text-2); }
+.ds-drop:hover { background: var(--ds-row-hover); border-color: var(--ds-green); }
+.ds-drop:focus-within { outline: 2px solid var(--ds-green); outline-offset: 2px; }
+/* 27 the how-sure line: its lead in V1's amber, the rest plain, under the figures. */
+.ds-howsure { margin: 14px 0 0; font-size: 13px; line-height: 19px; color: var(--ds-text); }
+.ds-howsure > strong { color: #93620b; }
+/* 20 a canvas: V1's dotted ground in a rounded frame. */
+.ds-canvas-frame { border: 1px solid var(--ds-line); border-radius: 16px; overflow: hidden; background-color: var(--ds-canvas); background-image: radial-gradient(var(--ds-canvas-dot) 1px, transparent 1px); background-size: 16px 16px; box-shadow: var(--ds-shadow-card); }
+/* A list of places (Settings): V1's 52px rows, a hairline between, the name as a link in bold. */
+.ds-place-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 52px; padding: 0 20px; border-top: 1px solid var(--ds-line-soft); font-size: 14px; }
+.ds-sec-head + .ds-place-row { border-top: 0; }
+.ds-place-link { font-weight: 600; color: var(--ds-text); text-decoration: none; }
+.ds-place-link:hover { color: var(--ds-green-ink); text-decoration: underline; }
+/* Cards keep their height in the page's column (a card that clips its overflow would otherwise shrink to fit). */
+.ds-pad > * { flex-shrink: 0; }
+/* 27's eyebrow over the figures, and the figures as cells across the stat card's foot (Home). */
+.ds-answer-eyebrow { font-family: var(--ds-mono); font-size: 13px; line-height: 18px; letter-spacing: 0.06em; color: var(--ds-text-2); }
+.ds-tiles--in { margin: 18px -28px -24px; border-top: 1px solid var(--ds-line); }
+.ds-tiles.ds-tiles--in > .ds-tile { padding: 20px 28px 22px; }
 .ds-sec-foot { margin: 0; padding: 12px 20px; border-top: 1px solid var(--ds-line-soft); font-size: 13px; }
 
 /* 27 stat card, several figures (Home): each figure a cell, hairlines between, label on top, the note under it. */
 .ds-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); padding: 0; overflow: hidden; }
-.ds-tile { padding: 22px 24px; display: flex; flex-direction: column; gap: 8px; min-width: 0; box-shadow: 1px 0 0 var(--ds-line), 0 1px 0 var(--ds-line); } /* hairlines at any wrap; the card clips the outer ones */
+/* .ds-tiles > .ds-tile: ds.css's .ds-tile is the sidebar's 28px icon tile; the stat tile undoes its size. */
+.ds-tiles > .ds-tile { width: auto; height: auto; border-radius: 0; align-items: stretch; justify-content: flex-start; font-size: inherit; font-weight: inherit; color: inherit;
+  padding: 22px 24px; display: flex; flex-direction: column; gap: 8px; min-width: 0; box-shadow: 1px 0 0 var(--ds-line), 0 1px 0 var(--ds-line); } /* hairlines at any wrap; the card clips the outer ones */
 .ds-tile-label { font-family: var(--ds-mono); font-size: 12px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ds-text-2); }
 .ds-tile-fig .ds-num-big { font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -0.03em; font-family: inherit; }
 .ds-tile-fig .ds-num-big .ds-num-unit { font-family: var(--ds-mono); font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--ds-text-2); }
@@ -260,3 +291,22 @@
 
 /* A big value inside a stat tile (Carbon): V1's 30px figure, its unit in mono. */
 .ds-tile .ds-big-value-num { font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -0.03em; }
+
+/* 47 the 404: a white bar with the mark, the page on V1's pale ground, a mono eyebrow, the 52px line, pill links. */
+.ds-nf { min-height: 100vh; background: #f6f8f6; color: var(--ds-text); }
+.ds-nf-bar { height: 64px; display: flex; align-items: center; padding: 0 max(24px, calc((100vw - 1200px) / 2)); background: #fff; border-bottom: 1px solid var(--ds-line); }
+.ds-nf-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--ds-text); text-decoration: none; letter-spacing: 0.02em; }
+.ds-nf-main { display: flex; align-items: center; justify-content: space-between; gap: 48px; flex-wrap: wrap; padding: 96px max(24px, calc((100vw - 1200px) / 2)) 120px; }
+.ds-nf-words { max-width: 620px; }
+.ds-nf-eyebrow { margin: 0 0 14px; font-family: var(--ds-mono); font-size: 13px; letter-spacing: 0.12em; color: var(--ds-text-2); }
+.ds-nf-title { margin: 0 0 28px; font-size: 52px; line-height: 1.05; font-weight: 700; letter-spacing: -0.04em; }
+.ds-nf-ways { display: flex; gap: 8px; flex-wrap: wrap; }
+.ds-nf-pill { display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--ds-control); background: #fff; color: var(--ds-text); font-size: 15px; font-weight: 500; text-decoration: none; }
+.ds-nf-pill:hover { border-color: var(--ds-text); }
+.ds-nf-pill--dark { background: #141816; border-color: #141816; color: #fff; }
+.ds-nf-pill:focus-visible, .ds-nf-brand:focus-visible { outline: 2px solid var(--ds-green); outline-offset: 2px; }
+@media (max-width: 767px) {
+  .ds-nf-main { padding: 48px 20px 64px; }
+  .ds-nf-title { font-size: 34px; }
+  .ds-nf-fig { display: none; }
+}
