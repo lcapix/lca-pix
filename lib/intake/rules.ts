@@ -8,7 +8,7 @@
 import type { ColumnProfile, Table } from './table'
 
 export type Kind =
-  | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time'
+  | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time' | 'production_log'
   | 'energy_assessment' | 'utility_bill' | 'invoice' | 'credit_note' | 'bank_statement' | 'waste_manifest'
   | 'epd' | 'supplier_pcf' | 'sds' | 'spec_sheet' | 'workbook' | 'unknown'
 
@@ -74,6 +74,36 @@ export function billLogRoles(headers: string[]): Record<string, Proposal<string>
     ['quantity', /^(consumption|usage|use|quantity)( (kwh|therms?|mmbtu|ccf|m3|gallons?))?$|^(kwh|therms?|mmbtu|ccf)( used)?$/, 'header names the quantity used'],
     ['unit', /^(units?|uom)$/, 'header names the unit'],
     ['estimated', /^estimated( read)?$/, 'header says whether the reading was estimated'],
+    // A year's statement (SITE-1, the ITAC plants): each row a service or charge, totalled for a year with no dates.
+    ['service', /^(service|stream|fuel|commodity|energy source|energy type|service type|utility type)( name)?$/, 'header names what each row is for'],
+    ['year', /^(fiscal |calendar |reporting )?year$|^fy$/, 'header names the year each row totals'],
+  ]
+  const taken = new Set<string>()
+  for (const h of headers) {
+    const w = words(h)
+    const hit = RULES.find(([role, re]) => !taken.has(role) && re.test(w))
+    if (hit) { out[h] = { value: hit[0], reason: hit[2], sure: false }; taken.add(hit[0]) }
+  }
+  return out
+}
+
+/**
+ * A production log (LNK-2): what was made, how much, and when (a year with no dates, or dates), as a plant keeps it in
+ * a spreadsheet or a record states it (an ITAC plant's production level). Its unit may be a word or a code the file
+ * does not explain; its place (a line) and hours when it gives them.
+ */
+export function productionRoles(headers: string[]): Record<string, Proposal<string>> {
+  const out: Record<string, Proposal<string>> = {}
+  const words = (h: string) => low(h).replace(/[^a-z0-9]+/g, ' ').trim()
+  const RULES: Array<[string, RegExp, string]> = [
+    ['product', /^(products?|items?|product name|item name|part name|what was made)$/, 'header names what was made'],
+    ['quantity', /^(production( level)?|quantity( made| produced)?|units (made|produced)|produced|output|qty|total yearly production)$/, 'header names how much was made'],
+    ['unit', /^(production level |production )?(units?|uom)( itac)?( code)?$/, 'header names the unit it was counted in'],
+    ['year', /^(fiscal |calendar |reporting )?year$|^fy$/, 'header names the year it totals'],
+    ['start', /^(date|production date|start|start date|from|month)$/, 'header names when'],
+    ['end', /^(end|end date|to|through)$/, 'header names when it ended'],
+    ['hours', /^(production |operating )?hours( of operation)?$/, 'header names the hours'],
+    ['place', /^(line|production line|work ?cent(re|er)|department|place|area)$/, 'header names where it was made'],
   ]
   const taken = new Set<string>()
   for (const h of headers) {
@@ -105,6 +135,12 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
       sure: true,
     }
   }
+  // A production log: what was made, how much, and a year or dates; no cost on the row (that is a bill or an order).
+  const made = new Set(Object.values(productionRoles(t.headers)).map((r) => r.value))
+  const billish = Object.values(billLogRoles(t.headers)).some((r) => ['amount', 'energy_amount'].includes(r.value))
+  if (made.has('product') && made.has('quantity') && (made.has('year') || made.has('start')) && !billish) {
+    return { value: 'production_log', reason: 'a production log: what was made, how much, and when, on every row', sure: false }
+  }
   const roles = proposeRoles(t, profiles, 'bom')
   const named = new Set(Object.values(roles).map((r) => r.value))
   if (named.has('part_number') && named.has('quantity')) {
@@ -112,15 +148,59 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
   }
   if (named.has('operation') && (named.has('minutes') || named.has('work_centre'))) return { value: 'routing', reason: 'operations with times or work centres', sure: false }
   const bill = new Set(Object.values(billLogRoles(t.headers)).map((r) => r.value))
-  if ((bill.has('period_end') || bill.has('bill_date')) && bill.has('quantity') && (bill.has('amount') || bill.has('energy_amount'))) {
+  if ((bill.has('period_end') || bill.has('bill_date') || bill.has('year')) && bill.has('quantity') && (bill.has('amount') || bill.has('energy_amount'))) {
     return { value: 'utility_bill', reason: 'a log of bills: a service period or bill date, a quantity and charges on every row', sure: false }
   }
   return { value: 'unknown', reason: 'no rule recognised this table', sure: false }
 }
 
+/**
+ * What a bill log's row is for, from its own words (SITE-1): the meter's service and the charge. "Total yearly
+ * electricity demand" is electricity, demand; "fees" are a fee; a fuel is its energy. A diesel bill is read as
+ * distillate fuel oil No. 2, the same fuel (EPA Hub 2025: 0.138 MMBtu/gal x 73.96 = 10.21 kg CO2 per gallon). Null when
+ * no rule knows the words.
+ */
+/**
+ * ITAC's production level units (PRODUNITS), decoded by discovery 2026-12-03 from DOE's IAC database pages, each matched
+ * to the same record's production level in ITAC_Database_20260830.xlsx (15 records, all agree; answer set
+ * research/v2/redesign/answer-sets/itac-tt0355-gt1003.md). Code 6 is thousand feet, and ITAC does not say whether linear
+ * or square: the unit says "thousand feet", never square feet. A code not listed here stays a code.
+ */
+export const ITAC_PRODUCTION_UNITS: Record<string, { unit: string; note?: string }> = {
+  '1': { unit: 'pieces' }, '2': { unit: 'pounds' }, '3': { unit: 'tons' }, '5': { unit: 'thousand gallons' },
+  '6': { unit: 'thousand feet', note: 'ITAC does not say whether linear or square feet' },
+}
+
+/** A unit as a screen says it: "thousand feet" adds that the records do not say linear or square (never square feet). */
+export function unitWords(unit: string | null | undefined): string | null {
+  if (!unit) return null
+  return unit === 'thousand feet' ? 'thousand feet (the records do not say linear or square)' : unit
+}
+
+export function serviceOf(text: string): { service_kind: string; charge: 'energy' | 'demand' | 'fee'; said: string } | null {
+  const w = ` ${low(text).replace(/[^a-z0-9#.]+/g, ' ')} `
+  const charge = / demand /.test(w) ? 'demand' : / (fees?|taxes|tax|fixed|customer charge|service charge) /.test(w) ? 'fee' : 'energy'
+  const kinds: Array<[RegExp, string, string]> = [
+    [/ (electricity|electric|power|kwh) /, 'electricity', 'electricity'],
+    [/ (natural gas|natrual gas|gas) /, 'naturalGas', 'natural gas'],
+    [/ (lpg|liquefied petroleum gas(es)?) /, 'lpg', 'LPG'],
+    [/ propane /, 'propane', 'propane'],
+    [/ diesel /, 'fuelOil2', 'diesel, read as fuel oil No. 2'],
+    [/ (#2 fuel oil|no. 2 fuel oil|fuel oil no. 2|fuel oil #2|no 2 fuel oil|distillate|heating oil|fuel oil) /, 'fuelOil2', 'fuel oil No. 2'],
+    [/ steam /, 'steam', 'steam'],
+    [/ (sewer|sewerage|wastewater) /, 'sewerage', 'sewerage'],
+    [/ water /, 'water', 'water'],
+    [/ (refuse|trash|garbage|solid waste) /, 'refuse', 'refuse'],
+  ]
+  const hit = kinds.find(([re]) => re.test(w))
+  if (!hit) return null
+  return { service_kind: hit[1], charge: hit[1] === 'electricity' ? charge : charge === 'fee' ? 'fee' : 'energy', said: hit[2] }
+}
+
 /** Each column's role, with the reason; columns no rule names are left out (kept as data). */
 export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<string, Proposal<string>> {
   if (kind === 'utility_bill') return billLogRoles(t.headers)
+  if (kind === 'production_log') return productionRoles(t.headers)
   const out: Record<string, Proposal<string>> = {}
   if (isOdooExport(t) || ['routing', 'work_centers', 'item_master', 'production_orders', 'work_center_time'].includes(kind) && t.headers.some((h) => ODOO[low(h)])) {
     for (const h of t.headers) {

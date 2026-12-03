@@ -277,7 +277,7 @@ function ReadingStep({ reading, log, busy, onConfirm }: { reading: any; log: boo
 }
 
 /** What a meter measures, in words (V2's service kinds); the units its bills read in, in words. */
-const SERVICES: Array<[string, string]> = [['electricity', 'Electricity'], ['naturalGas', 'Natural gas'], ['propane', 'Propane'], ['fuelOil2', 'Fuel oil (No. 2)'], ['lpg', 'LPG'], ['steam', 'Steam'], ['heat', 'Heat'], ['water', 'Water'], ['sewerage', 'Sewerage'], ['refuse', 'Refuse'], ['air', 'Compressed air'], ['other', 'Something else']]
+const SERVICES: Array<[string, string]> = [['electricity', 'Electricity'], ['naturalGas', 'Natural gas'], ['propane', 'Propane'], ['fuelOil2', 'Fuel oil No. 2 or diesel'], ['lpg', 'LPG'], ['steam', 'Steam'], ['heat', 'Heat'], ['water', 'Water'], ['sewerage', 'Sewerage'], ['refuse', 'Refuse'], ['air', 'Compressed air'], ['other', 'Something else']]
 const UNITS: Record<string, Array<[string, string]>> = {
   electricity: [['kWh', 'kilowatt-hours (kWh)'], ['MWh', 'megawatt-hours (MWh)']],
   naturalGas: [['therm', 'therms'], ['ccf', 'hundred cubic feet (ccf)'], ['Mcf', 'thousand cubic feet (Mcf)'], ['MMBtu', 'million Btu (MMBtu)'], ['Dth', 'dekatherms (Dth)']],
@@ -298,6 +298,8 @@ const serviceOf = (unit: string) => (['kWh', 'MWh'].includes(unit) ? 'electricit
 function PostBills({ id, r, posted, site, onDone }: { id: string; r: any; posted: any; site: string | null; onDone: (out: any) => void }) {
   const read = r.read.values.unit && r.read.values.unit !== 'per row' ? String(r.read.values.unit) : ''
   const named = (r.read.lines ?? []).every((l: any) => l.fields.vendor)
+  // SITE-1: a log whose rows each say what they are for (a year's statement) needs no meter: each service gets its own.
+  const perRow = !!r.read.values.services
   const [form, setForm] = useState({ service_kind: serviceOf(read), unit: read, vendor: '' })
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
@@ -307,7 +309,7 @@ function PostBills({ id, r, posted, site, onDone }: { id: string; r: any; posted
   const post = async () => {
     setBusy(true)
     try {
-      const out = await ws.post(`/files/${id}/post`, { meter: { service_kind: form.service_kind, unit: form.unit }, ...(named ? {} : { vendor: form.vendor }) })
+      const out = await ws.post(`/files/${id}/post`, { ...(perRow ? {} : { meter: { service_kind: form.service_kind, unit: form.unit } }), ...(named ? {} : { vendor: form.vendor }) })
       setSaid(`Posted. ${out.posted.effect?.said ?? `${out.posted.posted} bills.`}${out.posted.refused?.length ? ` Not posted: ${out.posted.refused.join('; ')}` : ''}`)
       setError(null)
       onDone(out)
@@ -321,17 +323,21 @@ function PostBills({ id, r, posted, site, onDone }: { id: string; r: any; posted
     <div data-testid="post-bills">
       <div style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}>
         <p style={{ margin: '0 0 6px', fontWeight: 600 }}>2 of 3: say what the bills are for</p>
-        <p style={{ margin: '0 0 8px', fontSize: 13 }}>The bills go to {site ? <strong>{site}</strong> : 'the site'}, on one meter.{read ? ` The log says its quantities are in ${read}.` : ''}</p>
+        <p style={{ margin: '0 0 8px', fontSize: 13 }}>
+          {perRow
+            ? <>Each row says what it is for ({r.read.values.services}): one bill per service, each on its own meter at {site ? <strong>{site}</strong> : 'the site'}.</>
+            : <>The bills go to {site ? <strong>{site}</strong> : 'the site'}, on one meter.{read ? ` The log says its quantities are in ${read}.` : ''}</>}
+        </p>
         <Problem error={error} onClose={() => setError(null)} />
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
+          {!perRow && <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
             What the meter measures
             <select className="ds-input" value={form.service_kind} onChange={(e) => setForm({ ...form, service_kind: e.target.value, unit: UNITS[e.target.value]?.some(([u]) => u === form.unit) ? form.unit : read && serviceOf(read) === e.target.value ? read : '' })}>
               <option value="">Choose</option>
               {SERVICES.map(([k, w]) => <option key={k} value={k}>{w}</option>)}
             </select>
-          </label>
-          {units.length ? (
+          </label>}
+          {perRow ? null : units.length ? (
             <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
               The unit the bills read in
               <select className="ds-input" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })}>
@@ -346,9 +352,11 @@ function PostBills({ id, r, posted, site, onDone }: { id: string; r: any; posted
       <div style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}>
         <p style={{ margin: '0 0 6px', fontWeight: 600 }}>3 of 3: post</p>
         <p style={{ margin: '0 0 8px', fontSize: 13 }}>
-          {r.read.values.bills} bills{starts.length ? `, ${dayWords(starts[0])} to ${dayWords(ends[ends.length - 1])}` : ''}, one bill a row{form.service_kind ? `, as ${label(form.service_kind)}` : ''}{form.unit ? ` in ${form.unit}` : ''}, to {site ?? 'the site'}.
+          {perRow
+            ? `${r.read.values.bills} rows${starts.length ? `, ${dayWords(starts[0])} to ${dayWords(ends[ends.length - 1])}` : ''}, as one bill per service, to ${site ?? 'the site'}.`
+            : <>{r.read.values.bills} bills{starts.length ? `, ${dayWords(starts[0])} to ${dayWords(ends[ends.length - 1])}` : ''}, one bill a row{form.service_kind ? `, as ${label(form.service_kind)}` : ''}{form.unit ? ` in ${form.unit}` : ''}, to {site ?? 'the site'}.</>}
         </p>
-        <Button variant="primary" busy={busy} disabled={!form.service_kind || !form.unit || (!named && !form.vendor.trim())} onClick={post}>Post {r.read.values.bills} bills</Button>
+        <Button variant="primary" busy={busy} disabled={(!perRow && (!form.service_kind || !form.unit)) || (!named && !form.vendor.trim())} onClick={post}>{perRow ? `Post ${r.read.values.bills} rows` : `Post ${r.read.values.bills} bills`}</Button>
       </div>
       {said && <p role="status" data-testid="effect" style={{ fontSize: 13, margin: '4px 0 0' }}>{said}</p>}
     </div>

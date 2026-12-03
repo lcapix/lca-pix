@@ -101,6 +101,8 @@ export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: s
   if (state === 'nothing read') return { stage: 'received', said: `kept; nothing read from it${f.result.kind.value === 'unknown' ? ' (no rule recognised it)' : ''}` }
   const kind = String(f.result.kind.value)
   if (kind === 'production_orders' || kind === 'work_center_time') return { stage: 'in the numbers', said: 'in Ties and the coverage by month' }
+  // LNK-2: a production log's rows are what the site made; products built from it get the site's energy by them.
+  if (kind === 'production_log') return { stage: 'in the numbers', said: ws.products.some((p) => p.siteShare) ? "what the site made: its products carry their share of the site's energy" : "what the site made: build its products on Products to give them their share of the site's energy" }
   if (BUILT_FROM.includes(kind)) return { stage: 'ready', said: 'build products from it on Products' }
   if (ATTACHED.includes(kind)) return { stage: 'ready', said: "attach its figures to an item on the Library" }
   if (kind === 'workbook') return { stage: 'in the numbers', said: 'read as its tabs, each its own record' }
