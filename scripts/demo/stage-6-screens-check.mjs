@@ -132,9 +132,16 @@ try {
   const pack = page.getByTestId('carbon-pack')
   await pack.waitFor({ timeout: 120000 })
   await shot('the pack on Reports', { pack: (await words(pack)).slice(0, 1500) })
-  const show = pack.getByRole('button', { name: 'Show the lines' })
-  for (let i = 0; i < await show.count(); i++) { await show.nth(0).click(); await page.waitForTimeout(300) }
-  await shot('the pack with its lines', { lines: (await words(pack)).slice(0, 2500) })
+  // One figure's lines open at a time: each figure's, in turn.
+  const toggles = pack.getByRole('button', { name: /Show the lines|Hide the lines/ })
+  const figures = await toggles.count()
+  for (let i = 0; i < figures; i++) {
+    if ((await toggles.nth(i).innerText()).includes('Show')) await toggles.nth(i).click()
+    await page.waitForTimeout(400)
+    const open = pack.locator('table').filter({ hasText: 'Quantity' })
+    await toggles.nth(i).scrollIntoViewIfNeeded()
+    await shot(`the pack, lines of figure ${i + 1}`, { lines: (await words(open.first())).slice(0, 1500) })
+  }
   // The pack's HTML file and each product's report as the person downloads them from Reports, opened as a page.
   const text = (p) => page.evaluate(async (p) => {
     const res = await fetch(`/api/w${p}`, { headers: { Authorization: `Bearer ${localStorage.getItem('auth_token')}` } })
