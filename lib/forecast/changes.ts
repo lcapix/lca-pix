@@ -18,10 +18,11 @@ export const D = (x: Decimal.Value): Exact => new X(x)
 
 /**
  * What an ITAC resource code is (the ITAC workbook's Terms sheet, ASSESS's plant usage terms): its words and unit, and
- * the emission run's activity when the factor library counts it. A code the Terms sheet does not define (R1, R6) is
- * shown as its code, never decoded by guess; it saves dollars and no carbon.
+ * the emission run's activity when the factor library counts it. R1 and R6, which the Terms sheet does not define, are
+ * ITAC's own words from DOE's IAC database pages (decoded by discovery 2026-12-03, answer set itac-tt0355-gt1003.md):
+ * dollars only, no carbon; R6 is a one-time amount, never "a year". Any other code is shown as its code, never guessed.
  */
-export const RESOURCES: Readonly<Record<string, { words: string; unit: string; activity: string | null }>> = {
+export const RESOURCES: Readonly<Record<string, { words: string; unit: string; activity: string | null; once?: true }>> = {
   EC: { words: 'electricity used', unit: 'kWh', activity: 'electricity' },
   ED: { words: 'electricity demand', unit: 'kW-month', activity: null },
   EF: { words: 'electricity fees', unit: '$', activity: null },
@@ -36,7 +37,13 @@ export const RESOURCES: Readonly<Record<string, { words: string; unit: string; a
   E10: { words: 'paper', unit: 'MMBtu', activity: null },
   E11: { words: 'other gas', unit: 'MMBtu', activity: null },
   E12: { words: 'other energy', unit: 'MMBtu', activity: null },
+  R1: { words: 'personnel changes', unit: '$', activity: null },
+  R6: { words: 'one-time revenue or avoided cost', unit: '$', activity: null, once: true },
 }
+/** A one-time amount (R6): not a saving a year, so it is kept out of every yearly figure and shown as once. */
+export const isOnce = (code: string) => RESOURCES[code]?.once === true
+/** A saving on the energy bills (ITAC's E codes): the only dollars the forecast, which is made from the bills, moves by. */
+export const onBills = (code: string) => /^E/.test(code)
 /** The resource a person names in plain words on a typed cut, to its code. */
 export const TYPED: Readonly<Record<string, string>> = { electricity: 'EC', demand: 'ED', naturalGas: 'E2', lpg: 'E3', fuelOil2: 'E5' }
 export const resourceWords = (code: string) => RESOURCES[code]?.words ?? `ITAC code ${code} (not defined in the file)`
@@ -51,7 +58,7 @@ export interface ChangeLine {
   /** Units saved a year (null when the source gives only dollars); below zero when the cut uses more. */
   quantity: string | null
   unit: string | null
-  /** $ a year, as the source states it (or priced at the site's own rate, with the method saying so). */
+  /** $ a year, as the source states it (or priced at the site's own rate, with the method saying so); once for R6. */
   saved: string
   method: string
 }
@@ -119,7 +126,8 @@ export function cutIn(c: Cut, share: Exact, factors: Record<string, FactorUse>) 
   const qty = (unit: string) => c.lines.filter((l) => l.quantity != null && l.unit === unit).reduce((a, l) => a.plus(l.quantity!), D(0)).times(share)
   return {
     kwh: qty('kWh'), mmbtu: qty('MMBtu'),
-    saved: c.lines.reduce((a, l) => a.plus(l.saved), D(0)).times(share),
+    // The forecast is the energy bills: only what a cut saves on them (personnel and one-time amounts stay on Plan).
+    saved: c.lines.filter((l) => onBills(l.code)).reduce((a, l) => a.plus(l.saved), D(0)).times(share),
     savedElectricity: c.lines.filter((l) => ['EC', 'ED', 'EF'].includes(l.code)).reduce((a, l) => a.plus(l.saved), D(0)).times(share),
     kg: cutKg(c, factors).kg.times(share),
   }

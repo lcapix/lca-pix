@@ -10,7 +10,8 @@
  */
 import Decimal from 'decimal.js'
 import { bestSet } from '@/lib/forecast/choose'
-import { D as X, apportionExact, cutKg, cutYear, lineCarbon, type Exact } from '@/lib/forecast/changes'
+import { D as X, apportionExact, cutKg, cutYear, isOnce, lineCarbon, type Exact } from '@/lib/forecast/changes'
+import { arcLabel } from '@/lib/forecast/itac-codes'
 import { unitWords } from '@/lib/intake/rules'
 import { WorkspaceError } from './files'
 import { forecastCuts, forecastYear, optionId } from './forecast'
@@ -26,11 +27,17 @@ export interface PlanOption {
   /** ITAC's recommendation number, when it is one. */
   number: number | null
   name: string
-  arc: number | null
+  /** Where the name's words are from: ITAC's page for the ARC code (its wording, or "ITAC recommendation <code>"). */
+  nameSource: string | null
+  /** ARC as ITAC writes it, four places ("2.4146"). */
+  arc: string | null
   status: PlanStatus
   touches: 'site'
   cost: string
+  /** $ a year: every saving a year as its source states it, personnel changes (R1) included; never a one-time amount. */
   savesPerYear: string
+  /** A one-time amount (R6, revenue or avoided cost), once; null when it has none. */
+  oneTime: string | null
   avoidsTPerYear: string
   /** The same carbon in kg, exact: totals add these, not the rounded tonnes. */
   avoidsKgPerYear: string
@@ -124,9 +131,11 @@ export function planOptions(ws: Workspace): PlanOption[] {
     const i = c.i
     const ref = i.itac_ref ? String(i.itac_ref) : null
     const n = ref && /^[A-Z]{2}\d{6}$/.test(ref) ? Number(ref.slice(-2)) : null
-    const arc = i.arc_code == null ? null : Number(i.arc_code)
+    const label = i.arc_code == null ? null : arcLabel(i.arc_code)
     const qty = (unit: string) => c.lines.filter((l) => l.unit === unit && l.quantity != null).reduce((a, l) => a.plus(l.quantity!), X(0))
-    const saves = X(i.savings?.planned_per_year ?? 0)
+    const saves = c.lines.filter((l) => !isOnce(l.code)).reduce((a, l) => a.plus(l.saved), X(0))
+    const once = c.lines.filter((l) => isOnce(l.code))
+    const oneTime = once.reduce((a, l) => a.plus(l.saved), X(0))
     const kg = cutKg(c, now).kg
     const cost = X(i.budget?.total ?? i.latest_revision?.total ?? 0)
     const done = c.status === 'completed' || c.status === 'cancelled'
@@ -137,13 +146,17 @@ export function planOptions(ws: Workspace): PlanOption[] {
     const fyAfter = fyKg && base ? (done ? fyKg.toDecimalPlaces(3) : fyKg.toDecimalPlaces(3).minus(cutYear(c, base.year, now).kg)) : null
     return {
       id: c.id, number: n,
-      // ITAC's own description of an ARC code is in ITAC's published list, not in the file: the code is shown, never a builder's words.
-      name: n != null && arc != null ? `Recommendation ${n}, ITAC code ${arc}` : String(i.initiative_name),
-      arc, status: c.status as PlanStatus, touches: 'site' as const,
-      cost: cost.toFixed(2), savesPerYear: saves.toFixed(2), avoidsTPerYear: fix(kg.div(1000), 3), avoidsKgPerYear: kg.toString(),
+      // An ITAC recommendation goes by ITAC's own wording for its ARC code (lib/forecast/itac-codes.ts), with the page it is
+      // from; a code with no wording there is "ITAC recommendation <code>". Never a builder's words.
+      name: n != null && label ? label.words : String(i.initiative_name),
+      nameSource: n != null && label ? label.source : null,
+      arc: i.arc_code == null ? null : X(i.arc_code).toFixed(4), status: c.status as PlanStatus, touches: 'site' as const,
+      cost: cost.toFixed(2), savesPerYear: fix(saves, 2), oneTime: once.length ? fix(oneTime, 2) : null,
+      avoidsTPerYear: fix(kg.div(1000), 3), avoidsKgPerYear: kg.toString(),
       payback: saves.gt(0) ? fix(cost.div(saves), 2) : null,
       costPerTonne: kg.gt(0) ? fix(cost.div(kg.div(1000)), 2) : null,
-      npv: D(saves.toString()).times(annuity).minus(cost.toString()).toFixed(2),
+      // A one-time amount counts once, at the start, with the cost; the yearly saving over the life at the rate.
+      npv: D(saves.toString()).times(annuity).plus(fix(oneTime, 2)).minus(cost.toString()).toFixed(2),
       saved: { kwh: qty('kWh').toString(), kwMonths: qty('kW-month').toString(), mmbtu: qty('MMBtu').toString() },
       source: String(i.source), row: i.description ? String(i.description) : null, inService: c.inService,
       lines: c.lines.map((l) => { const x = lineCarbon(l, now); return { ...l, kg: x.kg, trace: x.trace } }),
@@ -226,8 +239,8 @@ export function planAnswer(ws: Workspace, budget = '20000') {
     byCarbon: chooseWithin(options, budget, 'carbon'),
     byNpv: chooseWithin(options, budget, 'npv'),
     npvAssumption: ws.company.discountRate
-      ? `NPV at the company's discount rate, ${D(ws.company.discountRate).times(100)}%, over ${NPV_YEARS} years (an assumption, shown)`
-      : `NPV at ${D(NPV_RATE).times(100)}% (OMB Circular A-94; the company has set no discount rate) over ${NPV_YEARS} years (an assumption, shown)`,
+      ? `NPV at the company's discount rate, ${D(ws.company.discountRate).times(100)}%, over ${NPV_YEARS} years (an assumption, shown); a one-time amount counts once, at the start`
+      : `NPV at ${D(NPV_RATE).times(100)}% (OMB Circular A-94; the company has set no discount rate) over ${NPV_YEARS} years (an assumption, shown); a one-time amount counts once, at the start`,
     money: {
       approved: sum(options.filter((o) => ['approved', 'in_progress', 'completed'].includes(o.status)), 'cost'),
       spent: options.reduce((a, o) => a.plus(o.spent ?? 0), D(0)).toFixed(2),

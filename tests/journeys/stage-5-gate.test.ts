@@ -75,17 +75,17 @@ describe.skipIf(!existsSync(records('TT0355')) || !existsSync(recommendations('T
     const ctx = await plant('TT0355', 12)
     const p = ok(await call(ctx, 'GET', `/plan?asOf=${AS_OF}`))
     expect(p.options.map((o: any) => [o.number, o.cost, o.savesPerYear, kg3(o.avoidsKgPerYear)])).toEqual([
-      [1, '285.00', '272.30', '977.911'], [2, '480.00', '35295.00', '0.000'], [3, '390.00', '3101.00', '11137.586'],
+      [1, '285.00', '272.30', '977.911'], [2, '480.00', '0.00', '0.000'], [3, '390.00', '3101.00', '11137.586'],
       [4, '10000.00', '1904.00', '6839.435'], [5, '1520.00', '6773.80', '24328.481'], [6, '60.00', '2380.50', '8549.603'],
       [7, '150.00', '697.32', '2504.452'], [8, '80240.00', '24547.00', '88152.714'], [9, '335000.00', '39727.00', '142679.889'],
-      [10, '1800.00', '630.50', '2264.478'], [11, '399.00', '121.00', '539.641'], [12, '6000.00', '2703.00', '0.000'],
+      [10, '1800.00', '630.50', '2264.478'], [11, '399.00', '121.00', '539.641'], [12, '6000.00', '0.00', '0.000'],
     ])
     expect(kg3(p.options.reduce((a: Decimal, o: any) => a.plus(o.avoidsKgPerYear), new Decimal(0)))).toBe('287974.191')
     expect(p.productNote).toBeUndefined()
 
     // One cut, three places, the same kg. The site's year is the answer set's 1,207,256.899 kg.
     const eight = p.options.find((o: any) => o.number === 8)
-    expect([eight.name, eight.row]).toEqual(['Recommendation 8, ITAC code 2.4146', 'TT0355-recommendations.xlsx row 9'])
+    expect([eight.name, eight.row]).toEqual(['Use adjustable frequency drive or multiple speed motors on existing system', 'TT0355-recommendations.xlsx row 9'])
     expect([eight.effect.site.before, eight.effect.site.after, fall(eight.effect.site)]).toEqual(['1207256.899', '1119104.185', '88152.714'])
     expect(fall(eight.effect.forecast)).toBe('88152.714')
     const [prod] = eight.effect.product

@@ -73,18 +73,24 @@ describe('answer 2: the cuts from the two plants\' recommendations files, each a
     const p = ok(await call(ctx, 'GET', `/plan?asOf=${AS_OF}`))
     expect(p.waiting).toEqual([])
     expect(p.options.map((o: any) => [o.number, o.cost, o.savesPerYear, kg(o)])).toEqual([
-      [1, '285.00', '272.30', '977.911'], [2, '480.00', '35295.00', '0.000'], [3, '390.00', '3101.00', '11137.586'],
+      [1, '285.00', '272.30', '977.911'], [2, '480.00', '0.00', '0.000'], [3, '390.00', '3101.00', '11137.586'],
       [4, '10000.00', '1904.00', '6839.435'], [5, '1520.00', '6773.80', '24328.481'], [6, '60.00', '2380.50', '8549.603'],
       [7, '150.00', '697.32', '2504.452'], [8, '80240.00', '24547.00', '88152.714'], [9, '335000.00', '39727.00', '142679.889'],
-      [10, '1800.00', '630.50', '2264.478'], [11, '399.00', '121.00', '539.641'], [12, '6000.00', '2703.00', '0.000'],
+      [10, '1800.00', '630.50', '2264.478'], [11, '399.00', '121.00', '539.641'], [12, '6000.00', '0.00', '0.000'],
     ])
     const all = p.options.reduce((a: Decimal, o: any) => a.plus(o.avoidsKgPerYear), new Decimal(0))
     expect(all.toDecimalPlaces(3).toFixed(3)).toBe('287974.191')
     // Every figure traced: the row it was read from, and the factor each kWh was counted at.
     const eight = p.options.find((o: any) => o.number === 8)
-    expect([eight.name, eight.row, eight.lines[0].trace]).toEqual(['Recommendation 8, ITAC code 2.4146', 'TT0355-recommendations.xlsx row 9', expect.stringMatching(/^327700 kWh x 0\.26900432 kg a kWh \(.*SRVC\)$/)])
-    // R6 is not in the file's Terms: shown as its code, saving dollars and no carbon.
-    expect(p.options.find((o: any) => o.number === 2).lines[0]).toMatchObject({ code: 'R6', quantity: null, saved: '35295', kg: null })
+    expect([eight.name, eight.row, eight.lines[0].trace]).toEqual(['Use adjustable frequency drive or multiple speed motors on existing system', 'TT0355-recommendations.xlsx row 9', expect.stringMatching(/^327700 kWh x 0\.26900432 kg a kWh \(.*SRVC\)$/)])
+    // The label is ITAC's own wording, linked to the page it is from (the answer set's "Decoded 2026-12-03").
+    expect([eight.arc, eight.nameSource]).toEqual(['2.4146', 'https://itac.university/index/arc/2.4146'])
+    expect(p.options.map((o: any) => o.name)).not.toContainEqual(expect.stringMatching(/^ITAC recommendation /))
+    // R6 is one-time revenue or avoided cost: dollars once, never a year, and no carbon.
+    const two = p.options.find((o: any) => o.number === 2)
+    expect(two.lines[0]).toMatchObject({ code: 'R6', words: 'one-time revenue or avoided cost', quantity: null, saved: '35295', kg: null })
+    expect([two.savesPerYear, two.oneTime, two.payback]).toEqual(['0.00', '35295.00', null])
+    expect(p.options.find((o: any) => o.number === 12).oneTime).toBe('2703.00')
   }, 120000)
 
   it('GT1003: ten cuts; cut 2 saves gas as well (210,049.611 kg); cut 9 uses more gas, shown as an increase (87,324.891 kg net); 679,586.679 kg in all', async () => {
@@ -100,8 +106,12 @@ describe('answer 2: the cuts from the two plants\' recommendations files, each a
     ])
     const nine = p.options.find((o: any) => o.number === 9)
     expect(nine.lines.map((l: any) => [l.code, l.saved, new Decimal(l.kg).toDecimalPlaces(3).toFixed(3)])).toEqual([['EC', '126500', '295904.747'], ['E2', '-18926', '-208579.856']])
-    // ITAC's $ saved as given, the R1 cost increases included: cut 5 saves 5,075 - 2,900 a year.
-    expect(p.options.find((o: any) => o.number === 5).savesPerYear).toBe('2175.00')
+    // ITAC's $ saved as given, the R1 personnel cost increases included: cut 5 saves 5,075 - 2,900 a year, cut 7 2,877 - 1,220.
+    const five = p.options.find((o: any) => o.number === 5)
+    expect([five.savesPerYear, five.oneTime, five.lines[1]]).toEqual(['2175.00', null, expect.objectContaining({ code: 'R1', words: 'personnel changes', saved: '-2900', kg: null })])
+    expect(p.options.find((o: any) => o.number === 7).savesPerYear).toBe('1657.00')
+    // Every GT1003 code has ITAC's wording (2.9114 in ITAC's own spelling).
+    expect(p.options.find((o: any) => o.number === 10).name).toBe('Use solar heat to make electricty')
     const all = p.options.reduce((a: Decimal, o: any) => a.plus(o.avoidsKgPerYear), new Decimal(0))
     expect(all.toDecimalPlaces(3).toFixed(3)).toBe('679586.679')
   }, 120000)
