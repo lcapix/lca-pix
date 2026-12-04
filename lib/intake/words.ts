@@ -31,12 +31,19 @@ const ROLE_WORDS: Record<string, string> = {
   resource_2: 'the second resource it saves', conserved_2: 'how much of the second resource it saves a year', saved_2: 'the $ a year it saves on the second resource',
   resource_3: 'the third resource it saves', conserved_3: 'how much of the third resource it saves a year', saved_3: 'the $ a year it saves on the third resource',
   resource_4: 'the fourth resource it saves', conserved_4: 'how much of the fourth resource it saves a year', saved_4: 'the $ a year it saves on the fourth resource',
+  // A parts list's columns (lib/intake/rules.ts proposeRoles).
+  unit_price: 'the price of one', extended_price: 'the line total', group_multiplier: 'how many of the group one product has',
+  reference_designators: 'the reference designators (R1, C3)', manufacturer_part_number: "the maker's part number", url: 'the web link',
+  description: 'the description', group: 'the assembly the line belongs to',
 }
 /**
  * Words a role takes in one kind of table, where the same role means something else there: a production log's quantity
- * is how much was made, never energy used (a bill log's).
+ * is how much was made, a parts list's how many go into one, never energy used (a bill log's).
  */
 const KIND_WORDS: Record<string, Record<string, string>> = {
+  // A parts list's quantity is how many of the part the product takes; an order's is how many were bought.
+  bom: { quantity: 'how many of the part go into one', unit: "the part's unit" },
+  distributor_order: { quantity: 'how many were ordered', unit: 'the unit ordered in' },
   production_log: {
     quantity: 'how much was made', unit: 'the unit it was counted in', start: 'when it was made (or the first day)', end: 'the last day',
     hours: 'the production hours', place: 'where it was made',

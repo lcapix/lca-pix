@@ -21,7 +21,8 @@ import { siteAnswer, siteWhatIf } from './site'
 import { coverageGrid, recordedCosts, recordedFor, ties } from './records'
 import { productCheck, productVerdict, itemVerdicts, type ProductVerdict } from '@/lib/checks/verdict'
 import type { WorkspaceStore } from './store'
-import type { PlanStatus, Workspace, WsFile } from './types'
+import type { PlanStatus, Product, Workspace, WsFile } from './types'
+import type { Model } from '@/lib/model/types'
 import { BooksError } from '@/lib/ledger/books'
 import type { YearTrace } from '@/lib/reports/trace'
 import { packAnswer, type PackReady } from '@/lib/reports/pack'
@@ -69,6 +70,18 @@ export const fileRow = (f: WsFile, names?: Map<string, string>, ws?: Workspace) 
   books: f.books ?? null,
 })
 
+/**
+ * A version's figures as History shows them: the engine's cost and kg CO2e of one as of a day, and (CHK-1, G3-3) a figure
+ * the product's own check holds back as no number with the reason, never 0. A save keeps these too (migrate-281).
+ */
+export function versionFigures(p: Product, model: Model, at: string, recorded: ReturnType<typeof recordedFor>): { cost: string | null; kg: string | null; said?: string } {
+  const res = (() => { try { return evaluate(model, p.itemId, { asOf: at }) } catch { try { const r = model.recipes[model.items[p.itemId].recipeId!]; return evaluate(model, p.itemId, { asOf: r.validFrom ?? at }) } catch { return null } } })()
+  if (!res) return { cost: null, kg: null }
+  const g = productVerdict(res, model, p.name, recorded, p.id)
+  const held = (['cost', 'carbon'] as const).filter((k) => !g.shows[k]).map((k) => g.findings.find((f) => f.verdict === 'fails' && f.withholds?.includes(k))?.said ?? g.figures[k].said)
+  return { cost: g.shows.cost ? res.cost : null, kg: g.shows.carbon ? res.kg : null, ...(held.length ? { said: [...new Set(held)].join(' ') } : {}) }
+}
+
 /** Everything the product page shows: header answer, canvas, the model being edited, versions, explosion. */
 export function productDetail(ws: Workspace, id: string, asOf = today()) {
   const p = productById(ws, id)
@@ -78,16 +91,12 @@ export function productDetail(ws: Workspace, id: string, asOf = today()) {
   const recorded = recordedFor(recordedCosts(ws), p)
   const versions = p.versions.map((v, n) => {
     // S9: every save is kept, but the recipes, prices and factors are dated by the day, so of several saves on one day
-    // only the last can be worked out: an earlier one keeps its number and note and shows no figures, with the reason.
+    // only the last can be worked out again. An earlier one shows the figures kept when it was saved (migrate-281); one
+    // saved before those were kept shows no figures, with the reason.
     const later = p.versions.slice(n + 1).find((x) => x.savedAt.slice(0, 10) === v.savedAt.slice(0, 10))
+    if (later && v.figures) return { version: v.version, savedAt: v.savedAt, note: v.note, cost: v.figures.cost, kg: v.figures.kg, said: `As worked out when it was saved (v${later.version} was saved later the same day).${v.figures.said ? ` ${v.figures.said}` : ''}` }
     if (later) return { version: v.version, savedAt: v.savedAt, note: v.note, cost: null, kg: null, said: `No figures: v${later.version} was saved later the same day, and the recipe, prices and factors are kept one a day, so only that day's last save can be worked out.` }
-    const at = v.asOf ?? asOf
-    const res = (() => { try { return evaluate(v.model, p.itemId, { asOf: at }) } catch { try { const r = v.model.recipes[v.model.items[p.itemId].recipeId!]; return evaluate(v.model, p.itemId, { asOf: r.validFrom ?? at }) } catch { return null } } })()
-    if (!res) return { version: v.version, savedAt: v.savedAt, note: v.note, cost: null, kg: null }
-    // CHK-1 (G3-3) on each version as on the header: a figure its verdict holds back is no number, with the reason, never 0.
-    const g = productVerdict(res, v.model, p.name, recorded, p.id)
-    const held = (['cost', 'carbon'] as const).filter((k) => !g.shows[k]).map((k) => g.findings.find((f) => f.verdict === 'fails' && f.withholds?.includes(k))?.said ?? g.figures[k].said)
-    return { version: v.version, savedAt: v.savedAt, note: v.note, cost: g.shows.cost ? res.cost : null, kg: g.shows.carbon ? res.kg : null, ...(held.length ? { said: [...new Set(held)].join(' ') } : {}) }
+    return { version: v.version, savedAt: v.savedAt, note: v.note, ...versionFigures(p, v.model, v.asOf ?? asOf, recorded) }
   })
   return {
     // What the SAP build said about this product's records (MOD-1: copies counted once, BOMs flagged), for the Recipe tab.
@@ -212,7 +221,8 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
         if (buf) {
           const proposal = JSON.parse(q1.proposed) as { kind: string | null; roles: Record<string, string> }
           const log = proposal.kind === 'utility_bill'
-          const words = readingInWords(toTable(buf, f.name), proposal.roles, log ? 'a log of bills' : String(proposal.kind ?? 'a table').replace(/_/g, ' '), q1.reason, proposal.kind)
+          const readAs: Record<string, string> = { utility_bill: 'a log of bills', bom: 'a parts list', distributor_order: 'an order', production_log: 'a log of production', routing: 'operations (a routing)', recommendations: 'recommended cuts' }
+          const words = readingInWords(toTable(buf, f.name), proposal.roles, readAs[proposal.kind ?? ''] ?? String(proposal.kind ?? 'a table').replace(/_/g, ' '), q1.reason, proposal.kind)
           const roles = log ? BILL_LOG_ROLES : [...new Set(Object.values(proposal.roles).filter(Boolean))]
           reading = { ...words, kind: proposal.kind, roles: proposal.roles, choices: roles.map((role) => ({ role, words: roleWords(role, proposal.kind) })) }
         }

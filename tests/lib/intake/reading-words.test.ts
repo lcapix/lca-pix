@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { intake, type IntakeContext } from '@/lib/intake'
 import { toTable } from '@/lib/intake/table'
-import { readingInWords } from '@/lib/intake/words'
+import { readingInWords, roleWords } from '@/lib/intake/words'
 import { effectWords } from '@/lib/workspace/sql'
 
 const FILE = path.join(process.cwd(), 'tests/fixtures/bills/nycha-electric-bills-holmes-towers-2024.csv')
@@ -67,5 +67,14 @@ describe('what a post changed, in words (INT-1 Effect)', () => {
   it('no grid region: scope 2 not counted yet, and where to set it; water: no carbon', () => {
     expect(effectWords({ ...e, region: null })).toMatch(/Holmes Towers\. Scope 2 is not counted yet: the site has no grid region \(set it on Site, Carbon\)\.$/)
     expect(effectWords({ ...e, service: 'water', unit: 'gal', scope: null, byYear: [] })).toMatch(/1,669,416 gal of water, .* No carbon: water is not counted in scope 1 or 2\.$/)
+  })
+})
+
+describe("a column's words by the kind of file (Stage Z re-run, 2026-12-04)", () => {
+  it("a parts list's quantity is how many go into one, an order's how many were ordered, never a bill's energy used", () => {
+    expect(roleWords('quantity', 'bom')).toBe('how many of the part go into one')
+    expect(roleWords('quantity', 'distributor_order')).toBe('how many were ordered')
+    expect(roleWords('quantity', 'utility_bill')).toBe('energy used')
+    expect(roleWords('unit_price', 'bom')).toBe('the price of one')
   })
 })

@@ -45,6 +45,11 @@ async function serve(request: NextRequest, method: ApiRequest['method'], params:
         try { req.body = text ? JSON.parse(text) : {} } catch { return bad('Invalid JSON body') }
       }
     }
+    // Whether SAP is connected (its address and read-only user are among the secrets): Records shows the pull only then.
+    // Says yes or no, never the address or the user.
+    if (method === 'GET' && path[0] === 'connect' && path[1] === 'sap' && path.length === 2) {
+      return NextResponse.json({ connected: sapConnectionFromEnv() !== null })
+    }
     // Pull from SAP (plan 08 P3b): read-only, with the company's own communication user from its secrets. The pull runs
     // before any transaction; each document it gets is then dropped as a file, as an extract would be, in one transaction.
     if (method === 'POST' && path[0] === 'connect' && path[1] === 'sap' && path.length === 2) {

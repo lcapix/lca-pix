@@ -181,7 +181,8 @@ export function Tabs<T extends string>({
             onKeyDown={(e) => move(e, i)}
           >
             {t.label}
-            {t.badge}
+            {/* A count passed as a number is a small chip after a space ("History 3", never "History3"). */}
+            {typeof t.badge === 'number' || typeof t.badge === 'string' ? <>{' '}<span className="ds-count ds-tab-count">{t.badge}</span></> : t.badge}
           </button>
         ))}
       </div>

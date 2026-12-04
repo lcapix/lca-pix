@@ -44,6 +44,11 @@ export interface ProductVersion {
    * saves on one day only the last can be worked out (S9 keeps each save; the earlier ones keep their number and note).
    */
   asOf?: string
+  /**
+   * The figures as worked out when the version was saved (migrate-281): a save that a later save the same day covers can
+   * no longer be worked out again, so History shows these. A figure the product's check held back is null, with why.
+   */
+  figures?: { cost: string | null; kg: string | null; said?: string }
 }
 
 export interface SiteShare {

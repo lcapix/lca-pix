@@ -39,7 +39,8 @@ import { SERVICE_KINDS } from '@/lib/ledger/sites'
 import { seedSite } from '@/lib/ledger/sites'
 import { OPEN_START } from '@/lib/model/store'
 import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
-import { handle, type ApiRequest, type ApiResponse, type BooksHooks } from './api'
+import { handle, versionFigures, type ApiRequest, type ApiResponse, type BooksHooks } from './api'
+import { recordedCosts, recordedFor } from './records'
 import { fileState, lineCount, linesLoaded, WorkspaceError, withoutLines } from './files'
 import { importItac, superIdOf } from './itac-import'
 import { listInitiatives } from '@/lib/projects/initiatives'
@@ -478,7 +479,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   // Products: their own models, versions, drafts, positions, files and answers.
   const products: Product[] = []
   const prows = await q(conn, `SELECT p.*, s.item_key FROM products p JOIN stock_items s ON s.item_id = p.item_id AND s.org_id = p.org_id WHERE p.org_id = ? ORDER BY p.created_at, p.item_id`, [orgId])
-  const versions = await q(conn, `SELECT item_id, version_no, saved_on::text AS saved_on, note, saved_at FROM product_versions WHERE org_id = ? ORDER BY item_id, version_no`, [orgId])
+  const versions = await q(conn, `SELECT item_id, version_no, saved_on::text AS saved_on, note, saved_at, cost::text AS cost, kg_co2e::text AS kg, figures_said, figures_kept FROM product_versions WHERE org_id = ? ORDER BY item_id, version_no`, [orgId])
   const drafts = await q(conn, `SELECT scenario_id, item_id FROM scenarios WHERE org_id = ? AND item_id IS NOT NULL`, [orgId])
   const changes = await q(conn, `SELECT c.*, c.valid_from::text AS vf, c.valid_to::text AS vt FROM scenario_changes c JOIN scenarios s ON s.scenario_id = c.scenario_id AND s.org_id = c.org_id WHERE c.org_id = ? AND s.item_id IS NOT NULL ORDER BY c.scenario_id, c.seq`, [orgId])
   const positions = await q(conn, `SELECT item_id, node_key, x, y FROM product_positions WHERE org_id = ?`, [orgId])
@@ -495,7 +496,9 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
       versions: vs.map((v, n): ProductVersion => {
         const last = n === vs.length - 1
         const model = last || opts.history !== key ? latest.model : productModel(key, items, recipes, v.saved_on).model
-        return { version: Number(v.version_no), savedAt: iso(v.saved_at), note: v.note, model, ...(last ? {} : { asOf: v.saved_on }) }
+        // migrate-281: the figures kept when it was saved (none for saves before it).
+        const figures = v.figures_kept ? { cost: v.cost ?? null, kg: v.kg ?? null, ...(v.figures_said ? { said: String(v.figures_said) } : {}) } : null
+        return { version: Number(v.version_no), savedAt: iso(v.saved_at), note: v.note, model, ...(last ? {} : { asOf: v.saved_on }), ...(figures ? { figures } : {}) }
       }),
       draft: scenario ? changes.filter((c) => Number(c.scenario_id) === Number(scenario.scenario_id)).map((c) => changeOf(c, library)) : [],
       positions: Object.fromEntries(positions.filter((x) => Number(x.item_id) === itemId).map((x) => [x.node_key, { x: Number(x.x), y: Number(x.y) }])),
@@ -1095,7 +1098,14 @@ async function writePositions(conn: Conn, orgId: number, itemId: number, before:
   for (const node of Object.keys(before)) if (!(node in after)) await conn.query(`DELETE FROM product_positions WHERE org_id = ? AND item_id = ? AND node_key = ?`, [orgId, itemId, node])
 }
 
-async function createProduct(conn: Conn, orgId: number, userId: number, p: Product, meta: Meta) {
+/** A save's figures as worked out now (migrate-281), so a later save the same day does not lose them. */
+const keptFigures = (ws: Workspace, p: Product, v: ProductVersion) => {
+  try { return versionFigures(p, v.model, v.savedAt.slice(0, 10), recordedFor(recordedCosts(ws), p)) } catch { return null }
+}
+const VERSION_INSERT = `INSERT INTO product_versions (org_id, item_id, version_no, saved_on, note, saved_by, saved_at, cost, kg_co2e, figures_said, figures_kept) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const figureCols = (f: ReturnType<typeof keptFigures>) => (f ? [f.cost, f.kg, f.said ? f.said.slice(0, 2000) : null, true] : [null, null, null, false])
+
+async function createProduct(conn: Conn, orgId: number, userId: number, p: Product, meta: Meta, ws: Workspace) {
   const last = p.versions[p.versions.length - 1]
   const day = last.savedAt.slice(0, 10)
   const ids = await writeModel(conn, orgId, p.id, p.itemId, last.model, day, null, meta)
@@ -1106,8 +1116,8 @@ async function createProduct(conn: Conn, orgId: number, userId: number, p: Produ
     [itemId, orgId, p.id.slice(0, 60), p.name.slice(0, 200), p.unitsPerYear ?? null, p.revision ?? 0, userId],
   )
   for (const v of p.versions) {
-    await conn.query(`INSERT INTO product_versions (org_id, item_id, version_no, saved_on, note, saved_by, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, [
-      orgId, itemId, v.version, v.savedAt.slice(0, 10), (v.note || 'saved').slice(0, 1000), userId, v.savedAt,
+    await conn.query(VERSION_INSERT, [
+      orgId, itemId, v.version, v.savedAt.slice(0, 10), (v.note || 'saved').slice(0, 1000), userId, v.savedAt, ...figureCols(keptFigures(ws, p, v)),
     ])
   }
   let seq = 0
@@ -1121,7 +1131,7 @@ async function createProduct(conn: Conn, orgId: number, userId: number, p: Produ
   await writePositions(conn, orgId, itemId, {}, p.positions)
 }
 
-async function updateProduct(conn: Conn, orgId: number, userId: number, b: Product, a: Product, pm: ProductMeta, meta: Meta) {
+async function updateProduct(conn: Conn, orgId: number, userId: number, b: Product, a: Product, pm: ProductMeta, meta: Meta, ws: Workspace) {
   if (same(b, a)) return
   // A card moved on the canvas is where it sits, not a change to the product: no revision, so nobody's edit is refused.
   if (same({ ...b, positions: null }, { ...a, positions: null })) return writePositions(conn, orgId, pm.itemId, b.positions, a.positions)
@@ -1137,8 +1147,8 @@ async function updateProduct(conn: Conn, orgId: number, userId: number, b: Produ
     if (!same(bl.model, al.model)) await writeModel(conn, orgId, a.id, a.itemId, al.model, day, pm, meta)
     // S9: every save is a new row with the next number and its own note; none replaces another (a save that kept the
     // number would be refused by the version number's own unique rule).
-    await conn.query(`INSERT INTO product_versions (org_id, item_id, version_no, saved_on, note, saved_by, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, [
-      orgId, pm.itemId, al.version, day, (al.note || 'saved').slice(0, 1000), userId, al.savedAt,
+    await conn.query(VERSION_INSERT, [
+      orgId, pm.itemId, al.version, day, (al.note || 'saved').slice(0, 1000), userId, al.savedAt, ...figureCols(keptFigures(ws, a, al)),
     ])
   }
   if (!same(b.draft, a.draft)) await writeDraft(conn, orgId, userId, a, pm)
@@ -1379,8 +1389,8 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
   for (const p of after.products) {
     const b = before.products.find((x) => x.id === p.id)
     const pm = meta.products.get(p.id)
-    if (!b || !pm) await createProduct(conn, orgId, userId, p, meta)
-    else await updateProduct(conn, orgId, userId, b, p, pm, meta)
+    if (!b || !pm) await createProduct(conn, orgId, userId, p, meta, after)
+    else await updateProduct(conn, orgId, userId, b, p, pm, meta, after)
   }
 
   // S6: each shared row changed by this request, written once.

@@ -74,6 +74,9 @@ export default function RecordsPage() {
   // arrives as a file, read as a dropped extract would be.
   // Orders grow without end: they come from a date (12 months back unless the person picks another); master data whole.
   const [pulled, setPulled] = useState<string | null>(null)
+  // The pull shows only when SAP is connected; a company with no SAP never sees it (it drops SAP extracts like any file).
+  const [sap, setSap] = useState(false)
+  useEffect(() => { apiRequest('/api/w/connect/sap').then((r) => r.json()).then((j) => setSap(j.connected === true)).catch(() => setSap(false)) }, [])
   const [ordersFrom, setOrdersFrom] = useState(() => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toISOString().slice(0, 10) })
   const pullSap = async () => {
     setBusy(true); setPulled(null)
@@ -93,10 +96,10 @@ export default function RecordsPage() {
   const waiting = files.filter((f) => (f.stage ?? f.state) === 'needs you').length
   return (
     <>
-      <Question q="What records do we have, and what do they need from you?" actions={<span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+      <Question q="What records do we have, and what do they need from you?" actions={sap ? <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <label style={{ fontSize: 13 }}>SAP orders planned from <input className="ds-input" type="date" value={ordersFrom} onChange={(e) => setOrdersFrom(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} /></label>
         <Button busy={busy} onClick={pullSap}>Pull from SAP</Button>
-      </span>}>
+      </span> : undefined}>
         <span style={{ fontSize: 18, fontWeight: 600 }}>{files.length} file{files.length === 1 ? '' : 's'}; {waiting ? `${waiting} need${waiting === 1 ? 's' : ''} you` : 'nothing waiting on you'}</span>
       </Question>
       <Pad>
@@ -117,7 +120,7 @@ export default function RecordsPage() {
             ...refused.map((x) => [x.name, '', <Stage key="s" stage="refused" said={x.why} />, 'not kept', '', <Button key="o" size="small" onClick={() => setRefused(refused.filter((y) => y !== x))}>Dismiss</Button>]),
             ...files.map((f) => [
               f.name, kindWords(f.kind), <Stage key="s" stage={f.stage ?? f.state} said={f.stageSaid} />,
-              f.lines ? `${Number(f.lines).toLocaleString('en-US')} line${f.lines === 1 ? '' : 's'}` : f.kind === 'workbook' ? 'read as its tabs, below' : 'nothing read', f.usedBy.join(', ') || (f.stage === 'in the numbers' && f.books ? 'Site' : 'nothing yet'),
+              f.lines ? `${Number(f.lines).toLocaleString('en-US')} line${f.lines === 1 ? '' : 's'}` : f.values ? `${Number(f.values).toLocaleString('en-US')} value${f.values === 1 ? '' : 's'}` : f.kind === 'workbook' ? 'read as its tabs, below' : 'nothing read', f.usedBy.join(', ') || (f.stage === 'in the numbers' && f.books ? 'Site' : 'nothing yet'),
               <Button key="o" size="small" onClick={() => setOpen(open === f.id ? null : f.id)}>{open === f.id ? 'Close' : (f.stage ?? f.state) === 'needs you' ? 'Answer' : f.stage === 'ready' ? 'Go on' : 'Open'}</Button>,
             ]),
           ]}

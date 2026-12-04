@@ -140,16 +140,16 @@ describe('happy path 2: the bracket built in the editor from the Library, then c
     expect([s.versions.length, s.product.draft.length, r(s.answer.saved.kg, 3)]).toEqual([3, 0, '2.004'])
     expect(s.model.items.steel.factors[0].source.label).toContain('worldsteel')
     // History, read back from the rows: three saves on one day, each with its number and note. The recipe, prices and
-    // factors are kept one a day, so only the day's last save has figures; the two before it say why they have none.
+    // factors are kept one a day, so the two earlier saves show the figures kept when each was saved (migrate-281), and
+    // say so; the day's last is worked out as before.
     const hist = ok(await call(ctx, 'GET', `/products/${id}`)).versions
-    expect(hist.map((x: any) => [x.version, x.note, x.cost === null, x.kg === null])).toEqual([
-      [1, 'started blank', true, true], [2, 'built from the bracket study', true, true], [3, 'add 0.05 kg of Steel sheet, 2 mm cold-rolled', false, false],
-    ])
-    expect([hist[0].said, hist[1].said]).toEqual([
-      "No figures: v2 was saved later the same day, and the recipe, prices and factors are kept one a day, so only that day's last save can be worked out.",
-      "No figures: v3 was saved later the same day, and the recipe, prices and factors are kept one a day, so only that day's last save can be worked out.",
-    ])
-    expect(r(hist[2].kg, 3)).toBe('2.004')
+    expect(hist.map((x: any) => [x.version, x.note])).toEqual([[1, 'started blank'], [2, 'built from the bracket study'], [3, 'add 0.05 kg of Steel sheet, 2 mm cold-rolled']])
+    expect([r(hist[1].cost, 4), r(hist[1].kg, 3), r(hist[2].kg, 3)]).toEqual(['2.5367', '1.908', '2.004'])
+    expect(hist[0].said).toMatch(/^As worked out when it was saved \(v2 was saved later the same day\)\./)
+    expect(hist[1].said).toBe('As worked out when it was saved (v3 was saved later the same day).')
+    // The figures are kept on the version's own row.
+    const kept = await query(ctx, `SELECT version_no, cost::text AS cost, kg_co2e::text AS kg, figures_kept FROM product_versions WHERE org_id = ? ORDER BY version_no`, [ctx.orgId])
+    expect(kept.map((k: any) => [Number(k.version_no), Boolean(k.figures_kept), k.cost == null ? null : r(k.cost, 4)])).toEqual([[1, true, '0.0000'], [2, true, '2.5367'], [3, true, r(s.answer.saved.cost, 4)]])
   }, 300000)
 })
 

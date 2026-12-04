@@ -18,6 +18,16 @@ const SITE = 'Whole site'
 const stated = (ws: Workspace, kind: string): WsFile[] => ws.files.filter((f) => f.result.status === 'stated' && f.result.kind.value === kind && fileState(f) === 'stated')
 const month = (v: unknown) => { const m = /^(\d{4})-(\d{2})/.exec(String(v ?? '')); return m ? `${m[1]}-${m[2]}` : null }
 const DATE_KEYS = ['issue_date', 'invoice_date', 'period_start', 'period_end', 'statement_date', 'shipped_date']
+/** A bill longer than this many days is not a month's bill: a year's total (the ITAC record, a yearly log) has no months. */
+const MONTHLY_DAYS = 35
+const isoDay = (v: unknown) => (/^\d{4}-\d{2}-\d{2}/.test(String(v ?? '')) ? String(v).slice(0, 10) : null)
+const spanDays = (a: string, b: string) => Math.round((Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10)) - Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10))) / -86400000) + 1
+/** Every month a period touches, first to last ("2024-01" to "2024-12"). */
+const monthsOf = (a: string, b: string) => {
+  const out: string[] = []
+  for (let y = +a.slice(0, 4), m = +a.slice(5, 7); y < +b.slice(0, 4) || (y === +b.slice(0, 4) && m <= +b.slice(5, 7)); m === 12 ? (y++, m = 1) : m++) out.push(`${y}-${String(m).padStart(2, '0')}`)
+  return out
+}
 
 interface Order { product: string; quantity: number; month: string | null; ref: string; file: string }
 interface Log { centre: string; minutes: number; productive: boolean; loss: string; month: string | null; workOrder: string | null; ref: string; file: string }
@@ -83,10 +93,36 @@ export function coverageGrid(ws: Workspace) {
     for (let k = 1; k <= 12; k++) { const m = `${fy}-${String(k).padStart(2, '0')}`; annual.add(m); put(SITE, m, `energy: FY${fy} total only`) }
   }
   const monthlyEnergy = new Set<string>()
+  // A line whose service period runs longer than a month (a year's total) is in every month it covers, said to be a
+  // total only, and those months still miss energy by month: it is never filed under the month it starts in.
+  const totalOnly = new Set<string>()
   for (const kind of ['utility_bill', 'invoice', 'credit_note', 'waste_manifest']) for (const f of stated(ws, kind)) {
     const ms = new Set(DATE_KEYS.map((k) => month(f.result.read.values[k])).filter(Boolean) as string[])
-    for (const l of f.result.read.lines) for (const k of ['start', 'date', 'period_start']) { const m = month(l.fields[k]); if (m) ms.add(m) }
+    const long = new Map<string, Set<string>>()
+    for (const l of f.result.read.lines) {
+      const a = isoDay(l.fields.period_start ?? l.fields.start), b = isoDay(l.fields.period_end ?? l.fields.end)
+      if (a && b && spanDays(a, b) > MONTHLY_DAYS) { for (const m of monthsOf(a, b)) long.set(m, new Set([...(long.get(m) ?? []), `${a} to ${b}`])); continue }
+      for (const k of ['start', 'date', 'period_start']) { const m = month(l.fields[k]); if (m) ms.add(m) }
+    }
+    if (long.size) for (const k of ['period_start', 'period_end']) { const m = month(f.result.read.values[k]); if (m && long.has(m)) ms.delete(m) }
     for (const m of ms) { put(SITE, m, `${kind.replace('_', ' ')}: ${f.name}`); if (kind === 'utility_bill') monthlyEnergy.add(m) }
+    for (const [m, spans] of long) {
+      put(SITE, m, `${kind.replace('_', ' ')}: ${f.name}, ${[...spans].join(', ')}, total only`)
+      if (kind === 'utility_bill') { annual.add(m); totalOnly.add(m) }
+    }
+  }
+  // The same for bills in the books that no dropped bill file gave (the ITAC record's year, posted as the year's bills):
+  // one entry a month for the bills that share a period, by service.
+  if (fromBills) {
+    const spans = new Map<string, Set<string>>()
+    for (const b of ws.site.periodBills!) if (b.start && b.end && spanDays(b.start, b.end) > MONTHLY_DAYS) {
+      const k = `${b.start} to ${b.end}`
+      spans.set(k, new Set([...(spans.get(k) ?? []), ((w) => (w === w.toUpperCase() ? w : w.toLowerCase()))(SERVICE_WORDS[b.service] ?? b.service)]))
+    }
+    for (const [k, services] of spans) for (const m of monthsOf(k.slice(0, 10), k.slice(-10))) {
+      annual.add(m)
+      if (!totalOnly.has(m)) put(SITE, m, `energy: the ${[...services].join(', ')} bills for ${k}, total only`)
+    }
   }
   // Orders by product, centre and month (UI-4): "214 orders of MZ-FG-C990 (2,140 made)", not a line per order; the
   // orders whose product cannot be counted yet say why once, for the product.
@@ -117,7 +153,7 @@ export function coverageGrid(ws: Workspace) {
   if (fromBills) for (const d of siteCheck(ws).days) for (const [i, g] of d.gapRanges.entries()) {
     gaps.push({ centre: SITE, month: `${d.gaps[i]} ${g.from.slice(0, 4)}`, what: `${SERVICE_WORDS[d.service] ?? d.service} bills`, blocks: 'those days in the month-by-month view, the site\'s year and its carbon', fix: g.after && g.before ? 'the bill between the two the books hold' : g.after ? 'the next bill' : 'the bill before the first the books hold' })
   }
-  if (!rec && !monthlyEnergy.size) gaps.push({ centre: SITE, month: null, what: 'energy', blocks: 'scope 1 and 2, the site\'s cost, the plan and the forecast', fix: 'the DOE ITAC workbook (and which plant), or the utility bills' })
+  if (!rec && !monthlyEnergy.size && !annual.size) gaps.push({ centre: SITE, month: null, what: 'energy', blocks: 'scope 1 and 2, the site\'s cost, the plan and the forecast', fix: 'the DOE ITAC workbook (and which plant), or the utility bills' })
   for (const c of centres) {
     if (c === SITE) continue
     const row = cells.get(c)

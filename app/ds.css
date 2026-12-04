@@ -163,6 +163,7 @@
   background: var(--ds-green-wash); color: var(--ds-green-ink);
 }
 .ds-count--plain { background: none; color: var(--ds-text-3); padding: 0; }
+.ds-tab-count { margin-left: 4px; font-size: 11px; line-height: 16px; }
 .ds-switcher-card {
   display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
   background: #fff; border: 1px solid var(--ds-line); border-radius: 12px; padding: 10px 12px;
