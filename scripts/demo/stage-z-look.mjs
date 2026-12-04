@@ -136,7 +136,7 @@ try {
     await go('/w/records')
     await openFile('parts_list.csv')
     await center(page.locator('[data-testid=reading-step]'))
-    await say('It shows how it read each column, for the person to check once.', 'Each column beside its value on the first row. One wording slip on this screen: the quantity column is read right, but labelled "energy used".', 6500, false, 'parts-reading')
+    await say('It shows how it read each column, for the person to check once.', 'Each column beside its value on the first row: "# req in assy" is read as how many of the part go into one, "cost pp" as the price of one.', 6500, false, 'parts-reading')
     await page.getByRole('button', { name: 'Confirm the reading' }).click()
     await settle(1500)
     await center(panel().getByText(/sold in packs/))
@@ -414,10 +414,15 @@ try {
     const cov = page.locator('[data-testid=coverage]')
     if (await cov.count()) {
       await center(cov)
-      // Quote what the section says on this run rather than describe it.
-      const covText = (await cov.innerText()).replace(/\s+/g, ' ').replace(/^Which records do we have for each centre and month, and what is missing\?\s*/, '').trim()
-      log.notes.push('coverage says: ' + covText.slice(0, 300))
-      await say('It checks which records it has for each centre and month, and names what is missing.', `On this run it says: "${covText.slice(0, 140)}"`, 7000, false, 'coverage')
+      // The caption is the section's own answer, read from the app on this run: the months it has and each gap.
+      const covered = await api('/coverage')
+      step('coverage', { coverage: covered })
+      const g = covered?.gaps?.[0]
+      const months = covered?.months ?? []
+      const cell = months.length ? covered.rows?.find((r) => r.cells?.[months[0]]?.length)?.cells[months[0]][0] : null
+      await say('It checks which records it has for each centre and month, and names what is missing.',
+        `${cell ? `${months[0]} to ${months[months.length - 1]}, each month: "${cell}". ` : ''}${g ? `Missing: ${g.what}. It blocks ${g.blocks}; ${g.fix} would fill it.` : 'Nothing is missing for the records dropped.'}`,
+        8500, false, 'coverage')
     }
     const tl = page.locator('[data-testid=ties]')
     if (await tl.count()) {
