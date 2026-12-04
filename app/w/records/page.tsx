@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { apiRequest } from '@/lib/api-client'
 import { Button } from '@/components/lcapix/ds'
-import { Field, Num, Pad, Panel, Problem, Question, Table, useWs, useWsChanged, ws } from '@/components/lcapix/workspace/ws'
+import { Field, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { roleWords } from '@/lib/intake/words'
 
 /** What each kind of record is, in words (UI-3). */
@@ -94,15 +94,15 @@ export default function RecordsPage() {
   }
   const files: any[] = data?.files ?? []
   const waiting = files.filter((f) => (f.stage ?? f.state) === 'needs you').length
+  const count = `${files.length} file${files.length === 1 ? '' : 's'}; ${waiting ? `${waiting} need${waiting === 1 ? 's' : ''} you` : 'nothing waiting on you'}`
   return (
     <>
       <Question q="What records do we have, and what do they need from you?" actions={sap ? <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <label style={{ fontSize: 13 }}>SAP orders planned from <input className="ds-input" type="date" value={ordersFrom} onChange={(e) => setOrdersFrom(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} /></label>
         <Button busy={busy} onClick={pullSap}>Pull from SAP</Button>
-      </span> : undefined}>
-        <span style={{ fontSize: 18, fontWeight: 600 }}>{files.length} file{files.length === 1 ? '' : 's'}; {waiting ? `${waiting} need${waiting === 1 ? 's' : ''} you` : 'nothing waiting on you'}</span>
-      </Question>
-      <Pad>
+      </span> : undefined} />
+      <div className="v2-body v2-body--xl">
+      <div className="v2-col">
         <label
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); drop(e.dataTransfer.files) }}
@@ -113,26 +113,66 @@ export default function RecordsPage() {
         </label>
         <Problem error={error} onClose={() => setError(null)} />
         {pulled ? <p role="status" style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{pulled}</p> : null}
-        <Panel id="records-files">
+        <section className="ds-card ds-sec rec-files" data-testid="records-files">
+        <div className="ds-sec-head"><h2 className="ds-sec-title">{count}</h2></div>
+        <div className="ds-sec-body ds-sec-body--flush">
         <Table
-          head={['File', 'Read as', 'State', 'Read', 'Used by', '']}
+          head={['File', 'State', '']}
           rows={[
-            ...refused.map((x) => [x.name, '', <Stage key="s" stage="refused" said={x.why} />, 'not kept', '', <Button key="o" size="small" onClick={() => setRefused(refused.filter((y) => y !== x))}>Dismiss</Button>]),
+            ...refused.map((x) => [<FileName key="n" name={x.name} under="not kept" />, <Stage key="s" stage="refused" said={x.why} />, <Button key="o" size="small" onClick={() => setRefused(refused.filter((y) => y !== x))}>Dismiss</Button>]),
+            // The designs' list: the file's name, and under it what it was read as, how much was read and what uses it
+            // (the columns the list had, in one line); its state beside it; its one button at the end.
             ...files.map((f) => [
-              f.name, kindWords(f.kind), <Stage key="s" stage={f.stage ?? f.state} said={f.stageSaid} />,
-              f.lines ? `${Number(f.lines).toLocaleString('en-US')} line${f.lines === 1 ? '' : 's'}` : f.values ? `${Number(f.values).toLocaleString('en-US')} value${f.values === 1 ? '' : 's'}` : f.kind === 'workbook' ? 'read as its tabs, below' : 'nothing read', f.usedBy.join(', ') || (f.stage === 'in the numbers' && f.books ? 'Site' : 'nothing yet'),
+              <FileName key="n" name={f.name} under={[
+                kindWords(f.kind),
+                f.lines ? `${Number(f.lines).toLocaleString('en-US')} line${f.lines === 1 ? '' : 's'}` : f.values ? `${Number(f.values).toLocaleString('en-US')} value${f.values === 1 ? '' : 's'}` : f.kind === 'workbook' ? 'read as its tabs, below' : 'nothing read',
+                `used by ${f.usedBy.join(', ') || (f.stage === 'in the numbers' && f.books ? 'Site' : 'nothing yet')}`,
+              ].join(' · ')} />,
+              <Stage key="s" stage={f.stage ?? f.state} said={f.stageSaid} />,
               <Button key="o" size="small" onClick={() => setOpen(open === f.id ? null : f.id)}>{open === f.id ? 'Close' : (f.stage ?? f.state) === 'needs you' ? 'Answer' : f.stage === 'ready' ? 'Go on' : 'Open'}</Button>,
             ]),
           ]}
           empty="No files yet. Drop the first one above."
         />
-        </Panel>
-        {open && record && <p role="note" style={{ fontSize: 13, margin: '16px 0 0' }}>The record the source names: <span className="ds-mono">{record}</span></p>}
-        {open && <FilePanel id={open} onDone={reload} key={open} />}
-        <Coverage key={`c${files.length}${waiting}`} />
-        <Ties key={`t${files.length}${waiting}`} />
-      </Pad>
+        </div>
+        </section>
+      </div>
+      <div className="v2-col">
+        {open ? (<>
+          {record && <p role="note" className="rec-record">The record the source names: <span className="ds-mono">{record}</span></p>}
+          <FilePanel id={open} onDone={reload} key={open} />
+        </>) : (
+          <div className="insp rec-pane-empty">
+            <div className="insp-empty">
+              <FileIcon />
+              <p className="insp-empty-title">Pick a file</p>
+              <p className="insp-empty-line">Its reading opens here: what it read, and where, row by row.</p>
+            </div>
+          </div>
+        )}
+      </div>
+      </div>
     </>
+  )
+}
+
+/** A file in the list: its name as dropped (a workbook's tab under the workbook), and the line under it. */
+function FileName({ name, under }: { name: string; under: string }) {
+  const at = name.lastIndexOf(' › ')
+  return (
+    <span className={at > 0 ? 'rec-name rec-name--tab' : 'rec-name'}>
+      {at > 0 ? <><span className="rec-name-of">{name.slice(0, at)} ›</span><span className="rec-name-main">{name.slice(at + 3)}</span></> : <span className="rec-name-main">{name}</span>}
+      <span className="rec-name-under">{under}</span>
+    </span>
+  )
+}
+
+/** The empty pane's mark: a page with its corner turned (the designs' file icon). */
+function FileIcon({ size = 34 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" />
+    </svg>
   )
 }
 
@@ -172,10 +212,19 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
   const log = data.reading?.kind === 'utility_bill' || !!r.read.values?.bill_log
   const step = columnsQ ? 1 : data.file.books ? 4 : 2
   const others = r.asked.filter((q: any) => q.code !== 'confirm_columns' || !data.reading)
+  // A tab of a workbook is named "workbook › tab": the workbook over the tab's name, as the designs' pane heads it.
+  const at = String(data.file.name).lastIndexOf(' › ')
   return (
-    <div className="ds-card ds-card-pad ds-headed" data-testid="file-panel">
-      <h2 className="ds-sec-title ds-headed-title">{data.file.name}</h2>
-      <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 12px' }}>
+    <div className="insp" data-testid="file-panel">
+      <div className="insp-head">
+        <span className="insp-dot"><FileIcon size={18} /></span>
+        <div style={{ minWidth: 0 }}>
+          {at > 0 ? <div className="insp-kind">{String(data.file.name).slice(0, at)} ›</div> : null}
+          <h2 className="insp-title">{at > 0 ? String(data.file.name).slice(at + 3) : data.file.name}</h2>
+        </div>
+      </div>
+      <div className="insp-body">
+      <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>
         <Stage stage={data.file.stage ?? data.file.state} /> Read as {log ? 'a log of bills' : kindWords(r.kind.value)}{data.file.stageSaid ? `: ${data.file.stageSaid}` : ''}. {r.message}
       </p>
       {log && <Steps at={step} />}
@@ -213,6 +262,7 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
       {data.file.books?.waiting ? <WhichItem documentId={Number(String(id).replace(/^d/, ''))} onDone={() => { reload(); onDone() }} /> : null}
       {!r.asked.length && !log && <ReadingTable r={r} />}
       {!r.asked.length && log && <details style={{ marginTop: 8 }}><summary style={{ fontSize: 13, cursor: 'pointer' }}>The bills as read, row by row</summary><ReadingTable r={r} /></details>}
+      </div>
     </div>
   )
 }
@@ -421,43 +471,5 @@ function ReadingTable({ r }: { r: any }) {
       )}
       {r.read.lines.length > 50 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{r.read.lines.length - 50} more lines.</p>}
     </>
-  )
-}
-
-/** S6: which records cover each centre and month, and each gap with what it blocks and what fills it. */
-function Coverage() {
-  const { data, reload } = useWs<any>('/coverage')
-  useWsChanged(reload)
-  if (!data) return null
-  return (
-    <section className="ds-card ds-sec ds-bsec" data-testid="coverage">
-      <div className="ds-sec-head"><h2 className="ds-sec-title">{data.question}</h2></div>
-      <div className="ds-sec-body">
-      {data.months.length ? (
-        <Table head={['Centre', ...data.months]} rows={data.rows.map((r: any) => [r.centre, ...data.months.map((m: string) => r.cells[m].length ? <span key={m} style={{ fontSize: 12 }}>{r.cells[m].join('; ')}</span> : <span key={m} style={{ color: 'var(--ds-rust, #a0522d)', fontSize: 12 }}>nothing</span>)])} />
-      ) : <p style={{ fontSize: 13 }}>No dated records yet.</p>}
-      <Table head={['Missing', 'Where', 'Blocks', 'What fills it']} rows={data.gaps.map((g: any) => [g.what, `${g.centre}${g.month ? `, ${g.month}` : ''}`, g.blocks, g.fix])} empty="Nothing missing for the records dropped." />
-      </div>
-    </section>
-  )
-}
-
-/** R2: the model against what was paid and metered, by item, by centre and for the plant, with what is not explained. */
-function Ties() {
-  const { data } = useWs<any>('/ties')
-  if (!data) return null
-  return (
-    <section className="ds-card ds-sec ds-bsec" data-testid="ties">
-      <div className="ds-sec-head"><h2 className="ds-sec-title">{data.question}</h2></div>
-      <div className="ds-sec-body">
-      <h3 className="ds-sub-title">Whole plant</h3>
-      <Table head={['', 'Records $', 'Model $', 'Not explained $', 'How']} rows={data.plant.map((p: any) => [p.what, <Num key="r" v={p.records} dp={2} />, <Num key="m" v={p.model} dp={2} />, <Num key="n" v={p.notExplained} dp={2} />, p.basis])} empty="No plant-wide records to tie yet." />
-      <h3 className="ds-sub-title">By centre</h3>
-      <Table head={['Centre', '$/h', 'Model min', 'Logged min', 'Lost min', 'Model $', 'Logged $', 'Not explained']} rows={data.centres.map((c: any) => [c.centre, c.ratePerHour ?? 'no rate', <Num key="mm" v={c.modelMinutes} />, c.loggedMinutes == null ? 'no log' : <Num key="lm" v={c.loggedMinutes} />, <Num key="xm" v={c.lostMinutes} />, <Num key="m" v={c.model} dp={2} />, <Num key="l" v={c.logged} dp={2} />, c.notExplained == null ? 'no log' : <span key="n"><Num v={c.notExplained} unit="$" dp={2} /> (<Num v={c.notExplainedMinutes} /> min)</span>])} empty="No centre time to tie: drop the work centres, the done manufacturing orders and the centres' time logs." />
-      <h3 className="ds-sub-title">By item</h3>
-      <Table head={['Item', 'Model $ each', 'Recorded $ each', 'Not explained $', 'How']} rows={data.items.map((i: any) => [i.item, <Num key="m" v={i.model} dp={4} />, i.recorded == null ? 'no record' : <Num key="r" v={i.recorded} dp={4} />, i.notExplained == null ? '' : <Num key="n" v={i.notExplained} dp={4} />, i.basis])} empty="No products yet." />
-      {data.notes.map((n: string) => <p key={n} style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{n}</p>)}
-      </div>
-    </section>
   )
 }

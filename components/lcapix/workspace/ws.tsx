@@ -6,13 +6,14 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { createContext, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AuthGuard } from '@/components/auth-guard'
 import { apiRequest } from '@/lib/api-client'
 import { PixelMark, ShellIcon } from '@/components/lcapix/shell/shell-icons'
 import { PlaceTabs, placeLabel, screenOf } from './places'
 import { PeriodBar, PeriodContext, type Period } from './period'
 import { SiteFirst, type SiteFacility } from './site-first'
+import { HeadParts, HeadSlotsContext } from './head-slots'
 
 // Calls go through the app's client: it sends the sign-in and, on a 401, ends the session and goes to the sign-in page.
 async function read(res: Response) {
@@ -66,15 +67,17 @@ export const BooksContext = createContext<string | null>(null)
 // V1's look (research/v2/redesign/v1-look/LOOK-PORT.md): each place has a tile with its icon, tinted as V1 tints them.
 // The words, links and order are V2's own.
 type Place = { href: string; label: string; icon: string; tint: string }
-const PLACES: Place[] = [
-  { href: '/w', label: 'Home', icon: 'home', tint: 'green' },
-  { href: '/w/site', label: 'Site', icon: 'pin', tint: 'rust' },
-  { href: '/w/products', label: 'Products', icon: 'box', tint: 'green' },
-  { href: '/w/plan', label: 'Plan', icon: 'flag', tint: 'amber' },
-  { href: '/w/forecast', label: 'Forecast', icon: 'trend', tint: 'amber' },
-  { href: '/w/records', label: 'Records', icon: 'folder', tint: 'blue' },
-  { href: '/w/reports', label: 'Reports', icon: 'report', tint: 'blue' },
+// The tints are the V2 screen designs' (~/Downloads/v2-design, 2026-12-03).
+const HOME: Place = { href: '/w', label: 'Home', icon: 'home', tint: 'green' }
+const COMPANY: Place[] = [
+  { href: '/w/site', label: 'Site', icon: 'pin', tint: 'green' },
+  { href: '/w/products', label: 'Products', icon: 'box', tint: 'amber' },
+  { href: '/w/plan', label: 'Plan', icon: 'tasks', tint: 'blue' },
+  { href: '/w/forecast', label: 'Forecast', icon: 'trend', tint: 'blue' },
+  { href: '/w/records', label: 'Records', icon: 'doc', tint: 'grey' },
+  { href: '/w/reports', label: 'Reports', icon: 'bars', tint: 'blue' },
 ]
+const PLACES: Place[] = [HOME, ...COMPANY]
 const MORE: Place[] = [
   { href: '/w/library', label: 'Library', icon: 'library', tint: 'violet' },
   { href: '/w/settings', label: 'Settings', icon: 'gear', tint: 'grey' },
@@ -84,15 +87,25 @@ const PHONE = ['/w', '/w/site', '/w/products', '/w/records']
 const isHere = (path: string, href: string) => (href === '/w' ? path === '/w' : path.startsWith(href))
 const initials = (s: string | null | undefined) => (s ?? '').split(/\s+/).filter((w) => /^[A-Za-z0-9]/.test(w)).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')
 
-/** V1's crumb row: the area as a grey chip with its icon, then where you are in it, bold. Text only (no controls). */
-function Crumbs({ path, company }: { path: string; company: string | null }) {
+/** The place a path is in (Home for /w), from the sidebar's list. */
+const placeOf = (path: string) => [...COMPANY, ...MORE].find((x) => isHere(path, x.href)) ?? HOME
+/** The page head's title: the screen's own (a product's name), else its tab's name (Plant map), else the place's. */
+const titleOf = (path: string) => {
   const s = screenOf(path)
-  const p = [...PLACES, ...MORE].find((x) => isHere(path, x.href) && x.href !== '/w') ?? PLACES[0]!
-  const here = s ? placeLabel(path) : path === '/w' ? company : null
+  if (s && path !== s.href) return placeLabel(path) ?? s.label
+  return s?.label ?? placeOf(path).label
+}
+
+/**
+ * The designs' crumb row: the company as a grey chip with its initials (on the company's own places), then where you
+ * are, bold. Text only (no controls).
+ */
+function Crumbs({ path, company, here }: { path: string; company: string | null; here: string }) {
+  const ofCompany = COMPANY.some((x) => isHere(path, x.href))
   return (
     <div className="ds-crumbs">
-      <span className="ds-crumb-chip"><ShellIcon name={p.icon} size={13} />{s?.label ?? p.label}</span>
-      {here ? <><ShellIcon name="chevron" size={12} /><span className="ds-crumb-here">{here}</span></> : null}
+      {ofCompany && company ? <><span className="ds-crumb-chip"><span className="ds-crumb-tile" aria-hidden>{initials(company)}</span>{company}</span><ShellIcon name="chevron" size={12} /></> : null}
+      <span className="ds-crumb-here">{here}</span>
     </div>
   )
 }
@@ -114,6 +127,14 @@ export function WsShell({ children }: { children: ReactNode }) {
   // UI-8: while the site has no grid region, the site step stands in for every screen (nothing asks for a bill first).
   const siteFirst = data?.facility && data.facility.region == null ? data.facility : null
   const saveSite = async (o: { name: string; region: string }) => { await ws.post('/site/facility', { facility_name: o.name, region_code: o.region }); window.location.reload() }
+  // The page head (head-slots.tsx): a screen sends its question and actions up; its own title where it has one.
+  const [title, setTitle] = useState<string | null>(null)
+  const [metaEl, setMetaEl] = useState<HTMLElement | null>(null)
+  const [endEl, setEndEl] = useState<HTMLElement | null>(null)
+  const [underEl, setUnderEl] = useState<HTMLElement | null>(null)
+  const slots = useMemo(() => ({ meta: metaEl, end: endEl, under: underEl, setTitle }), [metaEl, endEl, underEl])
+  const here = title ?? titleOf(path)
+  const company = data?.company.name ?? null
   const count = (p: Place) => (p.href === '/w/records' && data?.needsYou ? <span className="ds-count">{data.needsYou}</span> : null)
   const item = (p: Place) => (
     <Link key={p.href} href={p.href} className="ds-nav-item" aria-current={isHere(path, p.href) ? 'page' : undefined}>
@@ -131,17 +152,32 @@ export function WsShell({ children }: { children: ReactNode }) {
               <PixelMark />
               <span className="ds-brand-words">
                 <span className="ds-brand-name" style={{ display: 'block' }}>LCAPIX</span>
-                <span className="ds-brand-sub">{data?.company.name ?? 'Cost and carbon'}</span>
+                <span className="ds-brand-sub">carbon and cost</span>
               </span>
             </Link>
-            <div className="ds-nav">{PLACES.map(item)}</div>
+            <div className="ds-nav">{item(HOME)}</div>
+            <div className="ds-side-divider" />
+            {/* The company the places below belong to (switching company is still to decide: not a control). */}
+            {company ? (
+              <div className="ds-company-card">
+                <span className="ds-company-tile" aria-hidden>{initials(company)}</span>
+                <span className="ds-company-words">
+                  <span className="ds-company-name">{company}</span>
+                  <span className="ds-company-meta">Company{data?.facility ? ' · 1 site' : ''}</span>
+                </span>
+              </div>
+            ) : null}
+            <div className="ds-nav">{COMPANY.map(item)}</div>
             <div className="ds-spacer" />
             <div className="ds-nav">{MORE.map(item)}</div>
             <div className="ds-side-rule" />
             {fullName ? (
               <div className="ds-user">
-                <span className="ds-avatar" aria-hidden>{initials(fullName)}</span>
-                <span className="ds-user-name">{fullName}</span>
+                <span className="ds-avatar" aria-hidden><ShellIcon name="user" size={16} /></span>
+                <span className="ds-user-words">
+                  <span className="ds-user-name">{fullName}</span>
+                  <span className="ds-user-sub">Signed in</span>
+                </span>
               </div>
             ) : null}
           </nav>
@@ -149,12 +185,26 @@ export function WsShell({ children }: { children: ReactNode }) {
           <main id="main" className="ds-main" tabIndex={-1}>
             {siteFirst ? <SiteFirst facility={siteFirst} onSave={saveSite} /> : (<>
               <BooksContext.Provider value={data?.books ?? null}>
-                <div className="ds-crumbbar">
-                  <Crumbs path={path} company={data?.company.name ?? null} />
-                  <PeriodBar period={data?.period ?? null} onSave={savePeriod} />
-                </div>
-                <PlaceTabs path={path} />
-                <PeriodContext.Provider value={{ loaded: !!data || !!error, period: data?.period ?? null }}>{children}</PeriodContext.Provider>
+                <HeadSlotsContext.Provider value={slots}>
+                  <header className="rn-head">
+                    <div className="ds-crumbbar">
+                      <Crumbs path={path} company={company} here={here} />
+                      <PeriodBar period={data?.period ?? null} onSave={savePeriod} />
+                    </div>
+                    <div className="rn-title-row">
+                      <div className="rn-title-words">
+                        <h1 className="rn-title">{here}</h1>
+                        <span className="rn-meta" ref={setMetaEl} />
+                      </div>
+                      <div className="rn-head-end" ref={setEndEl} />
+                    </div>
+                    <div className="rn-under" ref={setUnderEl} />
+                    <PlaceTabs path={path} />
+                  </header>
+                  <div className="ws-body">
+                    <PeriodContext.Provider value={{ loaded: !!data || !!error, period: data?.period ?? null }}>{children}</PeriodContext.Provider>
+                  </div>
+                </HeadSlotsContext.Provider>
               </BooksContext.Provider>
             </>)}
           </main>
@@ -178,7 +228,16 @@ export function WsShell({ children }: { children: ReactNode }) {
  * Every screen opens with its question and the answer. V1's page head: the question is the head's title (beside the
  * screen's actions); the answer sits under the head in its own card.
  */
-export function Question({ q, children, actions, sub }: { q: string; children?: ReactNode; actions?: ReactNode; sub?: ReactNode }) {
+export function Question({ q, children, actions, sub, title }: { q: string; children?: ReactNode; actions?: ReactNode; sub?: ReactNode; title?: string | null }) {
+  // In the shell, the question sits beside the page's title in the head (the V2 designs); its answer opens the body.
+  if (useContext(HeadSlotsContext)) {
+    return (
+      <>
+        <HeadParts title={title} meta={q} under={sub} actions={actions} />
+        {children != null && children !== false ? <div className="ds-answer">{children}</div> : null}
+      </>
+    )
+  }
   return (
     <>
       <header className="ds-header ds-qhead">
@@ -243,7 +302,14 @@ export const usd = (v: string | number | null | undefined) => {
 }
 
 /** A text field whose Enter never saves (05: explicit Save). */
-export function Field({ label, value, onChange, width = 140, placeholder }: { label?: string; value: string; onChange: (v: string) => void; width?: number; placeholder?: string }) {
+export function Field({ label, value, onChange, width = 140, placeholder, row }: { label?: string; value: string; onChange: (v: string) => void; width?: number; placeholder?: string; row?: boolean }) {
+  // `row`: the label beside its box (a side pane's form, as the V2 designs draw it); the words and the box are the same.
+  if (row) return (
+    <label className="ds-field-row">
+      <span>{label}</span>
+      <input className="ds-input" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} />
+    </label>
+  )
   return (
     <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
       {label}

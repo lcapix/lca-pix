@@ -60,12 +60,7 @@
 .ds-user-name { font-size: 13px; font-weight: 600; color: var(--ds-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── The head: crumb chips and the year, the screen's title row, its tabs (13, 24, 33) ── */
-/* The page head is the screen's own (Question, or a books page's PageHeader); it is drawn between the crumb row and
-   the tab row, as V1 draws it. The order is visual only: the document keeps its order. */
-.ds-main > * { order: 3; }
-.ds-main > .ds-crumbbar { order: 0; }
-.ds-main > .ds-header { order: 1; }
-.ds-main > .ds-placetabs { order: 2; }
+/* The shell draws the head (head-slots.tsx, the V2 designs): crumbs, then the title with the question, then the tabs. */
 
 .ds-crumbbar {
   display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap;
@@ -109,13 +104,13 @@
 .ds-placetab:focus-visible { outline: 2px solid var(--ds-green); outline-offset: -2px; border-radius: 4px; }
 
 /* ── The answer: V1's stat card, under the head (27) ───────────────────── */
-.ds-main > .ds-answer {
+.ws-body > .ds-answer {
   margin: 24px 24px 0; padding: 24px 28px; background: #fff;
   border: 1px solid var(--ds-line); border-radius: var(--ds-r-card); box-shadow: var(--ds-shadow-card);
   font-size: 14px; color: var(--ds-text-2);
 }
 /* An answer that is one sentence or a count (Products, Plan, Records, Reports): V1's summary line, a slimmer card. */
-.ds-main > .ds-answer:not(:has(.ds-stats, .ds-tiles, .ds-howsure)) { padding: 16px 28px; font-size: 17px; line-height: 24px; font-weight: 600; color: var(--ds-text); }
+.ws-body > .ds-answer:not(:has(.ds-stats, .ds-tiles, .ds-howsure)) { padding: 16px 28px; font-size: 17px; line-height: 24px; font-weight: 600; color: var(--ds-text); }
 .ds-num-big { font-size: 28px; font-weight: 700; }
 .ds-num-big .ds-num-unit { font-size: 14px; }
 .ds-num-unit { color: var(--ds-text-2); }
@@ -211,8 +206,8 @@
 /* The checks' summary line and its opener (Site): the verdict's words, then "See the checks" as V1's green text link. */
 .ds-summary-line { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .ds-opener { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--ds-green-ink); cursor: pointer; text-decoration: none; }
-.ds-opener::after { content: ' \2192'; }
-.ds-opener[aria-expanded="true"]::after { content: ' \2191'; }
+.ds-opener::after { content: ' \2192' / ''; }
+.ds-opener[aria-expanded="true"]::after { content: ' \2191' / ''; }
 .ds-opener:hover { text-decoration: underline; }
 .ds-opener:focus-visible { outline: 2px solid var(--ds-green); outline-offset: 2px; border-radius: 4px; }
 
@@ -276,7 +271,7 @@
   .ds-q { font-size: 22px; line-height: 28px; }
   .ds-title { font-size: 24px; line-height: 30px; }
   .ds-placetabs { padding: 0 16px; gap: 22px; }
-  .ds-main > .ds-answer { margin: 16px 16px 0; padding: 18px; }
+  .ws-body > .ds-answer { margin: 16px 16px 0; padding: 18px; }
   .ds-answer .ds-num-big { font-family: var(--ds-mono); font-size: 34px; line-height: 40px; letter-spacing: -0.02em; }
   .ds-stat { border-right: 0; margin-right: 0; padding-right: 0; flex-basis: 100%; }
   .ds-pad { padding: 16px 16px 32px; }
@@ -431,3 +426,187 @@
 .pm:has(.pm-panel) .pm-corner--right { right: 384px; }
 .pm:has(.pm-panel) .pm-keys { display: none; }
 @media (max-width: 1279px) { .pm:has(.pm-panel) .pm-corner--right { right: 344px; } }
+
+/* ══ The V2 screen designs (~/Downloads/v2-design, 2026-12-03) ═════════════════════════════════════════════════════
+   One shell for every page; the head stays put and the body scrolls (the window never does); raised sections with a
+   52 px grey head. Values are the designs' v2.css. Visual only: no word, control or rule lives here. */
+.ds-shell { overflow: hidden; }
+.ds-main { display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+
+/* Sidebar: the brand, Home, a rule, the company's card, its places; Library and Settings at the foot. */
+.ds-sidebar { padding: 20px 14px 0; border-right: 1.5px solid #d5dbd7; }
+.ds-brand { padding: 0 8px 18px; gap: 10px; }
+.ds-brand-name { font-size: 16px; letter-spacing: 0.02em; }
+.ds-brand-sub { font-weight: 500; color: var(--ds-text-3); }
+.ds-nav-tile[data-tint='grey'] { background: #f2f4f2; color: var(--ds-text); }
+.ds-nav-tile[data-tint='amber'] { color: #8f5b00; }
+.ds-side-divider { height: 1.5px; flex-shrink: 0; background: #d5dbd7; margin: 6px -14px 12px 0; }
+.ds-company-card {
+  display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 12px; margin-bottom: 8px; flex-shrink: 0;
+  background: #fff; border: 1px solid var(--ds-line); border-radius: 12px; box-shadow: 0 1px 2px rgba(20, 28, 24, 0.05);
+}
+.ds-company-tile, .ds-crumb-tile { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; background: #cfe6d8; color: #16331f; font-weight: 700; }
+.ds-company-tile { width: 28px; height: 28px; border-radius: 8px; font-size: 12px; }
+.ds-company-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ds-company-name { font-size: 14px; line-height: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-company-meta { font-size: 12px; line-height: 16px; color: var(--ds-text-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-side-rule { height: 1.5px; background: #d5dbd7; margin: 10px -14px 8px; }
+.ds-sidebar > .ds-user { margin: 0 -14px; padding: 0 20px 14px; min-height: 44px; }
+.ds-user .ds-avatar { width: 32px; height: 32px; border-radius: 999px; background: var(--ds-green-wash); color: var(--ds-green); display: inline-flex; align-items: center; justify-content: center; }
+.ds-user-words { display: flex; flex-direction: column; min-width: 0; }
+.ds-user-name { font-size: 13px; line-height: 17px; }
+.ds-user-sub { font-size: 12px; line-height: 16px; color: var(--ds-text-3); }
+
+/* The head: crumbs over a 26 px title with the question beside it, the actions at its end, the tabs under it. */
+.rn-head { flex: none; display: flex; flex-direction: column; background: #fff; padding: 8px 24px 0; border-bottom: 1px solid var(--ds-line); }
+.rn-head:not(:has(.ds-placetabs)) { padding-bottom: 14px; border-bottom: 1.5px solid #d5dbd7; }
+.rn-head > .ds-crumbbar { background: none; padding: 0; min-height: 32px; border: 0; }
+.ds-crumbs { gap: 6px; }
+.ds-crumb-chip { padding: 0 10px 0 3px; color: var(--ds-text-2); }
+.ds-crumb-tile { width: 20px; height: 18px; border-radius: 5px; font-size: 12px; letter-spacing: -0.04em; }
+.ds-crumbs > svg { color: #8a938f; }
+.ds-crumb-here { font-size: 12px; }
+.rn-title-row { display: flex; align-items: flex-end; gap: 8px 16px; flex-wrap: wrap; min-width: 0; }
+.rn-title-words { flex: 1 1 360px; min-width: 0; display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; }
+.rn-title { margin: 0; font-size: 26px; line-height: 34px; font-weight: 700; letter-spacing: -0.02em; color: var(--ds-text); }
+.rn-meta { min-width: 0; font-size: 13px; line-height: 18px; color: var(--ds-text-3); }
+.rn-meta:empty, .rn-head-end:empty, .rn-under:empty { display: none; }
+.rn-head-end { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-bottom: 2px; }
+.rn-under { margin-top: 6px; font-size: 13px; line-height: 19px; color: var(--ds-text-2); max-width: 110ch; }
+.rn-under p { margin: 0; }
+.rn-head > .ds-placetabs { padding: 0; margin-top: 8px; gap: 24px; background: none; border-bottom: 0; }
+.ds-placetab { border-bottom-width: 2px; padding-top: 0; }
+.ds-placetab[aria-current='page'] { font-weight: 600; }
+
+/* The body scrolls under the head; the window never does. */
+.ws-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 0; padding: 0; background: #eef1ef; }
+.ws-body > * { flex-shrink: 0; }
+.ws-body > .ds-answer { margin: 20px 24px 0; border: 1.5px solid #e3e7e4; box-shadow: 0 1px 2px rgba(20, 28, 24, 0.05), 0 8px 24px rgba(20, 28, 24, 0.06); }
+.ws-body > .ds-header { background: #fff; padding: 12px 24px; }
+
+/* Raised sections: 16 px corners, a 1.5 px edge, a 52 px grey head with a 1.5 px rule. */
+.ds-card { border: 1.5px solid #e3e7e4; border-radius: 16px; box-shadow: 0 1px 2px rgba(20, 28, 24, 0.05), 0 8px 24px rgba(20, 28, 24, 0.06); }
+.ds-sec-head { min-height: 52px; padding: 8px 20px; background: #fafbfa; border-bottom: 1.5px solid #d5dbd7; }
+.ds-sec-title { font-size: 16px; line-height: 22px; letter-spacing: 0; }
+.ds-sec-body { padding: 20px; gap: 12px; }
+.ds-listbar { background: #fafbfa; border-bottom: 1.5px solid #d5dbd7; }
+.ds-table th { background: #f8faf8; border-bottom: 1px solid var(--ds-line-soft); padding: 10px 16px; font-size: 12px; line-height: 16px; letter-spacing: 0.08em; color: var(--ds-text-3); }
+.ds-table td { font-size: 13px; line-height: 18px; padding: 12px 16px; }
+.ds-table td .ds-num { font-size: 13px; }
+.ds-drop { background: #fbfcfb; border-color: #a9b3ae; }
+
+/* Two columns, each scrolling on its own (Site and its what-if, Records and the reading, the map and its pane). */
+.v2-body { flex: 1 1 0; min-height: 0; display: grid; gap: 16px; padding: 20px 24px 24px; grid-template-columns: minmax(0, 1fr) 380px; }
+.v2-body--wide { grid-template-columns: minmax(0, 1fr) 420px; }
+.v2-body--xl { grid-template-columns: minmax(0, 1fr) 460px; }
+.v2-col { display: flex; flex-direction: column; gap: 16px; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin: -4px -8px -24px; padding: 4px 8px 24px; }
+.v2-col > * { flex: none; }
+.ws-body:has(> .v2-body) { overflow: hidden; }
+.v2-body .ds-pad { padding: 0; }
+
+/* The side pane (the designs' inspector): a kind line over the title, a tinted line, blocks, actions at its foot. */
+.insp { display: flex; flex-direction: column; min-height: 0; background: #fff; border: 1.5px solid #e3e7e4; border-radius: 16px; box-shadow: 0 1px 2px rgba(20, 28, 24, 0.05), 0 8px 24px rgba(20, 28, 24, 0.06); overflow: hidden; }
+.insp-head { flex: none; display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 14px; }
+.insp-dot { width: 32px; height: 32px; border-radius: 10px; flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--ds-info-bg); color: var(--ds-info); }
+.insp-kind { font-size: 12px; line-height: 16px; color: var(--ds-text-3); }
+.insp-title { margin: 2px 0 0; font-size: 19px; line-height: 25px; font-weight: 700; letter-spacing: -0.01em; word-break: break-word; }
+.insp-head > .ds-btn { margin-left: auto; flex: none; }
+.insp-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 20px 20px; display: flex; flex-direction: column; gap: 16px; scrollbar-width: thin; }
+.insp-empty { margin: auto; text-align: center; padding: 40px 24px; display: flex; flex-direction: column; align-items: center; gap: 10px; color: #a9b3ae; }
+.insp-empty-title { font-size: 16px; font-weight: 700; margin: 0; color: var(--ds-text); }
+.insp-empty-line { font-size: 14px; color: var(--ds-text-2); margin: 0; max-width: 40ch; }
+
+/* Separate stat cards (Site, Forecast): an eyebrow in mono capitals, the figure at 40 px, its note in mono. */
+.stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.stat { background: #fff; border: 1.5px solid #e3e7e4; border-radius: 16px; padding: 18px 20px; box-shadow: 0 1px 2px rgba(20, 28, 24, 0.05), 0 8px 24px rgba(20, 28, 24, 0.06); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+@media (min-width: 768px) and (max-width: 1279px) {
+  .ds-company-card { width: 44px; min-height: 40px; padding: 0; justify-content: center; align-self: center; }
+  .ds-company-words, .ds-user-words { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .ds-side-divider { margin: 6px -10px 12px; align-self: stretch; }
+  .ds-sidebar > .ds-user { margin: 0; padding: 4px 0 12px; }
+  .v2-body, .v2-body--wide, .v2-body--xl { grid-template-columns: minmax(0, 1fr) 340px; }
+}
+@media (max-width: 1023px) and (min-width: 768px) {
+  .ws-body:has(> .v2-body) { overflow-y: auto; }
+  .v2-body, .v2-body--wide, .v2-body--xl { grid-template-columns: minmax(0, 1fr); flex: none; }
+  .v2-col { overflow: visible; margin: 0; padding: 0; }
+}
+@media (max-width: 767px) {
+  .ds-main, .ws-body, .ws-body:has(> .v2-body) { overflow: visible; }
+  .rn-head { padding: 8px 16px 0; }
+  .rn-head:not(:has(.ds-placetabs)) { padding-bottom: 12px; }
+  .rn-title { font-size: 22px; line-height: 28px; }
+  .ws-body > .ds-answer { margin: 16px 16px 0; }
+  .v2-body, .v2-body--wide, .v2-body--xl { grid-template-columns: minmax(0, 1fr); padding: 16px; flex: none; }
+  .v2-col { overflow: visible; margin: 0; padding: 0; }
+  .ds-company-card { display: none; }
+}
+
+/* Pass 2: the pages. Site: separate stat cards, the builds as rows, the what-if in its own column. */
+.v2-body--one { grid-template-columns: minmax(0, 1fr); }
+.stat-label { font-family: var(--ds-mono); font-size: 12px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ds-text-2); }
+.stat .ds-num-big { font-size: 40px; line-height: 48px; font-weight: 700; letter-spacing: -0.03em; font-family: inherit; color: var(--ds-text); }
+.stat .ds-num-big .ds-num-unit { font-size: 15px; font-weight: 600; letter-spacing: 0; margin-left: 2px; }
+.stat-note { font-family: var(--ds-mono); font-size: 12px; line-height: 16px; color: var(--ds-text-3); }
+.v2-col > .ds-summary { background: #fff; border: 1.5px solid #e3e7e4; border-radius: 12px; padding: 12px 20px; }
+.v2-col .ds-builds { gap: 14px; max-width: none; }
+.v2-col .ds-build { display: grid; grid-template-columns: minmax(110px, 160px) minmax(0, 1fr) 190px; align-items: center; gap: 4px 20px; }
+.v2-col .ds-build-head { display: contents; }
+.v2-col .ds-build-name { grid-column: 1; grid-row: 1; font-size: 14px; font-weight: 500; }
+.v2-col .ds-build-track { grid-column: 2; grid-row: 1; }
+.v2-col .ds-build-fig { grid-column: 3; grid-row: 1; text-align: right; }
+.v2-col .ds-build:nth-child(2) .ds-build-bar { background: #4f9a6f; }
+.v2-col .ds-build:nth-child(n+3) .ds-build-bar { background: #8cc4a2; }
+.v2-col .ds-build-total { max-width: none; }
+.ds-field-row { display: grid; grid-template-columns: minmax(0, 1fr) 170px; align-items: center; gap: 12px; font-size: 13px; font-weight: 600; color: var(--ds-text); }
+.ds-field-row .ds-input { width: 100%; }
+.wi-fields { display: flex; flex-direction: column; gap: 10px; }
+.wi-go { display: flex; align-items: center; gap: 14px; margin-top: 4px; }
+.wi-go .ds-btn { flex: none; }
+.wi-go p { margin: 0; font-size: 12px; line-height: 17px; color: var(--ds-text-2); }
+@media (max-width: 767px) { .v2-col .ds-build { grid-template-columns: minmax(0, 1fr) auto; } .v2-col .ds-build-track { grid-column: 1 / -1; grid-row: 2; } }
+
+/* Records: the files on the left, the reading in the pane on the right (the designs' 03 and 04). */
+.ws-body > .ds-pad + .ds-pad { padding-top: 0; }
+.v2-col > .ds-drop { padding: 26px 24px; }
+.v2-col > .insp { flex: 1 0 auto; min-height: 100%; }
+.v2-col > .rec-record { margin: 0; font-size: 13px; }
+.rec-files .ds-table th:last-child, .rec-files .ds-table td:last-child { text-align: right; width: 1%; white-space: nowrap; }
+.rec-files .ds-table td:nth-child(2) { width: 34%; }
+.rec-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rec-name--tab { padding-left: 18px; }
+.rec-name-of { font-size: 12px; line-height: 16px; color: var(--ds-text-3); overflow-wrap: anywhere; }
+.rec-name-main { font-family: var(--ds-mono); font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ds-text); overflow-wrap: anywhere; }
+.rec-name-under { font-size: 12px; line-height: 16px; color: var(--ds-text-3); }
+.insp-body ol[aria-label='Steps'] { flex-direction: column; gap: 2px !important; margin: 0 !important; }
+.insp-body .ds-input, .insp-body textarea { max-width: 100%; }
+.insp-body .ds-table-wrap { overflow-x: auto; }
+.insp-body .ds-table th, .insp-body .ds-table td { padding: 8px 12px; }
+
+/* Products: the ways to make one as rows of a card (the designs' 09); the form for the one picked under them. */
+.prod-way-list { display: flex; flex-direction: column; }
+.prod-way-list > .ds-btn { justify-content: flex-start; text-align: left; white-space: normal; height: auto; min-height: 56px; padding: 10px 20px; border: 0; border-bottom: 1px solid var(--ds-line-soft); border-radius: 0; background: #fff; font-weight: 600; box-shadow: none; }
+.prod-way-list > .ds-btn::after { content: '\203A' / ''; margin-left: auto; padding-left: 12px; font-size: 18px; color: var(--ds-text-3); }
+.prod-way-list > .ds-btn:hover { background: #f6f8f6; }
+.prod-way-form { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 20px; border-top: 1.5px solid #d5dbd7; background: #fafbfa; }
+.prod-way-form .ds-input { max-width: 100%; }
+.prod-way-form > label { width: 100%; }
+.prod-way-form > .ds-btn { align-self: flex-start; }
+[data-testid='products-list'] .ds-listbar { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; padding: 12px 20px; }
+
+/* Forecast: the proposed cuts one a line (the designs' 19). */
+.fc-try { gap: 0 !important; padding: 0 !important; }
+.fc-try > label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 20px; border-bottom: 1px solid var(--ds-line-soft); font-size: 13px; cursor: pointer; }
+.fc-try > label:last-child { border-bottom: 0; }
+.v2-col > .ds-notes { background: #fff; border: 1.5px solid #e3e7e4; border-radius: 16px; padding: 16px 20px; font-size: 13px; line-height: 19px; }
+.v2-col > [data-testid='forecast-cuts'] { display: flex; flex-direction: column; gap: 8px; line-height: 19px; }
+
+/* Plan: the long table scrolls inside its card with its head row pinned (the designs' rule 2). */
+[data-testid='plan-cuts'] .ds-table-wrap { max-height: calc(100vh - 240px); overflow: auto; }
+[data-testid='plan-cuts'] .ds-table th { position: sticky; top: 0; z-index: 1; }
+[data-testid='plan-cuts'] .ds-table td:nth-child(2) { min-width: 240px; }
+[data-testid='plan-cuts'] .ds-table td:nth-child(10) { min-width: 260px; }
+.v2-body--narrow { grid-template-columns: minmax(0, 1fr) 300px; }
+[data-testid='products-list'] .ds-table-wrap { overflow-x: auto; }
+[data-testid='products-list'] .ds-table { min-width: 780px; }

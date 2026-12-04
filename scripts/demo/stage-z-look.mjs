@@ -93,7 +93,7 @@ try {
   // ── Title and sign-in ──
   await page.goto(BASE + '/auth/login')
   await settle(500)
-  await say('LCAPIX: a plant drops the files it already has, and gets a checked cost and carbon answer.', 'Stage Z again, 3 December 2026: the 18 November files, a new empty company, the current screens. Recorded live.', 7000, true, 'title')
+  await say('LCAPIX: a plant drops the files it already has, and gets a checked cost and carbon answer.', 'Stage Z again, 4 December 2026: the 18 November files, a new empty company, the current screens. Recorded live.', 7000, true, 'title')
   await page.getByRole('textbox', { name: 'Email' }).fill(c.email)
   await page.getByRole('textbox', { name: 'Password' }).fill(c.password)
   await page.getByRole('button', { name: 'Log in' }).click()
@@ -406,9 +406,9 @@ try {
     if (r1?.withPlan) await say('Tick plan items and see them in the years ahead.', `With ${numbers.map((n) => `#${n}`).join(' and ')} in ${r1.year}: $${fmt(r1.withPlan.cost)} and ${fmt(r1.withPlan.carbonT, 1)} t instead of $${fmt(r1.cost.reference)} and ${fmt(r1.carbonT, 1)} t.`, 7500, false, 'forecast-cuts')
   }
 
-  // ── Records: coverage and ties ──
+  // ── Records > Checks and readiness: coverage and ties (they moved there with the V2 screen designs, 2026-12-04) ──
   if (runs('ties')) {
-    await go('/w/records')
+    await go('/w/records/readiness')
     const ties = await api('/ties')
     step('ties', { ties })
     const cov = page.locator('[data-testid=coverage]')
@@ -459,7 +459,7 @@ try {
     }
   }
 
-  await say('From an empty company to a checked footprint, with every number traced to a file.', 'Recorded on the current build, 3 December 2026.', 6500, true, 'end')
+  await say('From an empty company to a checked footprint, with every number traced to a file.', 'Recorded on the current build, 4 December 2026.', 6500, true, 'end')
   step('done')
 } catch (e) {
   log.error = String(e?.stack ?? e)

@@ -22,16 +22,18 @@ function WhatIf() {
   const row = (label: string, k: string, unit?: string, dp = 0) => [label, <Num key="b" v={out.before[k]} unit={unit} dp={dp} />, <Num key="a" v={out.after[k]} unit={unit} dp={dp} />, <Num key="d" v={out.after[k] == null || out.before[k] == null ? null : (Number(out.after[k]) - Number(out.before[k])).toFixed(dp)} unit={unit} dp={dp} />]
   return (
     <Section id="site-what-if" title="What if we change a tariff, the volume or the electricity supplier?">
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-        <Field label="Electricity $/kWh" value={c.electricityPerKwh} onChange={(v) => setC({ ...c, electricityPerKwh: v })} width={110} />
-        <Field label="Demand $/kW-month" value={c.demandPerKwMonth} onChange={(v) => setC({ ...c, demandPerKwMonth: v })} width={120} />
-        <Field label="Gas $/MMBtu" value={c.gasPerMMBtu} onChange={(v) => setC({ ...c, gasPerMMBtu: v })} width={100} />
-        <Field label="Units a year" value={c.unitsPerYear} onChange={(v) => setC({ ...c, unitsPerYear: v })} width={100} />
-        <Field label="Supplier kg CO2e/kWh" value={c.factor} onChange={(v) => setC({ ...c, factor: v })} width={130} />
-        <Field label="Its source (contract, certificate)" value={c.factorSource} onChange={(v) => setC({ ...c, factorSource: v })} width={220} />
-        <Button variant="primary" onClick={run}>Show the change</Button>
+      <div className="wi-fields">
+        <Field row label="Electricity $/kWh" value={c.electricityPerKwh} onChange={(v) => setC({ ...c, electricityPerKwh: v })} />
+        <Field row label="Demand $/kW-month" value={c.demandPerKwMonth} onChange={(v) => setC({ ...c, demandPerKwMonth: v })} />
+        <Field row label="Gas $/MMBtu" value={c.gasPerMMBtu} onChange={(v) => setC({ ...c, gasPerMMBtu: v })} />
+        <Field row label="Units a year" value={c.unitsPerYear} onChange={(v) => setC({ ...c, unitsPerYear: v })} />
+        <Field row label="Supplier kg CO2e/kWh" value={c.factor} onChange={(v) => setC({ ...c, factor: v })} />
+        <Field row label="Its source (contract, certificate)" value={c.factorSource} onChange={(v) => setC({ ...c, factorSource: v })} />
       </div>
-      <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '6px 0 0' }}>Empty fields keep the record's. Nothing is saved; a change to keep goes on the Plan.</p>
+      <div className="wi-go">
+        <Button variant="primary" onClick={run}>Show the change</Button>
+        <p>Empty fields keep the record's. Nothing is saved; a change to keep goes on the Plan.</p>
+      </div>
       <Problem error={error} />
       {out && (
         <>
@@ -154,18 +156,17 @@ export default function SitePage() {
   const held = data.check?.findings.find((f: any) => f.verdict === 'fails' && f.withholds?.includes('energy')) ?? null
   return (
     <>
-      <Question q={data.question}>
-        <div className="ds-stats">
+      <Question q={data.question} />
+      <div className={held ? 'v2-body v2-body--one' : 'v2-body v2-body--wide'}>
+      <div className="v2-col">
+        <div className="stat-row">
           {/* CHK-1: a failing site verdict (the same bill twice) holds the year's numbers back until it is fixed. */}
-          {held ? <span className="ds-stat"><span className="ds-big-word">No number</span> <span className="ds-stat-label">for energy, cost or carbon: {held.short} (below)</span></span>
+          {held ? <div className="stat"><span className="stat-label">for energy, cost or carbon: {held.short} (below)</span><span className="ds-big-word">No number</span>{plant ? <span className="stat-note">{plant}</span> : null}</div>
           : leftOut.length === 2
-            ? <span className="ds-stat"><span className="ds-big-word">Not counted</span> <span className="ds-stat-label">scope 1 and 2: see Emissions for why</span></span>
-            : <span className="ds-stat"><Num v={e.totalLocationT} unit="t CO2e" dp={1} big /> <span className="ds-stat-label">scope 1 and 2 (location){leftOut.length ? `, ${leftOut[0]} not counted` : ''}</span></span>}
-          {held ? null : <span className="ds-stat"><Num v={data.cost.energy} unit="$" dp={0} big /> <span className="ds-stat-label">energy{data.cost.shareOfSales != null ? `, ${data.cost.shareOfSales}% of sales` : ''}</span></span>}
-          {plant && <span className="ds-stat ds-stat-side">{plant}</span>}
+            ? <div className="stat"><span className="stat-label">scope 1 and 2: see Emissions for why</span><span className="ds-big-word">Not counted</span></div>
+            : <div className="stat"><span className="stat-label">scope 1 and 2 (location){leftOut.length ? `, ${leftOut[0]} not counted` : ''}</span><Num v={e.totalLocationT} unit="t CO2e" dp={1} big />{plant ? <span className="stat-note">{plant}</span> : null}</div>}
+          {held ? null : <div className="stat"><span className="stat-label">energy{data.cost.shareOfSales != null ? `, ${data.cost.shareOfSales}% of sales` : ''}</span><Num v={data.cost.energy} unit="$" dp={0} big />{plant && leftOut.length === 2 ? <span className="stat-note">{plant}</span> : null}</div>}
         </div>
-      </Question>
-      <Pad>
         <SiteChecks check={data.check} />
         {held ? null : (<>
         <Builds b={data.builds} />
@@ -203,7 +204,6 @@ export default function SitePage() {
         </Section>
         {held ? null : (<>
         <Peers peers={data.peers} share={data.cost.shareOfSales} />
-        <WhatIf />
         <Section title="Records against the products">
         {data.reconciliation.by === 'units made' ? (<>
           <p style={{ fontSize: 13, margin: '0 0 6px' }}>
@@ -231,7 +231,9 @@ export default function SitePage() {
         )}
         </Section>
         </>)}
-      </Pad>
+      </div>
+      {held ? null : <div className="v2-col"><WhatIf /></div>}
+      </div>
     </>
   )
 }

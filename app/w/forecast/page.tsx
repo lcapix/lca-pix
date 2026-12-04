@@ -22,36 +22,19 @@ export default function ForecastPage() {
   const wp = data.total.withPlan
   return (
     <>
-      <Question q={data.question}>
-        <div className="ds-stats">
-          <span className="ds-stat"><Num v={data.total.cost} unit="$" dp={2} big /> <span className="ds-stat-label">energy in {data.year}</span></span>
-          <span className="ds-stat"><Num v={data.total.carbonT} unit="t CO2e" dp={3} big /></span>
-          <span className="ds-stat ds-stat-side">
-            {wp && <span>with the accepted cuts: <Num v={wp.cost} unit="$" dp={2} /> and <Num v={wp.carbonT} unit="t CO2e" dp={3} /></span>}
-            <span>by {last.year} between <Num v={lo} unit="$" dp={0} /> and <Num v={hi} unit="$" dp={0} /> (2025 dollars)</span>
-          </span>
+      <Question q={data.question} />
+      <div className="v2-body">
+      <div className="v2-col">
+        <div className="stat-row">
+          <div className="stat"><span className="stat-label">energy in {data.year}</span><Num v={data.total.cost} unit="$" dp={2} big /><span className="stat-note">by {last.year} between <Num v={lo} unit="$" dp={0} /> and <Num v={hi} unit="$" dp={0} /> (2025 dollars)</span></div>
+          <div className="stat"><Num v={data.total.carbonT} unit="t CO2e" dp={3} big />{wp && <span className="stat-note">with the accepted cuts: <Num v={wp.cost} unit="$" dp={2} /> and <Num v={wp.carbonT} unit="t CO2e" dp={3} /></span>}</div>
         </div>
-      </Question>
-      <Pad>
-        <div className="ds-summary ds-notes">
-          <p data-testid="forecast-rests">{data.rests}</p>
-          <p>{data.rule}</p>
-          <p>Carbon: {data.streams.map((s: any) => `${s.what}, ${s.factor}`).join('; ')}.</p>
-          {data.missing.length > 0 && <p>Missing: {data.missing.join(', ')} (no bill covers {data.missing.length === 1 ? 'it' : 'them'}); the year leaves {data.missing.length === 1 ? 'it' : 'them'} out.</p>}
-        </div>
-        {(data.cuts.done.length > 0 || data.cuts.accepted.length > 0 || data.cuts.inBills.length > 0) && (
-          <div className="ds-card ds-card-pad" style={{ fontSize: 13 }} data-testid="forecast-cuts">
-            {data.cuts.done.length > 0 && <div>Done, taken off: {data.cuts.done.map((c: any) => `${c.name} from ${c.from} (${Number(c.kg).toLocaleString('en-US', { minimumFractionDigits: 3 })} kg in ${data.year})`).join('; ')}.</div>}
-            {data.cuts.inBills.length > 0 && <div>Done before the bills end, so already in them: {data.cuts.inBills.map((c: any) => `${c.name} (${c.from})`).join('; ')}.</div>}
-            {data.cuts.accepted.length > 0 && <div>Accepted on Plan or tried here (the second line): {data.cuts.accepted.map((c: any) => `${c.name} from ${c.from} (${Number(c.kg).toLocaleString('en-US', { minimumFractionDigits: 3 })} kg, $${Number(c.saves).toLocaleString('en-US', { minimumFractionDigits: 2 })} in ${data.year})`).join('; ')}.</div>}
-          </div>
-        )}
         {open.length > 0 && (
           <div className="ds-card ds-sec">
             <div className="ds-sec-head"><strong className="ds-sec-title">Try proposed cuts here (not kept; accept them on Plan to keep them):</strong></div>
-            <div className="ds-sec-body" style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
+            <div className="ds-sec-body fc-try">
               {open.map((o: any) => (
-                <label key={o.id} style={{ fontSize: 13 }}>
+                <label key={o.id}>
                   <input type="checkbox" checked={chosen.includes(o.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, o.id] : chosen.filter((x) => x !== o.id))} /> {o.number != null ? `#${o.number} ` : ''}{o.name}
                 </label>
               ))}
@@ -79,7 +62,23 @@ export default function ForecastPage() {
             ...(wp ? [<Num key="wc" v={r.withPlan?.cost} dp={0} />, <Num key="wt" v={t(r.withPlan?.kg)} dp={3} />] : [])])}
         />
         </Section>
-      </Pad>
+      </div>
+      <div className="v2-col">
+        <div className="ds-summary ds-notes">
+          <p data-testid="forecast-rests">{data.rests}</p>
+          <p>{data.rule}</p>
+          <p>Carbon: {data.streams.map((s: any) => `${s.what}, ${s.factor}`).join('; ')}.</p>
+          {data.missing.length > 0 && <p>Missing: {data.missing.join(', ')} (no bill covers {data.missing.length === 1 ? 'it' : 'them'}); the year leaves {data.missing.length === 1 ? 'it' : 'them'} out.</p>}
+        </div>
+        {(data.cuts.done.length > 0 || data.cuts.accepted.length > 0 || data.cuts.inBills.length > 0) && (
+          <div className="ds-card ds-card-pad" style={{ fontSize: 13 }} data-testid="forecast-cuts">
+            {data.cuts.done.length > 0 && <div>Done, taken off: {data.cuts.done.map((c: any) => `${c.name} from ${c.from} (${Number(c.kg).toLocaleString('en-US', { minimumFractionDigits: 3 })} kg in ${data.year})`).join('; ')}.</div>}
+            {data.cuts.inBills.length > 0 && <div>Done before the bills end, so already in them: {data.cuts.inBills.map((c: any) => `${c.name} (${c.from})`).join('; ')}.</div>}
+            {data.cuts.accepted.length > 0 && <div>Accepted on Plan or tried here (the second line): {data.cuts.accepted.map((c: any) => `${c.name} from ${c.from} (${Number(c.kg).toLocaleString('en-US', { minimumFractionDigits: 3 })} kg, $${Number(c.saves).toLocaleString('en-US', { minimumFractionDigits: 2 })} in ${data.year})`).join('; ')}.</div>}
+          </div>
+        )}
+      </div>
+      </div>
     </>
   )
 }

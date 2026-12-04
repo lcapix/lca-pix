@@ -9,6 +9,7 @@ import { createContext, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Callout, ErrorCard, PageHeader } from '@/components/lcapix/ds'
+import { HeadParts } from '@/components/lcapix/workspace/head-slots'
 import { useBooksApi } from './use-books-api'
 import { isBooksPlace } from '@/components/lcapix/workspace/places'
 
@@ -93,7 +94,9 @@ export function BooksFrame({
   const elsewhere = settings.data?.settings?.books_kept_in === 'elsewhere' && isBooksPlace(pathname)
   return (
     <BooksErpContext.Provider value={erp}>
-      <PageHeader title={title} meta={meta} actions={actions} breadcrumb={inW ? undefined : <Link href="/books">Books</Link>} />
+      {/* Inside /w the shell draws the head (head-slots.tsx): the page sends its title, line and actions up into it. */}
+      {inW ? <HeadParts title={typeof title === 'string' ? title : null} meta={meta} actions={actions} /> : null}
+      {inW ? null : <PageHeader title={title} meta={meta} actions={actions} breadcrumb={<Link href="/books">Books</Link>} />}
       {elsewhere ? (
         <div className="ds-content" style={{ paddingBottom: 0 }}>
           <Callout>The company keeps its books outside LCAPIX, so this ledger page is hidden. Bills and invoices are counted as activity by their service period. To keep the books here, turn it on in <Link href="/w/settings">Settings</Link>.</Callout>

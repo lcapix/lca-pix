@@ -44,7 +44,7 @@ export default function ProductPage() {
   const replacesToday = last && String(last.savedAt).slice(0, 10) === new Date().toISOString().slice(0, 10)
   return (
     <>
-      <Question q={data.question} actions={<Link className="ds-link" href="/w/reports">Reports</Link>}>
+      <Question q={data.question} title={data.product.name} actions={<Link className="ds-link" href="/w/reports">Reports</Link>}>
         <div className="ds-stats">
           {/* MOD-7: a product whose mass check fails shows no number until its rows are fixed. */}
           {bothHeld

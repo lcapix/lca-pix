@@ -7,7 +7,7 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
-import { Field, Num, Pad, Panel, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
+import { Field, Num, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
 
 const NO_CODE = 'no code in the records'
 type SortKey = 'name' | 'code' | 'cost' | 'kg'
@@ -67,35 +67,21 @@ export default function ProductsPage() {
       </label>
     )
   }
+  const count = products.length ? `${products.length} product${products.length === 1 ? '' : 's'}` : 'No products yet'
   return (
     <>
-      <Question q="What do our products cost and emit?" actions={<>
-        <Button onClick={() => setMode('parts-list')}>From a parts list</Button>
-        <Button onClick={() => setMode('odoo')}>From BOMs and routings</Button>
-        {sapFiles.length ? <Button busy={busy} onClick={() => make({ from: 'sap', files: sapFiles.map((f) => f.id) })}>From SAP ({sapFiles.length} files)</Button> : null}
-        {data?.site && <Button busy={busy} onClick={() => make({ from: 'site' })}>{data.site.made?.length ? `From the site's production (${data.site.made.join(', ')})` : 'From the site record'}</Button>}
-        <Button variant="primary" onClick={() => setMode('blank')}>New product</Button>
-      </>}>
-        <span style={{ fontSize: 18, fontWeight: 600 }}>{products.length ? `${products.length} product${products.length === 1 ? '' : 's'}` : 'No products yet'}</span>
-      </Question>
-      <Pad>
+      <Question q="What do our products cost and emit?" actions={<Button variant="primary" onClick={() => setMode('blank')}>New product</Button>} />
+      <div className="v2-body v2-body--narrow">
+      <div className="v2-col">
         <Problem error={error} onClose={() => setError(null)} />
-        {mode && (
-          <div className="ds-card ds-card-pad" style={{ marginBottom: 16, display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-            <Field label="Name" value={form.name ?? ''} onChange={(v) => setForm({ ...form, name: v })} width={240} />
-            {mode === 'parts-list' && <>{pick('listFileId', 'Parts list (confirmed)')}{pick('specsFileId', 'Spec records (optional)')}</>}
-            {mode === 'odoo' && <>{pick('boms', 'BOMs (with a product column)', 'bom')}{pick('operations', 'Operations (optional)', 'routing')}{pick('workCentres', 'Work centre rates (optional)', 'work_centers')}{pick('items', 'Item prices (optional)', 'item_master')}
-              <p style={{ fontSize: 12, color: 'var(--ds-text-2)', width: '100%', margin: 0 }}>An ERP's exports (Odoo's four) or the plant's own sheets, once their columns are confirmed on Records. Without operations the time is not counted; without rates or prices it is not priced, and each product says so.</p></>}
-            <Button variant="primary" busy={busy} onClick={() => make({ from: mode, ...form })}>Make the product</Button>
-            <Button onClick={() => { setMode(null); setForm({}) }}>Cancel</Button>
-            {mode !== 'blank' && !files.length && <p style={{ fontSize: 12, color: 'var(--ds-text-2)', width: '100%' }}>Drop and confirm the files on Records first.</p>}
-          </div>
-        )}
-        <Panel bar={all.length > 0 ? (<>
+        <section className="ds-card ds-sec" data-testid="products-list">
+        <div className="ds-sec-head"><h2 className="ds-sec-title">{count}</h2></div>
+        {all.length > 0 ? <div className="ds-listbar">
             <Field label="Find a product by name or code" value={find} onChange={setFind} width={260} />
             <span style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{products.length === all.length ? `${all.length} products` : `${products.length} of ${all.length} products`}</span>
             <Button size="small" onClick={() => downloadCsv(products)}>Download the list (CSV)</Button>
-          </>) : null}>
+        </div> : null}
+        <div className="ds-sec-body ds-sec-body--flush">
         <Table
           head={[by('code', 'Code'), by('name', 'Product'), 'Per', 'Version', by('cost', 'Cost'), by('kg', 'kg CO2e'), 'Primary', 'Checks', 'Not counted', '']}
           rows={products.map((p) => [
@@ -116,8 +102,33 @@ export default function ProductsPage() {
           ])}
           empty={all.length ? 'No product matches that name or code.' : 'Drop a parts list on Records, or start a new product and build it from the Library.'}
         />
-        </Panel>
-      </Pad>
+        </div>
+        </section>
+      </div>
+      <div className="v2-col">
+        {/* The ways to make a product, each its own button as before; the form for the one picked opens under them. */}
+        <section className="ds-card ds-sec prod-ways" data-testid="product-ways">
+        <div className="ds-sec-head"><h2 className="ds-sec-title">New product</h2></div>
+        <div className="prod-way-list">
+          <Button onClick={() => setMode('parts-list')}>From a parts list</Button>
+          <Button onClick={() => setMode('odoo')}>From BOMs and routings</Button>
+          {sapFiles.length ? <Button busy={busy} onClick={() => make({ from: 'sap', files: sapFiles.map((f) => f.id) })}>From SAP ({sapFiles.length} files)</Button> : null}
+          {data?.site && <Button busy={busy} onClick={() => make({ from: 'site' })}>{data.site.made?.length ? `From the site's production (${data.site.made.join(', ')})` : 'From the site record'}</Button>}
+        </div>
+        {mode && (
+          <div className="prod-way-form">
+            <Field label="Name" value={form.name ?? ''} onChange={(v) => setForm({ ...form, name: v })} width={240} />
+            {mode === 'parts-list' && <>{pick('listFileId', 'Parts list (confirmed)')}{pick('specsFileId', 'Spec records (optional)')}</>}
+            {mode === 'odoo' && <>{pick('boms', 'BOMs (with a product column)', 'bom')}{pick('operations', 'Operations (optional)', 'routing')}{pick('workCentres', 'Work centre rates (optional)', 'work_centers')}{pick('items', 'Item prices (optional)', 'item_master')}
+              <p style={{ fontSize: 12, color: 'var(--ds-text-2)', width: '100%', margin: 0 }}>An ERP's exports (Odoo's four) or the plant's own sheets, once their columns are confirmed on Records. Without operations the time is not counted; without rates or prices it is not priced, and each product says so.</p></>}
+            <Button variant="primary" busy={busy} onClick={() => make({ from: mode, ...form })}>Make the product</Button>
+            <Button onClick={() => { setMode(null); setForm({}) }}>Cancel</Button>
+            {mode !== 'blank' && !files.length && <p style={{ fontSize: 12, color: 'var(--ds-text-2)', width: '100%' }}>Drop and confirm the files on Records first.</p>}
+          </div>
+        )}
+        </section>
+      </div>
+      </div>
     </>
   )
 }

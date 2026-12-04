@@ -61,6 +61,16 @@ const paths: Record<string, ReactElement> = {
       <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" />
     </>
   ),
+  // The V2 screen designs' icons (2026-12-03): the account, Plan's checked list, Records' page, Reports' bars.
+  user: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </>
+  ),
+  tasks: <path d="M9 6h11M9 12h11M9 18h11M3.5 6l1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17" />,
+  doc: <path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5M9 13h6M9 17h4" />,
+  bars: <path d="M6 19v-5M12 19V9M18 19V5" />,
 }
 
 export function ShellIcon({ name, size = 18 }: { name: keyof typeof paths | string; size?: number }) {
