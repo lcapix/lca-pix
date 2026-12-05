@@ -74,11 +74,14 @@ export function JobsPage() {
   const runOpts = (runs.data?.runs ?? []).map((r) => ({ value: String(r.run_id), label: `run ${r.run_id} (${r.basis})` }))
   const reloadJobs = () => Promise.all([jobs.reload(), margins.reload(), recon.reload()])
   const [date, setDate] = useState('')
+  // Close pressed with no "Closed on": say so beside the field (the gate found it did nothing a person could see).
+  const [askDate, setAskDate] = useState(false)
   const action = useBooksAction()
   const [done, setDone] = useState<string | null>(null)
 
   const close = async () => {
-    if (!closing || !date) return
+    if (!closing) return
+    if (!date) return setAskDate(true)
     const r = await action.run(`/api/books/jobs/${closing.job_id}/close`, 'POST', { date })
     if (r.ok) {
       setDone(`${closing.job_number} closed on ${booksDate(date)}; its margin is final.`)
@@ -139,6 +142,7 @@ export function JobsPage() {
                   onClick={() => {
                     action.clearError()
                     setDate('')
+                    setAskDate(false)
                     setClosing(j)
                   }}
                 >
@@ -267,7 +271,12 @@ export function JobsPage() {
         <label className="ds-label" htmlFor="job-close-date" style={{ marginBottom: 0 }}>
           Closed on
         </label>
-        <input id="job-close-date" type="date" className="ds-input" value={date} onChange={(e) => setDate(e.target.value)} />
+        <input id="job-close-date" type="date" className="ds-input" value={date} onChange={(e) => { setDate(e.target.value); setAskDate(false) }} />
+        {askDate && !date && (
+          <p role="alert" style={{ color: 'var(--ds-error)', margin: '8px 0 0' }}>
+            Give the date the job closed on first.
+          </p>
+        )}
       </ConfirmDialog>
     </BooksFrame>
   )

@@ -260,8 +260,10 @@ describe('schema after the baseline and every migration', () => {
     // migrate-233 (product model): one price per item and unit and one recipe version per item in force on a
     // day; a product run never changes; a stock move names only a stocked item.
     // migrate-249 (places): a facility gets its site place; a place's parent is filled in and never makes a loop.
+    // migrate-280 (the plant map): an agent's proposal is decided once.
     expect(triggers.filter((r) => r.fn !== 'set_updated_at').map((r) => `${r.t}: ${r.fn}`)).toEqual([
       'account: lcapix_account_org',
+      'agent_proposals: lcapix_proposal_decided_once',
       'asset_usage: lcapix_usage_window',
       'bank_matches: lcapix_bank_match_event',
       'bank_matches: lcapix_match_check',
@@ -351,6 +353,7 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_place_parent',
       'lcapix_price_window',
       'lcapix_project_org',
+      'lcapix_proposal_decided_once',
       'lcapix_rate_window',
       'lcapix_recipe_window',
       'lcapix_run_frozen',
