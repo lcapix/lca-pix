@@ -100,7 +100,8 @@
         "gwp_a1a3_kg:Table 7-8",
         "gwp_a1a3_kg:Table 7-9",
         "gwp_a1a3_kg:Table 7-10",
-        "gwp_a1a3_kg:Table 7-11"
+        "gwp_a1a3_kg:Table 7-11",
+        "geography"
       ],
       "rolesRight": [],
       "rolesWrong": [],
@@ -163,7 +164,8 @@
         "gwp_total_a1a3_kg",
         "gwp_fossil_a1a3_kg",
         "standard",
-        "valid_until"
+        "valid_until",
+        "geography"
       ],
       "rolesRight": [],
       "rolesWrong": [],
@@ -876,7 +878,8 @@
         "gwp_a1a3_kg:Table 7-8",
         "gwp_a1a3_kg:Table 7-9",
         "gwp_a1a3_kg:Table 7-10",
-        "gwp_a1a3_kg:Table 7-11"
+        "gwp_a1a3_kg:Table 7-11",
+        "geography"
       ],
       "rolesRight": [],
       "rolesWrong": [],
@@ -939,7 +942,8 @@
         "gwp_total_a1a3_kg",
         "gwp_fossil_a1a3_kg",
         "standard",
-        "valid_until"
+        "valid_until",
+        "geography"
       ],
       "rolesRight": [],
       "rolesWrong": [],

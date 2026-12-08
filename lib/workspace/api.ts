@@ -345,7 +345,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       return ok(setWeight(ws, { itemId: String(body.itemId ?? ''), value: String(body.value ?? ''), unit: body.unit ? String(body.unit) : undefined, source: String(body.source ?? ''), year: body.year ? String(body.year) : undefined, url: body.url ? String(body.url) : undefined }), true)
     }
     if (b === 'factor' && POST) {
-      const r = attachDocumentFactor(ws, { fileId: String(body.fileId), figure: String(body.figure), itemId: String(body.itemId) })
+      const r = attachDocumentFactor(ws, { fileId: String(body.fileId), figure: String(body.figure), itemId: String(body.itemId), geography: body.geography ? String(body.geography) : undefined })
       return ok(r, true)
     }
   }

@@ -528,7 +528,10 @@ function productFromItac(ws: Workspace): Product {
   if (!(Number(rec.plant.productionLevel.value) > 0)) throw new WorkspaceError('the site states no production level (units a year), so there is no unit to put its energy on')
   // The site's own factors as V2's run applied them, to the six places the cited factors keep.
   const f = siteFactors(ws)
-  const factor = (x: { value: Decimal | null; label: string }, perUnit: string) => (x.value ? [{ value: x.value.toDecimalPlaces(6).toFixed(), perUnit, source: { label: x.label, kind: 'published' as const }, rule: 'global' as const }] : [])
+  // R1: each says its year and region: the grid at eGRID2023 for the facility's subregion (RFC West, the cited factor,
+  // before any run), natural gas at the EPA hub's January 2025 US factor (lib/carbon/factors.ts).
+  const factor = (x: { value: Decimal | null; label: string }, perUnit: string, region: string | null, year: number) => (x.value ? [{ value: x.value.toDecimalPlaces(6).toFixed(), perUnit, region, source: { label: x.label, kind: 'published' as const, year }, rule: 'industry' as const }] : [])
+  const gridRegion = ws.site.emissions ? ws.facility?.region ?? null : 'RFCW'
   const stream = (code: string) => rec.streams.find((s) => s.code === code)
   const paid = (code: string) => {
     const s = stream(code)!
@@ -539,7 +542,7 @@ function productFromItac(ws: Workspace): Product {
   const inputs: Input[] = []
   const ec = stream('EC'), ed = stream('ED'), e2 = stream('E2'), ef = stream('EF')
   if (ec?.usage) {
-    items.electricity = { id: 'electricity', name: 'Electricity', category: 'energy', prices: [{ value: paid('EC'), perUnit: 'kWh', source: itacSource(rec, `electricity paid ($${ec.costCents! / 100} / ${ec.usage} kWh)`) }], factors: factor(f.grid, 'kWh') }
+    items.electricity = { id: 'electricity', name: 'Electricity', category: 'energy', prices: [{ value: paid('EC'), perUnit: 'kWh', source: itacSource(rec, `electricity paid ($${ec.costCents! / 100} / ${ec.usage} kWh)`) }], factors: factor(f.grid, 'kWh', gridRegion, 2023) }
     inputs.push({ id: 'i-ec', itemId: 'electricity', label: 'Electricity', kind: 'driver', quantity: String(ec.usage), unit: 'kWh', source: itacSource(rec, `electricity used (${ec.usageCell})`) })
   }
   if (ed?.usage) {
@@ -551,7 +554,7 @@ function productFromItac(ws: Workspace): Product {
     inputs.push({ id: 'i-fee', itemId: 'fees', label: 'Electricity fees', kind: 'driver', quantity: '1', unit: 'year', source: itacSource(rec, 'one year of fees') })
   }
   if (e2?.usage) {
-    items.gas = { id: 'gas', name: 'Natural gas', category: 'energy', prices: [{ value: paid('E2'), perUnit: 'MMBtu', source: itacSource(rec, `natural gas paid ($${e2.costCents! / 100} / ${e2.usage} MMBtu)`) }], factors: factor(f.gas, 'MMBtu') }
+    items.gas = { id: 'gas', name: 'Natural gas', category: 'energy', prices: [{ value: paid('E2'), perUnit: 'MMBtu', source: itacSource(rec, `natural gas paid ($${e2.costCents! / 100} / ${e2.usage} MMBtu)`) }], factors: factor(f.gas, 'MMBtu', 'US', 2025) }
     inputs.push({ id: 'i-e2', itemId: 'gas', label: 'Natural gas', kind: 'driver', quantity: String(e2.usage), unit: 'MMBtu', source: itacSource(rec, `natural gas used (${e2.usageCell})`) })
   }
   const id = uniqueId(ws, `${rec.plant.id} unit`)
@@ -748,13 +751,20 @@ export function saveProductDraft(ws: Workspace, p: Product, note?: string): { pr
 /**
  * Put a confirmed EPD's GWP figure on a Library item as its supplier factor (per the EPD's declared unit), and give
  * every product that uses the item a new version with it. A held document is refused: it is not stated yet.
+ * R1: the factor says where it holds. The person's word wins; else the document's (an EPD's labelled region, a PACT
+ * footprint's geography); a document that states none where it could be read is asked about, never guessed.
  */
-export function attachDocumentFactor(ws: Workspace, o: { fileId: string; figure: string; itemId: string }): { factor: FactorValue; products: string[] } {
+export function attachDocumentFactor(ws: Workspace, o: { fileId: string; figure: string; itemId: string; geography?: string }): { factor: FactorValue; products: string[] } {
   const r = statedResult(ws, o.fileId)
   const f = fileById(ws, o.fileId)
   if (r.kind.value !== 'epd' && r.kind.value !== 'supplier_pcf') throw new WorkspaceError(`${f.name} is not an EPD or a supplier's footprint`)
   const value = r.read.values[o.figure]
   if (typeof value !== 'number' || !o.figure.startsWith('gwp_')) throw new WorkspaceError(`${f.name} has no stated figure ${o.figure}`)
+  const said = String(o.geography ?? '').trim()
+  if (said.length > 20) throw new WorkspaceError('the geography is a short name, up to 20 letters (US, US-NY, Europe, global)')
+  const read = typeof r.read.values.geography === 'string' ? r.read.values.geography : ''
+  const region = said || read
+  if (!region) throw new WorkspaceError(`${f.name} does not say where its figures hold in a line that could be read: say where (a country such as US, a region such as North America, or global)`)
   const formula = f.answers.which_formula?.trim()
   const figureFormula = o.figure.includes(':') ? o.figure.slice(o.figure.indexOf(':') + 1) : null
   if (formula && figureFormula && figureFormula.toLowerCase() !== formula.toLowerCase()) throw new WorkspaceError(`${f.name}: you said the company buys ${formula}, and ${o.figure} is another formula's figure`)
@@ -781,7 +791,7 @@ export function attachDocumentFactor(ws: Workspace, o: { fileId: string; figure:
     const x = new Decimal(v).div(m[1])
     impacts[k] = (m[2] === 't' ? x.div(1000) : x).toFixed()
   }
-  const factor: FactorValue = { value: perValue.toFixed(), perUnit, rule: 'supplier', ...(Object.keys(impacts).length ? { impacts } : {}), source: { label: `${number}${f.name}, ${o.figure}${r.read.refs?.[o.figure] ? ` (${r.read.refs[o.figure]})` : ''}, confirmed`, kind: 'record', ...(typeof r.read.values.issue_date === 'string' ? { year: Number(r.read.values.issue_date.slice(0, 4)) } : {}) } }
+  const factor: FactorValue = { value: perValue.toFixed(), perUnit, rule: 'supplier', region, ...(Object.keys(impacts).length ? { impacts } : {}), source: { label: `${number}${f.name}, ${o.figure}${r.read.refs?.[o.figure] ? ` (${r.read.refs[o.figure]})` : ''}, confirmed`, kind: 'record', ...(typeof r.read.values.issue_date === 'string' ? { year: Number(r.read.values.issue_date.slice(0, 4)) } : {}) } }
   const using = ws.products.filter((p) => latestModel(p).items[o.itemId])
   const open = using.find((p) => p.draft.length)
   if (open) throw new WorkspaceError(`${open.name} has an open draft: save or discard it first`)

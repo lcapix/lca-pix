@@ -38,7 +38,8 @@
     "gwp_a1a3_kg:Table 7-8": 1290,
     "gwp_a1a3_kg:Table 7-9": 1360,
     "gwp_a1a3_kg:Table 7-10": 1460,
-    "gwp_a1a3_kg:Table 7-11": 1510
+    "gwp_a1a3_kg:Table 7-11": 1510,
+    "geography": "US"
   },
   "questions": {
     "which_formula": 1
@@ -54,6 +55,7 @@
     "A1-A3 GWP 100 (IPCC AR5, excluding CO2 uptake), kg CO2 eq per tonne. Tables 5-1 to 5-11: 1.21E+03, 1.28E+03, 1.23E+03, 1.38E+03, 1.27E+03, 1.32E+03, 1.27E+03, 1.33E+03, 1.40E+03, 1.51E+03, 1.56E+03. Tables 7-1 to 7-11 (including RECs): 1.17E+03, 1.22E+03, 1.18E+03, 1.32E+03, 1.22E+03, 1.27E+03, 1.24E+03, 1.29E+03, 1.36E+03, 1.46E+03, 1.51E+03. Twenty-two figures for eleven products: which one applies is a question; one is never picked.",
     "Modules tie to the printed rounding, e.g. 5-1: 2.69E+02 + 2.82E+01 + 9.13E+02 = 1,210.2, printed 1.21E+03; 7-1: 269 + 28.2 + 868 = 1,165.2, printed 1.17E+03 (inside 5). No untied flag.",
     "The document disagrees with itself about validity: the cover says 'Valid Until: March 21, 2029', the page 2 table 'Period of Validity: March 21, 2049'. A correct reader states the first and flags the disagreement.",
-    "Stage Z's first read (2026-11-18) kept only 'Table 5' (5-1's 1,210) and 'Table 7' (7-1's 1,170): the sub-numbers were cut, so 20 of 22 figures were lost. This answer set is the case for that fix."
+    "Stage Z's first read (2026-11-18) kept only 'Table 5' (5-1's 1,210) and 'Table 7' (7-1's 1,170): the sub-numbers were cut, so 20 of 22 figures were lost. This answer set is the case for that fix.",
+    "geography: page 8, section \"3.3 GEOGRAPHICAL COVERAGE\": \"Primary data is specific to the Butler Facility, located in Butler, Indiana, United States.\" (read by eye 2026-12-08). Where it is made wins over page 2's \"Markets of Applicability: Global\"."
   ]
 }

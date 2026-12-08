@@ -15,7 +15,7 @@ import { IMPACTS } from '@/lib/model/impacts'
 export default function LibraryPage() {
   const { data, reload, error, setError } = useWs<any>('/library')
   const files = useWs<any>('/files')
-  const [pick, setPick] = useState({ fileId: '', figure: '', itemId: '' })
+  const [pick, setPick] = useState({ fileId: '', figure: '', itemId: '', geography: '' })
   const [done, setDone] = useState<string | null>(null)
   const [rate, setRate] = useState({ itemId: '', value: '', perUnit: 'h', source: '' })
   const [newItem, setNewItem] = useState({ name: '', category: 'material' })
@@ -99,8 +99,10 @@ export default function LibraryPage() {
   const mass = (i: any) => [i.densityKgPerL ? `${i.densityKgPerL} kg/L (${i.densitySource?.label ?? i.densitySource ?? 'source not stated'})` : '', i.weightKg ? `${i.weightKg} kg a piece (${i.weightSource?.label ?? i.weightSource ?? 'source not stated'})` : ''].filter(Boolean).join('; ')
   const epds = (files.data?.files ?? []).filter((f: any) => f.kind === 'epd' || f.kind === 'supplier_pcf')
   const figures = Object.keys(epdFile?.result?.read?.values ?? {}).filter((k) => k.startsWith('gwp_'))
+  // R1: where the figure holds, as the document says it (an EPD's labelled region, a PACT footprint's geography).
+  const readGeography: string = typeof epdFile?.result?.read?.values?.geography === 'string' ? epdFile.result.read.values.geography : ''
   const attach = async () => {
-    try { const r = await ws.post('/library/factor', pick); setDone(`Factor ${r.factor.value} kg CO2e per ${r.factor.perUnit} set; new versions of ${r.products.length ? r.products.join(', ') : 'no product (none uses the item yet)'}.`); setError(null); reload() } catch (e: any) { setError(e.message) }
+    try { const r = await ws.post('/library/factor', pick); setDone(`Factor ${r.factor.value} kg CO2e per ${r.factor.perUnit}, ${r.factor.region}, set; new versions of ${r.products.length ? r.products.join(', ') : 'no product (none uses the item yet)'}.`); setError(null); reload() } catch (e: any) { setError(e.message) }
   }
   return (
     <>
@@ -120,7 +122,7 @@ export default function LibraryPage() {
               rows={suggestions.map((s: any) => [
                 s.name, s.products.join(', ') || 'Library',
                 s.on ? `${s.on === 'spec_sheet' ? 'spec sheet' : 'its name'}: "${s.text}"` : 'nothing names a material',
-                s.dataset ? `${s.dataset.name} (${s.dataset.location}, ${s.dataset.year ?? 'year not stated'})` : s.answer,
+                s.dataset ? `${s.dataset.name} (${s.dataset.location || 'no region stated in USLCI'}, ${s.dataset.year ?? 'no year stated in USLCI'})` : s.answer,
                 s.dataset ? `${sig(s.dataset.carbon)} / ${s.dataset.unit}` : '',
                 s.dataset ? `${s.why}${s.standIn ? ' (a stand-in)' : ''}` : '',
                 s.dataset ? (s.status === 'declined'
@@ -134,10 +136,12 @@ export default function LibraryPage() {
         {epds.length > 0 && (
           <div className="ds-card ds-card-pad ds-formcard" style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <strong style={{ width: '100%', fontSize: 13 }}>Put an EPD's or a supplier footprint's figure on an item</strong>
-            <select className="ds-input" value={pick.fileId} onChange={(e) => setPick({ ...pick, fileId: e.target.value, figure: '' })}><option value="">EPD</option>{epds.map((f: any) => <option key={f.id} value={f.id}>{f.name}{f.status === 'held' ? ' (confirm it first)' : ''}</option>)}</select>
+            <select className="ds-input" value={pick.fileId} onChange={(e) => setPick({ ...pick, fileId: e.target.value, figure: '', geography: '' })}><option value="">EPD</option>{epds.map((f: any) => <option key={f.id} value={f.id}>{f.name}{f.status === 'held' ? ' (confirm it first)' : ''}</option>)}</select>
             <select className="ds-input" value={pick.figure} onChange={(e) => setPick({ ...pick, figure: e.target.value })}><option value="">Figure</option>{figures.map((k) => <option key={k} value={k}>{k} = {String(epdFile.result.read.values[k])}</option>)}</select>
             <select className="ds-input" value={pick.itemId} onChange={(e) => setPick({ ...pick, itemId: e.target.value })}><option value="">Item</option>{itemOptions}</select>
-            <Button variant="primary" disabled={!pick.fileId || !pick.figure || !pick.itemId} onClick={attach}>Set the factor</Button>
+            <input className="ds-input" aria-label="Where the EPD's figure holds" size={16} value={pick.geography} onKeyDown={noEnter} onChange={(e) => setPick({ ...pick, geography: e.target.value })}
+              placeholder={readGeography ? `${readGeography} (the EPD says)` : 'Where it holds (US, Europe, global)'} />
+            <Button variant="primary" disabled={!pick.fileId || !pick.figure || !pick.itemId || !(pick.geography.trim() || readGeography)} onClick={attach}>Set the factor</Button>
             {done && <span style={{ fontSize: 13, width: '100%' }} role="status">{done}</span>}
           </div>
         )}
@@ -192,7 +196,7 @@ export default function LibraryPage() {
             <div style={{ width: '100%' }}>
               <Table
                 head={['Dataset', 'Where, year', 'kg CO2e per unit', '']}
-                rows={found.map((d: any) => [d.name, `${d.location ?? 'not stated'}, ${d.year ?? 'year not stated'}`, `${sig(d.carbon)} / ${d.unit}`,
+                rows={found.map((d: any) => [d.name, `${d.location || 'no region stated in USLCI'}, ${d.year ?? 'no year stated in USLCI'}`, `${sig(d.carbon)} / ${d.unit}`,
                   <Button key="u" disabled={!find.itemId} onClick={() => choose(d.id)}>Use for the item</Button>])}
               />
             </div>

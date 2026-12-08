@@ -151,7 +151,8 @@ export function factorOfDataset(d: CatalogueDataset): FactorValue {
     impacts: Object.fromEntries(IMPACT_CODES.map((k) => [k, d.impacts[k]])),
     dataset: d.id,
     source: {
-      label: `USLCI: ${d.name} (${d.location}${d.year ? `, ${d.year} data` : ', year not stated'}), FLCAC 1.2026-11.0`,
+      // USLCI leaves some datasets without a location (299 of 1,489) or a year (55): said so, never filled in.
+      label: `USLCI: ${d.name} (${d.location || 'no region stated in USLCI'}${d.year ? `, ${d.year} data` : ', no year stated in USLCI'}), FLCAC 1.2026-11.0`,
       url: d.url,
       kind: 'published',
       ...(d.year ? { year: d.year } : {}),

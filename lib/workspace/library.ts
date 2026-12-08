@@ -24,12 +24,13 @@ export const BRACKET_ITEMS: Record<string, Item> = {
   powder: {
     id: 'powder', name: 'Polyester powder coating', category: 'material',
     prices: [{ value: '22.13', perUnit: 'kg', source: { label: 'Prismatic Powders product page, $10.04/lb (retail, weak)', kind: 'published', year: 2026 } }],
-    factors: [{ value: '4.90', perUnit: 'kg', rule: 'supplier', source: { label: 'Sherwin-Williams EPD11149, POWDURA 3000 polyester, A1-A3', kind: 'published', year: 2025 } }],
+    // Region: made in the United States (Ohio), as One Click LCA's listing of EPD11149 gives its country of production.
+    factors: [{ value: '4.90', perUnit: 'kg', rule: 'supplier', region: 'US', source: { label: 'Sherwin-Williams EPD11149, POWDURA 3000 polyester, A1-A3', kind: 'published', year: 2025 } }],
   },
   argon: {
     id: 'argon', name: 'Argon', category: 'consumable',
     prices: [{ value: '1.50', perUnit: 'kg', source: { label: 'typed in the stored study ($0.03 for 0.02 kg); no public price found', kind: 'typed' } }],
-    factors: [{ value: '1.25', perUnit: 'kg', rule: 'industry', region: 'Germany', source: { label: 'BAFA (Germany) CO2 factors v3.4, argon', kind: 'published' } }],
+    factors: [{ value: '1.25', perUnit: 'kg', rule: 'industry', region: 'Germany', source: { label: 'BAFA (Germany) Informationsblatt CO2-Faktoren v3.4 (in force from 2026-06-01), argon', kind: 'published', year: 2026 } }],
   },
   electricity: {
     id: 'electricity', name: 'Electricity', category: 'energy',
@@ -47,7 +48,8 @@ export const BRACKET_ITEMS: Record<string, Item> = {
   production: { id: 'production', name: 'Labour, production occupations', category: 'labour', prices: [{ value: '24.81', perUnit: 'h', source: bls('51-0000', 'production occupations') }], factors: [] },
   tape: {
     id: 'tape', name: 'Carton sealing tape, 2 in x 110 yd', category: 'packaging', prices: [],
-    factors: [{ value: '0.004124', perUnit: 'm', rule: 'industry', source: { label: 'ACC / Franklin Associates 2021, polypropylene resin 1.548 kg/kg x Uline S-423 roll 0.268 kg per 100.6 m', kind: 'published', year: 2021 } }],
+    // Region: the ACC study's own scope, "the manufacture of PP resin in North America" (p. 5; plant data 2015-2016).
+    factors: [{ value: '0.004124', perUnit: 'm', rule: 'industry', region: 'North America', source: { label: 'ACC / Franklin Associates 2021, polypropylene resin 1.548 kg/kg x Uline S-423 roll 0.268 kg per 100.6 m', kind: 'published', year: 2021 } }],
   },
   bracket: { id: 'bracket', name: 'Painted steel bracket', category: 'made', recipeId: 'bracket-v1', prices: [], factors: [] },
 }

@@ -25,6 +25,7 @@
   "notFlags": [],
   "worked": [
     "Read by eye from pages 1 to 10 on 2026-11-13: ASTM programme, Steel Dynamics fabricated structural sections, issued 2022-06-30, valid until 2027-06-30; declared unit 1 metric ton; Table 4 (TRACI 2.1) GWP A1 1.00 + A2 0.04 + A3 0.10 = 1.14 t CO2 eq.",
-    "The document's own totals do not tie on three rows: high radioactive waste (modules 1.51E-07, total 1.45E-06), low radioactive waste (1.25E-04 vs 1.49E-04), ADPe (A1 +5.13E-06, total -5.13E-06). GWP, energy, water and the other wastes tie."
+    "The document's own totals do not tie on three rows: high radioactive waste (modules 1.51E-07, total 1.45E-06), low radioactive waste (1.25E-04 vs 1.49E-04), ADPe (A1 +5.13E-06, total -5.13E-06). GWP, energy, water and the other wastes tie.",
+    "geography: not read. Page 1 prints it only in a sentence (\"... sold and fabricated in North America\"), so the person who puts the figure on an item says where it holds (R1, 2026-12-08)."
   ]
 }

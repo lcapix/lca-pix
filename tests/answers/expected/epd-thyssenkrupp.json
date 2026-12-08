@@ -17,7 +17,8 @@
     "gwp_total_a1a3_kg": 2080,
     "gwp_fossil_a1a3_kg": 2080,
     "standard": "EN 15804+A2",
-    "valid_until": "2030-01-28"
+    "valid_until": "2030-01-28",
+    "geography": "Europe"
   },
   "questions": {},
   "flags": [],
@@ -26,6 +27,7 @@
   ],
   "worked": [
     "Read by eye from pages 1, 2 and 5 on 2026-11-13: IBU, issued 2025-01-29, valid to 2030-01-28; declared unit 1 t hot rolled steel coil; A1-A3 GWP-total 2.08E+03 and GWP-fossil 2.08E+03 kg CO2 eq, biogenic 0.163, luluc 1.12 (fossil + biogenic + luluc ties to total in every module).",
-    "D/1, D/2, D/3 and C3/1 to C4/3 are alternative end-of-life scenarios, not parts of D or C3: they must not be flagged as untied."
+    "D/1, D/2, D/3 and C3/1 to C4/3 are alternative end-of-life scenarios, not parts of D or C3: they must not be flagged as untied.",
+    "geography: page 4, \"Land or region, in which the declared product system is manufactured, used or handled at the end of the product's lifespan: Europe\" (read by eye 2026-12-08)."
   ]
 }

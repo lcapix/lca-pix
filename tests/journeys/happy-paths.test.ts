@@ -211,8 +211,12 @@ describe('happy path 3: an EPD confirmed, its figure on the powder, the bracket 
     expect([f.result.status, f.result.asked.length]).toEqual(['stated', 0])
     // The other formula's figure is refused: the company said it buys Jet Black.
     expect((await call(ctx, 'POST', '/library/factor', { fileId: epd, figure: 'gwp_a1a3_kg:RWS8-00005', itemId: 'powder' })).status).toBe(400)
-    const set = ok(await call(ctx, 'POST', '/library/factor', { fileId: epd, figure: 'gwp_a1a3_kg:RBS8-00002', itemId: 'powder' }))
-    expect([set.factor.value, set.factor.rule, set.products]).toEqual(['5.33', 'supplier', [bracket]])
+    // R1: the EPD prints where it holds in no line the reader takes, so the figure waits for the person to say it.
+    const unsaid = await call(ctx, 'POST', '/library/factor', { fileId: epd, figure: 'gwp_a1a3_kg:RBS8-00002', itemId: 'powder' })
+    expect([unsaid.status, (unsaid.json as any).error]).toEqual([400, expect.stringMatching(/does not say where its figures hold .*: say where/)])
+    // The person's word (One Click LCA's listing of EPD11149 gives "Country of production: United States", Ohio).
+    const set = ok(await call(ctx, 'POST', '/library/factor', { fileId: epd, figure: 'gwp_a1a3_kg:RBS8-00002', itemId: 'powder', geography: 'US' }))
+    expect([set.factor.value, set.factor.rule, set.factor.region, set.products]).toEqual(['5.33', 'supplier', 'US', [bracket]])
 
     const after = ok(await call(ctx, 'GET', `/products/${bracket}`))
     // S9: the factor gives the bracket its next version (a third), with its own note; the two before it stay.
@@ -477,7 +481,8 @@ describe('happy path 8: the stage Z EPD, read whole and confirmed as read, puts 
     ok(await call(ctx, 'POST', `/files/${epd}/answers`, { answers: { which_formula: 'Table 5-9' } }))
     expect(ok(await call(ctx, 'POST', `/files/${epd}/answers`, { answers: { confirm_reading: 'confirm' } })).result.status).toBe('stated')
     const set = ok(await call(ctx, 'POST', '/library/factor', { fileId: epd, figure: 'gwp_a1a3_kg:Table 5-9', itemId: 'steel' }))
-    expect([set.factor.value, set.factor.perUnit, set.factor.rule]).toEqual(['1.4', 'kg', 'supplier'])
+    // R1: the factor says where it holds, as the EPD labels it (page 8, "3.3 Geographical coverage": Butler, Indiana, United States).
+    expect([set.factor.value, set.factor.perUnit, set.factor.rule, set.factor.region]).toEqual(['1.4', 'kg', 'supplier', 'US'])
     const after = ok(await call(ctx, 'GET', `/products/${bracket}`)).answer.saved
     // The answer gives kg to 8 places, so the difference is read to 8: 0.458778608 by hand.
     expect([r(new Decimal(before.kg).minus(after.kg), 8), after.cost]).toEqual(['0.45877861', before.cost])
@@ -736,7 +741,8 @@ describe('happy path 13 (plan 08 P5): a supplier footprint in PACT, onto the ite
     expect([f.result.kind.value, f.result.read.questions, f.result.read.values.gwp_excl_biogenic, f.result.read.values.declared_unit]).toEqual(['supplier_pcf', [], 0.384, '1 kg'])
     expect([f.result.read.values.gwp_incl_biogenic, f.result.read.values.gwp_fossil, f.result.read.values.gwp_luluc]).toEqual([-1.23, 0.35, 0])
     const put = ok(await call(ctx, 'POST', '/library/factor', { fileId: id, figure: 'gwp_excl_biogenic', itemId: item.id }))
-    expect([put.factor.value, put.factor.perUnit, put.factor.rule]).toEqual(['0.384', 'kg', 'supplier'])
+    // R1: where it holds, from the footprint's own geographyCountrySubdivision.
+    expect([put.factor.value, put.factor.perUnit, put.factor.rule, put.factor.region]).toEqual(['0.384', 'kg', 'supplier', 'US-TX'])
     expect(put.factor.source.label).toContain('PACT 12345678-9abc-def0-1234-567812345678')
     const pid = ok(await call(ctx, 'POST', '/products', { from: 'blank', name: 'Fuel blend' })).products[0].id
     const op = ok(await call(ctx, 'POST', `/products/${pid}/edit`, { action: 'addOperation', args: { name: 'Blending', seq: 10 } }))
@@ -1152,10 +1158,11 @@ describe('stage 2c (EXP-4): every factor says primary or secondary, its year and
     expect([r(d.answer.saved.kg, 8), d.howSure.primaryShare]).toEqual(['1.95073361', '7.5'])
     expect(d.howSure.sharesSaid).toBe("7.5% of the counted carbon on primary figures (the company's own records, its suppliers' EPDs or footprints), 82.2% on industry averages, 10.3% on global averages")
     expect(ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.id === bracket).primaryShare).toBe('7.5')
-    // The Library's seed figures carry the geography their source states (USLCI's Northern America, eGRID's US).
+    // The Library's seed figures carry the geography their source states (USLCI's Northern America, eGRID's US, BAFA's
+    // Germany; R1: the powder's US from its listing's country of production, the tape's North America from ACC's study).
     const lib = ok(await call(ctx, 'GET', '/library')).items
     const f = (id: string) => lib.find((i: any) => i.id === id).factors[0]
-    expect([f('steel').region, f('electricity').region, f('argon').region, f('powder').region ?? null]).toEqual(['RNA', 'US', 'Germany', null])
+    expect([f('steel').region, f('electricity').region, f('argon').region, f('powder').region, f('tape').region]).toEqual(['RNA', 'US', 'Germany', 'US', 'North America'])
     expect([f('steel').source.year, f('steel').source.label]).toEqual([2018, 'USLCI: Steel; cold rolled coil; at plant (Northern America, 2018 data), FLCAC 1.2026-11.0'])
     // A cited factor typed for the steel: worldsteel's 2025 indicators, secondary, global, 2024 data year. It is kept with
     // its year and geography (a new version), but USLCI's North American average comes first (industry before global),

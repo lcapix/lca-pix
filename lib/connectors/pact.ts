@@ -49,11 +49,16 @@ export function readPact(footprints: any[], file: string): Read & { sure: boolea
     issue_date: day(f.created), valid_from: day(f.validityPeriodStart), valid_to: day(f.validityPeriodEnd),
     reference_period: [day(f.pcf.referencePeriodStart), day(f.pcf.referencePeriodEnd)].filter(Boolean).join(' to ') || null,
     spec_version: f.specVersion, status: f.status ?? null,
+    // R1: where the figure holds. PACT sets at most one of the three, and none for a Global footprint
+    // (CarbonFootprint scope, tests/fixtures/standards/pact-openapi-3.0.3.yaml).
+    geography: f.pcf.geographyCountrySubdivision ?? f.pcf.geographyCountry ?? f.pcf.geographyRegionOrSubregion ?? 'global',
   }
   const values = Object.fromEntries(Object.entries(all).filter(([, v]) => v !== null && v !== '')) as Record<string, string | number>
   const refs: Record<string, string> = {
     gwp_excl_biogenic: 'pcf.pcfExcludingBiogenicUptake', gwp_incl_biogenic: 'pcf.pcfIncludingBiogenicUptake',
     gwp_fossil: 'pcf.fossilGhgEmissions', gwp_luluc: 'pcf.landUseChangeGhgEmissions',
+    geography: f.pcf.geographyCountrySubdivision ? 'pcf.geographyCountrySubdivision' : f.pcf.geographyCountry ? 'pcf.geographyCountry'
+      : f.pcf.geographyRegionOrSubregion ? 'pcf.geographyRegionOrSubregion' : 'no geography property, so Global (PACT CarbonFootprint scope)',
   }
   const errors = footprints.flatMap((x, i) => validatePact(x).map((e) => (footprints.length > 1 ? `data[${i}]: ${e}` : e)))
   const questions: Question[] = []

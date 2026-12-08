@@ -208,6 +208,27 @@ const MODULE = /^(A\d(?:\s*[-–]\s*A\d)?|B\d|C\d(?:\/\d)?|D(?:\/\d)?|Total)$/i
 /** A product or formula code heading a column: letters and digits joined by "-", "." or "/" ("RWS8-00005"). */
 const PRODUCT_CODE = /^(?=[A-Z0-9./-]*\d)(?=[A-Z0-9./-]*[A-Z])[A-Z0-9]{2,}(?:[-./][A-Z0-9]+)+$/
 
+/** An EPD's labels for where its product is made, and for where it is sold. */
+// Anchored at the start of a printed line, so a sentence that only mentions "the geographic coverage of data" is no label.
+const GEO_MADE = /^(?:\d+(?:\.\d+)*\s+)?(?:geographic(?:al)?\s+(?:scope|coverage|representativeness|area)|region\s+of\s+(?:production|manufacture))\b|^lifespan\s*:/i
+const GEO_SOLD = /^markets?\s+of\s+applicability/i
+/** Region names an EPD prints, as the short names a factor's geography takes (US, Europe, global). */
+const REGION_NAMES: Array<[RegExp, string]> = [
+  [/\bglobal\b|\bworld(?:wide)?\b/i, 'global'], [/\bnorth(?:ern)?\s+america\b/i, 'North America'],
+  [/\bunited\s+states\b/i, 'US'], [/\bU\.S\.A?\.?(?=\s|,|$)|\bUSA\b|\bUS\b/, 'US'], [/\bcanada\b/i, 'Canada'], [/\bmexico\b/i, 'Mexico'],
+  [/\beurope(?:an\s+union)?\b|\bEU\b/i, 'Europe'], [/\bgermany\b/i, 'Germany'], [/\bfrance\b/i, 'France'], [/\bitaly\b/i, 'Italy'],
+  [/\bspain\b/i, 'Spain'], [/\bunited\s+kingdom\b/i, 'United Kingdom'], [/\bUK\b/, 'United Kingdom'], [/\bnetherlands\b/i, 'Netherlands'],
+  [/\bbelgium\b/i, 'Belgium'], [/\baustria\b/i, 'Austria'], [/\bswitzerland\b/i, 'Switzerland'], [/\bsweden\b/i, 'Sweden'],
+  [/\bnorway\b/i, 'Norway'], [/\bfinland\b/i, 'Finland'], [/\bdenmark\b/i, 'Denmark'], [/\bpoland\b/i, 'Poland'],
+  [/\bturkey\b|\btürkiye\b/i, 'Turkey'], [/\bchina\b/i, 'China'], [/\bindia\b/i, 'India'], [/\bjapan\b/i, 'Japan'],
+  [/\bkorea\b/i, 'Korea'], [/\bbrazil\b/i, 'Brazil'], [/\baustralia\b/i, 'Australia'],
+]
+/** The first region a label's text names, by where it is printed; null when it names none. */
+export function regionIn(text: string): string | null {
+  const hits = REGION_NAMES.map(([re, name]) => ({ at: re.exec(text)?.index ?? -1, name })).filter((h) => h.at >= 0)
+  return hits.length ? hits.sort((a, b) => a.at - b.at)[0].name : null
+}
+
 interface Column { name: string; cx: number; left: number; right: number }
 interface Cell { printed: Printed | null | undefined; text: string; split?: boolean }
 export interface ResultRow { label: string; unit: string; cells: Record<string, Cell>; method?: string; y: number }
@@ -706,6 +727,14 @@ export function readEpd(doc: PdfText, file: string): Read {
   for (const f of valuesAfter(doc, /period\s+of\s+validity|validity\s+period/i, { below: true })) {
     const m = /(\d+)\s*years?\b/i.exec(f.text)
     if (m) { put('validity_years', Number(m[1]), ref(f, `${m[1]} years`)); break }
+  }
+  // R1: where the figures hold, read only where it is printed beside its label (IBU's "... at the end of the
+  // product's lifespan: Europe", "Geographical coverage" over its sentence, "Markets of applicability: Global").
+  // Where the product is made comes before where it is sold. A region named only in running text is not read: the
+  // person putting the figure on an item says it (attachDocumentFactor).
+  for (const label of [GEO_MADE, GEO_SOLD]) {
+    const g = valuesAfter(doc, label, { below: true }).map((f) => ({ f, g: regionIn(f.text) })).find((x) => x.g)
+    if (g) { put('geography', g.g!, ref(g.f, g.g!)); break }
   }
   for (const t of tables) {
     for (const r of t.rows) for (const [col, c] of Object.entries(r.cells)) {
