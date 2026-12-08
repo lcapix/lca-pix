@@ -18,6 +18,7 @@ import { rateLoads, stepLoads } from '@/lib/plant/loads'
 import { countsAs, workShares } from '@/lib/workspace/shares'
 import { WorkspaceError } from '@/lib/workspace/files'
 import { productVerdict } from '@/lib/checks/verdict'
+import { MONTHLY_DAYS } from '@/lib/forecast/base'
 import type { Product, Workspace } from '@/lib/workspace/types'
 
 type Conn = PoolConnection
@@ -62,6 +63,13 @@ export interface ProductionProduct {
   /** Units made in a unit its figures cannot multiply (left out, said why). */
   madeIn: string[]
   plans: PlanRow[]
+  /**
+   * R3 months: the units made in each month of the reporting year (12, exact; they add to made), each record spread
+   * over its own days in that year; null when none are in the records.
+   */
+  byMonth: string[] | null
+  /** How the records date them: 'dates' when any record spans two months or less, else 'days' (a year's total). */
+  shape: 'dates' | 'days' | null
 }
 
 /** One carrier the reporting year's bills meter at the site, and what the steps carried of it. */
@@ -89,6 +97,15 @@ export interface ForecastProduction {
 }
 
 const latest = (p: Product): Model => p.versions[p.versions.length - 1].model
+const DAY = 86_400_000
+/** A record's days in each month of the year, from its first day to its last (both kept to the year). */
+function daysOf(from: string, to: string, year: number): number[] {
+  const a = Math.max(Date.parse(`${from}T00:00:00Z`), Date.UTC(year, 0, 1)), b = Math.min(Date.parse(`${to < from ? from : to}T00:00:00Z`), Date.UTC(year, 11, 31))
+  return Array.from({ length: 12 }, (_, i) => {
+    const lo = Math.max(a, Date.UTC(year, i, 1)), hi = Math.min(b, Date.UTC(year, i + 1, 1) - DAY)
+    return hi >= lo ? Math.round((hi - lo) / DAY) + 1 : 0
+  })
+}
 const who = (col: string) => `(SELECT coalesce(nullif(btrim(a.full_name), ''), a.username) FROM account a WHERE a.id = ${col})`
 
 /** The current plans, by product row. */
@@ -106,9 +123,11 @@ export async function loadProduction(conn: Conn, orgId: number, ws: Workspace, r
   const places = placesOf(ws.products)
   // A plant with no drivers on its map carries nothing: its forecast stays from the bills.
   if (!Object.values(places).some((x) => x.drivers.length)) return undefined
-  const year = ws.period?.year ?? null
+  // The reporting year: the books' (bills and journal entries); a plant with neither takes its production records'
+  // latest year (R3 months: Odoo's dated orders), so a year with no plan holds at what they made.
+  const year = ws.period?.year ?? ((await q(conn, `SELECT max(extract(year FROM opened_on))::int AS y FROM jobs WHERE org_id = ? AND made_name IS NOT NULL AND quantity IS NOT NULL`, [orgId]))[0]?.y ?? null)
   const plans = await plansOf(conn, orgId)
-  const jobs = year == null ? [] : await q(conn, `SELECT item_id, made_name, quantity, unit FROM jobs WHERE org_id = ? AND made_name IS NOT NULL AND quantity IS NOT NULL AND opened_on BETWEEN ?::date AND ?::date ORDER BY job_id`, [orgId, `${year}-01-01`, `${year}-12-31`])
+  const jobs = year == null ? [] : await q(conn, `SELECT item_id, made_name, quantity, unit, to_char(opened_on, 'YYYY-MM-DD') AS opened, to_char(closed_on, 'YYYY-MM-DD') AS closed FROM jobs WHERE org_id = ? AND made_name IS NOT NULL AND quantity IS NOT NULL AND opened_on BETWEEN ?::date AND ?::date ORDER BY job_id`, [orgId, `${year}-01-01`, `${year}-12-31`])
   let grid: Model['grid'] | undefined
   const products: ProductionProduct[] = []
   const rows = new Set<number>()
@@ -136,12 +155,20 @@ export async function loadProduction(conn: Conn, orgId: number, ws: Workspace, r
     }
     let made: InstanceType<typeof X> | null = null
     const madeIn = new Set<string>()
+    let byMonth: Array<InstanceType<typeof X>> | null = null, short = false
     for (const j of jobs) {
       if (j.item_id == null || Number(j.item_id) !== row) continue
-      if (countsAs(j.unit == null ? null : String(j.unit), unit)) made = (made ?? D(0)).plus(j.quantity)
-      else madeIn.add(j.unit == null ? 'no unit' : String(j.unit))
+      if (countsAs(j.unit == null ? null : String(j.unit), unit)) {
+        made = (made ?? D(0)).plus(j.quantity)
+        // Spread over its own days in the year (opened to closed; one day when it is still open), as the bills' months are.
+        const days = daysOf(String(j.opened), j.closed == null ? String(j.opened) : String(j.closed), year!)
+        const of = days.reduce((a, d) => a + d, 0)
+        byMonth = byMonth ?? days.map(() => D(0))
+        days.forEach((d, i) => { if (d) byMonth![i] = byMonth![i].plus(D(j.quantity).times(d).div(of)) })
+        if (of <= MONTHLY_DAYS) short = true
+      } else madeIn.add(j.unit == null ? 'no unit' : String(j.unit))
     }
-    products.push({ id: p.id, name: p.name, row, unit, own, costCovers, why, loads, rates, made: made?.toFixed() ?? null, madeIn: [...madeIn], plans: plans.get(row) ?? [] })
+    products.push({ id: p.id, name: p.name, row, unit, own, costCovers, why, loads, rates, made: made?.toFixed() ?? null, madeIn: [...madeIn], plans: plans.get(row) ?? [], byMonth: byMonth?.map((x) => x.toFixed()) ?? null, shape: byMonth ? (short ? 'dates' : 'days') : null })
   }
   const others = jobs.filter((j) => j.item_id == null || !rows.has(Number(j.item_id))).map((j) => ({ name: String(j.made_name), quantity: D(j.quantity).toFixed(), unit: j.unit == null ? null : String(j.unit) }))
 

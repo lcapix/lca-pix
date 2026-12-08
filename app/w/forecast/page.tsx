@@ -135,6 +135,7 @@ function Inputs({ data }: { data: any }) {
           <div><strong>{pr.name}</strong>{pr.own ? <> : <Num v={pr.own.cost} unit="$" dp={6} /> and <Num v={pr.own.kg} dp={6} /> kg CO2e a {pr.unit} by its own routing and parts, today</> : `: not worked out (${pr.why})`}.</div>
           <div>Units: {pr.made != null ? `${n(pr.made)} made in ${p.reportingYear} (the production records)` : `none made in the records${p.reportingYear ? ` for ${p.reportingYear}` : ''}`}{pr.plans.length ? `; planned ${pr.plans.map((x: any) => `${x.year} ${n(x.units)} (${x.kind}: ${x.source}${x.by ? `, by ${x.by}` : ''})`).join(', ')}` : ''}.</div>
           {pr.madeIn && <div>{pr.madeIn}.</div>}
+          {pr.spread && <div data-testid="forecast-spread">Its {data.year} by month: {pr.spread}.</div>}
           {pr.costCovers && <div>{pr.costCovers}.</div>}
           {pr.drivers.map((d: string) => <div key={d}>{d}.</div>)}
           {pr.rates.map((r: string) => <div key={r}>{r}.</div>)}
@@ -187,8 +188,10 @@ export default function ForecastPage() {
           </div>
         )}
         {production && <Production data={data} wp={wp} reload={reload} />}
-        {!production && data.months && (
+        {production && !data.months && data.noMonths && <p style={{ fontSize: 13 }} data-testid="forecast-no-months">{data.year} by the year, with no months: {data.noMonths}.</p>}
+        {data.months && (
           <Section title={`${data.year}, month by month`} flush>
+            {production && data.monthsRule && <p style={{ fontSize: 13 }} data-testid="forecast-months-rule">{data.monthsRule}</p>}
             <Table
               head={['Month', 'From', 'kWh', 'MMBtu', '$', 'kg CO2e', ...(wp ? ['With the cuts: $', 'kg CO2e'] : [])]}
               rows={[

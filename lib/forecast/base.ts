@@ -14,7 +14,11 @@ type Conn = PoolConnection
 /** A bill longer than this is not a monthly bill (an assessment's year): the forecast gives its year, never months from it. */
 export const MONTHLY_DAYS = 62
 
-export interface StreamMonth { days: number; quantity: string; amount: string; byYear: Record<string, number> }
+export interface StreamMonth {
+  days: number; quantity: string; amount: string; byYear: Record<string, number>
+  /** The same month in each year apart (R3 months: the reporting year's own month, not every year's together). */
+  years: Record<string, { days: number; quantity: string; amount: string }>
+}
 export interface Stream {
   meterId: number
   service: string
@@ -77,9 +81,11 @@ export async function forecastBase(conn: Conn, orgId: number, opts: { asOf: stri
       if (of > MONTHLY_DAYS && (!s.yearly || of > s.yearly.days)) s.yearly = { bill: l.bill_number, days: of }
       for (const p of l.months) {
         const k = p.month.slice(5, 7)
-        s.months[k] ??= { days: 0, quantity: '0', amount: '0', byYear: {} }
+        s.months[k] ??= { days: 0, quantity: '0', amount: '0', byYear: {}, years: {} }
         s.months[k].days += p.days
         s.months[k].byYear[p.month.slice(0, 4)] = (s.months[k].byYear[p.month.slice(0, 4)] ?? 0) + p.days
+        const y = (s.months[k].years[p.month.slice(0, 4)] ??= { days: 0, quantity: '0', amount: '0' })
+        y.days += p.days
       }
       s.days += of
     }
@@ -90,6 +96,9 @@ export async function forecastBase(conn: Conn, orgId: number, opts: { asOf: stri
       const share = D(p.days).div(of).times(sign)
       s.months[k].amount = D(s.months[k].amount).plus(D(l.amount).times(share)).toString()
       if (counted) s.months[k].quantity = D(s.months[k].quantity).plus(D(l.quantity!).times(share)).toString()
+      const y = s.months[k].years[p.month.slice(0, 4)]
+      y.amount = D(y.amount).plus(D(l.amount).times(share)).toString()
+      if (counted) y.quantity = D(y.quantity).plus(D(l.quantity!).times(share)).toString()
     }
     s.amount = D(s.amount).plus(D(l.amount).times(sign)).toString()
     if (counted) s.quantity = D(s.quantity).plus(D(l.quantity!).times(sign)).toString()

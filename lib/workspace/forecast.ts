@@ -191,7 +191,8 @@ export function forecastAnswer(ws: Workspace, opts: { years?: number; chosen?: s
 // what the reporting year's bills held beyond what the steps carried (the standing load and what no driver explains),
 // held at that each year (Shreya, 2026-12-08). Its dollars are the bills' own, its carbon its quantity at today's factor.
 // Later years move each carrier's dollars by the outlook, as from the bills; rates, parts and other inputs stay at
-// today's. Per piece: the product's own figures plus the base load over the year's units. Yearly, never months.
+// today's. Per piece: the product's own figures plus the base load over the year's units. The first year also comes
+// month by month when the reporting year's bills are monthly (R3 months, below).
 
 interface Carrier {
   service: string
@@ -270,6 +271,83 @@ function productionYear(ws: Workspace, m: Extract<Mode, { use: true }>, y: numbe
   return { total, carriers, made }
 }
 
+// ── R3 months (doc 14, the amendment, Shreya 2026-12-08) ──────────────────────────────────────────────────────────
+//
+// When the reporting year's bills are monthly, the first forecast year comes month by month: each product's units for
+// the year spread as the reporting year's production records spread them (each record over its own days; a record of
+// the year's total, by the days in each month), times what one takes from its places; plus the base load as the bills
+// give it, each month its bills less what that month's steps carried. Cuts come off by their days in service. The
+// months add to the year. A bill that covers more than two months gives a year and no months: then none, and why.
+
+/** A product's share of its year in each month: the reporting year's records, or the forecast year's days. */
+function sharesOf(p: ProductionProduct, Y: number): Exact[] {
+  const made = p.byMonth ? sum(p.byMonth) : D(0)
+  if (p.byMonth && made.gt(0)) return p.byMonth.map((x) => D(x).div(made))
+  return MONTHS.map((_, i) => D(daysInMonth(Y, i + 1)).div(daysInYear(Y)))
+}
+
+/** The base load in each month of the reporting year, per carrier: or why there are no months. */
+function baseMonths(ws: Workspace, m: Extract<Mode, { use: true }>): { by: Map<string, Array<{ quantity: Exact; cost: Exact; kg: Exact }>> } | { why: string } {
+  const base = ws.forecast.base!, R = m.P.year!
+  // No bills: months from the steps alone, when production records give units by date (Odoo's orders do).
+  if (!m.billed) return m.P.products.some((p) => p.own && p.shape === 'dates') ? { by: new Map() } : { why: 'there are no bills, and no production records give units by date' }
+  const label = (i: number) => `${MONTHS[i]} ${R}`
+  const by = new Map<string, Array<{ quantity: Exact; cost: Exact; kg: Exact }>>()
+  const near = (a: Exact, b: Exact, tol: string) => a.minus(b).abs().lte(tol)
+  for (const c of m.carriers) {
+    if (!c.base) continue
+    if (c.base.quantity == null || !c.unit) return { why: `${R}'s ${words(c.service)} bills give no quantity, so its months cannot be set against the steps` }
+    const streams = base.streams.filter((s) => s.service === c.service && sameUnit(s.unit, c.unit))
+    const yearly = streams.find((s) => s.yearly)?.yearly
+    if (yearly) return { why: `${words(c.service)} bill ${yearly.bill} covers ${yearly.days} days, so the bills give ${R}'s year and not its months` }
+    // What the bills read and cost in each month of the reporting year (each bill by its days there, as Site counts it).
+    const metered = MONTHS.map((_, i) => {
+      const k = String(i + 1).padStart(2, '0')
+      return streams.reduce((a, s) => { const y = s.months[k]?.years[String(R)]; return y ? { quantity: a.quantity.plus(y.quantity), cost: a.cost.plus(y.amount) } : a }, { quantity: D(0), cost: D(0) })
+    })
+    // What the steps carried in each month: the units made that month times what one takes, as the year's are figured.
+    const carried = MONTHS.map((_, i) => {
+      const rows = carriedOf(m.P.products.filter((p) => p.own && p.byMonth).map((p) => ({ name: p.name, units: new Decimal(p.byMonth![i]), loads: loadsOf(p, c) })), m.P.grid, m.P.asOf)
+      return { quantity: sum(rows.map((r) => r.quantity)), cost: sum(rows.map((r) => r.cost)) }
+    })
+    // The months must add to the year the base load is read from; else the months are not given (the year stands).
+    const src = c.src!
+    if (!near(sum(metered.map((x) => x.quantity)), D(src.metered.quantity!), '0.000001') || !near(sum(metered.map((x) => x.cost)), D(src.metered.cost), '0.000001'))
+      return { why: `${R}'s ${words(c.service)} bills by month do not add to the year's, so the months are not given` }
+    if (!near(sum(carried.map((x) => x.quantity)), D(src.carried.quantity), '0.000001') || !near(sum(carried.map((x) => x.cost)), D(src.carried.cost), '0.000001'))
+      return { why: `what the steps carried of ${words(c.service)} month by month does not add to ${R}'s, so the months are not given` }
+    const months = metered.map((x, i) => ({ quantity: x.quantity.minus(carried[i].quantity), cost: x.cost.minus(carried[i].cost) }))
+    const short = months.findIndex((x) => x.quantity.isNegative() || x.cost.isNegative())
+    if (short >= 0) return { why: `the steps carry more ${words(c.service)} in ${label(short)} than its bills hold, so the base load has no months (the year still stands)` }
+    by.set(c.service, months.map((x) => ({ ...x, kg: kgOf(x.quantity, c.factor!) })))
+  }
+  return { by }
+}
+
+/** The first forecast year month by month from production (with take's cuts), or null with why. */
+export function productionMonths(ws: Workspace, m: Extract<Mode, { use: true }>, Y: number, take: ReturnType<typeof forecastCuts>['all']) {
+  const b = baseMonths(ws, m)
+  if ('why' in b) return { months: null, why: b.why }
+  const factors = ws.forecast.base!.factors.now
+  const working = m.P.products.map((p) => ({ p, u: unitsOf(p, Y) })).filter((x) => x.p.own && x.u)
+  const shares = new Map(working.map((x) => [x.p.id, sharesOf(x.p, Y)]))
+  let total = zero()
+  const months = MONTHS.map((label, i) => {
+    let sums = zero()
+    for (const c of m.carriers) {
+      const rows = carriedOf(working.map((x) => ({ name: x.p.name, units: new Decimal(x.u!.units.times(shares.get(x.p.id)![i]).toString()), loads: loadsOf(x.p, c) })), m.P.grid, m.P.asOf)
+      const bm = b.by.get(c.service)?.[i]
+      const qty = sum(rows.map((r) => r.quantity)).plus(bm?.quantity ?? 0)
+      const cost = sum(rows.map((r) => r.cost)).plus(bm?.cost ?? 0), kg = sum(rows.map((r) => r.kg)).plus(bm?.kg ?? 0)
+      sums = add(sums, { ...columnOf(c.unit, qty), cost, costElectricity: c.service === 'electricity' ? cost : D(0), kg })
+    }
+    for (const cut of take) sums = add(sums, fromCut(cutIn(cut, monthShare(cut, Y, i + 1), factors)), -1)
+    total = add(total, sums)
+    return { month: label, days: daysInMonth(Y, i + 1), sums }
+  })
+  return { months, total, why: null }
+}
+
 const dp = (x: Exact, n: number) => x.toDecimalPlaces(n).toFixed(n)
 const unitWord = (u: string) => (/^(piece|pieces|pc|pcs|ea|each|unit|units)$/i.test(u.trim()) ? 'piece' : u)
 
@@ -309,6 +387,10 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
   const first = yearOf(Y)
   const one = cuts.done.length ? productionYear(ws, mode, Y, cuts.done) : first.plain
   const two = cuts.accepted.length ? productionYear(ws, mode, Y, withPlan) : null
+  // R3 months: the first year month by month when the reporting year's bills are monthly.
+  const oneM = productionMonths(ws, mode, Y, cuts.done)
+  const twoM = oneM.months && cuts.accepted.length ? productionMonths(ws, mode, Y, withPlan) : null
+  const monthsRule = `${Y} month by month: each product's units for the year spread as ${R}'s production records spread them (each record over its own days; a record of the year's total, and a product with none, by the days in each month)${mode.billed ? `, and the base load as ${R}'s bills give it, each month its bills less what that month's steps carried` : ', with no base load (there are no bills)'}. The months add to the year.`
   const rows = Array.from({ length: years }, (_, k) => {
     const y = Y + k
     const a = k === 0 ? one.total : productionYear(ws, mode, y, cuts.done).total
@@ -350,8 +432,13 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
     rests: mode.billed
       ? `From production: each product's units (planned, or held at ${R}'s units made) times what one takes from its places, plus the base load from ${R}'s bills (${base.bills.count} bill${base.bills.count === 1 ? '' : 's'}, ${base.bills.from} to ${base.bills.to}).`
       : `From production: each product's planned units times what one takes from its places. There are no bills, so nothing beyond what the steps carry is known: the forecast has no base load.`,
-    rule: `Each year is the units of each product times what one takes from its places (the drivers on the map), figured at the Library's prices and factors${mode.billed ? `, plus the base load: what ${R}'s bills held beyond what the steps carried (the standing load and what no driver explains), held at that each year` : ''}. A year with no plan is held at ${R ?? 'the reporting year'}'s units made. By the year, with no months: production is planned by the year.`,
-    months: null,
+    rule: `Each year is the units of each product times what one takes from its places (the drivers on the map), figured at the Library's prices and factors${mode.billed ? `, plus the base load: what ${R}'s bills held beyond what the steps carried (the standing load and what no driver explains), held at that each year` : ''}. A year with no plan is held at ${R ?? 'the reporting year'}'s units made. ${oneM.months ? monthsRule : `By the year, with no months: ${oneM.why}.`}`,
+    months: oneM.months?.map((x, i) => ({
+      month: x.month, days: x.days, missing: null,
+      from: mode.billed ? `the steps, plus ${x.month} ${R}'s base load` : 'the steps only (no bills)',
+      ...shown(x.sums), withPlan: twoM?.months ? shown(twoM.months[i].sums) : null,
+    })) ?? null,
+    ...(oneM.months ? { monthsRule } : { noMonths: oneM.why }),
     missing: [] as string[],
     total: { ...shown(one.total), withPlan: two ? shown(two.total) : null },
     streams: mode.carriers.map((c) => {
@@ -382,6 +469,8 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
         id: p.id, name: p.name, unit: unitWord(p.unit), made: p.made, why: p.why,
         madeIn: p.madeIn.length ? `${R}'s records count ${p.name} in ${p.madeIn.join(', ')}, not in ${unitWord(p.unit)}s, so those are not its units made` : null,
         plans: p.plans.map((x) => ({ year: x.year, units: x.quantity, source: x.source.label, kind: x.source.kind, by: x.by, at: x.at })),
+        // R3 months: how its year is spread over the months.
+        spread: !oneM.months ? null : p.shape === 'dates' ? `by the dates on ${R}'s production records` : p.shape === 'days' ? `by the days in each month: ${R}'s production records give its year, not its months` : `by the days in each month: no units made in ${R}`,
         own: p.own ? { cost: dp(D(p.own.cost), 6), kg: dp(D(p.own.kg), 6), rates: dp(ratesPerOne(p), 6) } : null,
         // Its cost leaves out the inputs with no price (as its product page says): they add nothing to parts and other.
         costCovers: p.own && p.costCovers ? `Its own cost (before the site's share) ${p.costCovers}; the inputs with no price add nothing to Parts, other` : null,

@@ -31,17 +31,20 @@ export const P1 = 'Aerospace filtration, product 1'
 export const P2 = 'Aerospace filtration, product 2'
 const SIM = 'SIMULATED (doc 14 D1): no public record gives the routing; set for the R2 base plant, answer set r2-plant'
 
-/** Build CC0015; afterMap runs once the map's places and drivers are set and before any product is built. */
-export async function buildCC0015(ctx: Company, afterMap?: (ids: { line: number; mach: number; asm: number; site: number }) => Promise<void>) {
+/**
+ * Build CC0015; afterMap runs once the map's places and drivers are set and before any product is built. bills: the
+ * energy file posted as 2023's bills, the ITAC record (a year) unless the R3 months check gives the simulated monthly log.
+ */
+export async function buildCC0015(ctx: Company, afterMap?: (ids: { line: number; mach: number; asm: number; site: number }) => Promise<void>, bills = 'CC0015-energy-records.xlsx') {
   // 1. The record: energy (posted as the year's bills) and the simulated production log.
-  for (const f of ['CC0015-energy-records.xlsx', 'CC0015-production-simulated.xlsx']) await drop(ctx, f)
+  for (const f of [bills, 'CC0015-production-simulated.xlsx']) await drop(ctx, f)
   let files = ok(await call(ctx, 'GET', '/files')).files as any[]
   for (const f of files) {
     const one = ok(await call(ctx, 'GET', `/files/${f.id}`))
     if (one.result.asked.length) ok(await call(ctx, 'POST', `/files/${f.id}/answers`, { answers: Object.fromEntries(one.result.asked.map((q: any) => [q.code, q.proposed])) }))
   }
   files = ok(await call(ctx, 'GET', '/files')).files as any[]
-  const energy = files.find((f) => f.name.startsWith('CC0015-energy-records.xlsx'))
+  const energy = files.find((f) => f.name.startsWith(bills))
   expect(energy, JSON.stringify(files.map((f) => f.name))).toBeTruthy()
   ok(await call(ctx, 'POST', `/files/${energy.id}/post`, { vendor: 'Utility (the ITAC record does not name it)' }))
   // NC (ITAC ASSESS row 2561, STATE): SERC Virginia/Carolina covers most of the state (inferred: the record gives no ZIP).
