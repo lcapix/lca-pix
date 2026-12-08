@@ -11,7 +11,9 @@ import { Field, Pad, Problem, Question, Table, usd, useWs, ws } from '@/componen
 import type { Drawing } from '@/lib/agent/drawing'
 import type { Tier } from '@/lib/agent/payload'
 import type { ProposalRow, RunRow } from '@/lib/agent/store'
+import type { PlantModel } from '@/lib/plant/map'
 import { KIND_WORDS, PlantMap, printedAt } from './plant-map'
+import { PlantModelPanel } from './plant-model'
 
 interface MapState {
   question: string
@@ -27,6 +29,8 @@ interface MapState {
   /** Right after asking: the names its first answer left out, asked about once more, and what still is not answered. */
   asked?: { again: string[]; stillLeftOut: string[]; retryFailed: string | null }
   saved?: { accepted: number; rejected: number; places: number }
+  /** R2: the plant's own model: its places with their drivers and figures, the bills check, the products not placed. */
+  plant?: PlantModel
 }
 interface Choice { accept: boolean | null; reason: string; tier: Tier | ''; parent: number | null }
 
@@ -53,6 +57,7 @@ export function PlantMapPage() {
   const [choices, setChoices] = useState<Record<number, Choice>>({})
   const [picked, setPicked] = useState<number | null>(null)
   const [note, setNote] = useState<string | null>(null)
+  const [place, setPlace] = useState<string | null>(null)
 
   const proposals = data?.proposals ?? []
   const byId = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals])
@@ -177,10 +182,12 @@ export function PlantMapPage() {
       </div>
       <section className="pm-work" aria-labelledby="plant-map-title">
         <PlantMap drawing={d} proposals={proposals} chosen={(id) => choices[id]?.accept ?? null} decision={decide} proposed={proposed}
-          accept={(id) => choose(id, { accept: true })} reject={(id) => choose(id, { accept: false, tier: '' })} onPick={setPicked} />
+          accept={(id) => choose(id, { accept: true })} reject={(id) => choose(id, { accept: false, tier: '' })} onPick={setPicked}
+          plant={data.plant ?? null} onPlace={setPlace} />
       </section>
       <Pad>
-        <EnergyFlow drawing={d} />
+        {data.plant && <PlantModelPanel plant={data.plant} picked={place} onPick={setPlace} onState={(out: MapState) => { setData(out); setError(null) }} />}
+        <EnergyFlow drawing={d} plant={data.plant ?? null} />
 
         {run && (
           <div className="ds-card ds-card-pad" style={{ marginBottom: 16 }}>
@@ -238,12 +245,17 @@ function Boundary() {
 }
 
 /** The year's energy cost flowing into the site, and on to the products once the share run has worked it out. */
-function EnergyFlow({ drawing: d }: { drawing: Drawing }) {
+function EnergyFlow({ drawing: d, plant }: { drawing: Drawing; plant: PlantModel | null }) {
   const streams = d.streams.filter((s) => s.cost != null && Number(s.cost) > 0)
   if (!streams.length) {
     return <div className="ds-card ds-card-pad" style={{ marginBottom: 16, fontSize: 13, color: 'var(--ds-text-2)' }}>No energy bill is in the year yet: the energy into the site shows once the bills are on Records.</div>
   }
-  const shared = d.products.filter((p) => p.share.cost != null && Number(p.share.cost) > 0)
+  // The agent's products and those built in the app (R2), each once by name.
+  const drawnNames = new Set(d.products.map((p) => p.name.trim().toLowerCase()))
+  const shared = [
+    ...d.products.filter((p) => p.share.cost != null && Number(p.share.cost) > 0).map((p) => ({ name: p.name, share: p.share })),
+    ...(plant?.products ?? []).filter((p) => !drawnNames.has(p.product.trim().toLowerCase()) && p.share && Number(p.share.cost) > 0).map((p) => ({ name: p.product, share: { cost: p.share!.cost, kg: p.share!.kg } })),
+  ]
   // What the share run could not give to a product stays named, so the flow out of the site adds up to the bills.
   const rest = d.remainder && Number(d.remainder.cost) > 0 ? d.remainder : null
   const nodes = [...streams.map((s) => ({ name: s.name })), { name: d.site.name }, ...shared.map((p) => ({ name: p.name })), ...(rest ? [{ name: 'Not shared to a product' }] : [])]
@@ -253,7 +265,7 @@ function EnergyFlow({ drawing: d }: { drawing: Drawing }) {
     ...shared.map((p, i) => ({ source: site, target: site + 1 + i, value: Number(p.share.cost) })),
     ...(rest ? [{ source: site, target: site + 1 + shared.length, value: Number(rest.cost) }] : []),
   ]
-  const unshared = d.products.some((p) => p.share.cost == null && p.share.said.startsWith('its share'))
+  const unshared = d.products.some((p) => p.share.cost == null && p.share.said.startsWith('its share')) || (!!plant?.products.length && plant.products.every((p) => !p.share))
   return (
     <div className="ds-card ds-card-pad" style={{ marginBottom: 16 }} data-testid="plant-energy-flow">
       <h2 style={{ fontSize: 15, margin: '0 0 4px' }}>Where the year's energy cost goes</h2>

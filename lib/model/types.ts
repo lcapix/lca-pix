@@ -16,8 +16,9 @@ export interface Source {
   /** The year the value describes (a price's year, a factor's data year). */
   year?: number
   /** record: the plant's own document; published: a cited public source; typed: entered with no source;
-   *  proxy: a stand-in for a missing value; answer: a person's answer to a question. */
-  kind: 'record' | 'published' | 'typed' | 'proxy' | 'answer'
+   *  proxy: a stand-in for a missing value; answer: a person's answer to a question; simulated: a join no public record
+   *  carries, made by a cited method and shown as simulated (doc 14, D1). */
+  kind: 'record' | 'published' | 'typed' | 'proxy' | 'answer' | 'simulated'
 }
 
 /** A dated value per unit of something: a price (USD per perUnit) or a factor (kg CO2e per perUnit). */
@@ -68,12 +69,16 @@ export interface Item {
   factors: FactorValue[]
 }
 
-/** One stored quantity consumed at an operation: a recipe line (component) or a driver (energy, labour, time). */
+/**
+ * One stored quantity consumed at an operation: a recipe line (component), a driver (energy, labour, time priced as an
+ * item), or the step's time at its place (R2: kind 'time', no item, itemId ''; the place's drivers say what an hour of
+ * it carries).
+ */
 export interface Input {
   id: string
   itemId: string
   label: string
-  kind: 'component' | 'driver'
+  kind: 'component' | 'driver' | 'time'
   /** Per base quantity of the recipe. Null: not known yet (not counted until it is). */
   quantity: string | null
   /** 'kg', 'kWh', 'h', 'piece', 'pack', 'm', ... ('pack' is the item's purchase unit). */
@@ -90,7 +95,9 @@ export interface Operation {
   id: string
   seq: number
   name: string
+  /** The place on the map the step is done at, by name (cost_centers.center_name); placeId is its row, read on load. */
   workCentre?: string
+  placeId?: string
   /** The grouping shown in the tier view (a line or a sub-process). */
   group?: string
   dependsOn?: string[]
@@ -113,11 +120,54 @@ export interface Recipe {
   operations: Operation[]
   /** Components the file names no operation for: shown, asked about, not counted. */
   unallocated: Input[]
+  /** R2: the place on the map this version is made at (recipes.made_at), when a person or a record says. */
+  madeAt?: string
 }
 
 export interface Model {
   items: Record<string, Item>
   recipes: Record<string, Recipe>
+  /** R2: the map's places the steps are done at, read live with their current drivers (never part of a version). */
+  places?: Record<string, Place>
+  /**
+   * R2, fault 17: the site's grid factor per kWh (eGRID2023 subregion), read live. Grid electricity takes it over an
+   * industry or global average; a supplier's own factor still wins, and a factor already at this region is kept.
+   */
+  grid?: FactorValue
+}
+
+/**
+ * R2: what one unit of a place's activity carries (place_drivers): per hour of a step's time there, per one made passing
+ * through, or per year standing (a base load: no product carries it). A resource is a Library item, priced and factored
+ * by it; a rate is money with no impact.
+ */
+export interface PlaceDriver {
+  id: string
+  basis: 'hour' | 'piece' | 'year'
+  label: string
+  /** A resource: the item (its prices and factors), how much per basis, in its unit. */
+  item?: Item
+  quantity?: string
+  unit?: string
+  /** A rate: money per basis. */
+  amount?: string
+  currency?: string
+  source: Source
+}
+
+export interface Place {
+  id: string
+  name: string
+  kind: 'site' | 'line' | 'stage' | 'operation' | 'task'
+  parentId: string | null
+  /** The places above it, nearest first (its line, its site), by name: the canvas groups a step by them. */
+  path: string[]
+  /** Taken off the map (kept for history and for the steps that still name it). */
+  retired?: boolean
+  /** The books' own centre ("General", the default for lines that name none), not a place on the plant: the map and a
+   * step's place list leave it off while nothing sits at it. */
+  books?: boolean
+  drivers: PlaceDriver[]
 }
 
 /** A dated change applied on top of the base at evaluation; the base is never copied or edited. */
@@ -138,12 +188,15 @@ export type Change =
   | { kind: 'item.density'; itemId: string; densityKgPerL: string; source: Source; note: string }
   /** What one piece of an item weighs as stated (the Library's "State a weight"): saved at once, like a density. */
   | { kind: 'item.weight'; itemId: string; weightKg: string; source: Source; note: string }
+  /** R2: the place on the map a product version is made at (null: not said). Saved at once, never kept in an open draft. */
+  | { kind: 'recipe.madeAt'; recipeId: string; placeId: string | null; note: string }
 
 export interface InputResult {
   inputId: string
   itemId: string
   label: string
-  kind: Input['kind']
+  /** rate: a place's money rate along the step's time (R2), no item and no impact. */
+  kind: Input['kind'] | 'rate'
   operationId: string
   quantity: string | null
   unit: string
@@ -166,6 +219,8 @@ export interface InputResult {
   made?: ProductResult
   /** A made component: how many of its declared unit this input stands for (2 kg of a premix made per kg is 2). */
   madeQuantity?: string | null
+  /** R2: a line the step's place gave it (the driver, its basis and how much per basis). */
+  fromPlace?: { placeId: string; place: string; driverId: string; basis: PlaceDriver['basis']; per: string; unit: string }
 }
 
 export interface OperationResult {
@@ -176,6 +231,10 @@ export interface OperationResult {
   unnumbered?: true
   name: string
   group?: string
+  /** R2: the place on the map, its kind and the places above it, nearest first. */
+  place?: { id: string; name: string; kind: Place['kind']; path: string[] }
+  /** R2: the step's time per one made, in hours, when it is stated. */
+  hours?: string | null
   cost: string
   kg: string
   inputs: InputResult[]

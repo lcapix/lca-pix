@@ -10,10 +10,13 @@
 // year, each stream's cost and kg, each product's share. Lines, stages, operations and tasks carry no figure.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { Segmented } from '@/components/lcapix/ds'
+import { Button, Segmented } from '@/components/lcapix/ds'
 import { usd } from '@/components/lcapix/workspace/ws'
 import type { Drawing, Look } from '@/lib/agent/drawing'
 import type { ProposalRow } from '@/lib/agent/store'
+import type { PlantModel } from '@/lib/plant/map'
+import Link from 'next/link'
+import { placeTotal } from './plant-model'
 
 type Band = 'energy' | 'site' | 'line' | 'stage' | 'operation' | 'task' | 'product' | 'question'
 const BANDS: Band[] = ['energy', 'site', 'line', 'stage', 'operation', 'task', 'product', 'question']
@@ -55,6 +58,9 @@ interface MapNode {
   through: string[]
   /** Where the files print it, short ("operations row 2"): a place shows it where a figure would go. */
   printed: string | null
+  /** R2: the place on the plant's own map behind a place node, and the product behind a product node, when known. */
+  placeId?: string
+  productId?: string
 }
 
 // V1's node: about 158 by 70 px on screen at the 90% the map opens at.
@@ -74,7 +80,7 @@ const noFigure = (n: MapNode, d: Drawing) => {
 }
 
 /** The nodes, from the drawing and the proposals: the tree of places under the site, the streams, products, questions. */
-function nodesOf(d: Drawing, proposals: ProposalRow[]): Map<string, MapNode> {
+function nodesOf(d: Drawing, proposals: ProposalRow[], plant?: PlantModel | null): Map<string, MapNode> {
   const out = new Map<string, MapNode>()
   const add = (n: Omit<MapNode, 'children' | 'through' | 'printed'> & { through?: string[]; cites?: ProposalRow['cites'] }) =>
     out.set(n.key, { children: [], through: [], ...n, printed: PLACES.includes(n.band) && n.cites?.length ? printedAt(n.cites[0]) : null })
@@ -101,7 +107,45 @@ function nodesOf(d: Drawing, proposals: ProposalRow[]): Map<string, MapNode> {
   for (const q of proposals.filter((x) => x.question && x.status === 'draft')) {
     add({ key: `q:${q.id}`, id: q.id, name: q.name, band: 'question', look: 'open', carbon: null, cost: null, parent: null })
   }
+  if (plant) withPlantModel(out, plant)
   return out
+}
+
+/**
+ * R2 (fault 18): the plant's own map on the drawing. A place the files name is the same place by name; one a person
+ * added is drawn under its own parent. Each place carries what its steps carry in the year (and its standing load), and
+ * every product built in the app is drawn through the places its steps are done at.
+ */
+function withPlantModel(out: Map<string, MapNode>, plant: PlantModel) {
+  const same = (x: string) => x.trim().toLowerCase()
+  const byName = new Map<string, string>()
+  for (const n of out.values()) if (PLACES.includes(n.band)) byName.set(same(n.name), n.key)
+  const nodeOf = new Map<string, string>()
+  for (const p of plant.places) if (p.kind === 'site') nodeOf.set(p.id, 'site')
+  for (const p of plant.places.filter((x) => x.kind !== 'site' && !x.retired).sort((a, b) => a.depth - b.depth)) {
+    let key = byName.get(same(p.name))
+    if (!key) {
+      key = `c:${p.id}`
+      const parent = (p.parentId && nodeOf.get(p.parentId)) || 'site'
+      out.set(key, { key, id: null, name: p.name, band: p.kind as Band, look: 'accepted', carbon: null, cost: null, parent, children: [], through: [], printed: null })
+      out.get(parent)!.children.push(key)
+    }
+    nodeOf.set(p.id, key)
+    const n = out.get(key)!
+    const t = placeTotal(p)
+    Object.assign(n, { placeId: p.id, cost: t.cost, carbon: t.kg })
+  }
+  for (const p of plant.products) {
+    const through = [...p.places, ...(p.madeAt ? [p.madeAt] : [])].map((id) => nodeOf.get(id)).filter((k): k is string => !!k && k !== 'site')
+    const drawn = [...out.values()].find((n) => n.band === 'product' && same(n.name) === same(p.product))
+    if (drawn) {
+      drawn.productId = p.productId
+      for (const k of through) if (!drawn.through.includes(k)) drawn.through.push(k)
+      continue
+    }
+    const key = `w:${p.productId}`
+    out.set(key, { key, id: null, name: p.product, band: 'product', look: 'accepted', carbon: p.share?.kg ?? null, cost: p.share?.cost ?? null, parent: null, children: [], through: [...new Set(through)], printed: null, productId: p.productId })
+  }
 }
 
 interface Laid { x: number; y: number }
@@ -170,11 +214,15 @@ export interface PlantMapProps {
   accept: (id: number) => void
   reject: (id: number) => void
   onPick?: (id: number | null) => void
+  /** R2: the plant's own map (its places, their figures, every product), drawn with the files' names. */
+  plant?: PlantModel | null
+  /** R2: open a place in the editor under the drawing. */
+  onPlace?: (placeId: string) => void
 }
 
-export function PlantMap({ drawing, proposals, chosen, decision, proposed, accept, reject, onPick }: PlantMapProps) {
+export function PlantMap({ drawing, proposals, chosen, decision, proposed, accept, reject, onPick, plant, onPlace }: PlantMapProps) {
   const byId = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals])
-  const nodes = useMemo(() => nodesOf(drawing, proposals), [drawing, proposals])
+  const nodes = useMemo(() => nodesOf(drawing, proposals, plant), [drawing, proposals, plant])
   const [mode, setMode] = useState<Mode>('carbon')
   const [folded, setFolded] = useState<Set<string>>(new Set())
   const [picked, setPicked] = useState<string | null>(null)
@@ -351,9 +399,9 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
               <svg className="pm-edges" width={width} height={height} aria-hidden focusable="false">
                 {edges.map((e, i) => <path key={i} d={e.d} fill="none" stroke={branch && e.lit ? 'var(--ds-green-ink)' : 'var(--ds-line-strong)'} strokeWidth={branch && e.lit ? 2 : 1.4} strokeDasharray={e.draft ? '5 4' : undefined} opacity={e.lit ? 1 : 0.35} />)}
               </svg>
-              {!drawing.lanes.length && at.get('site') && (
+              {![...nodes.values()].some((n) => PLACES.includes(n.band)) && at.get('site') && (
                 <p className="pm-empty" style={{ left: at.get('site')!.x + NODE_W + 20, top: at.get('site')!.y + 24 }}>
-                  {drawing.products.length ? 'No line, stage or step on the map: the products are made at the site as a whole.' : 'Nothing on the map yet.'}
+                  {[...nodes.values()].some((n) => n.band === 'product') ? 'No line, stage or step on the map: the products are made at the site as a whole. Add places below.' : 'Nothing on the map yet. Add places below, or ask the agent to map the names in the files.'}
                 </p>
               )}
               {[...at.entries()].map(([key, p]) => {
@@ -449,6 +497,14 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
               <button type="button" className="pm-icon" aria-label="Close" onClick={() => { const k = pickedNode.key; pick(null); focusNode(k) }}>×</button>
             </div>
             <Facts n={pickedNode} p={pickedProposal} proposed={proposed} />
+            {(pickedNode.placeId || (pickedNode.band === 'site' && plant)) && onPlace && (
+              <div className="pm-panel-sec">
+                <Button size="small" onClick={() => onPlace(pickedNode.placeId ?? plant!.places.find((x) => x.kind === 'site')?.id ?? '')}>Change what it carries</Button>
+              </div>
+            )}
+            {pickedNode.productId && (
+              <div className="pm-panel-sec"><Link className="ds-link" href={`/w/products/${pickedNode.productId}`}>Open {pickedNode.name}</Link></div>
+            )}
             {pickedProposal && (
               <div className="pm-panel-sec">
                 <div className="pm-panel-label">Your decision</div>
@@ -469,6 +525,8 @@ function Facts({ n, p, proposed }: { n: MapNode; p: ProposalRow | null; proposed
   // The old drawing's words: a stream's "$ this year", a product's "$ and kg CO2e" "of the site's energy", the bills' "$ on the bills".
   const said = n.band === 'product'
     ? (n.cost != null && n.carbon != null ? `${usd(n.cost)} and ${kgWords(n.carbon)} CO2e of the site's energy.` : null)
+    : PLACES.includes(n.band) && n.placeId
+      ? (n.cost != null || n.carbon != null ? `Its steps and standing load carry ${[n.cost != null ? usd(n.cost) : null, n.carbon != null ? `${kgWords(n.carbon)} CO2e` : null].filter(Boolean).join(' and ')} in the year.` : 'It carries nothing yet: give it drivers, and steps a time here.')
     : [n.cost != null ? (n.band === 'site' ? `${usd(n.cost)} on the bills` : `${usd(n.cost)} this year`) : null, n.carbon != null ? `${kgWords(n.carbon)} CO2e` : null].filter(Boolean).join('; ')
   return (
     <>

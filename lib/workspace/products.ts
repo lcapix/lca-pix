@@ -64,7 +64,11 @@ function withSiteShare(res: ProductResult, share: SiteShare | undefined): Produc
   const dollars = (x: string) => '$' + grouped(new Decimal(x).toFixed(2))
   const kgShown = grouped(new Decimal(share.kg).toFixed(3))
   const six = (x: string) => grouped(new Decimal(x).toFixed(6))
-  const label = `${share.place}'s bills, ${share.year}: ${dollars(share.cost)} and ${kgShown} kg CO2e`
+  // R2: when the steps carry part of the bills, the share is of the rest (standing load and what no driver explains).
+  const carried = share.carriedCost != null && new Decimal(share.carriedCost).gt(0)
+  const label = carried
+    ? `${share.place}'s bills no step carries, ${share.year}: ${dollars(share.cost)} and ${kgShown} kg CO2e for this product (the bills ${dollars(share.billsCost)}, its steps carry ${dollars(share.carriedCost!)})`
+    : `${share.place}'s bills, ${share.year}: ${dollars(share.cost)} and ${kgShown} kg CO2e`
   const made = `${new Decimal(share.units).toNumber().toLocaleString('en-US')} made${share.unit ? ` (unit: ${unitWords(share.unit)})` : ''}`
   const input: InputResult = {
     inputId: operationId, itemId: 'site-energy', label, kind: 'driver', operationId,
@@ -80,7 +84,8 @@ function withSiteShare(res: ProductResult, share: SiteShare | undefined): Produc
       : undefined,
   }
   // Its seq only orders it after the recipe's own steps; it is never shown (unnumbered).
-  const operation = { operationId, seq: 9999, unnumbered: true as const, name: `Share of the site's energy, ${share.year}`, group: 'Site', cost: share.perUnitCost ?? '0', kg: share.perUnitKg ?? '0', inputs: [input] }
+  // A card of its own on the canvas (lib/workspace/canvas.ts), on no line: the site is not a step (fault 13).
+  const operation = { operationId, seq: 9999, unnumbered: true as const, name: carried ? `Share of ${share.place}'s bills no step carries, ${share.year}` : `Share of the site's energy, ${share.year}`, cost: share.perUnitCost ?? '0', kg: share.perUnitKg ?? '0', inputs: [input] }
   // Not divided: on the product as an input not counted, with why (as the engine marks any input it cannot count).
   if (share.perUnitCost == null) return { ...res, operations: [...res.operations, operation], notCounted: [...res.notCounted, input] }
   const add = (a: string, b: string) => new Decimal(a).plus(b).toFixed()
@@ -485,6 +490,25 @@ export function setWeight(ws: Workspace, o: { itemId: string; value: string; uni
   return { weightKg, products: using.map((p) => p.id) }
 }
 
+/**
+ * R2: the place on the map a product is made at (null: not said). Its bills' gap is shared to the products made there, and
+ * the map lists the products made at each place. Saved at once as the product's next version, like a stated weight.
+ */
+export function setMadeAt(ws: Workspace, p: Product, placeId: string | null): { madeAt: string | null } {
+  if (p.draft.length) throw new WorkspaceError(`${p.name} has an open draft: save or discard it first`)
+  const model = latestModel(p)
+  const recipeId = model.items[p.itemId]?.recipeId
+  if (!recipeId || !model.recipes[recipeId]) throw new WorkspaceError(`${p.name} has no recipe to say where it is made`)
+  const id = placeId == null || placeId === '' ? null : String(placeId)
+  const place = id == null ? null : model.places?.[id]
+  if (id != null && !place) throw new WorkspaceError('that place is not on the map')
+  if (place?.retired) throw new WorkspaceError(`${place.name} is retired on the map: restore it first`)
+  if ((model.recipes[recipeId].madeAt ?? null) === id) return { madeAt: id }
+  p.draft = [{ kind: 'recipe.madeAt', recipeId, placeId: id, note: place ? `made at ${[...place.path].reverse().concat(place.name).join(' / ')}` : 'where it is made: not said' }]
+  saveDraft(p)
+  return { madeAt: id }
+}
+
 /** A product started blank: a made item and an empty first recipe, built in the editor. */
 export function newProduct(ws: Workspace, opts: { name: string }): Product {
   const id = uniqueId(ws, opts.name)
@@ -651,6 +675,27 @@ export const editor = {
   },
   removeInput(p: Product, inputId: string) {
     return addChange(p, { kind: 'input.remove', inputId, note: `remove ${inputId}` })
+  },
+  /**
+   * R2: a step's time at its place (h, min or s), per one product when perOne, else per the recipe's base quantity. The
+   * place's hourly drivers ride on it. null: the time is not known yet (the step then asks for it). One time per step.
+   */
+  setStepTime(p: Product, operationId: string, o: { quantity: string | null; unit: string; perOne?: boolean; source?: string }) {
+    const unit = String(o.unit ?? '').trim().toLowerCase()
+    if (!['h', 'min', 's'].includes(unit)) throw new WorkspaceError('a step\'s time is in h, min or s')
+    let typed: Decimal | null = null
+    try { typed = o.quantity == null || o.quantity === '' ? null : new Decimal(o.quantity) } catch { throw new WorkspaceError('a time is a number of zero or more') }
+    if (typed != null && !(typed.isFinite() && typed.gte(0))) throw new WorkspaceError('a time is a number of zero or more')
+    const model = applyChanges(latestModel(p), p.draft)
+    const recipe = Object.values(model.recipes).find((r) => r.operations.some((op) => op.id === operationId))
+    const op = recipe?.operations.find((x) => x.id === operationId)
+    if (!recipe || !op) throw new WorkspaceError('that step is not in the product (it may have been removed in the draft)')
+    const stored = typed == null ? null : o.perOne ? typed.times(recipe.baseQuantity || '1').toFixed() : typed.toFixed()
+    const said = `${op.seq} ${op.name}: ${typed == null ? 'time not known' : `${typed.toFixed()} ${unit}${o.perOne ? ' per one' : ''}`}`
+    const had = op.inputs.find((i) => i.kind === 'time')
+    const input: Input = { id: nextId(p, 'time'), itemId: '', label: 'Time at the step', kind: 'time', quantity: stored, unit, source: { label: o.source?.trim() || 'entered in the editor', kind: 'typed' } }
+    if (had && had.unit === unit) return addChange(p, { kind: 'input.quantity', inputId: had.id, quantity: stored, note: said })
+    return addChange(p, ...(had ? [{ kind: 'input.remove' as const, inputId: had.id, note: `${op.seq} ${op.name}: time in ${unit}` }] : []), { kind: 'input.add', operationId, input, note: said })
   },
   /** Group operations into a made sub-item: they move to its own recipe, and one operation consumes one of it. */
   groupIntoSubItem(p: Product, o: { operationIds: string[]; name: string }) {

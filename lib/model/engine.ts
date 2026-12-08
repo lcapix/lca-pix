@@ -17,7 +17,10 @@ import type {
   InputResult,
   Item,
   Model,
+  Operation,
   OperationResult,
+  Place,
+  PlaceDriver,
   ProductResult,
   Recipe,
 } from './types'
@@ -189,12 +192,17 @@ export function applyChanges(model: Model, changes: Change[]): Model {
       const it = m.items[c.itemId]
       it.factors = [c.factor, ...it.factors.filter((f) => f.rule !== c.factor.rule)]
     } else if (c.kind === 'operation.add') {
-      m.recipes[c.recipeId].operations.push(structuredClone(c.operation))
+      const op = structuredClone(c.operation)
+      // R2: a step names its place by name; its row is the map's place of that name, when there is one.
+      if (op.workCentre !== undefined) op.placeId = placeNamed(m, op.workCentre)
+      m.recipes[c.recipeId].operations.push(op)
       m.recipes[c.recipeId].operations.sort((a, b) => a.seq - b.seq)
     } else if (c.kind === 'item.add') {
       if (!m.items[c.item.id]) m.items[c.item.id] = structuredClone(c.item)
     } else if (c.kind === 'operation.update') {
-      Object.assign(findOp(c.operationId), c.patch)
+      const op = findOp(c.operationId)
+      Object.assign(op, c.patch)
+      if ('workCentre' in c.patch) op.placeId = placeNamed(m, c.patch.workCentre)
       for (const r of Object.values(m.recipes)) r.operations.sort((a, b) => a.seq - b.seq)
     } else if (c.kind === 'item.density') {
       const it = m.items[c.itemId]
@@ -202,6 +210,11 @@ export function applyChanges(model: Model, changes: Change[]): Model {
     } else if (c.kind === 'item.weight') {
       const it = m.items[c.itemId]
       if (it) Object.assign(it, { weightKg: c.weightKg, weightSource: c.source })
+    } else if (c.kind === 'recipe.madeAt') {
+      const r = m.recipes[c.recipeId]
+      if (!r) throw new ModelError(`no recipe ${c.recipeId}`)
+      if (c.placeId == null) delete r.madeAt
+      else r.madeAt = c.placeId
     } else if (c.kind === 'operation.remove') {
       for (const r of Object.values(m.recipes)) {
         const i = r.operations.findIndex((o) => o.id === c.operationId)
@@ -219,11 +232,16 @@ export function checkModel(model: Model): void {
   for (const r of Object.values(model.recipes)) {
     if (!model.items[r.itemId]) throw new ModelError(`recipe ${r.id} makes an unknown item ${r.itemId}`)
     if (new D(r.baseQuantity).lte(0)) throw new ModelError(`recipe ${r.id} has no base quantity`)
-    for (const i of r.unallocated) if (i.kind === 'driver') throw new ModelError(`driver ${i.id} is not on an operation`)
+    for (const i of r.unallocated) if (i.kind !== 'component') throw new ModelError(`${i.kind} ${i.id} is not on an operation`)
+    for (const op of r.operations) if (op.inputs.filter((i) => i.kind === 'time').length > 1) throw new ModelError(`operation ${op.id} states its time twice`)
     const seen = new Set<string>()
     for (const i of [...r.operations.flatMap((op) => op.inputs), ...r.unallocated]) {
       if (seen.has(i.id)) throw new ModelError(`input ${i.id} is counted twice`)
       seen.add(i.id)
+      if (i.kind === 'time') {
+        if (!unitFamily(i.unit) || unitFamily(i.unit) !== 'time') throw new ModelError(`the time of ${i.id} is in ${i.unit}, not a unit of time`)
+        continue
+      }
       if (!model.items[i.itemId]) throw new ModelError(`input ${i.id} names an unknown item ${i.itemId}`)
     }
   }
@@ -272,13 +290,107 @@ interface Contribution {
   carbonOnly: string[]
 }
 
+/** Grid electricity: an energy item named electricity (a demand charge or a fee is a charge, not energy). */
+export const isGridElectricity = (item: Item) => item.category === 'energy' && /^electricity\b/i.test(item.name.trim())
+
+/**
+ * R2, fault 17: the site's grid for grid electricity, unless a supplier's own factor is in force or a factor in force is
+ * already at the site's region (the site product's own, read from its bills).
+ */
+function gridFor(model: Model, item: Item, asOf: string): FactorValue | null {
+  if (!model.grid || !isGridElectricity(item)) return null
+  const live = inForce(item.factors, asOf)
+  if (live.some((f) => f.rule === 'supplier' || (f.region && f.region === model.grid!.region))) return null
+  return model.grid
+}
+
+/** The place on the map of a name (a step's work centre), when the model has it. */
+function placeNamed(m: Model, name: string | undefined): string | undefined {
+  if (!name) return undefined
+  const key = name.trim().toLowerCase()
+  const named = Object.values(m.places ?? {}).filter((p) => p.name.toLowerCase() === key)
+  // A place in use before a retired one of the same name.
+  return (named.find((p) => !p.retired) ?? named[0])?.id
+}
+
+const TIME_ITEM: Item = { id: 'time', name: 'time', category: 'labour', prices: [], factors: [] }
+
+/**
+ * A step's time at its place: its own time input, else (an ERP's routing: Odoo, SAP) the one work-centre time it
+ * consumes, a labour item in a unit of time. Two or more of those name no one time, so the step's time stays a question.
+ */
+export function stepTimeInput(op: Operation, items?: Model['items']): Input | undefined {
+  const own = op.inputs.find((i) => i.kind === 'time')
+  if (own || !items) return own
+  const erp = op.inputs.filter((i) => i.kind === 'driver' && items[i.itemId]?.category === 'labour' && unitFamily(i.unit) === 'time')
+  return erp.length === 1 ? erp[0] : undefined
+}
+
+/** A step's time per the recipe's base quantity, in hours: undefined when it states none, null when it is not known yet. */
+export function stepHours(op: Operation, items?: Model['items']): Dec | null | undefined {
+  const t = stepTimeInput(op, items)
+  if (!t) return undefined
+  if (t.quantity == null) return null
+  const h = convert(new D(t.quantity), t.unit, 'h', TIME_ITEM)
+  return 'problem' in h ? null : h.value
+}
+
+const BASIS_WORDS: Record<PlaceDriver['basis'], string> = { hour: 'per hour there', piece: 'per one made', year: 'per year' }
+
+type PlaceLine =
+  | { ask: string; why: string; label: string }
+  | { driver: PlaceDriver; per: Dec; input: Input | null; said: string; from: NonNullable<InputResult['fromPlace']> }
+
+/**
+ * R2: what a step's place gives it, per the recipe's base quantity. A resource becomes an input of its Library item
+ * (priced and factored by it as any other); a rate is money along the step's time. Per-hour drivers wait on the step's
+ * time (one question); per-year drivers are the place's standing load, carried by no product.
+ */
+export function placeLines(place: Place, op: Operation, base: Dec, hours: Dec | null | undefined): PlaceLine[] {
+  const out: PlaceLine[] = []
+  const hourly = place.drivers.filter((d) => d.basis === 'hour')
+  if (hourly.length && hours == null) {
+    out.push({ ask: `time:${op.id}`, label: `Time at ${place.name}`, why: `the step states no time, so ${place.name}'s ${hourly.length === 1 ? 'driver' : `${hourly.length} drivers`} per hour (${hourly.map((d) => d.label).join(', ')}) wait on it` })
+  }
+  for (const d of place.drivers) {
+    if (d.basis === 'year') continue
+    const per = d.basis === 'hour' ? hours : base
+    if (per == null) continue
+    const unit = d.basis === 'hour' ? 'h' : 'one made'
+    const from = { placeId: place.id, place: place.name, driverId: d.id, basis: d.basis, per: d.item ? d.quantity! : d.amount!, unit: d.item ? d.unit! : unit }
+    const said = `${place.name}, ${d.item ? `${d.quantity} ${d.unit}` : `$${d.amount}`} ${BASIS_WORDS[d.basis]}${d.basis === 'hour' ? ` x ${fmt(per.div(base), 6)} h per one made` : ''}`
+    if (d.item) {
+      out.push({ driver: d, per, said, from, input: { id: `${op.id}@${d.id}`, itemId: d.item.id, label: d.label, kind: 'driver', quantity: per.times(new D(d.quantity!)).toFixed(), unit: d.unit!, source: d.source } })
+    } else out.push({ driver: d, per, said, from: { ...from, unit }, input: null })
+  }
+  return out
+}
+
 function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string[]): ProductResult {
   if (path.includes(recipe.id)) throw new ModelError(`recipe ${recipe.id} makes itself (${[...path, recipe.id].join(' > ')})`)
   const base = new D(recipe.baseQuantity)
 
-  const evalInput = (input: Input, operationId: string): { res: InputResult; c: Contribution } => {
-    const item = model.items[input.itemId]
+  const evalInput = (input: Input, operationId: string, own?: Item): { res: InputResult; c: Contribution } => {
     const c: Contribution = { cost: null, kg: null, byRule: {}, byCategory: {}, mass: null, questions: [], impacts: null, carbonOnly: [] }
+    if (input.kind === 'time') {
+      // R2: the step's time carries nothing itself; the place's drivers say what an hour of it carries.
+      const res: InputResult = {
+        inputId: input.id, itemId: '', label: input.label, kind: 'time', operationId, quantity: null, unit: input.unit, cost: null, kg: null, massKg: null,
+        price: null, factor: null, notCounted: [], questions: [], trace: '',
+      }
+      if (input.quantity == null) {
+        res.notCounted.push('time not known yet')
+        res.questions.push(`quantity:${input.id}`)
+        c.questions.push(`quantity:${input.id}`)
+        res.trace = `${input.label}: no time yet`
+      } else {
+        res.quantity = fmt(new D(input.quantity).div(base))
+        res.trace = `${input.label}: ${fmt(new D(input.quantity).div(base), 6)} ${input.unit} per one made (${input.source.label})`
+      }
+      return { res, c }
+    }
+    // A place's resource brings its own Library item (R2); every other input names one of the model's.
+    const item = own ?? model.items[input.itemId]
     const res: InputResult = {
       inputId: input.id,
       itemId: item.id,
@@ -351,7 +463,7 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
         c.kg = ZERO
         parts.push(`no carbon on ${item.category}`)
       } else {
-        const chosen = factorOf(item, asOf)
+        const chosen = gridFor(model, item, asOf) ?? factorOf(item, asOf)
         const factor = chosen && withCategories(item, chosen, asOf)
         res.factor = factor
         if (!factor) res.notCounted.push(`no factor for ${item.name} on ${asOf}`)
@@ -400,8 +512,7 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
     .map((op) => {
       let cost = ZERO
       let kg = ZERO
-      const inputs = op.inputs.map((i) => {
-        const { res, c } = evalInput(i, op.id)
+      const take = (res: InputResult, c: Contribution) => {
         if (c.cost) cost = cost.plus(c.cost)
         if (c.kg) kg = kg.plus(c.kg)
         if (c.mass) mass = mass.plus(c.mass)
@@ -412,8 +523,49 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
         for (const qn of c.questions) questions.add(qn)
         if (res.notCounted.length) notCounted.push(res)
         return res
+      }
+      const inputs = op.inputs.map((i) => {
+        const { res, c } = evalInput(i, op.id)
+        return take(res, c)
       })
-      return { operationId: op.id, seq: op.seq, name: op.name, group: op.group, cost: fmt(cost), kg: fmt(kg), inputs }
+      // R2: what the step's place carries along its time (per hour) and per one made through it.
+      const place = op.placeId ? model.places?.[op.placeId] : undefined
+      const hours = stepHours(op, model.items)
+      if (place) {
+        for (const line of placeLines(place, op, base, hours)) {
+          if ('ask' in line) {
+            const res: InputResult = {
+              inputId: `${op.id}@time`, itemId: '', label: line.label, kind: 'time', operationId: op.id, quantity: null, unit: 'h', cost: null, kg: null,
+              massKg: null, price: null, factor: null, notCounted: [line.why], questions: [line.ask], trace: `${line.label}: ${line.why}`,
+            }
+            take(res, { cost: null, kg: null, byRule: {}, byCategory: {}, mass: null, questions: [line.ask], impacts: null, carbonOnly: [] })
+            inputs.push(res)
+          } else if (line.input) {
+            const { res, c } = evalInput(line.input, op.id, line.driver.item)
+            res.fromPlace = line.from
+            res.trace = `${line.said}: ${res.trace}`
+            inputs.push(take(res, c))
+          } else {
+            const money = line.per.times(new D(line.driver.amount!)).div(base)
+            const usd = (line.driver.currency ?? 'USD') === 'USD'
+            const res: InputResult = {
+              inputId: `${op.id}@${line.driver.id}`, itemId: '', label: line.driver.label, kind: 'rate', operationId: op.id, quantity: fmt(line.per.div(base)),
+              unit: line.from.unit, cost: usd ? fmt(money) : null, kg: '0', massKg: null,
+              price: { value: line.driver.amount!, perUnit: line.from.unit, source: line.driver.source }, factor: null,
+              notCounted: usd ? [] : [`a rate in ${line.driver.currency}: this model counts dollars`], questions: [], fromPlace: line.from,
+              trace: `${line.said}: ${fmt(line.per.div(base), 6)} ${line.from.unit} x $${line.driver.amount}/${line.from.unit} = $${fmt(money, 4)} (${line.driver.source.label}; a rate carries no impact)`,
+            }
+            take(res, { cost: usd ? money : null, kg: ZERO, byRule: {}, byCategory: usd ? { rate: money } : {}, mass: null, questions: [], impacts: null, carbonOnly: [] })
+            inputs.push(res)
+          }
+        }
+      }
+      return {
+        operationId: op.id, seq: op.seq, name: op.name, group: op.group,
+        ...(place ? { place: { id: place.id, name: place.name, kind: place.kind, path: place.path } } : {}),
+        ...(hours !== undefined ? { hours: hours == null ? null : fmt(hours.div(base), 8) } : {}),
+        cost: fmt(cost), kg: fmt(kg), inputs,
+      }
     })
 
   // Components the recipe names no operation for: shown and asked about, in no total.
@@ -465,11 +617,14 @@ export function modelOf(model: Model, itemId: string): Model {
     items[id] = model.items[id]
     for (const r of byItem.get(id) ?? []) {
       recipes[r.id] = r
-      for (const op of r.operations) for (const i of op.inputs) todo.push(i.itemId)
+      for (const op of r.operations) for (const i of op.inputs) if (i.kind !== 'time') todo.push(i.itemId)
       for (const i of r.unallocated) todo.push(i.itemId)
     }
   }
-  return structuredClone({ items, recipes })
+  // R2: the places its steps are done at (read live, with their own Library items).
+  const places: Record<string, Place> = {}
+  for (const r of Object.values(recipes)) for (const op of r.operations) if (op.placeId && model.places?.[op.placeId]) places[op.placeId] = model.places[op.placeId]
+  return structuredClone({ items, recipes, ...(Object.keys(places).length ? { places } : {}) })
 }
 
 /** The recipe version of an item in force on a date. */
@@ -495,11 +650,11 @@ export interface Explosion {
 export function explode(model: Model, itemId: string, asOf: string): Explosion {
   checkModel(model)
   const acc: Record<string, { quantity: Dec; unit: string; unallocated: boolean }> = {}
-  const add = (id: string, q: Dec, unit: string, unallocated: boolean) => {
+  const add = (id: string, q: Dec, unit: string, unallocated: boolean, item: Item) => {
     const cur = acc[id]
     if (!cur) acc[id] = { quantity: q, unit, unallocated }
     else {
-      const conv = convert(q, unit, cur.unit, model.items[id])
+      const conv = convert(q, unit, cur.unit, item)
       if ('problem' in conv) throw new ModelError(`cannot add ${unit} of ${id} to ${cur.unit}: ${conv.problem}`)
       cur.quantity = cur.quantity.plus(conv.value)
       cur.unallocated = cur.unallocated || unallocated
@@ -509,17 +664,22 @@ export function explode(model: Model, itemId: string, asOf: string): Explosion {
     const r = recipeFor(model, id, asOf)
     if (path.includes(r.id)) throw new ModelError(`recipe ${r.id} makes itself`)
     const per = times.div(new D(r.baseQuantity))
-    const visit = (i: Input, unallocated: boolean) => {
-      if (i.quantity == null) return
+    const visit = (i: Input, unallocated: boolean, own?: Item) => {
+      if (i.quantity == null || i.kind === 'time') return
       const q = new D(i.quantity).times(per)
-      const item = model.items[i.itemId]
+      const item = own ?? model.items[i.itemId]
       if (isMade(model, item) && !unallocated) {
         const n = convert(q, i.unit, recipeFor(model, item.id, asOf).unit ?? 'piece', item)
         if ('problem' in n) throw new ModelError(n.problem)
         walk(item.id, n.value, [...path, r.id])
-      } else add(i.itemId, q, i.unit, unallocated)
+      } else add(i.itemId, q, i.unit, unallocated, item)
     }
-    for (const op of r.operations) for (const i of op.inputs) visit(i, false)
+    for (const op of r.operations) {
+      for (const i of op.inputs) visit(i, false)
+      // R2: the resources the step's place gives it (a rate is money, not an item).
+      const place = op.placeId ? model.places?.[op.placeId] : undefined
+      if (place) for (const l of placeLines(place, op, new D(r.baseQuantity), stepHours(op, model.items))) if ('input' in l && l.input) visit(l.input, false, l.driver.item)
+    }
     for (const i of r.unallocated) visit(i, true)
   }
   walk(itemId, new D(1), [])

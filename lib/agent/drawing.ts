@@ -71,7 +71,7 @@ const SERVICE_OF: Array<[RegExp, string[]]> = [
   [/^(steam)$/, ['steam']],
   [/^(water)$/, ['water']],
 ]
-const WORD_OF: Record<string, string> = { electricity: 'Electricity', naturalGas: 'Natural gas', propane: 'Propane', lpg: 'LPG', fuelOil2: 'Fuel oil No. 2', steam: 'Steam', water: 'Water', heat: 'Heat', air: 'Compressed air' }
+export const WORD_OF: Record<string, string> = { electricity: 'Electricity', naturalGas: 'Natural gas', propane: 'Propane', lpg: 'LPG', fuelOil2: 'Fuel oil No. 2', steam: 'Steam', water: 'Water', heat: 'Heat', air: 'Compressed air' }
 export function servicesOf(name: string): string[] {
   const n = sameName(name)
   const exact = SERVICE_OF.find(([re]) => re.test(n))?.[1]

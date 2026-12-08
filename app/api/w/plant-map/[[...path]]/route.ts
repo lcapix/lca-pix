@@ -6,8 +6,9 @@ import { z } from 'zod'
 import { booksCaller, booksError, bad } from '@/lib/ledger/http'
 import { withBooks } from '@/lib/ledger/books'
 import { enforceRateLimit } from '@/lib/rate-limit'
-import { mapState, propose, save } from '@/lib/agent/plant-map'
+import { afterPlantEdit, libraryOf, mapState, propose, save } from '@/lib/agent/plant-map'
 import { MapError } from '@/lib/agent/store'
+import { addPlace, endDriver, placeHistory, PlaceError, restorePlace, retirePlace, setDriver, updatePlace } from '@/lib/plant/edit'
 import { TIERS } from '@/lib/agent/payload'
 
 export const runtime = 'nodejs'
@@ -34,9 +35,15 @@ export async function GET(request: NextRequest, c: Ctx) {
     const caller = await booksCaller(request)
     if ('response' in caller) return caller.response
     const { path = [] } = await c.params
+    const orgId = caller.org.org_id
+    // R2: a place's history (its events and every driver it carried).
+    if (path.length === 3 && path[0] === 'places' && path[2] === 'history' && /^\d+$/.test(path[1])) {
+      return NextResponse.json(await withBooks(caller.userId, orgId, (conn) => placeHistory(conn, orgId, Number(path[1]))))
+    }
     if (path.length) return bad('Not found', 404)
-    return NextResponse.json(await withBooks(caller.userId, caller.org.org_id, (conn) => mapState(conn, caller.org.org_id)))
+    return NextResponse.json(await withBooks(caller.userId, orgId, (conn) => mapState(conn, orgId)))
   } catch (error) {
+    if (error instanceof PlaceError) return bad(error.message)
     return booksError(error, 'open the plant map')
   }
 }
@@ -63,9 +70,41 @@ export async function POST(request: NextRequest, c: Ctx) {
       const state = await withBooks(caller.userId, orgId, (conn) => mapState(conn, orgId))
       return NextResponse.json({ ...state, saved: out })
     }
+    // R2: the map edited by a person. Each edit and the shares run after it are one transaction: a refusal keeps nothing.
+    const edit = await plantEdit(path)
+    if (edit) {
+      let body: any
+      try { body = JSON.parse((await request.text()) || '{}') } catch { return bad('Invalid JSON body') }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return bad('Invalid JSON body')
+      const note = typeof body.note === 'string' ? body.note : undefined
+      const done = await withBooks(caller.userId, orgId, async (conn) => {
+        let made: number | null = null
+        if (edit.kind === 'add') made = await addPlace(conn, orgId, caller.userId, { name: body.name, kind: body.kind, parentId: body.parentId == null ? null : Number(body.parentId), note })
+        else if (edit.kind === 'update') await updatePlace(conn, orgId, caller.userId, edit.id, { ...('name' in body ? { name: body.name } : {}), ...('kind' in body ? { kind: body.kind } : {}), ...('parentId' in body ? { parentId: body.parentId == null ? null : Number(body.parentId) } : {}), note })
+        else if (edit.kind === 'retire') await retirePlace(conn, orgId, caller.userId, edit.id, note)
+        else if (edit.kind === 'restore') await restorePlace(conn, orgId, caller.userId, edit.id, note)
+        else if (edit.kind === 'driver') made = await setDriver(conn, orgId, caller.userId, edit.id, { basis: body.basis, label: body.label, itemId: body.itemId ? String(body.itemId) : null, quantity: body.quantity, unit: body.unit, amount: body.amount, currency: body.currency, source: body.source, sourceKind: body.sourceKind, sourceUrl: body.sourceUrl, sourceYear: body.sourceYear, note }, await libraryOf(conn, orgId))
+        else if (edit.kind === 'end') await endDriver(conn, orgId, caller.userId, edit.id, note)
+        await afterPlantEdit(conn, orgId, caller.userId)
+        return { made, state: await mapState(conn, orgId) }
+      })
+      return NextResponse.json({ ...done.state, made: done.made })
+    }
     return bad('Not found', 404)
   } catch (error) {
-    if (error instanceof MapError) return bad(error.message)
+    if (error instanceof MapError || error instanceof PlaceError) return bad(error.message)
     return booksError(error, 'use the plant map')
   }
+}
+
+type Edit = { kind: 'add' } | { kind: 'update' | 'retire' | 'restore' | 'driver' | 'end'; id: number }
+/** The map's edit paths: places, places/:id, places/:id/retire|restore|drivers, drivers/:id/end. */
+async function plantEdit(path: string[]): Promise<Edit | null> {
+  const id = /^\d+$/.test(path[1] ?? '') ? Number(path[1]) : null
+  if (path[0] === 'places' && path.length === 1) return { kind: 'add' }
+  if (path[0] === 'places' && id != null && path.length === 2) return { kind: 'update', id }
+  if (path[0] === 'places' && id != null && path.length === 3 && (path[2] === 'retire' || path[2] === 'restore')) return { kind: path[2], id }
+  if (path[0] === 'places' && id != null && path.length === 3 && path[2] === 'drivers') return { kind: 'driver', id }
+  if (path[0] === 'drivers' && id != null && path.length === 3 && path[2] === 'end') return { kind: 'end', id }
+  return null
 }

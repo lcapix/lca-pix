@@ -48,7 +48,8 @@ for (const plant of plants) {
   const sheet = XLSX.utils.aoa_to_sheet([decoded, ...rows.map((r) => header.map((_, j) => r.cells[j] ?? null))])
   const book = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(book, sheet, 'Recommendations')
-  const out = path.join(DIR, `${plant}-recommendations.xlsx`)
+  // R2: the base plant's files go to their own folder when ITAC_OUT names one; else beside the source, as before.
+  const out = path.join(process.env.ITAC_OUT ? path.resolve(process.env.ITAC_OUT) : DIR, `${plant}-recommendations.xlsx`)
   fs.writeFileSync(out, XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }))
   console.log(`wrote ${out}: ${rows.length} recommendations, RECC rows ${rows[0].sheetRow} to ${rows[rows.length - 1].sheetRow}`)
 }

@@ -59,7 +59,7 @@ export default function ProductPage() {
             : data.notCounted.length && Number(saved.kg) === 0
             ? <span className="ds-stat"><span className="ds-big-word">Not counted</span> <span className="ds-stat-label">kg CO2e: {data.notCounted.length} input{data.notCounted.length === 1 ? '' : 's'} with no factor</span></span>
             : <span className="ds-stat"><Num v={saved.kg} unit="kg CO2e" dp={3} big /><span className="ds-stat-label"> per {per}{data.check?.covers?.carbon ? `; ${data.check.covers.carbon}` : data.notCounted.length ? ', counted so far' : ''}</span></span>}
-          <span className="ds-stat ds-stat-side">{data.notCounted.length ? `${data.notCounted.length} input${data.notCounted.length === 1 ? '' : 's'} not counted (Results says why)` : 'everything counted'}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}{(data.product.notes ?? []).some((n: string) => / is flagged: /.test(n)) ? '; its SAP BOM is flagged (Recipe says why)' : ''}</span>
+          <span className="ds-stat ds-stat-side">{data.notCounted.length ? `${data.notCounted.length} input${data.notCounted.length === 1 ? '' : 's'} not counted (Results says why)` : coverageWords(shown)}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}{(data.product.notes ?? []).some((n: string) => / is flagged: /.test(n)) ? '; its SAP BOM is flagged (Recipe says why)' : ''}</span>
         </div>
         {data.check && <Gate check={data.check} draftCheck={data.draftCheck} />}
         <p className="ds-howsure" data-testid="how-sure">
@@ -93,7 +93,7 @@ export default function ProductPage() {
           { id: 'made', label: 'As made' }, { id: 'drivers', label: 'Drivers' }, { id: 'results', label: 'Results' }, { id: 'recipe', label: 'Recipe' }, { id: 'history', label: 'History', badge: data.versions.length },
         ]} />
         <div style={{ marginTop: 16 }}>
-          {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} onMoved={(nodeId, pos) => ws.post(`/products/${id}/positions`, { nodeId, ...pos }).catch((e) => setError(e.message))} />}
+          {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} act={act} onMoved={(nodeId, pos) => ws.post(`/products/${id}/positions`, { nodeId, ...pos }).catch((e) => setError(e.message))} />}
           {tab === 'drivers' && <Drivers shown={shown} per={per} busy={busy} edit={edit} />}
           {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} reload={reload} setError={setError} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} /></>}
           {tab === 'recipe' && <Recipe ex={data.explosion} name={data.product.name} notes={data.product.notes ?? []} />}
@@ -117,13 +117,16 @@ function operationsOf(model: any, recipeId: string) {
   return [...own, ...rest] as any[]
 }
 
-function AsMade({ data, shown, busy, edit, onMoved }: { data: any; shown: any; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void; onMoved: (id: string, pos: { x: number; y: number }) => void }) {
+function AsMade({ data, shown, busy, edit, act, onMoved }: { data: any; shown: any; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void; act: (path: string, body: Record<string, unknown>) => void; onMoved: (id: string, pos: { x: number; y: number }) => void }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [newOp, setNewOp] = useState({ name: '', seq: '', group: '' })
   const [grouping, setGrouping] = useState<{ ids: string[]; name: string }>({ ids: [], name: '' })
   const ops = operationsOf(data.model, data.recipeId)
   const opId = selected?.split('/').pop() ?? null
   const op = ops.find((o) => o.id === opId) ?? null
+  // Fault 11: the share card opens what the share is and where its bills are checked.
+  const shareOp = opId === 'site-share' ? shown.operations.find((o: any) => o.operationId === 'site-share') ?? null : null
+  const [madeAt, setMadeAt] = useState<string>(data.madeAt?.id ?? '')
   const nextSeq = (Math.max(0, ...ops.map((o) => o.seq)) + 10).toString()
   const canvasKey = useMemo(() => JSON.stringify(data.canvas.flat.map((n: any) => n.id)), [data.canvas])
   return (
@@ -132,17 +135,36 @@ function AsMade({ data, shown, busy, edit, onMoved }: { data: any; shown: any; b
         <TreeCanvas key={canvasKey} root={data.canvas.root} flat={data.canvas.flat} selected={selected} onSelect={setSelected} saved={data.product.positions} onMoved={onMoved} legend={false} />
       </div>
       <aside className="ds-card ds-card-pad" style={{ alignSelf: 'start' }}>
-        {op ? (
-          <OperationEditor key={op.id} op={op} ops={ops} library={data.library} result={findOperation(shown, op.id)} productName={madeBy(data.model, op.id) ?? data.product.name} busy={busy} edit={edit} />
+        {shareOp ? (
+          <SharePanel op={shareOp} onClose={() => setSelected(null)} />
+        ) : op ? (
+          <OperationEditor key={op.id} op={op} ops={ops} places={data.places ?? []} library={data.library} result={findOperation(shown, op.id)} productName={madeBy(data.model, op.id) ?? data.product.name} busy={busy} edit={edit} />
         ) : (
           <>
             <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>Add an operation</h3>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
               <Field label="Step" value={newOp.seq} onChange={(v) => setNewOp({ ...newOp, seq: v })} width={60} placeholder={nextSeq} />
               <Field label="Name" value={newOp.name} onChange={(v) => setNewOp({ ...newOp, name: v })} width={150} />
-              <Field label="Line (optional)" value={newOp.group} onChange={(v) => setNewOp({ ...newOp, group: v })} width={120} />
-              <Button size="small" busy={busy} disabled={!newOp.name.trim()} onClick={() => { edit('addOperation', { name: newOp.name, seq: Number(newOp.seq || nextSeq), group: newOp.group }); setNewOp({ name: '', seq: '', group: '' }) }}>Add</Button>
+              {(data.places ?? []).length
+                ? <label className="ds-field"><span className="ds-field-label">At (a place on the map)</span>
+                    <select className="ds-input" style={{ width: 170 }} value={newOp.group} onChange={(e) => setNewOp({ ...newOp, group: e.target.value })}>
+                      <option value="">no place yet</option>
+                      {data.places.map((x: any) => <option key={x.id} value={x.name}>{placeWords(x)}</option>)}
+                    </select></label>
+                : <Field label="Line (optional)" value={newOp.group} onChange={(v) => setNewOp({ ...newOp, group: v })} width={120} />}
+              <Button size="small" busy={busy} disabled={!newOp.name.trim()} onClick={() => { edit('addOperation', { name: newOp.name, seq: Number(newOp.seq || nextSeq), ...((data.places ?? []).length ? { workCentre: newOp.group || undefined } : { group: newOp.group }) }); setNewOp({ name: '', seq: '', group: '' }) }}>Add</Button>
             </div>
+            {(data.places ?? []).length > 0 && (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', marginTop: 12 }} data-testid="made-at">
+                <label className="ds-field"><span className="ds-field-label">Made at (where it is finished)</span>
+                  <select className="ds-input" style={{ width: 200 }} value={madeAt} onChange={(e) => setMadeAt(e.target.value)}>
+                    <option value="">not said</option>
+                    {data.places.map((x: any) => <option key={x.id} value={x.id}>{placeWords(x)}</option>)}
+                  </select></label>
+                {/* Saved at once as a new version (no draft may be open): the map draws the product at that place. */}
+                <Button size="small" busy={busy} disabled={madeAt === (data.madeAt?.id ?? '') || data.product.draft.length > 0} onClick={() => act('/made-at', { placeId: madeAt || null })}>Save where it is made</Button>
+              </div>
+            )}
             <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>Click an operation on the canvas to change it and add what it uses from the Library. Drag cards to arrange them; their places are kept.</p>
             {ops.length > 1 && (
               <>
@@ -185,6 +207,28 @@ function findOperation(res: any, id: string): any {
   return null
 }
 
+/** A place by its path on the map, the site left out: "Filter line › Machining". */
+const placeWords = (x: { name: string; path: string[] }) => [...x.path].reverse().slice(1).concat(x.name).join(' › ')
+
+/** Fault 11: the share card says what the share is, how it was worked, and where the bills are checked against the steps. */
+function SharePanel({ op, onClose }: { op: any; onClose: () => void }) {
+  const i = op.inputs[0]
+  return (
+    <div data-testid="share-panel">
+      <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>{op.name}</h3>
+      <p style={{ fontSize: 13, margin: '0 0 8px' }}><Num v={op.cost} unit="$" dp={4} /> and <Num v={op.kg} unit="kg CO2e" dp={3} /> per one.</p>
+      <p style={{ fontSize: 13, margin: '0 0 8px' }}>{i?.label}</p>
+      <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 8px' }}>{i?.trace}</p>
+      {i?.notCounted?.length ? <p style={{ fontSize: 12, color: 'var(--ds-rust, #a0522d)' }}>{i.notCounted.join('; ')}</p> : null}
+      <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>It is the part of the site&apos;s bills that no step&apos;s drivers carry, shared by units made. To carry more of it on the steps, give their places drivers on the map.</p>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <Link className="ds-link" href="/w/site/plant">The bills check on the plant map</Link>
+        <Button size="small" onClick={onClose}>Close</Button>
+      </div>
+    </div>
+  )
+}
+
 /** Money in cents; four places only for an amount under a dollar a piece (LANG-4). */
 const cents = (v: unknown) => (v != null && Math.abs(Number(v)) < 1 ? 4 : 2)
 /** Inputs with nothing counted anywhere inside a result, its made parts' included (TR-2). */
@@ -199,12 +243,17 @@ function SourceLink({ s }: { s: any }) {
   return s.url ? <a className="ds-link" href={s.url} title="Open the record this was read from">{s.label}</a> : <>{s.label}</>
 }
 
-function OperationEditor({ op, ops, library, result, productName, busy, edit }: { op: any; ops: any[]; library: any[]; result: any; productName: string; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void }) {
+function OperationEditor({ op, ops, places, library, result, productName, busy, edit }: { op: any; ops: any[]; places: any[]; library: any[]; result: any; productName: string; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void }) {
   const [name, setName] = useState(op.name)
   const [seq, setSeq] = useState(String(op.seq))
   const [add, setAdd] = useState({ itemId: '', quantity: '', unit: '' })
   const [qty, setQty] = useState<Record<string, string>>({})
   const byInput = new Map((result?.inputs ?? []).map((i: any) => [i.inputId, i]))
+  // R2: the step's time at its place (one per step), per one made; and what the place gives it along that time.
+  const timeIn = op.inputs.find((i: any) => i.kind === 'time')
+  const timeNow: any = timeIn ? byInput.get(timeIn.id) : null
+  const [time, setTime] = useState({ quantity: timeNow?.quantity ?? '', unit: timeIn?.unit ?? 'min' })
+  const fromPlace = (result?.inputs ?? []).filter((i: any) => i.fromPlace || i.kind === 'rate' || String(i.inputId).endsWith('@time'))
   return (
     <div data-testid="operation-editor">
       <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>{op.seq} {op.name}</h3>
@@ -213,8 +262,35 @@ function OperationEditor({ op, ops, library, result, productName, busy, edit }: 
         <Field label="Name" value={name} onChange={setName} width={170} />
         <Button size="small" busy={busy} disabled={name === op.name && seq === String(op.seq)} onClick={() => edit('updateOperation', { operationId: op.id, patch: { name, seq: Number(seq) } })}>Change</Button>
       </div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 10 }} data-testid="step-place">
+        <label className="ds-field"><span className="ds-field-label">At (a place on the map)</span>
+          <select className="ds-input" style={{ width: 200 }} value={op.workCentre ?? ''} onChange={(e) => edit('updateOperation', { operationId: op.id, patch: { workCentre: e.target.value } })}>
+            <option value="">no place on the map</option>
+            {op.workCentre && !places.some((x) => x.name === op.workCentre) ? <option value={op.workCentre}>{op.workCentre}</option> : null}
+            {places.map((x) => <option key={x.id} value={x.name}>{placeWords(x)}</option>)}
+          </select></label>
+      </div>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 8 }} data-testid="step-time">
+        <Field label="Time at this step" value={time.quantity} onChange={(v) => setTime({ ...time, quantity: v })} width={80} placeholder="not known" />
+        <select className="ds-input" style={{ width: 70 }} value={time.unit} onChange={(e) => setTime({ ...time, unit: e.target.value })} aria-label="Unit of time">
+          {['min', 'h', 's'].map((u) => <option key={u} value={u}>{u}</option>)}
+        </select>
+        <span style={{ fontSize: 12, alignSelf: 'center' }}>per {productName}</span>
+        <Button size="small" busy={busy} disabled={time.quantity === (timeNow?.quantity ?? '') && time.unit === (timeIn?.unit ?? 'min')} onClick={() => edit('setStepTime', { operationId: op.id, quantity: time.quantity, unit: time.unit, perOne: true })}>Set</Button>
+      </div>
+      {fromPlace.length > 0 && (
+        <div style={{ marginTop: 8 }} data-testid="from-place">
+          <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 2px' }}>What {result?.place?.name ?? 'its place'} gives it (set on the plant map)</p>
+          {fromPlace.map((i: any) => (
+            <div key={i.inputId} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13, borderTop: '1px solid var(--ds-border-subtle)', padding: '4px 0' }}>
+              <span>{i.label}{i.quantity != null ? ` (${Number(i.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 })} ${i.unit})` : ''}{i.notCounted?.length ? <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-rust, #a0522d)' }}>{i.notCounted.join('; ')}</span> : null}</span>
+              <span><Num v={i.cost} unit="$" dp={4} trace={i.trace} />{i.kind === 'rate' ? '' : <>, <Num v={i.kg} dp={3} trace={i.trace} /> kg</>}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '10px 0 4px' }}>Uses ({result ? <><Num v={result.cost} unit="$" dp={4} />, <Num v={result.kg} unit="kg CO2e" dp={3} /></> : 'not evaluated'})</p>
-      {op.inputs.map((i: any) => {
+      {op.inputs.filter((i: any) => i.kind !== 'time').map((i: any) => {
         const r: any = byInput.get(i.id)
         return (
           <div key={i.id} style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '6px 0', fontSize: 13 }}>
@@ -239,12 +315,12 @@ function OperationEditor({ op, ops, library, result, productName, busy, edit }: 
       })}
       <h4 style={{ margin: '12px 0 6px', fontSize: 13 }}>Add from the Library</h4>
       <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-        <select className="ds-input" style={{ width: 170 }} value={add.itemId} onChange={(e) => { const it = library.find((l) => l.id === e.target.value); setAdd({ ...add, itemId: e.target.value, unit: it?.unit ?? add.unit }) }}>
+        <select className="ds-input" aria-label="Library item" style={{ width: 170 }} value={add.itemId} onChange={(e) => { const it = library.find((l) => l.id === e.target.value); setAdd({ ...add, itemId: e.target.value, unit: it?.unit ?? add.unit }) }}>
           <option value="">Choose an item</option>
           {library.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select>
-        <Field value={add.quantity} onChange={(v) => setAdd({ ...add, quantity: v })} width={70} placeholder="qty" />
-        <Field value={add.unit} onChange={(v) => setAdd({ ...add, unit: v })} width={60} placeholder="unit" />
+        <Field label="How much" value={add.quantity} onChange={(v) => setAdd({ ...add, quantity: v })} width={70} placeholder="qty" />
+        <Field label="Unit" value={add.unit} onChange={(v) => setAdd({ ...add, unit: v })} width={60} placeholder="unit" />
         <Button size="small" busy={busy} disabled={!add.itemId || !add.unit} onClick={() => { edit('addFromLibrary', { itemId: add.itemId, operationId: op.id, quantity: add.quantity, unit: add.unit }); setAdd({ itemId: '', quantity: '', unit: '' }) }}>Add</Button>
       </div>
       <div style={{ marginTop: 16 }}>
@@ -299,13 +375,35 @@ function Results({ r, notCounted }: { r: any; notCounted: any[] }) {
       <Panel><Table head={['Operation', 'Cost $', 'kg CO2e']} rows={r.operations.map((o: any) => [stepName(o), <Num key="c" v={o.cost} dp={4} />, <Num key="k" v={o.kg} dp={4} />])} /></Panel>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
         <Panel><Table head={['Factor rule', 'kg CO2e']} rows={[...(r.kgFromSiteRecords ? [["the site's own records (its energy bills)", r.kgFromSiteRecords]] : []), ...Object.entries(r.kgByRule).map(([k, v]) => [RULE_WORDS[k] ?? k, v])].map(([k, v]) => [k, <Num key="k" v={v as string} dp={4} />])} /></Panel>
-        <Panel><Table head={['Cost category', '$']} rows={Object.entries(r.costByCategory).map(([k, v]) => [k, <Num key="c" v={v as string} dp={4} />])} /></Panel>
+        <Panel><Table head={['Cost category', '$']} rows={Object.entries(r.costByCategory).map(([k, v]) => [CATEGORY_WORDS[k] ?? k, <Num key="c" v={v as string} dp={4} />])} /></Panel>
       </div>
       <Impacts r={r} />
       <Panel><Table head={['Not counted', 'In', 'Mass kg', 'Why']} rows={notCounted.map((i: any) => [i.label, i.under ?? 'the product', i.massKg ?? '', i.why])} empty="Everything in the recipe is counted." /></Panel>
 
     </div>
   )
+}
+
+/** A cost category in words (R2: 'rate' is money a place charges along a step's time: a machine or labour rate). */
+const CATEGORY_WORDS: Record<string, string> = {
+  material: 'materials', part: 'bought parts', consumable: 'consumables', packaging: 'packaging', energy: 'energy', labour: 'labour',
+  charge: 'charges', rate: 'rates at the steps\' places (machine, labour)', made: 'made parts',
+}
+
+/**
+ * Fault 10 (doc 14, R2): what the figures hold, said plainly, never "everything counted" for a product that holds only its
+ * share of the site's energy. Read off the answer: the cost categories it carries and whether the share is in it.
+ */
+function coverageWords(r: any): string {
+  const steps = r.operations.filter((o: any) => o.operationId !== 'site-share')
+  const shareOp = r.operations.find((o: any) => o.operationId === 'site-share')
+  const share = !!shareOp
+  // The share is counted as energy: energy is named only for what the steps themselves take.
+  const own = (k: string, v: unknown) => (k === 'energy' && shareOp ? Number(v) - Number(shareOp.cost) : Number(v))
+  const words = Object.entries(r.costByCategory ?? {}).filter(([k, v]) => Math.abs(own(k, v)) > 1e-9).map(([k]) => CATEGORY_WORDS[k] ?? k)
+  if (!steps.length && share) return 'holds only its share of the site\'s bills: no steps or parts in it yet'
+  if (!steps.length) return 'nothing in it yet: add its steps and parts on As made'
+  return `holds ${[...words, ...(share ? ['its share of the site\'s bills'] : [])].join(', ') || 'no priced input yet'}; no input left out`
 }
 
 /** Fault 15 and EXP-4 in words: a proxy is a stand-in material, never spend (D2). */

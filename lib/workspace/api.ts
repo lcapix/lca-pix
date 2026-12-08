@@ -5,6 +5,7 @@
  */
 import { createHash } from 'node:crypto'
 import { applyChanges, evaluate, ModelError } from '@/lib/model/engine'
+import { placesUsed } from '@/lib/plant/places'
 import { HeldReadingError } from '@/lib/intake/map'
 import { productTree } from './canvas'
 import { hotspots, howSure, primaryShare } from './insight'
@@ -14,7 +15,7 @@ import { addFile, answerFile, fileById, fileStage, fileState, lineCount, Workspa
 import { forecastAnswer } from './forecast'
 import { initiativeOf, planAnswer, setStatus } from './plan'
 import { regionWords } from '@/lib/carbon/grid-regions'
-import { attachDocumentFactor, setDensity, setWeight, setCitedFactor, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, putFactor, putFactors, boughtItems } from './products'
+import { attachDocumentFactor, setDensity, setMadeAt, setWeight, setCitedFactor, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, putFactor, putFactors, boughtItems } from './products'
 import { recordOf, suggestionItems, suggestionRows } from './suggestions'
 import { factorOfDataset, factorOfMatch, factorUnit, type CatalogueDataset } from '@/lib/factors/materials'
 import type { CatalogueRow, SuggestionRecord, SuggestionStatus } from '@/lib/factors/catalogue'
@@ -117,9 +118,13 @@ export function productDetail(ws: Workspace, id: string, asOf = today()) {
     draftCheck: answer.draft ? productVerdict(answer.draft, model, p.name, recordedFor(recordedCosts(ws), p), p.id) : null,
     // S6: a draft that changes a part made for other products too names them before it saves (and which one waits on its own draft).
     alsoChanges: (() => { const c = sharedPartChanges(ws, p); return c.products.length ? { parts: c.parts.map((x) => x.name), products: c.products.map((q) => q.name), open: c.products.find((q) => q.draft.length)?.name ?? null } : null })(),
-    answer, notCounted: notCountedAll(shown), hotspots: hotspots(shown), howSure: howSure(answer.saved), canvas: productTree(p.name, shown), model, recipeId: model.items[p.itemId].recipeId, versions,
+    answer, notCounted: notCountedAll(shown), hotspots: hotspots(shown), howSure: howSure(answer.saved), canvas: productTree(p.name, shown), model: placesUsed(model), recipeId: model.items[p.itemId].recipeId, versions,
     explosion: (() => { try { return productExplosion(p, asOf) } catch { return null } })(),
     library: Object.values(ws.library).map((i) => ({ id: i.id, name: i.name, category: i.category, unit: i.prices[0]?.perUnit ?? i.factors[0]?.perUnit ?? null })),
+    // R2: the map's places in use, for a step's place and where the product is made (the model carries only those used).
+    places: Object.values(model.places ?? {}).filter((x) => !x.retired && x.kind !== 'site' && !(x.books && !x.drivers.length)).map((x) => ({ id: x.id, name: x.name, kind: x.kind, path: x.path }))
+      .sort((a, b) => [...a.path].reverse().concat(a.name).join('/').localeCompare([...b.path].reverse().concat(b.name).join('/'))),
+    madeAt: (() => { const r = model.recipes[model.items[p.itemId].recipeId ?? '']; const at = r?.madeAt ? model.places?.[r.madeAt] : undefined; return at ? { id: at.id, name: at.name, path: at.path } : null })(),
   }
 }
 
@@ -379,6 +384,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
         case 'setQuantity': editor.setQuantity(p, String(x.inputId), x.quantity === '' || x.quantity == null ? null : String(x.quantity), x.perOne === true); break
         case 'moveInput': editor.moveInput(p, String(x.inputId), String(x.operationId)); break
         case 'removeInput': editor.removeInput(p, String(x.inputId)); break
+        case 'setStepTime': editor.setStepTime(p, String(x.operationId), { quantity: x.quantity === '' || x.quantity == null ? null : String(x.quantity), unit: String(x.unit ?? ''), perOne: x.perOne === true, source: x.source ? String(x.source) : undefined }); break
         case 'groupIntoSubItem': editor.groupIntoSubItem(p, { operationIds: (x.operationIds ?? []).map(String), name: String(x.name ?? '').trim() || 'Sub-assembly' }); break
         default: return fail(400, `no editor action ${body.action}`)
       }
@@ -386,6 +392,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     }
     if (b && c === 'save' && POST) { saveProductDraft(ws, productById(ws, b), body.note); return ok(productDetail(ws, b, asOf), true) }
     if (b && c === 'discard' && POST) { discardDraft(productById(ws, b)); return ok(productDetail(ws, b, asOf), true) }
+    if (b && c === 'made-at' && POST) { setMadeAt(ws, productById(ws, b), body.placeId == null || body.placeId === '' ? null : String(body.placeId)); return ok(productDetail(ws, b, asOf), true) }
     if (b && c === 'positions' && POST) {
       const p = productById(ws, b)
       if (typeof body.nodeId !== 'string' || !Number.isFinite(body.x) || !Number.isFinite(body.y)) return fail(400, 'a position is nodeId, x and y')

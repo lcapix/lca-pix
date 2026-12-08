@@ -17,7 +17,9 @@ import path from 'node:path'
 
 const DIR = path.resolve(process.cwd(), '..', 'corpus', 'itac')
 const SOURCE = 'ITAC_Database_20260830.xlsx'
-const PLANTS = ['TT0355', 'GT1003']
+// R2: the plants and where they go may be named (the base plant's folder); by default the Stage 4 gate's two, as before.
+const PLANTS = process.argv.slice(2).length ? process.argv.slice(2) : ['TT0355', 'GT1003']
+const OUT = process.env.ITAC_OUT ? path.resolve(process.env.ITAC_OUT) : DIR
 const ENERGY = ['EC', 'ED', 'EF', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8', 'E9', 'E10', 'E11', 'E12']
 
 const wb = XLSX.read(fs.readFileSync(path.join(DIR, SOURCE)), { dense: true, sheets: ['ASSESS', 'Terms'] })
@@ -54,8 +56,10 @@ for (const id of PLANTS) {
 
   const book = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(energy), 'Energy')
-  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(production), 'Production')
-  const out = path.join(DIR, `${id}-annual-records.xlsx`)
+  // R2: ITAC_TABS=Energy writes the energy tab alone (the base plant's production comes from its own log instead).
+  const energyOnly = process.env.ITAC_TABS === 'Energy'
+  if (!energyOnly) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(production), 'Production')
+  const out = path.join(OUT, `${id}-${energyOnly ? 'energy-records' : 'annual-records'}.xlsx`)
   fs.writeFileSync(out, XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }))
   console.log('wrote', out)
   for (const row of [...energy, ...production]) console.log('  ', JSON.stringify(row))

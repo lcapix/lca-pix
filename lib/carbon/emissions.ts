@@ -74,10 +74,12 @@ export async function seedFactors(conn: Conn, orgId: number): Promise<number> {
       )
       added++
     }
+    // In force from 2023: the hub's September 2023 and June 2024 editions give these six fuels the same figures as its
+    // January 2025 one (corpus/factors/epa-hub-2023, epa-hub-2024; R2 gate), so a 2023 bill's fuel is counted too.
     for (const f of EPA_FUELS_2025) {
       await conn.query(
         `INSERT INTO ghg_factors (org_id, activity, scope, region_code, unit, co2_kg, ch4_kg, n2o_kg, valid_from, source, source_url, factor_set, gwp_set)
-         VALUES (?, ?, ?, NULL, 'MMBtu', ?, ?, ?, '2024-01-01', ?, ?, ?, 'AR6')`,
+         VALUES (?, ?, ?, NULL, 'MMBtu', ?, ?, ?, '2023-01-01', ?, ?, ?, 'AR6')`,
         [
           orgId, f.activity, f.scope, f.co2_kg_per_mmbtu, toDb(money(f.ch4_g_per_mmbtu)!.div(1000), 18), toDb(money(f.n2o_g_per_mmbtu)!.div(1000), 18),
           `${EPA_HUB_2025.title}, ${f.table}: ${f.name}`, EPA_HUB_2025.url, HUB_SET,

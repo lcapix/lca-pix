@@ -9,7 +9,7 @@
  */
 import type { SharesRun } from './shares'
 import type { IntakeResult } from '@/lib/intake'
-import type { Change, Item, Model } from '@/lib/model/types'
+import type { Change, Item, Model, Place } from '@/lib/model/types'
 import type { ItacRecord } from './itac'
 import type { Peers } from './site'
 import type { SiteCharge, SiteDemand, SiteEmissions, SiteFacility, SiteRecords } from './site-books'
@@ -65,6 +65,9 @@ export interface SiteShare {
   /** The place's whole bills for the year, which the share is part of. */
   billsCost: string
   billsKg: string
+  /** R2: what the products' steps carry of those bills; the share is of the rest. Absent on a run before R2. */
+  carriedCost?: string
+  carriedKg?: string
 }
 
 export interface Product {
@@ -101,6 +104,8 @@ export interface Workspace {
   files: WsFile[]
   library: Record<string, Item>
   products: Product[]
+  /** R2: the map's places with their current drivers, read live each load (the same object every product's model holds). */
+  places?: Record<string, Place>
   /**
    * The site. record and emissions come from Books each load (lib/workspace/site-books.ts: the year's utility bills and V2's
    * emission run); itac is the ITAC record kept as evidence with its reading (plant facts, recommendations), when there is one.

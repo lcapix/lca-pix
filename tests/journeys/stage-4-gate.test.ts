@@ -98,7 +98,9 @@ describe.skipIf(!existsSync(file('TT0355')))('Stage 4 gate, company C: ITAC TT03
     expect([share.name, share.inputs[0].unit]).toEqual(["Share of the site's energy, 2026", 'thousand feet'])
     // On the canvas: the share is named, never numbered (no internal sequence), and its figures are grouped.
     expect(share.inputs[0].label).toMatch(/: \$396,500\.00 and 1,207,256\.899 kg CO2e$/)
-    expect(d.canvas.flat.filter((n: any) => n.type === 'Operation').map((n: any) => n.label)).toContain("Share of the site's energy, 2026")
+    // R2 (fault 13): a card of its own, on no line: the canvas invents no "Site" line or step for it.
+    expect(d.canvas.flat.filter((n: any) => n.type === 'Task').map((n: any) => n.label)).toContain("Share of the site's energy, 2026")
+    expect(d.canvas.flat.some((n: any) => n.type === 'Machine' && n.label === 'Site')).toBe(false)
     expect(d.canvas.flat.some((n: any) => /\b9999\b/.test(n.label))).toBe(false)
     // It says thousand feet and that the records do not say linear or square; never square feet.
     expect(share.inputs[0].label + share.inputs[0].trace).toMatch(/thousand feet \(the records do not say linear or square\)/)

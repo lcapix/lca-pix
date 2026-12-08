@@ -19,6 +19,13 @@
  *
  * Bills sit at the site's own place unless a line or its meter is on a line place; line depth on screen waits for a
  * plant with sub-meters (Stage 4 trim 3), but the rows carry the place already.
+ *
+ * R2 (doc 14): the steps carry their part first. A product's steps at places with drivers carry kWh or MMBtu per one
+ * made (lib/plant/loads.ts); units made in the year times that is what the steps carry of the bills of the carrier the
+ * bills meter, priced and factored once. The run shares only the rest by units made (carried_cost, carried_kg on the
+ * run), so every product's routing cost plus its share plus the remainder add up to the bills. A place with no drivers
+ * carries nothing and the run is as before. Steps that carry more than the bills hold share nothing: the over-carry is
+ * the remainder, named, for a person to check the drivers.
  */
 import Decimal from 'decimal.js'
 import type { PoolConnection } from '@/lib/db'
@@ -26,6 +33,9 @@ import { activityLines, inRange } from '@/lib/activity/bills'
 import { shareIn } from '@/lib/activity/split'
 import { factors, inFactorUnit } from '@/lib/carbon/emissions'
 import { money } from '@/lib/exact-money'
+import { isPiece } from '@/lib/model/engine'
+import type { FactorValue, PlaceDriver } from '@/lib/model/types'
+import { carriedOf, ratesCarriedOf, standingOf, type Carried, type RateCarried, type RateLoad, type StepLoad } from '@/lib/plant/loads'
 
 type Conn = PoolConnection
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -115,12 +125,12 @@ export function splitMade(place: string, year: number, bills: { cost: Decimal; k
 /** The place a bill line sits at: its line's or its meter's place when that is a line (or deeper), else the site's. */
 async function placesOf(conn: Conn, orgId: number) {
   // A site place goes by its site's name as it is now (the place took it when the site was made).
-  const rows = await q(conn, `SELECT c.cost_center_id, c.facility_id, CASE WHEN c.place_kind = 'site' THEN f.facility_name ELSE c.center_name END AS center_name, c.place_kind
+  const rows = await q(conn, `SELECT c.cost_center_id, c.facility_id, CASE WHEN c.place_kind = 'site' THEN f.facility_name ELSE c.center_name END AS center_name, c.place_kind, c.parent_id
                                 FROM cost_centers c JOIN facilities f ON f.facility_id = c.facility_id AND f.org_id = c.org_id WHERE c.org_id = ?`, [orgId])
   const site = new Map<number, { id: number; name: string }>()
-  const kind = new Map<number, { facility: number; name: string; kind: string }>()
+  const kind = new Map<number, { facility: number; name: string; kind: string; parent: number | null }>()
   for (const r of rows) {
-    kind.set(Number(r.cost_center_id), { facility: Number(r.facility_id), name: String(r.center_name), kind: String(r.place_kind) })
+    kind.set(Number(r.cost_center_id), { facility: Number(r.facility_id), name: String(r.center_name), kind: String(r.place_kind), parent: r.parent_id == null ? null : Number(r.parent_id) })
     if (r.place_kind === 'site') site.set(Number(r.facility_id), { id: Number(r.cost_center_id), name: String(r.center_name) })
   }
   return { site, kind }
@@ -128,6 +138,8 @@ async function placesOf(conn: Conn, orgId: number) {
 
 export interface SharesRun {
   runId: number; year: number; facility: number; place: number; placeName: string; billsCost: string; billsKg: string
+  /** R2: what the steps carry of the bills (the run shares only the rest); null on a run before R2 (it shared them all). */
+  carriedCost: string | null; carriedKg: string | null
   /** The place's kg exact (unrounded), when the books still give the run's figure: what screens add and round once. */
   exactKg?: string
   lines: Array<{ name: string | null; itemId: number | null; reason: string | null; keyQuantity: string | null; keyUnit: string | null; cost: string; kg: string; exactKg?: string }>
@@ -177,14 +189,36 @@ export function withExact(runs: SharesRun[], worked: Awaited<ReturnType<typeof w
   if (!worked) return runs
   return runs.map((r) => {
     const w = worked.find((x) => x.place === r.place)
-    if (!w || !D(r.billsKg).eq(w.kg)) return r
+    if (!w || !D(r.billsKg).eq(w.kg) || !D(r.carriedKg ?? 0).eq(w.carriedKg)) return r
     const weights = r.lines.map((l) => D(l.keyQuantity ?? 0))
     const total = weights.reduce((a, x) => a.plus(x), D(0))
+    // What is shared is the bills less what the steps carry, exact.
+    const shared = w.exactKg.minus(w.exactCarriedKg)
     return {
       ...r, exactKg: w.exactKg.toString(),
-      lines: r.lines.map((l, i) => ({ ...l, exactKg: (total.gt(0) ? w.exactKg.times(weights[i]).div(total) : l.name == null ? w.exactKg : D(0)).toString() })),
+      lines: r.lines.map((l, i) => ({ ...l, exactKg: (total.gt(0) ? shared.times(weights[i]).div(total) : l.name == null ? shared : D(0)).toString() })),
     }
   })
+}
+
+/** R2: what the steps carry, given by the caller from the workspace (lib/plant/carry.ts); none: nothing is carried. */
+export interface CarryInput {
+  /** Per product, by its item's row id: its name, the unit its recipe makes, and its steps' loads per one made. */
+  loads: Map<number, { name: string; unit: string | null; loads: StepLoad[]; rates?: RateLoad[] }>
+  /** Each place's per-year drivers (its standing load), by place id. */
+  standing: Map<number, PlaceDriver[]>
+  grid?: FactorValue
+  asOf: string
+}
+
+/** A carrier the place's bills meter in the year: what they read and what they cost (all its charges) and emit. */
+export interface Metered { service: string; unit: string | null; quantity: Decimal | null; mixedUnits: boolean; cost: Decimal; kg: Decimal }
+
+/** Units made counted in pieces the product's per-one figures can multiply: a count unit, or the recipe's own unit. */
+function countsAs(jobUnit: string | null, recipeUnit: string | null): boolean {
+  if (jobUnit == null) return false
+  if (recipeUnit && recipeUnit.trim().toLowerCase() === jobUnit.trim().toLowerCase()) return true
+  return isPiece(jobUnit) && (recipeUnit == null || isPiece(recipeUnit))
 }
 
 /**
@@ -192,7 +226,7 @@ export function withExact(runs: SharesRun[], worked: Awaited<ReturnType<typeof w
  * Null for a year with no production in the records: then nothing is shared (a company that builds its product from
  * the site's whole energy, the ITAC record's way, keeps that way).
  */
-export async function workShares(conn: Conn, orgId: number, year: number) {
+export async function workShares(conn: Conn, orgId: number, year: number, carry?: CarryInput) {
   const from = `${year}-01-01`, to = `${year}-12-31`
   const jobs = await q(
     conn,
@@ -207,39 +241,135 @@ export async function workShares(conn: Conn, orgId: number, year: number) {
     if (c && c.kind !== 'site') return centre
     return facility != null ? site.get(facility)?.id ?? null : null
   }
-  type Pool = { facility: number; cost: Decimal; kg: Decimal; made: Made[] }
+  type Pool = { facility: number; cost: Decimal; kg: Decimal; made: Made[]; billed: boolean; services: Map<string, Metered> }
   const pools = new Map<number, Pool>()
-  const pool = (place: number, facility: number) => pools.get(place) ?? pools.set(place, { facility, cost: D(0), kg: D(0), made: [] }).get(place)!
+  const pool = (place: number, facility: number) => pools.get(place) ?? pools.set(place, { facility, cost: D(0), kg: D(0), made: [], billed: false, services: new Map() }).get(place)!
+  const metered = (p: Pool, service: string) => p.services.get(service) ?? p.services.set(service, { service, unit: null, quantity: null, mixedUnits: false, cost: D(0), kg: D(0) }).get(service)!
   // The bills: each line's part of the year by its days (as Site counts it), at its place.
   const inYear = (m: string) => inRange(m, from, to)
   const lines = (await activityLines(conn as any, orgId, { from, to, metered: true })).filter((l) => !l.is_void)
-  const lineAt = new Map<number, number>()
+  const lineAt = new Map<number, { place: number; service: string }>()
   for (const l of lines) {
     // A utility bill's lines sit on its meter's centre unless a line names one (enterUtilityBill).
     const place = placeOf(l.facility_id, l.cost_center_id)
     if (place == null || l.facility_id == null) continue
-    lineAt.set(l.bill_line_id, place)
+    const service = l.service_kind ?? 'other'
+    lineAt.set(l.bill_line_id, { place, service })
     const p = pool(place, l.facility_id)
-    p.cost = p.cost.plus(D(shareIn(l.amount, l.months, inYear).toString()))
+    const m = metered(p, service)
+    p.billed = true
+    const amount = D(shareIn(l.amount, l.months, inYear).toString())
+    p.cost = p.cost.plus(amount)
+    m.cost = m.cost.plus(amount)
+    // R2: what the carrier read in the year (its energy lines' quantities, by the same days), for the bills check.
+    if (l.charge_type === 'energy' && l.quantity != null) {
+      const read = l.months.filter((x) => inYear(x.month) && x.quantity != null).reduce((a, x) => a.plus(x.quantity!), D(0)).times(l.credit ? -1 : 1)
+      if (m.quantity == null && !m.mixedUnits) { m.unit = l.unit; m.quantity = read }
+      else if (!m.mixedUnits && (m.unit ?? '').toLowerCase() === (l.unit ?? '').toLowerCase()) m.quantity = m.quantity!.plus(read)
+      else m.mixedUnits = true
+    }
     // Kg entered on a line count in its months as its quantity does.
-    for (const m of l.months) if (inYear(m.month) && m.entered_kg != null) p.kg = p.kg.plus(m.entered_kg)
+    for (const x of l.months) if (inYear(x.month) && x.entered_kg != null) { p.kg = p.kg.plus(x.entered_kg); m.kg = m.kg.plus(x.entered_kg) }
   }
   // Their carbon, as V2's run counts it, exact (exactCarbon): the place's total is rounded once, at the end.
   if (lineAt.size) {
     for (const [id, x] of await exactCarbon(conn, orgId, from, to, lines)) {
-      const place = lineAt.get(id)
-      if (place != null) pools.get(place)!.kg = pools.get(place)!.kg.plus(x.exact)
+      const at = lineAt.get(id)
+      if (at == null) continue
+      const p = pools.get(at.place)!
+      p.kg = p.kg.plus(x.exact)
+      metered(p, at.service).kg = metered(p, at.service).kg.plus(x.exact)
     }
   }
+  // R2: the place whose bills a place's work is part of: itself or the nearest place above it with bills in the year,
+  // else its site's place. A job made at a line with no meter of its own shares the site's bills, as its steps' loads do.
+  const poolOf = (placeId: number): number | null => {
+    let at: number | null = placeId
+    for (let hops = 0; at != null && hops < 64; hops++) {
+      if (pools.get(at)?.billed) return at
+      const k = kind.get(at)
+      if (!k) return null
+      if (k.kind === 'site') return at
+      at = k.parent ?? site.get(k.facility)?.id ?? null
+    }
+    return null
+  }
   for (const j of jobs) {
-    const place = placeOf(Number(j.facility_id), j.cost_center_id == null ? null : Number(j.cost_center_id))
+    const at = placeOf(Number(j.facility_id), j.cost_center_id == null ? null : Number(j.cost_center_id))
+    const place = at == null ? null : poolOf(at)
     if (place == null) continue
     pool(place, Number(j.facility_id)).made.push({ name: String(j.made_name), itemId: j.item_id == null ? null : Number(j.item_id), quantity: D(j.quantity), unit: j.unit == null ? null : String(j.unit) })
   }
+
+  // R2: what the steps carry, at the place whose bills meter it (poolOf).
+  const carried = new Map<number, { steps: Carried[]; standing: Carried[]; rates: RateCarried[]; notes: string[] }>()
+  if (carry) {
+    const at = (place: number) => carried.get(place) ?? carried.set(place, { steps: [], standing: [], rates: [], notes: [] }).get(place)!
+    // Units made in the year, per product, in a unit its per-one figures multiply.
+    const units = new Map<number, Decimal>()
+    const uncounted = new Map<number, Set<string>>()
+    for (const j of jobs) {
+      const row = j.item_id == null ? null : Number(j.item_id)
+      const mine = row == null ? undefined : carry.loads.get(row)
+      if (row == null || !mine) continue
+      if (countsAs(j.unit == null ? null : String(j.unit), mine.unit)) units.set(row, (units.get(row) ?? D(0)).plus(j.quantity))
+      else (uncounted.get(row) ?? uncounted.set(row, new Set()).get(row)!).add(j.unit == null ? 'no unit' : String(j.unit))
+    }
+    const byPool = new Map<number, Array<{ name: string; loads: StepLoad[]; units: Decimal | null }>>()
+    for (const [row, p] of carry.loads) {
+      const n = units.get(row) ?? null
+      const split = new Map<number, StepLoad[]>()
+      for (const l of p.loads) {
+        const place = poolOf(Number(l.placeId))
+        if (place == null) continue
+        ;(split.get(place) ?? split.set(place, []).get(place)!).push(l)
+      }
+      for (const [place, loads] of split) {
+        ;(byPool.get(place) ?? byPool.set(place, []).get(place)!).push({ name: p.name, loads, units: n })
+        if (uncounted.has(row)) at(place).notes.push(`${p.name}: what was made is counted in ${[...uncounted.get(row)!].join(', ')}, not in pieces its steps' figures multiply, so those units carry nothing here`)
+        else if (n == null) at(place).notes.push(`${p.name}: nothing made of it is in the records for ${year}, so its steps carry nothing in the year`)
+      }
+    }
+    for (const [place, list] of byPool) at(place).steps.push(...carriedOf(list, carry.grid, carry.asOf))
+    // The rates the steps take, over the same units made: each place's work in the year, shown with the place whose
+    // bills it sits under, never set against them and never shared (the shares below read only the resources).
+    const rateRows = new Map<number, Array<{ name: string; rates: RateLoad[]; units: Decimal | null }>>()
+    for (const [row, p] of carry.loads) {
+      const split = new Map<number, RateLoad[]>()
+      for (const l of p.rates ?? []) {
+        const place = poolOf(Number(l.placeId))
+        if (place != null) (split.get(place) ?? split.set(place, []).get(place)!).push(l)
+      }
+      for (const [place, rates] of split) (rateRows.get(place) ?? rateRows.set(place, []).get(place)!).push({ name: p.name, rates, units: units.get(row) ?? null })
+    }
+    for (const [place, list] of rateRows) at(place).rates.push(...ratesCarriedOf(list))
+    for (const [placeId, drivers] of carry.standing) {
+      const place = poolOf(placeId)
+      if (place != null) at(place).standing.push(...standingOf(String(placeId), drivers, carry.grid, carry.asOf))
+    }
+    // A place whose steps carry but which has neither bills nor production still shows in the bills check.
+    for (const place of carried.keys()) if (!pools.has(place)) pool(place, kind.get(place)!.facility)
+  }
+
   return [...pools.entries()].map(([place, p]) => {
     const name = kind.get(place)?.name ?? 'the site'
     const cost = p.cost.toDecimalPlaces(2, Decimal.ROUND_HALF_UP), kg = p.kg.toDecimalPlaces(3, Decimal.ROUND_HALF_UP)
-    return { place, placeName: name, facility: p.facility, cost, kg, exactKg: p.kg, lines: splitMade(name, year, { cost, kg }, p.made) }
+    const c = carried.get(place) ?? { steps: [], standing: [], rates: [], notes: [] }
+    // Only a carrier these bills meter is carried of them (a step's gas is not part of a place's electricity bill).
+    const ofBills = c.steps.filter((x) => x.service != null && p.services.has(x.service))
+    const carriedCost = ofBills.reduce((a, x) => a.plus(x.cost ?? 0), D(0)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+    const exactCarriedKg = ofBills.reduce((a, x) => a.plus(x.kg ?? 0), D(0))
+    const carriedKg = exactCarriedKg.toDecimalPlaces(3, Decimal.ROUND_HALF_UP)
+    const rest = { cost: cost.minus(carriedCost), kg: kg.minus(carriedKg) }
+    const over = rest.cost.isNegative() || rest.kg.isNegative()
+    const lines: SplitLine[] = over
+      ? [{ name: null, itemId: null, reason: `the steps carry more of ${name}'s bills in ${year} than the bills hold, so nothing is shared: check the drivers on the map`, keyQuantity: null, keyUnit: null, cost: rest.cost, kg: rest.kg }]
+      : splitMade(name, year, rest, p.made)
+    return {
+      place, placeName: name, facility: p.facility, cost, kg, exactKg: p.kg, lines,
+      carriedCost, carriedKg, exactCarriedKg,
+      services: [...p.services.values()], carried: c.steps, standing: c.standing, rates: c.rates, notes: c.notes,
+    }
   })
 }
 
@@ -259,7 +389,8 @@ async function madeRule(conn: Conn, orgId: number, place: number, name: string):
 export async function latestShares(conn: Conn, orgId: number, year: number): Promise<SharesRun[]> {
   const runs = await q(
     conn,
-    `SELECT DISTINCT ON (r.facility_id, l.cost_center_id) r.run_id, r.facility_id, l.cost_center_id, r.bills_cost::text AS bills_cost, r.bills_kg::text AS bills_kg
+    `SELECT DISTINCT ON (r.facility_id, l.cost_center_id) r.run_id, r.facility_id, l.cost_center_id, r.bills_cost::text AS bills_cost, r.bills_kg::text AS bills_kg,
+            r.carried_cost::text AS carried_cost, r.carried_kg::text AS carried_kg
        FROM allocation_runs r JOIN allocation_run_lines l ON l.run_id = r.run_id AND l.org_id = r.org_id
       WHERE r.org_id = ? AND r.basis = 'both' AND r.period_from = ?::date AND r.period_to = ?::date
       ORDER BY r.facility_id, l.cost_center_id, r.run_id DESC`,
@@ -279,6 +410,7 @@ export async function latestShares(conn: Conn, orgId: number, year: number): Pro
     return {
       runId: Number(r.run_id), year, facility: Number(r.facility_id), place: Number(r.cost_center_id), placeName: String(mine[0]?.center_name ?? 'the site'),
       billsCost: String(r.bills_cost), billsKg: String(r.bills_kg),
+      carriedCost: r.carried_cost == null ? null : String(r.carried_cost), carriedKg: r.carried_kg == null ? null : String(r.carried_kg),
       lines: mine.map((l) => ({ name: l.made_name ?? null, itemId: l.item_id == null ? null : Number(l.item_id), reason: l.remainder_reason ?? null, keyQuantity: l.key_quantity ?? null, keyUnit: l.key_unit ?? null, cost: String(l.cost), kg: String(l.kg) })),
     }
   })
@@ -292,7 +424,7 @@ const same = (a: SharesRun['lines'], b: SplitLine[]) =>
  * built after its production was read), work the year out, and write a run (its lines as rows) for each place whose
  * shares changed since its last run. Returns the runs written.
  */
-export async function runShares(conn: Conn, orgId: number, userId: number | null): Promise<number[]> {
+export async function runShares(conn: Conn, orgId: number, userId: number | null, carry?: CarryInput): Promise<number[]> {
   await conn.query(
     `UPDATE jobs j SET item_id = p.item_id FROM products p
       WHERE j.org_id = ? AND j.item_id IS NULL AND j.made_name IS NOT NULL AND p.org_id = j.org_id AND p.product_name = j.made_name`,
@@ -301,19 +433,20 @@ export async function runShares(conn: Conn, orgId: number, userId: number | null
   const years = (await q(conn, `SELECT DISTINCT extract(year FROM opened_on)::int AS y FROM jobs WHERE org_id = ? AND made_name IS NOT NULL ORDER BY 1`, [orgId])).map((r) => Number(r.y))
   const written: number[] = []
   for (const year of years) {
-    const worked = await workShares(conn, orgId, year)
+    const worked = await workShares(conn, orgId, year, carry)
     if (!worked) continue
     const before = await latestShares(conn, orgId, year)
     for (const w of worked) {
       const was = before.find((b) => b.place === w.place)
       // A place with no bills in the year has nothing to share: no run (its products carry no share line of zero).
       if (!was && w.cost.isZero() && w.kg.isZero()) continue
-      if (was && D(was.billsCost).eq(w.cost) && D(was.billsKg).eq(w.kg) && same(was.lines, w.lines)) continue
+      if (was && D(was.billsCost).eq(w.cost) && D(was.billsKg).eq(w.kg) && D(was.carriedCost ?? 0).eq(w.carriedCost) && D(was.carriedKg ?? 0).eq(w.carriedKg) && same(was.lines, w.lines)) continue
       const rule = await madeRule(conn, orgId, w.place, w.placeName)
-      const tied = w.lines.reduce((a, l) => a.plus(l.cost), D(0)).eq(w.cost) && w.lines.reduce((a, l) => a.plus(l.kg), D(0)).eq(w.kg)
+      // The shares and the remainder, with what the steps carry, are the bills to the cent and the gram.
+      const tied = w.lines.reduce((a, l) => a.plus(l.cost), D(0)).plus(w.carriedCost).eq(w.cost) && w.lines.reduce((a, l) => a.plus(l.kg), D(0)).plus(w.carriedKg).eq(w.kg)
       const [res] = await conn.query(
-        `INSERT INTO allocation_runs (org_id, basis, period_from, period_to, result, reconciled, run_by, facility_id, bills_cost, bills_kg) VALUES (?, 'both', ?, ?, NULL, ?, ?, ?, ?, ?)`,
-        [orgId, `${year}-01-01`, `${year}-12-31`, tied, userId, w.facility, w.cost.toFixed(2), w.kg.toFixed(3)],
+        `INSERT INTO allocation_runs (org_id, basis, period_from, period_to, result, reconciled, run_by, facility_id, bills_cost, bills_kg, carried_cost, carried_kg) VALUES (?, 'both', ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+        [orgId, `${year}-01-01`, `${year}-12-31`, tied, userId, w.facility, w.cost.toFixed(2), w.kg.toFixed(3), w.carriedCost.toFixed(2), w.carriedKg.toFixed(3)],
       )
       const runId = Number((res as any).insertId)
       for (const l of w.lines) {

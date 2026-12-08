@@ -17,6 +17,7 @@
  *   settings   org_settings (forecast years and case, the ITAC plant); intake's layout answers
  * A product row carries a revision; a write made from an older one is refused (WorkspaceConflict, HTTP 409).
  */
+import { createHash } from 'node:crypto'
 import { yearTrace } from '@/lib/reports/trace'
 import { clip } from '@/lib/text/clip'
 import Decimal from 'decimal.js'
@@ -54,6 +55,9 @@ import type { PlanStatus, Product, ProductVersion, Workspace, WsFile } from './t
 import { keepOwnName, keepSpelling, waitingNames, confirmName } from '@/lib/items/identities'
 import { catalogueDataset, decideSuggestion, holdSuggestions, searchCatalogue, suggestionStates } from '@/lib/factors/catalogue'
 import { money } from '@/lib/exact-money'
+import { loadPlaces, withPlant } from '@/lib/plant/places'
+import { siteGridFactor } from '@/lib/plant/grid'
+import { carryOf } from '@/lib/plant/carry'
 import { unitFamily, type Family } from '@/lib/units'
 
 type Conn = PoolConnection
@@ -117,7 +121,7 @@ const scalarsKey = (i: Item) =>
     num(i.densityKgPerL ?? null), i.densitySource ?? null])
 /** A recipe's content: its structure, not its label or dates (those are the store's). */
 const recipeKey = (r: Recipe) =>
-  JSON.stringify([num(r.baseQuantity), r.unit ?? 'piece', r.operations.map((o) => [o.id, o.seq, o.name, o.workCentre ?? null, o.group ?? null, o.outputs ?? null, o.remark ?? null, o.inputs.map(inputKey)]), r.unallocated.map(inputKey)])
+  JSON.stringify([num(r.baseQuantity), r.unit ?? 'piece', r.madeAt ?? null, r.operations.map((o) => [o.id, o.seq, o.name, o.workCentre ?? null, o.group ?? null, o.outputs ?? null, o.remark ?? null, o.inputs.map(inputKey)]), r.unallocated.map(inputKey)])
 const inputKey = (i: Input) => [i.id, i.itemId, i.label, i.kind, num(i.quantity), i.unit, i.source, i.placed ?? null]
 
 const KIND_DOC: Record<string, string> = { utility_bill: 'utility_bill', bank_statement: 'bank_statement', waste_manifest: 'manifest' }
@@ -300,8 +304,8 @@ async function loadRecipes(conn: Conn, orgId: number): Promise<RecipesLoaded> {
     `SELECT i.*, t.item_key AS input_item_key FROM recipe_inputs i
        JOIN recipes r ON r.recipe_id = i.recipe_id AND r.org_id = i.org_id
        JOIN stock_items s ON s.item_id = r.item_id AND s.org_id = r.org_id
-       JOIN stock_items t ON t.item_id = i.item_id AND t.org_id = i.org_id
-      WHERE i.org_id = ? AND s.item_key IS NOT NULL ORDER BY i.recipe_id, i.input_id`,
+       LEFT JOIN stock_items t ON t.item_id = i.item_id AND t.org_id = i.org_id
+      WHERE i.org_id = ? AND s.item_key IS NOT NULL AND (i.kind = 'time' OR t.item_key IS NOT NULL) ORDER BY i.recipe_id, i.input_id`,
     [orgId],
   )) (inputs.get(Number(i.recipe_id)) ?? inputs.set(Number(i.recipe_id), []).get(Number(i.recipe_id))!).push(i)
   const byItem = new Map<string, any[]>()
@@ -312,13 +316,14 @@ async function loadRecipes(conn: Conn, orgId: number): Promise<RecipesLoaded> {
 /** A recipe row as the model's recipe, its items' keys read through `local` (a product's own keys without the product). */
 function recipeOf(pick: any, recipes: RecipesLoaded, local: (k: string) => string): Recipe {
   const toInput = (i: any): Input => ({
-    id: i.input_key ?? `i${i.input_id}`, itemId: local(i.input_item_key), label: i.label, kind: i.kind, quantity: num(i.quantity), unit: i.unit,
+    id: i.input_key ?? `i${i.input_id}`, itemId: i.kind === 'time' ? '' : local(i.input_item_key), label: i.label, kind: i.kind, quantity: num(i.quantity), unit: i.unit,
     source: sourceOf(i.source, i.source_kind, i.source_url, i.source_year), ...(i.placed === 'first-operation' ? { placed: 'first-operation' as const } : {}),
   })
   const ins = recipes.inputs.get(Number(pick.recipe_id)) ?? []
   const operations: Operation[] = (recipes.ops.get(Number(pick.recipe_id)) ?? []).map((o) => ({
     id: o.op_key ?? `o${o.operation_id}`, seq: Number(o.seq), name: o.operation_name,
     ...(o.center_name ? { workCentre: o.center_name } : {}),
+    ...(o.work_centre_id != null ? { placeId: String(o.work_centre_id) } : {}),
     ...(o.group_label ? { group: o.group_label } : {}),
     ...(o.outputs ? { outputs: o.outputs } : {}),
     ...(o.remark ? { remark: o.remark } : {}),
@@ -328,6 +333,7 @@ function recipeOf(pick: any, recipes: RecipesLoaded, local: (k: string) => strin
     id: pick.recipe_key ?? `r${pick.recipe_id}`, itemId: local(pick.item_key), version: String(pick.source).replace(/^recipe version /, ''),
     ...(pick.vf ? { validFrom: pick.vf } : {}), ...(pick.vt ? { validTo: pick.vt } : {}),
     baseQuantity: num(pick.base_quantity)!, ...(pick.base_unit && pick.base_unit !== 'piece' ? { unit: pick.base_unit } : {}), operations, unallocated: ins.filter((i) => i.operation_id == null).map(toInput),
+    ...(pick.made_at != null ? { madeAt: String(pick.made_at) } : {}),
   }
 }
 
@@ -507,6 +513,11 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   // UI-8: the site the shell asks about first (setUpBooks made it on the first visit).
   const [fac] = await q(conn, `SELECT facility_id, facility_name, region_code FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
   const facility = fac ? { id: Number(fac.facility_id), name: String(fac.facility_name), region: fac.region_code == null ? null : String(fac.region_code) } : undefined
+  // R2: the map's places with their current drivers, and the site's grid, attached to each product's model (read live).
+  const itemById = new Map([...items.items.values()].map((v) => [Number(v.row.item_id), v.item]))
+  const places = await loadPlaces(conn, orgId, (id) => itemById.get(id))
+  const grid = siteGridFactor(facility?.region)
+  const onPlant = (m: Model) => withPlant(m, places, grid)
   if (books) site = { ...site, record: books.record, emissions: books.emissions, year: books.year, facilities: books.facilities, charges: books.charges, demand: books.demand, records: books.records, region: books.region, periodBills: books.periodBills, cost: books.cost }
 
   // Products: their own models, versions, drafts, positions, files and answers.
@@ -522,13 +533,14 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
     const itemId = Number(r.item_id)
     const key = r.product_key as string
     const latest = productModel(key, items, recipes)
+    onPlant(latest.model)
     const vs = versions.filter((v) => Number(v.item_id) === itemId)
     const scenario = drafts.find((d) => Number(d.item_id) === itemId)
     const p: Product = {
       id: key, name: r.product_name, itemId: String(r.item_key).slice(key.length + 1),
       versions: vs.map((v, n): ProductVersion => {
         const last = n === vs.length - 1
-        const model = last || opts.history !== key ? latest.model : productModel(key, items, recipes, v.saved_on).model
+        const model = last || opts.history !== key ? latest.model : onPlant(productModel(key, items, recipes, v.saved_on).model)
         // migrate-281: the figures kept when it was saved (none for saves before it).
         const figures = v.figures_kept ? { cost: v.cost ?? null, kg: v.kg ?? null, ...(v.figures_said ? { said: String(v.figures_said) } : {}) } : null
         return { version: Number(v.version_no), savedAt: iso(v.saved_at), note: v.note, model, ...(last ? {} : { asOf: v.saved_on }), ...(figures ? { figures } : {}) }
@@ -550,7 +562,9 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
     const madeRows = await q(conn, `SELECT made_name, quantity::text AS quantity, unit, source_row FROM jobs WHERE org_id = ? AND made_name IS NOT NULL AND quantity IS NOT NULL AND extract(year FROM opened_on) = ? ORDER BY job_id`, [orgId, period.year])
     if (madeRows.length) site = { ...site, made: madeRows.map((r) => ({ name: String(r.made_name), quantity: String(Number(r.quantity)), unit: r.unit == null ? null : String(r.unit), year: period.year!, row: r.source_row ?? null })) }
     const stored = await latestShares(conn as any, orgId, period.year)
-    const shares = stored.length ? withExact(stored, await workShares(conn as any, orgId, period.year)) : stored
+    // R2: with what the steps carry, so each share's exact kg is of what is shared (the bills less the steps' part).
+    const carry = stored.length ? carryOf(products, (x) => meta.products.get(x.id)?.itemId, today()) : undefined
+    const shares = stored.length ? withExact(stored, await workShares(conn as any, orgId, period.year, carry)) : stored
     if (shares.length) {
       site = { ...site, shares }
       for (const p of products) {
@@ -568,6 +582,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
           perUnitKg: known ? new Decimal(l.exactKg ?? l.kg).div(units).toDecimalPlaces(10).toFixed() : null,
           why: known ? null : `the records give no unit for the ${units.toNumber().toLocaleString('en-US')} made, so its share of the site's bills is not divided per unit`,
           billsCost: s.billsCost, billsKg: s.billsKg,
+          ...(s.carriedCost != null ? { carriedCost: s.carriedCost, carriedKg: s.carriedKg! } : {}),
         }
       }
     }
@@ -586,7 +601,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   const ws: Workspace = {
     version: 1,
     company: { name: org.org_name, ...(org.itac_plant ? { plantId: org.itac_plant } : {}), ...(org.discount_rate != null ? { discountRate: num(org.discount_rate)! } : {}) },
-    files, library, products, site,
+    files, library, products, site, places,
     plan: { status, initiatives: await listInitiatives(conn as any, orgId, today()) }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, period, ...(facility ? { facility } : {}), books: String(org.books_kept_in ?? 'lcapix') as Workspace['books'], memory,
   }
   return { ws, meta }
@@ -657,6 +672,7 @@ function changeRow(c: Change): Record<string, unknown> {
     // A density is stated on the Library and saved at once (every product using the item takes it in a new version).
     case 'item.density': throw new WorkspaceError('a density is stated on the Library and saved at once, never kept in a draft')
     case 'item.weight': throw new WorkspaceError('a weight is stated on the Library and saved at once, never kept in a draft')
+    case 'recipe.madeAt': throw new WorkspaceError('where a product is made is set on its page and saved at once, never kept in a draft')
   }
 }
 const CHANGE_COLUMNS = [
@@ -941,23 +957,39 @@ async function flushShared(conn: Conn, orgId: number, meta: Meta, day: string) {
   meta.writes.clear()
 }
 
+/**
+ * A production row's job: its product and when, in the 40 characters a job number holds. A name too long for it keeps
+ * a short mark of the whole name, so two products whose names share their first characters stay two jobs (the R2 gate's
+ * "Aerospace filtration, product 1" and "..., product 2" were one).
+ */
+export function jobNumberOf(name: string, when: string): string {
+  const full = `${name} ${when}`
+  if (full.length <= 40) return full
+  const mark = createHash('sha256').update(name).digest('hex').slice(0, 4)
+  return `${name.slice(0, Math.max(1, 40 - when.length - 6)).trimEnd()}~${mark} ${when}`.slice(0, 40)
+}
+
 /** A work centre is one of the company's cost centres (V2's), at its first site (V2's own "Main site" if it has none). */
 async function workCentreId(conn: Conn, orgId: number, name: string): Promise<number> {
-  const [found] = await q(conn, `SELECT cost_center_id FROM cost_centers WHERE org_id = ? AND center_name = ?`, [orgId, name.slice(0, 120)])
+  // R2: a place in use before a retired one of the same name (the map keeps one name per place in use).
+  const [found] = await q(conn, `SELECT cost_center_id FROM cost_centers WHERE org_id = ? AND center_name = ? ORDER BY is_active DESC, cost_center_id`, [orgId, name.slice(0, 120)])
   if (found) return Number(found.cost_center_id)
   await seedSite(conn as any, orgId)
   const [site] = await q(conn, `SELECT facility_id FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
   const base = `WC-${name.toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 12) || 'X'}`
   let code = base, n = 2
   while ((await q(conn, `SELECT 1 AS ok FROM cost_centers WHERE org_id = ? AND code = ?`, [orgId, code])).length) code = `${base}-${n++}`
-  return ins(conn, `INSERT INTO cost_centers (org_id, facility_id, code, center_name, center_kind) VALUES (?, ?, ?, ?, 'production')`, [orgId, site.facility_id, code, name.slice(0, 120)])
+  const id = await ins(conn, `INSERT INTO cost_centers (org_id, facility_id, code, center_name, center_kind) VALUES (?, ?, ?, ?, 'production')`, [orgId, site.facility_id, code, name.slice(0, 120)])
+  // R2: the map says where a place came from (a product's step named it; it sits under the site until moved).
+  await conn.query(`INSERT INTO place_events (org_id, facility_id, cost_center_id, action, after_text, note) VALUES (?, ?, ?, 'made', ?, 'named by a product step when the product was saved')`, [orgId, site.facility_id, id, `${name.slice(0, 120)}, under the site`])
+  return id
 }
 
 async function writeRecipeBody(conn: Conn, orgId: number, recipeId: number, r: Recipe, itemIds: (key: string) => number) {
   const saveInput = (i: Input, opId: number | null) => conn.query(
     `INSERT INTO recipe_inputs (org_id, recipe_id, operation_id, item_id, label, kind, quantity, unit, placed, source, source_url, source_kind, source_year, input_key)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, recipeId, opId, itemIds(i.itemId), i.label.slice(0, 200), i.kind, i.quantity, i.unit.slice(0, 20), i.placed ?? 'named', ...sourceCols(i.source), i.id.slice(0, 200)],
+    [orgId, recipeId, opId, i.kind === 'time' ? null : itemIds(i.itemId), i.label.slice(0, 200), i.kind, i.quantity, i.unit.slice(0, 20), i.placed ?? 'named', ...sourceCols(i.source), i.id.slice(0, 200)],
   )
   for (const op of r.operations) {
     const wc = op.workCentre ? await workCentreId(conn, orgId, op.workCentre) : null
@@ -977,8 +1009,8 @@ async function insertRecipe(conn: Conn, orgId: number, itemId: number, r: Recipe
   while ((await q(conn, `SELECT 1 AS ok FROM recipes WHERE org_id = ? AND item_id = ? AND version = ?`, [orgId, itemId, label])).length) label = `${r.version.slice(0, 40)} (${day}${n > 2 ? ` ${n}` : ''})`, n++
   const recipeId = await ins(
     conn,
-    `INSERT INTO recipes (org_id, item_id, version, valid_from, valid_to, base_quantity, base_unit, source, recipe_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, itemId, label, from, r.validTo ?? null, r.baseQuantity, (r.unit ?? 'piece').slice(0, 20), `recipe version ${r.version}`.slice(0, 255), r.id.slice(0, 200)],
+    `INSERT INTO recipes (org_id, item_id, version, valid_from, valid_to, base_quantity, base_unit, source, recipe_key, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [orgId, itemId, label, from, r.validTo ?? null, r.baseQuantity, (r.unit ?? 'piece').slice(0, 20), `recipe version ${r.version}`.slice(0, 255), r.id.slice(0, 200), r.madeAt == null ? null : Number(r.madeAt)],
   )
   await writeRecipeBody(conn, orgId, recipeId, r, itemIds)
   return recipeId
@@ -1039,7 +1071,7 @@ async function writeSharedRecipe(conn: Conn, orgId: number, meta: Meta, model: M
   else if (row.createdOn === day || (row.from && row.from >= day)) {
     await conn.query(`DELETE FROM recipe_inputs WHERE org_id = ? AND recipe_id = ?`, [orgId, row.recipeId])
     await conn.query(`DELETE FROM operations WHERE org_id = ? AND recipe_id = ?`, [orgId, row.recipeId])
-    await conn.query(`UPDATE recipes SET base_quantity = ?, base_unit = ?, valid_to = ? WHERE org_id = ? AND recipe_id = ?`, [r.baseQuantity, (r.unit ?? 'piece').slice(0, 20), r.validTo ?? null, orgId, row.recipeId])
+    await conn.query(`UPDATE recipes SET base_quantity = ?, base_unit = ?, valid_to = ?, made_at = ? WHERE org_id = ? AND recipe_id = ?`, [r.baseQuantity, (r.unit ?? 'piece').slice(0, 20), r.validTo ?? null, r.madeAt == null ? null : Number(r.madeAt), orgId, row.recipeId])
     await writeRecipeBody(conn, orgId, row.recipeId, r, itemIds)
     recipeId = row.recipeId
     from = row.from
@@ -1089,7 +1121,7 @@ async function writeModel(conn: Conn, orgId: number, key: string, productItemId:
     if (row.createdOn === day || (row.from && row.from >= day)) {
       await conn.query(`DELETE FROM recipe_inputs WHERE org_id = ? AND recipe_id = ?`, [orgId, row.recipeId])
       await conn.query(`DELETE FROM operations WHERE org_id = ? AND recipe_id = ?`, [orgId, row.recipeId])
-      await conn.query(`UPDATE recipes SET base_quantity = ?, base_unit = ?, valid_to = ? WHERE org_id = ? AND recipe_id = ?`, [r.baseQuantity, (r.unit ?? 'piece').slice(0, 20), r.validTo ?? null, orgId, row.recipeId])
+      await conn.query(`UPDATE recipes SET base_quantity = ?, base_unit = ?, valid_to = ?, made_at = ? WHERE org_id = ? AND recipe_id = ?`, [r.baseQuantity, (r.unit ?? 'piece').slice(0, 20), r.validTo ?? null, r.madeAt == null ? null : Number(r.madeAt), orgId, row.recipeId])
       await writeRecipeBody(conn, orgId, row.recipeId, r, itemIds)
     } else {
       await conn.query(`UPDATE recipes SET valid_to = ? WHERE org_id = ? AND recipe_id = ?`, [dayBefore(day), orgId, row.recipeId])
@@ -1386,7 +1418,7 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
         const qty = Number(x.quantity)
         if (!name || !(qty > 0)) continue
         const when = String(x.year ?? x.period_start ?? day)
-        const number = `${name.slice(0, 30)} ${when}`.slice(0, 40)
+        const number = jobNumberOf(name, when)
         const [had] = await q(conn, `SELECT job_id FROM jobs WHERE org_id = ? AND job_number = ?`, [orgId, number])
         const where = await placeOf(conn, orgId, x.place ? String(x.place) : null)
         const id = had ? Number(had.job_id) : await addJob(conn as any, orgId, {
@@ -1855,6 +1887,6 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
   if (out.changed) await persistWorkspace(conn, orgId, userId, before, ws, meta)
   // LNK-1: after anything that may change a year's bills, production or products, its shares run again (a run is
   // written only for a place whose shares changed; a company with no production in its records runs nothing).
-  if (req.method !== 'GET') await runShares(conn as any, orgId, userId)
+  if (req.method !== 'GET') await runShares(conn as any, orgId, userId, carryOf(ws.products, (p) => meta.products.get(p.id)?.itemId, today()))
   return out
 }

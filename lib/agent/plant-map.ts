@@ -7,6 +7,9 @@
 import type { PoolConnection } from '@/lib/db'
 import { withBooks } from '@/lib/ledger/books'
 import { loadWorkspace } from '@/lib/workspace/sql'
+import { runShares } from '@/lib/workspace/shares'
+import { carryOf } from '@/lib/plant/carry'
+import { plantModel } from '@/lib/plant/map'
 import { siteAnswer } from '@/lib/workspace/site'
 import type { SharesRun } from '@/lib/workspace/shares'
 import { answerNames } from './answer'
@@ -39,7 +42,7 @@ function shares(runs: SharesRun[] | undefined): EngineShare[] | null {
 /** What the plant map screen shows: the site's figures from the engine, the latest run and its proposals, the drawing. */
 export async function mapState(conn: Conn, orgId: number) {
   const site = await siteOf(conn, orgId)
-  const { ws } = await loadWorkspace(conn, orgId)
+  const { ws, meta } = await loadWorkspace(conn, orgId)
   const a = siteAnswer(ws)
   const engine: EngineSite = {
     name: ws.facility?.name ?? site.name,
@@ -68,7 +71,23 @@ export async function mapState(conn: Conn, orgId: number) {
     run: latest ? { ...latest.run, costUsd: latest.run.tokensIn != null && latest.run.tokensOut != null ? costUsd(latest.run.tokensIn, latest.run.tokensOut).toFixed(4) : null } : null,
     proposals: latest?.proposals ?? [],
     drawing: drawPlant(latest?.proposals ?? [], engine, shares(ws.site.shares)),
+    /** R2: the plant's own model, every place with its drivers, steps, products and figures, and the bills check. */
+    plant: await plantModel(conn, orgId, ws, meta),
   }
+}
+
+/**
+ * R2: after a place or a driver changes, the products' steps carry something else, so the shares run again with what
+ * they now carry (a place whose shares did not change writes no run).
+ */
+export async function afterPlantEdit(conn: Conn, orgId: number, userId: number) {
+  const { ws, meta } = await loadWorkspace(conn, orgId)
+  await runShares(conn as any, orgId, userId, carryOf(ws.products, (p) => meta.products.get(p.id)?.itemId, new Date().toISOString().slice(0, 10)))
+}
+
+/** The Library as the driver check needs it (items by their id). */
+export async function libraryOf(conn: Conn, orgId: number) {
+  return (await loadWorkspace(conn, orgId)).ws.library
 }
 
 /** Ask the agent: read the names (local), send them (names only), check and keep its answer. Two short transactions. */
