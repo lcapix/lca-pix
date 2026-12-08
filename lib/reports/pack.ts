@@ -18,6 +18,7 @@ import { EGRID_2023 } from '@/lib/carbon/factors'
 import { siteAnswer } from '@/lib/workspace/site'
 import { planOptions, type PlanOption } from '@/lib/workspace/plan'
 import type { Workspace } from '@/lib/workspace/types'
+import { oneUnit } from '@/lib/ui/format'
 import type { MarketPart, TraceRow, YearTrace } from './trace'
 import { scope3Rows, scope3Summary, type Scope3Row } from './scope3'
 import { activityWords } from './words'
@@ -47,7 +48,7 @@ export interface PackFigure {
   note: string | null
   lines: PackLine[]
 }
-export interface PackProject { id: string; number: number | null; name: string; nameSource: string | null; status: string; area: string; tPerYear: string; how: string; cost: string; source: string }
+export interface PackProject { id: string; number: number | null; name: string; nameSource: string | null; status: string; area: string; tPerYear: string; how: string; cost: string | null; source: string }
 export interface PackCheck { verdict: 'passes' | 'warns' | 'fails'; said: string }
 
 const lineOf = (r: TraceRow): PackLine => ({
@@ -213,7 +214,7 @@ export function customerAllocations(ws: Workspace, site: ReturnType<typeof siteA
   }
   needs.push('what each customer bought in the year (a sales export: customer, product and quantity)')
   // What each customer's figure would be, per product, from the run (so the allocation is one multiplication away).
-  const basis = lines.filter((x) => x.perUnitKg != null).map((l) => `each customer's carbon from ${l.product} = what it bought x ${D(l.perUnitKg!).toDecimalPlaces(6).toFixed(6)} kg CO2e per ${l.unitWords ?? l.unit} (the site's ${grouped(T(l.kg))} t over the ${Number(l.units).toLocaleString('en-US')} made)`)
+  const basis = lines.filter((x) => x.perUnitKg != null).map((l) => `each customer's carbon from ${l.product} = what it bought x ${D(l.perUnitKg!).toDecimalPlaces(6).toFixed(6)} kg CO2e per ${oneUnit(l.unitWords ?? l.unit)} (the site's ${grouped(T(l.kg))} t over the ${Number(l.units).toLocaleString('en-US')} made)`)
   return { rows: [], basis, needs }
 }
 

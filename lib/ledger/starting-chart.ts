@@ -1,4 +1,5 @@
-// The starting chart of accounts for a plating shop (V2 Phase 2c). A plant
+// The starting chart of accounts (V2 Phase 2c), first written for a plating shop; since doc 14 R0 (fault 8) its
+// names are a general plant's, so a furniture plant is not handed "plating and finishing sales". A plant
 // edits it: renames, adds and deactivates accounts, or maps its own chart onto
 // it (Phase 2d). Nothing here is invented as data; each account says where it
 // comes from:
@@ -155,7 +156,7 @@ const a = (number: string, name: string, type: AccountType, gaap: string, form11
 export const STARTING_CHART: readonly StartingAccount[] = [
   a('1000', 'Cash at bank', 'asset', 'CashAndCashEquivalentsAtCarryingValue'),
   a('1100', 'Accounts receivable', 'asset', 'AccountsReceivableNetCurrent'),
-  a('1200', 'Plating chemicals, anodes and supplies', 'asset', 'InventoryRawMaterials'),
+  a('1200', 'Raw materials and supplies', 'asset', 'InventoryRawMaterials'),
   a('1210', 'Work in process', 'asset', 'InventoryWorkInProcess'),
   a('1220', 'Finished goods', 'asset', 'InventoryFinishedGoods'),
   a('1300', 'Prepaid expenses', 'asset', 'PrepaidExpenseCurrent'),
@@ -174,9 +175,9 @@ export const STARTING_CHART: readonly StartingAccount[] = [
   a('3000', "Owners' equity", 'equity', 'StockholdersEquity'),
   a('3100', 'Retained earnings', 'equity', 'RetainedEarningsAccumulatedDeficit'),
 
-  a('4000', 'Plating and finishing sales', 'income', 'RevenueFromContractWithCustomerExcludingAssessedTax'),
+  a('4000', 'Sales', 'income', 'RevenueFromContractWithCustomerExcludingAssessedTax'),
 
-  a('5000', 'Chemicals, anodes and supplies used', 'expense', 'CostOfGoodsAndServicesSold', 2),
+  a('5000', 'Materials and supplies used', 'expense', 'CostOfGoodsAndServicesSold', 2),
   // Scrap, counts and the reset of an average after stock below zero (Phase 3d). No line of its own
   // on Form 1125-A: a loss of stock reaches it through the year-end inventory (line 7) (inferred).
   a('5010', 'Inventory adjustments and scrap', 'expense', 'CostOfGoodsAndServicesSold'),
@@ -189,8 +190,8 @@ export const STARTING_CHART: readonly StartingAccount[] = [
   a('5220', 'Electricity, fees', 'expense', 'CostOfGoodsAndServicesSold', 5),
   a('5300', 'Natural gas', 'expense', 'CostOfGoodsAndServicesSold', 5),
   a('5400', 'Water and sewer', 'expense', 'CostOfGoodsAndServicesSold', 5),
-  a('5500', 'Hazardous waste disposal (F006 sludge)', 'expense', 'CostOfGoodsAndServicesSold', 5),
-  a('5600', 'Wastewater permits and lab tests', 'expense', 'CostOfGoodsAndServicesSold', 5),
+  a('5500', 'Hazardous waste disposal', 'expense', 'CostOfGoodsAndServicesSold', 5),
+  a('5600', 'Environmental permits and lab tests', 'expense', 'CostOfGoodsAndServicesSold', 5),
   a('5700', 'Production maintenance and repairs', 'expense', 'CostOfGoodsAndServicesSold', 5),
   a('5800', 'Depreciation, production equipment', 'expense', 'CostOfGoodsAndServicesSold', 5),
   // Hours charged to jobs at activity rates (Phase 3f), against the centre's cost: a contra account,

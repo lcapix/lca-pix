@@ -108,7 +108,7 @@ describe('F39 demarcation', () => {
     expect(waste).toMatchObject({ source_code: 'Waste disposal', source_type: 'Cost of Goods Sold: Other Costs of Services - COS', account_id: null });
     const map = await api.put(`/api/books/plant-accounts/${waste.plant_account_id}`, { token: ana.token, json: { account_id: acc['5500'] } });
     expect(map.status, map.text).toBe(200);
-    expect(map.json.plant_account).toMatchObject({ account_number: '5500', account_name: 'Hazardous waste disposal (F006 sludge)' });
+    expect(map.json.plant_account).toMatchObject({ account_number: '5500', account_name: 'Hazardous waste disposal' });
     const bens5500 = (await api.get('/api/books/accounts', { token: ben.token })).json.accounts.find((a: any) => a.account_number === '5500').account_id;
     const cross = await api.put(`/api/books/plant-accounts/${waste.plant_account_id}`, { token: ana.token, json: { account_id: bens5500 } });
     expect(cross.status).toBe(400);

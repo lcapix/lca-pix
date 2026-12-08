@@ -383,6 +383,8 @@ function PostBills({ id, r, posted, site, onDone }: { id: string; r: any; posted
   // SITE-1: a log whose rows each say what they are for (a year's statement) needs no meter: each service gets its own.
   const perRow = !!r.read.values.services
   const [form, setForm] = useState({ service_kind: serviceOf(read), unit: read, vendor: '' })
+  // Fault 3 (doc 14, R0): the person may say the record does not name the utility, instead of typing a guess.
+  const [unsaid, setUnsaid] = useState(false)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -391,7 +393,7 @@ function PostBills({ id, r, posted, site, onDone }: { id: string; r: any; posted
   const post = async () => {
     setBusy(true)
     try {
-      const out = await ws.post(`/files/${id}/post`, { ...(perRow ? {} : { meter: { service_kind: form.service_kind, unit: form.unit } }), ...(named ? {} : { vendor: form.vendor }) })
+      const out = await ws.post(`/files/${id}/post`, { ...(perRow ? {} : { meter: { service_kind: form.service_kind, unit: form.unit } }), ...(named ? {} : unsaid ? { vendorUnnamed: true } : { vendor: form.vendor }) })
       setSaid(`Posted. ${out.posted.effect?.said ?? `${out.posted.posted} bills.`}${out.posted.refused?.length ? ` Not posted: ${out.posted.refused.join('; ')}` : ''}`)
       setError(null)
       onDone(out)
@@ -428,7 +430,8 @@ function PostBills({ id, r, posted, site, onDone }: { id: string; r: any; posted
               </select>
             </label>
           ) : <Field label="The unit the bills read in" value={form.unit} onChange={(v) => setForm({ ...form, unit: v })} width={160} />}
-          {!named && <Field label="The utility (the log names none)" value={form.vendor} onChange={(v) => setForm({ ...form, vendor: v })} width={260} />}
+          {!named && !unsaid && <Field label="The utility (the log names none)" value={form.vendor} onChange={(v) => setForm({ ...form, vendor: v })} width={260} />}
+          {!named && <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked={unsaid} onChange={(e) => setUnsaid(e.target.checked)} data-testid="vendor-unsaid" />The record doesn't say</label>}
         </div>
       </div>
       <div style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}>
@@ -438,7 +441,7 @@ function PostBills({ id, r, posted, site, onDone }: { id: string; r: any; posted
             ? `${r.read.values.bills} rows${starts.length ? `, ${dayWords(starts[0])} to ${dayWords(ends[ends.length - 1])}` : ''}, as one bill per service, to ${site ?? 'the site'}.`
             : <>{r.read.values.bills} bills{starts.length ? `, ${dayWords(starts[0])} to ${dayWords(ends[ends.length - 1])}` : ''}, one bill a row{form.service_kind ? `, as ${label(form.service_kind)}` : ''}{form.unit ? ` in ${form.unit}` : ''}, to {site ?? 'the site'}.</>}
         </p>
-        <Button variant="primary" busy={busy} disabled={(!perRow && (!form.service_kind || !form.unit)) || (!named && !form.vendor.trim())} onClick={post}>{perRow ? `Post ${r.read.values.bills} rows` : `Post ${r.read.values.bills} bills`}</Button>
+        <Button variant="primary" busy={busy} disabled={(!perRow && (!form.service_kind || !form.unit)) || (!named && !unsaid && !form.vendor.trim())} onClick={post}>{perRow ? `Post ${r.read.values.bills} rows` : `Post ${r.read.values.bills} bills`}</Button>
       </div>
       {said && <p role="status" data-testid="effect" style={{ fontSize: 13, margin: '4px 0 0' }}>{said}</p>}
     </div>

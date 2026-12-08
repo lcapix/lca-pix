@@ -19,6 +19,24 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 export interface HomeMissing { what: string; why: string; where: string; place: string }
 
+/**
+ * Where an empty company starts (fault 2, doc 14 R0): each step says when it is done and what was saved, read from the
+ * records, so a saved grid region is never asked for again. The bills step is done once a bill is counted for a year.
+ */
+export function startSteps(ws: Workspace): Array<{ step: string; where: string; place: string; done: string | null }> {
+  const bills = ws.site.periodBills?.length ?? 0
+  const region = ws.facility?.region ?? ws.site.region ?? null
+  const made = ws.site.made ?? []
+  return [
+    { step: "Drop the site's utility bills on Records: a log of bills, each bill, or a year's energy file", where: '/w/records', place: 'Records',
+      done: bills ? `${plural(bills, 'bill')} counted` : null },
+    { step: 'Say where the site is, for its grid region', where: '/w/site', place: 'Site',
+      done: region ? `the site is in grid region ${region}` : null },
+    { step: 'Drop a production log, to give each product its share of the energy', where: '/w/records', place: 'Records',
+      done: made.length ? `production read for ${plural(new Set(made.map((m) => m.name)).size, 'product')}` : null },
+  ]
+}
+
 export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
   const question = 'Your finances and your carbon in one place'
   const waiting = ws.files.filter((f) => fileStage(ws, f).stage === 'needs you')
@@ -29,11 +47,7 @@ export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
   if (!site || !trace) {
     return {
       question, year: ws.period?.chosen ?? ws.period?.year ?? null, empty: true as const,
-      start: [
-        { step: "Drop the site's utility bills on Records: a log of bills, each bill, or a year's energy file", where: '/w/records', place: 'Records' },
-        { step: 'Say where the site is, for its grid region', where: '/w/site', place: 'Site' },
-        { step: 'Drop a production log, to give each product its share of the energy', where: '/w/records', place: 'Records' },
-      ],
+      start: startSteps(ws),
       missing: waitingLine,
     }
   }
@@ -88,11 +102,8 @@ export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
   })
   const byYear = products.some((p) => p.yearKg != null)
   products.sort((a, b) => (byYear ? D(b.yearKg ?? -1).comparedTo(a.yearKg ?? -1) : D(b.kg ?? -1).comparedTo(a.kg ?? -1)) || a.name.localeCompare(b.name))
-  // Site names sales and production as one gap while the sales value is missing; once units made are in (the products
-  // above read them), only the sales are missing, and the costs per unit are already shown.
-  const made = [...run.values()].filter((l) => Number(l.units) > 0)
-  const gap = (what: string, why: string): [string, string] =>
-    what === 'Sales and production' && made.length ? ['Sales', `energy as a share of sales (units made are in: ${made.map((l) => `${Number(l.units).toLocaleString('en-US')} ${l.product}`).join(', ')})`] : [what, why]
+  // Site's coverage names sales and production apart (fault 4, doc 14 R0), so Home shows its gaps as they are.
+  const gap = (what: string, why: string): [string, string] => [what, why]
   // What is missing: the site's coverage gaps and the checks that warn or fail, then the files that wait.
   const missing: HomeMissing[] = [
     ...site.check.findings.filter((f) => f.verdict !== 'passes').map((f) => ({ what: f.short, why: f.said, where: '/w/site', place: 'Site' })),

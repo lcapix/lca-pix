@@ -229,7 +229,21 @@ function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissio
     else out.push({ what, status: 'missing', blocks: `${d.undated ? `${plural(d.undated, 'bill')} with no service period: ` : ''}no month-by-month view or forecast backtest` })
   }
   if (!check.days.length && !(ws.site.charges ?? []).length) out.push({ what: 'Bills, day by day', status: 'missing', blocks: `the year's energy is not by month: no month-by-month view or forecast backtest` })
-  if (!(Number(rec.plant.salesCents.value ?? 0) > 0)) out.push({ what: 'Sales and production', status: 'missing', blocks: 'energy as a share of sales, and the costs per unit' })
+  // Fault 4 (doc 14, R0): sales and production are two records. Units made (the record's production level, or the site's
+  // production records for the year) give the costs per unit; only sales give energy as a share of sales. Saying a
+  // missing sales figure blocks the costs per unit, beside a cost per unit, was wrong.
+  const sales = Number(rec.plant.salesCents.value ?? 0) > 0
+  const made = (ws.site.made ?? []).filter((m) => Number(m.quantity) > 0 && m.year === year)
+  const level = Number(rec.plant.productionLevel.value ?? 0) > 0
+  const madeFrom = made.length
+    ? `the site's production records for ${year}: ${made.map((m) => `${Number(m.quantity).toLocaleString('en-US')} ${m.name}${m.unit ? ` (${m.unit})` : ''}`).join(', ')}`
+    : level ? `the record's production level of ${Number(rec.plant.productionLevel.value).toLocaleString('en-US')}` : null
+  if (!sales && !madeFrom) out.push({ what: 'Sales and production', status: 'missing', blocks: 'energy as a share of sales, and the costs per unit' })
+  else {
+    if (madeFrom) out.push({ what: 'Production', status: 'yes', from: madeFrom })
+    else out.push({ what: 'Production', status: 'missing', blocks: 'the costs per unit' })
+    if (!sales) out.push({ what: 'Sales', status: 'missing', blocks: 'energy as a share of sales' })
+  }
   if ((em?.uncounted ?? []).length) {
     // One line per reason, not one per bill line: "11 electricity bill lines: the facility has no grid region ...".
     const by = new Map<string, number>()

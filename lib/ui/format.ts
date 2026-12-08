@@ -102,3 +102,19 @@ export function result3(x: number): string {
   if (x !== 0 && Number.isFinite(x) && Math.abs(x) < 0.0005) return x < 0 ? '> −0.001' : '< 0.001'
   return grouped(fixed(x, 3))
 }
+
+/**
+ * One of a unit, for "kg per <unit>" and "less a <unit>" (fault 7, doc 14 R0): a file may name its count unit in the
+ * plural ("pieces"), and "kg per pieces" reads wrong. Only units listed here change; any other is shown as written.
+ */
+const ONE: Readonly<Record<string, string>> = {
+  pieces: 'piece', pcs: 'piece', pc: 'piece', units: 'unit', parts: 'part', items: 'item', sets: 'set', pairs: 'pair',
+  boxes: 'box', cases: 'case', pallets: 'pallet', assemblies: 'assembly', frames: 'frame', ea: 'each',
+  tons: 'ton', tonnes: 'tonne', pounds: 'pound', lbs: 'lb', gallons: 'gallon', feet: 'foot', 'square feet': 'square foot',
+  'linear feet': 'linear foot', 'board feet': 'board foot', 'cubic feet': 'cubic foot',
+}
+export function oneUnit(unit: string | null | undefined): string {
+  if (!unit) return 'unit'
+  const t = unit.trim()
+  return ONE[t.toLowerCase()] ?? t
+}

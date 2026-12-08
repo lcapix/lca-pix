@@ -21,6 +21,7 @@ import type { SiteBill } from '@/lib/checks/verdict'
 import { activityLines, inRange, meterConventions, type ActivityLine } from '@/lib/activity/bills'
 import { shareIn } from '@/lib/activity/split'
 import { money, toDb, type Money } from '@/lib/exact-money'
+import { PRODUCTION_HOURS } from '@/lib/costing/jobs'
 
 type Conn = PoolConnection
 
@@ -262,9 +263,10 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
                 AND (CASE WHEN service_start IS NOT NULL AND service_end IS NOT NULL THEN service_start <= ?::date AND service_end >= ?::date
                           ELSE bill_date BETWEEN ?::date AND ?::date END)) AS purchases,
             (SELECT count(*)::int FROM payroll_runs WHERE org_id = ? AND pay_date BETWEEN ?::date AND ?::date) AS payroll,
-            (SELECT count(*)::int FROM job_hours WHERE org_id = ? AND work_date BETWEEN ?::date AND ?::date) AS hours,
+            (SELECT count(*)::int FROM job_hours WHERE org_id = ? AND work_date BETWEEN ?::date AND ?::date AND driver <> ?) AS hours,
             (SELECT count(*)::int FROM waste_manifests WHERE org_id = ? AND shipped_on BETWEEN ?::date AND ?::date) AS waste`,
-    [orgId, to, from, from, to, orgId, from, to, orgId, from, to, orgId, from, to],
+    // Labour is people's logged time: a production log's run hours (fault 12) are the plant's hours, not labour records.
+    [orgId, to, from, from, to, orgId, from, to, orgId, from, to, PRODUCTION_HOURS, orgId, from, to],
   )
   // The months of the year the meters' bills cover (days of a service period in them).
   const billMonths = [...new Set(lines.flatMap((l) => l.months.filter((m) => inYear(m.month)).map((m) => m.month)))].sort()
@@ -313,11 +315,24 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
   for (const f of facRows) {
     const fx = { ...f, bills: byFacility.get(Number(f.facility_id))!.bills.size, cost: toDb(byFacility.get(Number(f.facility_id))!.cost, 2) }
     const one = await facilityInventory(conn as any, orgId, { from, to, facility_id: Number(fx.facility_id) })
-    const hours = evidence ? Number(evidence.plant.productionHours.value) || null : null
+    // Fault 12 (doc 14, R0): the ITAC record's production hours when there is one, else the hours the site's production
+    // log gives for the year (job hours under the production driver, lib/workspace/sql.ts), with where they are from.
+    let hours = evidence ? Number(evidence.plant.productionHours.value) || null : null
+    let hoursFrom = hours ? `${hours.toLocaleString('en-US')} production hours, from the DOE ITAC record` : null
+    if (!hours) {
+      const [h] = await q(conn,
+        `SELECT coalesce(sum(h.quantity), 0) AS hours, count(*) AS n FROM job_hours h JOIN jobs j ON j.job_id = h.job_id AND j.org_id = h.org_id
+          WHERE h.org_id = ? AND j.facility_id = ? AND h.driver = ? AND h.work_date BETWEEN ?::date AND ?::date`,
+        [orgId, Number(fx.facility_id), PRODUCTION_HOURS, from, to])
+      if (Number(h?.hours) > 0) {
+        hours = Number(h.hours)
+        hoursFrom = `${hours.toLocaleString('en-US')} production hours, from ${Number(h.n) === 1 ? "the production log's row" : `${Number(h.n)} rows of the production log`} for ${year}`
+      }
+    }
     facilities.push({
       id: Number(fx.facility_id), name: fx.facility_name, naics: fx.naics_code ?? null, region: fx.region_code ?? null, bills: Number(fx.bills), cost: Number(fx.cost).toFixed(2),
       scope1Kg: String(one.scope_1.kg_co2e), scope2LocationKg: String((one.scope_2_location_based as any).kg_co2e), scope2MarketKg: String((one.scope_2_market_based as any).kg_co2e),
-      peers: await facilityBenchmark(conn as any, orgId, { facility_id: Number(fx.facility_id), from, to, production_hours: hours }),
+      peers: await facilityBenchmark(conn as any, orgId, { facility_id: Number(fx.facility_id), from, to, production_hours: hours, production_hours_from: hoursFrom }),
     })
   }
   return { year, facilities, bills: Number(bills), record, emissions, charges, demand, records, region: facility?.region_code ?? null, periodBills: await periodBills(conn, orgId, from, to), cost }

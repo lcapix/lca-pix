@@ -28,8 +28,9 @@ const plexMono = IBM_Plex_Mono({
 })
 
 export const metadata: Metadata = {
-  title: "LCAPIX: Botanical Precision in Sustainability Data",
-  description: "Life-cycle assessment with cost + environmental impact in one view. CML · ReCiPe · TRACI methods. ISO 14040/14044 compliant.",
+  // Fault 1 (doc 14, R0): the tab names the product plainly, and the description claims nothing the app does not do.
+  title: "LCAPIX: cost and carbon for your plant",
+  description: "What each product a plant makes costs and emits, from the files the plant already keeps.",
   generator: "LCAPIX v3",
 }
 

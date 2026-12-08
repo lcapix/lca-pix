@@ -69,7 +69,7 @@ export function CarbonPack() {
       {r.projects.length > 0 && (
         <Table head={['Cut', 'Status', 't CO2e avoided a year', 'How', 'Cost']} rows={r.projects.map((p: any) => [
           <span key="n">{p.number != null ? `${p.number}. ` : ''}{p.nameSource ? <a className="ds-link" href={p.nameSource} target="_blank" rel="noreferrer">{p.name}</a> : p.name}</span>,
-          p.status, <Num key="t" v={p.tPerYear} unit="t CO2e" dp={3} />, <span key="h" style={muted}>{p.how}; {p.source}</span>, usd(p.cost),
+          p.status, <Num key="t" v={p.tPerYear} unit="t CO2e" dp={3} />, <span key="h" style={muted}>{p.how}; {p.source}</span>, p.cost == null ? <span key="c" style={muted}>not given</span> : usd(p.cost),
         ])} />
       )}
 

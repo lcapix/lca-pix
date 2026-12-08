@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, Segmented, Tabs } from '@/components/lcapix/ds'
 import { TreeCanvas } from '@/components/lcapix/case/tree-canvas'
 import { Field, Num, Pad, Panel, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
-import { stepName } from '@/lib/ui/format'
+import { oneUnit, stepName } from '@/lib/ui/format'
 
 type Tab = 'made' | 'drivers' | 'results' | 'recipe' | 'history'
 
@@ -33,7 +33,7 @@ export default function ProductPage() {
   const { saved, draft } = data.answer
   const shown = draft ?? saved
   // MOD-2: what one of the product is (per L, per kg, per piece).
-  const per = saved.unit ?? 'piece'
+  const per = oneUnit(saved.unit ?? 'piece')
   // CHK-1: a figure the verdict holds back shows no number, with its reason: both when the mass check fails, one when
   // nothing is counted for it (G3-3).
   const held = (figure: 'cost' | 'carbon') => (data.check?.findings ?? []).find((f: any) => f.verdict === 'fails' && f.withholds?.includes(figure)) ?? null

@@ -23,7 +23,7 @@ const WRITE = args.includes('--write')
 const LEDGER = path.resolve(args.find((a) => !a.startsWith('--')) ?? path.join(ROOT, '../research/v2/redesign/08a-parity-ledger.md'))
 
 /** Stages a row may be placed in, and the places a row may live. */
-export const STAGES = ['P1', 'P2', 'P3', 'P4', 'P5', 'kept', 'retire']
+export const STAGES = ['P1', 'P2', 'P3', 'P4', 'P5', 'kept', 'retire', 'parked']
 
 const walk = (dir, keep) => {
   if (!existsSync(dir)) return []

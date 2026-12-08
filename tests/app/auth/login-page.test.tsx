@@ -123,3 +123,46 @@ describe('Login form', () => {
     expect(first?.textContent).toContain('Continue with Google');
   });
 });
+
+// Fault 6 (doc 14, R0): a sign-out after an hour idle that also lost a change says so, and the sign-in goes back to the
+// page the person was on (this tab's own record, an in-app path only).
+describe('After an idle sign-out (fault 6)', () => {
+  const ok = () => vi.stubGlobal('fetch', vi.fn(async () => new Response(
+    JSON.stringify({ success: true, token: 't', user: { id: 5, username: 'jo', email: 'jo@corp.com' } }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  )));
+  function submit() {
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'jo@corp.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'right-password' } });
+    fireEvent.submit(screen.getByLabelText('Email').closest('form')!);
+  }
+  beforeEach(() => { push.mockReset(); localStorage.clear(); sessionStorage.clear() });
+
+  it('says the last change was not saved when a save got the 401', async () => {
+    sessionStorage.setItem('lcapix-lost-change', '1');
+    openWith('?error=session_expired');
+    expect(await card()).toMatch(/your last change was not saved/i);
+    expect(sessionStorage.getItem('lcapix-lost-change')).toBeNull();
+  });
+
+  it('says only that the session ended when nothing was lost', async () => {
+    openWith('?error=session_expired');
+    const text = await card();
+    expect(text).toMatch(/an hour with no activity/);
+    expect(text).not.toMatch(/not saved/);
+  });
+
+  it('goes back to the page the sign-out came from', async () => {
+    sessionStorage.setItem('lcapix-return', '/w/plan');
+    ok(); openWith(''); submit();
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/w/plan'));
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['//evil.example/x', '/\\evil.example', 'https://evil.example', '/auth/login'])('never goes to %s: Home instead', async (kept) => {
+    sessionStorage.setItem('lcapix-return', kept);
+    ok(); openWith(''); submit();
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/home'));
+    vi.unstubAllGlobals();
+  });
+});

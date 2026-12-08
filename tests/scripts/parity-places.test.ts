@@ -24,6 +24,7 @@ const places = () => JSON.parse(readFileSync(path.join(ROOT, 'lib/workspace/plac
 
 describe.skipIf(!existsSync(LEDGER))('the P4 places check', () => {
   it('passes with every place', () => {
+    // Parked places (doc 14, R0) are out of the screens and their ledger rows say parked, so they are not looked for.
     expect(checkPlaces(ROOT, places(), ledger())).toEqual([])
   })
   it('fails when Site: Machines is hidden, naming V2\'s assets screen and the routes only it calls', () => {
@@ -36,7 +37,7 @@ describe.skipIf(!existsSync(LEDGER))('the P4 places check', () => {
   })
   it('fails when a place\'s page does not render its component', () => {
     const p = places()
-    p.screens.find((s: any) => s.href === '/w/records').places.find((x: any) => x.slug === 'bank').component = 'NotTheBankPage'
-    expect(checkPlaces(ROOT, p, ledger())).toContain('place /w/records/bank does not render NotTheBankPage')
+    p.screens.find((s: any) => s.href === '/w/records').places.find((x: any) => x.slug === 'bills').component = 'NotTheBillsPage'
+    expect(checkPlaces(ROOT, p, ledger())).toContain('place /w/records/bills does not render NotTheBillsPage')
   })
 })

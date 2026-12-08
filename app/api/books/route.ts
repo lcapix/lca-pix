@@ -1,6 +1,6 @@
 // GET, POST /api/books: whether the current organisation's books are set up,
 // and setting them up (V2 Phases 2c and 2d): the starting chart of accounts
-// for a plating shop (lib/ledger/starting-chart.ts), a first facility with a
+// for a general plant, first written for a plating shop (lib/ledger/starting-chart.ts), a first facility with a
 // general cost centre (both renamed later), and the monthly periods of the
 // fiscal year that holds today. Setting up twice changes nothing.
 

@@ -236,6 +236,12 @@ export async function listJobs(conn: Conn, orgId: number, jobId?: number) {
 
 // ── hours and charges ─────────────────────────────────────────────────────
 
+/**
+ * The driver a production log's hours are kept under on its jobs (fault 12, doc 14 R0): the plant's production hours,
+ * read for kWh per production hour. Not a costing driver: no activity rate is ever set for it, so a run never charges it.
+ */
+export const PRODUCTION_HOURS = 'production h'
+
 export const HoursBody = z
   .object({
     job_id: id,

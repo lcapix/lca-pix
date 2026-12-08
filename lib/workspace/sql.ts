@@ -28,7 +28,7 @@ import { billYears } from '@/lib/activity/bills'
 import { draftFrom } from '@/lib/books/read-invoice'
 import { setUpBooks } from '@/lib/ledger/setup'
 import { FacilityPatch } from '@/lib/ledger/sites'
-import { addHours, addJob } from '@/lib/costing/jobs'
+import { addHours, addJob, PRODUCTION_HOURS } from '@/lib/costing/jobs'
 import { latestShares, runShares, withExact, workShares } from './shares'
 import { addManifest, CONTAINER_TYPES, MANIFEST_UNITS } from '@/lib/ledger/manifests'
 import { fiscalYearOf, openFiscalYear } from '@/lib/ledger/books'
@@ -55,6 +55,9 @@ import { money } from '@/lib/exact-money'
 import { unitFamily, type Family } from '@/lib/units'
 
 type Conn = PoolConnection
+
+/** The party bills go to when neither the log nor the person names the utility (fault 3, doc 14 R0). */
+export const UNNAMED_UTILITY = 'Utility (the records do not name it)'
 
 /** Another person (or tab) changed the product first: nothing of this request is kept (HTTP 409). */
 export class WorkspaceConflict extends Error {
@@ -1353,6 +1356,16 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
           closed_on: x.period_end ? String(x.period_end).slice(0, 10) : null, item_id: await madeItem(conn, orgId, name), made_name: name.slice(0, 200),
           facility_id: where.facility, cost_center_id: where.place, document_id: known.documentId, source_row: rowOf(f.name, l.ref),
         })
+        // Fault 12 (doc 14, R0): the row's production hours, once confirmed, are kept on its job as job hours at its place
+        // (the table the Odoo time log fills), under their own driver so a costing run never charges them as job hours.
+        // Site reads them for kWh per production hour. Written directly: a year's row makes a job closed on its last day.
+        const hours = Number(x.hours)
+        if (!had && hours > 0) {
+          await conn.query(
+            `INSERT INTO job_hours (org_id, job_id, cost_center_id, work_date, driver, quantity, is_rework, source, created_by) VALUES (?, ?, ?, ?, ?, ?, false, ?, ?)`,
+            [orgId, id, where.place, String(x.period_start ?? day).slice(0, 10), PRODUCTION_HOURS, hours, `${rowOf(f.name, l.ref)}: production hours`.slice(0, 255), userId],
+          )
+        }
         first ??= id
         made = true
       } else if (kind === 'production_orders') {
@@ -1513,8 +1526,10 @@ async function postStatement(conn: Conn, orgId: number, userId: number, file: an
   for (const g of groups.values()) {
     const unit = g.unit ?? unitOf.get(g.kind) ?? null
     if (!unit) { refused.push(`${g.refs.join(', ')}: no quantity with a unit for ${g.said}, so no meter to put it on`); continue }
-    const vendor = String(g.x.vendor ?? body?.vendor ?? '').trim().slice(0, 200)
-    if (!vendor) throw new WorkspaceError(`${file.name} names no utility or supplier: say who the bills are from (a name)`)
+    // Fault 3 (doc 14, R0): as a log of bills, a statement whose rows name no utility takes the person's "the record
+    // does not say" (the ITAC energy table is one: it names the service, never the utility).
+    const vendor = String(g.x.vendor ?? body?.vendor ?? (body?.vendorUnnamed === true ? UNNAMED_UTILITY : '')).trim().slice(0, 200)
+    if (!vendor) throw new WorkspaceError(`${file.name} names no utility or supplier: say who the bills are from (a name), or that the record does not say`)
     const [m] = await q(conn, `SELECT meter_id FROM meters WHERE org_id = ? AND facility_id = ? AND service_kind = ? AND unit = ?`, [orgId, facility, g.kind, unit])
     const meterId = m ? Number(m.meter_id) : await ins(conn, `INSERT INTO meters (org_id, facility_id, service_kind, unit) VALUES (?, ?, ?, ?)`, [orgId, facility, g.kind.slice(0, 40), unit.slice(0, 20)])
     const vid = await vendorId(vendor)
@@ -1718,8 +1733,10 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         const posted: number[] = [], refused: string[] = []
         for (const l of file.result.read.lines) {
           const x = l.fields as Record<string, any>
-          const vendor = String(x.vendor ?? body?.vendor ?? '').trim().slice(0, 200)
-          if (!vendor) throw new WorkspaceError(`${file.name} names no utility: say who the bills are from (a vendor name)`)
+          // Fault 3 (doc 14, R0): a log may name no utility, and a person may say the record does not either; the bills
+          // then go to one party named for that, as the ITAC path does ("ITAC does not name it"), never a guessed name.
+          const vendor = String(x.vendor ?? body?.vendor ?? (body?.vendorUnnamed === true ? UNNAMED_UTILITY : '')).trim().slice(0, 200)
+          if (!vendor) throw new WorkspaceError(`${file.name} names no utility: say who the bills are from (a vendor name), or that the log does not say`)
           if (!x.bill_date) { refused.push(`${l.ref}: no bill date was read`); continue }
           const lines: any[] = []
           const q1 = x.quantity != null ? Number(x.quantity) : null

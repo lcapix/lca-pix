@@ -33,7 +33,8 @@ export interface PlanOption {
   arc: string | null
   status: PlanStatus
   touches: 'site'
-  cost: string
+  /** The implementation cost; null when its source gives none ("not given", fault 5, doc 14 R0): never read as $0. */
+  cost: string | null
   /** $ a year: every saving a year as its source states it, personnel changes (R1) included; never a one-time amount. */
   savesPerYear: string
   /** A one-time amount (R6, revenue or avoided cost), once; null when it has none. */
@@ -43,7 +44,8 @@ export interface PlanOption {
   avoidsKgPerYear: string
   payback: string | null
   costPerTonne: string | null
-  npv: string
+  /** Null when the cost is not given: there is no cost to weigh. */
+  npv: string | null
   saved: { kwh: string; kwMonths: string; mmbtu: string }
   source: string
   /** Where it was read (a file and its row), when it came from a file. */
@@ -143,7 +145,8 @@ export function planOptions(ws: Workspace): PlanOption[] {
     const once = c.lines.filter((l) => isOnce(l.code))
     const oneTime = once.reduce((a, l) => a.plus(l.saved), X(0))
     const kg = cutKg(c, now).kg
-    const cost = X(i.budget?.total ?? i.latest_revision?.total ?? 0)
+    const given = i.budget?.total ?? i.latest_revision?.total ?? null
+    const cost = given == null ? null : X(given)
     const done = c.status === 'completed' || c.status === 'cancelled'
     // A cut is measured alone, whole year at the site (ITAC estimates each alone), from its in-service date in the forecast.
     // Each "after" is its exact "before" less the cut's exact kg, rounded once as shown (answer set, 2026-12-03: GT1003 cut
@@ -159,12 +162,12 @@ export function planOptions(ws: Workspace): PlanOption[] {
       name: n != null && label ? label.words : String(i.initiative_name),
       nameSource: n != null && label ? label.source : null,
       arc: i.arc_code == null ? null : X(i.arc_code).toFixed(4), status: c.status as PlanStatus, touches: 'site' as const,
-      cost: cost.toFixed(2), savesPerYear: fix(saves, 2), oneTime: once.length ? fix(oneTime, 2) : null,
+      cost: cost == null ? null : cost.toFixed(2), savesPerYear: fix(saves, 2), oneTime: once.length ? fix(oneTime, 2) : null,
       avoidsTPerYear: fix(kg.div(1000), 3), avoidsKgPerYear: kg.toString(),
-      payback: saves.gt(0) ? fix(cost.div(saves), 2) : null,
-      costPerTonne: kg.gt(0) ? fix(cost.div(kg.div(1000)), 2) : null,
+      payback: cost != null && saves.gt(0) ? fix(cost.div(saves), 2) : null,
+      costPerTonne: cost != null && kg.gt(0) ? fix(cost.div(kg.div(1000)), 2) : null,
       // A one-time amount counts once, at the start, with the cost; the yearly saving over the life at the rate.
-      npv: D(saves.toString()).times(annuity).plus(fix(oneTime, 2)).minus(cost.toString()).toFixed(2),
+      npv: cost == null ? null : D(saves.toString()).times(annuity).plus(fix(oneTime, 2)).minus(cost.toString()).toFixed(2),
       saved: { kwh: qty('kWh').toString(), kwMonths: qty('kW-month').toString(), mmbtu: qty('MMBtu').toString() },
       source: String(i.source), row: i.description ? String(i.description) : null, inService: c.inService,
       lines: c.lines.map((l) => { const x = lineCarbon(l, now); return { ...l, kg: x.kg, trace: x.trace } }),
@@ -184,11 +187,11 @@ export type Rank = 'money' | 'carbon' | 'npv'
 export interface Choice { ids: string[]; cost: string; savesPerYear: string; avoidsTPerYear: string; avoidsKgPerYear: string; npv: string }
 
 const choice = (picked: PlanOption[]): Choice => ({
-  ids: picked.map((o) => o.id), cost: picked.reduce((a, o) => a.plus(o.cost), D(0)).toFixed(2),
+  ids: picked.map((o) => o.id), cost: picked.reduce((a, o) => a.plus(o.cost ?? 0), D(0)).toFixed(2),
   savesPerYear: picked.reduce((a, o) => a.plus(o.savesPerYear), D(0)).toFixed(2),
   avoidsTPerYear: picked.reduce((a, o) => a.plus(o.avoidsKgPerYear), X(0)).div(1000).toFixed(3),
   avoidsKgPerYear: picked.reduce((a, o) => a.plus(o.avoidsKgPerYear), X(0)).toString(),
-  npv: picked.reduce((a, o) => a.plus(o.npv), D(0)).toFixed(2),
+  npv: picked.reduce((a, o) => a.plus(o.npv ?? 0), D(0)).toFixed(2),
 })
 
 /**
@@ -196,15 +199,16 @@ const choice = (picked: PlanOption[]): Choice => ({
  * whole kg for carbon). The next best, to show why they differ, is searched in full for up to 18 open options.
  */
 export function chooseWithin(options: PlanOption[], budget: Decimal.Value, by: Rank): { best: Choice | null; next: Choice | null; considered: number } {
-  const open = options.filter(isOpen)
-  const value = (o: PlanOption) => (by === 'money' ? D(o.savesPerYear).times(100) : by === 'carbon' ? D(o.avoidsKgPerYear) : D(o.npv).times(100)).round().toNumber()
-  const picked = bestSet(open.map((o) => ({ id: o.id, cost: D(o.cost).times(100).round().toNumber(), value: value(o) })), D(budget).times(100).floor().toNumber())
+  // A cut whose cost is not given cannot be weighed against a budget: the chooser leaves it out (fault 5, doc 14 R0).
+  const open = options.filter((o) => isOpen(o) && o.cost != null)
+  const value = (o: PlanOption) => (by === 'money' ? D(o.savesPerYear).times(100) : by === 'carbon' ? D(o.avoidsKgPerYear) : D(o.npv!).times(100)).round().toNumber()
+  const picked = bestSet(open.map((o) => ({ id: o.id, cost: D(o.cost!).times(100).round().toNumber(), value: value(o) })), D(budget).times(100).floor().toNumber())
   const best = picked.chosen.length ? choice(open.filter((o) => picked.chosen.includes(o.id))) : null
   if (open.length > 18) return { best, next: null, considered: 0 }
   const sets: Choice[] = []
   for (let mask = 1; mask < 1 << open.length; mask++) {
     const picked = open.filter((_, i) => mask & (1 << i))
-    if (picked.reduce((a, o) => a.plus(o.cost), D(0)).gt(budget)) continue
+    if (picked.reduce((a, o) => a.plus(o.cost!), D(0)).gt(budget)) continue
     sets.push(choice(picked))
   }
   const key = (c: Choice) => D(by === 'money' ? c.savesPerYear : by === 'carbon' ? c.avoidsTPerYear : c.npv)
@@ -227,7 +231,9 @@ export function planAnswer(ws: Workspace, budget = '20000') {
   const open = options.filter(isOpen)
   const done = options.filter((o) => !isOpen(o))
   const kgOf = (os: PlanOption[]) => os.reduce((a, o) => a.plus(o.avoidsKgPerYear), X(0)).toString()
-  const sum = (os: PlanOption[], k: 'cost' | 'savesPerYear' | 'avoidsTPerYear') => k === 'avoidsTPerYear' ? X(kgOf(os)).div(1000).toFixed(3) : os.reduce((a, o) => a.plus(o[k]), D(0)).toFixed(2)
+  const sum = (os: PlanOption[], k: 'cost' | 'savesPerYear' | 'avoidsTPerYear') => k === 'avoidsTPerYear' ? X(kgOf(os)).div(1000).toFixed(3) : os.reduce((a, o) => a.plus(o[k] ?? 0), D(0)).toFixed(2)
+  // Open cuts whose cost no source gives: in the plan and its carbon, out of the budget choice (fault 5, doc 14 R0).
+  const unpriced = open.filter((o) => o.cost == null)
   const elec = ws.forecast.base?.factors.now.electricity
   const notCounted = [...new Set(options.flatMap((o) => o.lines.filter((l) => l.quantity != null && l.kg == null).map((l) => l.trace)))]
   // When the site's year reaches no product (nothing made, or units that differ), a cut lowers its remainder: say why.
@@ -245,6 +251,7 @@ export function planAnswer(ws: Workspace, budget = '20000') {
     // ITAC estimates each cut alone: a total of several is an upper reference, not a combined result.
     alone: 'Each cut is estimated alone, as the assessors give it: the total of several is an upper reference, not what they save together.',
     budget,
+    ...(unpriced.length ? { unpricedNote: `${unpriced.map((o) => (o.number != null ? `#${o.number}` : o.name)).join(', ')}: no implementation cost given, so ${unpriced.length === 1 ? 'it is' : 'they are'} left out of the budget choice and NPV; ${unpriced.length === 1 ? 'its' : 'their'} carbon is counted` } : {}),
     byMoney: chooseWithin(options, budget, 'money'),
     byCarbon: chooseWithin(options, budget, 'carbon'),
     byNpv: chooseWithin(options, budget, 'npv'),

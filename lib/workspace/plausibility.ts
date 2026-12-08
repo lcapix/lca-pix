@@ -20,6 +20,7 @@
 import Decimal from 'decimal.js'
 import type { InputResult, Model, ProductResult } from '@/lib/model/types'
 import { NO_CARBON } from '@/lib/model/engine'
+import { oneUnit } from '@/lib/ui/format'
 
 /** D-4: ordinary losses up to 5% pass; inputs and output within a factor of two still show their number. */
 export const MASS_TOLERANCE = new Decimal('0.05')
@@ -41,7 +42,11 @@ export interface MassCheck {
 
 const D = (x: Decimal.Value) => new Decimal(x)
 const kgSaid = (d: Decimal) => (d.abs().gte(100) ? d.toDecimalPlaces(1) : d.abs().gte(1) ? d.toDecimalPlaces(3) : d.toSignificantDigits(3)).toFixed()
-const unitSaid = (res: ProductResult, name: string) => (res.unit === 'piece' ? `one ${name}` : `1 ${res.unit} of ${name}`)
+// Fault 7 (doc 14, R0): one of a unit the records give in the plural ("pieces", "tons") reads in the singular.
+const unitSaid = (res: ProductResult, name: string) => {
+  const one = oneUnit(res.unit)
+  return one === 'piece' ? `one ${name}` : `1 ${one} of ${name}`
+}
 
 /**
  * FB-9: the one walk the mass check and coverage both read. Every input of the product down to the bought ones, for one

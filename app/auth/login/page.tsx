@@ -14,6 +14,7 @@ import Link from "next/link"
 import { useAuthStore } from "@/lib/store"
 import { EduAuthShell, EyeIcon, FieldError, GoogleMark } from "@/components/lcapix/auth/edu-auth-shell"
 import { ComingSoon, ErrorCard } from "@/components/lcapix/ds"
+import { LOST_KEY, RETURN_KEY } from "@/lib/api-client"
 
 type LoginError = { title: string; description: string }
 
@@ -63,8 +64,13 @@ const LOGIN_ERRORS: Record<string, LoginError> = {
   },
   session_expired: {
     title: "Session expired",
-    description: "Your session expired. Please log in again.",
+    description: "LCAPIX signs you out after an hour with no activity. Log in again to go back to the page you were on.",
   },
+}
+
+const LOST_CHANGE: LoginError = {
+  title: "Signed out: your last change was not saved",
+  description: "LCAPIX signs you out after an hour with no activity, and the change you made just then did not reach it. Log in, and you will be back on that page to make it again.",
 }
 
 export default function LoginPage() {
@@ -86,7 +92,11 @@ export default function LoginPage() {
     const params = new URLSearchParams(window.location.search)
     const err = params.get("error")
     if (!err) return
-    setLinkError(Object.prototype.hasOwnProperty.call(LOGIN_ERRORS, err) ? LOGIN_ERRORS[err] : GENERIC_LOGIN_ERROR)
+    // Fault 6 (doc 14, R0): when the sign-out also lost a change (a save that got a 401), say so; the flag is this
+    // tab's own (lib/api-client.ts), never read from the link.
+    let lost = false
+    try { lost = err === "session_expired" && sessionStorage.getItem(LOST_KEY) === "1"; sessionStorage.removeItem(LOST_KEY) } catch { /* no storage */ }
+    setLinkError(lost ? LOST_CHANGE : Object.prototype.hasOwnProperty.call(LOGIN_ERRORS, err) ? LOGIN_ERRORS[err] : GENERIC_LOGIN_ERROR)
     const url = new URL(window.location.href)
     url.searchParams.delete("error")
     window.history.replaceState({}, "", url.toString())
@@ -125,7 +135,14 @@ export default function LoginPage() {
       localStorage.setItem("auth_token", data.token)
       localStorage.setItem("user", JSON.stringify(data.user))
       login({ id: data.user.id.toString(), name: data.user.username, email: data.user.email, createdAt: new Date() })
-      router.push("/home")
+      // Back to the page the sign-out came from (this tab's own record, an in-app path only), else Home.
+      let back = "/home"
+      try {
+        const kept = sessionStorage.getItem(RETURN_KEY)
+        sessionStorage.removeItem(RETURN_KEY)
+        if (kept && kept.startsWith("/") && !kept.startsWith("//") && !kept.startsWith("/auth") && !kept.includes("\\")) back = kept
+      } catch { /* no storage: Home */ }
+      router.push(back)
     } catch (error) {
       setErrors({ general: error instanceof Error ? error.message : "You were not logged in. Try again." })
     } finally {

@@ -56,7 +56,7 @@ export function quarter(value: number, s: Stat): string | null {
 }
 
 /** A facility's figures from its bills over a period, and where they sit among its peers. */
-export async function facilityBenchmark(conn: Conn, orgId: number, q: { facility_id: number; from: string; to: string; production_hours?: number | null }) {
+export async function facilityBenchmark(conn: Conn, orgId: number, q: { facility_id: number; from: string; to: string; production_hours?: number | null; production_hours_from?: string | null }) {
   const [fac] = await rowsOf(conn, `SELECT facility_id, facility_name, naics_code FROM facilities WHERE facility_id = ? AND org_id = ?`, [q.facility_id, orgId])
   if (!fac) return null
   // ACT-1, PER-2: the facility's bill lines as activity (journal entry or not), each its period's share by service days.
@@ -123,6 +123,7 @@ export async function facilityBenchmark(conn: Conn, orgId: number, q: { facility
       return {
         metric: k,
         value: value === null ? null : toDb(value, 6),
+        ...(k === 'kwh_per_production_hour' && value !== null && q.production_hours_from ? { from: q.production_hours_from } : {}),
         beside: groups.map((g) => ({
           group: g.group,
           plants: g.stats[k]?.n ?? 0,

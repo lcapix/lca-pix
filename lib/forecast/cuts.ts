@@ -53,14 +53,15 @@ export async function postRecommendations(conn: Conn, orgId: number, userId: num
     const ref = String(f.ref).slice(0, 20)
     if (known.has(ref)) { already.push(`${ref} (${l.ref})`); continue }
     if (typeof f.arc !== 'number') { refused.push(`${l.ref}: no ITAC code (ARC) read`); continue }
-    if (typeof f.cost !== 'number') { refused.push(`${l.ref}: no implementation cost read`); continue }
+    // Fault 5 (doc 14, R0): a cut whose row gives no implementation cost is still a cut. It goes in with its cost "not
+    // given": left out of the budget choice and NPV, its carbon counted. Refusing it hid it with no notice.
     const cents = (x: unknown) => (typeof x === 'number' ? D(x).times(100).toDecimalPlaces(0).toNumber() : null)
     const capital = cents(f.capital), other = cents(f.other)
     const resources = [1, 2, 3, 4].filter((g) => f[`resource_${g}`]).map((g) => ({
       code: String(f[`resource_${g}`]), conserved: typeof f[`conserved_${g}`] === 'number' ? f[`conserved_${g}`] : null, savedCents: cents(f[`saved_${g}`]),
     }))
     recs.push({
-      superId: ref, arc: f.arc, implemented: String(f.status ?? '').toUpperCase() === 'I', costCents: cents(f.cost),
+      superId: ref, arc: f.arc, implemented: String(f.status ?? '').toUpperCase() === 'I', costCents: typeof f.cost === 'number' ? cents(f.cost) : null,
       // A cost with neither part given is all capital (as ITAC's own rows give it when IC_OTHER is empty).
       capitalCents: capital ?? (other == null ? cents(f.cost) : null), otherCents: other, resources, row: l.ref,
     })

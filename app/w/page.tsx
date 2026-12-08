@@ -31,11 +31,13 @@ export default function HomePage() {
   if (data.empty) {
     return (
       <>
-        <Question q={data.question}><span style={{ fontSize: 18, fontWeight: 600 }}>Nothing in the records yet</span></Question>
+        <Question q={data.question}><span style={{ fontSize: 18, fontWeight: 600 }}>{data.start.some((s: any) => s.done) ? `Started: ${data.start.filter((s: any) => s.done).length} of ${data.start.length} steps done` : 'Nothing in the records yet'}</span></Question>
         <Pad>
           <Section title="Where to start">
             <ol style={{ fontSize: 14, lineHeight: 1.8, margin: 0 }} data-testid="home-start">
-              {data.start.map((s: any) => <li key={s.step}>{s.step}: <Link className="ds-link" href={s.where}>{s.place}</Link></li>)}
+              {data.start.map((s: any) => s.done
+                ? <li key={s.step} style={{ color: 'var(--ds-text-2)' }}>{s.step}: done, {s.done} (<Link className="ds-link" href={s.where}>{s.place}</Link>)</li>
+                : <li key={s.step}>{s.step}: <Link className="ds-link" href={s.where}>{s.place}</Link></li>)}
             </ol>
           </Section>
           {data.missing.length > 0 && <div className="ds-card ds-sec"><div className="ds-sec-body ds-sec-body--flush"><Table head={['Waiting', 'Which', '']} rows={data.missing.map((m: any) => [m.what, m.why, <Link key="l" className="ds-link" href={m.where}>{m.place}</Link>])} /></div></div>}

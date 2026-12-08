@@ -9,6 +9,7 @@
 import { useState } from 'react'
 import { Segmented } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Panel, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { oneUnit } from '@/lib/ui/format'
 
 /** A figure as the screen shows it: grouped with commas, to a fixed number of places (traces read like the cells). */
 const grouped = (v: string | number, dp: number) => Number(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })
@@ -135,6 +136,7 @@ export default function PlanPage() {
           ) : data.options.some((o: any) => !['completed', 'cancelled'].includes(o.status)) ? <p>No open cut fits the budget.</p> : null}
           <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '6px 0 0' }}>{data.alone} {data.npvAssumption}. {data.money.note}.</p>
           {data.carbonNote && <p style={{ fontSize: 12, margin: '6px 0 0' }}>{data.carbonNote}.</p>}
+          {data.unpricedNote && <p style={{ fontSize: 12, margin: '6px 0 0' }} data-testid="plan-unpriced">{data.unpricedNote}.</p>}
         </div>
         <Panel id="plan-cuts">
         <Table
@@ -143,13 +145,13 @@ export default function PlanPage() {
             o.number ?? '', o.nameSource ? <span key="n"><a href={o.nameSource} target="_blank" rel="noreferrer">{o.name}</a><span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>ITAC code {o.arc}</span></span> : o.name,
             <StatusPick key={`s${o.id}${o.status}`} o={o} onSave={status} />,
             <InService key={`d${o.id}${o.inService}`} o={o} onSet={inService} />,
-            <Num key="c" v={o.cost} dp={0} />,
+            o.cost == null ? <span key="c" style={{ color: 'var(--ds-text-2)' }} title="Its source gives no implementation cost: left out of the budget choice and NPV; its carbon is counted">not given</span> : <Num key="c" v={o.cost} dp={0} />,
             <span key="s2"><Num v={o.savesPerYear} dp={2} trace={o.lines.map((l: any) => `${l.words}: ${l.quantity != null ? `${Number(l.quantity).toLocaleString('en-US')} ${l.unit}, ` : ''}$${Number(l.saved).toLocaleString('en-US')} ${l.code === 'R6' ? 'once' : 'a year'} (${l.method})`).join('; ')} />{o.oneTime != null && <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>plus <Num v={o.oneTime} unit="$" dp={0} /> once (one-time revenue or avoided cost)</span>}</span>,
             <Num key="t" v={t(o.avoidsKgPerYear)} dp={3} trace={o.lines.map((l: any) => l.trace).join('; ')} />,
             o.effect.site ? <span key="es"><Num v={t(o.effect.site.before)} dp={3} /> to <Num v={t(o.effect.site.after)} dp={3} trace={`${o.effect.site.year}: ${grouped(o.effect.site.before, 3)} kg less this cut, a whole year at the site's factor: ${grouped(o.effect.site.after, 3)} kg`} /></span> : 'no site year',
             o.effect.forecast ? <span key="ef"><Num v={t(o.effect.forecast.before)} dp={3} /> to <Num v={t(o.effect.forecast.after)} dp={3} trace={`${o.effect.forecast.year}: ${grouped(o.effect.forecast.before, 3)} kg less this cut from ${o.inService ?? '1 January (no date given)'}: ${grouped(o.effect.forecast.after, 3)} kg`} /></span> : 'no forecast',
             o.effect.product.length ? <span key="ep">{o.effect.product.map((p: any) => p.perUnit
-              ? <span key={p.product} style={{ display: 'block' }}>{p.product}: <Num v={p.perUnit.before} dp={6} /> to <Num v={p.perUnit.after} dp={6} trace={`${p.year}: its share of the site less ${Number(p.kg).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg of this cut, over ${Number(p.units).toLocaleString('en-US')} ${p.unitWords}: ${grouped(p.perUnit.drop, 6)} kg less a ${p.unit}`} /> kg per {p.unitWords} (<Num v={p.perUnit.drop} dp={6} /> less)</span>
+              ? <span key={p.product} style={{ display: 'block' }}>{p.product}: <Num v={p.perUnit.before} dp={6} /> to <Num v={p.perUnit.after} dp={6} trace={`${p.year}: its share of the site less ${Number(p.kg).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg of this cut, over ${Number(p.units).toLocaleString('en-US')} ${p.unitWords}: ${grouped(p.perUnit.drop, 6)} kg less a ${oneUnit(p.unit)}`} /> kg per {oneUnit(p.unit)} (<Num v={p.perUnit.drop} dp={6} /> less)</span>
               : <span key={p.product} style={{ display: 'block' }}>{p.product}, its share whole (kg): <Num v={p.whole.before} dp={3} /> to <Num v={p.whole.after} dp={3} trace={p.why} /></span>)}</span> : (data.productNote ? 'none' : 'no product yet'),
             o.row ?? o.source,
           ])}

@@ -42,7 +42,7 @@ describe('F38 the books', () => {
     expect(chart).toHaveLength(STARTING_CHART.length);
     for (const a of chart) acc[a.account_number] = a.account_id;
     expect(chart.find((a: any) => a.account_number === '5500')).toMatchObject({
-      account_name: 'Hazardous waste disposal (F006 sludge)',
+      account_name: 'Hazardous waste disposal',
       gaap_element: 'CostOfGoodsAndServicesSold',
       form_1125a_line: 5,
       cost_category: 'waste',

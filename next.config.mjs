@@ -9,6 +9,16 @@ const PLACES = JSON.parse(readFileSync(new URL('./lib/workspace/places.json', im
 const placeRedirects = PLACES.screens.flatMap((s) => s.places
   .filter((p) => p.v2 && !p.v2.includes('['))
   .map((p) => ({ source: p.v2, destination: `${s.href}/${p.slug}`, permanent: false })))
+// Parked screens (hardening plan, doc 14, R0): this version leaves them out and their code is on branch v2-parked. Each
+// address a parked place had, its /w page and its V2 screen, opens the screen it sat under, so an old link or bookmark
+// never reaches a parked screen. The V1 study screens (Products: Studies opened them) go to Products.
+const parkedRedirects = (PLACES.parked ?? []).flatMap((p) => [
+  { source: `${p.screen}/${p.slug}`, destination: p.screen, permanent: false },
+  { source: `${p.screen}/${p.slug}/:rest*`, destination: p.screen, permanent: false },
+  ...(p.v2 && !p.v2.includes('[') ? [{ source: p.v2, destination: p.screen, permanent: false }] : []),
+]).concat([
+  { source: '/project/:rest*', destination: '/w/products', permanent: false },
+])
 
 // Content Security Policy, enforced. The browser talks only to this origin
 // and Google Fonts (every third-party API is called from the server). A later step is per-request nonces via middleware so
@@ -49,7 +59,7 @@ const nextConfig = {
   },
 
   async redirects() {
-    return placeRedirects
+    return [...placeRedirects, ...parkedRedirects]
   },
 
   // Type and lint errors don't block `next build`; CI runs a tsc ratchet

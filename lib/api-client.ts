@@ -39,9 +39,28 @@ const LOGIN_REDIRECT = "/auth/login?error=session_expired"
 // "TypeError: Failed to fetch" overlay mid-redirect).
 let redirectingForAuth = false
 
-function endSessionAndRedirect(): void {
-  if (typeof window === "undefined" || redirectingForAuth) return
+/**
+ * Fault 6 (doc 14, R0): a sign-out after an hour idle used to lose the click with no word. The page the person was on
+ * and whether a change was lost are kept for the sign-in page (this tab only), which says so and goes back there.
+ */
+export const RETURN_KEY = "lcapix-return"
+export const LOST_KEY = "lcapix-lost-change"
+
+function endSessionAndRedirect(lostChange = false): void {
+  if (typeof window === "undefined") return
+  try {
+    if (lostChange) sessionStorage.setItem(LOST_KEY, "1")
+  } catch {
+    /* storage can be unavailable (private mode): the sign-in page then says only that the session ended */
+  }
+  if (redirectingForAuth) return
   redirectingForAuth = true
+  try {
+    const here = window.location.pathname + window.location.search
+    if (here.startsWith("/") && !here.startsWith("//") && !here.startsWith("/auth")) sessionStorage.setItem(RETURN_KEY, here)
+  } catch {
+    /* as above */
+  }
   clearClientSession()
   // Already on the login page: clearing is enough, and navigating again
   // would reload it in a loop.
@@ -109,7 +128,7 @@ export async function apiRequest(
 
   // Handle 401 Unauthorized - end the session and redirect to login
   if (response.status === 401 && requireAuth) {
-    endSessionAndRedirect()
+    endSessionAndRedirect(String(fetchOptions.method ?? "GET").toUpperCase() !== "GET")
     throw new ApiError(401, SESSION_EXPIRED_MESSAGE)
   }
 

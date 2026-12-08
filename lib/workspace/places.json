@@ -1,5 +1,5 @@
 {
-  "about": "Where each V2 screen lives in the new screens (plan 08 P4). Each place is a /w page carrying a V2 screen's own component (its tested code, in the /w frame), or a list that opens V2's screens. scripts/parity/ledger.mjs checks that every P4 screen of the parity ledger is carried here and every P4 route is called by a carried screen. 'ledger' marks the books' own screens: read-only when the company keeps its books in an ERP.",
+  "about": "Where each V2 screen lives in the new screens (plan 08 P4). Each place is a /w page carrying a V2 screen's own component (its tested code, in the /w frame), or a list that opens V2's screens. scripts/parity/ledger.mjs checks that every P4 screen of the parity ledger is carried here and every P4 route is called by a carried screen. 'ledger' marks the books' own screens: read-only when the company keeps its books in an ERP. 'parked' (hardening plan, doc 14, R0 2026-12-08): screens this version leaves out; their code is on branch v2-parked, and each address redirects to its screen (next.config.mjs).",
   "screens": [
     {
       "href": "/w/site",
@@ -21,20 +21,6 @@
           "from": "@/components/lcapix/books/assets-page"
         },
         {
-          "slug": "stock",
-          "label": "Stock",
-          "v2": "/books/stock",
-          "component": "StockPage",
-          "from": "@/components/lcapix/books/stock-page"
-        },
-        {
-          "slug": "costing",
-          "label": "Rates and allocation",
-          "v2": "/books/costing",
-          "component": "CostingPage",
-          "from": "@/components/lcapix/books/costing-page"
-        },
-        {
           "slug": "carbon",
           "label": "Carbon",
           "v2": "/books/carbon",
@@ -46,62 +32,17 @@
     {
       "href": "/w/products",
       "label": "Products",
-      "places": [
-        {
-          "slug": "should-cost",
-          "label": "Should-cost and margins",
-          "v2": "/books/should-cost",
-          "component": "ShouldCostPage",
-          "from": "@/components/lcapix/books/should-cost-page"
-        },
-        {
-          "slug": "studies",
-          "label": "Studies",
-          "v2": "/project/[projectId]",
-          "opens": [
-            "/project/[projectId]",
-            "/project/[projectId]/start",
-            "/project/[projectId]/cases",
-            "/project/[projectId]/case/new",
-            "/project/[projectId]/case/[caseId]",
-            "/project/[projectId]/import",
-            "/project/[projectId]/analytics",
-            "/project/[projectId]/comparison",
-            "/project/[projectId]/comparisons",
-            "/project/[projectId]/comparisons/[comparisonId]",
-            "/project/[projectId]/people"
-          ],
-          "component": "StudiesPage",
-          "from": "@/components/lcapix/workspace/studies-page"
-        }
-      ]
+      "places": []
     },
     {
       "href": "/w/plan",
       "label": "Plan",
-      "places": [
-        {
-          "slug": "projects",
-          "label": "Projects and budgets",
-          "v2": "/books/projects",
-          "component": "ProjectsPage",
-          "from": "@/components/lcapix/books/projects-page"
-        }
-      ]
+      "places": []
     },
     {
       "href": "/w/forecast",
       "label": "Forecast",
-      "places": [
-        {
-          "slug": "by-month",
-          "label": "By month and account",
-          "v2": "/books/forecast",
-          "component": "ForecastPage",
-          "from": "@/components/lcapix/books/forecast-page",
-          "books": true
-        }
-      ]
+      "places": []
     },
     {
       "href": "/w/records",
@@ -133,24 +74,6 @@
           "books": true
         },
         {
-          "slug": "bank",
-          "label": "Bank",
-          "v2": "/books/bank",
-          "component": "BankPage",
-          "from": "@/components/lcapix/books/bank-page",
-          "ledger": true,
-          "books": true
-        },
-        {
-          "slug": "ledger",
-          "label": "Ledger",
-          "v2": "/books/ledger",
-          "component": "LedgerPage",
-          "from": "@/components/lcapix/books/ledger-page",
-          "ledger": true,
-          "books": true
-        },
-        {
           "slug": "jobs",
           "label": "Jobs",
           "v2": "/books/jobs",
@@ -163,15 +86,6 @@
           "v2": "/books/readiness",
           "component": "ReadinessPage",
           "from": "@/components/lcapix/books/readiness-page"
-        },
-        {
-          "slug": "history",
-          "label": "Months and history",
-          "v2": "/books/history",
-          "component": "HistoryPage",
-          "from": "@/components/lcapix/books/history-page",
-          "ledger": true,
-          "books": true
         }
       ]
     },
@@ -180,27 +94,11 @@
       "label": "Reports",
       "places": [
         {
-          "slug": "statements",
-          "label": "Statements",
-          "v2": "/books/statements",
-          "component": "StatementsPage",
-          "from": "@/components/lcapix/books/statements-page",
-          "books": true
-        },
-        {
           "slug": "checks",
           "label": "Year-end and exports",
           "v2": "/books/outputs",
           "component": "OutputsPage",
           "from": "@/components/lcapix/books/outputs-page"
-        },
-        {
-          "slug": "studies",
-          "label": "Study reports",
-          "v2": "/reports",
-          "component": "ReportsPage",
-          "from": "@/components/lcapix/reports/reports-page",
-          "suspense": true
         }
       ]
     },
@@ -233,40 +131,6 @@
       "label": "Settings",
       "places": [
         {
-          "slug": "books",
-          "label": "The books",
-          "v2": "/books",
-          "component": "BooksOverview",
-          "from": "@/components/lcapix/books/books-overview",
-          "books": true
-        },
-        {
-          "slug": "getting-started",
-          "label": "Getting started",
-          "v2": "/books/onboarding",
-          "component": "OnboardingPage",
-          "from": "@/components/lcapix/books/onboarding-page",
-          "books": true
-        },
-        {
-          "slug": "accounts",
-          "label": "Chart of accounts",
-          "v2": "/books/accounts",
-          "component": "AccountsPage",
-          "from": "@/components/lcapix/books/accounts-page",
-          "ledger": true,
-          "books": true
-        },
-        {
-          "slug": "opening",
-          "label": "Opening balances",
-          "v2": "/books/opening",
-          "component": "OpeningPage",
-          "from": "@/components/lcapix/books/opening-page",
-          "ledger": true,
-          "books": true
-        },
-        {
           "slug": "people",
           "label": "People and roles",
           "v2": "/books/people",
@@ -274,6 +138,111 @@
           "from": "@/components/lcapix/books/people-page"
         }
       ]
+    }
+  ],
+  "parked": [
+    {
+      "screen": "/w/site",
+      "slug": "stock",
+      "label": "Stock",
+      "v2": "/books/stock"
+    },
+    {
+      "screen": "/w/site",
+      "slug": "costing",
+      "label": "Rates and allocation",
+      "v2": "/books/costing"
+    },
+    {
+      "screen": "/w/products",
+      "slug": "should-cost",
+      "label": "Should-cost and margins",
+      "v2": "/books/should-cost"
+    },
+    {
+      "screen": "/w/products",
+      "slug": "studies",
+      "label": "Studies",
+      "v2": "/project/[projectId]",
+      "opens": [
+        "/project/[projectId]",
+        "/project/[projectId]/start",
+        "/project/[projectId]/cases",
+        "/project/[projectId]/case/new",
+        "/project/[projectId]/case/[caseId]",
+        "/project/[projectId]/import",
+        "/project/[projectId]/analytics",
+        "/project/[projectId]/comparison",
+        "/project/[projectId]/comparisons",
+        "/project/[projectId]/comparisons/[comparisonId]",
+        "/project/[projectId]/people"
+      ]
+    },
+    {
+      "screen": "/w/plan",
+      "slug": "projects",
+      "label": "Projects and budgets",
+      "v2": "/books/projects"
+    },
+    {
+      "screen": "/w/forecast",
+      "slug": "by-month",
+      "label": "By month and account",
+      "v2": "/books/forecast"
+    },
+    {
+      "screen": "/w/records",
+      "slug": "bank",
+      "label": "Bank",
+      "v2": "/books/bank"
+    },
+    {
+      "screen": "/w/records",
+      "slug": "ledger",
+      "label": "Ledger",
+      "v2": "/books/ledger"
+    },
+    {
+      "screen": "/w/records",
+      "slug": "history",
+      "label": "Months and history",
+      "v2": "/books/history"
+    },
+    {
+      "screen": "/w/reports",
+      "slug": "statements",
+      "label": "Statements",
+      "v2": "/books/statements"
+    },
+    {
+      "screen": "/w/reports",
+      "slug": "studies",
+      "label": "Study reports",
+      "v2": "/reports"
+    },
+    {
+      "screen": "/w/settings",
+      "slug": "books",
+      "label": "The books",
+      "v2": "/books"
+    },
+    {
+      "screen": "/w/settings",
+      "slug": "getting-started",
+      "label": "Getting started",
+      "v2": "/books/onboarding"
+    },
+    {
+      "screen": "/w/settings",
+      "slug": "accounts",
+      "label": "Chart of accounts",
+      "v2": "/books/accounts"
+    },
+    {
+      "screen": "/w/settings",
+      "slug": "opening",
+      "label": "Opening balances",
+      "v2": "/books/opening"
     }
   ]
 }

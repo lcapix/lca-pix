@@ -73,8 +73,8 @@ function Peers({ peers, share }: { peers: any; share: string | null }) {
     const rows = peers.metrics.filter((m: any) => m.value != null && METRIC[m.metric]).flatMap((m: any) => {
       const g = m.beside.find((b: any) => b.plants > 0 && b.median != null)
       if (!g) return []
-      const fmt = (v: any) => (METRIC[m.metric].pct ? <Num v={(Number(v) * 100).toFixed(METRIC[m.metric].dp)} unit="%" dp={METRIC[m.metric].dp} /> : <Num v={v} unit={METRIC[m.metric].unit} dp={METRIC[m.metric].dp} />)
-      return [[METRIC[m.metric].label, fmt(m.value), fmt(g.median), `${g.plants.toLocaleString('en-US')} plants, ${g.group}`, g.where ?? '']]
+      const fmt = (v: any, trace?: string) => (METRIC[m.metric].pct ? <Num v={(Number(v) * 100).toFixed(METRIC[m.metric].dp)} unit="%" dp={METRIC[m.metric].dp} trace={trace} /> : <Num v={v} unit={METRIC[m.metric].unit} dp={METRIC[m.metric].dp} trace={trace} />)
+      return [[METRIC[m.metric].label, fmt(m.value, m.from), fmt(g.median), `${g.plants.toLocaleString('en-US')} plants, ${g.group}`, g.where ?? '']]
     })
     if (!rows.length) return null
     return (

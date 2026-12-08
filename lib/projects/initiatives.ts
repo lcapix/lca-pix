@@ -506,7 +506,11 @@ export async function loadItac(conn: Conn, orgId: number, userId: number, b: z.i
     if (r.costCents !== null && !capital.plus(other).equals(money(r.costCents)!.div(100))) {
       throw new BooksError(`${r.superId}: capital and other (${toDb(capital.plus(other), 2)}) do not add to its cost (${toDb(money(r.costCents)!.div(100), 2)}).`)
     }
-    await addBudget(conn, orgId, userId, initiativeId, { capital: toDb(capital, 2)!, other: toDb(other, 2)!, source: `DOE ITAC ${r.superId}: implementation cost, capital and other` })
+    // A recommendation that states no cost at all (no total, no capital, no other) gets no budget revision: its cost is
+    // not given, not zero (doc 14 R0, fault 5). Plan and the chooser read the missing revision as "no cost to weigh".
+    if (r.costCents !== null || r.capitalCents !== null || r.otherCents !== null) {
+      await addBudget(conn, orgId, userId, initiativeId, { capital: toDb(capital, 2)!, other: toDb(other, 2)!, source: `DOE ITAC ${r.superId}: implementation cost, capital and other` })
+    }
     for (const res of r.resources) {
       if (res.savedCents === null) continue
       const unit = ITAC_UNITS[res.code] ?? null
