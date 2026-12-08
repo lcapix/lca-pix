@@ -65,6 +65,7 @@ export const IDENTITY: Readonly<Record<string, string>> = {
   operating_budgets: 'budget_id',
   operating_budget_lines: 'line_id',
   volume_plans: 'plan_id',
+  production_plans: 'plan_id',
   scenarios: 'scenario_id',
   scenario_overrides: 'override_id',
   opening_balances: 'opening_id',

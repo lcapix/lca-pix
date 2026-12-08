@@ -47,6 +47,7 @@ import { fileState, lineCount, linesLoaded, WorkspaceError, withoutLines } from 
 import { importItac, superIdOf } from './itac-import'
 import { listInitiatives } from '@/lib/projects/initiatives'
 import { forecastBase } from '@/lib/forecast/base'
+import { loadProduction, savePlans } from '@/lib/forecast/production'
 import { addTypedCut, postRecommendations, setInService } from '@/lib/forecast/cuts'
 import { recordYears, siteFromBooks } from './site-books'
 import { LIBRARY_ITEMS } from './library'
@@ -1676,6 +1677,10 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
   if (['plan', 'forecast', 'reports'].includes(req.path[0])) {
     ws.forecast.base = await forecastBase(conn, orgId, { asOf: String(req.query?.asOf || today()), siteYear: ws.site.year ?? null })
   }
+  // R3: the forecast from production reads the products' drivers, the units made and planned, and the year's bills check.
+  if (['forecast', 'reports'].includes(req.path[0])) {
+    ws.forecast.production = await loadProduction(conn, orgId, ws, (x) => meta.products.get(x.id)?.itemId, String(req.query?.asOf || today()))
+  }
   const before = structuredClone(ws)
   const books: BooksHooks = {
     async facility(body) {
@@ -1727,6 +1732,9 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
     async inService(initiativeId, date) {
       await setInService(conn, orgId, initiativeId, date)
       ws.plan.initiatives = await listInitiatives(conn as any, orgId, today())
+    },
+    async plans(body) {
+      return savePlans(conn, orgId, userId, ws, body)
     },
     async post(fileId, body) {
       const known = meta.files.get(fileId)

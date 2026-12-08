@@ -15,6 +15,7 @@ import type { Peers } from './site'
 import type { SiteCharge, SiteDemand, SiteEmissions, SiteFacility, SiteRecords } from './site-books'
 import type { SiteBill } from '@/lib/checks/verdict'
 import type { ForecastBase } from '@/lib/forecast/base'
+import type { ForecastProduction } from '@/lib/forecast/production'
 
 export interface WsFile {
   id: string
@@ -114,8 +115,9 @@ export interface Workspace {
   /** Plan statuses set by people, by option id (ITAC recommendations start at their recorded status). */
   /** initiatives: V2's initiative summaries (listInitiatives), loaded each request; status: what people set, by option id. */
   plan: { status: Record<string, PlanStatus>; initiatives?: any[] }
-  /** base: what the plan and the forecast read from the books (Stage 5, lib/forecast/base.ts), loaded for their routes. */
-  forecast: { years: number; outlook: 'reference' | 'low' | 'high'; base?: ForecastBase }
+  /** base: what the plan and the forecast read from the books (Stage 5, lib/forecast/base.ts), loaded for their routes;
+   *  production: what the forecast reads to work from production (R3, lib/forecast/production.ts), loaded for its routes. */
+  forecast: { years: number; outlook: 'reference' | 'low' | 'high'; base?: ForecastBase; production?: ForecastProduction }
   /**
    * PER-1: the one reporting period, a calendar year, every screen shows. chosen: the year the person picked
    * (org_settings.reporting_year), null until they pick one; year: the one shown (chosen, else the year the bills

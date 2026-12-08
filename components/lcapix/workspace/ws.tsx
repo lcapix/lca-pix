@@ -328,10 +328,10 @@ export function Problem({ error, onClose }: { error: string | null; onClose?: ()
   )
 }
 
-export function Table({ head, rows, empty }: { head: ReactNode[]; rows: ReactNode[][]; empty?: string }) {
+export function Table({ head, rows, empty, tight }: { head: ReactNode[]; rows: ReactNode[][]; empty?: string; tight?: boolean }) {
   if (!rows.length) return <p style={{ color: 'var(--ds-text-2)', fontSize: 13 }}>{empty ?? 'Nothing yet.'}</p>
   return (
-    <div className="ds-table-wrap">
+    <div className={tight ? 'ds-table-wrap ds-table-wrap--tight' : 'ds-table-wrap'}>
       <table className="ds-table">
         <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
         <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>

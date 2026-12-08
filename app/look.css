@@ -199,6 +199,8 @@
 .ds-table th { background: var(--ds-thead); border-bottom: 1px solid var(--ds-line-strong); padding: 11px 16px; }
 .ds-table td { font-size: 14px; line-height: 20px; padding: 13px 16px; border-bottom: 1px solid var(--ds-line-soft); }
 .ds-table td .ds-num { font-size: 14px; }
+/* A wide table of figures (seven columns on Forecast): narrower side padding so it fits its card. */
+.ds-table-wrap--tight .ds-table th, .ds-table-wrap--tight .ds-table td { padding-left: 10px; padding-right: 10px; }
 
 /* ── Callouts, buttons (16, 27) ────────────────────────────────────────── */
 .ds-callout { background: var(--ds-note-bg); border-color: var(--ds-warn-line); border-radius: 12px; padding: 14px 16px; font-size: 14px; line-height: 20px; }

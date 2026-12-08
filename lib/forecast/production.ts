@@ -1,0 +1,222 @@
+/**
+ * R3 (doc 14): what the forecast reads to work from production, loaded for its routes (lib/workspace/sql.ts), typed:
+ *   - each product: what one of it costs and emits by its own routing and parts (the engine as of today, without its
+ *     share of the site), the resources its steps take from their places per one made (R2's drivers), its rates, the
+ *     units made in the reporting year (the production records, counted in pieces its figures multiply), and its
+ *     planned units by calendar year (production_plans, migrate-286);
+ *   - what else was made in the reporting year that is no product here (it shares the base load too, held at that year);
+ *   - the reporting year's bills at the site per carrier (what they read, cost and emit) and what the steps carried of
+ *     them, as the shares run works them (workShares): the base load is the one less the other.
+ * Nothing is rounded here; lib/workspace/forecast.ts works the years.
+ */
+import Decimal from 'decimal.js'
+import type { PoolConnection } from '@/lib/db'
+import { evaluate, ModelError } from '@/lib/model/engine'
+import type { FactorValue, Item, Model, Source } from '@/lib/model/types'
+import { placesOf, carryOf } from '@/lib/plant/carry'
+import { rateLoads, stepLoads } from '@/lib/plant/loads'
+import { countsAs, workShares } from '@/lib/workspace/shares'
+import { WorkspaceError } from '@/lib/workspace/files'
+import { productVerdict } from '@/lib/checks/verdict'
+import type { Product, Workspace } from '@/lib/workspace/types'
+
+type Conn = PoolConnection
+// The books' own arithmetic (lib/exact-money.ts): forty digits, half up.
+const X = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_HALF_UP, toExpNeg: -30, toExpPos: 30 })
+const D = (x: Decimal.Value) => new X(x.toString())
+async function q(conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> {
+  const [r] = await conn.query(sql, params)
+  return r as any[]
+}
+
+/** A year's plan for a product, as kept (production_plans' current row). */
+export interface PlanRow { year: number; quantity: string; unit: string; source: Source; note: string | null; by: string | null; at: string }
+
+/** A resource a product's steps take from a place, per one made. */
+export interface ProductionLoad {
+  placeId: string; place: string; driverId: string; label: string; item: Item; unit: string
+  /** Per one made, unrounded. */
+  perOne: string
+  /** The driver as set on the map: how much per its basis. */
+  basis: 'hour' | 'piece' | 'year'; perBasis: string | null
+  /** The bills' service it is (electricity, naturalGas); null when no bill meters it. */
+  service: string | null
+}
+
+export interface ProductionProduct {
+  id: string; name: string
+  /** The product's item row (production_plans.item_id). */
+  row: number
+  /** The unit its recipe makes it in. */
+  unit: string
+  /** Per one made, by its own routing and parts (no share of the site); null when it cannot be worked out (why). */
+  own: { cost: string; kg: string } | null
+  /** What its own cost counts when that is not every input (the product page's words), else null. */
+  costCovers: string | null
+  why: string | null
+  loads: ProductionLoad[]
+  /** Its rates per one made (money, no impact). */
+  rates: Array<{ place: string; label: string; unit: string; perOne: string; costPerOne: string | null }>
+  /** Units made in the reporting year, in pieces its figures multiply; null when none are in the records. */
+  made: string | null
+  /** Units made in a unit its figures cannot multiply (left out, said why). */
+  madeIn: string[]
+  plans: PlanRow[]
+}
+
+/** One carrier the reporting year's bills meter at the site, and what the steps carried of it. */
+export interface ProductionCarrier {
+  service: string
+  unit: string | null
+  /** Bills in more than one unit: their quantity cannot be added. A quantity of null with this false: the bills give none. */
+  mixedUnits: boolean
+  metered: { quantity: string | null; cost: string; kg: string }
+  carried: { quantity: string; cost: string; kg: string }
+  /** Of what the steps did not carry, the places' per-year drivers (the standing load); the rest no driver explains. */
+  standing: { quantity: string; cost: string; kg: string; labels: string[] }
+}
+
+export interface ForecastProduction {
+  /** The reporting year: units made and the base load are read from it. */
+  year: number | null
+  asOf: string
+  grid?: FactorValue
+  products: ProductionProduct[]
+  /** Made in the reporting year but no product here: counted in the base load's sharing, held at that year. */
+  others: Array<{ name: string; quantity: string; unit: string | null }>
+  /** The reporting year's bills at the site, per carrier; empty when that year has none (or no production records). */
+  carriers: ProductionCarrier[]
+}
+
+const latest = (p: Product): Model => p.versions[p.versions.length - 1].model
+const who = (col: string) => `(SELECT coalesce(nullif(btrim(a.full_name), ''), a.username) FROM account a WHERE a.id = ${col})`
+
+/** The current plans, by product row. */
+async function plansOf(conn: Conn, orgId: number): Promise<Map<number, PlanRow[]>> {
+  const rows = await q(conn, `SELECT p.*, ${who('p.added_by')} AS added_name FROM production_plans p WHERE p.org_id = ? AND p.ended_at IS NULL ORDER BY p.item_id, p.plan_year`, [orgId])
+  const out = new Map<number, PlanRow[]>()
+  for (const r of rows) {
+    const list = out.get(Number(r.item_id)) ?? out.set(Number(r.item_id), []).get(Number(r.item_id))!
+    list.push({ year: Number(r.plan_year), quantity: D(r.quantity).toFixed(), unit: String(r.unit), source: { label: String(r.source), kind: r.source_kind }, note: r.note ?? null, by: r.added_name ?? null, at: new Date(r.added_at).toISOString() })
+  }
+  return out
+}
+
+export async function loadProduction(conn: Conn, orgId: number, ws: Workspace, rowOf: (p: Product) => number | undefined, asOf: string): Promise<ForecastProduction | undefined> {
+  const places = placesOf(ws.products)
+  // A plant with no drivers on its map carries nothing: its forecast stays from the bills.
+  if (!Object.values(places).some((x) => x.drivers.length)) return undefined
+  const year = ws.period?.year ?? null
+  const plans = await plansOf(conn, orgId)
+  const jobs = year == null ? [] : await q(conn, `SELECT item_id, made_name, quantity, unit FROM jobs WHERE org_id = ? AND made_name IS NOT NULL AND quantity IS NOT NULL AND opened_on BETWEEN ?::date AND ?::date ORDER BY job_id`, [orgId, `${year}-01-01`, `${year}-12-31`])
+  let grid: Model['grid'] | undefined
+  const products: ProductionProduct[] = []
+  const rows = new Set<number>()
+  for (const p of ws.products) {
+    const row = rowOf(p)
+    if (row == null || !p.versions.length) continue
+    rows.add(row)
+    const model = latest(p)
+    grid = grid ?? model.grid
+    const recipe = model.items[p.itemId]?.recipeId ? model.recipes[model.items[p.itemId].recipeId!] : undefined
+    const unit = recipe?.unit ?? 'piece'
+    let own: ProductionProduct['own'] = null, costCovers: string | null = null, why: string | null = null, loads: ProductionLoad[] = [], rates: ProductionProduct['rates'] = []
+    try {
+      const res = evaluate(model, p.itemId, { asOf })
+      own = { cost: res.cost, kg: res.kg }
+      costCovers = productVerdict(res, model, p.name, null).covers.cost
+      loads = stepLoads(model, res).map((l) => {
+        const d = model.places?.[l.placeId]?.drivers.find((x) => x.id === l.driverId)
+        return { placeId: l.placeId, place: model.places?.[l.placeId]?.name ?? l.placeId, driverId: l.driverId, label: l.label, item: l.item, unit: l.unit, perOne: l.perOne.toFixed(), basis: d?.basis ?? 'hour', perBasis: d?.quantity ?? null, service: l.service }
+      })
+      rates = rateLoads(model, res).map((r) => ({ place: model.places?.[r.placeId]?.name ?? r.placeId, label: r.label, unit: r.unit, perOne: r.perOne.toFixed(), costPerOne: r.costPerOne?.toFixed() ?? null }))
+    } catch (e) {
+      if (!(e instanceof ModelError)) throw e
+      why = e.message
+    }
+    let made: InstanceType<typeof X> | null = null
+    const madeIn = new Set<string>()
+    for (const j of jobs) {
+      if (j.item_id == null || Number(j.item_id) !== row) continue
+      if (countsAs(j.unit == null ? null : String(j.unit), unit)) made = (made ?? D(0)).plus(j.quantity)
+      else madeIn.add(j.unit == null ? 'no unit' : String(j.unit))
+    }
+    products.push({ id: p.id, name: p.name, row, unit, own, costCovers, why, loads, rates, made: made?.toFixed() ?? null, madeIn: [...madeIn], plans: plans.get(row) ?? [] })
+  }
+  const others = jobs.filter((j) => j.item_id == null || !rows.has(Number(j.item_id))).map((j) => ({ name: String(j.made_name), quantity: D(j.quantity).toFixed(), unit: j.unit == null ? null : String(j.unit) }))
+
+  // The reporting year's bills and what the steps carried of them, as the shares run works them (the site's places
+  // added up: a plant with sub-meters shares each meter's base load on its own when Stage 4 gives it line depth).
+  const carriers = new Map<string, ProductionCarrier>()
+  const carry = year == null ? undefined : carryOf(ws.products, rowOf, asOf)
+  const worked = year == null ? null : await workShares(conn, orgId, year, carry)
+  for (const pool of worked ?? []) {
+    for (const m of pool.services) {
+      const c = carriers.get(m.service) ?? carriers.set(m.service, {
+        service: m.service, unit: m.unit, mixedUnits: false,
+        metered: { quantity: '0', cost: '0', kg: '0' }, carried: { quantity: '0', cost: '0', kg: '0' }, standing: { quantity: '0', cost: '0', kg: '0', labels: [] },
+      }).get(m.service)!
+      // A second place's bills of the carrier in another unit cannot be added to the first's.
+      const sameUnit = c.unit == null || m.unit == null || c.unit.toLowerCase() === m.unit.toLowerCase()
+      c.unit = c.unit ?? m.unit
+      c.mixedUnits = c.mixedUnits || m.mixedUnits || !sameUnit
+      c.metered = {
+        quantity: c.mixedUnits || c.metered.quantity == null || m.quantity == null ? null : D(c.metered.quantity).plus(m.quantity).toFixed(),
+        cost: D(c.metered.cost).plus(m.cost).toFixed(), kg: D(c.metered.kg).plus(m.kg).toFixed(),
+      }
+      // Only what the steps carry of a carrier these bills meter is carried of them (lib/workspace/shares.ts).
+      for (const x of pool.carried.filter((r) => r.service === m.service)) {
+        c.carried = { quantity: D(c.carried.quantity).plus(x.quantity).toFixed(), cost: D(c.carried.cost).plus(x.cost ?? 0).toFixed(), kg: D(c.carried.kg).plus(x.kg ?? 0).toFixed() }
+      }
+      for (const x of pool.standing.filter((r) => r.service === m.service)) {
+        c.standing = { quantity: D(c.standing.quantity).plus(x.quantity).toFixed(), cost: D(c.standing.cost).plus(x.cost ?? 0).toFixed(), kg: D(c.standing.kg).plus(x.kg ?? 0).toFixed(), labels: [...c.standing.labels, x.label] }
+      }
+    }
+  }
+  return { year, asOf, ...(grid ? { grid } : {}), products, others, carriers: [...carriers.values()] }
+}
+
+/**
+ * A person's planned units, as one save (explicit; nothing saves on its own): each product and year a number of units,
+ * or empty to take the year's plan away (it goes back to the reporting year's units made). Where the figures come from
+ * and their kind (typed: a plan someone gave; simulated: made up to try) go with every row saved. A row that says what
+ * the current one says is left as it is; any other ends the current row and adds the next (the history).
+ */
+export async function savePlans(conn: Conn, orgId: number, userId: number, ws: Workspace, body: any): Promise<number> {
+  const list = Array.isArray(body?.plans) ? body.plans : null
+  if (!list?.length) throw new WorkspaceError('Say the units planned: a product, a year and how many')
+  const kind = String(body?.kind ?? '')
+  if (kind !== 'typed' && kind !== 'simulated') throw new WorkspaceError('Say what the figures are: a plan someone gave (typed), or made up to try (simulated)')
+  const source = String(body?.source ?? '').trim()
+  if (!source) throw new WorkspaceError('Say where the figures come from (a sales plan, a customer forecast, a figure to try)')
+  if (source.length > 255) throw new WorkspaceError('Where the figures come from is at most 255 characters')
+  const note = body?.note ? String(body.note).trim().slice(0, 500) || null : null
+  const production = ws.forecast.production
+  let changed = 0
+  for (const x of list) {
+    const p = production?.products.find((y) => y.id === String(x?.product ?? ''))
+    if (!p) throw new WorkspaceError(`No product ${String(x?.product ?? '')} to plan`)
+    const year = Number(x?.year)
+    if (!Number.isInteger(year) || year < 1990 || year > 2100) throw new WorkspaceError(`${x?.year} is not a year to plan`)
+    const raw = x?.units == null ? '' : String(x.units).replace(/,/g, '').trim()
+    let units: InstanceType<typeof X> | null = null
+    if (raw !== '') {
+      if (!/^\d+(\.\d+)?$/.test(raw)) throw new WorkspaceError(`${p.name}, ${year}: units are a number of ${p.unit} (${x.units} is not)`)
+      units = D(raw)
+    }
+    const [current] = await q(conn, `SELECT plan_id, quantity, source, source_kind, note FROM production_plans WHERE org_id = ? AND item_id = ? AND plan_year = ? AND ended_at IS NULL`, [orgId, p.row, year])
+    if (units == null) {
+      if (current) { await conn.query(`UPDATE production_plans SET ended_at = now(), ended_by = ? WHERE org_id = ? AND plan_id = ?`, [userId, orgId, current.plan_id]); changed++ }
+      continue
+    }
+    if (current && D(current.quantity).eq(units) && current.source === source && current.source_kind === kind && (current.note ?? null) === note) continue
+    if (current) await conn.query(`UPDATE production_plans SET ended_at = now(), ended_by = ? WHERE org_id = ? AND plan_id = ?`, [userId, orgId, current.plan_id])
+    await conn.query(`INSERT INTO production_plans (org_id, item_id, plan_year, quantity, unit, source, source_kind, note, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [orgId, p.row, year, units.toFixed(), p.unit.slice(0, 20), source, kind, note, userId])
+    changed++
+  }
+  if (production) {
+    const plans = await plansOf(conn, orgId)
+    for (const p of production.products) p.plans = plans.get(p.row) ?? []
+  }
+  return changed
+}

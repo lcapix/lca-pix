@@ -215,7 +215,7 @@ export interface CarryInput {
 export interface Metered { service: string; unit: string | null; quantity: Decimal | null; mixedUnits: boolean; cost: Decimal; kg: Decimal }
 
 /** Units made counted in pieces the product's per-one figures can multiply: a count unit, or the recipe's own unit. */
-function countsAs(jobUnit: string | null, recipeUnit: string | null): boolean {
+export function countsAs(jobUnit: string | null, recipeUnit: string | null): boolean {
   if (jobUnit == null) return false
   if (recipeUnit && recipeUnit.trim().toLowerCase() === jobUnit.trim().toLowerCase()) return true
   return isPiece(jobUnit) && (recipeUnit == null || isPiece(recipeUnit))

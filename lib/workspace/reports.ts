@@ -520,7 +520,9 @@ export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
   const plan = safe(() => planAnswer(ws))
   out.push({ id: 'plan', title: 'Plan: changes, cost and savings', about: 'Every option with its status, payback, carbon and the budget choice', formats: ['json', 'csv'], ready: !!plan && plan.options.length > 0, needs: plan && plan.options.length ? [] : ['a change to plan (add one under Plan, Projects, or drop an energy assessment on Records for its recommendations)'] })
   const fc = safe(() => forecastAnswer(ws))
-  out.push({ id: 'forecast', title: 'Forecast: the coming years', about: 'Cost and carbon by year, with and without the chosen plan', formats: ['json', 'csv'], ready: !!fc, needs: fc ? [] : ['the site\'s utility bills in the books'] })
+  // R3: a forecast from production with no units in any year (no bills, nothing planned) has nothing to report yet.
+  const fcReady = !!fc && (fc.mode !== 'production' || fc.production.anyUnits)
+  out.push({ id: 'forecast', title: 'Forecast: the coming years', about: 'Cost and carbon by year, with and without the chosen plan', formats: ['json', 'csv'], ready: fcReady, needs: fcReady ? [] : fc ? ['the units each product is planned to make (on Forecast)'] : ['the site\'s utility bills in the books'] })
   return out
 }
 function safe<T>(f: () => T): T | null { try { return f() } catch (e) { if (e instanceof WorkspaceError) return null; throw e } }

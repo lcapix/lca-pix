@@ -11,29 +11,11 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import Decimal from 'decimal.js'
 import { describe, expect, it } from 'vitest'
-import { company, query, request, type Company } from './support'
-import type { ApiResponse } from '@/lib/workspace/api'
+import { company, query, request } from './support'
 import { withBooks } from '@/lib/ledger/books'
-import { afterPlantEdit, mapState } from '@/lib/agent/plant-map'
-import { addPlace, setDriver } from '@/lib/plant/edit'
-import { loadWorkspace } from '@/lib/workspace/sql'
-
-const CORPUS = process.env.ANSWERS_CORPUS_DIR ?? path.resolve(process.cwd(), '..', 'corpus')
-const DIR = path.join(CORPUS, 'base-plant-cc0015')
-const ok = (res: ApiResponse) => { expect(res.status, JSON.stringify(res.json)).toBe(200); return res.json as any }
-const call = (ctx: Company, method: 'GET' | 'POST', p: string, body?: unknown) => request(ctx, { method, path: p.split('/').filter(Boolean), body })
-const drop = async (ctx: Company, name: string) => ok(await request(ctx, { method: 'POST', path: ['files'], file: { buf: readFileSync(path.join(DIR, name)), name } }))
-
-/** One map edit and the shares run after it, in one transaction, as the plant map's route makes it. */
-const onMap = <T,>(ctx: Company, fn: (conn: any, library: any) => Promise<T>) => withBooks(ctx.userId, ctx.orgId, async (conn) => {
-  const out = await fn(conn, (await loadWorkspace(conn, ctx.orgId)).ws.library)
-  await afterPlantEdit(conn, ctx.orgId, ctx.userId)
-  return out
-})
-
-const P1 = 'Aerospace filtration, product 1'
-const P2 = 'Aerospace filtration, product 2'
-const SIM = 'SIMULATED (doc 14 D1): no public record gives the routing; set for the R2 base plant, answer set r2-plant'
+import { mapState } from '@/lib/agent/plant-map'
+import { setDriver } from '@/lib/plant/edit'
+import { buildCC0015, call, CORPUS, ok, onMap, P1, P2 } from './cc0015'
 
 // The hand work (r2-hand.out.txt), per piece and for the year.
 const HAND = {
@@ -52,76 +34,15 @@ describe('R2 gate: the base plant CC0015 on the map from empty', () => {
   it('builds the plant and two products; cost, impact and the bills check match the hand work', { timeout: 300_000 }, async () => {
     const ctx = await company('R2 base plant CC0015')
 
-    // 1. The record: energy (posted as the year's bills) and the simulated production log.
-    for (const f of ['CC0015-energy-records.xlsx', 'CC0015-production-simulated.xlsx']) await drop(ctx, f)
-    let files = ok(await call(ctx, 'GET', '/files')).files as any[]
-    for (const f of files) {
-      const one = ok(await call(ctx, 'GET', `/files/${f.id}`))
-      if (one.result.asked.length) ok(await call(ctx, 'POST', `/files/${f.id}/answers`, { answers: Object.fromEntries(one.result.asked.map((q: any) => [q.code, q.proposed])) }))
-    }
-    files = ok(await call(ctx, 'GET', '/files')).files as any[]
-    const energy = files.find((f) => f.name.startsWith('CC0015-energy-records.xlsx'))
-    expect(energy, JSON.stringify(files.map((f) => f.name))).toBeTruthy()
-    ok(await call(ctx, 'POST', `/files/${energy.id}/post`, { vendor: 'Utility (the ITAC record does not name it)' }))
-    // NC (ITAC ASSESS row 2561, STATE): SERC Virginia/Carolina covers most of the state (inferred: the record gives no ZIP).
-    ok(await call(ctx, 'POST', '/site/facility', { region_code: 'SRVC' }))
-
-    // 2. The Library: prices from the record, natural gas with EPA's factor, three materials from the catalogue.
-    ok(await call(ctx, 'POST', '/library/price', { itemId: 'electricity', value: '0.0727', perUnit: 'kWh', source: 'CC0015 FY2023 record: $140,048.17 / 1,925,687 kWh' }))
-    const gasItem = ok(await call(ctx, 'POST', '/library/items', { name: 'Natural gas', category: 'energy' })).item
-    ok(await call(ctx, 'POST', '/library/price', { itemId: gasItem.id, value: '12.26', perUnit: 'MMBtu', source: 'CC0015 FY2023 record: $102,130 / 8,327 MMBtu' }))
-    ok(await call(ctx, 'POST', '/library/cited-factor', { itemId: gasItem.id, value: '53.1143', perUnit: 'MMBtu', source: 'EPA GHG Emission Factors Hub, Jan 2025, Table 1 natural gas, AR6', year: '2025', geography: 'US', kind: 'secondary' }))
-    const material = async (name: string, category: string, words: string, dataset: string) => {
-      const item = ok(await call(ctx, 'POST', '/library/items', { name, category })).item
-      const found = ok(await request(ctx, { method: 'GET', path: ['library', 'catalogue'], query: { q: words } })).datasets as any[]
-      const d = found.find((x) => x.name === dataset)
-      expect(d, `${dataset} in ${JSON.stringify(found.map((x) => x.name))}`).toBeTruthy()
-      ok(await call(ctx, 'POST', '/library/dataset', { itemId: item.id, datasetId: d.id }))
-      return item.id as string
-    }
-    const al = await material('Aluminium frame stock', 'material', 'aluminum ingot', 'Aluminum ingot; production mix; at plant')
-    const ss = await material('Stainless 304 mesh stock', 'material', 'stainless 304', 'Steel; stainless 304; flat rolled coil')
-    const box = await material('Corrugated box', 'packaging', 'corrugated product', 'Corrugated product; average production; at mill')
-
-    // 3. The map: the line, its two operations, their drivers; the site's standing load.
-    const ids = await onMap(ctx, async (conn) => {
-      const line = await addPlace(conn, ctx.orgId, ctx.userId, { name: 'Filter line', kind: 'line', note: SIM })
-      const mach = await addPlace(conn, ctx.orgId, ctx.userId, { name: 'Machining', kind: 'operation', parentId: line, note: SIM })
-      const asm = await addPlace(conn, ctx.orgId, ctx.userId, { name: 'Assembly and test', kind: 'operation', parentId: line, note: SIM })
-      const [[site]] = await conn.query(`SELECT cost_center_id FROM cost_centers WHERE org_id = ? AND place_kind = 'site'`, [ctx.orgId])
-      return { line, mach, asm, site: Number(site.cost_center_id) }
+    // 1-4. The plant from empty (tests/journeys/cc0015.ts). The drivers show on the map before any product is built
+    // (the map reads the places themselves, not the products).
+    const { ids, p1, p2 } = await buildCC0015(ctx, async (ids) => {
+      const before = (await withBooks(ctx.userId, ctx.orgId, (conn) => mapState(conn, ctx.orgId)) as any).plant
+      const labels = (id: number) => before.places.find((x: any) => x.id === String(id)).drivers.map((x: any) => x.label).sort()
+      expect(labels(ids.mach)).toEqual(['Machine power', 'Machinist'])
+      expect(labels(ids.site)).toEqual(['Lighting', 'Space heating'])
+      expect(before.products).toEqual([])
     })
-    await onMap(ctx, async (conn, library) => {
-      const d = (place: number, o: any) => setDriver(conn, ctx.orgId, ctx.userId, place, o, library)
-      await d(ids.mach, { basis: 'hour', label: 'Machine power', itemId: 'electricity', quantity: '43.4', unit: 'kWh', source: 'SIMULATED: CC0015 FY2023 kWh x MECS 2018 NAICS 332 machine drive 51/124, over 18,240 machining hours', sourceKind: 'simulated' })
-      await d(ids.mach, { basis: 'hour', label: 'Machinist', amount: '26.38', currency: 'USD', source: 'BLS OEWS May 2025, North Carolina, machinists (51-4041), mean hourly', sourceKind: 'published', sourceYear: 2025 })
-      await d(ids.asm, { basis: 'hour', label: 'Assembler', amount: '20.71', currency: 'USD', source: 'BLS OEWS May 2025, North Carolina, assemblers and fabricators (51-2090), mean hourly', sourceKind: 'published', sourceYear: 2025 })
-      await d(ids.site, { basis: 'year', label: 'Lighting', itemId: 'electricity', quantity: '201887', unit: 'kWh', source: 'SIMULATED: CC0015 FY2023 kWh x MECS 2018 NAICS 332 lighting 13/124', sourceKind: 'simulated' })
-      await d(ids.site, { basis: 'year', label: 'Space heating', itemId: gasItem.id, quantity: '2081.75', unit: 'MMBtu', source: 'SIMULATED: CC0015 FY2023 MMBtu x MECS 2018 NAICS 332 HVAC 31/124', sourceKind: 'simulated' })
-    })
-    // The drivers show on the map before any product is built (the map reads the places themselves, not the products).
-    const before = (await withBooks(ctx.userId, ctx.orgId, (conn) => mapState(conn, ctx.orgId)) as any).plant
-    const labels = (id: number) => before.places.find((x: any) => x.id === String(id)).drivers.map((x: any) => x.label).sort()
-    expect(labels(ids.mach)).toEqual(['Machine power', 'Machinist'])
-    expect(labels(ids.site)).toEqual(['Lighting', 'Space heating'])
-    expect(before.products).toEqual([])
-
-    // 4. Two products, each routed through the line's two operations, its parts at the first.
-    const build = async (name: string, mins: [string, string], parts: Array<[string, string]>) => {
-      const pid = ok(await call(ctx, 'POST', '/products', { from: 'blank', name })).products[0].id
-      const edit = (action: string, args: any) => call(ctx, 'POST', `/products/${pid}/edit`, { action, args })
-      ok(await edit('addOperation', { name: 'Machining', seq: 10, workCentre: 'Machining' }))
-      let d = ok(await edit('addOperation', { name: 'Assembly and test', seq: 20, workCentre: 'Assembly and test' }))
-      const ops = Object.values(d.model.recipes as Record<string, any>).flatMap((r: any) => r.operations)
-      const op = (n: string) => ops.find((o: any) => o.name === n).id
-      ok(await edit('setStepTime', { operationId: op('Machining'), quantity: mins[0], unit: 'min', perOne: true, source: SIM }))
-      ok(await edit('setStepTime', { operationId: op('Assembly and test'), quantity: mins[1], unit: 'min', perOne: true, source: SIM }))
-      for (const [itemId, kg] of parts) ok(await edit('addFromLibrary', { itemId, operationId: op('Machining'), quantity: kg, unit: 'kg' }))
-      ok(await call(ctx, 'POST', `/products/${pid}/save`, { note: 'the R2 base plant (simulated routing and parts, D1)' }))
-      return pid as string
-    }
-    const p1 = await build(P1, ['12', '20'], [[al, '0.30'], [box, '0.12']])
-    const p2 = await build(P2, ['18', '30'], [[ss, '0.40'], [box, '0.15']])
 
     // 5. The share run's own rows: what the steps carry, and the rest shared by units made.
     const [run] = await query(ctx, `SELECT bills_cost::text AS bills_cost, bills_kg::text AS bills_kg, carried_cost::text AS carried_cost, carried_kg::text AS carried_kg FROM allocation_runs WHERE org_id = ? ORDER BY run_id DESC LIMIT 1`, [ctx.orgId])

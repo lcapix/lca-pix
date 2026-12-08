@@ -4,22 +4,166 @@
 // year: each month the daily average of every bill day in that calendar month, times its days; a month no bill covers
 // is shown missing. The cuts done and the cuts accepted on Plan come off from their in-service dates; cuts can be tried
 // here without keeping them. Later years move the dollars by EIA's outlook cases.
+//
+// R3 (doc 14): when the plant's steps carry its energy (drivers on the map), the forecast is from production: each
+// product's units by year (planned here, else held at the reporting year's units made) times what one takes from its
+// places, plus the base load the drivers do not explain, held fixed. The screen names every input.
 
-import { useState } from 'react'
-import { Num, Pad, Problem, Question, Section, Table, useWs } from '@/components/lcapix/workspace/ws'
+import { useEffect, useState } from 'react'
+import { Field, Num, Pad, Problem, Question, Section, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
 
 const t = (kg: string | null | undefined) => (kg == null ? null : (Number(kg) / 1000).toFixed(3))
+const n = (x: string | number) => Number(x).toLocaleString('en-US', { maximumFractionDigits: 6 })
+
+/** The units planned of each product by year: one explicit Save, with where the figures come from and their kind. */
+function Planner({ data, onSaved }: { data: any; onSaved: () => void }) {
+  const p = data.production
+  const years: number[] = data.rows.map((r: any) => r.year)
+  const current = (id: string, y: number) => p.products.find((x: any) => x.id === id)?.plans.find((x: any) => x.year === y)?.units
+  const shown = (id: string, y: number) => { const u = current(id, y); return u == null ? '' : n(u) }
+  const initial = () => Object.fromEntries(p.products.flatMap((pr: any) => years.map((y) => [`${pr.id}|${y}`, shown(pr.id, y)])))
+  const [vals, setVals] = useState<Record<string, string>>(initial)
+  const [kind, setKind] = useState('typed')
+  const [source, setSource] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [said, setSaid] = useState<string | null>(null)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setVals(initial()), [data])
+  const clean = (v: string) => v.replace(/,/g, '').trim()
+  const edits = Object.entries(vals).filter(([k, v]) => { const [id, y] = k.split('|'); return clean(v) !== clean(current(id, Number(y)) ?? '') })
+  const save = () => {
+    setBusy(true); setError(null); setSaid(null)
+    ws.post('/forecast/plans', { plans: edits.map(([k, v]) => { const [id, y] = k.split('|'); return { product: id, year: Number(y), units: clean(v) || null } }), kind, source })
+      .then((d: any) => { setSaid(`Saved: ${d.changed} change${d.changed === 1 ? '' : 's'} to the plan.`); onSaved() })
+      .catch((e) => setError(e.message))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <Section title="Units by year" flush>
+      <p style={{ fontSize: 13 }}>
+        A year left empty is held at {p.reportingYear ?? 'the reporting year'}&apos;s units made{p.reportingYear ? '' : ' (none are in the records: plan the units)'}. Clear a year to take its plan away.
+      </p>
+      <Table
+        head={['Product', ...years.map((y) => String(y))]}
+        rows={p.products.map((pr: any) => [
+          <span key="n">{pr.name}<br /><span style={{ fontSize: 12, color: 'var(--ds-text-3)' }}>in {pr.unit}s{pr.made != null ? `; ${p.reportingYear}: ${n(pr.made)} made` : ''}</span></span>,
+          ...years.map((y) => {
+            const plan = pr.plans.find((x: any) => x.year === y)
+            return (
+              <span key={y} style={{ display: 'inline-flex', flexDirection: 'column', gap: 2 }}>
+                <input className="ds-input" style={{ width: 84 }} aria-label={`Units of ${pr.name} in ${y}`} value={vals[`${pr.id}|${y}`] ?? ''}
+                  placeholder={pr.made != null ? n(pr.made) : 'none'}
+                  onChange={(e) => setVals({ ...vals, [`${pr.id}|${y}`]: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} />
+                {/* The cell says only what kind the figure is; the source and who gave it are named under What it reads. */}
+                <span style={{ fontSize: 11, color: 'var(--ds-text-3)' }} title={plan ? `${plan.kind}: ${plan.source}${plan.by ? `, by ${plan.by}` : ''}` : undefined}>
+                  {plan ? plan.kind : pr.made != null ? 'held' : 'not planned'}
+                </span>
+              </span>
+            )
+          }),
+        ])}
+      />
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 10 }}>
+        <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
+          The figures are
+          <select className="ds-input" aria-label="The figures are" value={kind} onChange={(e) => setKind(e.target.value)}>
+            <option value="typed">a plan someone gave (typed)</option>
+            <option value="simulated">made up to try (simulated)</option>
+          </select>
+        </label>
+        <Field label="Where they come from" value={source} onChange={setSource} width={260} placeholder="the 2027 sales plan" />
+        <button type="button" className="ds-btn ds-btn--small" disabled={busy || !edits.length} onClick={save}>Save the plan{edits.length ? ` (${edits.length} change${edits.length === 1 ? '' : 's'})` : ''}</button>
+      </div>
+      {said && <p style={{ fontSize: 13 }} data-testid="plan-saved">{said}</p>}
+      <Problem error={error} onClose={() => setError(null)} />
+    </Section>
+  )
+}
+
+function Production({ data, wp, reload }: { data: any; wp: any; reload: () => void }) {
+  const p = data.production
+  return (
+    <>
+      {p.held && (
+        <p style={{ fontSize: 13 }} data-testid="forecast-held">
+          Of {data.year}&apos;s energy, <Num v={p.held.cost} unit="$" dp={2} /> ({p.held.percent}% of <Num v={p.held.of} unit="$" dp={2} />) is the base load: what {p.reportingYear}&apos;s bills held beyond what the steps carried. It does not move with the units; only what the drivers explain does.
+        </p>
+      )}
+      <Planner data={data} onSaved={reload} />
+      <Section title="The coming years" flush>
+        <p style={{ fontSize: 13 }}>{data.prices}.</p>
+        <Table
+          head={['Year', 'Units', 'kWh', 'MMBtu', '$ (reference)', 'High oil and gas supply', 'Low oil and gas supply', 't CO2e', ...(wp ? ['With the cuts: $', 't CO2e'] : [])]}
+          rows={data.rows.map((r: any) => [r.year, <Num key="u" v={r.units} dp={0} />, <Num key="k" v={r.kwh} dp={0} />, <Num key="m" v={r.mmbtu} dp={0} />, <Num key="c" v={r.cost.reference} dp={0} />, <Num key="l" v={r.cost.low} dp={0} />, <Num key="h" v={r.cost.high} dp={0} />, <Num key="t" v={r.carbonT} dp={3} />,
+            ...(wp ? [<Num key="wc" v={r.withPlan?.cost} dp={0} />, <Num key="wt" v={t(r.withPlan?.kg)} dp={3} />] : [])])}
+        />
+      </Section>
+      <Section title="Each product, a piece" flush>
+        <p style={{ fontSize: 13 }}>Its own routing and parts, plus the base load over the year&apos;s units (before the plan&apos;s cuts, which come off the site).</p>
+        <Table
+          head={['Year', 'Product', 'Units', 'From', '$ a piece', 'kg CO2e a piece']}
+          rows={p.years.flatMap((y: any) => y.products.map((x: any) => [y.year, x.name, <Num key="u" v={x.units} dp={0} />, x.from, <Num key="c" v={x.cost} unit="$" dp={6} />, <Num key="k" v={x.kg} dp={6} />]))}
+          empty="No product has units in these years: plan them above."
+        />
+      </Section>
+      <Section title="What the products come to" flush>
+        <p style={{ fontSize: 13 }}>Units x each a piece: the energy (as in the coming years, before cuts; the base load is part of it), the rates (people&apos;s time) and the rest (parts and other inputs).</p>
+        <Table
+          tight
+          head={['Year', 'All of it', 'Energy', 'Base load', 'Rates', 'Parts, other', 't CO2e']}
+          rows={p.years.map((y: any) => [y.year, <Num key="a" v={y.all.cost} unit="$" dp={2} />, <Num key="e" v={y.all.energy} unit="$" dp={2} />, <Num key="b" v={y.all.base} unit="$" dp={2} />, <Num key="r" v={y.all.rates} unit="$" dp={2} />, <Num key="p" v={y.all.rest} unit="$" dp={2} />, <Num key="k" v={Number(y.all.kg) / 1000} dp={3} />])}
+        />
+        {p.products.some((x: any) => x.costCovers) && (
+          <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }} data-testid="forecast-unpriced">
+            Parts, other counts only the inputs with a price: {p.products.filter((x: any) => x.costCovers).map((x: any) => x.name).join(' and ')} {p.products.filter((x: any) => x.costCovers).length === 1 ? 'has' : 'have'} inputs with none (named under What it reads). Price them on the Library to count them.
+          </p>
+        )}
+      </Section>
+    </>
+  )
+}
+
+/** R3: every input the forecast from production reads, named. */
+function Inputs({ data }: { data: any }) {
+  const p = data.production
+  return (
+    <div className="ds-card ds-card-pad" style={{ fontSize: 13 }} data-testid="forecast-inputs">
+      <strong>What it reads</strong>
+      {p.products.map((pr: any) => (
+        <div key={pr.id} style={{ marginTop: 8 }}>
+          <div><strong>{pr.name}</strong>{pr.own ? <> : <Num v={pr.own.cost} unit="$" dp={6} /> and <Num v={pr.own.kg} dp={6} /> kg CO2e a {pr.unit} by its own routing and parts, today</> : `: not worked out (${pr.why})`}.</div>
+          <div>Units: {pr.made != null ? `${n(pr.made)} made in ${p.reportingYear} (the production records)` : `none made in the records${p.reportingYear ? ` for ${p.reportingYear}` : ''}`}{pr.plans.length ? `; planned ${pr.plans.map((x: any) => `${x.year} ${n(x.units)} (${x.kind}: ${x.source}${x.by ? `, by ${x.by}` : ''})`).join(', ')}` : ''}.</div>
+          {pr.madeIn && <div>{pr.madeIn}.</div>}
+          {pr.costCovers && <div>{pr.costCovers}.</div>}
+          {pr.drivers.map((d: string) => <div key={d}>{d}.</div>)}
+          {pr.rates.map((r: string) => <div key={r}>{r}.</div>)}
+        </div>
+      ))}
+      {p.base.map((b: any) => (
+        <div key={b.what} style={{ marginTop: 8 }} data-testid="forecast-base">
+          The base load, {b.what}: {b.quantity != null ? <><Num v={b.quantity} dp={2} unit={b.unit} />, </> : null}<Num v={b.cost} unit="$" dp={2} /> and <Num v={b.kg} dp={3} /> kg CO2e a year. {p.reportingYear}&apos;s bills {b.metered.quantity != null ? <><Num v={b.metered.quantity} dp={2} unit={b.unit} />, </> : null}<Num v={b.metered.cost} unit="$" dp={2} />, less what the steps carried {b.carried.quantity != null ? <><Num v={b.carried.quantity} dp={2} unit={b.unit} />, </> : null}<Num v={b.carried.cost} unit="$" dp={2} />{b.standing.labels.length ? <>; of it the standing load ({b.standing.labels.join(', ')}) <Num v={b.standing.quantity} dp={2} unit={b.unit} /> and what no driver explains {b.gap != null ? <Num v={b.gap} dp={2} unit={b.unit} /> : 'not known'}</> : null}. Carbon at {b.factor}.
+        </div>
+      ))}
+      {p.shared && <div style={{ marginTop: 8 }}>{p.shared}</div>}
+      {p.others.map((o: string) => <div key={o}>{o}.</div>)}
+      <div style={{ marginTop: 8 }}>Prices: {p.prices.join('; ')}. {data.prices}.</div>
+      {p.notCounted.length > 0 && <div style={{ marginTop: 8 }}>Not counted: {p.notCounted.join('; ')}.</div>}
+    </div>
+  )
+}
 
 export default function ForecastPage() {
   const plan = useWs<any>('/plan')
   const [chosen, setChosen] = useState<string[]>([])
-  const { data, error } = useWs<any>(`/forecast?chosen=${chosen.join(',')}`)
+  const { data, error, reload } = useWs<any>(`/forecast?chosen=${chosen.join(',')}`)
   if (!data) return <Pad><Problem error={error} /></Pad>
   if (data.empty) return <Question q={data.question}><span>{data.empty}</span></Question>
   const open = (plan.data?.options ?? []).filter((o: any) => o.status === 'candidate')
   const last = data.rows[data.rows.length - 1]
   const lo = Math.min(Number(last.cost.low), Number(last.cost.high)), hi = Math.max(Number(last.cost.low), Number(last.cost.high))
   const wp = data.total.withPlan
+  const production = data.mode === 'production'
   return (
     <>
       <Question q={data.question} />
@@ -29,6 +173,7 @@ export default function ForecastPage() {
           <div className="stat"><span className="stat-label">energy in {data.year}</span><Num v={data.total.cost} unit="$" dp={2} big /><span className="stat-note">by {last.year} between <Num v={lo} unit="$" dp={0} /> and <Num v={hi} unit="$" dp={0} /> (2025 dollars)</span></div>
           <div className="stat"><Num v={data.total.carbonT} unit="t CO2e" dp={3} big />{wp && <span className="stat-note">with the accepted cuts: <Num v={wp.cost} unit="$" dp={2} /> and <Num v={wp.carbonT} unit="t CO2e" dp={3} /></span>}</div>
         </div>
+        {data.notFromProduction && <p style={{ fontSize: 13 }} data-testid="forecast-not-production">From the bills, not from production: {data.notFromProduction}.</p>}
         {open.length > 0 && (
           <div className="ds-card ds-sec">
             <div className="ds-sec-head"><strong className="ds-sec-title">Try proposed cuts here (not kept; accept them on Plan to keep them):</strong></div>
@@ -41,7 +186,8 @@ export default function ForecastPage() {
             </div>
           </div>
         )}
-        {data.months && (
+        {production && <Production data={data} wp={wp} reload={reload} />}
+        {!production && data.months && (
           <Section title={`${data.year}, month by month`} flush>
             <Table
               head={['Month', 'From', 'kWh', 'MMBtu', '$', 'kg CO2e', ...(wp ? ['With the cuts: $', 'kg CO2e'] : [])]}
@@ -54,6 +200,7 @@ export default function ForecastPage() {
             />
           </Section>
         )}
+        {!production && (
         <Section title="The coming years" flush>
         <p style={{ fontSize: 13 }}>{data.prices}.</p>
         <Table
@@ -62,6 +209,7 @@ export default function ForecastPage() {
             ...(wp ? [<Num key="wc" v={r.withPlan?.cost} dp={0} />, <Num key="wt" v={t(r.withPlan?.kg)} dp={3} />] : [])])}
         />
         </Section>
+        )}
       </div>
       <div className="v2-col">
         <div className="ds-summary ds-notes">
@@ -70,6 +218,7 @@ export default function ForecastPage() {
           <p>Carbon: {data.streams.map((s: any) => `${s.what}, ${s.factor}`).join('; ')}.</p>
           {data.missing.length > 0 && <p>Missing: {data.missing.join(', ')} (no bill covers {data.missing.length === 1 ? 'it' : 'them'}); the year leaves {data.missing.length === 1 ? 'it' : 'them'} out.</p>}
         </div>
+        {production && <Inputs data={data} />}
         {(data.cuts.done.length > 0 || data.cuts.accepted.length > 0 || data.cuts.inBills.length > 0) && (
           <div className="ds-card ds-card-pad" style={{ fontSize: 13 }} data-testid="forecast-cuts">
             {data.cuts.done.length > 0 && <div>Done, taken off: {data.cuts.done.map((c: any) => `${c.name} from ${c.from} (${Number(c.kg).toLocaleString('en-US', { minimumFractionDigits: 3 })} kg in ${data.year})`).join('; ')}.</div>}

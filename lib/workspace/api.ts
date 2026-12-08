@@ -12,7 +12,7 @@ import { hotspots, howSure, primaryShare } from './insight'
 import { BILL_LOG_ROLES, readingInWords, roleWords, type ReadingWords } from '@/lib/intake/words'
 import { toTable } from '@/lib/intake/table'
 import { addFile, answerFile, fileById, fileStage, fileState, lineCount, WorkspaceError } from './files'
-import { forecastAnswer } from './forecast'
+import { forecastAnswer, productionMode } from './forecast'
 import { initiativeOf, planAnswer, setStatus } from './plan'
 import { regionWords } from '@/lib/carbon/grid-regions'
 import { attachDocumentFactor, setDensity, setMadeAt, setWeight, setCitedFactor, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, putFactor, putFactors, boughtItems } from './products'
@@ -56,6 +56,8 @@ export interface BooksHooks {
   cut(body: any): Promise<number>
   /** Stage 5: the day a cut starts saving (every planned saving of it), or none. */
   inService(initiativeId: number, date: string | null): Promise<void>
+  /** R3: the units planned of each product by year (production_plans), one explicit save; how many rows changed. */
+  plans(body: any): Promise<number>
 }
 export interface ApiCtx { ws: Workspace; store: WorkspaceStore; orgId: number; books?: BooksHooks }
 /** file.skipIfKept: a pulled document whose exact bytes the company already keeps is answered as unchanged, not refused (ID-6). */
@@ -440,8 +442,15 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   }
   if (a === 'forecast' && GET) {
     // Stage 5: from the bills, for every company (books kept here or elsewhere); a company with no bills is told so.
+    // R3: from production when the plant's steps carry its energy.
     const chosen = (q.chosen ?? '').split(',').filter(Boolean)
     return ok(forecastAnswer(ws, { chosen, years: q.years ? Number(q.years) : undefined }) ?? { question: 'What will the coming years cost and emit?', empty: NO_FORECAST })
+  }
+  if (a === 'forecast' && b === 'plans' && POST) {
+    if (!ctx.books) return fail(400, 'a production plan is kept in the database')
+    if (!productionMode(ws).use) return fail(400, ws.forecast.production ? 'The forecast works from the bills here, so a production plan would change nothing: give the products\' steps their drivers on the map first' : 'No product here carries a driver from the map, so the forecast works from the bills')
+    const changed = await ctx.books.plans(body ?? {})
+    return ok({ changed, ...(forecastAnswer(ws) ?? {}) }, changed > 0)
   }
 
   // ── Home (HOME-1) ──
@@ -487,7 +496,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       if (!data && b === 'forecast') return fail(400, NO_FORECAST)
       if (!data) return fail(400, 'the site has no utility bills in the books yet (or no recommendations, for the plan)')
       if (q.format === 'csv') {
-        const rows = b === 'site' ? data.cost.byKind : b === 'plan' ? data.options.map((o: any) => ({ ...o, saved: undefined, kwh: o.saved.kwh, mmbtu: o.saved.mmbtu })) : data.rows.map((r: any) => ({ year: r.year, kwh: r.kwh, mmbtu: r.mmbtu, cost: r.cost.reference, costLow: r.cost.low, costHigh: r.cost.high, carbonT: r.carbonT, withPlanCost: r.withPlan?.cost ?? '', withPlanCarbonT: r.withPlan?.carbonT ?? '' }))
+        const rows = b === 'site' ? data.cost.byKind : b === 'plan' ? data.options.map((o: any) => ({ ...o, saved: undefined, kwh: o.saved.kwh, mmbtu: o.saved.mmbtu })) : data.rows.map((r: any) => ({ year: r.year, ...(r.units != null ? { units: r.units } : {}), kwh: r.kwh, mmbtu: r.mmbtu, cost: r.cost.reference, costLow: r.cost.low, costHigh: r.cost.high, carbonT: r.carbonT, withPlanCost: r.withPlan?.cost ?? '', withPlanCarbonT: r.withPlan?.carbonT ?? '' }))
         return download(tableCsv(rows), 'text/csv; charset=utf-8', `${b}.csv`)
       }
       return ok(data)
