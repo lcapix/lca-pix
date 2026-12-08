@@ -24,7 +24,7 @@ const model = (): Model => ({
   },
 })
 const ws = (): Workspace => ({
-  version: 1, company: { name: 'Test' }, files: [], library: {}, classFactors: {} as any, plan: { status: {} }, forecast: { years: 1, outlook: 'reference' }, memory: {}, site: {},
+  version: 1, company: { name: 'Test' }, files: [], library: {}, plan: { status: {} }, forecast: { years: 1, outlook: 'reference' }, memory: {}, site: {},
   products: [{ id: 'p', name: 'Paint', itemId: 'paint', versions: [{ version: 1, savedAt: '2026-12-01T00:00:00Z', note: '', model: model() }], draft: [], positions: {}, files: [], answers: {} }],
 })
 

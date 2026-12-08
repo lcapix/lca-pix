@@ -56,7 +56,7 @@ export function hotspots(res: ProductResult) {
 }
 
 /** EXP-4: what kind of figure a factor is, in plain words: primary (the supplier rule) or secondary, with year and where. */
-const SECONDARY: Record<FactorRule, string> = { supplier: '', industry: 'industry average', global: 'global average', proxy: 'spend proxy' }
+const SECONDARY: Record<FactorRule, string> = { supplier: '', industry: 'industry average', global: 'global average', proxy: 'stand-in' }
 export function factorQuality(f: FactorValue) {
   const primary = f.rule === 'supplier'
   return {

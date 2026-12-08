@@ -1,0 +1,726 @@
+{
+ "source": "EPA eGRID2023 data file, revision 2 (2025-06-12), sheet PLNT23",
+ "file": "egrid2023_data_rev2.xlsx",
+ "sha256": "895cd81dd8662406189ad8adf5a2578dcb362cdb5cff7cca81b10ee6bd2447c6",
+ "left_out": {
+  "noGeneration": 373,
+  "negative": 693,
+  "noBa": 0
+ },
+ "subregions": {
+  "AKGD": [
+   {
+    "code": "NA - AK",
+    "name": "No balancing authority - AK",
+    "mwh": 2915756,
+    "plants": 20
+   },
+   {
+    "code": "CEA",
+    "name": "Chugach Electric Assn Inc",
+    "mwh": 2183560,
+    "plants": 8
+   }
+  ],
+  "AKMS": [
+   {
+    "code": "NA - AK",
+    "name": "No balancing authority - AK",
+    "mwh": 1585193,
+    "plants": 98
+   }
+  ],
+  "AZNM": [
+   {
+    "code": "SRP",
+    "name": "Salt River Project",
+    "mwh": 69387609,
+    "plants": 29
+   },
+   {
+    "code": "NEVP",
+    "name": "Nevada Power Company",
+    "mwh": 27459162,
+    "plants": 63
+   },
+   {
+    "code": "PNM",
+    "name": "Public Service Company of New Mexico",
+    "mwh": 16936646,
+    "plants": 82
+   },
+   {
+    "code": "AZPS",
+    "name": "Arizona Public Service Company",
+    "mwh": 16182054,
+    "plants": 50
+   },
+   {
+    "code": "WALC",
+    "name": "Western Area Power Administration - Desert Southwest Region",
+    "mwh": 10834909,
+    "plants": 17
+   },
+   {
+    "code": "TEPC",
+    "name": "Tucson Electric Power Company",
+    "mwh": 10247035,
+    "plants": 42
+   },
+   {
+    "code": "EPE",
+    "name": "El Paso Electric Company",
+    "mwh": 6152483,
+    "plants": 18
+   },
+   {
+    "code": "IID",
+    "name": "Imperial Irrigation District",
+    "mwh": 6150746,
+    "plants": 55
+   },
+   {
+    "code": "GRIF",
+    "name": "Griffith Energy, LLC",
+    "mwh": 3670670,
+    "plants": 1
+   },
+   {
+    "code": "DEAA",
+    "name": "Arlington Valley, LLC - AVBA",
+    "mwh": 3496839,
+    "plants": 1
+   },
+   {
+    "code": "HGMA",
+    "name": "New Harquahala Generating Company, LLC - HGBA",
+    "mwh": 2326465,
+    "plants": 1
+   },
+   {
+    "code": "SWPP",
+    "name": "Southwest Power Pool",
+    "mwh": 2139460,
+    "plants": 1
+   },
+   {
+    "code": "WACM",
+    "name": "Western Area Power Administration - Rocky Mountain Region",
+    "mwh": 625032,
+    "plants": 5
+   }
+  ],
+  "CAMX": [
+   {
+    "code": "CISO",
+    "name": "California Independent System Operator",
+    "mwh": 188446807,
+    "plants": 1303
+   },
+   {
+    "code": "LDWP",
+    "name": "Los Angeles Department of Water and Power",
+    "mwh": 16927265,
+    "plants": 81
+   },
+   {
+    "code": "BANC",
+    "name": "Balancing Authority of Northern California",
+    "mwh": 12318908,
+    "plants": 74
+   },
+   {
+    "code": "TIDC",
+    "name": "Turlock Irrigation District",
+    "mwh": 2321125,
+    "plants": 7
+   },
+   {
+    "code": "WALC",
+    "name": "Western Area Power Administration - Desert Southwest Region",
+    "mwh": 2135122,
+    "plants": 1
+   }
+  ],
+  "ERCT": [
+   {
+    "code": "ERCO",
+    "name": "Electric Reliability Council of Texas, Inc.",
+    "mwh": 473073851,
+    "plants": 633
+   },
+   {
+    "code": "MISO",
+    "name": "Midcontinent Independent Transmission System Operator, Inc..",
+    "mwh": 3822981,
+    "plants": 4
+   },
+   {
+    "code": "SWPP",
+    "name": "Southwest Power Pool",
+    "mwh": 368946,
+    "plants": 7
+   },
+   {
+    "code": "EPE",
+    "name": "El Paso Electric Company",
+    "mwh": 4661,
+    "plants": 1
+   }
+  ],
+  "FRCC": [
+   {
+    "code": "FPL",
+    "name": "Florida Power & Light Company",
+    "mwh": 139872600,
+    "plants": 99
+   },
+   {
+    "code": "FPC",
+    "name": "Duke Energy Florida Inc",
+    "mwh": 46928419,
+    "plants": 53
+   },
+   {
+    "code": "TEC",
+    "name": "Tampa Electric Company",
+    "mwh": 22656396,
+    "plants": 38
+   },
+   {
+    "code": "FMPP",
+    "name": "Florida Municipal Power Pool",
+    "mwh": 13630172,
+    "plants": 13
+   },
+   {
+    "code": "SEC",
+    "name": "Seminole Electric Cooperative",
+    "mwh": 12632926,
+    "plants": 4
+   },
+   {
+    "code": "JEA",
+    "name": "JEA",
+    "mwh": 9817976,
+    "plants": 19
+   },
+   {
+    "code": "TAL",
+    "name": "City of Tallahassee",
+    "mwh": 3162847,
+    "plants": 5
+   },
+   {
+    "code": "GVL",
+    "name": "Gainesville Regional Utilities",
+    "mwh": 1358241,
+    "plants": 6
+   }
+  ],
+  "HIMS": [
+   {
+    "code": "NA - HI",
+    "name": "No balancing authority - HI",
+    "mwh": 2492844,
+    "plants": 30
+   },
+   {
+    "code": "HECO",
+    "name": "Hawaiian Electric Co Inc",
+    "mwh": 118769,
+    "plants": 3
+   }
+  ],
+  "HIOA": [
+   {
+    "code": "HECO",
+    "name": "Hawaiian Electric Co Inc",
+    "mwh": 6386125,
+    "plants": 27
+   },
+   {
+    "code": "NA - HI",
+    "name": "No balancing authority - HI",
+    "mwh": 160880,
+    "plants": 1
+   }
+  ],
+  "MROE": [
+   {
+    "code": "MISO",
+    "name": "Midcontinent Independent Transmission System Operator, Inc..",
+    "mwh": 24521200,
+    "plants": 110
+   }
+  ],
+  "MROW": [
+   {
+    "code": "MISO",
+    "name": "Midcontinent Independent Transmission System Operator, Inc..",
+    "mwh": 157366820,
+    "plants": 1098
+   },
+   {
+    "code": "SWPP",
+    "name": "Southwest Power Pool",
+    "mwh": 68862996,
+    "plants": 174
+   },
+   {
+    "code": "WACM",
+    "name": "Western Area Power Administration - Rocky Mountain Region",
+    "mwh": 13244119,
+    "plants": 13
+   },
+   {
+    "code": "PJM",
+    "name": "PJM Interconnection, LLC",
+    "mwh": 783617,
+    "plants": 2
+   },
+   {
+    "code": "WAUW",
+    "name": "Western Area Power Administration UGP West",
+    "mwh": 701188,
+    "plants": 1
+   }
+  ],
+  "NEWE": [
+   {
+    "code": "ISNE",
+    "name": "ISO New England Inc.",
+    "mwh": 102521577,
+    "plants": 1183
+   },
+   {
+    "code": "NBSO",
+    "name": "New Brunswick System Operator",
+    "mwh": 577183,
+    "plants": 6
+   },
+   {
+    "code": "NA",
+    "name": "No balancing authority",
+    "mwh": 55,
+    "plants": 1
+   }
+  ],
+  "NWPP": [
+   {
+    "code": "BPAT",
+    "name": "Bonneville Power Administration",
+    "mwh": 94877615,
+    "plants": 121
+   },
+   {
+    "code": "PACE",
+    "name": "PacifiCorp - East",
+    "mwh": 54847597,
+    "plants": 159
+   },
+   {
+    "code": "NWMT",
+    "name": "NorthWestern Energy (NWMT)",
+    "mwh": 17737248,
+    "plants": 47
+   },
+   {
+    "code": "PGE",
+    "name": "Portland General Electric Company",
+    "mwh": 14737284,
+    "plants": 82
+   },
+   {
+    "code": "PSEI",
+    "name": "Puget Sound Energy",
+    "mwh": 13511399,
+    "plants": 32
+   },
+   {
+    "code": "IPCO",
+    "name": "Idaho Power Company",
+    "mwh": 13417252,
+    "plants": 120
+   },
+   {
+    "code": "NEVP",
+    "name": "Nevada Power Company",
+    "mwh": 8782639,
+    "plants": 32
+   },
+   {
+    "code": "PACW",
+    "name": "PacifiCorp - West",
+    "mwh": 8618995,
+    "plants": 97
+   },
+   {
+    "code": "AVA",
+    "name": "Avista Corporation",
+    "mwh": 8155836,
+    "plants": 28
+   },
+   {
+    "code": "AVRN",
+    "name": "Avangrid Renewables LLC",
+    "mwh": 7392961,
+    "plants": 17
+   },
+   {
+    "code": "CHPD",
+    "name": "Public Utility District No. 1 of Chelan County",
+    "mwh": 7339987,
+    "plants": 3
+   },
+   {
+    "code": "SCL",
+    "name": "Seattle City Light",
+    "mwh": 4595651,
+    "plants": 8
+   },
+   {
+    "code": "GCPD",
+    "name": "Public Utility District No. 2 of Grant County, Washington",
+    "mwh": 4131457,
+    "plants": 3
+   },
+   {
+    "code": "GRID",
+    "name": "Gridforce Energy Management, LLC",
+    "mwh": 3918106,
+    "plants": 1
+   },
+   {
+    "code": "DOPD",
+    "name": "PUD No. 1 of Douglas County",
+    "mwh": 3498318,
+    "plants": 1
+   },
+   {
+    "code": "TPWR",
+    "name": "City of Tacoma, Department of Public Utilities, Light Division",
+    "mwh": 2194600,
+    "plants": 8
+   },
+   {
+    "code": "WWA",
+    "name": "NaturEner Wind Watch, LLC",
+    "mwh": 563641,
+    "plants": 1
+   },
+   {
+    "code": "GWA",
+    "name": "NaturEner Power Watch, LLC (GWA)",
+    "mwh": 456345,
+    "plants": 2
+   },
+   {
+    "code": "WAUW",
+    "name": "Western Area Power Administration UGP West",
+    "mwh": 343904,
+    "plants": 3
+   },
+   {
+    "code": "WALC",
+    "name": "Western Area Power Administration - Desert Southwest Region",
+    "mwh": 102294,
+    "plants": 1
+   },
+   {
+    "code": "WACM",
+    "name": "Western Area Power Administration - Rocky Mountain Region",
+    "mwh": 31108,
+    "plants": 6
+   }
+  ],
+  "NYCW": [
+   {
+    "code": "NYIS",
+    "name": "New York Independent System Operator",
+    "mwh": 34602426,
+    "plants": 86
+   }
+  ],
+  "NYLI": [
+   {
+    "code": "NYIS",
+    "name": "New York Independent System Operator",
+    "mwh": 9824183,
+    "plants": 61
+   }
+  ],
+  "NYUP": [
+   {
+    "code": "NYIS",
+    "name": "New York Independent System Operator",
+    "mwh": 85663307,
+    "plants": 636
+   },
+   {
+    "code": "PJM",
+    "name": "PJM Interconnection, LLC",
+    "mwh": 5002,
+    "plants": 2
+   }
+  ],
+  "PRMS": [
+   {
+    "code": "NA - PR",
+    "name": "No balancing authority - PR",
+    "mwh": 17501153,
+    "plants": 39
+   }
+  ],
+  "RFCE": [
+   {
+    "code": "PJM",
+    "name": "PJM Interconnection, LLC",
+    "mwh": 285902430,
+    "plants": 749
+   },
+   {
+    "code": "NYIS",
+    "name": "New York Independent System Operator",
+    "mwh": 2632,
+    "plants": 1
+   }
+  ],
+  "RFCM": [
+   {
+    "code": "MISO",
+    "name": "Midcontinent Independent Transmission System Operator, Inc..",
+    "mwh": 84889908,
+    "plants": 202
+   },
+   {
+    "code": "PJM",
+    "name": "PJM Interconnection, LLC",
+    "mwh": 7551549,
+    "plants": 1
+   }
+  ],
+  "RFCW": [
+   {
+    "code": "PJM",
+    "name": "PJM Interconnection, LLC",
+    "mwh": 422752475,
+    "plants": 539
+   },
+   {
+    "code": "MISO",
+    "name": "Midcontinent Independent Transmission System Operator, Inc..",
+    "mwh": 101650844,
+    "plants": 222
+   }
+  ],
+  "RMPA": [
+   {
+    "code": "PSCO",
+    "name": "Public Service Company of Colorado",
+    "mwh": 38279903,
+    "plants": 158
+   },
+   {
+    "code": "WACM",
+    "name": "Western Area Power Administration - Rocky Mountain Region",
+    "mwh": 23634212,
+    "plants": 104
+   },
+   {
+    "code": "WALC",
+    "name": "Western Area Power Administration - Desert Southwest Region",
+    "mwh": 3363155,
+    "plants": 1
+   },
+   {
+    "code": "WAUW",
+    "name": "Western Area Power Administration UGP West",
+    "mwh": 2331458,
+    "plants": 17
+   },
+   {
+    "code": "SWPP",
+    "name": "Southwest Power Pool",
+    "mwh": 81992,
+    "plants": 10
+   }
+  ],
+  "SPNO": [
+   {
+    "code": "SWPP",
+    "name": "Southwest Power Pool",
+    "mwh": 73430327,
+    "plants": 179
+   },
+   {
+    "code": "SPA",
+    "name": "Southwestern Power Administration",
+    "mwh": 34964,
+    "plants": 1
+   }
+  ],
+  "SPSO": [
+   {
+    "code": "SWPP",
+    "name": "Southwest Power Pool",
+    "mwh": 134548597,
+    "plants": 213
+   },
+   {
+    "code": "MISO",
+    "name": "Midcontinent Independent Transmission System Operator, Inc..",
+    "mwh": 16279112,
+    "plants": 17
+   },
+   {
+    "code": "SPA",
+    "name": "Southwestern Power Administration",
+    "mwh": 6085478,
+    "plants": 21
+   },
+   {
+    "code": "GRIS",
+    "name": "Gridforce South",
+    "mwh": 1232745,
+    "plants": 2
+   }
+  ],
+  "SRMV": [
+   {
+    "code": "MISO",
+    "name": "Midcontinent Independent Transmission System Operator, Inc..",
+    "mwh": 176342659,
+    "plants": 125
+   },
+   {
+    "code": "SPA",
+    "name": "Southwestern Power Administration",
+    "mwh": 78354,
+    "plants": 4
+   },
+   {
+    "code": "SWPP",
+    "name": "Southwest Power Pool",
+    "mwh": 10959,
+    "plants": 4
+   }
+  ],
+  "SRMW": [
+   {
+    "code": "MISO",
+    "name": "Midcontinent Independent Transmission System Operator, Inc..",
+    "mwh": 78682358,
+    "plants": 176
+   },
+   {
+    "code": "AECI",
+    "name": "Associated Electric Cooperative, Inc.",
+    "mwh": 26651267,
+    "plants": 28
+   },
+   {
+    "code": "SWPP",
+    "name": "Southwest Power Pool",
+    "mwh": 186110,
+    "plants": 14
+   },
+   {
+    "code": "PJM",
+    "name": "PJM Interconnection, LLC",
+    "mwh": 2169,
+    "plants": 2
+   }
+  ],
+  "SRSO": [
+   {
+    "code": "SOCO",
+    "name": "Southern Company Services, Inc. - Trans",
+    "mwh": 250940058,
+    "plants": 306
+   },
+   {
+    "code": "MISO",
+    "name": "Midcontinent Independent Transmission System Operator, Inc..",
+    "mwh": 5637456,
+    "plants": 5
+   }
+  ],
+  "SRTV": [
+   {
+    "code": "TVA",
+    "name": "Tennessee Valley Authority",
+    "mwh": 165446264,
+    "plants": 124
+   },
+   {
+    "code": "LGEE",
+    "name": "LG&E and KU Services Company as agent for Louisville Gas and Electric Company and Kentucky Utilities",
+    "mwh": 31022171,
+    "plants": 12
+   },
+   {
+    "code": "PJM",
+    "name": "PJM Interconnection, LLC",
+    "mwh": 9603156,
+    "plants": 21
+   },
+   {
+    "code": "MISO",
+    "name": "Midcontinent Independent Transmission System Operator, Inc..",
+    "mwh": 3806659,
+    "plants": 5
+   }
+  ],
+  "SRVC": [
+   {
+    "code": "DUK",
+    "name": "Duke Energy Carolinas",
+    "mwh": 109050738,
+    "plants": 395
+   },
+   {
+    "code": "PJM",
+    "name": "PJM Interconnection, LLC",
+    "mwh": 98508060,
+    "plants": 276
+   },
+   {
+    "code": "CPLE",
+    "name": "Duke Energy Progress East",
+    "mwh": 66953432,
+    "plants": 427
+   },
+   {
+    "code": "SCEG",
+    "name": "South Carolina Electric & Gas Company",
+    "mwh": 26042114,
+    "plants": 62
+   },
+   {
+    "code": "SC",
+    "name": "South Carolina Public Service Authority",
+    "mwh": 18395462,
+    "plants": 23
+   },
+   {
+    "code": "SEPA",
+    "name": "Southeastern Power Administration",
+    "mwh": 1387338,
+    "plants": 7
+   },
+   {
+    "code": "YAD",
+    "name": "Alcoa Power Generating, Inc. - Yadkin Division",
+    "mwh": 825435,
+    "plants": 4
+   },
+   {
+    "code": "CPLW",
+    "name": "Duke Energy Progress West",
+    "mwh": 41606,
+    "plants": 5
+   }
+  ]
+ }
+}

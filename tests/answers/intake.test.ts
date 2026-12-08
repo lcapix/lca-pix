@@ -78,8 +78,9 @@ describe('stage C1: the files rebuild stage B', () => {
     const roll = (id: string) => new Decimal(evaluate(model, id, { asOf: '2026-11-13' }).cost).toDecimalPlaces(2).toFixed(2)
     expect([roll('wood-panel'), roll('table-top'), roll('table')]).toEqual(['40.00', '113.56', '223.68'])
     const ex = explode(model, 'table', '2026-11-13').items
+    // A BOM line keeps Odoo's own unit word, "Units" (a piece to the engine), since cea0b8d kept BOM and price units.
     expect(Object.fromEntries(Object.entries(ex).map(([k, v]) => [k, `${new Decimal(v.quantity).toFixed()} ${v.unit}`]))).toEqual({
-      'ply-layer': '6 piece', 'wear-layer': '2 piece', 'table-leg': '4 piece', bolt: '4 piece', screw: '10 piece', 'wc-assembly-1': '180 min',
+      'ply-layer': '6 Units', 'wear-layer': '2 Units', 'table-leg': '4 Units', bolt: '4 Units', screw: '10 Units', 'wc-assembly-1': '180 min',
     })
   })
 })

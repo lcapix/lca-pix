@@ -14,7 +14,12 @@ import { addFile, answerFile, fileById, fileStage, fileState, lineCount, Workspa
 import { forecastAnswer } from './forecast'
 import { initiativeOf, planAnswer, setStatus } from './plan'
 import { regionWords } from '@/lib/carbon/grid-regions'
-import { attachDocumentFactor, setDensity, setWeight, setCitedFactor, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, setSpendFactor, boughtItems } from './products'
+import { attachDocumentFactor, setDensity, setWeight, setCitedFactor, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, putFactor, putFactors, boughtItems } from './products'
+import { recordOf, suggestionItems, suggestionRows } from './suggestions'
+import { factorOfDataset, factorOfMatch, factorUnit, type CatalogueDataset } from '@/lib/factors/materials'
+import type { CatalogueRow, SuggestionRecord, SuggestionStatus } from '@/lib/factors/catalogue'
+import { isPiece } from '@/lib/model/engine'
+import { unitFamily as unitFamilyOf } from '@/lib/units'
 import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated, reportNeeds } from './reports'
 import { productReportPdf, productReportPptx } from './report-files'
 import { siteAnswer, siteWhatIf } from './site'
@@ -22,7 +27,7 @@ import { coverageGrid, recordedCosts, recordedFor, ties } from './records'
 import { productCheck, productVerdict, itemVerdicts, type ProductVerdict } from '@/lib/checks/verdict'
 import type { WorkspaceStore } from './store'
 import type { PlanStatus, Product, Workspace, WsFile } from './types'
-import type { Model } from '@/lib/model/types'
+import type { Item, Model } from '@/lib/model/types'
 import { BooksError } from '@/lib/ledger/books'
 import type { YearTrace } from '@/lib/reports/trace'
 import { packAnswer, type PackReady } from '@/lib/reports/pack'
@@ -34,8 +39,12 @@ export interface BooksHooks {
   post(fileId: string, body: any): Promise<{ postedId: number; becomes?: string; posted?: number; refused?: string[]; effect?: { said: string; [k: string]: unknown }; waiting?: number }>
   /** A facility's grid region, NAICS code or name, through V2's own facility patch; the year's emissions run again. */
   facility(body: any): Promise<{ facilityId: number; region: string | null }>
-  /** EPA's Supply Chain GHG Emission Factor for a 2017 NAICS code (V2's spend_factors, v1.3), or null. */
-  spendFactor(naics: string): Promise<{ naics: string; title: string; kgPerUsd: string } | null>
+  /** R1: the USLCI catalogue searched by name; one dataset with every category; the record of material suggestions. */
+  catalogue(words: string): Promise<CatalogueRow[]>
+  dataset(id: string): Promise<(CatalogueDataset & { note: string | null; type: string }) | null>
+  suggestionStates(): Promise<Map<string, Map<string, SuggestionStatus>>>
+  holdSuggestions(list: SuggestionRecord[]): Promise<void>
+  decideSuggestion(s: SuggestionRecord, status: 'used' | 'declined'): Promise<number>
   /** S7, LNK-6: the names no rule could match to an item, each with its candidates. */
   names(): Promise<unknown[]>
   /** A person says which item a waiting name is (an item's key, or a new Library item); its lines' carbon runs again. */
@@ -265,20 +274,66 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     if (!b && GET) {
       // CHK-1: each item's verdict across the products that use it (a price, a factor, a unit that converts).
       const checks = Object.fromEntries([...itemVerdicts(ws)].map(([id, v]) => [id, { verdict: v.verdict, said: v.said, findings: v.findings.filter((f) => f.verdict !== 'passes').map((f) => ({ short: f.short, said: f.said })) }]))
-      return ok({ items: Object.values(ws.library), bought: boughtItems(ws), made: madeItems(ws), classFactors: ws.classFactors, checks })
+      // R1: a suggestion is kept as held the first time it is shown (a record of what was proposed, and from what).
+      const states = ctx.books ? await ctx.books.suggestionStates() : new Map<string, Map<string, SuggestionStatus>>()
+      const suggestions = suggestionRows(ws, states)
+      if (ctx.books) await ctx.books.holdSuggestions(suggestionItems(ws).map(({ item }) => recordOf(ws, item)).filter((r): r is NonNullable<typeof r> => !!r))
+      return ok({ items: Object.values(ws.library), bought: boughtItems(ws), made: madeItems(ws), checks, suggestions })
+    }
+    // R1: a suggestion used (its dataset becomes the item's factor in every product using it, a stand-in when read from a
+    // mix) or declined ("not this": it is not offered again; a dataset can still be chosen from the catalogue).
+    if (b === 'suggestion' && POST) {
+      // One item (itemId) or several at once (itemIds: "use every suggestion shown"), each product taking them in one version.
+      const ids = Array.isArray(body.itemIds) ? body.itemIds.map(String) : [String(body.itemId ?? '')]
+      if (!ids.length || ids.some((x: string) => !x)) return fail(400, 'name the item (itemId) or items (itemIds)')
+      if (body.use !== true && body.use !== false) return fail(400, 'say use: true (use it) or use: false (not this)')
+      const open = suggestionItems(ws)
+      const picked: Array<{ item: Item; rec: NonNullable<ReturnType<typeof recordOf>> }> = []
+      for (const itemId of ids) {
+        const found = open.find((x) => x.item.id === itemId)
+        if (!found) return fail(400, `no bought item ${itemId} waits for a factor`)
+        const rec = recordOf(ws, found.item)
+        if (!rec) return fail(400, `${found.item.name} has no dataset suggested: choose one from the catalogue`)
+        picked.push({ item: found.item, rec })
+      }
+      if (body.use) {
+        const out = putFactors(ws, picked.map(({ item, rec }) => ({
+          itemId: item.id, factor: factorOfMatch(rec.match),
+          note: `${item.name}: ${rec.standIn ? 'stand-in ' : ''}dataset used, read from its ${rec.on === 'name' ? 'name' : 'spec sheet'} ("${rec.text}")`,
+        })))
+        if (ctx.books) for (const { rec } of picked) await ctx.books.decideSuggestion(rec, 'used')
+        return ok({ ...out, items: ids, status: 'used' }, true)
+      }
+      if (ctx.books) for (const { rec } of picked) await ctx.books.decideSuggestion(rec, 'declined')
+      return ok({ items: ids, status: 'declined' })
+    }
+    // R1: the catalogue, searched by the words of a dataset's name (steel, "cold rolled", corrugated).
+    if (b === 'catalogue' && GET) {
+      if (!ctx.books) return fail(400, 'the catalogue is in the database')
+      return ok({ datasets: await ctx.books.catalogue(String(q.q ?? '')) })
+    }
+    // R1: any catalogue dataset as an item's factor (carbon and every TRACI 2.1 category), per a unit the item is bought in.
+    if (b === 'dataset' && POST) {
+      if (!ctx.books) return fail(400, 'the catalogue is in the database')
+      const itemId = String(body.itemId ?? '')
+      const item = ws.library[itemId] ?? ws.products.map((p) => latestModel(p).items[itemId]).find(Boolean)
+      if (!item) return fail(400, `no Library item or bought item ${itemId || '(none named)'}`)
+      const d = await ctx.books.dataset(String(body.datasetId ?? ''))
+      if (!d) return fail(400, `no catalogue dataset ${body.datasetId ?? '(none named)'} with carbon and every category`)
+      const unit = factorUnit(d.unit)
+      if (!unit) return fail(400, `${d.name} is per ${d.unit}, a distance carried: transport, not something an item is bought in`)
+      if (!isPiece(unit) && !unitFamilyOf(unit)) return fail(400, `${d.name} is per ${d.unit}, a unit the model cannot convert`)
+      const factor = factorOfDataset({ ...d, unit })
+      const out = putFactor(ws, itemId, factor, `${item.name}: dataset chosen from the catalogue (${d.name})`)
+      // A choice made where a suggestion was offered is that suggestion used, or the offer declined.
+      const rec = recordOf(ws, item)
+      if (rec) await ctx.books.decideSuggestion(rec, rec.datasetId === d.id ? 'used' : 'declined')
+      return ok(out, true)
     }
     if (b === 'items' && POST) return ok({ item: addLibraryItem(ws, { name: String(body.name ?? ''), category: body.category ? String(body.category) : undefined }) }, true)
     if (b === 'price' && POST) {
       const r = setLibraryPrice(ws, { itemId: String(body.itemId), value: String(body.value ?? ''), perUnit: String(body.perUnit ?? ''), source: String(body.source ?? ''), validFrom: body.validFrom ? String(body.validFrom) : undefined })
       return ok(r, true)
-    }
-    if (b === 'spend' && POST) {
-      if (!ctx.books) return fail(400, "a spend-based factor needs V2's spend factors (the database)")
-      const naics = String(body.naics ?? '').trim()
-      if (!/^\d{6}$/.test(naics)) return fail(400, 'a six-digit 2017 NAICS code')
-      const sf = await ctx.books.spendFactor(naics)
-      if (!sf) return fail(400, `NAICS ${naics} is not in EPA's Supply Chain GHG Emission Factors v1.3`)
-      return ok(setSpendFactor(ws, { itemId: String(body.itemId ?? ''), ...sf }), true)
     }
     if (b === 'density' && POST) {
       return ok(setDensity(ws, { itemId: String(body.itemId ?? ''), value: String(body.value ?? ''), unit: body.unit ? String(body.unit) : undefined, source: String(body.source ?? ''), year: body.year ? String(body.year) : undefined, url: body.url ? String(body.url) : undefined }), true)

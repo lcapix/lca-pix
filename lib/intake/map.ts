@@ -6,9 +6,8 @@
  * came from.
  */
 import Decimal from 'decimal.js'
-import type { FactorValue, Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
+import type { Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
 import type { IntakeResult } from './index'
-import { materialClass, type MaterialClass } from './specs'
 import { isPiece } from '@/lib/model/engine'
 
 const rec = (ref: string): Source => ({ label: ref, kind: 'record' })
@@ -160,19 +159,16 @@ export function odooModel(set: { boms: IntakeResult; operations?: IntakeResult; 
   return { items, recipes }
 }
 
-/** A company's factor per kg for each material class (its library; for the rover, the factors 03b cites). */
-export type ClassFactors = Partial<Record<MaterialClass, { value: string; rule: FactorValue['rule']; source: Source }>>
-
 /** A person's answer for a part whose spec page has moved: the weight of one piece and the material, and where from. */
 export interface MovedAnswer { weight_g: string; material: string | null; source: string }
 
 /**
  * Spec records onto a parts list's model (layer 5): each part's page by its exact part number, a moved page by the
- * list's own link to it; the weight of one piece and the stated material onto the item; the material's class (the
- * rules in specs.ts) to a factor from the library, marked proxy when the material is a mix or has no factor of its
- * own. A part whose page states no material gets no factor: it stays uncounted, never guessed.
+ * list's own link to it; the weight of one piece and the stated material onto the item. No factor is set here (doc 14,
+ * R1): the stated material is read for a USLCI suggestion (lib/factors/materials.ts) that waits until a person uses it.
+ * A part whose page states no material gets no suggestion: it stays uncounted, never guessed.
  */
-export function applySpecs(model: Model, list: IntakeResult, specs: IntakeResult, answers: { moved_page?: Record<string, MovedAnswer> }, library: ClassFactors): Model {
+export function applySpecs(model: Model, list: IntakeResult, specs: IntakeResult, answers: { moved_page?: Record<string, MovedAnswer> }): Model {
   usable(list)
   usable(specs)
   const urlOf = new Map<string, string>()
@@ -201,23 +197,11 @@ export function applySpecs(model: Model, list: IntakeResult, specs: IntakeResult
       weightSource = { label: `answer to "moved_page": ${moved.source}`, url, kind: 'answer' }
       material = moved.material
     }
-    const choice = materialClass(material)
-    const lib = choice.class && choice.class !== 'none_stated' ? library[choice.class] : undefined
-    const factors: FactorValue[] = lib
-      ? [{
-          value: lib.value, perUnit: 'kg',
-          rule: choice.basis === 'proxy' ? 'proxy' : lib.rule,
-          source: choice.basis === 'proxy'
-            ? { label: `proxy: ${choice.class!.replace('_', ' ')} for "${material}" (${lib.source.label})`, kind: 'proxy', ...(lib.source.year ? { year: lib.source.year } : {}) }
-            : lib.source,
-        }]
-      : []
     items[id] = {
       ...item,
       weightKg: weightG == null ? item.weightKg ?? null : new Decimal(weightG).div(1000).toFixed(),
       ...(weightSource ? { weightSource } : {}),
       material,
-      factors: [...item.factors, ...factors],
     }
   }
   return { ...model, items }

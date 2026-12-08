@@ -42,6 +42,26 @@ describe('units from SAP (MOD-2)', () => {
   })
 })
 
+describe('fault 22 (doc 14, R1): a product master of placeholder weights', () => {
+  const head = { BillOfMaterial: '00000001', BillOfMaterialCategory: 'M', BillOfMaterialVariant: '1', BillOfMaterialVersion: '', Material: 'TABLE', Plant: 'P', BillOfMaterialVariantUsage: '1', BOMHeaderQuantityInBaseUnit: '1', BOMHeaderBaseUnit: 'PC' }
+  const line = (node: string, comp: string, qty: string) => ({ BillOfMaterialItemUUID: node, BillOfMaterialCategory: 'M', BillOfMaterial: '00000001', BillOfMaterialVariant: '1', BillOfMaterialVersion: '', BillOfMaterialItemNodeNumber: node, BillOfMaterialComponent: comp, BillOfMaterialItemQuantity: qty, BillOfMaterialItemUnit: 'PC', BillOfMaterialItemCategory: 'L', ValidityStartDate: '/Date(1136073600000)/', ValidityEndDate: '/Date(253402214400000)/' })
+  const build = (weights: Record<string, string>) => sapModel(sapEntities([
+    result('A_BillOfMaterial', [head]),
+    result('A_BillOfMaterialItem', [line('1', 'LEG', '4'), line('2', 'TOP', '1'), line('3', 'SCREW', '10')]),
+    result('A_Product', Object.entries(weights).map(([Product, NetWeight]) => ({ Product, BaseUnit: 'PC', NetWeight, WeightUnit: 'KG' }))),
+  ]))
+  it("most materials at 0 or 0.01 kg: no weight is taken from any, and the product says why (Odoo's demo, in SAP's layout)", () => {
+    const m = build({ TABLE: '0.01', LEG: '0.01', TOP: '0.01', SCREW: '0.01' })
+    expect(['TABLE', 'LEG', 'TOP', 'SCREW'].map((k) => m.model.items[k].weightKg ?? null)).toEqual([null, null, null, null])
+    expect(JSON.stringify(m)).toMatch(/SAP's product master gives 4 of 4 materials a weight of 0 or 0\.01 kg: placeholders, not weights/)
+  })
+  it('real weights, one of them small (a screw at 0.004 kg), are kept: placeholders are most of the master, not one light part', () => {
+    const m = build({ TABLE: '12.5', LEG: '1.8', TOP: '4.2', SCREW: '0.004' })
+    expect(['TABLE', 'LEG', 'TOP', 'SCREW'].map((k) => m.model.items[k].weightKg ?? null)).toEqual(['12.5', '1.8', '4.2', '0.004'])
+    expect(JSON.stringify(m)).not.toMatch(/placeholders, not weights/)
+  })
+})
+
 const DIR = process.env.SAP_SANDBOX_FILES ?? ''
 describe.skipIf(!DIR || !existsSync(DIR))("MOD-2 on SAP's sandbox", () => {
   it('Paint Purple is 215.10 EUR per L and PRIMAR500 1.6375 EUR per L, as worked by hand from the pulled files', () => {

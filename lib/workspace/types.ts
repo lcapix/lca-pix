@@ -9,7 +9,6 @@
  */
 import type { SharesRun } from './shares'
 import type { IntakeResult } from '@/lib/intake'
-import type { ClassFactors } from '@/lib/intake/map'
 import type { Change, Item, Model } from '@/lib/model/types'
 import type { ItacRecord } from './itac'
 import type { Peers } from './site'
@@ -101,7 +100,6 @@ export interface Workspace {
   company: { name: string; plantId?: string; discountRate?: string }
   files: WsFile[]
   library: Record<string, Item>
-  classFactors: ClassFactors
   products: Product[]
   /**
    * The site. record and emissions come from Books each load (lib/workspace/site-books.ts: the year's utility bills and V2's

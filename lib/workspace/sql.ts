@@ -39,6 +39,7 @@ import { SERVICE_KINDS } from '@/lib/ledger/sites'
 import { seedSite } from '@/lib/ledger/sites'
 import { OPEN_START } from '@/lib/model/store'
 import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
+import { IMPACT_CODES, IMPACT_METHOD, impactOf, isImpactCode, type ImpactCode } from '@/lib/model/impacts'
 import { handle, versionFigures, type ApiRequest, type ApiResponse, type BooksHooks } from './api'
 import { recordedCosts, recordedFor } from './records'
 import { fileState, lineCount, linesLoaded, WorkspaceError, withoutLines } from './files'
@@ -47,10 +48,11 @@ import { listInitiatives } from '@/lib/projects/initiatives'
 import { forecastBase } from '@/lib/forecast/base'
 import { addTypedCut, postRecommendations, setInService } from '@/lib/forecast/cuts'
 import { recordYears, siteFromBooks } from './site-books'
-import { CLASS_FACTORS, LIBRARY_ITEMS } from './library'
+import { LIBRARY_ITEMS } from './library'
 import type { WorkspaceStore } from './store'
 import type { PlanStatus, Product, ProductVersion, Workspace, WsFile } from './types'
 import { keepOwnName, keepSpelling, waitingNames, confirmName } from '@/lib/items/identities'
+import { catalogueDataset, decideSuggestion, holdSuggestions, searchCatalogue, suggestionStates } from '@/lib/factors/catalogue'
 import { money } from '@/lib/exact-money'
 import { unitFamily, type Family } from '@/lib/units'
 
@@ -103,9 +105,13 @@ const sourceCols = (s: Source) => [clip(s.label, 255), s.url?.slice(0, 500) ?? n
 const sourceOf = (label: string, kind: Source['kind'], url: string | null, year: number | null): Source => ({
   label, kind, ...(url ? { url } : {}), ...(year != null ? { year: Number(year) } : {}),
 })
-/** A dated value as content, to tell what a change added or removed. */
-const valueKey = (v: DatedValue & { rule?: string; region?: string | null }) =>
-  [num(v.value), v.perUnit, v.validFrom ?? '', v.validTo ?? '', v.source.label, v.source.kind, v.source.url ?? '', v.source.year ?? '', v.rule ?? '', v.region ?? ''].join('|')
+/** A factor's other categories as content (R1): its values, where each is not the factor's own source, and its dataset. */
+const impactsKey = (v: Partial<Pick<FactorValue, 'impacts' | 'impactSources' | 'dataset'>>) => !v.impacts && !v.dataset ? '' : JSON.stringify([
+  IMPACT_CODES.map((k) => num(v.impacts?.[k] ?? null)), IMPACT_CODES.map((k) => v.impactSources?.[k] ?? null), v.dataset ?? null,
+])
+/** A dated value as content, to tell what a change added or removed. Rule and region stay last (ruleUnit reads them so). */
+const valueKey = (v: DatedValue & { rule?: string; region?: string | null } & Partial<Pick<FactorValue, 'impacts' | 'impactSources' | 'dataset'>>) =>
+  [num(v.value), v.perUnit, v.validFrom ?? '', v.validTo ?? '', v.source.label, v.source.kind, v.source.url ?? '', v.source.year ?? '', impactsKey(v), v.rule ?? '', v.region ?? ''].join('|')
 const scalarsKey = (i: Item) =>
   JSON.stringify([i.name, i.category, i.perPurchase === undefined ? 'unset' : num(i.perPurchase), num(i.weightKg ?? null), i.weightSource ?? null, nn(i.material) ?? null, i.recipeId ?? null,
     num(i.densityKgPerL ?? null), i.densitySource ?? null])
@@ -171,19 +177,42 @@ interface ItemsLoaded {
 
 const PRICE_COLS = `p.*, p.valid_from::text AS vf, p.valid_to::text AS vt, (p.created_at AT TIME ZONE 'UTC')::date::text AS created_on`
 const FACTOR_COLS = `l.link_id, l.item_id, l.rule, l.source_kind, l.source_year, (l.created_at AT TIME ZONE 'UTC')::date::text AS created_on,
-            g.factor_id, g.co2e_kg, g.unit, g.valid_from::text AS vf, g.valid_to::text AS vt, g.source, g.source_url, g.region_code`
+            g.factor_id, g.co2e_kg, g.unit, g.valid_from::text AS vf, g.valid_to::text AS vt, g.source, g.source_url, g.region_code, g.lci_dataset_id`
 const priceOf = (p: any): DatedValue => ({ value: num(p.price)!, perUnit: p.per_unit, validFrom: p.vf, validTo: p.vt, source: sourceOf(p.source, p.source_kind, p.source_url, p.source_year) })
-const factorOf = (f: any): FactorValue => ({
+interface ImpactRows { impacts: Partial<Record<ImpactCode, string>>; sources: Partial<Record<ImpactCode, string>> }
+const factorOf = (f: any, imp?: ImpactRows): FactorValue => ({
   value: num(f.co2e_kg)!, perUnit: f.unit, rule: f.rule, validFrom: f.vf === OPEN_START ? null : f.vf, validTo: f.vt, ...(f.region_code ? { region: f.region_code } : {}),
   source: sourceOf(f.source, f.source_kind ?? (f.rule === 'proxy' ? 'proxy' : 'published'), f.source_url, f.source_year),
+  ...(imp && Object.keys(imp.impacts).length ? { impacts: imp.impacts } : {}),
+  ...(imp && Object.keys(imp.sources).length ? { impactSources: imp.sources } : {}),
+  ...(f.lci_dataset_id ? { dataset: f.lci_dataset_id } : {}),
 })
+/** R1: every category of the org's factors (or one item's), by factor; carbon stays on ghg_factors. */
+async function impactRows(conn: Conn, orgId: number, itemId?: number): Promise<Map<number, ImpactRows>> {
+  const rows = itemId == null
+    ? await q(conn, `SELECT factor_id, category, value::text AS value, source FROM factor_impacts WHERE org_id = ? AND method <> 'IPCC AR6'`, [orgId])
+    : await q(conn, `SELECT fi.factor_id, fi.category, fi.value::text AS value, fi.source FROM factor_impacts fi
+                       JOIN item_factors l ON l.factor_id = fi.factor_id AND l.org_id = fi.org_id
+                      WHERE fi.org_id = ? AND l.item_id = ? AND fi.method <> 'IPCC AR6'`, [orgId, itemId])
+  const by = new Map<number, ImpactRows>()
+  for (const r of rows) {
+    const k = String(r.category)
+    if (!isImpactCode(k)) continue
+    const at = by.get(Number(r.factor_id)) ?? { impacts: {}, sources: {} }
+    at.impacts[k] = num(r.value)!
+    if (r.source) at.sources[k] = String(r.source)
+    by.set(Number(r.factor_id), at)
+  }
+  return by
+}
 
 /** One item's rows as written (S6: a row a request just made, so the next copy in the request is compared with it). */
 async function itemRowOf(conn: Conn, orgId: number, itemId: number, item: Item): Promise<ItemRow> {
   const prices = (await q(conn, `SELECT ${PRICE_COLS} FROM item_prices p WHERE p.org_id = ? AND p.item_id = ? ORDER BY p.price_id`, [orgId, itemId]))
     .map((p) => ({ id: Number(p.price_id), key: valueKey(priceOf(p)), createdOn: p.created_on, from: p.vf, to: p.vt }))
+  const imp = await impactRows(conn, orgId, itemId)
   const factors = (await q(conn, `SELECT ${FACTOR_COLS} FROM item_factors l JOIN ghg_factors g ON g.factor_id = l.factor_id AND g.org_id = l.org_id WHERE l.org_id = ? AND l.item_id = ? ORDER BY l.link_id`, [orgId, itemId]))
-    .map((f) => { const v = factorOf(f); return { id: Number(f.link_id), factorId: Number(f.factor_id), key: valueKey(v), createdOn: f.created_on, from: v.validFrom ?? null, to: f.vt } })
+    .map((f) => { const v = factorOf(f, imp.get(Number(f.factor_id))); return { id: Number(f.link_id), factorId: Number(f.factor_id), key: valueKey(v), createdOn: f.created_on, from: v.validFrom ?? null, to: f.vt } })
   return { itemId, scalars: scalarsKey(item), prices, factors }
 }
 
@@ -220,6 +249,7 @@ async function loadItems(conn: Conn, orgId: number): Promise<ItemsLoaded> {
     at.item.prices.push(v)
     at.meta.prices.push({ id: Number(p.price_id), key: valueKey(v), createdOn: p.created_on, from: p.vf, to: p.vt })
   }
+  const imp = await impactRows(conn, orgId)
   for (const f of await q(
     conn,
     `SELECT ${FACTOR_COLS}
@@ -230,7 +260,7 @@ async function loadItems(conn: Conn, orgId: number): Promise<ItemsLoaded> {
   )) {
     const at = byId.get(Number(f.item_id))
     if (!at) continue
-    const v = factorOf(f)
+    const v = factorOf(f, imp.get(Number(f.factor_id)))
     at.item.factors.push(v)
     at.meta.factors.push({ id: Number(f.link_id), factorId: Number(f.factor_id), key: valueKey(v), createdOn: f.created_on, from: v.validFrom ?? null, to: f.vt })
   }
@@ -556,7 +586,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   const ws: Workspace = {
     version: 1,
     company: { name: org.org_name, ...(org.itac_plant ? { plantId: org.itac_plant } : {}), ...(org.discount_rate != null ? { discountRate: num(org.discount_rate)! } : {}) },
-    files, library, classFactors: structuredClone(CLASS_FACTORS), products, site,
+    files, library, products, site,
     plan: { status, initiatives: await listInitiatives(conn as any, orgId, today()) }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, period, ...(facility ? { facility } : {}), books: String(org.books_kept_in ?? 'lcapix') as Workspace['books'], memory,
   }
   return { ws, meta }
@@ -730,11 +760,20 @@ async function insertFactor(conn: Conn, orgId: number, itemId: number, item: Ite
   const [scope, cat] = scopeOf(item, f)
   const factorId = await ins(
     conn,
-    `INSERT INTO ghg_factors (org_id, activity, scope, scope3_category, unit, co2e_kg, valid_from, valid_to, source, source_url, factor_set, region_code)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, `i${itemId}f${Number(c) + n}`.slice(0, 20), scope, cat, f.perUnit.slice(0, 20), f.value, from ?? OPEN_START, f.validTo ?? null, clip(f.source.label, 255), f.source.url?.slice(0, 500) ?? null, clip(f.source.label, 120), f.region?.slice(0, 20) ?? null],
+    `INSERT INTO ghg_factors (org_id, activity, scope, scope3_category, unit, co2e_kg, valid_from, valid_to, source, source_url, factor_set, region_code, lci_dataset_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [orgId, `i${itemId}f${Number(c) + n}`.slice(0, 20), scope, cat, f.perUnit.slice(0, 20), f.value, from ?? OPEN_START, f.validTo ?? null, clip(f.source.label, 255), f.source.url?.slice(0, 500) ?? null, clip(f.source.label, 120), f.region?.slice(0, 20) ?? null, f.dataset ?? null],
   )
   await conn.query(`INSERT INTO item_factors (org_id, item_id, factor_id, rule, source_kind, source_year) VALUES (?, ?, ?, ?, ?, ?)`, [orgId, itemId, factorId, f.rule, f.source.kind, f.source.year ?? null])
+  // R1: its other categories, each with its own source where that is not the factor's (an EPD keeps the catalogue's
+  // value for a category it does not report). A supplier's own figure is method EPD; the catalogue's is TRACI 2.1.
+  for (const k of IMPACT_CODES) {
+    const v = f.impacts?.[k]
+    if (v == null) continue
+    const own = f.impactSources?.[k] ?? null
+    await conn.query(`INSERT INTO factor_impacts (org_id, factor_id, method, category, unit, value, source) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [orgId, factorId, f.rule === 'supplier' && !own ? 'EPD' : IMPACT_METHOD, k, impactOf(k).unit, v, own ? clip(own, 255) : null])
+  }
 }
 
 /**
@@ -1629,10 +1668,12 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       if (ws.facility?.id === facilityId) ws.facility = { id: facilityId, name: String(f.facility_name), region: f.region_code ?? null }
       return { facilityId, name: String(f.facility_name), region: f?.region_code ?? null }
     },
-    async spendFactor(naics) {
-      const [r] = await q(conn, `SELECT naics_code, naics_title, kg_per_usd::text AS kg FROM spend_factors WHERE naics_code = ?`, [naics])
-      return r ? { naics: String(r.naics_code), title: String(r.naics_title), kgPerUsd: String(r.kg) } : null
-    },
+    // R1: the catalogue and the record of material suggestions (lib/factors/catalogue.ts).
+    catalogue: (words) => searchCatalogue(conn, words),
+    dataset: (id) => catalogueDataset(conn, id),
+    suggestionStates: () => suggestionStates(conn, orgId),
+    holdSuggestions: (list) => holdSuggestions(conn, orgId, list),
+    decideSuggestion: (s, status) => decideSuggestion(conn, orgId, userId, s, status),
     async names() {
       return waitingNames(conn as any, orgId)
     },

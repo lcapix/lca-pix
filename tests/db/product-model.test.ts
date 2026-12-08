@@ -74,7 +74,7 @@ afterAll(async () => {
 })
 
 describe('saved, loaded and evaluated, the numbers do not move', () => {
-  it('the bracket: $2.5367, 1.908 kg, each operation, the tab and tape not counted', async () => {
+  it('the bracket: $2.5367, 1.951 kg (R1: USLCI cold-rolled steel), each operation, the tab and tape not counted', async () => {
     const org = await newOrg('pm-bracket')
     const { ids, loaded } = await roundTrip(org, bracketModel(), 'bracket')
     const after = evaluate(loaded, String(ids.bracket), { asOf: '2026-11-13' })
@@ -152,18 +152,19 @@ describe('frozen runs, isolation and reuse', () => {
     other = await newOrg('pm-other')
     bracketId = (await roundTrip(org, bracketModel(), 'bracket')).ids.bracket
   })
-  it('forced red: one stored quantity changed in the database moves the loaded result (steel 0.80 to 0.81 kg: +0.0192 kg)', async () => {
+  it('forced red: one stored quantity changed in the database moves the loaded result (steel 0.80 to 0.81 kg: 0.01 x 1.97347326 = +0.0197347326 kg)', async () => {
     const before = evaluate(await inOrg(org, () => loadModel(c(), org, bracketId)), String(bracketId), { asOf: '2026-11-13' })
     await inOrg(org, () => c().query(`UPDATE recipe_inputs SET quantity = 0.81 WHERE org_id = ? AND label = 'Steel sheet 2 mm'`, [org]))
     const after = evaluate(await inOrg(org, () => loadModel(c(), org, bracketId)), String(bracketId), { asOf: '2026-11-13' })
     await inOrg(org, () => c().query(`UPDATE recipe_inputs SET quantity = 0.80 WHERE org_id = ? AND label = 'Steel sheet 2 mm'`, [org]))
-    expect(Number(after.kg) - Number(before.kg)).toBeCloseTo(0.0192, 10)
+    // The result gives kg to 8 places, so the difference is read to 8.
+    expect(Number(after.kg) - Number(before.kg)).toBeCloseTo(0.01973473, 8)
   })
   it('a frozen run keeps its result and refuses to change', async () => {
     const loaded = await inOrg(org, () => loadModel(c(), org, bracketId))
     const run = await inOrg(org, () => freezeRun(c(), org, userId, evaluate(loaded, String(bracketId), { asOf: '2026-11-13' })))
     const [kept] = await inOrg(org, () => rows(conn, `SELECT cost, kg_co2e, result->>'asOf' AS as_of FROM product_runs WHERE run_id = ?`, [run]))
-    expect([kept.cost.startsWith('2.5366'), kept.kg_co2e.startsWith('1.907955'), kept.as_of]).toEqual([true, true, '2026-11-13'])
+    expect([kept.cost.startsWith('2.5366'), kept.kg_co2e.startsWith('1.95073361'), kept.as_of]).toEqual([true, true, '2026-11-13'])
     await expect(inOrg(org, () => c().query(`UPDATE product_runs SET cost = 0 WHERE run_id = ?`, [run]))).rejects.toThrow(/frozen/)
   })
   // As the app connects (lcapix_app: no superuser, no BYPASSRLS), not as the tests' owner, which row-level security does not bind.

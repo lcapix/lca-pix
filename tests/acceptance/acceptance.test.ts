@@ -27,13 +27,16 @@ const op = (res: ProductResult, id: string) => res.operations.find((o) => o.oper
 const BURDEN = '0.496' // BLS ECEC June 2026, manufacturing: benefits $16.12 on wages $32.50 an hour
 function bracketGate(res: ProductResult): string[] {
   const out: string[] = []
-  const want: Record<string, [string, string]> = { op10: ['1.1802', '1.554'], op20: ['0.4497', '0.067'], op30: ['0.8026', '0.287'], op40: ['0.1042', '0.000'] }
+  // R1 (doc 14): steel is USLCI's cold-rolled coil at IPCC AR6, 1.97347326 kg CO2e/kg (03b had worldsteel's 1.92). By hand:
+  // op10 0.80 x 1.97347326 + 0.0513 kWh x 0.350 = 1.596733608; op20 0.12 x 0.350 + 0.02 x 1.25 = 0.067;
+  // op30 0.03 x 4.90 + 0.40 x 0.350 = 0.287; total 1.950733608.
+  const want: Record<string, [string, string]> = { op10: ['1.1802', '1.597'], op20: ['0.4497', '0.067'], op30: ['0.8026', '0.287'], op40: ['0.1042', '0.000'] }
   for (const [id, [cost, kg]] of Object.entries(want)) {
     mismatch(out, `${id} cost`, r(op(res, id).cost, 4), cost)
     mismatch(out, `${id} kg`, r(op(res, id).kg, 3), kg)
   }
   mismatch(out, 'cost', r(res.cost, 4), '2.5367')
-  mismatch(out, 'kg', r(res.kg, 3), '1.908')
+  mismatch(out, 'kg', r(res.kg, 3), '1.951')
   const burdened = new Decimal(res.cost).plus(new Decimal(res.costByCategory.labour ?? '0').times(BURDEN))
   mismatch(out, 'cost with burden', r(burdened.toFixed(), 4), '2.9189')
   return out
@@ -41,28 +44,31 @@ function bracketGate(res: ProductResult): string[] {
 
 describe('the bracket', () => {
   const res = evaluate(bracketModel(), 'bracket', { asOf: '2026-11-13' })
-  it('matches 03b: $2.5367, 1.908 kg, each operation, $2.9189 with burden', () => {
+  it('matches 03b on cost ($2.5367, $2.9189 with burden) and R1 on carbon (1.951 kg), each operation', () => {
     expect(bracketGate(res)).toEqual([])
   })
   it('says what is not counted and asks for it: the tab and the tape have no quantity', () => {
     expect(res.notCounted.map((i) => i.label).sort()).toEqual(['Packaging tape', 'Tab (steel)'])
     expect(res.questions.sort()).toEqual(['quantity:i-tab', 'quantity:i-tape'])
   })
-  it('lighter blank what-if (0.60 kg): -0.384 kg and -$0.256, applied as a change, the base untouched', () => {
+  // 0.20 kg less steel: -0.2 x 1.97347326 = -0.394694652 kg.
+  it('lighter blank what-if (0.60 kg): -0.395 kg and -$0.256, applied as a change, the base untouched', () => {
     const base = bracketModel()
     const what = evaluate(base, 'bracket', { asOf: '2026-11-13', changes: [{ kind: 'input.quantity', inputId: 'i-steel', quantity: '0.60', note: 'lighter blank, 0.60 kg' }] })
-    expect(r(new Decimal(what.kg).minus(res.kg).toFixed(), 3)).toBe('-0.384')
+    expect(r(new Decimal(what.kg).minus(res.kg).toFixed(), 3)).toBe('-0.395')
     expect(r(new Decimal(what.cost).minus(res.cost).toFixed(), 3)).toBe('-0.256')
     expect(what.changesApplied).toEqual(['lighter blank, 0.60 kg'])
     expect(base.recipes['bracket-v1'].operations[0].inputs[0].quantity).toBe('0.80')
   })
-  it('forced red: steel factor +1% turns the gate red by 0.0154 kg', () => {
+  // +1%: 1.97347326 x 1.01 = 1.9932079926, so 0.8 x 0.0197347326 = +0.01578778608 kg (1.966521394 in all). The change
+  // is the same rule as the factor it replaces (industry), or the engine would still take the base one.
+  it('forced red: steel factor +1% turns the gate red by 0.0158 kg', () => {
     const red = evaluate(bracketModel(), 'bracket', {
       asOf: '2026-11-13',
-      changes: [{ kind: 'item.factor', itemId: 'steel', factor: { value: '1.9392', perUnit: 'kg', rule: 'global', source: { label: 'forced red', kind: 'typed' } }, note: 'steel +1%' }],
+      changes: [{ kind: 'item.factor', itemId: 'steel', factor: { value: '1.9932079926', perUnit: 'kg', rule: 'industry', source: { label: 'forced red', kind: 'typed' } }, note: 'steel +1%' }],
     })
-    expect(bracketGate(red)).toContain('kg: got 1.923, want 1.908')
-    expect(r(new Decimal(red.kg).minus(res.kg).toFixed(), 4)).toBe('0.0154')
+    expect(bracketGate(red)).toContain('kg: got 1.967, want 1.951')
+    expect(r(new Decimal(red.kg).minus(res.kg).toFixed(), 4)).toBe('0.0158')
   })
 })
 

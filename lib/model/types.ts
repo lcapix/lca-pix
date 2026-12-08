@@ -1,3 +1,5 @@
+import type { ImpactCode } from './impacts'
+
 /**
  * The redesigned product model in memory (redesign session 3, decided
  * 2026-11-11; stage B of 06-build-stages.md). Items, recipe versions,
@@ -34,6 +36,12 @@ export interface FactorValue extends DatedValue {
   rule: FactorRule
   /** Where the figure holds (EXP-4): a country, a region, "global", as its source says; none when it says nothing. */
   region?: string | null
+  /** Every other TRACI 2.1 category per perUnit (R1, lib/model/impacts.ts); absent when the source gives carbon only. */
+  impacts?: Partial<Record<ImpactCode, string>>
+  /** A category's own source where it is not the factor's (an EPD that does not report a category keeps the catalogue's). */
+  impactSources?: Partial<Record<ImpactCode, string>>
+  /** The catalogue dataset (lci_datasets.dataset_id) the factor was taken from. */
+  dataset?: string | null
 }
 
 /** labour and charge (a demand charge, a fee) carry no carbon by definition; every other category needs a factor. */
@@ -141,6 +149,8 @@ export interface InputResult {
   unit: string
   cost: string | null
   kg: string | null
+  /** Its other impact categories (R1), where its factor carries them; none when its carbon is counted alone. */
+  impacts?: Partial<Record<ImpactCode, string>>
   /** Mass in kg of a component, when it can be known. */
   massKg: string | null
   price: DatedValue | null
@@ -181,6 +191,10 @@ export interface ProductResult {
   /** The product's share of its site's own bills, kg CO2e per unit (the shares run): the company's own records, counted
    *  at published grid and fuel factors. Outside kgByRule, which is by the rule of an input's own factor. */
   kgFromSiteRecords?: string
+  /** Every other TRACI 2.1 category, summed over the inputs whose factors carry them (R1). */
+  impacts: Record<ImpactCode, string>
+  /** Inputs whose carbon is counted but whose factor gives no other category: the other totals leave them out. */
+  carbonOnly: string[]
   costByCategory: Record<string, string>
   /** Mass of the components, per one of the declared unit. */
   massKg: string

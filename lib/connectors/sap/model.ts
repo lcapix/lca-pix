@@ -122,11 +122,23 @@ export function sapModel(e: Record<string, Lines>, opts: { exactCopiesOnce?: boo
   const materialBoms = (e.A_BillOfMaterial ?? []).filter((l) => cat(l) === 'M')
   const madeBy = new Set(materialBoms.map((l) => str(l.fields.Material)))
   const standardPrices: Record<string, { value: string; per: string; currency: string; ref: string }> = {}
+  // Fault 22 (doc 14): a product master where most materials weigh 0 or 0.01 kg holds placeholders, not weights (Odoo's
+  // demo data, and SAP converted from it), the rule the Odoo reader applies: none of its weights is taken, and each
+  // product says so. Mass, and carbon by weight, wait for a weight a person states.
+  const statedKg = [...products.values()]
+    .filter((p) => p.fields.NetWeight != null || p.fields.GrossWeight != null)
+    .map((p) => (Number(p.fields.NetWeight ?? p.fields.GrossWeight) > 0 ? kg(p.fields.NetWeight ?? p.fields.GrossWeight, p.fields.WeightUnit) : D(0)))
+    .filter((w): w is Decimal => w != null)
+  const tiny = statedKg.filter((w) => w.lte('0.01')).length
+  const placeholderWeights = statedKg.length > 1 && tiny / statedKg.length > 0.5
+  if (placeholderWeights) {
+    for (const m of madeBy) note(m, `SAP's product master gives ${tiny} of ${statedKg.length} materials a weight of 0 or 0.01 kg: placeholders, not weights, so no weight is taken from it; mass and carbon by weight wait for each weight to be stated`)
+  }
 
   const itemFor = (id: string, fallbackName?: string): Item => {
     if (items[id]) return items[id]
     const p = products.get(id)
-    const w = p ? kg(p.fields.NetWeight ?? p.fields.GrossWeight, p.fields.WeightUnit) : null
+    const w = p && !placeholderWeights ? kg(p.fields.NetWeight ?? p.fields.GrossWeight, p.fields.WeightUnit) : null
     // SAP states a material's weight per one of its base unit (MOD-2): per piece for a counted material, per litre (a
     // density) for one kept in litres or millilitres. A material kept in kg weighs a kg a kg, whatever it states.
     const baseUnit = p ? sapUnit(p.fields.BaseUnit) : 'piece', fam = unitFamily(baseUnit)

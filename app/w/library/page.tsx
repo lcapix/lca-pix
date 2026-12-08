@@ -3,11 +3,14 @@
 // Library: the items products draw on, each price and factor with its source. A confirmed EPD's or supplier
 // footprint's (PACT) figure becomes an item's supplier factor here, a rate the person states (a work centre's hour,
 // with where it comes from) becomes its price, and every product that uses the item gets a new version with it.
+// R1 (doc 14): a bought item with no factor gets a USLCI dataset suggested from its spec sheet's material or its name,
+// held until a person uses it or says "not this"; any catalogue dataset can be chosen instead. Never from price (D2).
 
 import type React from 'react'
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { Pad, Panel, Problem, Question, Table, usd, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { IMPACTS } from '@/lib/model/impacts'
 
 export default function LibraryPage() {
   const { data, reload, error, setError } = useWs<any>('/library')
@@ -16,9 +19,33 @@ export default function LibraryPage() {
   const [done, setDone] = useState<string | null>(null)
   const [rate, setRate] = useState({ itemId: '', value: '', perUnit: 'h', source: '' })
   const [newItem, setNewItem] = useState({ name: '', category: 'material' })
-  const [spend, setSpend] = useState({ itemId: '', naics: '' })
-  const saveSpend = async () => {
-    try { const r = await ws.post('/library/spend', spend); setDone(`Spend-based factor ${r.factor.value} kg CO2e per ${r.factor.perUnit} (${r.factor.source.label}); new versions of ${r.products.length ? r.products.join(', ') : 'no product'}.`); setError(null); setSpend({ itemId: spend.itemId, naics: '' }); reload() } catch (e: any) { setError(e.message) }
+  // R1: a suggestion used or declined, and a dataset chosen from the catalogue.
+  const decide = async (itemId: string, use: boolean, name: string, dataset?: string) => {
+    try {
+      const r = await ws.post('/library/suggestion', { itemId, use })
+      setDone(use ? `${name}: ${dataset ?? 'the suggested dataset'} used; new versions of ${r.products.length ? r.products.join(', ') : 'no product (none uses the item yet)'}.` : `${name}: not this. Choose its dataset from the catalogue below, or state a factor.`)
+      setError(null); reload()
+    } catch (e: any) { setError(e.message) }
+  }
+  // Every suggestion still open, used at once: each product takes them all in one new version.
+  const useAll = async (itemIds: string[]) => {
+    try {
+      const r = await ws.post('/library/suggestion', { itemIds, use: true })
+      setDone(`${itemIds.length} suggested datasets used; new versions of ${r.products.length ? r.products.join(', ') : 'no product (none uses them yet)'}.`)
+      setError(null); reload()
+    } catch (e: any) { setError(e.message) }
+  }
+  const [find, setFind] = useState({ itemId: '', words: '' })
+  const [found, setFound] = useState<any[] | null>(null)
+  const search = async () => {
+    try { const r = await ws.get(`/library/catalogue?q=${encodeURIComponent(find.words)}`); setFound(r.datasets); setError(null) } catch (e: any) { setError(e.message) }
+  }
+  const choose = async (datasetId: string) => {
+    try {
+      const r = await ws.post('/library/dataset', { itemId: find.itemId, datasetId })
+      setDone(`${r.factor.source.label} set; new versions of ${r.products.length ? r.products.join(', ') : 'no product (none uses the item yet)'}.`)
+      setError(null); setFound(null); reload()
+    } catch (e: any) { setError(e.message) }
   }
   const noEnter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') e.preventDefault() }
   const saveRate = async () => {
@@ -50,13 +77,14 @@ export default function LibraryPage() {
   const saveCited = async () => {
     try {
       const r = await ws.post('/library/cited-factor', cited)
-      setDone(`Factor ${r.factor.value} kg CO2e per ${r.factor.perUnit} set (${quality(r.factor)}); new versions of ${r.products.length ? r.products.join(', ') : 'no product (none uses the item yet)'}.`)
+      setDone(`Factor ${r.factor.value} kg CO2e per ${r.factor.perUnit} set (${quality(r.factor)}); new versions of ${r.products.length ? r.products.join(', ') : 'no product (none uses the item yet)'}.${r.outrankedBy ? ` It is kept, not used: ${r.outrankedBy}.` : ''}`)
       setError(null); setCited({ ...cited, value: '', source: '', url: '' }); reload()
     } catch (e: any) { setError(e.message) }
   }
   const epdFile = useEpd(pick.fileId)
   if (!data) return <Pad><Problem error={error} /></Pad>
   const bought: any[] = data.bought ?? []
+  const suggestions: any[] = data.suggestions ?? []
   // Every item a figure or a rate can go on: the Library's, and the bought items the products hold (from SAP, say).
   const itemOptions = (<>
     <optgroup label="Library">{data.items.map((i: any) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>
@@ -79,6 +107,30 @@ export default function LibraryPage() {
       <Question q="What do our products draw on, and where does each number come from?"><span style={{ fontSize: 18, fontWeight: 600 }}>{data.items.length} items</span></Question>
       <Pad>
         <Problem error={error} onClose={() => setError(null)} />
+        {suggestions.length > 0 && (
+          <Panel>
+            <strong style={{ fontSize: 13 }}>Datasets suggested for bought items with no factor</strong>
+            <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '4px 0 8px' }}>Read from each item&apos;s spec sheet or its name, never its price. Nothing is counted until you use one. Results are a screening LCA, not a verified one.</p>
+            {(() => {
+              const open = suggestions.filter((s: any) => s.dataset && s.status === 'held').map((s: any) => s.itemId)
+              return open.length > 1 ? <div style={{ marginBottom: 8 }}><Button onClick={() => useAll(open)}>Use all {open.length} suggested datasets</Button></div> : null
+            })()}
+            <Table
+              head={['Item', 'Used by', 'Read from', 'Suggested dataset', 'kg CO2e per unit', 'Why', '']}
+              rows={suggestions.map((s: any) => [
+                s.name, s.products.join(', ') || 'Library',
+                s.on ? `${s.on === 'spec_sheet' ? 'spec sheet' : 'its name'}: "${s.text}"` : 'nothing names a material',
+                s.dataset ? `${s.dataset.name} (${s.dataset.location}, ${s.dataset.year ?? 'year not stated'})` : s.answer,
+                s.dataset ? `${sig(s.dataset.carbon)} / ${s.dataset.unit}` : '',
+                s.dataset ? `${s.why}${s.standIn ? ' (a stand-in)' : ''}` : '',
+                s.dataset ? (s.status === 'declined'
+                  ? <span key="d" style={{ color: 'var(--ds-text-3)' }}>you said not this</span>
+                  : <span key="b" style={{ display: 'flex', gap: 6 }}><Button variant="primary" onClick={() => decide(s.itemId, true, s.name, s.dataset.name)}>Use</Button><Button onClick={() => decide(s.itemId, false, s.name)}>Not this</Button></span>)
+                  : <Button key="c" onClick={() => setFind({ itemId: s.itemId, words: '' })}>Choose from the catalogue</Button>,
+              ])}
+            />
+          </Panel>
+        )}
         {epds.length > 0 && (
           <div className="ds-card ds-card-pad ds-formcard" style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <strong style={{ width: '100%', fontSize: 13 }}>Put an EPD's or a supplier footprint's figure on an item</strong>
@@ -131,11 +183,20 @@ export default function LibraryPage() {
           <Button variant="primary" disabled={!weight.itemId || !weight.value || !weight.source.trim()} onClick={saveWeight}>Save the weight</Button>
         </form>
         <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <strong style={{ width: '100%', fontSize: 13 }}>No supplier figure? Count an item by its spend</strong>
-          <span style={{ width: '100%', fontSize: 12, color: 'var(--ds-text-2)' }}>Its price times EPA&apos;s Supply Chain GHG Emission Factor for the NAICS code you name (v1.3, per 2022 USD). It is a proxy: a supplier&apos;s or an industry figure is always taken before it.</span>
-          <select className="ds-input" value={spend.itemId} onChange={(e) => setSpend({ ...spend, itemId: e.target.value })}><option value="">Item</option>{itemOptions}</select>
-          <input className="ds-input" placeholder="NAICS (6 digits)" size={14} value={spend.naics} onKeyDown={noEnter} onChange={(e) => setSpend({ ...spend, naics: e.target.value })} />
-          <Button disabled={!spend.itemId || !/^\d{6}$/.test(spend.naics)} onClick={saveSpend}>Count it by spend</Button>
+          <strong style={{ width: '100%', fontSize: 13 }}>Choose an item&apos;s dataset from the catalogue</strong>
+          <span style={{ width: '100%', fontSize: 12, color: 'var(--ds-text-2)' }}>USLCI (Federal LCA Commons, 1,489 datasets), carbon at IPCC AR6 and every TRACI 2.1 category. Search by the words of its name: steel cold rolled, corrugated, polypropylene.</span>
+          <select className="ds-input" aria-label="Item for the dataset" value={find.itemId} onChange={(e) => setFind({ ...find, itemId: e.target.value })}><option value="">Item</option>{itemOptions}</select>
+          <input className="ds-input" aria-label="Words of the dataset's name" placeholder="Words of its name" size={28} value={find.words} onKeyDown={noEnter} onChange={(e) => setFind({ ...find, words: e.target.value })} />
+          <Button disabled={find.words.trim().length < 2} onClick={search}>Search</Button>
+          {found ? (found.length ? (
+            <div style={{ width: '100%' }}>
+              <Table
+                head={['Dataset', 'Where, year', 'kg CO2e per unit', '']}
+                rows={found.map((d: any) => [d.name, `${d.location ?? 'not stated'}, ${d.year ?? 'year not stated'}`, `${sig(d.carbon)} / ${d.unit}`,
+                  <Button key="u" disabled={!find.itemId} onClick={() => choose(d.id)}>Use for the item</Button>])}
+              />
+            </div>
+          ) : <span style={{ width: '100%', fontSize: 13 }}>No dataset has every one of those words in its name.</span>) : null}
         </form>
         <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>Add an item the company buys</strong>
@@ -146,20 +207,20 @@ export default function LibraryPage() {
         {done && !epds.length ? <p style={{ fontSize: 13 }} role="status">{done}</p> : null}
         <Panel>
         <Table
-          head={['Item', 'Kind', 'Price', 'Price source', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'What one weighs', 'Check']}
+          head={['Item', 'Kind', 'Price', 'Price source', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'Other categories', 'What one weighs', 'Check']}
           rows={data.items.map((i: any) => [
             i.name, i.category, i.prices[0] ? `${usd(i.prices[0].value)} / ${i.prices[0].perUnit}` : 'none', i.prices[0]?.source.label ?? '',
             i.factors[0] ? `${i.factors[0].value} / ${i.factors[0].perUnit}` : i.category === 'labour' || i.category === 'charge' ? 'none needed' : 'none', i.factors[0] ? quality(i.factors[0]) : '', i.factors[0]?.source.label ?? '',
-            mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />,
+            i.factors[0] ? <Categories key="c" f={i.factors[0]} /> : '', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />,
           ])}
         />
         </Panel>
         {bought.length ? (
           <Panel>
             <Table
-              head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'What one weighs', 'Check']}
+              head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'Other categories', 'What one weighs', 'Check']}
               // The record's own code beside its name: SAP can give two materials one name (NMP and FURFURAL are both "Furfural").
-              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.join(', '), i.price ? `${usd(i.price.value)} / ${i.price.perUnit}` : 'none', i.factor ? `${i.factor.value} / ${i.factor.perUnit}` : 'none: not counted', i.factor ? quality(i.factor) : '', i.factor?.source.label ?? '', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />])}
+              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.join(', '), i.price ? `${usd(i.price.value)} / ${i.price.perUnit}` : 'none', i.factor ? `${i.factor.value} / ${i.factor.perUnit}` : 'none: not counted', i.factor ? quality(i.factor) : '', i.factor?.source.label ?? '', i.factor ? <Categories key="c" f={i.factor} /> : '', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />])}
             />
           </Panel>
         ) : null}
@@ -177,9 +238,30 @@ export default function LibraryPage() {
 }
 
 /** EXP-4 in plain words: primary (the supplier rule) or secondary (which kind), the source's year and where it holds. */
-const SECONDARY: Record<string, string> = { industry: 'industry average', global: 'global average', proxy: 'spend proxy' }
+// Fault 15: a proxy is a stand-in material (a mix read at its first-named one), never spend (D2).
+const SECONDARY: Record<string, string> = { industry: 'industry average', global: 'global average', proxy: 'stand-in' }
 function quality(f: { rule: string; region?: string | null; source: { year?: number } }) {
   return `${f.rule === 'supplier' ? 'primary' : `secondary (${SECONDARY[f.rule] ?? f.rule})`}, ${f.source.year ?? 'year not stated'}, ${f.region ?? 'geography not stated'}`
+}
+
+/** A figure to four significant digits, as the catalogue's are read (1.551, 4.623e-10 is 4.623e-10). */
+const sig = (v: string | number) => { const n = Number(v); return n === 0 ? '0' : Math.abs(n) >= 0.001 && Math.abs(n) < 1e6 ? String(Number(n.toPrecision(4))) : n.toExponential(3) }
+
+/**
+ * R1: a factor's other TRACI 2.1 categories per its unit, each with its own source where it is not the factor's (an EPD
+ * that gives no particulate figure keeps the catalogue's), the toxicity three marked indicative.
+ */
+function Categories({ f }: { f: { perUnit: string; impacts?: Record<string, string>; impactSources?: Record<string, string> } }) {
+  if (!f.impacts || !Object.keys(f.impacts).length) return <span style={{ color: 'var(--ds-text-2)' }}>carbon only</span>
+  const given = IMPACTS.filter((i) => f.impacts![i.code] != null)
+  return (
+    <details>
+      <summary style={{ cursor: 'pointer' }}>{given.length} of {IMPACTS.length} (TRACI 2.1)</summary>
+      <ul style={{ margin: '4px 0 0', paddingLeft: 16, fontSize: 12 }}>
+        {given.map((i) => <li key={i.code}>{i.label}{i.indicative ? ' (indicative)' : ''}: {sig(f.impacts![i.code])} {i.unit} / {f.perUnit}{f.impactSources?.[i.code] ? `, from ${f.impactSources[i.code]}` : ''}</li>)}
+      </ul>
+    </details>
+  )
 }
 
 function useEpd(fileId: string) {

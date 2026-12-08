@@ -40,7 +40,7 @@ const paint = (o: { pigmentKg?: string; binderDensity?: string | null; paintDens
 })
 const check = (m: Model) => massCheck(evaluate(m, 'paint', { asOf: '2026-12-01' }), m, 'Paint')
 const paintWs = (m: Model): Workspace => ({
-  version: 1, company: { name: 'Test' }, files: [], library: {}, classFactors: {} as any, plan: { status: {} }, forecast: { years: 1, outlook: 'reference' }, memory: {}, site: {},
+  version: 1, company: { name: 'Test' }, files: [], library: {}, plan: { status: {} }, forecast: { years: 1, outlook: 'reference' }, memory: {}, site: {},
   products: [{ id: 'p', name: 'Paint', itemId: 'paint', versions: [{ version: 1, savedAt: '2026-12-01T00:00:00Z', note: '', model: m }], draft: [], positions: {}, files: [], answers: {} }],
 })
 const said = { exemptedWhy: 'no supplier figures yet', fossilCarbonContent: '0', crossSectoralStandards: ['ISO14067'], ipccCharacterizationFactors: ['AR6'], productCode: 'P-1' }

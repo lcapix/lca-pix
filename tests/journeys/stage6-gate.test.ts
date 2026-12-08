@@ -109,7 +109,8 @@ describe.skipIf(!existsSync(records('TT0355')) || !existsSync(recommendations('T
     expect(home.products.rows.map((x: any) => [x.name, x.units, x.unit, x.yearT])).toEqual([['Carpet Underlay', '140400', THOUSAND_FEET, '1207.257']])
     // What is missing: the sales value, not the production (140,400 made are in); scope 3 said, never "nothing".
     expect(home.missing.map((m: any) => m.what)).toEqual(['Sales', 'Materials and purchases', 'Labour', 'Waste', 'Scope 3: 15 of 15 categories left out'])
-    expect(home.missing[0].why).toBe('energy as a share of sales (units made are in: 140,400 Carpet Underlay)')
+    // Fault 4 (doc 14, R0): sales and production are two records; the units made are their own row, not a note on sales.
+    expect(home.missing[0].why).toBe('energy as a share of sales')
 
     // TR-4 on Stage 4's rows: the product report counts the site's share with its carbon, per thousand feet as decoded.
     const id = home.products.rows[0].id
@@ -150,7 +151,7 @@ describe.skipIf(!existsSync(records('GT1003')) || !existsSync(recommendations('G
     expect(home.products.rows.map((x: any) => [x.name, x.kg, x.unit, x.yearT])).toEqual([['Truck and Agriculture Rubber Mats', null, 'unit not given', '2216.677']])
     // Its check names the missing unit, not "no carbon counted" beside the year's tonnes; only the sales are missing.
     expect([home.products.rows[0].verdict, home.products.rows[0].said]).toEqual(['warns', "No figure per unit: the records give no unit for the 141,003 made, so its share of the site's bills is not divided per unit. The year's figure is its whole share of the site."])
-    expect(home.missing[0]).toMatchObject({ what: 'Sales', why: 'energy as a share of sales (units made are in: 141,003 Truck and Agriculture Rubber Mats)' })
+    expect(home.missing[0]).toMatchObject({ what: 'Sales', why: 'energy as a share of sales' })
     // The CDP figures read as the retailer's do: thousands grouped.
     expect(p.cdp.figures.find((f: any) => f.name === 'Gross scope 1 emissions').value).toBe('1,500.373 metric tons CO2e')
     // TR-4: no unit, so no per-unit report; it says why and where the year's whole share is.

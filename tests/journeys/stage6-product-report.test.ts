@@ -76,6 +76,11 @@ describe('stage 6, TR-4: the product report says only what the recipe holds', ()
     const moved = Object.fromEntries(Object.entries(MOVED_03B).map(([sku, g]) => [urlOf.get(sku)!, { weight_g: g, material: 'Steel', source: 'read from the parent product page on 2026-11-11' }]))
     ok(await call(ctx, 'POST', `/files/${specsId}/answers`, { answers: { moved_page: JSON.stringify(moved) } }))
     const id = ok(await call(ctx, 'POST', '/products', { from: 'parts-list', listFileId: listId, specsFileId: specsId, name: 'Open Source Rover' })).products[0].id
+    // R1: no carbon until the person uses the Library's suggested datasets; before then there is no report to give.
+    const none = await call(ctx, 'GET', `/reports/product/${id}`)
+    expect([none.status, String((none.json as any).error)]).toEqual([400, expect.stringMatching(/^No carbon counted/)])
+    const open = ok(await call(ctx, 'GET', '/library')).suggestions.filter((x: any) => x.dataset && x.status === 'held').map((x: any) => x.itemId)
+    ok(await call(ctx, 'POST', '/library/suggestion', { itemIds: open, use: true }))
 
     // Its report waits on the share its uncounted parts leave out (TR-1). The share stated is the app's own estimate by
     // mass (FB-3: the uncounted parts' kg over the rover's kg, both from the product's page), never a typed number.

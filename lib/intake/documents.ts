@@ -398,6 +398,20 @@ export function gwpPart(label: string): 'total' | 'fossil' | 'biogenic' | 'luluc
   return 'plain'
 }
 
+/**
+ * R1: a row's TRACI 2.1 category beside GWP, by its label and its unit together (an EN 15804+A2 table's acidification is
+ * in mol H+ eq, not kg SO2 eq: a different method, never read as TRACI's). Null for any other row.
+ */
+export function traciCategory(label: string, unit: string): 'odp' | 'acid' | 'eutro' | 'smog' | 'pm' | null {
+  const l = label.toLowerCase(), u = unit.replace(/\s+/g, ' ')
+  if (/ozone\s+depletion|\bodp\b/.test(l) && /\b(R11|R-11|CFC[- ]?11)\b/i.test(u)) return 'odp'
+  if (/acidification|\bap\b/.test(l) && /\bSO2\b/i.test(u)) return 'acid'
+  if (/eutrophication|\bep\b/.test(l) && /\bN\s*eq/i.test(u)) return 'eutro'
+  if (/smog|photochemical/.test(l) && /\bO3\b/i.test(u)) return 'smog'
+  if (/particulate|respiratory/.test(l) && /PM\s*2[.,]?5/i.test(u)) return 'pm'
+  return null
+}
+
 /** Rows whose modules do not add to the Total or A1-A3 column, and a GWP total that is not fossil + biogenic + land use. */
 export function untiedRows(t: ResultTable): string[] {
   const out: string[] = []
@@ -637,6 +651,17 @@ export function readEpd(doc: PdfText, file: string): Read {
       }
       put(key, p.value.times(per).toNumber(), `page ${t.page}, row "${r.label}", column ${col.name}: ${p.text} ${r.unit}`)
       if (!kind && r.method && !several) put('method', r.method, `page ${t.page}: "Impact Assessment Method: ${r.method}"`)
+    }
+    // R1: the same table's other TRACI 2.1 categories, from the same column, per the declared unit as GWP is (the
+    // mass in the unit, "tonne SO2 eq.", put in kg). Only rows the table says are TRACI 2.1, in TRACI's own units.
+    for (const r of t.rows) {
+      if (!r.method || !/TRACI\s*2\.1/i.test(r.method)) continue
+      const code = traciCategory(r.label, r.unit)
+      const p = code ? r.cells[col.name]?.printed : undefined
+      const per = p ? kgPer(r.unit) : null
+      if (!code || !p || !per) continue
+      const key = `traci_${code}_a1a3${suffix}`
+      if (out.values[key] === undefined) put(key, p.value.times(per).toNumber(), `page ${t.page}, row "${r.label}", column ${col.name}: ${p.text} ${r.unit} (TRACI 2.1)`)
     }
   }
   // An EPD covering several products or formulas, one column each: their totals are A1-A3 when the declared boundary

@@ -67,7 +67,7 @@ async function bracketThroughApi(ctx: Company): Promise<string> {
 }
 
 describe('happy path 1: the rover from its parts list and spec records', () => {
-  it('drop, confirm the columns, answer packs and the moved pages: 9.284 kg, 26.69 to 32.92 kg CO2e, motors uncounted', async () => {
+  it('drop, confirm the columns, answer packs and the moved pages: 9.284 kg; nothing counted until the suggested USLCI datasets are used, then 15.35 to 15.96 kg CO2e; motors, nylon and the unnamed plastics uncounted', async () => {
     const ctx = await company('Rover company')
     const listId = await drop(ctx, path.join(ROOT, 'tests/fixtures/import/nasa-jpl-osr/parts_list.csv'))
     let list = ok(await call(ctx, 'GET', `/files/${listId}`)).result
@@ -83,15 +83,37 @@ describe('happy path 1: the rover from its parts list and spec records', () => {
     ok(await call(ctx, 'POST', `/files/${specsId}/answers`, { answers: { moved_page: JSON.stringify(moved) } }))
 
     const id = ok(await call(ctx, 'POST', '/products', { from: 'parts-list', listFileId: listId, specsFileId: specsId, name: 'Open Source Rover' })).products[0].id
+    // R1 (doc 14, D2): no factor from a class table or a price. Before anyone uses a suggestion, nothing is counted.
+    const first = ok(await call(ctx, 'GET', `/products/${id}?asOf=${AS_OF}`)).answer.saved as ProductResult
+    expect([r(first.massKg, 3), r(first.kg, 3)]).toEqual(['9.284', '0.000'])
+    // The Library suggests a USLCI dataset per stated material, held until a person uses it; what it cannot place says why.
+    const lib = ok(await call(ctx, 'GET', '/library'))
+    const sug = new Map<string, any>(lib.suggestions.map((x: any) => [x.itemId, x]))
+    expect([sug.get('3616-0014-0144')?.answer, sug.get('2911-0014-0001')?.answer, sug.get('5203-2402-0027')?.answer]).toEqual([
+      expect.stringMatching(/plastic is not named/), expect.stringMatching(/no nylon/), expect.stringMatching(/no material is stated/),
+    ])
+    const open = lib.suggestions.filter((x: any) => x.dataset && x.status === 'held')
+    expect(open.every((x: any) => x.products.includes('Open Source Rover'))).toBe(true)
+    const [{ n: held }] = await query(ctx, `SELECT count(*) AS n FROM item_factor_suggestions WHERE org_id = ? AND status = 'held'`, [ctx.orgId])
+    expect(Number(held)).toBeGreaterThanOrEqual(open.length)
+    // Every suggestion used at once: one new version of the rover, each decision kept with who and when.
+    const used = ok(await call(ctx, 'POST', '/library/suggestion', { itemIds: open.map((x: any) => x.itemId), use: true }))
+    expect(used.products).toEqual([id])
+    const [{ n: usedRows, by }] = await query(ctx, `SELECT count(*) AS n, count(decided_by) AS by FROM item_factor_suggestions WHERE org_id = ? AND status = 'used'`, [ctx.orgId])
+    expect([Number(usedRows) >= open.length, Number(by)]).toEqual([true, Number(usedRows)])
+    expect(ok(await call(ctx, 'GET', '/library')).suggestions.filter((x: any) => x.dataset && x.status === 'held')).toEqual([])
     const detail = ok(await call(ctx, 'GET', `/products/${id}?asOf=${AS_OF}`))
     const saved: ProductResult = detail.answer.saved
+    // By hand (research/v2/redesign/answer-sets/r1-factors/rover-hand.py, from the raw files and the migration's AR6
+    // rows): 15.352152 kg direct, 15.960772 with the three stand-ins, 5.22844 kg uncounted (motors 3.130, the wheel's
+    // unnamed plastic 2.088, nylon 0.0101, a plastic part 0.0004).
     expect(r(saved.massKg, 3)).toBe('9.284')
-    expect(r(new Decimal(saved.kgByRule.supplier).plus(saved.kgByRule.industry).plus(saved.kgByRule.global), 2)).toBe('26.69')
-    expect(r(saved.kg, 2)).toBe('32.92')
-    expect(r(uncounted(saved), 3)).toBe('3.130')
-    // P3: the motors, uncounted, are the largest unknown and the input to improve first (05); the uncounted mass is HP1's.
+    expect(r(new Decimal(saved.kgByRule.supplier).plus(saved.kgByRule.industry).plus(saved.kgByRule.global), 6)).toBe('15.352152')
+    expect(r(saved.kg, 6)).toBe('15.960772')
+    expect(r(uncounted(saved), 5)).toBe('5.22844')
+    // P3: the motors, uncounted, are still the largest unknown and the input to improve first (05).
     const sure = detail.howSure
-    expect([sure.improveFirst?.input, sure.improveFirst?.under, sure.notCounted.massKg]).toEqual(['motor', 'drive wheel assembly', '3.130'])
+    expect([sure.improveFirst?.input, sure.improveFirst?.under, sure.notCounted.massKg]).toEqual(['motor', 'drive wheel assembly', '5.228'])
     expect(sure.improveFirst?.why).toMatch(/2\.622 kg of it in each product, the largest unknown/)
     // P2: the items, steps and lines each add back to the product's own cost and carbon.
     const h = detail.hotspots
@@ -106,14 +128,17 @@ describe('happy path 1: the rover from its parts list and spec records', () => {
                                             (SELECT count(*) FROM recipe_inputs WHERE org_id = ?) AS inputs,
                                             (SELECT count(*) FROM product_documents WHERE org_id = ?) AS files,
                                             (SELECT count(*) FROM product_versions WHERE org_id = ?) AS versions`, [ctx.orgId, ctx.orgId, ctx.orgId, ctx.orgId])
-    expect([Number(kept.items) > 60, Number(kept.inputs) > 60, Number(kept.files), Number(kept.versions)]).toEqual([true, true, 2, 1])
+    expect([Number(kept.items) > 60, Number(kept.inputs) > 60, Number(kept.files), Number(kept.versions)]).toEqual([true, true, 2, 2])
     const again = ok(await call(ctx, 'GET', `/products/${id}`))
     expect(again.model.items[again.product.itemId].name).toBe('Open Source Rover')
   }, 300000)
 })
 
 describe('happy path 2: the bracket built in the editor from the Library, then changed', () => {
-  it('built operation by operation: $2.5367 and 1.908 kg; adding 0.05 kg of steel at welding adds 0.096 kg and $0.0639; every save its own version', async () => {
+  // R1 (doc 14): the steel is USLCI's cold-rolled coil, 1.97347326 kg CO2e/kg (was worldsteel's global 1.92). By hand:
+  // the bracket's 0.80 kg of steel adds 0.80 x (1.97347326 - 1.92) = 0.042778608, so 1.907955 becomes 1.950733608; the
+  // 0.05 kg gusset adds 0.05 x 1.97347326 = 0.098673663, so 2.049407271.
+  it('built operation by operation: $2.5367 and 1.951 kg; adding 0.05 kg of steel at welding adds 0.099 kg and $0.0639; every save its own version', async () => {
     const ctx = await company('Bracket company')
     const id = ok(await call(ctx, 'POST', '/products', { from: 'blank', name: 'Painted steel bracket' })).products[0].id
     const caseRecipe = bracketModel().recipes['bracket-v1']
@@ -125,26 +150,27 @@ describe('happy path 2: the bracket built in the editor from the Library, then c
     for (const op of caseRecipe.operations) for (const i of op.inputs) ok(await call(ctx, 'POST', `/products/${id}/edit`, { action: 'addFromLibrary', args: { itemId: i.itemId, operationId: ids[op.id], quantity: i.quantity, unit: i.unit, label: i.label } }))
     // The draft is kept between requests (typed changes): before Save, the saved version is still blank.
     const before = ok(await call(ctx, 'GET', `/products/${id}`)).answer
-    expect([r(before.saved.cost, 4), r(before.draft.cost, 4), r(before.draft.kg, 3)]).toEqual(['0.0000', '2.5367', '1.908'])
+    expect([r(before.saved.cost, 4), r(before.draft.cost, 4), r(before.draft.kg, 6)]).toEqual(['0.0000', '2.5367', '1.950734'])
     const [{ n: changes }] = await query(ctx, `SELECT count(*) AS n FROM scenario_changes WHERE org_id = ?`, [ctx.orgId])
     expect(Number(changes)).toBeGreaterThan(caseRecipe.operations.length)
     const v = ok(await call(ctx, 'POST', `/products/${id}/save`, { note: 'built from the bracket study' }))
     // S9, every save its own version: the blank version made this morning stays v1 and the study is v2; nothing replaced.
-    expect([v.versions.length, r(v.answer.saved.cost, 4), r(v.answer.saved.kg, 3)]).toEqual([2, '2.5367', '1.908'])
+    expect([v.versions.length, r(v.answer.saved.cost, 4), r(v.answer.saved.kg, 3)]).toEqual([2, '2.5367', '1.951'])
     expect(v.answer.saved.notCounted.map((i: any) => i.label).sort()).toEqual(['Packaging tape', 'Tab (steel)'])
     expect((await query(ctx, `SELECT 1 FROM books_events WHERE org_id = ? AND action = 'product.version_replaced'`, [ctx.orgId])).length).toBe(0)
 
     const d = ok(await call(ctx, 'POST', `/products/${id}/edit`, { action: 'addFromLibrary', args: { itemId: 'steel', operationId: ids.op20, quantity: '0.05', unit: 'kg', label: 'Steel, gusset' } }))
-    expect([r(new Decimal(d.answer.draft.kg).minus(d.answer.saved.kg), 3), r(new Decimal(d.answer.draft.cost).minus(d.answer.saved.cost), 4)]).toEqual(['0.096', '0.0639'])
+    // The answer gives kg to 8 places, so the difference is read to 8: 0.098673663 by hand.
+    expect([r(new Decimal(d.answer.draft.kg).minus(d.answer.saved.kg), 8), r(new Decimal(d.answer.draft.cost).minus(d.answer.saved.cost), 4)]).toEqual(['0.09867366', '0.0639'])
     const s = ok(await call(ctx, 'POST', `/products/${id}/save`, {}))
-    expect([s.versions.length, s.product.draft.length, r(s.answer.saved.kg, 3)]).toEqual([3, 0, '2.004'])
-    expect(s.model.items.steel.factors[0].source.label).toContain('worldsteel')
+    expect([s.versions.length, s.product.draft.length, r(s.answer.saved.kg, 6)]).toEqual([3, 0, '2.049407'])
+    expect(s.model.items.steel.factors[0].source.label).toBe('USLCI: Steel; cold rolled coil; at plant (Northern America, 2018 data), FLCAC 1.2026-11.0')
     // History, read back from the rows: three saves on one day, each with its number and note. The recipe, prices and
     // factors are kept one a day, so the two earlier saves show the figures kept when each was saved (migrate-281), and
     // say so; the day's last is worked out as before.
     const hist = ok(await call(ctx, 'GET', `/products/${id}`)).versions
     expect(hist.map((x: any) => [x.version, x.note])).toEqual([[1, 'started blank'], [2, 'built from the bracket study'], [3, 'add 0.05 kg of Steel sheet, 2 mm cold-rolled']])
-    expect([r(hist[1].cost, 4), r(hist[1].kg, 3), r(hist[2].kg, 3)]).toEqual(['2.5367', '1.908', '2.004'])
+    expect([r(hist[1].cost, 4), r(hist[1].kg, 3), r(hist[2].kg, 3)]).toEqual(['2.5367', '1.951', '2.049'])
     expect(hist[0].said).toMatch(/^As worked out when it was saved \(v2 was saved later the same day\)\./)
     expect(hist[1].said).toBe('As worked out when it was saved (v3 was saved later the same day).')
     // The figures are kept on the version's own row.
@@ -172,7 +198,7 @@ describe('happy path 3: an EPD confirmed, its figure on the powder, the bracket 
     const ctx = await company('Bracket company')
     const bracket = await bracketThroughApi(ctx)
     const before = ok(await call(ctx, 'GET', `/products/${bracket}`))
-    expect([r(before.answer.saved.kg, 3), before.versions.length]).toEqual(['1.908', 2])
+    expect([r(before.answer.saved.kg, 3), before.versions.length]).toEqual(['1.951', 2])
 
     const epd = await drop(ctx, path.join(CORPUS, 'epd-heldout/sherwin_williams_powdura_3000_epd11149.pdf'))
     let f = ok(await call(ctx, 'GET', `/files/${epd}`))
@@ -438,7 +464,8 @@ describe('S6, made parts: a part made for two products is one row with one recip
 })
 
 describe('happy path 8: the stage Z EPD, read whole and confirmed as read, puts its cold-rolled figure on the steel', () => {
-  it('Steel Dynamics EPD 644: 22 figures kept, the company buys Table 5-9 (1,400 kg a tonne); the bracket falls 0.80 x (1.92 - 1.40) = 0.416 kg', async () => {
+  // R1: the steel it replaces is USLCI's cold-rolled coil (1.97347326), so by hand 0.80 x (1.97347326 - 1.40) = 0.458778608.
+  it('Steel Dynamics EPD 644: 22 figures kept, the company buys Table 5-9 (1,400 kg a tonne); the bracket falls 0.80 x (1.97347326 - 1.40) = 0.459 kg', async () => {
     const ctx = await company('Bracket company')
     const bracket = await bracketThroughApi(ctx)
     const before = ok(await call(ctx, 'GET', `/products/${bracket}`)).answer.saved
@@ -452,7 +479,8 @@ describe('happy path 8: the stage Z EPD, read whole and confirmed as read, puts 
     const set = ok(await call(ctx, 'POST', '/library/factor', { fileId: epd, figure: 'gwp_a1a3_kg:Table 5-9', itemId: 'steel' }))
     expect([set.factor.value, set.factor.perUnit, set.factor.rule]).toEqual(['1.4', 'kg', 'supplier'])
     const after = ok(await call(ctx, 'GET', `/products/${bracket}`)).answer.saved
-    expect([r(new Decimal(before.kg).minus(after.kg), 3), after.cost]).toEqual(['0.416', before.cost])
+    // The answer gives kg to 8 places, so the difference is read to 8: 0.458778608 by hand.
+    expect([r(new Decimal(before.kg).minus(after.kg), 8), after.cost]).toEqual(['0.45877861', before.cost])
   })
 })
 
@@ -484,7 +512,8 @@ describe('happy path 9 (plan 08 P2): a company with no ITAC record, its site fro
     expect(none.empty).toMatch(/add a cut here in plain units/)
     await withBooks(ctx.userId, ctx.orgId, (conn) => addInitiative(conn as any, ctx.orgId, ctx.userId, { initiative_name: 'Compressed air leak survey', source: 'the plant engineer', kind: 'improvement' }))
     const plan = ok(await call(ctx, 'GET', '/plan'))
-    expect([plan.empty, plan.options.map((o: any) => [o.name, o.status, o.cost, o.savesPerYear])]).toEqual([undefined, [['Compressed air leak survey', 'candidate', '0.00', '0.00']]])
+    // Fault 5 (doc 14, R0): no cost stated is not $0: it is null ("not given"), out of the budget choice and NPV.
+    expect([plan.empty, plan.options.map((o: any) => [o.name, o.status, o.cost, o.savesPerYear])]).toEqual([undefined, [['Compressed air leak survey', 'candidate', null, '0.00']]])
     // Its report downloads too (the catalogue said ready; the route asked for an ITAC record until 2026-11-30).
     expect(ok(await call(ctx, 'GET', '/reports')).reports.find((x: any) => x.id === 'plan').ready).toBe(true)
     expect((await call(ctx, 'GET', '/reports/plan?format=csv')).status).toBe(200)
@@ -563,25 +592,26 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     const built = ok(await call(ctx, 'POST', '/products', { from: 'sap', files: ids })).products
     // Finished materials (made, used in no other BOM) are the products.
     expect(built.map((p: any) => p.name).sort()).toEqual(['Desk Combination', 'Drawer', 'Plastic Laminate', 'Table', 'Table Kit'])
-    // MOD-7: Odoo's demo gives every product a weight of 0.01 kg (a placeholder, carried into SAP's NetWeight), so the
-    // Table's parts weigh 0.26 kg for a Table of 0.01 kg (0.1 kg of screws alone; the Table Top taken apart into its two
-    // Wood Panels' 6 Ply Layers and 2 Wear Layers, FB-9, not weighed by its own 0.01 kg): the mass check fails and the list
-    // shows no number, saying why and where the 0.01 kg comes from. The model is still worked: materials only before any
-    // rate, $123.00 (what the detail's answer holds; the screens hide it until the weight is fixed).
+    // Fault 22 (doc 14, R1): Odoo's demo gives every product a weight of 0.01 kg (a placeholder, carried into SAP's
+    // NetWeight), 39 of SAP's 41 materials at 0 or 0.01 kg. No weight is taken from it: the mass check is not done (it
+    // no longer fails on a made-up weight), the product says why, and its cost shows: materials only before any rate.
     const tableRow = built.find((p: any) => p.name === 'Table')
-    expect([tableRow.cost, tableRow.kg, tableRow.check.verdict, tableRow.check.mass.status]).toEqual([null, null, 'fails', 'fails'])
-    expect(tableRow.check.said).toMatch(/^Mass check fails: the parts weigh 0\.26 kg for one Table at 0\.01 kg, 26 times what it weighs\. Heaviest: Screw 0\.1 kg, Ply Layer 0\.06 kg, .* What one weighs comes from its weight 0\.01 kg a piece \(SAP material FURN_9666/)
-    expect(r(ok(await call(ctx, 'GET', `/products/${tableRow.id}`)).answer.saved.cost, 2)).toBe('123.00')
+    expect([tableRow.cost, tableRow.kg, tableRow.check.verdict, tableRow.check.mass.status]).toEqual(['123', null, 'fails', 'not checked'])
+    expect(tableRow.check.said).toMatch(/^No carbon counted: none of its 5 inputs besides labour and fees has a factor/)
+    const t0 = ok(await call(ctx, 'GET', `/products/${tableRow.id}`))
+    expect(r(t0.answer.saved.cost, 2)).toBe('123.00')
+    expect(t0.product.notes).toEqual([expect.stringMatching(/^SAP's product master gives 39 of 41 materials a weight of 0 or 0\.01 kg: placeholders, not weights, so no weight is taken from it/)])
+    expect(t0.check.findings.find((f: any) => f.check === 'mass').said).toBe('Mass check not done: no record says what one Table weighs (state a weight for it on the Library).')
     const lib = ok(await call(ctx, 'GET', '/library')).items.filter((i: any) => i.id.startsWith('wc-'))
     expect(lib.map((i: any) => [i.name, i.prices.length])).toEqual([['Assembly 1 time', 0], ['Drill 1 time', 0], ['Assembly 2 time', 0]])
     // The centres' time has no price until the person rates it: SAP prices activities in cost accounting, not these APIs.
     const rate = (itemId: string, value: string) => call(ctx, 'POST', '/library/price', { itemId, value, perUnit: 'h', source: "the company's rate card (Odoo work_centers.csv, Cost per hour)" })
     ok(await rate('wc-00000001', '33.56')); ok(await rate('wc-00000002', '31.34')); ok(await rate('wc-00000003', '33.56'))
     const table = ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.name === 'Table')
-    expect([table.cost, table.check.verdict]).toEqual([null, 'fails'])
+    expect([table.cost, table.check.verdict]).toEqual(['223.68', 'fails'])
     // LANG-7: the Recipe view holds what one Table is made of (no minutes added to pieces) and the BOM it comes from.
     const td = ok(await call(ctx, 'GET', `/products/${table.id}`))
-    expect([r(td.answer.saved.cost, 2), td.check.mass.status, td.check.showNumber]).toEqual(['223.68', 'fails', false])
+    expect([r(td.answer.saved.cost, 2), td.check.mass.status]).toEqual(['223.68', 'not checked'])
     expect([td.explosion.bom, td.explosion.pieces, td.explosion.purchases, td.explosion.rows.map((x: any) => `${x.name} ${x.quantity} ${x.unit}`)]).toEqual([
       { version: 'BOM 00000008/1', validFrom: null, baseQuantity: '1', unit: 'piece', plant: 'ODOO', levels: 3 }, '26', '26', ['Ply Layer 6 piece', 'Wear Layer 2 piece', 'Table Leg 4 piece', 'Bolt 4 piece', 'Screw 10 piece'],
     ])
@@ -595,9 +625,9 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     expect([kept.answer.draft.questions.length, kept.product.draft]).toEqual([3, [`Bolt stays at 10 ${td.answer.saved.operations[0].name}`]])
     ok(await call(ctx, 'POST', `/products/${table.id}/discard`, {}))
     const t = ok(await call(ctx, 'GET', '/ties'))
-    // CHK-1: the Table's verdict holds its cost back (its mass check fails on Odoo's 0.01 kg placeholder weight), so Ties
-    // shows SAP's $290 beside no model figure, with why, not the $223.68 the list and the product page withhold.
-    expect(t.items.find((i: any) => i.item === 'Table')).toMatchObject({ model: null, recorded: '290.0000', notExplained: null, basis: expect.stringMatching(/^no model figure: Mass check fails: /) })
+    // CHK-1: with no placeholder weight to fail on (fault 22), nothing holds the Table's cost back: Ties sets the model's
+    // $223.68 beside SAP's $290 standard price, $66.32 not explained (by hand: 290 - 223.68).
+    expect(t.items.find((i: any) => i.item === 'Table')).toMatchObject({ model: '223.6800', recorded: '290.0000', notExplained: '66.3200', basis: expect.stringMatching(/^the item's stored cost/) })
     // The centres from SAP's done orders (5 + 3 + 5 Drawers), at the person's rates: the same model as the Odoo company's.
     const c = (name: string) => t.centres.find((x: any) => x.centre === name)
     expect([c('Assembly 1').modelMinutes, c('Assembly 1').model, c('Drill 1').modelMinutes, c('Drill 1').model]).toEqual(['3120', '1745.12', '390', '203.71'])
@@ -610,22 +640,42 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     expect(lines.some((x) => /WH\/MO\//.test(x))).toBe(false)
     const jobs = await query(ctx, `SELECT job_number FROM jobs WHERE org_id = ? ORDER BY job_number`, [ctx.orgId])
     expect(jobs.map((j: any) => j.job_number)).toEqual(['WH/MO/00001', 'WH/MO/00003', 'WH/MO/00004', 'WH/MO/00005', 'WH/MO/00006'])
-    // Carbon (P3d): SAP's materials carry no footprint, so the Table's carbon is not counted until a factor is put on
-    // its bought items. With no supplier's figure, the person names each item's NAICS code and its SAP standard price
-    // is counted at EPA's Supply Chain GHG Emission Factor (V2's spend_factors, a proxy the engine takes last):
-    // 6 ply layers x $10 x 0.208 + 2 wear layers x $10 x 0.208 + 4 legs x $10 x 0.164 + 4 bolts x $0.50 x 0.248
-    // + 10 screws x $0.10 x 0.248 = 12.48 + 4.16 + 6.56 + 0.496 + 0.248 = 23.944 kg CO2e.
-    const bought = ok(await call(ctx, 'GET', '/library')).bought
+    // Carbon (R1, D2, fault 22): SAP's materials carry no footprint, state no material, and their names name none, so
+    // nothing is suggested: each of the Table's five bought items says to choose its dataset. No factor comes from a price.
+    const lib1 = ok(await call(ctx, 'GET', '/library'))
+    const bought = lib1.bought
     expect(bought.filter((b: any) => b.products.includes('Table')).map((b: any) => b.name).sort()).toEqual(['Bolt', 'Ply Layer', 'Screw', 'Table Leg', 'Wear Layer'])
-    const naics: Record<string, string> = { 'Ply Layer': '321211', 'Wear Layer': '321211', 'Table Leg': '321999', Bolt: '332722', Screw: '332722' }
-    for (const [name, code] of Object.entries(naics)) ok(await call(ctx, 'POST', '/library/spend', { itemId: bought.find((b: any) => b.name === name).id, naics: code }))
+    expect(lib1.suggestions.filter((x: any) => x.products.includes('Table')).map((x: any) => [x.name, x.dataset, x.answer]).sort()).toEqual(
+      ['Bolt', 'Ply Layer', 'Screw', 'Table Leg', 'Wear Layer'].map((n) => [n, null, expect.stringMatching(/^no material is stated on its record and its name names none: choose its dataset from the catalogue/)]))
+    const screw = bought.find((b: any) => b.name === 'Screw'), bolts = bought.find((b: any) => b.name === 'Bolt')
+    const none = await call(ctx, 'POST', '/library/suggestion', { itemId: screw.id, use: true })
+    expect([none.status, (none.json as any).error]).toEqual([400, 'Screw has no dataset suggested: choose one from the catalogue'])
+    // The spend route is gone (D2): no NAICS code is taken.
+    expect((await call(ctx, 'POST', '/library/spend', { itemId: screw.id, naics: '332722' })).status).toBe(404)
+    // The catalogue, searched by name: each dataset says its unit, region and year. The person chooses one for the
+    // screws (this exercises the route; a screw's own dataset would be wire rod, which this catalogue does not hold).
+    const found = ok(await call(ctx, 'GET', '/library/catalogue?q=steel%20cold%20rolled')).datasets
+    const crc = found.find((d: any) => d.name === 'Steel; cold rolled coil; at plant')
+    expect([crc.unit, crc.location, crc.year, crc.carbon]).toEqual(['kg', 'Northern America', 2018, '1.97347326'])
+    const set = ok(await call(ctx, 'POST', '/library/dataset', { itemId: screw.id, datasetId: crc.id }))
+    expect([set.factor.value, set.factor.rule, set.factor.region, set.factor.dataset, set.factor.source.year, set.products]).toEqual(['1.97347326', 'industry', 'RNA', crc.id, 2018, [table.id]])
+    // Kept as rows: the factor names its dataset, and its eight other categories are kept beside it (TRACI 2.1).
+    const [kept1] = await query(ctx, `SELECT g.lci_dataset_id, (SELECT count(*) FROM factor_impacts x WHERE x.org_id = g.org_id AND x.factor_id = g.factor_id AND x.method = 'TRACI 2.1') AS n
+                                        FROM ghg_factors g JOIN item_factors f ON f.factor_id = g.factor_id AND f.org_id = g.org_id JOIN stock_items s ON s.item_id = f.item_id AND s.org_id = f.org_id
+                                       WHERE g.org_id = ? AND s.item_key = ? ORDER BY g.factor_id DESC LIMIT 1`, [ctx.orgId, screw.id])
+    expect([kept1.lci_dataset_id, Number(kept1.n)]).toEqual([crc.id, 8])
+    // Per kg, on screws bought by the piece with no weight (SAP's is a placeholder): their carbon waits, said, not guessed.
     const carbon = ok(await call(ctx, 'GET', `/products/${table.id}`)).answer.saved
-    expect([r(carbon.kg, 3), r(carbon.cost, 2)]).toEqual(['23.944', '223.68'])
-    expect((await call(ctx, 'POST', '/library/spend', { itemId: bought[0].id, naics: '999999' })).status).toBe(400)
+    const screws = carbon.operations.flatMap((o: any) => o.inputs).find((i: any) => i.label === 'Screw')
+    expect([screws.factor?.value, screws.kg, r(carbon.cost, 2)]).toEqual(['1.97347326', null, '223.68'])
+    expect(screws.notCounted.join(' ')).toMatch(/weigh/)
+    // A transport dataset is per a distance carried (t*km), not per anything an item is bought in: refused.
+    const truck = await call(ctx, 'POST', '/library/dataset', { itemId: bolts.id, datasetId: '1060609d-5399-31d3-ae65-76bc3141d232' })
+    expect([truck.status, (truck.json as any).error]).toEqual([400, expect.stringMatching(/is per t\*km, a distance carried: transport/)])
     // The SAP files are Records' readings, not the books' documents: the books' Documents inbox does not list them.
     expect((await withBooks(ctx.userId, ctx.orgId, (conn) => listOriginals(conn as any, ctx.orgId))).map((d) => d.file_name)).toEqual([])
     // A request loads a file's lines only when it reads them (linesFor, lib/workspace/sql.ts): the listing counts them
-    // without loading them, and none of the writes above (products built, rates, spend factors) lost any.
+    // without loading them, and none of the writes above (products built, rates, a dataset chosen) lost any.
     const stored = await query(ctx, `SELECT document_id, jsonb_array_length(reading #> '{result,read,lines}') AS n FROM document_drafts WHERE org_id = ? AND reading IS NOT NULL`, [ctx.orgId])
     const listed = ok(await call(ctx, 'GET', '/files')).files
     for (const id of ids) {
@@ -659,9 +709,10 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     const ids = first.map((f) => (f.file as any).id as string)
     const built = ok(await call(ctx, 'POST', '/products', { from: 'sap', files: ids })).products
     expect(built.map((p: any) => p.name).sort()).toEqual(['Desk Combination', 'Drawer', 'Plastic Laminate', 'Table', 'Table Kit'])
-    // The Table's mass check fails on Odoo's 0.01 kg placeholder weight (see the file-drop test above): no number listed.
+    // Fault 22: Odoo's 0.01 kg placeholder weights are not taken (see the file-drop test above): the cost is listed, the
+    // carbon waits for a dataset and a weight.
     const tableRow = built.find((p: any) => p.name === 'Table')
-    expect([tableRow.cost, tableRow.check.verdict]).toEqual([null, 'fails'])
+    expect([tableRow.cost, tableRow.check.verdict, tableRow.check.mass.status]).toEqual(['123', 'fails', 'not checked'])
     expect(r(ok(await call(ctx, 'GET', `/products/${tableRow.id}`)).answer.saved.cost, 2)).toBe('123.00')
     // ID-6: the same pull again takes nothing twice and refuses nothing; it says every entity is unchanged.
     const again = await filePulled((q) => request(ctx, q), await pullSap({ baseUrl: 'https://sap.example.test', auth: { kind: 'basic', user: 'COMM', password: 'x' }, paths: { WorkCenterHeader: '/sap/opu/odata4/WorkCenterHeader' } }, { pageSize: 7, fetch: sapServer }), refused)
@@ -1089,27 +1140,32 @@ describe.skipIf(!SANDBOX)('stage 2a: products made per L, from the SAP sandbox',
 })
 
 describe('stage 2c (EXP-4): every factor says primary or secondary, its year and where; a product its primary share', () => {
-  it("the painted bracket: its powder coat on Sherwin-Williams' own EPD (primary), the rest on averages: 7.7% primary; a cited factor typed for the steel", async () => {
+  it("the painted bracket: its powder coat on Sherwin-Williams' own EPD (primary), the rest on averages: 7.5% primary; a cited factor typed for the steel is kept, and said to be outranked", async () => {
     const ctx = await company('Bracket company, cited factors')
     const bracket = await bracketThroughApi(ctx)
-    // Counted per bracket: powder 0.03 kg x 4.90 = 0.147 (primary); steel 0.80 kg x 1.92 = 1.536 (global average);
-    // argon 0.02 kg x 1.25 = 0.025 (industry average); electricity (0.0513 + 0.12 + 0.40) kWh x 0.350 = 0.199955
-    // (US average). 1.907955 kg CO2e in all: 0.147 primary (7.7046%, said 7.7%), 0.025 industry (1.31%), 1.735955 global
-    // (90.985%, said 91.0%); the tab and tape are not counted.
+    // Counted per bracket, by hand: powder 0.03 kg x 4.90 = 0.147 (primary); steel 0.80 kg x 1.97347326 = 1.578778608
+    // (USLCI cold-rolled coil, an industry average, R1); argon 0.02 kg x 1.25 = 0.025 (industry); electricity (0.0513 +
+    // 0.12 + 0.40) kWh x 0.350 = 0.199955 (US average, global rule). 1.950733608 kg CO2e in all: 0.147 primary (7.536%,
+    // said 7.5%), 1.603778608 industry (82.214%, said 82.2%), 0.199955 global (10.250%, said 10.3%); the tab and tape
+    // are not counted.
     const d = ok(await call(ctx, 'GET', `/products/${bracket}`))
-    expect([d.answer.saved.kg, d.howSure.primaryShare]).toEqual(['1.907955', '7.7'])
-    expect(d.howSure.sharesSaid).toBe("7.7% of the counted carbon on primary figures (the company's own records, its suppliers' EPDs or footprints), 1.3% on industry averages, 91.0% on global averages")
-    expect(ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.id === bracket).primaryShare).toBe('7.7')
-    // The Library's seed figures carry the geography their source states (worldsteel's global average, eGRID's US).
+    expect([r(d.answer.saved.kg, 8), d.howSure.primaryShare]).toEqual(['1.95073361', '7.5'])
+    expect(d.howSure.sharesSaid).toBe("7.5% of the counted carbon on primary figures (the company's own records, its suppliers' EPDs or footprints), 82.2% on industry averages, 10.3% on global averages")
+    expect(ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.id === bracket).primaryShare).toBe('7.5')
+    // The Library's seed figures carry the geography their source states (USLCI's Northern America, eGRID's US).
     const lib = ok(await call(ctx, 'GET', '/library')).items
     const f = (id: string) => lib.find((i: any) => i.id === id).factors[0]
-    expect([f('steel').region, f('electricity').region, f('argon').region, f('powder').region ?? null]).toEqual(['global', 'US', 'Germany', null])
-    // A cited factor typed for the steel: worldsteel's 2025 indicators, secondary, global, 2024 data year. It replaces the
-    // steel's global figure (the same 1.92), so a new version with the same footprint; it keeps its year and geography.
+    expect([f('steel').region, f('electricity').region, f('argon').region, f('powder').region ?? null]).toEqual(['RNA', 'US', 'Germany', null])
+    expect([f('steel').source.year, f('steel').source.label]).toEqual([2018, 'USLCI: Steel; cold rolled coil; at plant (Northern America, 2018 data), FLCAC 1.2026-11.0'])
+    // A cited factor typed for the steel: worldsteel's 2025 indicators, secondary, global, 2024 data year. It is kept with
+    // its year and geography (a new version), but USLCI's North American average comes first (industry before global),
+    // so the footprint does not move, and the answer says so rather than leaving the person to wonder.
     const typed = ok(await call(ctx, 'POST', '/library/cited-factor', { itemId: 'steel', value: '1.92', perUnit: 'kg', kind: 'secondary', geography: 'global', year: '2024', source: 'worldsteel Sustainability Indicators 2025' }))
     expect([typed.factor.rule, typed.factor.region, typed.factor.source.year, typed.products]).toEqual(['global', 'global', 2024, [bracket]])
+    expect(typed.outrankedBy).toBe('USLCI: Steel; cold rolled coil; at plant (Northern America, 2018 data), FLCAC 1.2026-11.0 (an industry or regional average) comes first')
     const after = ok(await call(ctx, 'GET', `/products/${bracket}`))
-    expect([after.answer.saved.kg, after.howSure.primaryShare, after.model.items.steel.factors.map((x: any) => [x.rule, x.region, x.source.year])]).toEqual(['1.907955', '7.7', [['global', 'global', 2024]]])
+    expect([r(after.answer.saved.kg, 8), after.howSure.primaryShare, after.versions.length]).toEqual(['1.95073361', '7.5', 3])
+    expect(after.model.items.steel.factors.map((x: any) => [x.rule, x.region, x.source.year]).sort()).toEqual([['global', 'global', 2024], ['industry', 'RNA', 2018]])
     // Refused with the reason, nothing saved: a factor with no year, or no word on whether it is primary.
     expect((await call(ctx, 'POST', '/library/cited-factor', { itemId: 'steel', value: '1.92', perUnit: 'kg', kind: 'secondary', geography: 'global', year: '', source: 'worldsteel' })).status).toBe(400)
     expect((await call(ctx, 'POST', '/library/cited-factor', { itemId: 'steel', value: '1.92', perUnit: 'kg', kind: '', geography: 'global', year: '2024', source: 'worldsteel' })).status).toBe(400)

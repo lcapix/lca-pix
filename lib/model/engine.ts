@@ -7,6 +7,7 @@
  */
 import Decimal from 'decimal.js'
 import { convertQuantity, unitFamily } from '@/lib/units'
+import { IMPACT_CODES, type ImpactCode } from './impacts'
 import type {
   Change,
   DatedValue,
@@ -42,13 +43,33 @@ function priceOf(item: Item, asOf: string): DatedValue | null {
 }
 
 /** The factor in force, the most specific rule first (supplier, industry, global, proxy). */
-function factorOf(item: Item, asOf: string): FactorValue | null {
+export function factorOf(item: Item, asOf: string): FactorValue | null {
   const live = inForce(item.factors, asOf)
   for (const rule of RULE_ORDER) {
     const f = live.find((x) => x.rule === rule)
     if (f) return f
   }
   return null
+}
+
+/**
+ * R1, the EPD override per category: the factor in force gives carbon and the categories its source reports; one it does
+ * not give (a supplier's EPD with no particulate or toxicity figure) is taken from the next factor in force on the item
+ * that has it, by rule and per the same unit (the catalogue's USLCI dataset), its source saying so.
+ */
+export function withCategories(item: Item, factor: FactorValue, asOf: string): FactorValue {
+  if (IMPACT_CODES.every((k) => factor.impacts?.[k] != null)) return factor
+  const others = inForce(item.factors, asOf)
+    .filter((x) => x !== factor && x.perUnit === factor.perUnit && x.impacts)
+    .sort((a, b) => RULE_ORDER.indexOf(a.rule) - RULE_ORDER.indexOf(b.rule))
+  if (!others.length) return factor
+  const impacts = { ...factor.impacts }, impactSources = { ...factor.impactSources }
+  for (const k of IMPACT_CODES) {
+    if (impacts[k] != null) continue
+    const o = others.find((x) => x.impacts![k] != null)
+    if (o) { impacts[k] = o.impacts![k]; impactSources[k] = `${o.source.label} (the ${factor.rule} factor does not give it)` }
+  }
+  return { ...factor, impacts, ...(Object.keys(impactSources).length ? { impactSources } : {}) }
 }
 
 const PIECE_UNITS = new Set(['piece', 'pieces', 'pc', 'pcs', 'ea', 'each', 'unit', 'units'])
@@ -216,6 +237,8 @@ function isMade(model: Model, item: Item): boolean {
 function fmt(d: Dec, places = 8): string {
   return d.toDecimalPlaces(places).toFixed()
 }
+/** An impact category's figure: 12 significant digits (CTUh per kg is near 1e-8, so fixed places would lose it). */
+const sig = (d: Dec): string => d.toSignificantDigits(12).toFixed()
 
 /**
  * What one of an item's declared unit weighs by its own record: a mass unit by the unit table, a volume by the item's
@@ -243,6 +266,10 @@ interface Contribution {
   byCategory: Record<string, Dec>
   mass: Dec | null
   questions: string[]
+  /** Its other impact categories (R1); null when none are counted (no factor, or a factor with carbon only). */
+  impacts: Partial<Record<ImpactCode, Dec>> | null
+  /** Inputs counted for carbon whose factors give no other category, here or inside a made part. */
+  carbonOnly: string[]
 }
 
 function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string[]): ProductResult {
@@ -251,7 +278,7 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
 
   const evalInput = (input: Input, operationId: string): { res: InputResult; c: Contribution } => {
     const item = model.items[input.itemId]
-    const c: Contribution = { cost: null, kg: null, byRule: {}, byCategory: {}, mass: null, questions: [] }
+    const c: Contribution = { cost: null, kg: null, byRule: {}, byCategory: {}, mass: null, questions: [], impacts: null, carbonOnly: [] }
     const res: InputResult = {
       inputId: input.id,
       itemId: item.id,
@@ -300,6 +327,8 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
         c.kg = n.value.times(sub.kg)
         c.mass = n.value.times(sub.massKg)
         for (const rule of RULE_ORDER) c.byRule[rule] = n.value.times(sub.kgByRule[rule])
+        c.impacts = Object.fromEntries(IMPACT_CODES.map((k) => [k, n.value.times(sub.impacts[k])]))
+        c.carbonOnly.push(...sub.carbonOnly.map((l) => `${l} (in ${item.name})`))
         for (const [k, v] of Object.entries(sub.costByCategory)) c.byCategory[k] = n.value.times(v)
         parts.push(`${fmt(n.value, 6)} ${sub.unit} x ${item.name} (made: $${fmt(new D(sub.cost), 4)}, ${fmt(new D(sub.kg), 4)} kg CO2e per ${sub.unit})`)
       }
@@ -322,7 +351,8 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
         c.kg = ZERO
         parts.push(`no carbon on ${item.category}`)
       } else {
-        const factor = factorOf(item, asOf)
+        const chosen = factorOf(item, asOf)
+        const factor = chosen && withCategories(item, chosen, asOf)
         res.factor = factor
         if (!factor) res.notCounted.push(`no factor for ${item.name} on ${asOf}`)
         else {
@@ -334,6 +364,9 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
             c.kg = f.value.times(new D(factor.value))
             c.byRule[factor.rule] = c.kg
             parts.push(`${fmt(f.value, 6)} ${factor.perUnit} x ${factor.value} kg/${factor.perUnit} = ${fmt(c.kg, 4)} kg (${factor.source.label}, ${factor.rule})`)
+            const per = factor.impacts
+            if (per && IMPACT_CODES.every((k) => per[k] != null)) c.impacts = Object.fromEntries(IMPACT_CODES.map((k) => [k, f.value.times(new D(per[k]!))]))
+            else if (!c.kg.isZero()) c.carbonOnly.push(input.label)
           }
         }
       }
@@ -348,12 +381,15 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
     }
     res.cost = c.cost == null ? null : fmt(c.cost)
     res.kg = c.kg == null ? null : fmt(c.kg)
+    if (c.impacts) res.impacts = Object.fromEntries(Object.entries(c.impacts).map(([k, v]) => [k, sig(v!)]))
     res.massKg = c.mass == null ? null : fmt(c.mass)
     res.trace = `${input.label}: ${parts.join('; ') || 'nothing counted'}`
     return { res, c }
   }
 
   const kgByRule: Record<FactorRule, Dec> = { supplier: ZERO, industry: ZERO, global: ZERO, proxy: ZERO }
+  const impacts: Record<ImpactCode, Dec> = Object.fromEntries(IMPACT_CODES.map((k) => [k, ZERO])) as Record<ImpactCode, Dec>
+  const carbonOnly: string[] = []
   const costByCategory: Record<string, Dec> = {}
   let mass = ZERO
   const questions = new Set<string>()
@@ -370,6 +406,8 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
         if (c.kg) kg = kg.plus(c.kg)
         if (c.mass) mass = mass.plus(c.mass)
         for (const rule of RULE_ORDER) if (c.byRule[rule]) kgByRule[rule] = kgByRule[rule].plus(c.byRule[rule]!)
+        if (c.impacts) for (const k of IMPACT_CODES) if (c.impacts[k]) impacts[k] = impacts[k].plus(c.impacts[k]!)
+        carbonOnly.push(...c.carbonOnly)
         for (const [k, v] of Object.entries(c.byCategory)) costByCategory[k] = (costByCategory[k] ?? ZERO).plus(v)
         for (const qn of c.questions) questions.add(qn)
         if (res.notCounted.length) notCounted.push(res)
@@ -399,6 +437,8 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
     cost: fmt(operations.reduce((a, o) => a.plus(o.cost), ZERO)),
     kg: fmt(operations.reduce((a, o) => a.plus(o.kg), ZERO)),
     kgByRule: Object.fromEntries(RULE_ORDER.map((r) => [r, fmt(kgByRule[r])])) as Record<FactorRule, string>,
+    impacts: Object.fromEntries(IMPACT_CODES.map((k) => [k, sig(impacts[k])])) as Record<ImpactCode, string>,
+    carbonOnly,
     costByCategory: Object.fromEntries(Object.entries(costByCategory).map(([k, v]) => [k, fmt(v)])),
     massKg: fmt(mass),
     operations,

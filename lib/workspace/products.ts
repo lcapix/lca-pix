@@ -8,8 +8,9 @@
  */
 import { clip } from '@/lib/text/clip'
 import Decimal from 'decimal.js'
-import { applyChanges, checkModel, evaluate, explode, inForce, isPack, isPiece, ModelError, modelOf } from '@/lib/model/engine'
+import { applyChanges, checkModel, evaluate, explode, factorOf, inForce, isPack, isPiece, ModelError, modelOf } from '@/lib/model/engine'
 import type { Change, DatedValue, FactorValue, Input, InputResult, Item, Model, Operation, ProductResult, Recipe } from '@/lib/model/types'
+import { IMPACT_CODES, type ImpactCode } from '@/lib/model/impacts'
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
 import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
 import { fileById, statedResult, WorkspaceError } from './files'
@@ -178,7 +179,7 @@ export function productFromPartsList(ws: Workspace, opts: { listFileId: string; 
   if (opts.specsFileId) {
     const specsFile = fileById(ws, opts.specsFileId)
     const moved = specsFile.answers.moved_page ? (JSON.parse(specsFile.answers.moved_page) as Record<string, MovedAnswer>) : {}
-    model = applySpecs(model, list, specsFile.result, { moved_page: moved }, ws.classFactors)
+    model = applySpecs(model, list, specsFile.result, { moved_page: moved })
     files.push(opts.specsFileId)
     answers.moved_page = moved
   }
@@ -223,7 +224,7 @@ export function productsFromSap(ws: Workspace, opts: { files: string[] }): Produ
   // Each product keeps only its own tree, and the notes about its own items.
   return finished.map((it) => {
     const own = modelOf(model, it.id)
-    const said = notes.filter((_, k) => own.items[noteAbout[k]])
+    const said = [...new Set(notes.filter((_, k) => own.items[noteAbout[k]]))]
     return addProduct(ws, {
       // The plant whose BOM makes it: the ties take SAP's standard price there.
       id: uniqueId(ws, it.name), name: it.name, itemId: it.id, files, answers: { ...(said.length ? { sap_notes: said } : {}), ...(plants[it.id] ? { sap_plant: plants[it.id] } : {}) },
@@ -293,7 +294,7 @@ export function consumes(p: Product, itemId: string, asOf = today()): boolean {
 
 /**
  * The items the company buys that its products hold but the Library does not (a material from SAP, say): where a
- * supplier's figure or a spend-based factor can go, item by item, with the products that use each.
+ * supplier's figure or a catalogue dataset can go, item by item, with the products that use each.
  */
 export function boughtItems(ws: Workspace) {
   const out = new Map<string, { id: string; name: string; category: string; products: string[]; price: DatedValue | null; factor: FactorValue | null; densityKgPerL: string | null; densitySource: string | null; weightKg: string | null; weightSource: string | null }>()
@@ -329,37 +330,6 @@ export function madeItems(ws: Workspace) {
   return [...out.values()].sort((a, b) => Number(b.isProduct) - Number(a.isProduct) || a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
-/**
- * A spend-based factor (plan 08 P3d; V2's method for spend, lib/carbon/spend.ts): the item's price times EPA's Supply
- * Chain GHG Emission Factor for the NAICS code the person names, as a proxy: the engine takes a supplier, industry or
- * global factor before it, and the answer shows how much of a product is counted this way. The item's price is the
- * one in force (SAP's standard price, a rate card); EPA's factors are per 2022 US dollar, with margins.
- */
-export function setSpendFactor(ws: Workspace, o: { itemId: string; naics: string; title: string; kgPerUsd: string }): { factor: FactorValue; products: string[] } {
-  const lib = ws.library[o.itemId]
-  const inProducts = ws.products.map((p) => latestModel(p).items[o.itemId]).find(Boolean)
-  const item = lib ?? inProducts
-  if (!item) throw new WorkspaceError(`no Library item or bought item ${o.itemId}`)
-  const price = inForce(item.prices, today())[0]
-  if (!price) throw new WorkspaceError(`${item.name} has no price, so a spend-based factor cannot be put on it: give it a price first`)
-  const value = new Decimal(price.value).times(o.kgPerUsd)
-  const factor: FactorValue = {
-    value: value.toFixed(), perUnit: price.perUnit, rule: 'proxy', region: 'US',
-    source: { label: clip(`spend-based: EPA Supply Chain GHG Emission Factors v1.3, NAICS ${o.naics} (${o.title}), ${o.kgPerUsd} kg CO2e per 2022 USD with margins, on ${price.value} per ${price.perUnit} (${price.source.label})`, 255), kind: 'published', year: 2022 },
-  }
-  const using = ws.products.filter((p) => latestModel(p).items[o.itemId] && consumes(p, o.itemId))
-  const open = using.find((p) => p.draft.length)
-  if (open) throw new WorkspaceError(`${open.name} has an open draft: save or discard it first`)
-  if (lib) lib.factors = [...lib.factors.filter((x) => x.rule !== 'proxy'), factor]
-  const touched: string[] = []
-  for (const p of using) {
-    p.draft = [{ kind: 'item.factor', itemId: o.itemId, factor, note: `${item.name}: spend-based factor, NAICS ${o.naics}` }]
-    saveDraft(p)
-    touched.push(p.id)
-  }
-  return { factor, products: touched }
-}
-
 /** Geographies a source means as "anywhere" (ecoinvent's GLO, a "world" or "global" average): a global figure. */
 const GLOBAL_GEOGRAPHY = /^(global|glo|world|row|rest of world)$/i
 
@@ -370,7 +340,7 @@ const GLOBAL_GEOGRAPHY = /^(global|glo|world|row|rest of world)$/i
  * supplier rule; secondary is industry, or global when the geography is global. It replaces the item's figure of the
  * same rule and is saved at once: every product using the item takes it in a new version.
  */
-export function setCitedFactor(ws: Workspace, o: { itemId: string; value: string; perUnit: string; source: string; year: string; geography: string; kind: string; url?: string }): { factor: FactorValue; products: string[] } {
+export function setCitedFactor(ws: Workspace, o: { itemId: string; value: string; perUnit: string; source: string; year: string; geography: string; kind: string; url?: string }): { factor: FactorValue; products: string[]; outrankedBy: string | null } {
   const raw = String(o.value ?? '').trim()
   if (/\d\s*(to|-|–|—|\.\.)\s*\d/i.test(raw)) throw new WorkspaceError(`a factor is one value, and ${raw} is a range: which value does the source give for this item?`)
   let v: Decimal
@@ -405,17 +375,36 @@ export function setCitedFactor(ws: Workspace, o: { itemId: string; value: string
  * A factor on an item and every product using it, each in a new version; a product with an open draft refuses it
  * before anything is saved. It replaces the item's figure of the same rule.
  */
-function putFactor(ws: Workspace, itemId: string, factor: FactorValue, note: string): { factor: FactorValue; products: string[] } {
-  const using = ws.products.filter((p) => latestModel(p).items[itemId])
+export function putFactor(ws: Workspace, itemId: string, factor: FactorValue, note: string): { factor: FactorValue; products: string[]; outrankedBy: string | null } {
+  const out = putFactors(ws, [{ itemId, factor, note }])
+  return { factor, products: out.products, outrankedBy: out.outranked[0]?.by ?? null }
+}
+
+/**
+ * Several items' factors at once (R1: a person uses every suggestion shown): each Library item takes its factor, and each
+ * product using any of them takes them all in one new version, not one version per item. A factor kept but not used,
+ * because a more specific one is in force on the item (supplier, then industry, then global), is said, never silent.
+ */
+export function putFactors(ws: Workspace, list: Array<{ itemId: string; factor: FactorValue; note: string }>): { products: string[]; outranked: Array<{ itemId: string; by: string }> } {
+  const using = ws.products.filter((p) => list.some((x) => latestModel(p).items[x.itemId]))
   const open = using.find((p) => p.draft.length)
   if (open) throw new WorkspaceError(`${open.name} has an open draft: save or discard it first`)
-  const lib = ws.library[itemId]
-  if (lib) lib.factors = [factor, ...lib.factors.filter((x) => x.rule !== factor.rule)]
-  for (const p of using) {
-    p.draft = [{ kind: 'item.factor', itemId, factor, note }]
-    saveDraft(p)
+  for (const x of list) {
+    const lib = ws.library[x.itemId]
+    if (lib) lib.factors = [x.factor, ...lib.factors.filter((f) => f.rule !== x.factor.rule)]
   }
-  return { factor, products: using.map((p) => p.id) }
+  for (const p of using) {
+    const items = latestModel(p).items
+    p.draft = list.filter((x) => items[x.itemId]).map((x) => ({ kind: 'item.factor' as const, itemId: x.itemId, factor: x.factor, note: x.note }))
+    saveDraft(p, p.draft.length > 3 ? `${p.draft.length} items' factors set at once (${p.draft.slice(0, 3).map((c) => c.note.split(':')[0]).join(', ')} and ${p.draft.length - 3} more)` : undefined)
+  }
+  const outranked: Array<{ itemId: string; by: string }> = []
+  for (const x of list) {
+    const item = ws.library[x.itemId] ?? using.map((p) => latestModel(p).items[x.itemId]).find(Boolean)
+    const first = item && factorOf(item, today())
+    if (first && first.rule !== x.factor.rule) outranked.push({ itemId: x.itemId, by: `${first.source.label} (${first.rule === 'supplier' ? "a supplier's own figure" : first.rule === 'industry' ? 'an industry or regional average' : 'a global average'}) comes first` })
+  }
+  return { products: using.map((p) => p.id), outranked }
 }
 
 /** lb per US gallon in kg per litre, exactly: 0.45359237 kg / 3.785411784 L. */
@@ -781,7 +770,18 @@ export function attachDocumentFactor(ws: Workspace, o: { fileId: string; figure:
   const perUnit = m[2] === 't' ? 'kg' : m[2]
   const perValue = m[2] === 't' ? per.div(1000) : per
   const number = r.read.values.declaration_number ? `${r.read.values.declaration_number}, ` : ''
-  const factor: FactorValue = { value: perValue.toFixed(), perUnit, rule: 'supplier', source: { label: `${number}${f.name}, ${o.figure}${r.read.refs?.[o.figure] ? ` (${r.read.refs[o.figure]})` : ''}, confirmed`, kind: 'record', ...(typeof r.read.values.issue_date === 'string' ? { year: Number(r.read.values.issue_date.slice(0, 4)) } : {}) } }
+  // R1: the TRACI 2.1 categories the same table gives (the reader takes them only from a table that says TRACI 2.1, in
+  // TRACI's units), per the declared unit as the GWP is. A category it does not give is the catalogue's (the engine's
+  // withCategories), said so; an EN 15804+A2 EPD gives none in TRACI 2.1, so only its carbon overrides.
+  const suffix = o.figure.includes(':') ? o.figure.slice(o.figure.indexOf(':')) : ''
+  const impacts: Partial<Record<ImpactCode, string>> = {}
+  for (const k of IMPACT_CODES) {
+    const v = r.read.values[`traci_${k}_a1a3${suffix}`]
+    if (typeof v !== 'number') continue
+    const x = new Decimal(v).div(m[1])
+    impacts[k] = (m[2] === 't' ? x.div(1000) : x).toFixed()
+  }
+  const factor: FactorValue = { value: perValue.toFixed(), perUnit, rule: 'supplier', ...(Object.keys(impacts).length ? { impacts } : {}), source: { label: `${number}${f.name}, ${o.figure}${r.read.refs?.[o.figure] ? ` (${r.read.refs[o.figure]})` : ''}, confirmed`, kind: 'record', ...(typeof r.read.values.issue_date === 'string' ? { year: Number(r.read.values.issue_date.slice(0, 4)) } : {}) } }
   const using = ws.products.filter((p) => latestModel(p).items[o.itemId])
   const open = using.find((p) => p.draft.length)
   if (open) throw new WorkspaceError(`${open.name} has an open draft: save or discard it first`)

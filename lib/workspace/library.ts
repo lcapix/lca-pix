@@ -4,7 +4,10 @@
  * book holds. Every value carries its source; nothing here is invented.
  */
 import type { Item, Source } from '@/lib/model/types'
-import type { ClassFactors } from '@/lib/intake/map'
+import Decimal from 'decimal.js'
+import { factorOfPick } from '@/lib/factors/materials'
+import { IMPACT_CODES } from '@/lib/model/impacts'
+import { PICKED } from '@/lib/factors/uslci-picked'
 
 export const study = (what: string): Source => ({ label: `bracket study quantity, ${what} (illustrative)`, kind: 'typed' })
 const bls = (soc: string, title: string): Source => ({ label: `BLS OEWS May 2025, ${soc} ${title}, mean hourly wage`, kind: 'published', year: 2025 })
@@ -15,7 +18,8 @@ export const BRACKET_ITEMS: Record<string, Item> = {
   steel: {
     id: 'steel', name: 'Steel sheet, 2 mm cold-rolled', category: 'material',
     prices: [{ value: STEEL_PRICE, perUnit: 'kg', source: { label: 'U.S. Census Bureau FT-900A supplement, imports of cold-rolled sheet, Dec 2025: $1,637,002k / 1,280,185 t', kind: 'published', year: 2025 } }],
-    factors: [{ value: '1.92', perUnit: 'kg', rule: 'global', region: 'global', source: { label: 'worldsteel Sustainability Indicators 2025, global average', kind: 'published', year: 2024 } }],
+    // R1 (doc 14): USLCI cold-rolled coil, North America, every TRACI 2.1 category (was worldsteel's global 1.92, carbon only).
+    factors: [factorOfPick('steel_crc')],
   },
   powder: {
     id: 'powder', name: 'Polyester powder coating', category: 'material',
@@ -30,7 +34,13 @@ export const BRACKET_ITEMS: Record<string, Item> = {
   electricity: {
     id: 'electricity', name: 'Electricity', category: 'energy',
     prices: [{ value: '0.0862', perUnit: 'kWh', source: { label: 'EIA Electric Power Monthly, industrial average', kind: 'published', year: 2025 } }],
-    factors: [{ value: '0.350', perUnit: 'kWh', rule: 'global', region: 'US', source: { label: 'EPA eGRID 2023, US average (the site grid replaces it once the product has a site)', kind: 'published', year: 2023 } }],
+    // Carbon: eGRID's US average; the other categories: the US Electricity Baseline's US grid mix per kWh (R1).
+    factors: [{
+      value: '0.350', perUnit: 'kWh', rule: 'global', region: 'US', dataset: PICKED.grid_us.id,
+      impacts: Object.fromEntries(IMPACT_CODES.map((k) => [k, new Decimal(PICKED.grid_us.impacts[k]).times('3.6').toString()])),
+      impactSources: Object.fromEntries(IMPACT_CODES.map((k) => [k, `USLCI: ${PICKED.grid_us.name}, ${PICKED.grid_us.year} data, per MJ x 3.6`])),
+      source: { label: 'EPA eGRID 2023, US average (the site grid replaces it once the product has a site)', kind: 'published', year: 2023 },
+    }],
   },
   welder: { id: 'welder', name: 'Labour, welders and cutters', category: 'labour', prices: [{ value: '27.29', perUnit: 'h', source: bls('51-4121', 'welders, cutters, solderers and brazers') }], factors: [] },
   machinist: { id: 'machinist', name: 'Labour, machinists', category: 'labour', prices: [{ value: '28.52', perUnit: 'h', source: bls('51-4041', 'machinists') }], factors: [] },
@@ -45,15 +55,6 @@ export const BRACKET_ITEMS: Record<string, Item> = {
 
 /** The Library's items: the bracket study's cited materials, energy and labour (the made bracket itself is not a Library item). */
 export const LIBRARY_ITEMS: Record<string, Item> = Object.fromEntries(Object.entries(BRACKET_ITEMS).filter(([k]) => k !== 'bracket'))
-
-/** The factors 03b cites per material class (kg CO2e per kg), applied to parts read from spec records by their material. */
-export const CLASS_FACTORS: ClassFactors = {
-  aluminium: { value: '8.6', rule: 'industry', source: { label: 'International Aluminium Institute 2019, recycled average', kind: 'published', year: 2019 } },
-  steel: { value: '1.92', rule: 'global', source: { label: 'worldsteel Sustainability Indicators 2025, global average', kind: 'published', year: 2024 } },
-  stainless_steel: { value: '6.15', rule: 'industry', source: { label: 'ISSF stainless steel average', kind: 'published' } },
-  abs: { value: '3.1', rule: 'industry', source: { label: 'PlasticsEurope ABS eco-profile', kind: 'published' } },
-  polymer_average: { value: '2.5', rule: 'proxy', source: { label: 'average polymer', kind: 'proxy' } },
-}
 
 /** Site factors (03b section A; the Books factor table). */
 export const SITE_FACTORS = {

@@ -12,6 +12,7 @@ import { Button, Segmented, Tabs } from '@/components/lcapix/ds'
 import { TreeCanvas } from '@/components/lcapix/case/tree-canvas'
 import { Field, Num, Pad, Panel, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { oneUnit, stepName } from '@/lib/ui/format'
+import { CARBON_METHOD, IMPACTS } from '@/lib/model/impacts'
 
 type Tab = 'made' | 'drivers' | 'results' | 'recipe' | 'history'
 
@@ -297,14 +298,44 @@ function Results({ r, notCounted }: { r: any; notCounted: any[] }) {
     <div style={{ display: 'grid', gap: 20 }}>
       <Panel><Table head={['Operation', 'Cost $', 'kg CO2e']} rows={r.operations.map((o: any) => [stepName(o), <Num key="c" v={o.cost} dp={4} />, <Num key="k" v={o.kg} dp={4} />])} /></Panel>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-        <Panel><Table head={['Factor rule', 'kg CO2e']} rows={[...(r.kgFromSiteRecords ? [["the site's own records (its energy bills)", r.kgFromSiteRecords]] : []), ...Object.entries(r.kgByRule)].map(([k, v]) => [k, <Num key="k" v={v as string} dp={4} />])} /></Panel>
+        <Panel><Table head={['Factor rule', 'kg CO2e']} rows={[...(r.kgFromSiteRecords ? [["the site's own records (its energy bills)", r.kgFromSiteRecords]] : []), ...Object.entries(r.kgByRule).map(([k, v]) => [RULE_WORDS[k] ?? k, v])].map(([k, v]) => [k, <Num key="k" v={v as string} dp={4} />])} /></Panel>
         <Panel><Table head={['Cost category', '$']} rows={Object.entries(r.costByCategory).map(([k, v]) => [k, <Num key="c" v={v as string} dp={4} />])} /></Panel>
       </div>
+      <Impacts r={r} />
       <Panel><Table head={['Not counted', 'In', 'Mass kg', 'Why']} rows={notCounted.map((i: any) => [i.label, i.under ?? 'the product', i.massKg ?? '', i.why])} empty="Everything in the recipe is counted." /></Panel>
 
     </div>
   )
 }
+
+/** Fault 15 and EXP-4 in words: a proxy is a stand-in material, never spend (D2). */
+const RULE_WORDS: Record<string, string> = { supplier: 'primary (supplier)', industry: 'industry average', global: 'global average', proxy: 'stand-in' }
+
+/**
+ * R1: every impact category per one of the product, beside carbon: a screening LCA (USLCI, TRACI 2.1), not a verified
+ * one. An input whose factor gives carbon alone is named, and the other totals leave it out; so is the site's share of
+ * its bills (carbon at the grid and fuel factors) until the plant model carries it (R2).
+ */
+function Impacts({ r }: { r: any }) {
+  if (!r.impacts) return null
+  const carbonOnly: string[] = [...(r.carbonOnly ?? []), ...(r.kgFromSiteRecords ? ["the site's share of its own bills"] : [])]
+  return (
+    <Panel>
+      <strong style={{ fontSize: 13 }}>Every impact category</strong>
+      <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '4px 0 8px' }}>A screening LCA, not a verified one: sound for comparing products and finding hot spots, not for an EPD. Carbon at {CARBON_METHOD}; the others TRACI 2.1, from USLCI and suppliers&apos; EPDs. The three toxicity categories are indicative.</p>
+      <Table
+        head={['Category', 'Per one', 'Unit']}
+        rows={[
+          ['Climate change', <Num key="k" v={r.kg} dp={4} />, 'kg CO2e'],
+          ...IMPACTS.map((i) => [`${i.label}${i.indicative ? ' (indicative)' : ''}`, <span key={i.code}>{sci(r.impacts[i.code])}</span>, i.unit]),
+        ]}
+      />
+      {carbonOnly.length ? <p style={{ fontSize: 12, margin: '8px 0 0' }}>Counted for carbon only, left out of the other categories: {carbonOnly.join('; ')}.</p> : null}
+    </Panel>
+  )
+}
+/** A category total to four significant digits (a toxicity total can be 1e-9). */
+const sci = (v: string | undefined) => { const n = Number(v ?? 0); return n === 0 ? '0' : Math.abs(n) >= 0.001 && Math.abs(n) < 1e6 ? String(Number(n.toPrecision(4))) : n.toExponential(3) }
 
 /** LANG-7: what one product is made of (components only; time and energy are on Drivers) and the BOM it comes from. */
 function Recipe({ ex, name, notes }: { ex: any; name: string; notes: string[] }) {
