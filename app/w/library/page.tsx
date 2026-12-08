@@ -139,7 +139,7 @@ export default function LibraryPage() {
             <select className="ds-input" value={pick.fileId} onChange={(e) => setPick({ ...pick, fileId: e.target.value, figure: '', geography: '' })}><option value="">EPD</option>{epds.map((f: any) => <option key={f.id} value={f.id}>{f.name}{f.status === 'held' ? ' (confirm it first)' : ''}</option>)}</select>
             <select className="ds-input" value={pick.figure} onChange={(e) => setPick({ ...pick, figure: e.target.value })}><option value="">Figure</option>{figures.map((k) => <option key={k} value={k}>{k} = {String(epdFile.result.read.values[k])}</option>)}</select>
             <select className="ds-input" value={pick.itemId} onChange={(e) => setPick({ ...pick, itemId: e.target.value })}><option value="">Item</option>{itemOptions}</select>
-            <input className="ds-input" aria-label="Where the EPD's figure holds" size={16} value={pick.geography} onKeyDown={noEnter} onChange={(e) => setPick({ ...pick, geography: e.target.value })}
+            <input className="ds-input" aria-label="Where the EPD's figure holds" size={24} value={pick.geography} onKeyDown={noEnter} onChange={(e) => setPick({ ...pick, geography: e.target.value })}
               placeholder={readGeography ? `${readGeography} (the EPD says)` : 'Where it holds (US, Europe, global)'} />
             <Button variant="primary" disabled={!pick.fileId || !pick.figure || !pick.itemId || !(pick.geography.trim() || readGeography)} onClick={attach}>Set the factor</Button>
             {done && <span style={{ fontSize: 13, width: '100%' }} role="status">{done}</span>}

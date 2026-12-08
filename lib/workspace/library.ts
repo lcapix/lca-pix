@@ -37,7 +37,8 @@ export const BRACKET_ITEMS: Record<string, Item> = {
     prices: [{ value: '0.0862', perUnit: 'kWh', source: { label: 'EIA Electric Power Monthly, industrial average', kind: 'published', year: 2025 } }],
     // Carbon: eGRID's US average; the other categories: the US Electricity Baseline's US grid mix per kWh (R1).
     factors: [{
-      value: '0.350', perUnit: 'kWh', rule: 'global', region: 'US', dataset: PICKED.grid_us.id,
+      // R1: eGRID's US average is a national (regional) average, not a global one.
+      value: '0.350', perUnit: 'kWh', rule: 'industry', region: 'US', dataset: PICKED.grid_us.id,
       impacts: Object.fromEntries(IMPACT_CODES.map((k) => [k, new Decimal(PICKED.grid_us.impacts[k]).times('3.6').toString()])),
       impactSources: Object.fromEntries(IMPACT_CODES.map((k) => [k, `USLCI: ${PICKED.grid_us.name}, ${PICKED.grid_us.year} data, per MJ x 3.6`])),
       source: { label: 'EPA eGRID 2023, US average (the site grid replaces it once the product has a site)', kind: 'published', year: 2023 },

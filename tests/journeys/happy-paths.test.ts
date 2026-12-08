@@ -1151,12 +1151,11 @@ describe('stage 2c (EXP-4): every factor says primary or secondary, its year and
     const bracket = await bracketThroughApi(ctx)
     // Counted per bracket, by hand: powder 0.03 kg x 4.90 = 0.147 (primary); steel 0.80 kg x 1.97347326 = 1.578778608
     // (USLCI cold-rolled coil, an industry average, R1); argon 0.02 kg x 1.25 = 0.025 (industry); electricity (0.0513 +
-    // 0.12 + 0.40) kWh x 0.350 = 0.199955 (US average, global rule). 1.950733608 kg CO2e in all: 0.147 primary (7.536%,
-    // said 7.5%), 1.603778608 industry (82.214%, said 82.2%), 0.199955 global (10.250%, said 10.3%); the tab and tape
-    // are not counted.
+    // 0.12 + 0.40) kWh x 0.350 = 0.199955 (eGRID's US average, a regional average since R1). 1.950733608 kg CO2e in all:
+    // 0.147 primary (7.536%, said 7.5%), 1.803733608 industry (92.464%, said 92.5%); the tab and tape are not counted.
     const d = ok(await call(ctx, 'GET', `/products/${bracket}`))
     expect([r(d.answer.saved.kg, 8), d.howSure.primaryShare]).toEqual(['1.95073361', '7.5'])
-    expect(d.howSure.sharesSaid).toBe("7.5% of the counted carbon on primary figures (the company's own records, its suppliers' EPDs or footprints), 82.2% on industry averages, 10.3% on global averages")
+    expect(d.howSure.sharesSaid).toBe("7.5% of the counted carbon on primary figures (the company's own records, its suppliers' EPDs or footprints), 92.5% on industry averages")
     expect(ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.id === bracket).primaryShare).toBe('7.5')
     // The Library's seed figures carry the geography their source states (USLCI's Northern America, eGRID's US, BAFA's
     // Germany; R1: the powder's US from its listing's country of production, the tape's North America from ACC's study).
