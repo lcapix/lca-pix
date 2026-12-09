@@ -17,6 +17,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { api, expectStatus } from '../support/api';
 import { createUser, type TestUser } from '../support/users';
 import { parkedPost } from '../support/parked';
+import { call } from '../support/http';
+import { loadHandler } from '../support/routes';
+
+// The /w screens' routes are catch-alls, loaded by their files (as the matrix loads R249 to R253).
+const w = async (u: TestUser, method: 'GET' | 'POST', path: string[], json?: unknown, area: 'w' | 'w/plant-map' = 'w') =>
+  call(await loadHandler(`/api/${area}/[[...path]]`, method), method, `/api/${area}/${path.join('/')}`, { token: u.token, json, params: { path } as any });
 
 let owner: TestUser;
 let accountant: TestUser;
@@ -76,6 +82,48 @@ describe('F52 people and roles', () => {
     ];
     for (const [what, p, status] of refusals) expect([what, (await p).status]).toEqual([what, status]);
     expect((await acc.put('/api/books/settings', { allow_negative_stock: false })).json.error).toBe("Only the organisation's owner or an admin can do this");
+  });
+
+  // R6.8 (doc 15 gap 11): inside /w the accountant does the daily work; the company's setup is the owner's or an admin's.
+  it('in /w the accountant does not rename the company, pull from SAP or shape the plant map, but keeps its cost accounting', async () => {
+    const refused = "Only the organisation's owner or an admin can do this";
+    expectStatus(await w(owner, 'GET', []), 200, 'the owner opens the books (the first /w visit)');
+    expect((await w(accountant, 'GET', [])).status).toBe(200);
+    const rename = await w(accountant, 'POST', ['company'], { name: 'Renamed by the accountant' });
+    expect(rename.status).toBe(403);
+    expect(rename.json.error).toBe(refused);
+    expect((await w(owner, 'GET', ['connect', 'sap'])).json.may_pull).toBe(true);
+    expect((await w(accountant, 'GET', ['connect', 'sap'])).json.may_pull).toBe(false);
+    expect((await w(accountant, 'POST', ['connect', 'sap'], {})).status).toBe(403);
+    // The plant map: the agent is never asked for an accountant, and no place is added.
+    expect((await w(owner, 'GET', [], undefined, 'w/plant-map')).json.may_shape).toBe(true);
+    expect((await w(accountant, 'GET', [], undefined, 'w/plant-map')).json.may_shape).toBe(false);
+    expect((await w(accountant, 'POST', ['propose'], {}, 'w/plant-map')).status).toBe(403);
+    expect((await w(accountant, 'POST', ['save'], { run: 1, decisions: [] }, 'w/plant-map')).status).toBe(403);
+    expect((await w(accountant, 'POST', ['places'], { name: 'Line 1', kind: 'line' }, 'w/plant-map')).status).toBe(403);
+    const added = expectStatus(await w(admin, 'POST', ['places'], { name: 'Plating line', kind: 'line' }, 'w/plant-map'), 200, 'admin adds a line');
+    const place = String(added.json.made);
+    expect((await w(accountant, 'POST', ['places', place], { name: 'Renamed line' }, 'w/plant-map')).status).toBe(403);
+    expect((await w(accountant, 'POST', ['places', place, 'retire'], {}, 'w/plant-map')).status).toBe(403);
+    expect((await w(accountant, 'POST', ['places', place, 'drivers'], { basis: 'hour', label: 'Power' }, 'w/plant-map')).status).toBe(403);
+    // Its cost accounting stays: the line's practical capacity, with where the hours come from.
+    expectStatus(await w(accountant, 'POST', ['places', place, 'capacity'], { hours: '4000', source: 'Two shifts, 50 weeks' }, 'w/plant-map'), 200, 'accountant sets capacity');
+    // The owner still renames the company.
+    expectStatus(await w(owner, 'POST', ['company'], { name: orgName }), 200, 'owner renames');
+  });
+
+  it("a company's first /w visit sets its books up: the owner's or an admin's, never the accountant's", async () => {
+    const owner2 = await createUser('roles-owner-unopened', { company: 'Roles Flow Unopened' });
+    const early = await createUser('roles-accountant-early');
+    const org2 = expectStatus(await as(owner2).get('/api/orgs'), 200, 'orgs').json.current.org_id;
+    expectStatus(await as(owner2).post('/api/orgs/members', { email: early.email, org_role: 'accountant' }), 201, 'add');
+    expectStatus(await as(early).post('/api/orgs/current', { org_id: org2 }), 200, 'switch');
+    const waits = await w(early, 'GET', []);
+    expect(waits.status).toBe(403);
+    expect(waits.json.error).toBe("The company's owner or an admin opens its books first; then its accountant works in them");
+    expect((await w(early, 'GET', [], undefined, 'w/plant-map')).status).toBe(403);
+    expectStatus(await w(owner2, 'GET', []), 200, 'the owner opens the books');
+    expectStatus(await w(early, 'GET', []), 200, 'then the accountant works in them');
   });
 
   it('only the owner decides who sees wages; line-by-line payroll is for those roles, totals for any books role', async () => {

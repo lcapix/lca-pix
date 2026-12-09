@@ -162,10 +162,14 @@ export interface Meta {
  * A company's first visit: its books set up as V2 sets them up (setUpBooks: chart, site, accounts, factors, this
  * year's periods) and the cited Library, as /w always started.
  */
+/** Whether a company's books are set up (its Library and its accounts), so /w can open for its accountant (R6.8). */
+export async function companyReady(conn: Conn, orgId: number) {
+  return Number((await q(conn, `SELECT (SELECT count(*) FROM stock_items WHERE org_id = ? AND library) * (SELECT count(*) FROM gl_accounts WHERE org_id = ?) AS n`, [orgId, orgId]))[0].n) > 0
+}
+
 async function ensureCompany(conn: Conn, orgId: number) {
   await conn.query(`INSERT INTO org_settings (org_id) VALUES (?) ON CONFLICT (org_id) DO NOTHING`, [orgId])
-  const ready = async () =>
-    Number((await q(conn, `SELECT (SELECT count(*) FROM stock_items WHERE org_id = ? AND library) * (SELECT count(*) FROM gl_accounts WHERE org_id = ?) AS n`, [orgId, orgId]))[0].n) > 0
+  const ready = () => companyReady(conn, orgId)
   if (await ready()) return
   // A first visit's page and layout ask at once: one sets the company up, the other waits for it (a lock held to commit).
   await conn.query(`SELECT pg_advisory_xact_lock(7235, ?)`, [orgId])

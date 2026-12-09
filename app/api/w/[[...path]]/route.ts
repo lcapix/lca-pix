@@ -3,11 +3,11 @@
 // lib/workspace/api (the journeys call the same serveWorkspace), and only what changed written back. A person's mistake
 // answers 400 with a sentence and keeps nothing; a change made from an older revision answers 409.
 import { NextRequest, NextResponse } from 'next/server'
-import { booksCaller, booksError, bad } from '@/lib/ledger/http'
+import { booksCaller, booksError, bad, BOOKS_NOT_OPEN, ONLY_OWNER_OR_ADMIN } from '@/lib/ledger/http'
 import { withBooks } from '@/lib/ledger/books'
 import { RATE_LIMITS, enforceRateLimit } from '@/lib/rate-limit'
 import type { ApiRequest, ApiResponse } from '@/lib/workspace/api'
-import { serveWorkspace, WorkspaceConflict, WorkspaceRollback } from '@/lib/workspace/sql'
+import { companyReady, serveWorkspace, WorkspaceConflict, WorkspaceRollback } from '@/lib/workspace/sql'
 import { filePulled, pulledSaid } from '@/lib/workspace/sap-pull'
 import { pullSap, sapConnectionFromEnv, SapPullError } from '@/lib/connectors/sap/pull'
 
@@ -17,11 +17,25 @@ const MAX_FILE_BYTES = 40 * 1024 * 1024
 const TOO_LARGE = `A file of up to ${MAX_FILE_BYTES / 1024 / 1024} MB`
 export const maxDuration = 120
 
+/**
+ * The company's setup, for its owner or an admin (doc 15 gap 11, R6.8): its name, and pulling from its SAP. The
+ * accountant does the daily work (records, bills, products, the plan, reports); the site step stays open to every books
+ * role because it stands in for every screen until it is done (UI-8).
+ */
+const OWNER_OR_ADMIN = ['owner', 'admin']
+const isSetup = (method: ApiRequest['method'], path: string[]) =>
+  method !== 'GET' && ((path[0] === 'company' && path.length === 1) || (path[0] === 'connect' && path[1] === 'sap'))
+
 async function serve(request: NextRequest, method: ApiRequest['method'], params: Promise<{ path?: string[] }>) {
   try {
     const caller = await booksCaller(request)
     if ('response' in caller) return caller.response
     const { path = [] } = await params
+    if (!OWNER_OR_ADMIN.includes(caller.org.org_role)) {
+      if (isSetup(method, path)) return bad(ONLY_OWNER_OR_ADMIN, 403)
+      // The first visit sets the books up (ensureCompany); the accountant waits for the owner or an admin to open them.
+      if (!(await withBooks(caller.userId, caller.org.org_id, (c) => companyReady(c, caller.org.org_id)))) return bad(BOOKS_NOT_OPEN, 403)
+    }
     const req: ApiRequest = { method, path, query: Object.fromEntries(request.nextUrl.searchParams.entries()) }
     // A report file (HTML, PDF, PowerPoint, CSV) counts against the exports limit.
     if (path[0] === 'reports' && req.query?.format && req.query.format !== 'json') {
@@ -48,7 +62,7 @@ async function serve(request: NextRequest, method: ApiRequest['method'], params:
     // Whether SAP is connected (its address and read-only user are among the secrets): Records shows the pull only then.
     // Says yes or no, never the address or the user.
     if (method === 'GET' && path[0] === 'connect' && path[1] === 'sap' && path.length === 2) {
-      return NextResponse.json({ connected: sapConnectionFromEnv() !== null })
+      return NextResponse.json({ connected: sapConnectionFromEnv() !== null, may_pull: OWNER_OR_ADMIN.includes(caller.org.org_role) })
     }
     // Pull from SAP (plan 08 P3b): read-only, with the company's own communication user from its secrets. The pull runs
     // before any transaction; each document it gets is then dropped as a file, as an extract would be, in one transaction.

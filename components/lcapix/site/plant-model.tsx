@@ -32,10 +32,12 @@ const driverWords = (d: MapDriver) => d.item
   : `${d.currency === 'USD' ? usd(d.amount) : `${d.amount} ${d.currency}`}`
 const sourceWords = (s: MapDriver['source']) => `${SOURCE_WORDS[s.kind] ?? s.kind}: ${s.label}${s.year ? `, ${s.year}` : ''}`
 
-export function PlantModelPanel({ plant, picked, onPick, onState }: {
+export function PlantModelPanel({ plant, picked, onPick, onState, mayShape = true }: {
   plant: PlantModel
   picked: string | null
   onPick: (id: string | null) => void
+  /** R6.8: the owner or an admin shapes the map (places, drivers); the accountant keeps capacity and the pools. */
+  mayShape?: boolean
   /** The map's state after an edit (the server sends it whole). */
   onState: (state: any) => void
 }) {
@@ -107,12 +109,12 @@ export function PlantModelPanel({ plant, picked, onPick, onState }: {
                 )
               })}
             </ul>
-            {!tree.length && <p style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>No line, stage or step on the map yet. Add the first one below.</p>}
-            <AddPlace plant={plant} busy={busy} onAdd={async (body, name) => { const out = await act('/places', body, `${name} is on the map.`); if (out?.made) onPick(String(out.made)) }} />
+            {!tree.length && <p style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{mayShape ? 'No line, stage or step on the map yet. Add the first one below.' : "No line, stage or step on the map yet. The company's owner or an admin adds them."}</p>}
+            {mayShape && <AddPlace plant={plant} busy={busy} onAdd={async (body, name) => { const out = await act('/places', body, `${name} is on the map.`); if (out?.made) onPick(String(out.made)) }} />}
           </div>
           <div data-testid="place-editor">
             {place
-              ? <PlaceEditor key={place.id} place={place} plant={plant} busy={busy} act={act} onClose={() => onPick(null)} />
+              ? <PlaceEditor key={place.id} place={place} plant={plant} busy={busy} act={act} mayShape={mayShape} onClose={() => onPick(null)} />
               : <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>Pick a place to see and change what it carries: the power its machines draw and the people's rates per hour of a step there, what each piece through it uses, and what it draws all year with no step (lighting, heating). The steps done there and what they carry in the year show with it.</p>}
           </div>
         </div>
@@ -152,8 +154,8 @@ function AddPlace({ plant, busy, onAdd }: { plant: PlantModel; busy: boolean; on
   )
 }
 
-function PlaceEditor({ place, plant, busy, act, onClose }: {
-  place: MapPlace; plant: PlantModel; busy: boolean
+function PlaceEditor({ place, plant, busy, act, onClose, mayShape }: {
+  place: MapPlace; plant: PlantModel; busy: boolean; mayShape: boolean
   act: (path: string, body: Record<string, unknown>, said: string) => Promise<any>
   onClose: () => void
 }) {
@@ -188,7 +190,7 @@ function PlaceEditor({ place, plant, busy, act, onClose }: {
       </div>
       {t.cost != null && <p style={{ fontSize: 13, margin: '0 0 8px' }}>In {plant.year}: <Num v={t.cost} unit="$" dp={2} /> and <Num v={t.kg} dp={3} /> kg CO2e carried here{rateCost != null ? <>, <Num v={rateCost} unit="$" dp={2} /> of it in rates (people's time, which no bill meters)</> : null}.</p>}
 
-      {!isSite && !place.retired && (
+      {mayShape && !isSite && !place.retired && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12 }} data-testid="place-edit">
           <Field label="Name" value={name} onChange={setName} width={150} />
           <label className="ds-field"><span className="ds-field-label">It is a</span>
@@ -204,15 +206,15 @@ function PlaceEditor({ place, plant, busy, act, onClose }: {
           <Button size="small" variant="danger" busy={busy} onClick={() => act(`/places/${place.id}/retire`, {}, `${place.name} is retired from the map; its history is kept.`)}>Retire</Button>
         </div>
       )}
-      {place.retired && <div style={{ marginBottom: 12 }}><Button size="small" busy={busy} onClick={() => act(`/places/${place.id}/restore`, {}, `${place.name} is back on the map.`)}>Restore it</Button></div>}
+      {mayShape && place.retired && <div style={{ marginBottom: 12 }}><Button size="small" busy={busy} onClick={() => act(`/places/${place.id}/restore`, {}, `${place.name} is back on the map.`)}>Restore it</Button></div>}
 
       <div style={{ fontSize: 12, fontWeight: 600, margin: '4px 0' }}>What it carries</div>
       <Table head={['Driver', 'Basis', 'How much', 'Where it comes from', '']} empty="No drivers: the steps here carry nothing yet, so this place's bills are shared by units made." rows={place.drivers.map((d) => [
         d.label, BASIS_WORDS[d.basis] ?? d.basis, driverWords(d),
         <span key="s" style={{ fontSize: 12 }}>{d.source.url ? <a className="ds-link" href={d.source.url} target="_blank" rel="noreferrer">{sourceWords(d.source)}</a> : sourceWords(d.source)}</span>,
-        place.retired ? '' : <Button key="e" size="small" busy={busy} onClick={() => act(`/drivers/${d.id.replace(/^d/, '')}/end`, {}, `${d.label} is ended at ${place.name}; it stays in the history.`)}>End</Button>,
+        place.retired || !mayShape ? '' : <Button key="e" size="small" busy={busy} onClick={() => act(`/drivers/${d.id.replace(/^d/, '')}/end`, {}, `${d.label} is ended at ${place.name}; it stays in the history.`)}>End</Button>,
       ])} />
-      {!place.retired && <SetDriver place={place} plant={plant} busy={busy} act={act} />}
+      {mayShape && !place.retired && <SetDriver place={place} plant={plant} busy={busy} act={act} />}
       {!isSite && !place.retired && <Capacity place={place} plant={plant} busy={busy} act={act} />}
 
       {place.steps.length > 0 && (

@@ -3,7 +3,8 @@
 // places they make. A person's mistake answers 400 with a sentence and keeps nothing.
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { booksCaller, booksError, bad } from '@/lib/ledger/http'
+import { booksCaller, booksError, bad, BOOKS_NOT_OPEN, ONLY_OWNER_OR_ADMIN } from '@/lib/ledger/http'
+import { companyReady } from '@/lib/workspace/sql'
 import { withBooks } from '@/lib/ledger/books'
 import { enforceRateLimit } from '@/lib/rate-limit'
 import { afterPlantEdit, libraryOf, mapState, propose, save } from '@/lib/agent/plant-map'
@@ -31,10 +32,23 @@ const SaveBody = z.object({
 
 type Ctx = { params: Promise<{ path?: string[] }> }
 
+/**
+ * The plant's structure is its setup, for the owner or an admin (doc 15 gap 11, R6.8): asking the agent, saving its
+ * proposals, adding, renaming, retiring and restoring places, and their drivers. The accountant keeps the cost
+ * accounting on it: where spend lines go (pools), the places' capacities and the rest's keys.
+ */
+const OWNER_OR_ADMIN = ['owner', 'admin']
+const SETUP_EDITS = new Set(['add', 'update', 'retire', 'restore', 'driver', 'end'])
+const mayShape = (role: string) => OWNER_OR_ADMIN.includes(role)
+/** The map loads the company's view, whose first load sets the books up: the accountant waits for them (R6.8). */
+const waits = async (caller: { userId: number; org: { org_id: number; org_role: string } }) =>
+  !mayShape(caller.org.org_role) && !(await withBooks(caller.userId, caller.org.org_id, (c) => companyReady(c, caller.org.org_id)))
+
 export async function GET(request: NextRequest, c: Ctx) {
   try {
     const caller = await booksCaller(request)
     if ('response' in caller) return caller.response
+    if (await waits(caller)) return bad(BOOKS_NOT_OPEN, 403)
     const { path = [] } = await c.params
     const orgId = caller.org.org_id
     // R2: a place's history (its events and every driver it carried).
@@ -44,7 +58,8 @@ export async function GET(request: NextRequest, c: Ctx) {
     // R5a: the spend files' lines, where each is placed or proposed, the places' capacities and the rest's keys.
     if (path.length === 1 && path[0] === 'pools') return NextResponse.json(await withBooks(caller.userId, orgId, (conn) => poolsState(conn, orgId)))
     if (path.length) return bad('Not found', 404)
-    return NextResponse.json(await withBooks(caller.userId, orgId, (conn) => mapState(conn, orgId)))
+    const state = await withBooks(caller.userId, orgId, (conn) => mapState(conn, orgId))
+    return NextResponse.json({ ...state, may_shape: mayShape(caller.org.org_role) })
   } catch (error) {
     if (error instanceof PlaceError) return bad(error.message)
     return booksError(error, 'open the plant map')
@@ -55,8 +70,11 @@ export async function POST(request: NextRequest, c: Ctx) {
   try {
     const caller = await booksCaller(request)
     if ('response' in caller) return caller.response
+    if (await waits(caller)) return bad(BOOKS_NOT_OPEN, 403)
     const { path = [] } = await c.params
     const orgId = caller.org.org_id
+    const shaping = (path.length === 1 && (path[0] === 'propose' || path[0] === 'save')) || SETUP_EDITS.has((await plantEdit(path))?.kind ?? '')
+    if (shaping && !mayShape(caller.org.org_role)) return bad(ONLY_OWNER_OR_ADMIN, 403)
     if (path.length === 1 && path[0] === 'propose') {
       const limited = await enforceRateLimit(AGENT_RUNS, [caller.userId])
       if (limited) return limited

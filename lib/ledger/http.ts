@@ -22,6 +22,8 @@ import { erpLocked as isErpLocked } from './erp-lock'
 
 export const ONLY_BOOKS_ROLES = "Only the organisation's owner, an admin or its accountant can open its books"
 export const ONLY_OWNER_OR_ADMIN = "Only the organisation's owner or an admin can do this"
+/** R6.8: a company's first /w visit sets its books up; that is the owner's or an admin's, never the accountant's. */
+export const BOOKS_NOT_OPEN = "The company's owner or an admin opens its books first; then its accountant works in them"
 export type BooksRole = 'owner' | 'admin' | 'accountant'
 const BOOKS_ROLES: readonly BooksRole[] = ['owner', 'admin', 'accountant']
 

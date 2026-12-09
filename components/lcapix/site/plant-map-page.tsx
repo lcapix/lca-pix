@@ -31,7 +31,10 @@ interface MapState {
   saved?: { accepted: number; rejected: number; places: number }
   /** R2: the plant's own model: its places with their drivers and figures, the bills check, the products not placed. */
   plant?: PlantModel
+  /** R6.8: whether this person may shape the map (the owner or an admin); the accountant keeps its cost accounting. */
+  may_shape?: boolean
 }
+const OWNER_SHAPES = "The company's owner or an admin maps the plant"
 interface Choice { accept: boolean | null; reason: string; tier: Tier | ''; parent: number | null }
 
 const PLACE: Tier[] = ['line', 'stage', 'operation', 'task']
@@ -123,6 +126,7 @@ export function PlantMapPage() {
   }
   const decide = (p: ProposalRow) => {
     if (p.status !== 'draft') return decided(p)
+    if (data?.may_shape === false) return <span style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>Open: the owner or an admin decides</span>
     const c = choice(p.id)
     return (
       <div style={{ display: 'grid', gap: 6 }}>
@@ -158,8 +162,8 @@ export function PlantMapPage() {
         ? `The files name ${namedWords(data.namesByKind)}. The agent proposes where each goes; you accept or reject each one, then save.`
         : 'No settled file names a work centre, an operation, a product or an energy stream yet. Add the plant\'s files on Records and answer what they ask; then the agent can map them.'}
       actions={
-        <Button variant="primary" busy={busy === 'ask'} onClick={ask} disabled={!data.configured || !data.namesReady || !data.canAsk || busy !== null}
-          disabledReason={!data.configured ? 'The agent is not set up on this server' : !data.namesReady ? 'No names in the files yet' : !data.canAsk ? 'This map has decisions saved' : undefined}>
+        <Button variant="primary" busy={busy === 'ask'} onClick={ask} disabled={data.may_shape === false || !data.configured || !data.namesReady || !data.canAsk || busy !== null}
+          disabledReason={data.may_shape === false ? OWNER_SHAPES : !data.configured ? 'The agent is not set up on this server' : !data.namesReady ? 'No names in the files yet' : !data.canAsk ? 'This map has decisions saved' : undefined}>
           {run ? 'Ask the agent again' : 'Ask the agent to map the names'}
         </Button>
       } />
@@ -186,7 +190,7 @@ export function PlantMapPage() {
           plant={data.plant ?? null} onPlace={setPlace} />
       </section>
       <Pad>
-        {data.plant && <PlantModelPanel plant={data.plant} picked={place} onPick={setPlace} onState={(out: MapState) => { setData(out); setError(null) }} />}
+        {data.plant && <PlantModelPanel plant={data.plant} picked={place} onPick={setPlace} mayShape={data.may_shape !== false} onState={(out: MapState) => { setData(out); setError(null) }} />}
         <EnergyFlow drawing={d} plant={data.plant ?? null} />
 
         {run && (
@@ -206,7 +210,7 @@ export function PlantMapPage() {
               <span key="r" style={{ fontSize: 12 }}>{p.cites.map((c, i) => <span key={i} title={`${c.file} ${c.row}`} style={{ display: 'block' }}>{printedAt(c)}</span>)}</span>,
               <div key="d">{decide(p)}</div>,
             ])} />
-            {drafts.length > 0 && (
+            {drafts.length > 0 && data.may_shape !== false && (
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
                 {placementDrafts.length > 0 && <Button size="small" onClick={() => setChoices((all) => { const next = { ...all }; for (const p of placementDrafts) if (next[p.id]?.accept == null) next[p.id] = { accept: true, reason: '', tier: '', parent: null }; return next })}>Accept every proposal not yet chosen</Button>}
                 {chosen.length > 0 && <Button size="small" onClick={() => setChoices({})}>Clear my choices</Button>}

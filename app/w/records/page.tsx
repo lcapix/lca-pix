@@ -77,8 +77,9 @@ export default function RecordsPage() {
   // Orders grow without end: they come from a date (12 months back unless the person picks another); master data whole.
   const [pulled, setPulled] = useState<string | null>(null)
   // The pull shows only when SAP is connected; a company with no SAP never sees it (it drops SAP extracts like any file).
+  // It is the company's setup, so only its owner or an admin sees it (R6.8); the accountant drops extracts like any file.
   const [sap, setSap] = useState(false)
-  useEffect(() => { apiRequest('/api/w/connect/sap').then((r) => r.json()).then((j) => setSap(j.connected === true)).catch(() => setSap(false)) }, [])
+  useEffect(() => { apiRequest('/api/w/connect/sap').then((r) => r.json()).then((j) => setSap(j.connected === true && j.may_pull === true)).catch(() => setSap(false)) }, [])
   const [ordersFrom, setOrdersFrom] = useState(() => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toISOString().slice(0, 10) })
   const pullSap = async () => {
     setBusy(true); setPulled(null)
