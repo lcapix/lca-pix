@@ -7,6 +7,7 @@
 // (Enter never saves), and the products' shares run again with it, in one transaction: a refusal keeps nothing.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { SOURCE_KINDS } from '@/lib/ui/format'
 import Link from 'next/link'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Num, Problem, Table, usd, ws } from '@/components/lcapix/workspace/ws'
@@ -16,9 +17,6 @@ const KINDS = ['line', 'stage', 'operation', 'task'] as const
 const RANK: Record<string, number> = { site: 0, line: 1, stage: 2, operation: 3, task: 4 }
 const KIND_WORDS: Record<string, string> = { site: 'the site', line: 'line', stage: 'stage', operation: 'operation', task: 'task' }
 const BASIS_WORDS: Record<string, string> = { hour: 'per hour of a step here', piece: 'per piece through it', year: 'per year, standing (no step)' }
-const SOURCE_KINDS: Array<[string, string]> = [
-  ['typed', 'typed by a person'], ['record', "the plant's own record"], ['published', 'published (cite it)'], ['proxy', 'a proxy'], ['simulated', 'simulated (no record carries it)'],
-]
 const SOURCE_WORDS = Object.fromEntries(SOURCE_KINDS)
 
 /** A place's figures in the year, added up: what its steps carry and its standing load. */

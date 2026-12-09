@@ -221,6 +221,10 @@ export interface InputResult {
   madeQuantity?: string | null
   /** R2: a line the step's place gave it (the driver, its basis and how much per basis). */
   fromPlace?: { placeId: string; place: string; driverId: string; basis: PlaceDriver['basis']; per: string; unit: string }
+  /** R4: where its quantity comes from: the recipe line's source, or, for a line a place gave, the place driver's. */
+  quantitySource?: Source
+  /** R4: what one piece weighs, when its pieces were turned into kg (for its factor, price or mass), and the weight's source. */
+  weight?: { kgEach: string; source: Source }
 }
 
 export interface OperationResult {

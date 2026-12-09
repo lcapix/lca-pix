@@ -117,11 +117,11 @@ describe('R2 gate: the base plant CC0015 on the map from empty', () => {
 
     // A per-hour driver on Assembly 1 (simulated: no Odoo export gives a centre's power) carries along the routing's time.
     // The Table's explosion has 180 min at Assembly 1 (tests/answers/intake.test.ts, 'wc-assembly-1': '180 min'), so
-    // 3 h x 1.5 kWh = 4.5 kWh, at the Library's electricity ($0.0862 and 0.350 kg a kWh: no grid region set here).
+    // 3 h x 1.5 kWh = 4.5 kWh, at the Library's electricity ($0.0862, and eGRID's US average as CO2e, 0.35163523784851 a kWh since R4 (it was 0.350, the CO2 alone): no grid region set here).
     const assembly1 = Number(at('Assembly 1').id)
     await onMap(ctx, (conn, library) => setDriver(conn, ctx.orgId, ctx.userId, assembly1, { basis: 'hour', label: 'Bench power', itemId: 'electricity', quantity: '1.5', unit: 'kWh', source: 'SIMULATED (R2 gate, second company): a centre power no export gives', sourceKind: 'simulated' }, library))
     const after = await figures()
     expect(new Decimal(after.cost).minus(before.cost).toFixed(4)).toBe(new Decimal('4.5').times('0.0862').toFixed(4))
-    expect(new Decimal(after.kg).minus(before.kg).toFixed(4)).toBe(new Decimal('4.5').times('0.350').toFixed(4))
+    expect(new Decimal(after.kg).minus(before.kg).toFixed(4)).toBe(new Decimal('4.5').times('0.35163523784851').toFixed(4))
   })
 })

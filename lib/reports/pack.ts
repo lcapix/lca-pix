@@ -15,7 +15,9 @@ import Decimal from 'decimal.js'
 import { GWP_AR6 } from '@/lib/carbon/factors'
 import { regionWords } from '@/lib/carbon/grid-regions'
 import { EGRID_2023 } from '@/lib/carbon/factors'
-import { siteAnswer } from '@/lib/workspace/site'
+import { siteAnswer, siteFuels } from '@/lib/workspace/site'
+import { siteEnergyPerUnit } from '@/lib/workspace/reports'
+import { KWH_PER_MMBTU } from '@/lib/workspace/library'
 import { planOptions, type PlanOption } from '@/lib/workspace/plan'
 import type { Workspace } from '@/lib/workspace/types'
 import { oneUnit } from '@/lib/ui/format'
@@ -155,6 +157,31 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
   // The location-based rows' factors, then the market-based parts' own (the residual mix, certificates).
   const sources = [...new Set([...trace.rows.filter((r) => r.scope <= 2).map((r) => r.source), ...(scope2Market.counted ? trace.market.parts.filter((x) => x.source).map((x) => x.source) : [])])]
   const verdict: PackCheck['verdict'] = checks.some((c) => c.verdict === 'fails') ? 'fails' : checks.length ? 'warns' : 'passes'
+  // R4: the year's energy by carrier, as Site gives it (kWh and MMBtu from the bills, MWh at 293.07 kWh per MMBtu).
+  const fuelsBurned = siteFuels(ws)
+  const kwh = D(ws.site.record?.streams.find((x) => x.code === 'EC')?.usage ?? 0)
+  const energyByCarrier = {
+    rows: [
+      ...(kwh.gt(0) ? [{ carrier: 'Electricity', quantity: kwh.toFixed(), unit: 'kWh', mwh: site.energy.electricityMWh }] : []),
+      ...fuelsBurned.map((x) => ({ carrier: x.name.charAt(0).toUpperCase() + x.name.slice(1), quantity: x.mmbtu.toFixed(3), unit: 'MMBtu', mwh: x.mmbtu.times(KWH_PER_MMBTU).div(1000).toFixed(1) })),
+    ],
+    totalMWh: site.energy.totalMWh,
+    renewable: site.energy.renewable,
+  }
+  // Intensity: scope 1 and 2 (location) over the units made in the year, when the production records count them in one
+  // unit; else said why not.
+  const made = (ws.site.made ?? []).filter((m) => m.year === year)
+  const units = made.reduce((a, m) => a.plus(m.quantity), D(0))
+  const oneWord = new Set(made.map((m) => m.unit ?? '')).size === 1
+  const s12 = D(scope1.kg ?? 0).plus(scope2Location.kg ?? 0)
+  const intensity = made.length && oneWord && units.gt(0) && (scope1.counted || scope2Location.counted)
+    ? { kgPerUnit: s12.div(units).toFixed(3), units: units.toFixed(), unit: made[0].unit ?? 'units', said: `scope 1 and scope 2 location-based over the ${grouped(units.toFixed())} ${made[0].unit ?? 'units'} made in ${year} (${made.map((m) => `${m.name} ${grouped(m.quantity)}`).join(', ')}), as the production records count them` }
+    : { kgPerUnit: null, units: null, unit: null, said: made.length ? `not given: the production records for ${year} count units in different units (${[...new Set(made.map((m) => m.unit ?? 'no unit'))].join(', ')})` : `not given: no production records for ${year}` }
+  // Water and waste, when the records hold them.
+  const water = (ws.site.charges ?? []).filter((c) => c.service === 'water' && c.quantity != null)
+  const waterSaid = water.length ? water.map((c) => `${grouped(D(c.quantity!).toFixed())} ${c.unit ?? ''} (${c.label}, ${plural(c.bills, 'bill')})`).join('; ') : `none in the records: no water bills for ${year}`
+  const manifests = ws.site.records?.wasteManifests ?? 0
+  const wasteSaid = manifests ? `${plural(manifests, 'waste manifest')} shipped in ${year} (scope 3, category 5)` : `none in the records: no waste manifests for ${year}`
   return {
     question,
     ready: verdict !== 'fails' && (scope1.counted || scope2Location.counted),
@@ -165,6 +192,10 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
     year,
     period: { from: `${year}-01-01`, to: `${year}-12-31`, said: `the calendar year ${year}, each bill counted by the days of its service period in the year` },
     scopes: [scope1, scope2Location, scope2Market],
+    energy: energyByCarrier,
+    intensity,
+    water: waterSaid,
+    waste: wasteSaid,
     retailer: {
       about: "What a retailer's supplier programme asks for (Walmart's Project Gigaton, Lowe's): the company's scope 1 and 2, and its projects as tonnes CO2e avoided a year.",
       scope1And2: { t: total, said: total ? `scope 1 and scope 2 location-based, ${year}${totalSaid ? `; ${totalSaid} not counted` : ''}` : `not counted: ${totalSaid}` },
@@ -174,7 +205,7 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
       avoidedSaid: [
         projects.length
           ? `${plural(projects.length, 'accepted cut')} on Plan, ${T(avoided)} t CO2e avoided a year, each counted alone as the assessment estimates it`
-          : `no accepted cut avoids tonnes yet: approve one on Plan to report it${open.length ? ` (${plural(open.length, 'cut')} proposed there)` : ''}`,
+          : `none reported: no reduction project is approved yet${open.length ? ` (${plural(open.length, 'cut')} proposed, not approved)` : ''}`,
         moneySaid,
       ].filter(Boolean).join('; '),
     },
@@ -182,17 +213,22 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
       about: 'The figures a CDP supply-chain request asks a supplier for, named as the GHG Protocol names them.',
       figures: [
         { name: 'Reporting year', value: `1 January to 31 December ${year}` },
-        { name: 'Boundary', value: `${siteName}: the sites whose utility bills are in the records${region ? `, on the ${regionWords(region)} grid` : ''}` },
+        // R4: the consolidation approach CDP asks for, said plainly (one plant, under the company's operational control).
+        { name: 'Boundary', value: `${siteName}, by operational control (GHG Protocol Corporate Standard, chapter 3): the plant whose utility bills are in the records${ws.site.itac ? ` (its assessment ${site.plant.id} in the US Department of Energy's Industrial Training and Assessment Centers (ITAC) database)` : ''}${region ? `, on the ${regionWords(region)} grid` : ''}` },
         { name: 'Gross scope 1 emissions', value: scope1.t ? `${grouped(scope1.t)} metric tons CO2e` : 'not counted', why: bare(scope1.note) },
         { name: 'Gross scope 2 emissions, location-based', value: scope2Location.t ? `${grouped(scope2Location.t)} metric tons CO2e` : 'not counted', why: bare(scope2Location.note) },
         { name: 'Gross scope 2 emissions, market-based', value: scope2Market.t ? `${grouped(scope2Market.t)} metric tons ${scope2Market.gas}` : 'not counted', why: bare(scope2Market.note) },
         { name: 'Scope 3', value: s3.said },
+        { name: 'Energy consumption', value: `${grouped(energyByCarrier.totalMWh)} MWh: ${energyByCarrier.rows.map((r) => `${r.carrier.toLowerCase()} ${grouped(r.mwh)} MWh`).join(', ')}; renewable ${energyByCarrier.renewable}` },
+        { name: 'Emissions intensity', value: intensity.kgPerUnit ? `${grouped(intensity.kgPerUnit)} kg CO2e per ${oneUnit(intensity.unit!)}` : 'not given', why: intensity.said },
+        { name: 'Water withdrawal', value: water.length ? waterSaid : 'not given', why: water.length ? 'from the water bills' : waterSaid },
+        { name: 'Waste', value: manifests ? wasteSaid : 'not given', why: manifests ? null : wasteSaid },
         { name: 'Standard and method', value: "GHG Protocol Corporate Standard; scope 2 both ways, as its Scope 2 Guidance asks; activity from the bills times published factors" },
         { name: 'Gases and warming potentials', value: `CO2, CH4 and N2O; ${GWP_AR6.source}${rest && scope2Market.counted ? '. Market-based scope 2 at the residual mix is CO2 only' : ''}` },
         { name: 'Emission factor sources', value: sources.join('; ') || 'none yet' },
         { name: 'Verification', value: 'not verified by a third party' },
       ],
-      allocations: customerAllocations(ws, site),
+      allocations: customerAllocations(ws, site, totalKg),
     },
     scope3,
     scope3Summary: s3,
@@ -205,7 +241,7 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
  * made at the site, or a product whose unit the records do not give, or no sales by customer, it says which is missing
  * (no file in the records gives sales by customer yet).
  */
-export function customerAllocations(ws: Workspace, site: ReturnType<typeof siteAnswer>): { rows: Array<{ customer: string; t: string; how: string }>; basis: string[]; needs: string[] } {
+export function customerAllocations(ws: Workspace, site: ReturnType<typeof siteAnswer>, siteKg: string | null = null): { rows: Array<{ customer: string; t: string; how: string }>; basis: string[]; needs: string[] } {
   const lines = (site?.reconciliation?.lines ?? []) as Array<{ product: string; perUnitKg: string | null; units: string; unit: string | null; unitWords: string | null; kg: string; why: string | null }>
   const needs: string[] = []
   if (!lines.length) needs.push("products made at the site, with their share of the site's energy (drop a production log on Records)")
@@ -213,8 +249,23 @@ export function customerAllocations(ws: Workspace, site: ReturnType<typeof siteA
     needs.push(`the unit ${l.product} is counted in: the records give no unit for the ${Number(l.units).toLocaleString('en-US')} made, so its carbon cannot be split by what each customer bought`)
   }
   needs.push('what each customer bought in the year (a sales export: customer, product and quantity)')
-  // What each customer's figure would be, per product, from the run (so the allocation is one multiplication away).
-  const basis = lines.filter((x) => x.perUnitKg != null).map((l) => `each customer's carbon from ${l.product} = what it bought x ${D(l.perUnitKg!).toDecimalPlaces(6).toFixed(6)} kg CO2e per ${oneUnit(l.unitWords ?? l.unit)} (the site's ${grouped(T(l.kg))} t over the ${Number(l.units).toLocaleString('en-US')} made)`)
+  // What each customer's figure would be, per product (so the allocation is one multiplication away). R4: the product's
+  // scope 1 and 2 per unit is what its steps carry of the site's energy plus its share of the bills no step carries;
+  // the share alone (the run's line) left out every kWh a step carries, and allocated less than the site emits.
+  const basis: string[] = []
+  let made = D(0), allocatedKg = D(0), all = true
+  for (const l of lines.filter((x) => x.perUnitKg != null)) {
+    const own = siteEnergyPerUnit(ws, l.product)
+    if (!own) { all = false; continue }
+    const per = D(own.kg), unit = oneUnit(l.unitWords ?? l.unit)
+    made = made.plus(l.units); allocatedKg = allocatedKg.plus(per.times(l.units))
+    basis.push(`each customer's scope 1 and 2 carbon from ${l.product} = what it bought x ${per.toDecimalPlaces(6).toFixed(6)} kg CO2e per ${unit}: ${D(own.steps).gt(0) ? `${D(own.steps).toDecimalPlaces(6).toFixed(6)} kg its steps carry of the site's energy${own.simulated ? " (from step quantities that are SIMULATED, not records, so the split between the steps and the share is too; the two add to the same total)" : ''}, and ` : ''}${D(own.share).toDecimalPlaces(6).toFixed(6)} kg its share of the bills no step carries (the ${grouped(T(l.kg))} t of them over the ${Number(l.units).toLocaleString('en-US')} made)`)
+  }
+  // The check a customer can make: the products' figures times units made give back the site's scope 1 and 2.
+  if (basis.length && all && siteKg != null) {
+    const gap = D(siteKg).minus(allocatedKg)
+    basis.push(`check: these per-unit figures times the ${grouped(made.toFixed())} made add to ${grouped(T(allocatedKg.toFixed()))} t CO2e; the site's scope 1 and location-based scope 2 are ${grouped(T(siteKg))} t${gap.abs().lt(1) ? ', so they tie' : `, ${grouped(T(gap.toFixed()))} t not carried by these products (a step's energy the bills do not meter, or a place's bills no product shares)`}`)
+  }
   return { rows: [], basis, needs }
 }
 

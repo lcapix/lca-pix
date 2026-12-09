@@ -28,15 +28,16 @@ const BURDEN = '0.496' // BLS ECEC June 2026, manufacturing: benefits $16.12 on 
 function bracketGate(res: ProductResult): string[] {
   const out: string[] = []
   // R1 (doc 14): steel is USLCI's cold-rolled coil at IPCC AR6, 1.97347326 kg CO2e/kg (03b had worldsteel's 1.92). By hand:
-  // op10 0.80 x 1.97347326 + 0.0513 kWh x 0.350 = 1.596733608; op20 0.12 x 0.350 + 0.02 x 1.25 = 0.067;
-  // op30 0.03 x 4.90 + 0.40 x 0.350 = 0.287; total 1.950733608.
-  const want: Record<string, [string, string]> = { op10: ['1.1802', '1.597'], op20: ['0.4497', '0.067'], op30: ['0.8026', '0.287'], op40: ['0.1042', '0.000'] }
+  // Electricity at eGRID's US average as CO2e, 0.35163523784851 a kWh (R4; it was 0.350, the CO2 alone):
+  // op10 0.80 x 1.97347326 + 0.0513 kWh x 0.35163523784851 = 1.596817496; op20 0.12 x 0.35163523784851 + 0.02 x 1.25 =
+  // 0.067196229; op30 0.03 x 4.90 + 0.40 x 0.35163523784851 = 0.287654095; total 1.951667819.
+  const want: Record<string, [string, string]> = { op10: ['1.1802', '1.597'], op20: ['0.4497', '0.067'], op30: ['0.8026', '0.288'], op40: ['0.1042', '0.000'] }
   for (const [id, [cost, kg]] of Object.entries(want)) {
     mismatch(out, `${id} cost`, r(op(res, id).cost, 4), cost)
     mismatch(out, `${id} kg`, r(op(res, id).kg, 3), kg)
   }
   mismatch(out, 'cost', r(res.cost, 4), '2.5367')
-  mismatch(out, 'kg', r(res.kg, 3), '1.951')
+  mismatch(out, 'kg', r(res.kg, 3), '1.952')
   const burdened = new Decimal(res.cost).plus(new Decimal(res.costByCategory.labour ?? '0').times(BURDEN))
   mismatch(out, 'cost with burden', r(burdened.toFixed(), 4), '2.9189')
   return out
@@ -44,7 +45,7 @@ function bracketGate(res: ProductResult): string[] {
 
 describe('the bracket', () => {
   const res = evaluate(bracketModel(), 'bracket', { asOf: '2026-11-13' })
-  it('matches 03b on cost ($2.5367, $2.9189 with burden) and R1 on carbon (1.951 kg), each operation', () => {
+  it('matches 03b on cost ($2.5367, $2.9189 with burden) and R1 and R4 on carbon (1.952 kg), each operation', () => {
     expect(bracketGate(res)).toEqual([])
   })
   it('says what is not counted and asks for it: the tab and the tape have no quantity', () => {
@@ -60,14 +61,14 @@ describe('the bracket', () => {
     expect(what.changesApplied).toEqual(['lighter blank, 0.60 kg'])
     expect(base.recipes['bracket-v1'].operations[0].inputs[0].quantity).toBe('0.80')
   })
-  // +1%: 1.97347326 x 1.01 = 1.9932079926, so 0.8 x 0.0197347326 = +0.01578778608 kg (1.966521394 in all). The change
+  // +1%: 1.97347326 x 1.01 = 1.9932079926, so 0.8 x 0.0197347326 = +0.01578778608 kg (1.967455605 in all, R4). The change
   // is the same rule as the factor it replaces (industry), or the engine would still take the base one.
   it('forced red: steel factor +1% turns the gate red by 0.0158 kg', () => {
     const red = evaluate(bracketModel(), 'bracket', {
       asOf: '2026-11-13',
       changes: [{ kind: 'item.factor', itemId: 'steel', factor: { value: '1.9932079926', perUnit: 'kg', rule: 'industry', source: { label: 'forced red', kind: 'typed' } }, note: 'steel +1%' }],
     })
-    expect(bracketGate(red)).toContain('kg: got 1.967, want 1.951')
+    expect(bracketGate(red)).toContain('kg: got 1.967, want 1.952')
     expect(r(new Decimal(red.kg).minus(res.kg).toFixed(), 4)).toBe('0.0158')
   })
 })

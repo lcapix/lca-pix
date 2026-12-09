@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import Decimal from 'decimal.js'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { company, request } from './support'
 import { withBooks } from '@/lib/ledger/books'
 import { mapState } from '@/lib/agent/plant-map'
@@ -18,6 +18,11 @@ import { setDriver } from '@/lib/plant/edit'
 import { buildCC0015, call, CORPUS, ok, onMap, P1 } from './cc0015'
 
 const AS_OF = { asOf: '2026-12-08' }
+// The hand work is as of 2026-12-08, so the test's clock is that day (Date only; timers stay real). The app dates a saved
+// version by today in UTC, so a run after 7 pm in North Carolina saved the next day's versions, not yet in force on the
+// day the forecast is asked about, and the products' steps went unread.
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-08T17:00:00Z') }) })
+afterAll(() => { vi.useRealTimers() })
 const SETS = path.resolve(CORPUS, '..', 'research', 'v2', 'redesign', 'answer-sets')
 const PLAN = JSON.parse(readFileSync(path.join(SETS, 'r3-months', 'r3-months-plan-simulated.json'), 'utf8'))
 // The hand work's two month tables (r3-months-hand.out.txt): A held at 2023's units, B with the months plan.

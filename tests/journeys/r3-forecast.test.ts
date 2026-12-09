@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import Decimal from 'decimal.js'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { company, query, request } from './support'
 import { withBooks } from '@/lib/ledger/books'
 import { mapState } from '@/lib/agent/plant-map'
@@ -18,6 +18,11 @@ import { setDriver } from '@/lib/plant/edit'
 import { buildCC0015, call, CORPUS, ok, onMap, P1, P2 } from './cc0015'
 
 const AS_OF = { asOf: '2026-12-08' }
+// The hand work is as of 2026-12-08, so the test's clock is that day (Date only; timers stay real). The app dates a saved
+// version by today in UTC, so a run after 7 pm in North Carolina saved the next day's versions, not yet in force on the
+// day the forecast is asked about, and the products' steps went unread.
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-08T17:00:00Z') }) })
+afterAll(() => { vi.useRealTimers() })
 const PLAN = JSON.parse(readFileSync(path.resolve(CORPUS, '..', 'research', 'v2', 'redesign', 'answer-sets', 'r3-forecast', 'r3-plan-simulated.json'), 'utf8'))
 
 // The hand work (r3-hand.out.txt): each year's energy, each product a piece, and what the products come to.
@@ -140,11 +145,11 @@ describe('R3 gate: the forecast from production', () => {
     expect(fc.production.anyUnits).toBe(false)
     expect(fc.rests).toMatch(/There are no bills, so nothing beyond what the steps carry is known/)
 
-    // 100 Tables a year planned in 2026 and 2027 (simulated): 450 kWh, at the Library's $0.0862 and 0.350 kg a kWh.
+    // 100 Tables a year planned in 2026 and 2027 (simulated): 450 kWh, at the Library's $0.0862 and eGRID's US average as CO2e, 0.35163523784851 a kWh since R4 (it was 0.350, the CO2 alone).
     ok(await call(ctx, 'POST', '/forecast/plans', { plans: [{ product: table.id, year: 2026, units: '100' }, { product: table.id, year: 2027, units: '100' }], kind: 'simulated', source: 'R3 gate, second company' }))
     fc = ok(await call(ctx, 'GET', '/forecast', undefined, AS_OF))
     const [r26, r27, r28] = fc.rows
-    expect([r26.units, r26.kwh, r26.cost.reference, r26.kg]).toEqual(['100', '450.00', '38.79', '157.500'])
+    expect([r26.units, r26.kwh, r26.cost.reference, r26.kg]).toEqual(['100', '450.00', '38.79', '158.236'])
     const aeo = JSON.parse(readFileSync(path.resolve(process.cwd(), 'lib', 'workspace', 'aeo2026-industrial.json'), 'utf8'))
     expect(r27.cost.reference).toBe(new Decimal('38.79').times(aeo.reference.electricity['2027']).div(aeo.reference.electricity['2026']).toDecimalPlaces(2).toFixed(2))
     expect([r28.units, r28.kwh]).toEqual(['0', '0.00'])

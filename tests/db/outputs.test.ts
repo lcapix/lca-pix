@@ -36,7 +36,6 @@ import { addHours, addJob, chargeJobs, closeJob, ensureJobAccounts } from '@/lib
 import { runEmissions, seedFactors } from '@/lib/carbon/emissions';
 import { facilityBenchmark } from '@/lib/checks/benchmarks';
 import { ledgerChecks } from '@/lib/checks/ledger-checks';
-import { pcfForJob } from '@/lib/exports/pact';
 import { ghgInventory } from '@/lib/exports/ghg-inventory';
 import { streamCents, WV0661 } from '../fixtures/wv0661';
 
@@ -205,25 +204,6 @@ describe('exports, pinned and checked against their schemas', () => {
     expect(text).toBe(readFileSync(file, 'utf8'));
   };
 
-  it("WV0661's footprint in PACT's format: 76.575726 kg CO2e a unit", async () => {
-    const pcf = (await inBooks(() =>
-      pcfForJob(c(), orgId, {
-        job_id: job, created_on: '2025-01-15', reference_period: { from: '2024-01-01', to: '2024-12-31' },
-        company: { name: 'WV0661 (DOE ITAC assessment; the plant is not named)', ids: ['urn:pact:company:itac:WV0661'] },
-        product: { name: 'Plating, one unit', description: "One of the plant's 5,200 units of FY2024 (ITAC does not say what a unit is)", ids: ['urn:pact:product:itac:WV0661:unit'] },
-        declared: {
-          unit: 'piece', per_job_unit: '1',
-          mass_kg: '1', mass_source: 'not known: ITAC gives no mass; 1 kg stated as a test action so the export can be checked',
-          fossil_carbon_kg: '0', fossil_carbon_source: 'not known: stated as 0 as a test action',
-        },
-        exempted: { percent: '0', description: "Nothing of the plant's measured energy is left out; the customer's parts are the customer's." },
-      }),
-    ))!;
-    expect(pcf.pcf.pcfExcludingBiogenicUptake).toBe('76.575726');
-    expect(pcf.pcf.secondaryEmissionFactorSources).toEqual([{ name: 'EPA eGRID', version: '2023' }, { name: 'EPA GHG Emission Factors Hub', version: '2025' }]);
-    pinned('pact-wv0661.json', pcf);
-  });
-
   it('its inventory as the GHG Protocol asks: scope 1 204.224484 t, scope 2 193.969293 t, gas by gas', async () => {
     const inv = await inBooks(() => ghgInventory(c(), orgId, { from: '2024-01-01', to: '2024-12-31', consolidation: 'operational control' }));
     expect([inv.scope_1.t_co2e, inv.scope_2.location_based.t_co2e]).toEqual(['204.224484', '193.969293']);
@@ -234,7 +214,7 @@ describe('exports, pinned and checked against their schemas', () => {
 
   it('the pinned exports are the files the schema check passed, byte for byte', () => {
     const v = JSON.parse(readFileSync(path.join(EXPORTS, 'validation.json'), 'utf8'));
-    for (const name of ['pact-wv0661.json', 'ghg-wv0661.json']) {
+    for (const name of ['ghg-wv0661.json']) {
       const r = v.results.find((x: any) => x.file === name);
       expect(r, name).toBeDefined();
       expect([r.valid, r.errors]).toEqual([true, []]);

@@ -22,6 +22,9 @@ import type { CatalogueRow, SuggestionRecord, SuggestionStatus } from '@/lib/fac
 import { isPiece } from '@/lib/model/engine'
 import { unitFamily as unitFamilyOf } from '@/lib/units'
 import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated, reportNeeds } from './reports'
+import { pactPdf } from '@/lib/reports/pact-pdf'
+import { packPdf } from '@/lib/reports/pack-pdf'
+import { costReady, costWorkbook } from '@/lib/reports/cost-xlsx'
 import { productReportPdf, productReportPptx } from './report-files'
 import { siteAnswer, siteWhatIf } from './site'
 import { coverageGrid, recordedCosts, recordedFor, ties } from './records'
@@ -349,7 +352,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       return ok(setCitedFactor(ws, { itemId: String(body.itemId ?? ''), value: String(body.value ?? ''), perUnit: String(body.perUnit ?? ''), source: String(body.source ?? ''), year: String(body.year ?? ''), geography: String(body.geography ?? ''), kind: String(body.kind ?? ''), url: body.url ? String(body.url) : undefined }), true)
     }
     if (b === 'weight' && POST) {
-      return ok(setWeight(ws, { itemId: String(body.itemId ?? ''), value: String(body.value ?? ''), unit: body.unit ? String(body.unit) : undefined, source: String(body.source ?? ''), year: body.year ? String(body.year) : undefined, url: body.url ? String(body.url) : undefined }), true)
+      return ok(setWeight(ws, { itemId: String(body.itemId ?? ''), value: String(body.value ?? ''), unit: body.unit ? String(body.unit) : undefined, source: String(body.source ?? ''), sourceKind: body.sourceKind ? String(body.sourceKind) : undefined, year: body.year ? String(body.year) : undefined, url: body.url ? String(body.url) : undefined }), true)
     }
     if (b === 'factor' && POST) {
       const r = attachDocumentFactor(ws, { fileId: String(body.fileId), figure: String(body.figure), itemId: String(body.itemId), geography: body.geography ? String(body.geography) : undefined })
@@ -469,7 +472,8 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const name = `carbon-pack-${ready.year}`
       if (q.format === 'csv') return download(packCsv(ready), 'text/csv; charset=utf-8', `${name}.csv`)
       if (q.format === 'html') return download(packHtml(ready), 'text/html; charset=utf-8', `${name}.html`)
-      return fail(400, 'a pack is json, csv or html')
+      if (q.format === 'pdf') return download(await packPdf(ready), 'application/pdf', `${name}.pdf`)
+      return fail(400, 'a pack is json, csv, html or pdf')
     }
     if (b === 'product' && c && GET) {
       // TR-1: with inputs left out, the person states the share and why (it goes into the cut-off); never a silent 0%.
@@ -481,14 +485,30 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       switch (q.format ?? 'json') {
         case 'html': return download(productReportHtml(r), 'text/html; charset=utf-8', `${name}.html`)
         case 'csv': return download(productReportCsv(r), 'text/csv; charset=utf-8', `${name}.csv`)
-        case 'pdf': return download(await productReportPdf(r), 'application/pdf', `${name}.pdf`)
+        case 'pdf': return download(await productReportPdf(r, ws.company.name), 'application/pdf', `${name}.pdf`)
         case 'pptx': return download(await productReportPptx(r), 'application/vnd.openxmlformats-officedocument.presentationml.presentation', `${name}.pptx`)
         default: return ok(r)
       }
     }
+    // R4: cost per product, for the plant's own accountant.
+    if (b === 'cost' && GET) {
+      if (!costReady(ws, asOf)) return fail(400, 'no product can be computed yet: add one with its steps and parts')
+      return download(costWorkbook(ws, asOf), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', `cost-per-product-${asOf}.xlsx`)
+    }
     if (b === 'pact' && c && POST) {
       const out = pactFootprint(ws, c, (body.stated ?? {}) as PactStated, { asOf })
       return ok(out)
+    }
+    // R4: the same footprint as a PDF for the person who receives it; what was stated comes as the query's JSON.
+    if (b === 'pact' && c && GET && q.format === 'pdf') {
+      let stated: PactStated = {}
+      try { stated = JSON.parse(q.stated || '{}') } catch { return fail(400, 'what was stated is not readable') }
+      // R4: the footprint the screen checked, at the time it was made (the id is the content's, so only created moves).
+      const created = typeof q.created === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(q.created) ? q.created : undefined
+      const out = pactFootprint(ws, c, stated, { asOf, created })
+      if (!out.doc) return fail(400, `the footprint is not ready: ${out.needs.map((n) => n.why).join('; ')}`)
+      if (out.errors.length) return fail(400, `the footprint breaks PACT: ${out.errors.join('; ')}`)
+      return download(await pactPdf(out), 'application/pdf', `${c}-pact.pdf`)
     }
     if ((b === 'site' || b === 'plan' || b === 'forecast') && GET) {
       // The plan's report from the company's own initiatives or an ITAC record, as the Plan screen answers (Stage Z part 2).

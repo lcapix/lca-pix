@@ -43,12 +43,13 @@ export function CarbonPack() {
       </div>
     )
   }
-  const get = (f: 'html' | 'csv') => ws.download(`/reports/pack?format=${f}`, `carbon-pack-${data.year}.${f}`).catch((e) => setFileError(e.message))
+  const get = (f: 'pdf' | 'html' | 'csv') => ws.download(`/reports/pack?format=${f}`, `carbon-pack-${data.year}.${f}`).catch((e) => setFileError(e.message))
   const r = data.retailer
   return (
     <div className="ds-card ds-card-pad ds-headed" data-testid="carbon-pack">
       <div className="ds-headed-title" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <h2 className="ds-sec-title" style={{ flex: 1 }}>The retailer and CDP pack, {data.year}</h2>
+        <Button size="small" disabled={!data.ready} onClick={() => get('pdf')}>PDF</Button>
         <Button size="small" disabled={!data.ready} onClick={() => get('html')}>HTML</Button>
         <Button size="small" disabled={!data.ready} onClick={() => get('csv')}>CSV</Button>
       </div>
@@ -82,6 +83,10 @@ export function CarbonPack() {
       </p>
       {(data.cdp.allocations.basis ?? []).map((b: string) => <p key={b} style={{ ...muted, margin: '2px 0 0' }}>{cap(b)}.</p>)}
       {data.cdp.allocations.rows.length > 0 && <Table head={['Customer', 't CO2e', 'How']} rows={data.cdp.allocations.rows.map((a: any) => [a.customer, <Num key="t" v={a.t} dp={3} />, <span key="h" style={muted}>{a.how}</span>])} />}
+
+      <h3 className="ds-sub-title">Energy, water and waste</h3>
+      <Table head={['Carrier', 'Quantity', 'Unit', 'MWh']} rows={[...data.energy.rows.map((e: any) => [e.carrier, <Num key="q" v={e.quantity} dp={e.unit === 'kWh' ? 0 : 3} />, e.unit, <Num key="m" v={e.mwh} dp={1} />]), ['Total', '', '', <Num key="t" v={data.energy.totalMWh} dp={1} />]]} />
+      <p style={{ ...muted, margin: '6px 0 0' }}>Intensity: {data.intensity.kgPerUnit ? <><Num v={data.intensity.kgPerUnit} dp={3} /> kg CO2e per {data.intensity.unit === 'units' ? 'unit' : data.intensity.unit} made; {data.intensity.said}</> : data.intensity.said}. Water: {data.water}. Waste: {data.waste}.</p>
 
       <h3 className="ds-sub-title">Scope 1 and 2, line by line</h3>
       {data.scopes.map((s: any) => (

@@ -91,7 +91,8 @@ export function howSure(res: ProductResult) {
     : site.gt(0) && supplier.isZero() ? `${primary}% of the counted carbon on primary figures: ${SITE_RECORDS}${rest}`
     : site.gt(0) ? `${primary}% of the counted carbon on primary figures: ${site.div(kg).times(100).toFixed(1)}% on ${SITE_RECORDS}, ${supplier.div(kg).times(100).toFixed(1)}% on its suppliers' EPDs or footprints${rest}`
     : `${primary}% of the counted carbon on primary figures (the company's own records, its suppliers' EPDs or footprints)${rest}`
-  const missing = notCountedAll(res)
+  // R4: carbon's own gaps; an input with no price but a factor is counted here (its cost gap is the cost's, Results).
+  const missing = notCountedAll(res, [], D(1), 'carbon')
   const missingMass = missing.reduce((a, m) => a.plus(m.massKg ?? 0), D(0))
   let improveFirst: { input: string; under: string | null; why: string } | null = null
   if (missing.length) {

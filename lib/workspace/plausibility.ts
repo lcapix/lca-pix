@@ -19,7 +19,7 @@
  */
 import Decimal from 'decimal.js'
 import type { InputResult, Model, ProductResult } from '@/lib/model/types'
-import { NO_CARBON } from '@/lib/model/engine'
+import { isStepTimeBasis, itemOf, NO_CARBON } from '@/lib/model/engine'
 import { oneUnit } from '@/lib/ui/format'
 
 /** D-4: ordinary losses up to 5% pass; inputs and output within a factor of two still show their number. */
@@ -60,7 +60,7 @@ export function walkInputs(res: ProductResult, model: Model): WalkedInput[] {
   const walk = (r: ProductResult, scale: Decimal) => {
     for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
       if (i.made && i.madeQuantity != null && !i.notCounted.length) { walk(i.made, scale.times(i.madeQuantity)); continue }
-      const packaging = model.items[i.itemId]?.category === 'packaging'
+      const packaging = itemOf(model, i.itemId)?.category === 'packaging'
       const why = i.massKg != null ? undefined
         : i.made ? (i.notCounted.join('; ') || 'not in its own unit')
         : i.quantity == null ? 'no quantity stated' : 'no density or weight for it'
@@ -117,11 +117,14 @@ export function coverage(res: ProductResult, model: Model): Coverage {
   const costWhy: string[][] = [], carbonWhy: string[][] = []
   const own = (i: { notCounted?: string[] }, skip: RegExp) => (i.notCounted ?? []).filter((r) => !skip.test(r))
   for (const { input: i, kg, packaging } of walkInputs(res, model)) {
+    // R4: a step's known time is the basis its place's rates act on, not an input to price or count carbon for; a time
+    // not known yet stays an input not counted (nothing along it can be counted).
+    if (isStepTimeBasis(i)) continue
     inputs++
     if (i.cost != null) costed++; else { notCosted.push(i.label); costWhy.push(own(i, /^(no price for |no factor for |carbon: )/)) }
     if (i.kg != null) carboned++; else { notCarboned.push(i.label); carbonWhy.push(own(i, /^(no factor for |no price for |cost: )/)) }
     if (i.kind === 'driver') { drivers++; if (i.cost != null) costedDrivers++; if (i.kg != null) carbonedDrivers++ }
-    if (i.kg != null && NO_CARBON.has(model.items[i.itemId]?.category ?? '')) carbonFree++
+    if (i.kg != null && NO_CARBON.has(itemOf(model, i.itemId)?.category ?? '')) carbonFree++
     if (i.kind !== 'component' || packaging) continue
     if (kg == null) { unknownMass++; continue }
     anyMass = true

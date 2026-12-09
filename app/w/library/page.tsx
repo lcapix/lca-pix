@@ -11,6 +11,7 @@ import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { Pad, Panel, Problem, Question, Table, usd, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { IMPACTS } from '@/lib/model/impacts'
+import { SOURCE_KINDS } from '@/lib/ui/format'
 
 export default function LibraryPage() {
   const { data, reload, error, setError } = useWs<any>('/library')
@@ -64,7 +65,7 @@ export default function LibraryPage() {
     } catch (e: any) { setError(e.message) }
   }
   // A weight a piece (MOD-7): what one piece weighs, with where it comes from; the mass check weighs pieces by it.
-  const [weight, setWeightForm] = useState({ itemId: '', value: '', unit: 'kg', source: '', year: '' })
+  const [weight, setWeightForm] = useState({ itemId: '', value: '', unit: 'kg', source: '', sourceKind: 'typed', year: '' })
   const saveWeight = async () => {
     try {
       const r = await ws.post('/library/weight', weight)
@@ -183,6 +184,9 @@ export default function LibraryPage() {
           <input className="ds-input" aria-label="Weight" placeholder="Weight" inputMode="decimal" size={8} value={weight.value} onKeyDown={noEnter} onChange={(e) => setWeightForm({ ...weight, value: e.target.value })} />
           <select className="ds-input" aria-label="Weight unit" value={weight.unit} onChange={(e) => setWeightForm({ ...weight, unit: e.target.value })}><option value="kg">kg a piece</option><option value="g">g a piece</option><option value="lb">lb a piece</option></select>
           <input className="ds-input" aria-label="Where the weight comes from" placeholder="Where it comes from (weighed, drawing, datasheet)" size={34} value={weight.source} onKeyDown={noEnter} onChange={(e) => setWeightForm({ ...weight, source: e.target.value })} />
+          <select className="ds-input" aria-label="Kind of the weight's source" value={weight.sourceKind} onChange={(e) => setWeightForm({ ...weight, sourceKind: e.target.value })}>
+            {SOURCE_KINDS.map(([k, w]) => <option key={k} value={k}>{w}</option>)}
+          </select>
           <input className="ds-input" aria-label="Year of the weight's source" placeholder="Year" inputMode="numeric" size={5} value={weight.year} onKeyDown={noEnter} onChange={(e) => setWeightForm({ ...weight, year: e.target.value })} />
           <Button variant="primary" disabled={!weight.itemId || !weight.value || !weight.source.trim()} onClick={saveWeight}>Save the weight</Button>
         </form>

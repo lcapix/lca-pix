@@ -80,7 +80,7 @@ export function scope3Rows(x: Scope3Input): Scope3Row[] {
       n: 1, name: '', counted: false, t: null,
       said: x.purchaseBills > 0
         ? `not counted: ${plural(x.purchaseBills, 'purchase bill')} of ${y} in the records, none yet with an item's factor or an account mapped to an industry`
-        : `not counted: no purchase bills or invoices for ${y} in the records; drop them on Records to count them`,
+        : `not counted: no purchase bills or invoices for ${y} in the records`,
     }
   }
   said[2] = { n: 2, name: '', counted: false, t: null, said: notYet('capital purchases (equipment, buildings) kept apart from other purchases') }

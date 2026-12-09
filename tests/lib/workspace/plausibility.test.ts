@@ -175,11 +175,13 @@ describe('the share a footprint leaves out (FB-3)', () => {
     expect(out.needs.find((n) => n.field === 'exemptedEmissionsPercent')?.why).toMatch(/^nothing in Paint is counted/)
     expect(out.doc).toBeNull()
   })
-  it('a worked share exports: valid PACT v3.0.3, per 1 liter at 1.3 kg, pCF 1.1, 41.89% left out; the same id twice, a new one once the share changes', () => {
+  it('a worked share is made (valid PACT v3.0.3, not offered past 3% exempted): per 1 liter at 1.3 kg, pCF 1.1, 41.89% left out; the same id twice, a new one once the share changes', () => {
     const ws = paintWs(paint({ pigmentFactor: false }))
     const out = pactFootprint(ws, 'p', said, { asOf: '2026-12-01', created: '2026-12-02T00:00:00Z' })
     // Counted for 100 L: 60 L of binder x 1 + 100 cans x 0.5 = 110 kg CO2e, so 1.1 a litre; the pigment is left out.
     expect([out.needs, validatePact(out.doc)]).toEqual([[], []])
+    // R4: valid against the schema, but 41.89% exempted breaks the Methodology's 3% (3.3.1.2), so it is not offered.
+    expect(out.errors).toEqual([expect.stringMatching(/^41\.89% exempted: the Methodology \(3\.3\.1\.2\) keeps exclusions under 3%/)])
     const pcf = (out.doc as any).pcf
     expect([pcf.declaredUnitOfMeasurement, pcf.declaredUnitAmount, pcf.productMassPerDeclaredUnit, pcf.pcfExcludingBiogenicUptake, pcf.exemptedEmissionsPercent]).toEqual(['liter', '1', '1.3', '1.1', '41.89'])
     expect((out.doc as any).productIds).toEqual([expect.stringMatching(/^urn:pact:[a-z0-9-]+:product-id:P-1$/)])

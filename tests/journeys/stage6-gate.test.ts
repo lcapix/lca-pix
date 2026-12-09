@@ -99,7 +99,11 @@ describe.skipIf(!existsSync(records('TT0355')) || !existsSync(recommendations('T
     // One product: a customer's share is what it bought x the product's kg per thousand feet; it needs the volumes.
     expect(p.cdp.allocations.rows).toEqual([])
     expect(p.cdp.allocations.needs).toEqual([expect.stringMatching(/^what each customer bought/)])
-    expect(p.cdp.allocations.basis).toEqual([`each customer's carbon from Carpet Underlay = what it bought x 8.598696 kg CO2e per ${THOUSAND_FEET} (the site's 1,207.257 t over the 140,400 made)`])
+    // R4: TT0355's steps carry no energy, so the whole per-unit figure is its share of the bills; the tie check adds it back up.
+    expect(p.cdp.allocations.basis).toEqual([
+      `each customer's scope 1 and 2 carbon from Carpet Underlay = what it bought x 8.598696 kg CO2e per ${THOUSAND_FEET}: 8.598696 kg its share of the bills no step carries (the 1,207.257 t of them over the 140,400 made)`,
+      "check: these per-unit figures times the 140,400 made add to 1,207.257 t CO2e; the site's scope 1 and location-based scope 2 are 1,207.257 t, so they tie",
+    ])
     for (const f of ['html', 'csv']) expect((await call(ctx, 'GET', `/reports/pack?format=${f}`)).status).toBe(200)
 
     // Home: the same year, spend and carbon, the product with its unit as decoded.

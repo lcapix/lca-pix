@@ -74,7 +74,7 @@ afterAll(async () => {
 })
 
 describe('saved, loaded and evaluated, the numbers do not move', () => {
-  it('the bracket: $2.5367, 1.951 kg (R1: USLCI cold-rolled steel), each operation, the tab and tape not counted', async () => {
+  it('the bracket: $2.5367, 1.952 kg (R1: USLCI cold-rolled steel; R4: the US average as CO2e), each operation, the tab and tape not counted', async () => {
     const org = await newOrg('pm-bracket')
     const { ids, loaded } = await roundTrip(org, bracketModel(), 'bracket')
     const after = evaluate(loaded, String(ids.bracket), { asOf: '2026-11-13' })
@@ -164,7 +164,7 @@ describe('frozen runs, isolation and reuse', () => {
     const loaded = await inOrg(org, () => loadModel(c(), org, bracketId))
     const run = await inOrg(org, () => freezeRun(c(), org, userId, evaluate(loaded, String(bracketId), { asOf: '2026-11-13' })))
     const [kept] = await inOrg(org, () => rows(conn, `SELECT cost, kg_co2e, result->>'asOf' AS as_of FROM product_runs WHERE run_id = ?`, [run]))
-    expect([kept.cost.startsWith('2.5366'), kept.kg_co2e.startsWith('1.95073361'), kept.as_of]).toEqual([true, true, '2026-11-13'])
+    expect([kept.cost.startsWith('2.5366'), kept.kg_co2e.startsWith('1.95166783'), kept.as_of]).toEqual([true, true, '2026-11-13'])
     await expect(inOrg(org, () => c().query(`UPDATE product_runs SET cost = 0 WHERE run_id = ?`, [run]))).rejects.toThrow(/frozen/)
   })
   // As the app connects (lcapix_app: no superuser, no BYPASSRLS), not as the tests' owner, which row-level security does not bind.

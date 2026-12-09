@@ -113,6 +113,17 @@ const ONE: Readonly<Record<string, string>> = {
   tons: 'ton', tonnes: 'tonne', pounds: 'pound', lbs: 'lb', gallons: 'gallon', feet: 'foot', 'square feet': 'square foot',
   'linear feet': 'linear foot', 'board feet': 'board foot', 'cubic feet': 'cubic foot',
 }
+/** What a figure's source is, in a person's words (a place's driver, an item's weight): the same list everywhere. */
+export const SOURCE_KINDS: Array<['typed' | 'record' | 'published' | 'proxy' | 'simulated', string]> = [
+  ['typed', 'typed by a person'], ['record', "the plant's own record"], ['published', 'published (cite it)'], ['proxy', 'a proxy'], ['simulated', 'simulated (no record carries it)'],
+]
+
+/** R4: a source as a file prints it: its label, and its year when the label does not already say it. */
+export function sourceWords(src: { label: string; year?: number } | null | undefined): string | null {
+  if (!src) return null
+  return src.year != null && !src.label.includes(String(src.year)) ? `${src.label}, ${src.year}` : src.label
+}
+
 export function oneUnit(unit: string | null | undefined): string {
   if (!unit) return 'unit'
   const t = unit.trim()

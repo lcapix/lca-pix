@@ -1,48 +1,69 @@
 /**
- * The product report as a PDF (pdfkit) and a PowerPoint (pptxgenjs), the same content as its HTML: headline, goal and
- * scope, inventory, factors, contributions, what is not counted. Plain layout; Kavish restyles.
+ * The product report as a PDF (pdfkit, lib/reports/pdf.ts) and a PowerPoint (pptxgenjs), the same content as its HTML:
+ * headline, goal and scope, inventory, every impact category, factors, contributions, what is not counted or not priced.
  */
-import PDFDocument from 'pdfkit'
 import PptxGenJS from 'pptxgenjs'
 import Decimal from 'decimal.js'
 import { scopeRows, type productReport } from './reports'
+import { GREEN, RUST, makePdf, num, sig } from '@/lib/reports/pdf'
+import { isStepTimeBasis } from '@/lib/model/engine'
+import { oneUnit } from '@/lib/ui/format'
 
 type Report = ReturnType<typeof productReport>
-const ascii = (s: unknown) => String(s ?? '').replace(/[‐-―]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x09\x0a\x0d\x20-\x7e]/g, '?')
+/** As the product page rounds money: cents, or four places under a dollar. */
+const cents = (v: unknown) => (v != null && Math.abs(Number(v)) < 1 ? 4 : 2)
+/** A quantity and its unit, one of a unit in the singular ("1 piece", not "1 pieces"). */
+const qty = (q: string | null, unit: string) => (q == null ? `not known ${unit}` : `${q} ${Number(q) === 1 ? oneUnit(unit) : unit}`)
 
-export function productReportPdf(r: Report): Promise<Buffer> {
-  const doc = new PDFDocument({ size: 'A4', margin: 48, info: { Title: r.title } })
-  const chunks: Buffer[] = []
-  doc.on('data', (c: Buffer) => chunks.push(c))
-  const done = new Promise<Buffer>((res) => doc.on('end', () => res(Buffer.concat(chunks))))
-  const h = (t: string) => { doc.moveDown(0.8).font('Helvetica-Bold').fontSize(12).fillColor('#1d2a22').text(ascii(t)); doc.moveDown(0.2).font('Helvetica').fontSize(9) }
-  const row = (cells: unknown[], widths: number[]) => {
-    const y = doc.y, x0 = doc.page.margins.left
-    let x = x0, tallest = 0
-    cells.forEach((c, i) => { const t = ascii(c); const hh = doc.heightOfString(t, { width: widths[i] - 6 }); tallest = Math.max(tallest, hh); doc.text(t, x, y, { width: widths[i] - 6 }); x += widths[i] })
-    doc.x = x0
-    doc.y = y + tallest + 3
-    if (doc.y > doc.page.height - 72) doc.addPage()
+/**
+ * R4: the product report for a reader outside the plant, every number as the product page shows it (the headline to
+ * 3 places, the categories as its Every impact category table, inputs and steps to 4), so each traces to the screen.
+ */
+export function productReportPdf(r: Report, company = ''): Promise<Buffer> {
+  const pdf = makePdf({ title: r.title, author: company, footer: `${r.product.name}, version ${r.product.version}: screening LCA and cost${company ? `, ${company}` : ''}` })
+  pdf.eyebrow('Screening life cycle assessment · ISO 14044 order · not verified')
+  pdf.title(r.product.name)
+  pdf.lede(`Version ${r.product.version}, saved ${r.product.savedAt.slice(0, 10)}; figures as of ${r.product.asOf}. ${r.review}`)
+  // R4 (doc 14, D1): what rests on a simulated source is said before any figure.
+  if (r.simulated) pdf.p(r.simulated, { colour: RUST })
+  const mass = new Decimal(r.impact.massKg ?? 0)
+  pdf.stats([
+    { value: `${num(r.impact.kg, 3)} kg CO₂e`, label: `climate change per ${r.impact.unit} (${r.categories[0].method})` },
+    { value: `$${num(r.impact.cost, cents(r.impact.cost))}`, label: `cost per ${r.impact.unit}${r.notPriced.length ? `, ${r.notPriced.length} input${r.notPriced.length === 1 ? '' : 's'} not priced` : ''}`, colour: RUST },
+    { value: mass.gt(0) ? `${num(r.impact.massKg, 3)} kg` : 'not known', label: `mass per ${r.impact.unit}${r.impact.massFrom === 'parts' ? `, what its parts weigh${r.impact.packagingKg && Number(r.impact.packagingKg) > 0 ? ` (packaging, ${num(r.impact.packagingKg, 3)} kg, left out)` : ''}` : ''}`, colour: GREEN },
+  ])
+  pdf.h('1. Goal and scope')
+  pdf.kv(scopeRows(r.goalAndScope) as Array<[string, string]>)
+  pdf.h('2. Inventory')
+  pdf.table(['Step', 'Input', 'Quantity', 'Cost $', 'kg CO₂e', 'Factor or price source'],
+    // A step's time is what its place's rates act on (the lines below it), not an input priced or counted itself.
+    r.inventory.map((i) => isStepTimeBasis({ kind: i.kind, notCounted: i.why ? [i.why] : [] }) ? [i.operation, i.input, qty(i.quantity, i.unit), '', '', "the time the place's rates below act on"]
+      : [i.operation, i.input, qty(i.quantity, i.unit), i.cost == null ? 'not priced' : num(i.cost, cents(i.cost)), i.kg == null ? (i.why ? 'not counted' : '') : num(i.kg, 4), i.factorSource ?? i.priceSource ?? i.why ?? '']),
+    [80, 90, 60, 45, 45, 180], { right: [3, 4] })
+  // R4: each part made in-house by its own recipe, and the weights and place rates the quantities rest on.
+  if (r.madeParts.length) {
+    pdf.p('Made parts, per one of each (its own recipe; its line above is how many of it times these)', { size: 9 })
+    pdf.table(['Part', 'Its recipe', 'Cost $', 'kg CO₂e'], r.madeParts.map((m) => [`${m.part}, ${m.per}`, m.inputs, m.cost == null ? 'not priced' : num(m.cost, cents(m.cost)), m.kg == null ? 'not counted' : num(m.kg, 4)]), [110, 260, 60, 70], { right: [2, 3] })
   }
-  doc.font('Helvetica-Bold').fontSize(18).fillColor('#1d2a22').text(ascii(r.title))
-  doc.font('Helvetica').fontSize(9).fillColor('#5b6b61').text(ascii(`Version ${r.product.version}, figures as of ${r.product.asOf}. ${r.review}`))
-  doc.moveDown(0.6).font('Helvetica-Bold').fontSize(14).fillColor('#1d2a22').text(ascii(`${new Decimal(r.impact.kg).toFixed(3)} kg CO2e and $${new Decimal(r.impact.cost).toFixed(4)} per ${r.impact.unit}; ${new Decimal(r.impact.massKg).gt(0) ? `mass ${new Decimal(r.impact.massKg).toFixed(3)} kg` : 'mass not known'}`))
-  doc.fillColor('#1d2a22')
-  h('1. Goal and scope')
-  const gs = r.goalAndScope
-  for (const [k, v] of scopeRows(gs)) row([k, v], [110, 390])
-  h('2. Inventory')
-  row(['Operation', 'Input', 'Quantity', 'Cost $', 'kg CO2e', 'Factor source'], [90, 100, 70, 50, 50, 140])
-  for (const i of r.inventory) row([i.operation, i.input, `${i.quantity ?? 'not known'} ${i.unit}`, i.cost ?? '', i.kg ?? '', i.factorSource ?? i.why ?? ''], [90, 100, 70, 50, 50, 140])
-  h('3. Impact assessment: the factors')
-  for (const f of r.factors) row([f.item, `${f.value} kg CO2e/${f.perUnit}`, f.rule, `${f.source}${f.year ? ` (${f.year})` : ''}`], [110, 100, 50, 240])
-  h('4. Interpretation')
-  for (const c of r.interpretation.contributions) row([c.operation, `${c.kg} kg`, c.share != null ? `${c.share}%` : ''], [250, 120, 130])
-  doc.moveDown(0.4).text(ascii(`Not counted: ${r.interpretation.notCounted.length ? r.interpretation.notCounted.map((n) => `${n.input} (${n.why})`).join('; ') : 'none; every input in the recipe is counted'}.`), doc.page.margins.left)
-  doc.text(ascii(`Data quality: ${r.interpretation.dataQuality}.`))
-  for (const l of r.interpretation.limitations) doc.text(ascii(`- ${l}`))
-  doc.end()
-  return done
+  if (r.restsOn.length) {
+    pdf.p('What the quantities rest on: a weight that turns pieces into kg, a place\'s rate per hour or per one made', { size: 9 })
+    pdf.table(['Input', 'Rests on', 'Source'], r.restsOn.map((w) => [w.input, w.rests, w.simulated && !/^simulated\b/i.test(w.source) ? `SIMULATED: ${w.source}` : w.source]), [130, 120, 250])
+  }
+  pdf.h('3. Impact assessment')
+  pdf.p(`Per ${r.impact.unit}. Climate change at ${r.categories[0].method}; the others by ${r.categories[1]?.method ?? 'TRACI 2.1'}. Indicative: the three toxicity categories, whose USLCI results are dominated by one dataset (NETL's nuclear fuel supply lists uranium mill tailings' metals as emissions to ground); each is shown as computed from the datasets, a negative value included, which is not a removal LCAPIX claims.`)
+  pdf.table(['Category', 'Per one', 'Unit'], r.categories.map((c, i) => [`${c.label}${c.indicative ? ' (indicative)' : ''}`, i === 0 ? num(c.value, 4) : sig(c.value), c.unit]), [200, 120, 120], { right: [1] })
+  if (r.carbonOnly.length) pdf.p(`Counted for climate change only, left out of the other categories: ${r.carbonOnly.join('; ')}.`)
+  pdf.p('The factors', { size: 9 })
+  pdf.table(['Factor for', 'Value', 'Per', 'Rule', 'Source', 'Year'], r.factors.map((f) => [f.item, String(Number(Number(f.value).toPrecision(6))), f.perUnit, f.rule, f.source, f.year ?? '']), [80, 55, 35, 45, 220, 35], { right: [1] })
+  pdf.h('4. Interpretation')
+  pdf.table(['Step', 'kg CO₂e', 'Share of climate change %'], r.interpretation.contributions.map((c) => [c.operation, num(c.kg, 4), c.note ? `${c.share ?? ''} (${c.note})` : c.share ?? '']), [260, 100, 140], { right: [1, 2] })
+  pdf.kv([
+    ['Not counted', r.interpretation.notCounted.length ? r.interpretation.notCounted.map((n) => `${n.input} (${n.why})`).join('; ') : 'none; every input in the recipe is counted'],
+    ['Not priced', r.notPriced.length ? `${r.notPriced.map((n) => `${n.input} (${n.why})`).join('; ')}: the cost per ${r.impact.unit} leaves ${r.notPriced.length === 1 ? 'it' : 'them'} out` : 'none; every input has a price or a rate'],
+    ['Data quality', r.interpretation.dataQuality],
+  ])
+  pdf.bullets(r.interpretation.limitations)
+  return pdf.done()
 }
 
 export async function productReportPptx(r: Report): Promise<Buffer> {

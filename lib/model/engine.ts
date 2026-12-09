@@ -316,6 +316,22 @@ function placeNamed(m: Model, name: string | undefined): string | undefined {
 const TIME_ITEM: Item = { id: 'time', name: 'time', category: 'labour', prices: [], factors: [] }
 
 /**
+ * R4: an input's item. A recipe line's item is in the model's items; a place's driver line names the driver's own item
+ * (Machine power's electricity), which is not, so a reader that looked only in the items took it for a cost-only charge.
+ */
+export function itemOf(model: Pick<Model, 'items' | 'places'>, id: string): Item | undefined {
+  if (model.items[id]) return model.items[id]
+  for (const place of Object.values(model.places ?? {})) for (const d of place.drivers) if (d.item?.id === id) return d.item
+  return undefined
+}
+
+/**
+ * R4: a step's known time is not an input. It is the basis its place's rates and drivers act on (the lines evaluated
+ * along it), so its line carries no cost or carbon of its own and must never be read as "not priced" or "not counted".
+ * A time not known yet is not counted: nothing along it can be. Every reader that walks a product's inputs uses this.
+ */
+export const isStepTimeBasis = (i: { kind: string; notCounted?: string[] }) => i.kind === 'time' && !i.notCounted?.length
+/**
  * A step's time at its place: its own time input, else (an ERP's routing: Odoo, SAP) the one work-centre time it
  * consumes, a labour item in a unit of time. Two or more of those name no one time, so the step's time stays a question.
  */
@@ -420,6 +436,7 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
     }
     const q = new D(input.quantity).div(base)
     res.quantity = fmt(q)
+    res.quantitySource = input.source
     const parts: string[] = []
 
     if (isMade(model, item)) {
@@ -485,6 +502,12 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
       if (input.kind === 'component') {
         const m = convert(q, input.unit, 'kg', item)
         if (!('problem' in m)) c.mass = m.value
+      }
+      // R4: a line counted in pieces whose kg came from the item's stated weight carries that weight and its source,
+      // so every file that prints the line can say what the kg rests on (a simulated weight says so).
+      const byMass = (u: string | undefined) => u != null && unitFamily(u) === 'mass'
+      if (isPiece(input.unit) && item.weightKg != null && (byMass(res.factor?.perUnit) || byMass(res.price?.perUnit) || (input.kind === 'component' && c.mass != null))) {
+        res.weight = { kgEach: item.weightKg, source: item.weightSource ?? { label: 'not stated', kind: 'typed' } }
       }
     }
     if (input.placed === 'first-operation') {

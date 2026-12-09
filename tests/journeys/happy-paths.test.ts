@@ -137,8 +137,9 @@ describe('happy path 1: the rover from its parts list and spec records', () => {
 describe('happy path 2: the bracket built in the editor from the Library, then changed', () => {
   // R1 (doc 14): the steel is USLCI's cold-rolled coil, 1.97347326 kg CO2e/kg (was worldsteel's global 1.92). By hand:
   // the bracket's 0.80 kg of steel adds 0.80 x (1.97347326 - 1.92) = 0.042778608, so 1.907955 becomes 1.950733608; the
-  // 0.05 kg gusset adds 0.05 x 1.97347326 = 0.098673663, so 2.049407271.
-  it('built operation by operation: $2.5367 and 1.951 kg; adding 0.05 kg of steel at welding adds 0.099 kg and $0.0639; every save its own version', async () => {
+  // 0.05 kg gusset adds 0.05 x 1.97347326 = 0.098673663, so 2.049407271. R4: electricity at eGRID's US average as CO2e
+  // (0.35163523784851, was 0.350) adds 0.5713 kWh x 0.00163523784851 = 0.000934211, so 1.951667819 and 2.050341482.
+  it('built operation by operation: $2.5367 and 1.952 kg; adding 0.05 kg of steel at welding adds 0.099 kg and $0.0639; every save its own version', async () => {
     const ctx = await company('Bracket company')
     const id = ok(await call(ctx, 'POST', '/products', { from: 'blank', name: 'Painted steel bracket' })).products[0].id
     const caseRecipe = bracketModel().recipes['bracket-v1']
@@ -150,12 +151,12 @@ describe('happy path 2: the bracket built in the editor from the Library, then c
     for (const op of caseRecipe.operations) for (const i of op.inputs) ok(await call(ctx, 'POST', `/products/${id}/edit`, { action: 'addFromLibrary', args: { itemId: i.itemId, operationId: ids[op.id], quantity: i.quantity, unit: i.unit, label: i.label } }))
     // The draft is kept between requests (typed changes): before Save, the saved version is still blank.
     const before = ok(await call(ctx, 'GET', `/products/${id}`)).answer
-    expect([r(before.saved.cost, 4), r(before.draft.cost, 4), r(before.draft.kg, 6)]).toEqual(['0.0000', '2.5367', '1.950734'])
+    expect([r(before.saved.cost, 4), r(before.draft.cost, 4), r(before.draft.kg, 6)]).toEqual(['0.0000', '2.5367', '1.951668'])
     const [{ n: changes }] = await query(ctx, `SELECT count(*) AS n FROM scenario_changes WHERE org_id = ?`, [ctx.orgId])
     expect(Number(changes)).toBeGreaterThan(caseRecipe.operations.length)
     const v = ok(await call(ctx, 'POST', `/products/${id}/save`, { note: 'built from the bracket study' }))
     // S9, every save its own version: the blank version made this morning stays v1 and the study is v2; nothing replaced.
-    expect([v.versions.length, r(v.answer.saved.cost, 4), r(v.answer.saved.kg, 3)]).toEqual([2, '2.5367', '1.951'])
+    expect([v.versions.length, r(v.answer.saved.cost, 4), r(v.answer.saved.kg, 3)]).toEqual([2, '2.5367', '1.952'])
     expect(v.answer.saved.notCounted.map((i: any) => i.label).sort()).toEqual(['Packaging tape', 'Tab (steel)'])
     expect((await query(ctx, `SELECT 1 FROM books_events WHERE org_id = ? AND action = 'product.version_replaced'`, [ctx.orgId])).length).toBe(0)
 
@@ -163,14 +164,14 @@ describe('happy path 2: the bracket built in the editor from the Library, then c
     // The answer gives kg to 8 places, so the difference is read to 8: 0.098673663 by hand.
     expect([r(new Decimal(d.answer.draft.kg).minus(d.answer.saved.kg), 8), r(new Decimal(d.answer.draft.cost).minus(d.answer.saved.cost), 4)]).toEqual(['0.09867366', '0.0639'])
     const s = ok(await call(ctx, 'POST', `/products/${id}/save`, {}))
-    expect([s.versions.length, s.product.draft.length, r(s.answer.saved.kg, 6)]).toEqual([3, 0, '2.049407'])
+    expect([s.versions.length, s.product.draft.length, r(s.answer.saved.kg, 6)]).toEqual([3, 0, '2.050341'])
     expect(s.model.items.steel.factors[0].source.label).toBe('USLCI: Steel; cold rolled coil; at plant (Northern America, 2018 data), FLCAC 1.2026-11.0')
     // History, read back from the rows: three saves on one day, each with its number and note. The recipe, prices and
     // factors are kept one a day, so the two earlier saves show the figures kept when each was saved (migrate-281), and
     // say so; the day's last is worked out as before.
     const hist = ok(await call(ctx, 'GET', `/products/${id}`)).versions
     expect(hist.map((x: any) => [x.version, x.note])).toEqual([[1, 'started blank'], [2, 'built from the bracket study'], [3, 'add 0.05 kg of Steel sheet, 2 mm cold-rolled']])
-    expect([r(hist[1].cost, 4), r(hist[1].kg, 3), r(hist[2].kg, 3)]).toEqual(['2.5367', '1.951', '2.049'])
+    expect([r(hist[1].cost, 4), r(hist[1].kg, 3), r(hist[2].kg, 3)]).toEqual(['2.5367', '1.952', '2.050'])
     expect(hist[0].said).toMatch(/^As worked out when it was saved \(v2 was saved later the same day\)\./)
     expect(hist[1].said).toBe('As worked out when it was saved (v3 was saved later the same day).')
     // The figures are kept on the version's own row.
@@ -198,7 +199,7 @@ describe('happy path 3: an EPD confirmed, its figure on the powder, the bracket 
     const ctx = await company('Bracket company')
     const bracket = await bracketThroughApi(ctx)
     const before = ok(await call(ctx, 'GET', `/products/${bracket}`))
-    expect([r(before.answer.saved.kg, 3), before.versions.length]).toEqual(['1.951', 2])
+    expect([r(before.answer.saved.kg, 3), before.versions.length]).toEqual(['1.952', 2])
 
     const epd = await drop(ctx, path.join(CORPUS, 'epd-heldout/sherwin_williams_powdura_3000_epd11149.pdf'))
     let f = ok(await call(ctx, 'GET', `/files/${epd}`))
@@ -1151,10 +1152,12 @@ describe('stage 2c (EXP-4): every factor says primary or secondary, its year and
     const bracket = await bracketThroughApi(ctx)
     // Counted per bracket, by hand: powder 0.03 kg x 4.90 = 0.147 (primary); steel 0.80 kg x 1.97347326 = 1.578778608
     // (USLCI cold-rolled coil, an industry average, R1); argon 0.02 kg x 1.25 = 0.025 (industry); electricity (0.0513 +
-    // 0.12 + 0.40) kWh x 0.350 = 0.199955 (eGRID's US average, a regional average since R1). 1.950733608 kg CO2e in all:
-    // 0.147 primary (7.536%, said 7.5%), 1.803733608 industry (92.464%, said 92.5%); the tab and tape are not counted.
+    // 0.12 + 0.40) kWh x 0.35163523784851 = 0.20088921138 (eGRID's US average, a regional average since R1, as CO2e
+    // since R4). 1.95166781938 kg CO2e in all: 0.147 primary (7.532%, said 7.5%), 1.80466781938 industry (92.468%, said
+    // 92.5%); the tab and tape are not counted. The engine keeps each line to 8 places and adds the lines (steel
+    // 1.57877861, electricity 0.01803889 + 0.04219623 + 0.1406541), so the product reads 1.95166783.
     const d = ok(await call(ctx, 'GET', `/products/${bracket}`))
-    expect([r(d.answer.saved.kg, 8), d.howSure.primaryShare]).toEqual(['1.95073361', '7.5'])
+    expect([r(d.answer.saved.kg, 8), d.howSure.primaryShare]).toEqual(['1.95166783', '7.5'])
     expect(d.howSure.sharesSaid).toBe("7.5% of the counted carbon on primary figures (the company's own records, its suppliers' EPDs or footprints), 92.5% on industry averages")
     expect(ok(await call(ctx, 'GET', '/products')).products.find((p: any) => p.id === bracket).primaryShare).toBe('7.5')
     // The Library's seed figures carry the geography their source states (USLCI's Northern America, eGRID's US, BAFA's
@@ -1170,7 +1173,7 @@ describe('stage 2c (EXP-4): every factor says primary or secondary, its year and
     expect([typed.factor.rule, typed.factor.region, typed.factor.source.year, typed.products]).toEqual(['global', 'global', 2024, [bracket]])
     expect(typed.outrankedBy).toBe('USLCI: Steel; cold rolled coil; at plant (Northern America, 2018 data), FLCAC 1.2026-11.0 (an industry or regional average) comes first')
     const after = ok(await call(ctx, 'GET', `/products/${bracket}`))
-    expect([r(after.answer.saved.kg, 8), after.howSure.primaryShare, after.versions.length]).toEqual(['1.95073361', '7.5', 3])
+    expect([r(after.answer.saved.kg, 8), after.howSure.primaryShare, after.versions.length]).toEqual(['1.95166783', '7.5', 3])
     expect(after.model.items.steel.factors.map((x: any) => [x.rule, x.region, x.source.year]).sort()).toEqual([['global', 'global', 2024], ['industry', 'RNA', 2018]])
     // Refused with the reason, nothing saved: a factor with no year, or no word on whether it is primary.
     expect((await call(ctx, 'POST', '/library/cited-factor', { itemId: 'steel', value: '1.92', perUnit: 'kg', kind: 'secondary', geography: 'global', year: '', source: 'worldsteel' })).status).toBe(400)

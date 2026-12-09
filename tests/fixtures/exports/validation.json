@@ -3,15 +3,8 @@
   "results": [
     {
       "file": "ghg-wv0661.json",
-      "sha256": "f4f990e24ad8b8f6041afa6907f6ebcb50e0abb11d7ce9e6a5ed1c09668b594c",
+      "sha256": "aa7db90981dec3d65cd8481ff7d0dd511065bd53fd0d906724b97e6ea78e935f",
       "schema": "GHG Protocol chapter 9 required information (as written down by LCAPIX)",
-      "valid": true,
-      "errors": []
-    },
-    {
-      "file": "pact-wv0661.json",
-      "sha256": "d169881f8baa8e9608e2abc551a9a9a50ef944913838b25d5bc54fc870eda5fc",
-      "schema": "WBCSD PACT 3.0.3 ProductFootprint (published)",
       "valid": true,
       "errors": []
     }

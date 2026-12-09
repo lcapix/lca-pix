@@ -2,7 +2,8 @@
 
 // Reports (stage H): "What can I hand to someone else?" First the retailer and CDP pack (Stage 6), then the catalogue of what the workspace can make now and what
 // each still needs; the product report as HTML, PDF, PowerPoint, CSV or JSON; the PACT v3.0.3 footprint, which asks
-// what only the company can state and is checked against the published schema before it is offered.
+// what only the company can state and is checked against the published schema and its rules before it is offered (JSON
+// for the customer's system, PDF for the person); the cost per product as Excel (R4).
 
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
@@ -47,6 +48,7 @@ export default function ReportsPage() {
 function PactExport({ productId }: { productId: string }) {
   const [stated, setStated] = useState({ fossilCarbonContent: '', ipcc: '', standards: '', why: '', code: '' })
   const [out, setOut] = useState<any>(null)
+  const [sent, setSent] = useState<Record<string, unknown>>({})
   const [error, setError] = useState<string | null>(null)
   const run = async () => {
     const body: Record<string, unknown> = {}
@@ -55,7 +57,7 @@ function PactExport({ productId }: { productId: string }) {
     if (stated.standards.trim()) body.crossSectoralStandards = stated.standards.split(',').map((s) => s.trim()).filter(Boolean)
     if (stated.why.trim()) body.exemptedWhy = stated.why.trim()
     if (stated.code.trim()) body.productCode = stated.code.trim()
-    try { setOut(await ws.post(`/reports/pact/${productId}`, { stated: body })); setError(null) } catch (e: any) { setError(e.message) }
+    try { setOut(await ws.post(`/reports/pact/${productId}`, { stated: body })); setSent(body); setError(null) } catch (e: any) { setError(e.message) }
   }
   return (
     <div className="ds-card ds-card-pad ds-headed" data-testid="pact-export">
@@ -72,11 +74,19 @@ function PactExport({ productId }: { productId: string }) {
       <Problem error={error} />
       {out && out.needs.length > 0 && <Table head={['Still needed']} rows={out.needs.map((n: any) => [n.why])} />}
       {out && out.doc && (
-        out.errors.length ? <Table head={['Breaks the PACT schema']} rows={out.errors.map((e: string) => [e])} /> : (
+        out.errors.length ? <Table head={['Breaks PACT (its schema or its rules)']} rows={out.errors.map((e: string) => [e])} /> : (
           <div style={{ marginTop: 12 }}>
-            <p style={{ fontSize: 13 }}>Valid against the PACT v3.0.3 schema. pCF {out.doc.pcf.pcfExcludingBiogenicUptake} kg CO2e per {out.doc.pcf.declaredUnitAmount} {out.doc.pcf.declaredUnitOfMeasurement}. Assumptions written into its comment:</p>
+            <p style={{ fontSize: 13 }}>Valid against the PACT v3.0.3 schema, and passes all {out.checks.length} of its rules below. PCF {out.doc.pcf.pcfExcludingBiogenicUptake} kg CO2e per {out.doc.pcf.declaredUnitAmount} {out.doc.pcf.declaredUnitOfMeasurement}; primary data share {out.doc.pcf.primaryDataShare}%.</p>
+            <div style={{ display: 'flex', gap: 8, margin: '6px 0 10px' }}>
+              <Button variant="primary" onClick={() => ws.download(`/reports/pact/${productId}?format=pdf&stated=${encodeURIComponent(JSON.stringify(sent))}&created=${encodeURIComponent(out.doc.created)}`, `${productId}-pact.pdf`).catch((e) => setError(e.message))}>Download PDF</Button>
+              <Button onClick={() => ws.saveJson(out.doc, `${productId}-pact.json`)}>Download JSON</Button>
+            </div>
+            <h3 className="ds-sub-title">Primary data share, by component (PACT Methodology 4.2.2)</h3>
+            <Table head={['Component', 'kg CO2e', 'Primary %', 'Why']} rows={(out.primary?.components ?? []).map((c: any) => [c.label, c.kg, c.pds, c.why])} />
+            <h3 className="ds-sub-title">The rules it was checked against</h3>
+            <Table head={['Check', 'Result']} rows={out.checks.map((c: any) => [c.name, `${c.pass ? 'passes' : 'fails'}: ${c.said}`])} />
+            <h3 className="ds-sub-title">Assumptions written into its comment</h3>
             <ul style={{ fontSize: 12 }}>{out.assumptions.map((a: string) => <li key={a}>{a}</li>)}</ul>
-            <Button onClick={() => ws.saveJson(out.doc, `${productId}-pact.json`)}>Download JSON</Button>
           </div>
         )
       )}

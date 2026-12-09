@@ -96,7 +96,7 @@
         "name": "Purchased goods and services",
         "counted": false,
         "t_co2e": null,
-        "said": "not counted: no purchase bills or invoices for 2024 in the records; drop them on Records to count them"
+        "said": "not counted: no purchase bills or invoices for 2024 in the records"
       },
       {
         "category": 2,

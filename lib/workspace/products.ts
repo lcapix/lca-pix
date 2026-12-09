@@ -8,8 +8,8 @@
  */
 import { clip } from '@/lib/text/clip'
 import Decimal from 'decimal.js'
-import { applyChanges, checkModel, evaluate, explode, factorOf, inForce, isPack, isPiece, ModelError, modelOf } from '@/lib/model/engine'
-import type { Change, DatedValue, FactorValue, Input, InputResult, Item, Model, Operation, ProductResult, Recipe } from '@/lib/model/types'
+import { applyChanges, checkModel, evaluate, explode, factorOf, inForce, isPack, isPiece, isStepTimeBasis, ModelError, modelOf } from '@/lib/model/engine'
+import type { Change, DatedValue, FactorValue, Input, InputResult, Item, Model, Operation, ProductResult, Recipe, Source } from '@/lib/model/types'
 import { IMPACT_CODES, type ImpactCode } from '@/lib/model/impacts'
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
 import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
@@ -18,7 +18,7 @@ import type { ItacRecord } from './itac'
 import { siteFactors } from './site'
 import { unitFamily } from '@/lib/units'
 import { unitWords } from '@/lib/intake/rules'
-import { grouped } from '@/lib/ui/format'
+import { SOURCE_KINDS, grouped } from '@/lib/ui/format'
 import type { Product, SiteShare, Workspace } from './types'
 
 export const today = () => new Date().toISOString().slice(0, 10)
@@ -67,7 +67,8 @@ function withSiteShare(res: ProductResult, share: SiteShare | undefined): Produc
   // R2: when the steps carry part of the bills, the share is of the rest (standing load and what no driver explains).
   const carried = share.carriedCost != null && new Decimal(share.carriedCost).gt(0)
   const label = carried
-    ? `${share.place}'s bills no step carries, ${share.year}: ${dollars(share.cost)} and ${kgShown} kg CO2e for this product (the bills ${dollars(share.billsCost)}, its steps carry ${dollars(share.carriedCost!)})`
+    // R4: the carbon of the whole bills and of what the steps carry, beside their dollars, so the share can be rebuilt.
+    ? `${share.place}'s bills no step carries, ${share.year}: ${dollars(share.cost)} and ${kgShown} kg CO2e for this product (the bills ${dollars(share.billsCost)} and ${grouped(new Decimal(share.billsKg).toFixed(3))} kg CO2e; every product's steps carry ${dollars(share.carriedCost!)}${share.carriedKg != null ? ` and ${grouped(new Decimal(share.carriedKg).toFixed(3))} kg` : ''} of them)`
     : `${share.place}'s bills, ${share.year}: ${dollars(share.cost)} and ${kgShown} kg CO2e`
   const made = `${new Decimal(share.units).toNumber().toLocaleString('en-US')} made${share.unit ? ` (unit: ${unitWords(share.unit)})` : ''}`
   const input: InputResult = {
@@ -117,16 +118,20 @@ export function madeCount(i: { cost: string | null; kg: string | null; massKg: s
 }
 
 /** Every input not counted, inside made components too (the rover's motors sit in its sub-assemblies), with its mass for one of the product. */
-export function notCountedAll(res: ProductResult, under: string[] = [], scale = new Decimal(1)): Array<{ label: string; why: string; under: string | null; massKg: string | null }> {
+export function notCountedAll(res: ProductResult, under: string[] = [], scale = new Decimal(1), figure: 'any' | 'carbon' = 'any'): Array<{ label: string; why: string; under: string | null; massKg: string | null }> {
   const out: Array<{ label: string; why: string; under: string | null; massKg: string | null }> = []
-  const add = (i: ProductResult['unallocated'][number]) => out.push({ label: i.label, why: i.notCounted.join('; '), under: under.length ? under.join(' > ') : null, massKg: i.massKg == null ? null : new Decimal(i.massKg).times(scale).toFixed() })
+  // R4: 'carbon' is the inputs whose carbon is not counted, with only their carbon reasons: a missing price is the cost's,
+  // and a step's time carries no carbon of its own (the rates along it are priced, LANG-7).
+  const why = (i: ProductResult['unallocated'][number]) => (figure === 'carbon' ? i.notCounted.filter((r) => !/^(no price for |cost: )/.test(r)) : i.notCounted)
+  const missing = (i: ProductResult['unallocated'][number]) => (isStepTimeBasis(i) ? false : figure === 'carbon' && i.kind !== 'time' ? i.kg == null : i.notCounted.length > 0)
+  const add = (i: ProductResult['unallocated'][number]) => out.push({ label: i.label, why: why(i).join('; ') || 'no factor', under: under.length ? under.join(' > ') : null, massKg: i.massKg == null ? null : new Decimal(i.massKg).times(scale).toFixed() })
   for (const o of res.operations) for (const i of o.inputs) {
     // A made part its recipe cannot use (a premix made per kg, used by the litre with no density) is named whole.
-    if (i.made && i.notCounted.length) add(i)
-    else if (i.made) out.push(...notCountedAll(i.made, [...under, i.label], scale.times(madeCount(i))))
-    else if (i.notCounted.length) add(i)
+    if (i.made && missing(i) && why(i).length) add(i)
+    else if (i.made) out.push(...notCountedAll(i.made, [...under, i.label], scale.times(madeCount(i)), figure))
+    else if (missing(i)) add(i)
   }
-  for (const i of res.unallocated) if (i.notCounted.length) add(i)
+  for (const i of res.unallocated) if (missing(i)) add(i)
   return out
 }
 
@@ -461,7 +466,7 @@ const KG_PER: Record<string, Decimal> = { kg: new Decimal(1), g: new Decimal('0.
  * the mass check (MOD-7) weighs pieces by it, and a wrong weight in the records (Odoo's demo puts 0.01 kg on everything)
  * is corrected here. Saved at once: every product using the item takes it in a new version.
  */
-export function setWeight(ws: Workspace, o: { itemId: string; value: string; unit?: string; source: string; year?: string; url?: string }): { weightKg: string; products: string[] } {
+export function setWeight(ws: Workspace, o: { itemId: string; value: string; unit?: string; source: string; sourceKind?: string; year?: string; url?: string }): { weightKg: string; products: string[] } {
   const raw = String(o.value ?? '').trim()
   if (/\d\s*(to|-|–|—|\.\.)\s*\d/i.test(raw)) throw new WorkspaceError(`a weight is one value, and ${raw} is a range: which value does the company use?`)
   let v: Decimal
@@ -471,13 +476,17 @@ export function setWeight(ws: Workspace, o: { itemId: string; value: string; uni
   const per = KG_PER[unit]
   if (!per) throw new WorkspaceError('a weight is in kg, g or lb')
   if (!String(o.source ?? '').trim()) throw new WorkspaceError('a weight needs where it comes from (weighed on a scale, a drawing, a datasheet)')
+  // R4: what the weight's source is, as a place's driver says it (a simulated weight is kept as simulated, so every
+  // file that rests on it says so); a person's typed weight by default.
+  const kind = String(o.sourceKind ?? 'typed').trim().toLowerCase()
+  if (!SOURCE_KINDS.some(([k]) => k === kind)) throw new WorkspaceError(`where the weight comes from is one of: ${SOURCE_KINDS.map(([k]) => k).join(', ')}`)
   if (o.year && !/^\d{4}$/.test(String(o.year).trim())) throw new WorkspaceError('the year is four digits')
   const lib = ws.library[o.itemId]
   const item = lib ?? ws.products.map((p) => latestModel(p).items[o.itemId]).find(Boolean)
   if (!item) throw new WorkspaceError(`no Library item or bought item ${o.itemId}`)
   const kg = v.times(per)
   const said = unit === 'kg' ? `${v.toFixed()} kg a piece` : `${v.toFixed()} ${unit} a piece, so ${kg.toDecimalPlaces(6).toFixed()} kg`
-  const source = { label: clip(`${o.source.trim()}: ${said}`, 255), kind: 'typed' as const, ...(o.url ? { url: String(o.url).slice(0, 500) } : {}), ...(o.year ? { year: Number(o.year) } : {}) }
+  const source = { label: clip(`${o.source.trim()}: ${said}`, 255), kind: kind as Source['kind'], ...(o.url ? { url: String(o.url).slice(0, 500) } : {}), ...(o.year ? { year: Number(o.year) } : {}) }
   const weightKg = kg.toDecimalPlaces(6).toFixed()
   const using = ws.products.filter((p) => latestModel(p).items[o.itemId])
   const open = using.find((p) => p.draft.length)
