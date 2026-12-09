@@ -18,6 +18,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { api, expectStatus } from '../support/api';
 import { sql } from '../support/db';
 import { createUser, type TestUser } from '../support/users';
+import { parkedPost, parkedReverse } from '../support/parked';
 
 let owner: TestUser;
 let accountant: TestUser;
@@ -40,12 +41,13 @@ beforeAll(async () => {
   admin = await createUser('controls-admin');
   outsider = await createUser('controls-outsider', { company: 'Another Plating' });
   const orgId = expectStatus(await as(owner).get('/api/orgs'), 200, 'orgs').json.current.org_id;
-  year = expectStatus(await as(owner).post('/api/books'), 200, 'set up').json.fiscal_year;
+  // R6.1 (doc 15): POST /api/books and the reversal route are on v2-parked; both made as they made them (support/parked.ts).
+  year = (await parkedPost(owner.token, '/api/books')).fiscal_year;
   for (const a of (await as(owner).get('/api/books/accounts')).json.accounts) acc[a.account_number] = a.account_id;
   expectStatus(await as(owner).post('/api/orgs/members', { email: accountant.email, org_role: 'accountant' }), 201, 'accountant');
   expectStatus(await as(owner).post('/api/orgs/members', { email: admin.email, org_role: 'admin' }), 201, 'admin');
   for (const u of [accountant, admin]) expectStatus(await as(u).post('/api/orgs/current', { org_id: orgId }), 200, 'switch');
-  expectStatus(await as(outsider).post('/api/books'), 200, 'outsider set up');
+  await parkedPost(outsider.token, '/api/books');
   march = (await as(owner).get('/api/books/periods')).json.periods.find((p: any) => p.starts_on === `${year}-03-01`);
 });
 
@@ -124,7 +126,7 @@ describe('F53 closing and reopening a month', () => {
 
 describe('F53 the books history', () => {
   it('postings, reversals and a closed-month posting carry who, and the reason when one was given', async () => {
-    const reversal = expectStatus(await as(accountant).post(`/api/books/entries/${usdEntry}/reverse`, { posting_date: `${year}-03-20` }), 201, 'reverse').json.entry;
+    const reversal = (await parkedReverse(accountant.token, usdEntry, { posting_date: `${year}-03-20` })).entry;
     const eur = expectStatus(
       await as(owner).post('/api/books/entries', {
         posting_date: `${year}-03-16`,

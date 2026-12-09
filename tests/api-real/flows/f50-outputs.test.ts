@@ -8,6 +8,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, expectStatus } from '../support/api';
 import { createUser, type TestUser } from '../support/users';
+import { parkedPost } from '../support/parked';
 import { streamCents, WV0661 } from '../../fixtures/wv0661';
 
 let u: TestUser;
@@ -19,7 +20,7 @@ const usage = (code: string) => WV0661.streams.find((s) => s.code === code)!.usa
 
 beforeAll(async () => {
   u = await createUser('outputs-flow', { company: 'Outputs Flow Plating' });
-  expectStatus(await api.post('/api/books', { token: u.token }), 200, 'set up');
+  await parkedPost(u.token, '/api/books');
   expectStatus(await post('/api/books/periods', { year: 2024 }), 200, 'year');
   facility = (await get('/api/books/cost-centers')).json.cost_centers[0].facility_id;
   expectStatus(await api.put(`/api/books/facilities/${facility}`, { token: u.token, json: { region_code: 'RFCW', naics_code: '332813' } }), 200, 'facility');
@@ -48,18 +49,10 @@ describe('F50 outputs and checks', () => {
     expect(expectStatus(await get('/api/books/checks?from=2024-01-01&to=2024-12-31'), 200, 'checks').json.checks.findings).toEqual([]);
   });
 
-  it('the inventory as the GHG Protocol asks, and a should-cost sheet as CSV', async () => {
+  // R6.1 (doc 15): the should-cost sheet and its CSV export are on v2-parked with the half of this test that read them.
+  it('the inventory as the GHG Protocol asks', async () => {
     const inv = expectStatus(await get('/api/books/exports/facility-inventory?from=2024-01-01&to=2024-12-31'), 200, 'inventory').json;
     // Market-based since pilot step 4: WV0661's 466,871 kWh at Green-e's RFCW residual mix (917.7836884 lb CO2/MWh).
     expect([inv.scope_1.t_co2e, inv.scope_2.location_based.t_co2e, inv.scope_2.market_based.t_co2e]).toEqual(['204.224484', '193.969293', '194.358247']);
-    const sheet = expectStatus(await post('/api/books/should-cost', {
-      name: 'WV0661 energy per unit', unit: '1 unit', as_of: '2024-12-31',
-      lines: [{ section: 'energy', name: 'Electricity, US industrial average', quantity: (usage('EC') / WV0661.plant.productionLevel.value!).toFixed(8), unit: 'kWh', price_from: { kind: 'market', what: 'electricity' } }],
-    }), 201, 'sheet').json.sheet;
-    const csv = await api.get(`/api/books/should-cost/${sheet.sheet_id}/csv`, { token: u.token });
-    expect(csv.status).toBe(200);
-    expect(csv.text.split('\r\n')[0]).toBe('section,line,quantity,unit,price,amount,kg_co2e,source');
-    // Fields with a comma are quoted (RFC 4180): the line's name and EIA's source.
-    expect(csv.text).toMatch(/^energy,"Electricity, US industrial average",89\.78288462,kWh,0\.0862,7\.73928465,,"EIA Electric Power Monthly, Table 5\.3/m);
   });
 });

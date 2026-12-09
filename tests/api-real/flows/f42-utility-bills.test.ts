@@ -19,6 +19,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { api, expectStatus } from '../support/api';
 import { ROOT } from '../support/routes';
 import { createUser, type TestUser } from '../support/users';
+import { parkedPost } from '../support/parked';
 import { streamCents, WV0661 } from '../../fixtures/wv0661';
 
 let u: TestUser;
@@ -41,7 +42,7 @@ const greenButton = (billNumber: string) => {
 
 beforeAll(async () => {
   u = await createUser('utility-flow', { company: 'Utility Flow Plating' });
-  expectStatus(await api.post('/api/books', { token: u.token }), 200, 'set up');
+  await parkedPost(u.token, '/api/books');
   expectStatus(await post('/api/books/periods', { year: 2024 }), 200, 'year');
   for (const a of (await api.get('/api/books/accounts', { token: u.token })).json.accounts) acc[a.account_number] = a.account_id;
   facility = (await api.get('/api/books/facilities', { token: u.token })).json.facilities[0].facility_id;
@@ -66,14 +67,8 @@ describe('F42 utility bills', () => {
     billId = res.json.utility_bill.bill_id;
   });
 
-  it('its cost by month, by service days, adds back to the bill', async () => {
-    const res = await api.get(`/api/books/utility-bills/${billId}/split`, { token: u.token });
-    expect(res.status, res.text).toBe(200);
-    expect(res.json.months).toEqual([
-      { month: '2024-11', days: 22, amount: '46.94' },
-      { month: '2024-12', days: 10, amount: '21.33' },
-    ]);
-  });
+  // R6.1 (doc 15): the bill's month-split route is on branch v2-parked; the same split of this bill (22 days $46.94,
+  // 10 days $21.33) is pinned in tests/lib/ledger/utility-bills.test.ts.
 
   it('the same file again is refused, with the first bill shown', async () => {
     const again = await greenButton('a different number');

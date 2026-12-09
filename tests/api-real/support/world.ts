@@ -31,6 +31,8 @@ import {
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ORDER_UC1, BASE_EXAMPLE, billLines, VAT_CATEGORY_S } from '../../fixtures/standards/peppol-examples';
+import { parkedOfxStatement, parkedPost } from './parked';
+
 
 export const ROLES = ['anon', 'nonmem', 'viewer', 'editor', 'adminm', 'owner', 'padmin'] as const;
 export type Role = (typeof ROLES)[number];
@@ -188,7 +190,7 @@ export interface Books {
 
 /** Set up `u`'s books and post one entry; `memo` is a secret of that tenant. */
 async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
-  expectStatus(await api.post('/api/books', { token: u.token }), 200, 'set up books');
+  await parkedPost(u.token, '/api/books');
   const accounts = expectStatus(await api.get('/api/books/accounts', { token: u.token }), 200, 'chart').json.accounts;
   const acc = (n: string) => Number(accounts.find((a: any) => a.account_number === n).account_id);
   const date = new Date().toISOString().slice(0, 10);
@@ -207,18 +209,15 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
     201,
     'meter',
   ).json.meter.meter_id;
-  const plant = expectStatus(
-    await api.post('/api/books/plant-accounts', {
-      token: u.token,
-      json: { source_system: 'quickbooks', accounts: [{ name: 'Utilities:Electric', type: 'Expenses', detail_type: 'Utilities' }] },
-    }),
-    201,
-    'plant accounts',
-  ).json.plant_accounts[0].plant_account_id;
+  const plant = (await parkedPost(u.token, '/api/books/plant-accounts', {
+    source_system: 'quickbooks', accounts: [{ name: 'Utilities:Electric', type: 'Expenses', detail_type: 'Utilities' }],
+  })).plant_accounts[0].plant_account_id;
   // Payables and the bank on the standards' examples (migrate-204): their own years.
   for (const year of [2017, 1999, 2024, 2025]) expectStatus(await api.post('/api/books/periods', { token: u.token, json: { year } }), 200, `year ${year}`);
   const created = async (url: string, json: unknown, key: string) =>
     expectStatus(await api.post(url, { token: u.token, json }), 201, url).json[key];
+  // A books route no screen calls (R6.1, branch v2-parked): its write, as its handler made it (support/parked.ts).
+  const parked = async (url: string, json: unknown, key: string) => (await parkedPost(u.token, url, json))[key];
   const vendor = (await created('/api/books/vendors', { name: BASE_EXAMPLE.supplier }, 'vendor')).id;
   const customer = (await created('/api/books/customers', { name: BASE_EXAMPLE.customer }, 'customer')).id;
   const eurBank = (await created('/api/books/bank-accounts', { account_name: 'Euro account', gl_account_id: acc('1000'), currency: 'EUR' }, 'bank_account')).bank_account_id;
@@ -239,10 +238,10 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
   const chequePayment = (await created('/api/books/payments', {
     direction: 'out', vendor_id: vendor, bank_account_id: usdBank, payment_date: '1999-10-04', amount: '200.00', reference: '1000',
   }, 'payment')).payment_id;
-  const fd = new FormData();
-  fd.append('file', new File([readFileSync(path.join(process.cwd(), 'tests', 'fixtures', 'standards', 'ofx-2.0.1-stmtrs-example.xml'))], 'statement.ofx'));
-  fd.append('format', 'ofx');
-  expectStatus(await api.post(`/api/books/bank-accounts/${usdBank}/statements`, { token: u.token, form: fd }), 201, 'statement');
+  await parkedOfxStatement(u.token, Number(usdBank), {
+    name: 'statement.ofx',
+    bytes: readFileSync(path.join(process.cwd(), 'tests', 'fixtures', 'standards', 'ofx-2.0.1-stmtrs-example.xml')),
+  });
   const lines = expectStatus(await api.get(`/api/books/bank-accounts/${usdBank}/lines`, { token: u.token }), 200, 'bank lines').json.lines;
   const bankLine = lines.find((l: any) => l.check_number === '1000').statement_line_id;
   // The Green Button Alliance's example bill (migrate-206), entered by hand with its own figures.
@@ -257,7 +256,7 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
       { charge_type: 'tax', amount: '5.05', description: 'Sales Tax' },
     ],
   }, 'utility_bill')).bill_id;
-  const rateCard = (await created('/api/books/rate-cards', {
+  const rateCard = (await parked('/api/books/rate-cards', {
     card_kind: 'labor', card_name: 'Welders', occupation_code: '51-4121',
     version: {
       valid_from: '2025-05-01', valid_to: '2026-05-31',
@@ -269,29 +268,29 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
     },
   }, 'rate_card')).rate_card_id;
   // Odoo's AVCO example (Odoo 18 documentation, inventory valuation): its first receipt, 8 for $10/unit.
-  const item = (await created('/api/books/stock-items', { item_name: 'Odoo AVCO example product', stock_unit: 'each' }, 'item')).item_id;
-  const location = (await created('/api/books/stock-locations', { location_name: 'Stores' }, 'locations'))[0].location_id;
-  await created('/api/books/stock-receipts', { move_date: '2024-03-01', location_id: location, lines: [{ item_id: item, quantity: 8, amount: '80.00' }] }, 'receipt');
+  const item = (await parked('/api/books/stock-items', { item_name: 'Odoo AVCO example product', stock_unit: 'each' }, 'item')).item_id;
+  const location = (await parked('/api/books/stock-locations', { location_name: 'Stores' }, 'locations'))[0].location_id;
+  await parked('/api/books/stock-receipts', { move_date: '2024-03-01', location_id: location, lines: [{ item_id: item, quantity: 8, amount: '80.00' }] }, 'receipt');
   // IRS Publication 946's worked example: office furniture, 7-year property, $10,000, August 11, 2025.
   const asset = (await created('/api/books/assets', {
     asset_name: 'Office furniture (IRS Pub 946 example)', acquired_on: '2025-08-11', cost: '10000.00', method: 'straight_line', life_months: 84, macrs_class: '7-year',
   }, 'asset')).asset_id;
   const job = (await created('/api/books/jobs', { job_number: 'J-1', opened_on: '2024-03-01' }, 'job')).job_id;
   const run = (await created('/api/books/allocation-runs', { period_from: '2024-01-01', period_to: '2024-12-31' }, 'run')).run_id;
-  const sheet = (await created('/api/books/should-cost', {
+  const sheet = (await parked('/api/books/should-cost', {
     name: 'One kWh at the US industrial average', unit: '1 kWh', as_of: '2024-12-31',
     lines: [{ section: 'energy', name: 'Electricity', quantity: 1, unit: 'kWh', price_from: { kind: 'market', what: 'electricity' } }],
   }, 'sheet')).sheet_id;
-  const [initiative] = (await created('/api/books/initiatives/itac', {
+  const [initiative] = (await parked('/api/books/initiatives/itac', {
     assessment: 'WV0661',
     recommendations: [{ superId: 'WV066105', arc: 2.4236, implemented: true, costCents: 47300, capitalCents: 35000, otherCents: 12300, resources: [{ code: 'EC', conserved: 7138, savedCents: 73700 }, { code: 'ED', conserved: 41, savedCents: 44700 }] }],
   }, 'loaded')).map((l: any) => l.initiative_id);
   const orderVendor = (await created('/api/books/vendors', { name: ORDER_UC1.seller }, 'vendor')).id;
-  const po = (await created('/api/books/purchase-orders', {
+  const po = (await parked('/api/books/purchase-orders', {
     vendor_id: orderVendor, po_number: ORDER_UC1.id, po_date: ORDER_UC1.issueDate, currency: ORDER_UC1.currency,
     lines: ORDER_UC1.lines.map((l) => ({ description: l.itemName, account_id: acc('5000'), kind: 'other', quantity: l.quantity, unit: l.unitCode, amount: l.amount })),
   }, 'purchase_order')).po_id;
-  const obligation = (await created('/api/books/obligations', {
+  const obligation = (await parked('/api/books/obligations', {
     obligation_name: 'WV/NPDES individual permit, annual fee', kind: 'permit', authority: 'WVDEP', amount: '5000.00', every_months: 12,
     starts_on: '2024-07-01', ends_on: '2029-06-30', end_basis: 'NPDES permit term, at most five years (40 CFR 122.46(a))',
     source: 'WVDEP: annual permit fees $50 to $5,000 (the top of the range)',

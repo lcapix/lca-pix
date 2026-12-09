@@ -8,11 +8,14 @@
  *   the OFX specification's bank statement on a checking account;
  *   and, for Phases 3 to 7, the records of the API flows F43 to F50
  *   (buildCostingAndPlans below).
+ * The books routes no screen calls are on branch v2-parked (R6.1, doc 15): what
+ * they wrote is written by parked.ts, as each one's handler wrote it.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { streamCents, WV0661 } from '../../fixtures/wv0661';
 import { BASE_EXAMPLE, billLines } from '../../fixtures/standards/peppol-examples';
+import { parkedOfxStatement, parkedPost } from './parked';
 
 /** What the builder needs from a client: each flow passes its own, over HTTP. */
 export interface Api {
@@ -21,9 +24,6 @@ export interface Api {
   get<T = any>(path: string): Promise<T>;
   post<T = any>(path: string, body?: unknown): Promise<T>;
   put<T = any>(path: string, body: unknown): Promise<T>;
-  request: {
-    fetch(url: string, init?: unknown): Promise<{ ok(): boolean; status(): number; text(): Promise<string> }>;
-  };
 }
 
 const dollars = (c: number | null) => (Number(c) / 100).toFixed(2);
@@ -31,7 +31,7 @@ const usage = (code: string) => WV0661.streams.find((s) => s.code === code)!.usa
 const ITAC = 'DOE ITAC WV0661';
 
 export async function buildBooks(api: Api): Promise<void> {
-  await api.post('/api/books');
+  await parkedPost(api.token, '/api/books');
   for (const year of [2017, 2024, 1999]) await api.post('/api/books/periods', { year });
   const accounts = (await api.get<{ accounts: Array<{ account_id: number; account_number: string }> }>('/api/books/accounts')).accounts;
   const acc = (n: string) => accounts.find((a) => a.account_number === n)!.account_id;
@@ -82,13 +82,7 @@ export async function buildBooks(api: Api): Promise<void> {
   const bank = (await api.post<{ bank_account: { bank_account_id: number } }>('/api/books/bank-accounts', { account_name: 'Checking', gl_account_id: acc('1000') })).bank_account
     .bank_account_id;
   const ofx = readFileSync(path.join(process.cwd(), 'tests', 'fixtures', 'standards', 'ofx-2.0.1-stmtrs-example.xml'));
-  const res = await api.request.fetch(`${api.baseURL}/api/books/bank-accounts/${bank}/statements`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${api.token}`, Connection: 'close' },
-    multipart: { file: { name: 'statement.ofx', mimeType: 'application/x-ofx', buffer: ofx }, format: 'ofx' },
-    timeout: 120_000,
-  });
-  if (!res.ok()) throw new Error(`seed: the OFX statement did not import (${res.status()}): ${await res.text()}`);
+  await parkedOfxStatement(api.token, bank, { name: 'statement.ofx', bytes: ofx });
 
   await buildCostingAndPlans(api, acc, facility, job);
 }
@@ -107,7 +101,7 @@ async function buildCostingAndPlans(api: Api, acc: (n: string) => number, facili
   const prod = (await api.post<{ cost_center: { cost_center_id: number } }>('/api/books/cost-centers', { facility_id: facility, code: 'PROD', center_name: 'Production' }))
     .cost_center.cost_center_id;
 
-  await api.post('/api/books/rate-cards', {
+  await parkedPost(api.token, '/api/books/rate-cards', {
     card_kind: 'labor', card_name: 'Welders', occupation_code: '51-4121',
     version: {
       valid_from: '2025-05-01', valid_to: '2026-05-31', source: 'BLS OEWS May 2025 (51-4121); burden from BLS ECEC June 2026, manufacturing',
@@ -116,14 +110,14 @@ async function buildCostingAndPlans(api: Api, acc: (n: string) => number, facili
   });
 
   // Odoo's AVCO example (receive 8 at $10 and 4 at $16, deliver 10, receive 2 at $6), a day apart: it gives no dates.
-  const location = (await api.post<{ locations: Array<{ location_id: number }> }>('/api/books/stock-locations', { location_name: 'Stores' })).locations[0].location_id;
+  const location = (await parkedPost<{ locations: Array<{ location_id: number }> }>(api.token, '/api/books/stock-locations', { location_name: 'Stores' })).locations[0].location_id;
   const odooJob = (await api.post<{ job: { job_id: number } }>('/api/books/jobs', { job_number: 'Odoo AVCO example', opened_on: '2024-03-01' })).job.job_id;
-  const item = (await api.post<{ item: { item_id: number } }>('/api/books/stock-items', { item_name: 'Odoo AVCO example product', stock_unit: 'each' })).item.item_id;
+  const item = (await parkedPost<{ item: { item_id: number } }>(api.token, '/api/books/stock-items', { item_name: 'Odoo AVCO example product', stock_unit: 'each' })).item.item_id;
   const receipt = (date: string, quantity: number, amount: string) =>
-    api.post('/api/books/stock-receipts', { move_date: date, location_id: location, lines: [{ item_id: item, quantity, amount }] });
+    parkedPost(api.token, '/api/books/stock-receipts', { move_date: date, location_id: location, lines: [{ item_id: item, quantity, amount }] });
   await receipt('2024-03-01', 8, '80.00');
   await receipt('2024-03-02', 4, '64.00');
-  await api.post('/api/books/stock-moves', { kind: 'issue', move_date: '2024-03-03', item_id: item, location_id: location, quantity: 10, job_id: odooJob });
+  await parkedPost(api.token, '/api/books/stock-moves', { kind: 'issue', move_date: '2024-03-03', item_id: item, location_id: location, quantity: 10, job_id: odooJob });
   await receipt('2024-03-04', 2, '12.00');
 
   // Posted before the allocation, so its pool holds the depreciation.
@@ -135,16 +129,16 @@ async function buildCostingAndPlans(api: Api, acc: (n: string) => number, facili
   await api.post('/api/books/depreciation-runs', { through: '2024-12-31' });
 
   const productionKwh = (usage('ED') / 12) * WV0661.plant.productionHours.value!;
-  await api.post('/api/books/allocation-rules', {
+  await parkedPost(api.token, '/api/books/allocation-rules', {
     basis: 'cost', run_order: 1, rule_name: 'Energy by kWh', from_center_id: gen, account_ids: [acc('5200')], key_kind: 'kWh',
     key_source: `${ITAC}: production at most (kW-months / 12) x production hours; the rest is base load`,
     shares: [{ to_center_id: prod, key_quantity: productionKwh }, { to_center_id: gen, key_quantity: usage('EC') - productionKwh }],
   });
-  await api.post('/api/books/allocation-rules', {
+  await parkedPost(api.token, '/api/books/allocation-rules', {
     basis: 'cost', run_order: 2, rule_name: 'Demand by the peak', from_center_id: gen, account_ids: [acc('5210')], key_kind: 'peak_share',
     key_source: 'The one production centre sets the monthly peak', shares: [{ to_center_id: prod, key_quantity: 1 }],
   });
-  await api.post('/api/books/capacity', {
+  await parkedPost(api.token, '/api/books/capacity', {
     cost_center_id: prod, driver: 'h', valid_from: '2024-01-01', valid_to: '2024-12-31', practical_capacity: WV0661.plant.productionHours.value, per_months: 12,
     source: `${ITAC}: annual production hours`,
   });
@@ -153,7 +147,7 @@ async function buildCostingAndPlans(api: Api, acc: (n: string) => number, facili
   await api.post('/api/books/job-charges', { run_id: runId });
   await api.post(`/api/books/jobs/${job}/close`, { date: '2024-12-31' });
   const per = (v: number) => (v / WV0661.plant.productionLevel.value!).toFixed(8);
-  await api.post('/api/books/should-cost', {
+  await parkedPost(api.token, '/api/books/should-cost', {
     name: 'WV0661 energy per unit', unit: '1 unit', as_of: '2024-12-31', job_id: job,
     lines: [
       { section: 'energy', name: 'Electricity', quantity: per(usage('EC')), unit: 'kWh', price_from: { kind: 'market', what: 'electricity' } },
@@ -163,9 +157,9 @@ async function buildCostingAndPlans(api: Api, acc: (n: string) => number, facili
 
   await api.post('/api/books/emission-runs', { period_from: '2024-01-01', period_to: '2024-12-31' });
 
-  const loaded = (await api.post<{ loaded: Array<{ itac_ref: string; initiative_id: number }> }>('/api/books/initiatives/itac', { assessment: 'WV0661', recommendations: WV0661.recommendations })).loaded;
+  const loaded = (await parkedPost<{ loaded: Array<{ itac_ref: string; initiative_id: number }> }>(api.token, '/api/books/initiatives/itac', { assessment: 'WV0661', recommendations: WV0661.recommendations })).loaded;
   await api.post('/api/books/scenarios/from-initiative', { initiative_id: loaded.find((l) => l.itac_ref === 'WV066101')!.initiative_id });
-  await api.post('/api/books/obligations', {
+  await parkedPost(api.token, '/api/books/obligations', {
     obligation_name: 'WV/NPDES individual permit, annual fee', kind: 'permit', authority: 'WVDEP', amount: '5000.00', every_months: 12,
     starts_on: '2024-07-01', ends_on: '2029-06-30', end_basis: 'NPDES permit term, at most five years (40 CFR 122.46(a))',
     source: 'WVDEP: annual permit fees $50 to $5,000 (the top of the range)',

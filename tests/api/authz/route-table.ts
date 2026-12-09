@@ -163,7 +163,6 @@ export const OTHER_AUTHED_ROUTES: Array<Pick<RouteCase, 'name' | 'load' | 'metho
   { name: 'GET /api/integrations/log', load: async () => (await import('@/app/api/integrations/log/route')).GET, method: 'GET', url: '/api/integrations/log' },
   { name: 'GET /api/integrations/openlca/import', load: async () => (await import('@/app/api/integrations/openlca/import/route')).GET, method: 'GET', url: '/api/integrations/openlca/import' },
   { name: 'POST /api/integrations/openlca/import', load: async () => (await import('@/app/api/integrations/openlca/import/route')).POST, method: 'POST', url: '/api/integrations/openlca/import', json: { method: 'TRACI 2.1' } },
-  { name: 'POST /api/integrations/electricity/sync', load: async () => (await import('@/app/api/integrations/electricity/sync/route')).POST, method: 'POST', url: '/api/integrations/electricity/sync', json: { zone: 'US-CAL-CISO' } },
   { name: 'POST /api/integrations/bls/fetch-wage', load: async () => (await import('@/app/api/integrations/bls/fetch-wage/route')).POST, method: 'POST', url: '/api/integrations/bls/fetch-wage', json: {} },
   { name: 'POST /api/integrations/eia/fetch-energy-price', load: async () => (await import('@/app/api/integrations/eia/fetch-energy-price/route')).POST, method: 'POST', url: '/api/integrations/eia/fetch-energy-price', json: {} },
   { name: 'POST /api/integrations/metals/fetch-price', load: async () => (await import('@/app/api/integrations/metals/fetch-price/route')).POST, method: 'POST', url: '/api/integrations/metals/fetch-price', json: {} },

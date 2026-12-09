@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api } from '../support/api';
 import { sql, sqlOne } from '../support/db';
-import { mockOutbound, outbound } from '../support/outbound';
+import { outbound } from '../support/outbound';
 import { createUser, makePlatformAdmin, type TestUser } from '../support/users';
 
 let admin: TestUser;
@@ -60,46 +60,12 @@ describe('F17 admin integrations', () => {
     expect(bad.status).toBe(400);
   });
 
-  it('F17.5 electricity sync writes a live reading for a zone with no curated factor and keeps the audited ones (INT-2)', async () => {
-    process.env.ELECTRICITY_MAPS_API_KEY = 'test-key';
-    try {
-      const usBefore = await sqlOne(
-        `SELECT d.factor_value, d.source_reference FROM driver_impact_factors d JOIN substances s ON s.substance_id = d.substance_id
-          WHERE s.substance_name = 'Electricity' AND d.method_name = 'CML 2001' AND d.geographic_scope = 'US' AND d.category_id = 1`,
-      );
-      const res = await api.post('/api/integrations/electricity/sync', { token: admin.token, json: { zones: ['US-CAL-CISO', 'US'] } });
-      expect(res.status, res.text).toBe(200);
-      const byZone = Object.fromEntries(res.json.results.map((r: any) => [r.zone, r]));
-      expect(byZone['US-CAL-CISO']).toMatchObject({ inserted: true, factorValue: 0.231, source: 'live' });
-      expect(byZone.US).toMatchObject({ inserted: false });
-      const usAfter = await sqlOne(
-        `SELECT d.factor_value, d.source_reference FROM driver_impact_factors d JOIN substances s ON s.substance_id = d.substance_id
-          WHERE s.substance_name = 'Electricity' AND d.method_name = 'CML 2001' AND d.geographic_scope = 'US' AND d.category_id = 1`,
-      );
-      expect(usAfter).toEqual(usBefore);
-
-      // Upstream down: a zone with no factor on file gets the curated yearly
-      // average (labelled as a reference), never a zero-carbon grid; a zone
-      // with a factor keeps it.
-      mockOutbound(/api\.electricitymap\.org/, () => new Response(JSON.stringify({ carbonIntensity: null }), { status: 200 }));
-      const down = await api.post('/api/integrations/electricity/sync', { token: admin.token, json: { zones: ['DE', 'US-CAL-CISO'] } });
-      expect(down.status, down.text).toBe(200);
-      const downBy = Object.fromEntries(down.json.results.map((r: any) => [r.zone, r]));
-      expect(downBy.DE).toMatchObject({ inserted: true, source: 'reference', factorValue: 0.38 });
-      expect(downBy['US-CAL-CISO']).toMatchObject({ inserted: false, factorValue: 0.231 });
-      for (const json of [{}, { zone: 'Atlantis' }, { zones: [] }, { zone: 'US', method: 'EF 3.1' }]) {
-        expect((await api.post('/api/integrations/electricity/sync', { token: admin.token, json })).status, JSON.stringify(json)).toBe(400);
-      }
-    } finally {
-      delete process.env.ELECTRICITY_MAPS_API_KEY;
-    }
-  });
-
+  // R6.1 (doc 15): POST /api/integrations/electricity/sync is on branch v2-parked with F17.5, its test; no screen ran it.
   it('F17.4 the activity log lists what ran; limit is clamped (INT-6)', async () => {
     const res = await api.get('/api/integrations/log?limit=30', { token: admin.token });
     expect(res.status).toBe(200);
     const actions = res.json.logs.map((l: any) => `${l.source}:${l.action}`);
-    expect(actions).toEqual(expect.arrayContaining(['openlca:import_method', 'pubchem:enrich_all', 'electricity_maps:sync_zones']));
+    expect(actions).toEqual(expect.arrayContaining(['openlca:import_method', 'pubchem:enrich_all']));
     for (const [q, max] of [['abc', 20], ['0', 20], ['-5', 20], ['1e3', 20], ['99999', 200], ['1', 1]] as const) {
       const r = await api.get(`/api/integrations/log?limit=${q}`, { token: admin.token });
       expect(r.status, q).toBe(200);
@@ -114,7 +80,6 @@ describe('F17 admin integrations', () => {
       ['GET', '/api/integrations/log', undefined],
       ['POST', '/api/integrations/openlca/import', { method: 'CML 2001' }],
       ['POST', '/api/integrations/pubchem/enrich', { only_missing: true }],
-      ['POST', '/api/integrations/electricity/sync', { zone: 'US' }],
     ];
     const before = await sqlOne('SELECT COUNT(*) AS n FROM integration_log');
     for (const [method, url, json] of actions) {

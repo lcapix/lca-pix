@@ -12,6 +12,8 @@ import { inflateRawSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, expectStatus } from '../support/api';
 import { createUser, type TestUser } from '../support/users';
+import { parkedGet, parkedPost } from '../support/parked';
+import { OpeningError } from '@/lib/ledger/opening';
 
 let u: TestUser;
 const acct: Record<string, number> = {};
@@ -40,7 +42,7 @@ describe('F51 moving a plant over', () => {
     const before = expectStatus(await get('/api/books/onboarding'), 200, 'onboarding').json.onboarding;
     expect(before.done).toBe(false);
     expect(before.steps.find((s: any) => s.step === 'books')).toMatchObject({ done: false });
-    expectStatus(await api.post('/api/books', { token: u.token }), 200, 'set up');
+    await parkedPost(u.token, '/api/books');
     expectStatus(await post('/api/books/periods', { year: 2025 }), 200, 'year');
     for (const a of expectStatus(await get('/api/books/accounts'), 200, 'accounts').json.accounts) acct[a.account_number] = a.account_id;
     const after = expectStatus(await get('/api/books/onboarding'), 200, 'onboarding').json.onboarding;
@@ -49,25 +51,18 @@ describe('F51 moving a plant over', () => {
     ]);
   });
 
-  it('the check finds a cent off on payables; the post is refused with the report (422) and nothing is written', async () => {
-    const report = expectStatus(await post('/api/books/opening/check', opening('68.28', '4731.72')), 200, 'check').json.report;
-    expect(report.ties).toBe(false);
-    expect(report.accounts.find((a: any) => a.account_number === '2000')).toMatchObject({ trial_balance: '-68.28', behind_it: '-68.27', difference: '-0.01' });
-    const refused = await post('/api/books/opening', opening('68.28', '4731.72'));
-    expect(refused.status).toBe(422);
-    expect(refused.json.report.checks.find((c: any) => c.check === 'control_accounts').ok).toBe(false);
-    expect(expectStatus(await get('/api/books/opening'), 200, 'opening').json.opening).toBeNull();
-  });
-
+  // R6.1 (doc 15): the opening routes are on v2-parked with the test of the check's own answer (the 422 with its report);
+  // tests/db/opening.test.ts runs the cent off, the refusal and the one opening against the library. The opening below
+  // is brought in as the parked route brought it (support/parked.ts), for the entries and the year-end set, which stay.
   it('a tied opening posts once; the books start after it', async () => {
-    const out = expectStatus(await post('/api/books/opening', opening()), 201, 'opening').json.opening;
+    const out = (await parkedPost(u.token, '/api/books/opening', opening())).opening;
     expect(out.report.ties).toBe(true);
-    const o = expectStatus(await get('/api/books/opening'), 200, 'opening').json.opening;
+    const o = (await parkedGet(u.token, '/api/books/opening')).opening;
     expect(o).toMatchObject({ as_of: '2024-12-31', ties_now: true, brought_in: { bills: 1, assets: 1 } });
     const late = await post('/api/books/entries', { posting_date: '2024-12-31', memo: 'late', lines: [{ account_id: acct['1000'], debit: '1.00' }, { account_id: acct['3000'], credit: '1.00' }] });
     expect(late.status).toBe(400);
     expect(late.json.error).toMatch(/these books start after 2024-12-31/);
-    expect((await post('/api/books/opening', opening())).status).toBe(422);
+    await expect(parkedPost(u.token, '/api/books/opening', opening())).rejects.toBeInstanceOf(OpeningError);
   });
 
   it('readiness says what the records support; the year-end set downloads as a ZIP whose trial balance rolls forward', async () => {

@@ -14,8 +14,9 @@ describe('route coverage', () => {
   const inCode = new Set(routes.flatMap((r) => r.methods.map((m) => `${m} ${r.template}`)));
   const inMatrix = new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`));
 
-  it('finds the 171 route files', () => {
-    expect(routes).toHaveLength(171);
+  // R6.1 (doc 15): the 42 books routes no screen calls and the Electricity Maps sync are on branch v2-parked.
+  it('finds the 128 route files', () => {
+    expect(routes).toHaveLength(128);
   });
 
   it('every route x method in the code has a permissions row', () => {

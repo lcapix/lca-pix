@@ -44,7 +44,6 @@ const JSON_ROUTES: Array<[string, Probe, string | null]> = [
   ['POST /api/ingest/apply', P('POST', () => '/api/ingest/apply'), null],
   ['POST /api/integrations/bls/fetch-wage', P('POST', () => '/api/integrations/bls/fetch-wage'), null],
   ['POST /api/integrations/openlca/import', P('POST', () => '/api/integrations/openlca/import', (w) => w.users.padmin.token), null],
-  ['POST /api/integrations/electricity/sync', P('POST', () => '/api/integrations/electricity/sync', (w) => w.users.padmin.token), null],
 ];
 
 describe('malformed JSON body -> 4xx', () => {

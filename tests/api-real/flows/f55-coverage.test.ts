@@ -3,8 +3,6 @@
  * 2017 EUR has materials and no labour. The figures are read back from the
  * books the browser builds, not typed into the test.
  */
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { buildBooks } from '../support/books'
 import { coverage } from '@/lib/books/coverage'
@@ -25,22 +23,12 @@ async function call(method: 'get' | 'post' | 'put', url: string, body?: unknown)
 beforeAll(async () => {
   owner = await createUser('Coverage owner', { company: 'Coverage Co' })
   orgId = (await call('get', '/api/orgs')).current.org_id
-  const ofx = readFileSync(path.join(process.cwd(), 'tests', 'fixtures', 'standards', 'ofx-2.0.1-stmtrs-example.xml'))
   await buildBooks({
     token: owner.token,
     baseURL: 'http://localhost',
     get: (url: string) => call('get', url),
     post: (url: string, body?: unknown) => call('post', url, body),
     put: (url: string, body: unknown) => call('put', url, body),
-    request: {
-      fetch: async (url: string) => {
-        const fd = new FormData()
-        fd.append('file', new File([ofx], 'statement.ofx', { type: 'application/x-ofx' }))
-        fd.append('format', 'ofx')
-        const res = await api.post(new URL(url).pathname, { token: owner.token, form: fd })
-        return { ok: () => res.status < 400, status: () => res.status, text: async () => res.text }
-      },
-    },
   } as never)
 }, 180_000)
 

@@ -13,6 +13,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { api, expectStatus } from '../support/api'
 import { sql } from '../support/db'
 import { createUser, type TestUser } from '../support/users'
+import { parkedPost } from '../support/parked'
 import { DOCUMENT_MAX_BYTES, DOCUMENT_TOO_LARGE } from '@/lib/books/document-limits'
 
 let owner: TestUser
@@ -39,7 +40,7 @@ beforeAll(async () => {
   other = await createUser('docs-other')
   const org = expectStatus(await api.get('/api/orgs', { token: owner.token }), 200, 'orgs').json.current
   orgId = org.org_id
-  expectStatus(await api.post('/api/books', { token: owner.token }), 200, 'set up')
+  await parkedPost(owner.token, '/api/books') // R6.1: POST /api/books is on v2-parked (support/parked.ts)
   for (const [u, role] of [[admin, 'admin'], [accountant, 'accountant'], [member, 'member']] as const) {
     expectStatus(await api.post('/api/orgs/members', { token: owner.token, json: { email: u.email, org_role: role } }), 201, role)
     expectStatus(await api.post('/api/orgs/current', { token: u.token, json: { org_id: orgId } }), 200, 'switch')

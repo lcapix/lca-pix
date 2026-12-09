@@ -7,15 +7,14 @@
  *   LOAD_BASE=http://localhost:3130 node scripts/ops/load-test.mjs [--users=20] [--seconds=60] [--target-p95=MS] [--max-errors=0.01]
  *
  * 1. Builds its plant through the app's own routes: a fresh account, its
- *    books, WV0661's year as two utility bills (DOE ITAC, real figures), and
- *    an opening at the year's start made of published examples (the Green
- *    Button example bill open, IRS Publication 946's $5,100 asset), as
- *    tests/api-real/flows/f51-opening.test.ts does.
+ *    books (its first /w visit), WV0661's year as two utility bills (DOE
+ *    ITAC, real figures), and IRS Publication 946's $5,100 asset with its
+ *    opening entry, as tests/api-real/flows/f45-assets.test.ts does.
  * 2. Runs --users virtual people for --seconds, each looping over the reads
- *    a plant's people make in a working day (the trial balance, the journal,
- *    bills, stock on hand, the benchmark, the checks, the readiness check,
+ *    a plant's people make in a working day (the company in /w, the plant
+ *    map, the journal, bills, the benchmark, the checks, the readiness check,
  *    the forecast, the year-end control totals), each request from its own
- *    forwarded address.
+ *    forwarded address. (R6.1 parked the trial balance and stock on hand.)
  * 3. Prints, per route and overall, requests, errors, and latency p50, p95,
  *    p99 (ms), and requests a second.
  * Exit 1 when the overall p95 is over --target-p95 or the error rate over
@@ -49,7 +48,7 @@ async function call(p, { method = 'GET', token, json } = {}) {
     body: json ? JSON.stringify(json) : undefined,
   })
   const t = await r.text()
-  if (!r.ok) throw new Error(`${method} ${p} → ${r.status} ${t.slice(0, 200)}`)
+  if (!r.ok) throw Object.assign(new Error(`${method} ${p} → ${r.status} ${t.slice(0, 200)}`), { status: r.status })
   return t ? JSON.parse(t) : null
 }
 
@@ -64,24 +63,14 @@ async function buildPlant() {
   const password = `Load-${Math.random().toString(36).slice(2)}-Aa1!`
   const { token } = await call('/api/auth/signup', { method: 'POST', json: { email, password, full_name: 'Load Test' } })
   const as = (p, o = {}) => call(p, { token, ...o })
-  await as('/api/books', { method: 'POST' })
+  await as('/api/w') // a company's first /w visit sets its books up, as V2 does (POST /api/books is on v2-parked)
   await as('/api/books/periods', { method: 'POST', json: { year: 2024 } })
   await as('/api/books/periods', { method: 'POST', json: { year: 2025 } })
   const accounts = Object.fromEntries((await as('/api/books/accounts')).accounts.map((a) => [a.account_number, a.account_id]))
-  await as('/api/books/opening', {
-    method: 'POST',
-    json: {
-      as_of: '2023-12-31',
-      source_system: 'quickbooks',
-      trial_balance: [
-        { name: 'Plant and equipment', debit: '5100.00', account_id: accounts['1500'] },
-        { name: 'Accounts Payable (A/P)', credit: '68.27', account_id: accounts['2000'] },
-        { name: 'Opening Balance Equity', credit: '5031.73', account_id: accounts['3000'] },
-      ],
-      open_bills: [{ vendor_name: 'Imaginary Power & Light', number: 'Green Button bill-mapping example', date: '2023-12-10', open_amount: '68.27' }],
-      assets: [{ asset_name: 'IRS Publication 946 (2025): $5,100 over 17 years', acquired_on: '2023-12-01', cost: '5100.00', method: 'straight_line', life_months: 204, accumulated_depreciation: '0.00', months_depreciated: 0 }],
-    },
-  })
+  // R6.1 (doc 15): the opening route is on branch v2-parked. IRS Publication 946's $5,100 asset comes in through the
+  // assets route with its opening entry, as tests/api-real/flows/f45-assets.test.ts brings it in.
+  await as('/api/books/assets', { method: 'POST', json: { asset_name: 'IRS Publication 946 (2025): $5,100 over 17 years', acquired_on: '2024-01-01', cost: '5100.00', method: 'straight_line', life_months: 204 } })
+  await as('/api/books/entries', { method: 'POST', json: { posting_date: '2024-01-01', is_opening: true, memo: 'Opening balance: the asset', lines: [{ account_id: accounts['1500'], debit: '5100.00' }, { account_id: accounts['3000'], credit: '5100.00' }] } })
   const facility = (await as('/api/books/cost-centers')).cost_centers[0].facility_id
   await as(`/api/books/facilities/${facility}`, { method: 'PUT', json: { region_code: 'RFCW', naics_code: '332813' } })
   const vendor = (await as('/api/books/vendors', { method: 'POST', json: { name: 'Electric and gas utility (ITAC does not name it)' } })).vendor.id
@@ -114,17 +103,20 @@ const pct = (xs, p) => {
 const plant = await buildPlant()
 log('plant built through the routes; loading')
 const READS = [
-  '/api/books/trial-balance',
+  '/api/w',
   '/api/books/entries?from=2024-01-01&to=2024-12-31',
   '/api/books/bills',
-  '/api/books/stock-on-hand',
+  '/api/w/plant-map',
   `/api/books/benchmarks?facility_id=${plant.facility}&from=2024-01-01&to=2024-12-31`,
   '/api/books/checks?from=2024-01-01&to=2024-12-31',
   '/api/books/readiness?from=2024-01-01&to=2024-12-31',
   '/api/books/forecast?as_of=2024-12-31',
   '/api/books/year-end?fiscal_year=2024&format=json',
 ]
-const results = new Map(READS.map((r) => [r.split('?')[0], { ms: [], errors: 0 }]))
+// The year-end set is an export: 60 an hour per person (RATE_LIMITS.exports, SECURITY_PLAN.md S7, since 4f73f98). One
+// person reading it in a loop meets that limit by design, so its 429s are counted as limited, apart from errors.
+const LIMITED = { '/api/books/year-end': 'RATE_LIMITS.exports: 60 an hour per person' }
+const results = new Map(READS.map((r) => [r.split('?')[0], { ms: [], errors: 0, limited: 0 }]))
 const until = Date.now() + SECONDS * 1000
 async function person(i) {
   for (let k = i; Date.now() < until; k++) {
@@ -134,8 +126,9 @@ async function person(i) {
     try {
       await call(p, { token: plant.token })
       r.ms.push(performance.now() - t)
-    } catch {
-      r.errors++
+    } catch (e) {
+      if (e.status === 429 && LIMITED[p.split('?')[0]]) r.limited++
+      else r.errors++
     }
   }
 }
@@ -145,12 +138,13 @@ const elapsed = (Date.now() - started) / 1000
 
 const all = [...results.values()].flatMap((r) => r.ms)
 const errors = [...results.values()].reduce((t, r) => t + r.errors, 0)
+const limited = [...results.values()].reduce((t, r) => t + r.limited, 0)
 const report = {
   base: BASE,
   users: USERS,
   seconds: Number(elapsed.toFixed(1)),
-  routes: [...results.entries()].map(([route, r]) => ({ route, requests: r.ms.length + r.errors, errors: r.errors, p50: pct(r.ms, 50), p95: pct(r.ms, 95), p99: pct(r.ms, 99) })),
-  overall: { requests: all.length + errors, errors, error_rate: Number((errors / Math.max(1, all.length + errors)).toFixed(4)), per_second: Number(((all.length + errors) / elapsed).toFixed(1)), p50: pct(all, 50), p95: pct(all, 95), p99: pct(all, 99) },
+  routes: [...results.entries()].map(([route, r]) => ({ route, requests: r.ms.length + r.errors + r.limited, errors: r.errors, ...(LIMITED[route] ? { limited: r.limited, limit: LIMITED[route] } : {}), p50: pct(r.ms, 50), p95: pct(r.ms, 95), p99: pct(r.ms, 99) })),
+  overall: { requests: all.length + errors + limited, errors, limited, error_rate: Number((errors / Math.max(1, all.length + errors)).toFixed(4)), per_second: Number(((all.length + errors) / elapsed).toFixed(1)), p50: pct(all, 50), p95: pct(all, 95), p99: pct(all, 99) },
   target: TARGET === null ? 'none set: the load target is the plant\'s to set (BUILD_PLAN.md, Phase 8)' : { p95_ms: TARGET, max_error_rate: MAX_ERRORS },
 }
 console.log(JSON.stringify(report, null, 2))

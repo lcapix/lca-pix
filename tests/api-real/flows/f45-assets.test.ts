@@ -9,6 +9,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, expectStatus } from '../support/api';
 import { createUser, type TestUser } from '../support/users';
+import { parkedGet, parkedPost } from '../support/parked';
 
 let u: TestUser;
 const acc: Record<string, number> = {};
@@ -17,7 +18,7 @@ const get = (url: string) => api.get(url, { token: u.token });
 
 beforeAll(async () => {
   u = await createUser('assets-flow', { company: 'Assets Flow Plating' });
-  expectStatus(await api.post('/api/books', { token: u.token }), 200, 'set up');
+  await parkedPost(u.token, '/api/books');
   for (const year of [2024, 2025]) expectStatus(await post('/api/books/periods', { year }), 200, `year ${year}`);
   for (const a of (await get('/api/books/accounts')).json.accounts) acc[a.account_number] = a.account_id;
 });
@@ -40,7 +41,7 @@ describe('F45 assets', () => {
     expect(list.reconciliation.map((r: any) => r.difference)).toEqual(['0.00', '0.00']);
     const out = expectStatus(await post(`/api/books/assets/${asset.asset_id}/dispose`, { disposed_on: '2024-12-31', proceeds: '0.00' }), 201, 'dispose').json.disposal;
     expect(out).toMatchObject({ accumulated: '300.00', loss: '4800.00' });
-    const tb = (await get('/api/books/trial-balance')).json.rows;
+    const tb = (await parkedGet(u.token, '/api/books/trial-balance')).rows; // R6.1: the trial balance route is on v2-parked
     const bal = (n: string) => tb.find((r: any) => r.account_number === n);
     expect([bal('1500')?.balance ?? '0.00', bal('1510')?.balance ?? '0.00']).toEqual(['0.00', '0.00']);
   });

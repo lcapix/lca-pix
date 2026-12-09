@@ -16,6 +16,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, expectStatus } from '../support/api';
 import { createUser, type TestUser } from '../support/users';
+import { parkedPost } from '../support/parked';
 
 let owner: TestUser;
 let accountant: TestUser;
@@ -45,7 +46,7 @@ beforeAll(async () => {
   const org = expectStatus(await as(owner).get('/api/orgs'), 200, 'orgs').json.current;
   orgId = org.org_id;
   orgName = org.org_name;
-  expectStatus(await as(owner).post('/api/books'), 200, 'set up');
+  await parkedPost(owner.token, '/api/books'); // R6.1: POST /api/books is on v2-parked (support/parked.ts)
 });
 
 describe('F52 people and roles', () => {
@@ -62,11 +63,12 @@ describe('F52 people and roles', () => {
 
   it('the accountant works in the books, but does not set them up, change settings, manage people, export or delete', async () => {
     const acc = as(accountant);
-    expectStatus(await acc.get('/api/books/trial-balance'), 200, 'trial balance');
+    // R6.1 (doc 15): the trial balance and POST /api/books are on v2-parked; the entries answer to the same books check
+    // (booksCaller). Who may set the books up on a first /w visit is R6.8's (roles in /w).
+    expectStatus(await acc.get('/api/books/entries'), 200, 'entries');
     expectStatus(await acc.get('/api/books/year-end?fiscal_year=2025&format=json'), 200, 'year-end');
     expectStatus(await acc.get('/api/books/settings'), 200, 'settings read');
     const refusals: Array<[string, Promise<any>, number]> = [
-      ['set up', acc.post('/api/books'), 403],
       ['settings', acc.put('/api/books/settings', { allow_negative_stock: false }), 403],
       ['members', acc.get('/api/orgs/members'), 403],
       ['export', acc.get('/api/orgs/current/export'), 403],
@@ -93,7 +95,7 @@ describe('F52 people and roles', () => {
   it('a role taken away closes the books; an admin cannot unmake an admin; removing a person ends their access', async () => {
     expect((await as(admin).patch(`/api/orgs/members/${admin.id}`, { org_role: 'member' })).status).toBe(403);
     expectStatus(await as(owner).patch(`/api/orgs/members/${accountant.id}`, { org_role: 'member' }), 200, 'demote');
-    const closed = await as(accountant).get('/api/books/trial-balance');
+    const closed = await as(accountant).get('/api/books/entries');
     expect([closed.status, closed.json.error]).toEqual([403, "Only the organisation's owner, an admin or its accountant can open its books"]);
     expectStatus(await as(admin).delete(`/api/orgs/members/${accountant.id}`), 200, 'remove');
     const theirs = expectStatus(await as(accountant).get('/api/orgs'), 200, 'orgs').json;

@@ -10,6 +10,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
 import { api, expectStatus } from '../support/api';
 import { createUser, type TestUser } from '../support/users';
+import { parkedPost } from '../support/parked';
 import { streamCents, WV0661 } from '../../fixtures/wv0661';
 
 let u: TestUser;
@@ -20,7 +21,7 @@ const usage = (code: string) => WV0661.streams.find((s) => s.code === code)!.usa
 
 beforeAll(async () => {
   u = await createUser('carbon-flow', { company: 'Carbon Flow Plating' });
-  expectStatus(await api.post('/api/books', { token: u.token }), 200, 'set up');
+  await parkedPost(u.token, '/api/books');
   expectStatus(await post('/api/books/periods', { year: 2024 }), 200, 'year');
   const facility = (await get('/api/books/cost-centers')).json.cost_centers[0].facility_id;
   expectStatus(await api.put(`/api/books/facilities/${facility}`, { token: u.token, json: { region_code: 'RFCW' } }), 200, 'region');

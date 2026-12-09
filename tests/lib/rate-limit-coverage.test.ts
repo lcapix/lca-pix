@@ -30,9 +30,10 @@ describe('limits on uploads and exports', () => {
   const uploads = all.filter((r) => /readUploadForm\(|\.formData\(\)/.test(r.text))
   const exports = all.filter((r) => /content-disposition/i.test(r.text) || r.file.startsWith('app/api/books/exports/'))
 
+  // R6.1 (doc 15) parked the should-cost CSV export with the books routes no screen calls (branch v2-parked).
   it('finds the routes it guards', () => {
     expect(uploads.length).toBeGreaterThanOrEqual(6)
-    expect(exports.length).toBeGreaterThanOrEqual(7)
+    expect(exports.length).toBeGreaterThanOrEqual(6)
   })
 
   it.each(uploads.map((r) => [r.file, r]))('%s limits its uploads', (_f, r) => {

@@ -9,6 +9,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, expectStatus } from '../support/api';
 import { createUser, type TestUser } from '../support/users';
+import { parkedPost } from '../support/parked';
 import { streamCents, WV0661 } from '../../fixtures/wv0661';
 
 let u: TestUser;
@@ -21,7 +22,7 @@ const year = (f: any, n: string) => f.rows.find((r: any) => r.account_number ===
 
 beforeAll(async () => {
   u = await createUser('forecast-flow', { company: 'Forecast Flow Plating' });
-  expectStatus(await api.post('/api/books', { token: u.token }), 200, 'set up');
+  await parkedPost(u.token, '/api/books');
   expectStatus(await post('/api/books/periods', { year: 2024 }), 200, 'year');
   const facility = (await get('/api/books/cost-centers')).json.cost_centers[0].facility_id;
   expectStatus(await api.put(`/api/books/facilities/${facility}`, { token: u.token, json: { region_code: 'RFCW' } }), 200, 'region');
@@ -39,13 +40,15 @@ beforeAll(async () => {
     vendor_id: utility, meter_id: await meter('naturalGas', 'MMBtu'), bill_number: 'WV0661 gas', bill_date: '2024-12-31',
     lines: [{ charge_type: 'energy', amount: dollars(streamCents(WV0661, 'E2')), quantity: usage('E2'), unit: 'MMBtu' }],
   }), 201, 'gas');
-  for (const l of expectStatus(await post('/api/books/initiatives/itac', { assessment: 'WV0661', recommendations: WV0661.recommendations }), 201, 'itac').json.loaded) byRef[l.itac_ref] = l.initiative_id;
+  for (const l of (await parkedPost(u.token, '/api/books/initiatives/itac', { assessment: 'WV0661', recommendations: WV0661.recommendations })).loaded) byRef[l.itac_ref] = l.initiative_id;
 });
 
 describe('F49 forecast and decisions', () => {
   it('the next twelve months: $101,150.00 and 398,193.777 kg, every figure a projection', async () => {
     const f = expectStatus(await get('/api/books/forecast?as_of=2024-12-31'), 200, 'forecast').json.forecast;
-    expect(f.totals.year).toEqual({ cost: '101150.00', kg_co2e: '398193.777' });
+    // dbaf52e (Stage 1) has the year say how many of its months have history: WV0661's bills are annual totals dated
+    // 2024-12-31, so only next December has a month behind it.
+    expect(f.totals.year).toEqual({ cost: '101150.00', kg_co2e: '398193.777', months_with_history: 1 });
     expect(new Set(f.rows.map((r: any) => r.label))).toEqual(new Set(['projection']));
   });
 
@@ -56,13 +59,6 @@ describe('F49 forecast and decisions', () => {
     expect([(Number(year(base, '5200')) - Number(year(moved, '5200'))).toFixed(2), (Number(year(base, '5210')) - Number(year(moved, '5210'))).toFixed(2)]).toEqual(['4127.87', '2484.18']);
   });
 
-  it("its economics, and the plant's $16,677 spent best", async () => {
-    const e = expectStatus(await get(`/api/books/initiatives/${byRef.WV066101}/economics?rate=0.05&years=10&as_of=2024-12-31`), 200, 'economics').json.economics;
-    expect([e.npv, e.cost_per_tonne_avoided]).toEqual(['35087.11', '-273.51']);
-    // The screen's own read carries the client's cache buster (lib/api-client.ts) and gets the same answer.
-    const fromScreen = expectStatus(await get(`/api/books/initiatives/${byRef.WV066101}/economics?rate=0.05&years=10&as_of=2024-12-31&_t=1793700000000`), 200, 'economics, _t').json.economics;
-    expect(fromScreen.npv).toBe(e.npv);
-    const choice = expectStatus(await post('/api/books/initiatives/choose', { budget: '16677.00', initiative_ids: Object.values(byRef) }), 200, 'choose').json.choice;
-    expect([choice.value, choice.cost]).toEqual(['8529.00', '15384.00']);
-  });
+  // R6.1 (doc 15): the economics and choose routes are on v2-parked with the test that read them; recommendation 1's
+  // NPV of $35,087.11 and the $16,677 spent best ($8,529 of value for $15,384) are pinned in tests/db/forecast.test.ts.
 });

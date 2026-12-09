@@ -72,7 +72,8 @@ async function account(n) {
   const signup = expectStatus(await call('POST', '/api/auth/signup', { json: { email, password, full_name: `Smoke ${n}` } }), 201, `sign-up ${n}`)
   const token = signup.body.token
   expectStatus(await call('PUT', '/api/auth/profile', { token, json: { fullName: `Smoke ${n}`, company: `Smoke ${tag} ${n}`, useCase: 'product' } }), 200, `profile ${n}`)
-  expectStatus(await call('POST', '/api/books', { token }), 200, `set up books ${n}`)
+  // R6.1 (doc 15): POST /api/books is on branch v2-parked; a company's first /w visit sets its books up, as V2 does.
+  expectStatus(await call('GET', '/api/w', { token }), 200, `set up books ${n} (first /w visit)`)
   expectStatus(await call('POST', '/api/books/periods', { token, json: { year: 2024 } }), 200, `open 2024 ${n}`)
   const org = expectStatus(await call('GET', '/api/orgs', { token }), 200, `organisation ${n}`).body.current
   return { token, org }

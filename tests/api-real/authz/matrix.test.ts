@@ -21,6 +21,7 @@ import { loadHandler } from '../support/routes';
 import { sql, sqlOne, tableChecksums } from '../support/db';
 import { buildRowRequest, freshSessionToken, isPublic, loadPermissions, type PermissionRow } from '../support/permissions';
 import { buildWorld, ROLES, type Caller, type World } from '../support/world';
+import { parkedPost } from '../support/parked';
 
 const { rows, authFailures } = loadPermissions();
 
@@ -123,13 +124,24 @@ async function runCell(row: PermissionRow, caller: Caller, expected: number) {
 }
 
 describe('permissions matrix (docs/flows/flows.yaml)', () => {
-  // Plan 08 P1 step 1 added R249 to R251, the /w area's GET, POST and PUT.
-  it('has 253 rows covering 250 route x method pairs', () => {
-    expect(rows).toHaveLength(253);
-    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(250);
+  // Plan 08 P1 step 1 added R249 to R251, the /w area's GET, POST and PUT. R4 parked the books PACT export (R212);
+  // R6.1 (doc 15) parked the 42 books routes no screen calls and the Electricity Maps sync: 56 rows, one per method;
+  // and added R252 and R253, the plant map's GET and POST.
+  it('has 198 rows covering 195 route x method pairs', () => {
+    expect(rows).toHaveLength(198);
+    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(195);
   });
 
+  let booksSetUp = false;
   for (const row of rows) {
+    if (!booksSetUp && row.path.startsWith('/api/books')) {
+      booksSetUp = true;
+      // R6.1 (doc 15): R86 (POST /api/books, 200 for every signed-in caller) set up each caller's own books just before
+      // the first books row ran. It is on branch v2-parked, so this does what it did, at the same point (support/parked.ts).
+      it('every signed-in caller sets up their own books, as R86 did', async () => {
+        for (const role of ROLES) if (role !== 'anon') await parkedPost(w.users[role].token, '/api/books');
+      });
+    }
     describe(`${row.id} ${row.method} ${row.path}`, () => {
       for (const [caller, expected] of cellsOf(row)) {
         const now = row.now?.[caller];

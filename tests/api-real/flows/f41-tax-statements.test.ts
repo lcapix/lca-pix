@@ -13,6 +13,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, expectStatus } from '../support/api';
 import { createUser, type TestUser } from '../support/users';
+import { parkedGet, parkedPost } from '../support/parked';
 import { BASE_EXAMPLE } from '../../fixtures/standards/peppol-examples';
 import { streamCents, WV0661 } from '../../fixtures/wv0661';
 
@@ -23,7 +24,7 @@ const dollars = (c: number | null) => (Number(c) / 100).toFixed(2);
 
 beforeAll(async () => {
   u = await createUser('tax-flow', { company: 'Tax Flow Plating' });
-  expectStatus(await api.post('/api/books', { token: u.token }), 200, 'set up');
+  await parkedPost(u.token, '/api/books');
   for (const year of [2017, 2024]) expectStatus(await post('/api/books/periods', { year }), 200, 'year');
   for (const a of (await api.get('/api/books/accounts', { token: u.token })).json.accounts) acc[a.account_number] = a.account_id;
 });
@@ -50,6 +51,7 @@ describe('F41 tax, payroll journal, statements', () => {
     expect((await post('/api/books/tax-codes', { code: 'R', tax_name: 'x', rate: '0.25', source: 'probe', valid_from: '2018-01-01', account_id: acc['4000'] })).status).toBe(400);
   });
 
+  // R6.1 (doc 15): the balance sheet and the trial balance routes are on branch v2-parked; read as they read (support/parked.ts).
   it("WV0661's real annual streams post; the profit and loss and the balance sheet reconcile to the cent", async () => {
     const usage = (code: string) => WV0661.streams.find((s) => s.code === code)!.usage;
     const utilities = ['EC', 'ED', 'EF', 'E2'].reduce((t, c) => t + (streamCents(WV0661, c) ?? 0), 0);
@@ -72,11 +74,10 @@ describe('F41 tax, payroll journal, statements', () => {
     const pnl = await api.get('/api/books/reports/profit-and-loss?from=2024-01-01&to=2024-12-31', { token: u.token });
     expect(pnl.status, pnl.text).toBe(200);
     expect(pnl.json.statements.find((s: any) => s.currency === 'USD')).toMatchObject({ total_income: '2000000.00', total_expense: '101150.00', net_income: '1898850.00' });
-    const bs = await api.get('/api/books/reports/balance-sheet?as_of=2024-12-31', { token: u.token });
-    expect(bs.status, bs.text).toBe(200);
-    for (const s of bs.json.statements) expect(s.difference).toBe('0.00');
-    expect(bs.json.statements.find((s: any) => s.currency === 'USD')).toMatchObject({ total_assets: '2000000.00', total_liabilities_and_equity: '2000000.00' });
-    const tb = (await api.get('/api/books/trial-balance', { token: u.token })).json;
+    const bs = await parkedGet(u.token, '/api/books/reports/balance-sheet?as_of=2024-12-31');
+    for (const s of bs.statements) expect(s.difference).toBe('0.00');
+    expect(bs.statements.find((s: any) => s.currency === 'USD')).toMatchObject({ total_assets: '2000000.00', total_liabilities_and_equity: '2000000.00' });
+    const tb = await parkedGet(u.token, '/api/books/trial-balance');
     expect(tb.nets).toEqual({ EUR: '0.00', USD: '0.00' });
     expect((await api.get('/api/books/reports/profit-and-loss?from=2024-12-31&to=2024-01-01', { token: u.token })).status).toBe(400);
   });

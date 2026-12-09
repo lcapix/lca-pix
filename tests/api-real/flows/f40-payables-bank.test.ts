@@ -15,6 +15,7 @@ import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, expectStatus } from '../support/api';
 import { createUser, type TestUser } from '../support/users';
+import { parkedGet, parkedOfxStatement, parkedPost } from '../support/parked';
 import { ROOT } from '../support/routes';
 import { BASE_CREDIT_NOTE, BASE_EXAMPLE, billLines, VAT_CATEGORY_S } from '../../fixtures/standards/peppol-examples';
 
@@ -35,16 +36,14 @@ const asBill = (doc: typeof BASE_EXAMPLE, extra: Record<string, unknown> = {}) =
   ...extra,
 });
 const openOn = async (billId: number) => (await api.get('/api/books/bills', { token: u.token })).json.bills.find((b: any) => b.bill_id === billId).open;
-const statement = (file: string) => {
-  const fd = new FormData();
-  fd.append('file', new File([readFileSync(path.join(ROOT, 'tests', 'fixtures', 'standards', file))], file));
-  fd.append('format', 'ofx');
-  return api.post(`/api/books/bank-accounts/${usd}/statements`, { token: u.token, form: fd });
-};
+// R6.1 (doc 15): the statement import, bank-line matching and the trial balance are on branch v2-parked; a statement
+// is imported as the parked route imported it (support/parked.ts) and its lines read back through the route that stays.
+const statement = (file: string) =>
+  parkedOfxStatement(u.token, usd, { name: file, bytes: readFileSync(path.join(ROOT, 'tests', 'fixtures', 'standards', file)) });
 
 beforeAll(async () => {
   u = await createUser('payables-flow', { company: 'Flow Plating' });
-  expectStatus(await api.post('/api/books', { token: u.token }), 200, 'set up');
+  await parkedPost(u.token, '/api/books');
   for (const year of [2017, 1999]) expectStatus(await post('/api/books/periods', { year }), 200, 'year');
   for (const a of (await api.get('/api/books/accounts', { token: u.token })).json.accounts) acc[a.account_number] = a.account_id;
   vendor = expectStatus(await post('/api/books/vendors', { name: BASE_EXAMPLE.supplier }), 201, 'vendor').json.vendor.id;
@@ -98,15 +97,13 @@ describe('F40 payables and the bank', () => {
     expect(over.json.error).toMatch(/has 0.00 open/);
   });
 
-  it('a statement imported twice changes nothing; the overlapping edition adds nothing new', async () => {
+  it('a statement imported twice changes nothing; the overlapping edition adds nothing new; its lines read back', async () => {
     const first = await statement('ofx-2.0.1-stmtrs-example.xml');
-    expect(first.status, first.text).toBe(201);
-    expect(first.json).toMatchObject({ already_imported: false, added: 2, skipped: 0 });
+    expect(first).toMatchObject({ already_imported: false, added: 2, skipped: 0 });
     const again = await statement('ofx-2.0.1-stmtrs-example.xml');
-    expect(again.status).toBe(200);
-    expect(again.json).toMatchObject({ already_imported: true, added: 0 });
+    expect(again).toMatchObject({ already_imported: true, added: 0 });
     const overlap = await statement('ofx-1.6-stmtrs-example.ofx');
-    expect(overlap.json).toMatchObject({ already_imported: false, added: 0, skipped: 2 });
+    expect(overlap).toMatchObject({ already_imported: false, added: 0, skipped: 2 });
     const lines = (await api.get(`/api/books/bank-accounts/${usd}/lines`, { token: u.token })).json.lines;
     expect(lines.map((l: any) => [l.posted_on, l.amount, l.fitid, l.unallocated])).toEqual([
       ['1999-10-20', '-300.00', '00003', '300.00'],
@@ -114,18 +111,13 @@ describe('F40 payables and the bank', () => {
     ]);
   });
 
-  it('cheque 1000 matches the payment recorded for it; the books net to zero in each currency', async () => {
+  // R6.1: matching cheque 1000 to its line was the parked bank-line route's own answer and went with it to v2-parked.
+  it('the payment recorded for cheque 1000 is a prepayment; the books net to zero in each currency', async () => {
     const pay = expectStatus(await post('/api/books/payments', {
       direction: 'out', vendor_id: vendor, bank_account_id: usd, payment_date: '1999-10-04', amount: '200.00', reference: '1000',
     }), 201, 'cheque').json.payment;
     expect(pay).toMatchObject({ unallocated: '200.00' }); // a prepayment to the vendor until a bill is allocated
-    const line = (await api.get(`/api/books/bank-accounts/${usd}/lines`, { token: u.token })).json.lines.find((l: any) => l.check_number === '1000');
-    const m = await post(`/api/books/bank-lines/${line.statement_line_id}/matches`, { payment_id: pay.payment_id, amount: '200.00' });
-    expect(m.status, m.text).toBe(201);
-    expect(m.json.line).toMatchObject({ allocated: '200.00', unallocated: '0.00' });
-    const over = await post(`/api/books/bank-lines/${line.statement_line_id}/matches`, { payment_id: pay.payment_id, amount: '0.01' });
-    expect(over.status).toBe(400);
-    const tb = (await api.get('/api/books/trial-balance', { token: u.token })).json;
+    const tb = await parkedGet(u.token, '/api/books/trial-balance');
     expect(tb.nets).toEqual({ EUR: '0.00', USD: '0.00' });
   });
 });

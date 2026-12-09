@@ -18,9 +18,9 @@ import { createUser, type TestUser } from '../support/users'
 const BASES = new Set(['energy_only', 'without_labour', 'without_materials', 'complete'])
 
 /** Route files whose answer is a job or a customer margin. */
+// R6.1 (doc 15): GET /api/books/jobs/[jobId] is on branch v2-parked; the list, close and reopen stay.
 const ROUTES = [
   'app/api/books/jobs/route.ts',
-  'app/api/books/jobs/[jobId]/route.ts',
   'app/api/books/jobs/[jobId]/close/route.ts',
   'app/api/books/jobs/[jobId]/reopen/route.ts',
   'app/api/books/margins/route.ts',
@@ -59,22 +59,12 @@ async function call(method: 'get' | 'post' | 'put', url: string, body?: unknown)
 
 beforeAll(async () => {
   owner = await createUser('Margin basis', { company: 'Margin Basis Co' })
-  const ofx = readFileSync(path.join(process.cwd(), 'tests', 'fixtures', 'standards', 'ofx-2.0.1-stmtrs-example.xml'))
   await buildBooks({
     token: owner.token,
     baseURL: 'http://localhost',
     get: (url: string) => call('get', url),
     post: (url: string, body?: unknown) => call('post', url, body),
     put: (url: string, body: unknown) => call('put', url, body),
-    request: {
-      fetch: async (url: string) => {
-        const fd = new FormData()
-        fd.append('file', new File([ofx], 'statement.ofx', { type: 'application/x-ofx' }))
-        fd.append('format', 'ofx')
-        const res = await api.post(new URL(url).pathname, { token: owner.token, form: fd })
-        return { ok: () => res.status < 400, status: () => res.status, text: async () => res.text }
-      },
-    },
   } as never)
 }, 180_000)
 
@@ -99,11 +89,9 @@ describe('every books margin carries its basis', () => {
     const jobs = await call('get', '/api/books/jobs')
     const one = jobs.jobs[0]
     expect(one, 'the seeded world has a job').toBeTruthy()
-    const job = await call('get', `/api/books/jobs/${one.job_id}`)
     const margins = await call('get', '/api/books/margins')
     const problems: string[] = []
     walk(jobs, 'GET /api/books/jobs', problems)
-    walk(job, 'GET /api/books/jobs/{id}', problems)
     walk(margins, 'GET /api/books/margins', problems)
     expect(problems).toEqual([])
     const saw = JSON.stringify(jobs).includes('"margin"') && JSON.stringify(margins).includes('"margin"')

@@ -9,6 +9,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, expectStatus } from '../support/api';
 import { createUser, type TestUser } from '../support/users';
+import { parkedPost } from '../support/parked';
 import { WV0661 } from '../../fixtures/wv0661';
 
 let u: TestUser;
@@ -18,17 +19,18 @@ const get = (url: string) => api.get(url, { token: u.token });
 
 beforeAll(async () => {
   u = await createUser('initiatives-flow', { company: 'Initiatives Flow Plating' });
-  expectStatus(await api.post('/api/books', { token: u.token }), 200, 'set up');
+  await parkedPost(u.token, '/api/books');
   expectStatus(await post('/api/books/periods', { year: 2024 }), 200, 'year');
   for (const a of (await get('/api/books/accounts')).json.accounts) acc[a.account_number] = a.account_id;
 });
 
 describe('F48 initiatives and obligations', () => {
   it("WV0661's recommendations: eleven candidates, seven with actuals, $16,677; payback from the record", async () => {
-    const loaded = expectStatus(await post('/api/books/initiatives/itac', {
+    // R6.1 (doc 15): the ITAC load route is on v2-parked; loaded as it loaded (support/parked.ts). The list stays a route.
+    const loaded = (await parkedPost(u.token, '/api/books/initiatives/itac', {
       assessment: 'WV0661', recommendations: WV0661.recommendations,
       actuals: { posted_on: '2024-12-31', capital_account_id: acc['1500'], other_account_id: acc['5700'], paid_from_account_id: acc['1000'], memo: 'DOE ITAC WV0661: implemented (ITAC records no dates)' },
-    }), 201, 'load').json.loaded;
+    })).loaded;
     expect(loaded).toHaveLength(11);
     const all = expectStatus(await get('/api/books/initiatives?as_of=2025-01-01'), 200, 'list').json.initiatives;
     const done = all.filter((i: any) => i.status === 'completed');
@@ -38,13 +40,6 @@ describe('F48 initiatives and obligations', () => {
     expect([payback(5), payback(4)]).toEqual(['0.40', '4.63']);
   });
 
-  it('a permit fee over one term: five fees, $22,729.75 at 5%', async () => {
-    const o = expectStatus(await post('/api/books/obligations', {
-      obligation_name: 'WV/NPDES individual permit, annual fee', kind: 'permit', authority: 'WVDEP', amount: '5000.00', every_months: 12,
-      starts_on: '2024-07-01', ends_on: '2029-06-30', end_basis: 'NPDES permit term, at most five years (40 CFR 122.46(a))',
-      source: 'WVDEP: annual permit fees $50 to $5,000 (the top of the range)',
-    }), 201, 'obligation').json.obligation;
-    const v = expectStatus(await get(`/api/books/obligations/${o.obligation_id}?as_of=2024-07-01&rate=0.05`), 200, 'value').json.value;
-    expect([v.schedule.length, v.present_value]).toEqual([5, '22729.75']);
-  });
+  // R6.1: the obligation routes are on v2-parked with the test that valued the permit fee through them; the same five fees
+  // at $22,729.75 are pinned against the library in tests/lib/projects/obligations.test.ts.
 });

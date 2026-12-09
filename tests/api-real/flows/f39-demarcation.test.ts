@@ -12,6 +12,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { api } from '../support/api';
 import { sql } from '../support/db';
 import { createUser, type TestUser } from '../support/users';
+import { parkedPost } from '../support/parked';
 
 let ana: TestUser;
 let ben: TestUser;
@@ -23,16 +24,22 @@ let general: number;
 beforeAll(async () => {
   ana = await createUser('demarc-ana', { company: 'Ana Finishing' });
   ben = await createUser('demarc-ben');
-  for (const u of [ana, ben]) expect((await api.post('/api/books', { token: u.token })).status).toBe(200);
+  // R6.1 (doc 15): POST /api/books is on branch v2-parked; set-up made as it made it (support/parked.ts).
+  for (const u of [ana, ben]) await parkedPost(u.token, '/api/books');
   for (const a of (await api.get('/api/books/accounts', { token: ana.token })).json.accounts) acc[a.account_number] = a.account_id;
 });
 
 describe('F39 demarcation', () => {
-  it('set-up gives "Main site" with a "General" centre, the default', async () => {
+  // migrate-249 (places, d004229) gives every site its site place, and a centre with no parent goes under it: set-up
+  // makes the site place "Main site" (SITE) and the "General" centre (GEN), which is the default.
+  it('set-up gives "Main site" with its site place and a "General" centre, the default', async () => {
     const facilities = (await api.get('/api/books/facilities', { token: ana.token })).json.facilities;
     expect(facilities.map((f: any) => f.facility_name)).toEqual(['Main site']);
     const centres = (await api.get('/api/books/cost-centers', { token: ana.token })).json.cost_centers;
-    expect(centres).toHaveLength(1);
+    expect(centres.map((c: any) => [c.code, c.center_name, c.center_kind, c.is_default])).toEqual([
+      ['GEN', 'General', 'administration', true],
+      ['SITE', 'Main site', 'administration', false],
+    ]);
     expect(centres[0]).toMatchObject({ code: 'GEN', center_name: 'General', center_kind: 'administration', is_default: true, facility_name: 'Main site' });
     general = centres[0].cost_center_id;
   });
@@ -74,15 +81,6 @@ describe('F39 demarcation', () => {
     expect(missing).toEqual([]);
   });
 
-  it("a centre can become the default; another organisation's centre is not found", async () => {
-    const d = await api.put(`/api/books/cost-centers/${pl1}`, { token: ana.token, json: { is_default: true } });
-    expect(d.status, d.text).toBe(200);
-    expect(d.json.cost_center.is_default).toBe(true);
-    const centres = (await api.get('/api/books/cost-centers', { token: ana.token })).json.cost_centers;
-    expect(centres.find((c: any) => c.cost_center_id === general).is_default).toBe(false);
-    expect((await api.put(`/api/books/cost-centers/${pl1}`, { token: ben.token, json: { center_name: 'x' } })).status).toBe(404);
-  });
-
   it('a meter takes an IEC CIM service kind; an unknown kind is refused', async () => {
     const m = await api.post('/api/books/meters', {
       token: ana.token,
@@ -91,27 +89,5 @@ describe('F39 demarcation', () => {
     expect(m.status, m.text).toBe(201);
     expect(m.json.meter).toMatchObject({ service_kind: 'naturalGas', unit: 'therm', cost_center_id: pl1 });
     expect((await api.post('/api/books/meters', { token: ana.token, json: { facility_id: plant2, service_kind: 'gasoline', unit: 'gal' } })).status).toBe(400);
-  });
-
-  it("the plant's chart, as QuickBooks exports it, is added once and mapped onto these books", async () => {
-    const rows = [
-      { number: '6100', name: 'Utilities:Electric', type: 'Expenses', detail_type: 'Utilities' },
-      { name: 'Waste disposal', type: 'Cost of Goods Sold', detail_type: 'Other Costs of Services - COS' },
-    ];
-    const add = await api.post('/api/books/plant-accounts', { token: ana.token, json: { source_system: 'quickbooks', accounts: rows } });
-    expect(add.status, add.text).toBe(201);
-    expect(add.json.added).toBe(2);
-    expect((await api.post('/api/books/plant-accounts', { token: ana.token, json: { source_system: 'quickbooks', accounts: rows } })).json.added).toBe(0);
-    const list = (await api.get('/api/books/plant-accounts', { token: ana.token })).json;
-    expect(list.unmapped).toBe(2);
-    const waste = list.plant_accounts.find((p: any) => p.source_name === 'Waste disposal');
-    expect(waste).toMatchObject({ source_code: 'Waste disposal', source_type: 'Cost of Goods Sold: Other Costs of Services - COS', account_id: null });
-    const map = await api.put(`/api/books/plant-accounts/${waste.plant_account_id}`, { token: ana.token, json: { account_id: acc['5500'] } });
-    expect(map.status, map.text).toBe(200);
-    expect(map.json.plant_account).toMatchObject({ account_number: '5500', account_name: 'Hazardous waste disposal' });
-    const bens5500 = (await api.get('/api/books/accounts', { token: ben.token })).json.accounts.find((a: any) => a.account_number === '5500').account_id;
-    const cross = await api.put(`/api/books/plant-accounts/${waste.plant_account_id}`, { token: ana.token, json: { account_id: bens5500 } });
-    expect(cross.status).toBe(400);
-    expect(cross.json.error).toBe('An account, period or document in the request is not in these books.');
   });
 });
