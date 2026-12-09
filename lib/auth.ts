@@ -24,7 +24,7 @@ export interface UserPayload {
   account_type?: 'user' | 'admin';
   /** Fingerprint of the password hash the token was issued against. */
   pv?: string;
-  /** Raw session id. Present on tokens issued after server-side sessions. */
+  /** Raw session id. Every token the server issues has one; requireAuth refuses a token without it (R6.2). */
   sid?: string;
 }
 
@@ -199,8 +199,9 @@ export function extractToken(request: Request): string | null {
 /**
  * Verify authentication and return the user id. Throws an AuthError (401) when
  * there is no token, the token is bad or expired, the account is unknown or
- * inactive, or the account's password hash changed since the token was issued
- * (`pv` mismatch: password change, Google takeover).
+ * inactive, the account's password hash changed since the token was issued
+ * (`pv` mismatch: password change, Google takeover), or the token names no
+ * live session (none, signed out, idle or past its 24 hours).
  */
 export async function requireAuth(request: Request): Promise<number> {
   const token = extractToken(request);
@@ -212,6 +213,12 @@ export async function requireAuth(request: Request): Promise<number> {
   if (!payload) {
     throw new AuthError('Invalid or expired token');
   }
+  // Every sign-in (password, sign-up, Google) opens a server-side session and
+  // puts its id in the token. A token without one has no session to end, so
+  // signing out could never revoke it: refused (doc 15 gap 12, R6.2).
+  if (typeof payload.sid !== 'string' || !payload.sid) {
+    throw new AuthError('Invalid or expired token');
+  }
 
   // Verify user still exists and is active
   const user = await queryOne<any>(
@@ -220,7 +227,7 @@ export async function requireAuth(request: Request): Promise<number> {
   );
 
   if (!user || !user.is_active) {
-    if (typeof payload.sid === 'string') await revokeAllSessions(payload.id, 'account-disabled').catch(() => {})
+    await revokeAllSessions(payload.id, 'account-disabled').catch(() => {})
     throw new AuthError('User account not found or inactive');
   }
 
@@ -229,7 +236,7 @@ export async function requireAuth(request: Request): Promise<number> {
     throw new AuthError('Invalid or expired token');
   }
 
-  if (typeof payload.sid === 'string' && !(await sessionIsLive(payload.sid))) {
+  if (!(await sessionIsLive(payload.sid))) {
     throw new AuthError('Invalid or expired token');
   }
 

@@ -22,6 +22,7 @@ const accountIds: number[] = [];
 let projectId = 0;
 
 let auth: typeof import('@/lib/auth');
+let sessions: typeof import('@/lib/auth/sessions');
 let projects: typeof import('@/app/api/projects/route');
 let project: typeof import('@/app/api/projects/[projectId]/route');
 let google: typeof import('@/app/api/auth/google/route');
@@ -60,14 +61,15 @@ d('auth revocation, Google takeover, 404 policy (local DB)', () => {
       port: +(process.env.DATABASE_PORT || 3306),
     });
     auth = await import('@/lib/auth');
+    sessions = await import('@/lib/auth/sessions'); // R6.2: a token names its session
     projects = await import('@/app/api/projects/route');
     project = await import('@/app/api/projects/[projectId]/route');
     google = await import('@/app/api/auth/google/route');
 
     a = await makeAccount('a', await bcrypt.hash('alpha-pass-1', 4));
     b = await makeAccount('b', await bcrypt.hash('bravo-pass-1', 4));
-    tokenA = auth.createToken({ id: a.id, email: a.email, account_type: 'user' }, a.hash);
-    tokenB = auth.createToken({ id: b.id, email: b.email, account_type: 'user' }, b.hash);
+    tokenA = auth.createToken({ id: a.id, email: a.email, sid: await sessions.openSession(a.id, null), account_type: 'user' }, a.hash);
+    tokenB = auth.createToken({ id: b.id, email: b.email, sid: await sessions.openSession(b.id, null), account_type: 'user' }, b.hash);
 
     const res = await projects.POST(bearer(tokenA, '/api/projects', { method: 'POST', body: { project_name: `${MARK} project` } }));
     expect(res.status).toBe(201);
@@ -111,20 +113,20 @@ d('auth revocation, Google takeover, 404 policy (local DB)', () => {
     const newHash = await bcrypt.hash('alpha-pass-2', 4);
     await conn.query(`UPDATE account SET password_hash = ? WHERE id = ?`, [newHash, a.id]);
     expect((await projects.GET(bearer(tokenA))).status).toBe(401);
-    const fresh = auth.createToken({ id: a.id, email: a.email }, newHash);
+    const fresh = auth.createToken({ id: a.id, email: a.email, sid: await sessions.openSession(a.id, null) }, newHash);
     expect((await projects.GET(bearer(fresh))).status).toBe(200);
   });
 
   it('a deactivated account gets 401, not 500', async () => {
     const c = await makeAccount('c', await bcrypt.hash('charlie-pass-1', 4));
-    const t = auth.createToken({ id: c.id, email: c.email }, c.hash);
+    const t = auth.createToken({ id: c.id, email: c.email, sid: await sessions.openSession(c.id, null) }, c.hash);
     await conn.query(`UPDATE account SET is_active = 0 WHERE id = ?`, [c.id]);
     expect((await projects.GET(bearer(t))).status).toBe(401);
   });
 
   it('Google sign-in with a verified email takes over an old-flow account and revokes its sessions', async () => {
     const g = await makeAccount('g', await bcrypt.hash('random-old-google-hash', 4));
-    const before = auth.createToken({ id: g.id, email: g.email }, g.hash);
+    const before = auth.createToken({ id: g.id, email: g.email, sid: await sessions.openSession(g.id, null) }, g.hash);
     expect((await projects.GET(bearer(before))).status).toBe(200);
 
     process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = 'test-client';

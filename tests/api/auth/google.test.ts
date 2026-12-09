@@ -5,6 +5,7 @@ import bcrypt from 'bcrypt';
 import { GET } from '@/app/api/auth/google/route';
 import { POST as login } from '@/app/api/auth/login/route';
 import * as db from '@/lib/db-helpers';
+import { openSession } from '@/lib/auth/sessions';
 import { MemoryRateLimitStore, setRateLimitStore } from '@/lib/rate-limit';
 import {
   AuthError,
@@ -220,8 +221,8 @@ describe('GET /api/auth/google', () => {
         id: 9, username: 'ceo', email: 'jo@corp.com', password_hash: attackerHash,
         account_type: 'user', is_active: 1, company: 'Acme', onboarded_at: new Date(),
       });
-      // A session the pre-registered password holder already has.
-      const before = createToken({ id: 9, email: 'jo@corp.com' }, attackerHash);
+      // A session the pre-registered password holder already has (signed in: a session row, its id in the token).
+      const before = createToken({ id: 9, email: 'jo@corp.com', sid: await openSession(9, null) }, attackerHash);
       await expect(requireAuth(bearer(before))).resolves.toBe(9);
 
       const { state, cookie } = await beginFlow();
@@ -294,7 +295,7 @@ describe('GET /api/auth/google', () => {
         id: 3, username: 'jo', email: 'jo@corp.com', password_hash: OAUTH_ONLY_PASSWORD_HASH,
         account_type: 'user', is_active: 1, company: 'Acme', onboarded_at: new Date(),
       });
-      const earlier = createToken({ id: 3, email: 'jo@corp.com' }, OAUTH_ONLY_PASSWORD_HASH);
+      const earlier = createToken({ id: 3, email: 'jo@corp.com', sid: await openSession(3, null) }, OAUTH_ONLY_PASSWORD_HASH);
       const { state, cookie } = await beginFlow();
       await callback({ code: 'c', state }, cookie);
       expect(rewroteAccount()).toBe(false);

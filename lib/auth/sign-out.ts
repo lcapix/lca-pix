@@ -16,10 +16,22 @@ export const SIGNED_IN_KEYS = [
 ]
 
 export function signOut(navigate: (path: string) => void) {
-  // Expire the auth cookies server-side (httpOnly ones cannot be touched
-  // from JS). Fire-and-forget: local logout must not wait on the network.
+  // End this session on the server and expire the auth cookies (httpOnly ones
+  // cannot be touched from JS). The logout route ends only the session named
+  // by the Bearer token, so the token goes with it (doc 15 gap 3, R6.2): read
+  // before the keys below are removed. Fire-and-forget: local logout must not
+  // wait on the network; keepalive lets it finish after the page changes.
+  let token: string | null = null
   try {
-    fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', keepalive: true }).catch(() => {})
+    token = localStorage.getItem('auth_token')
+  } catch {}
+  try {
+    fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      keepalive: true,
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    }).catch(() => {})
   } catch {}
   // Drop the previous person's cached projects so the next person on this
   // browser does not see them.

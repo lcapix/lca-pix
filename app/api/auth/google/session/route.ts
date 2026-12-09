@@ -12,6 +12,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { tokenMatchesPassword, verifyToken } from '@/lib/auth';
+import { sessionIsLive } from '@/lib/auth/sessions';
 import { queryOne } from '@/lib/db-helpers';
 import { AUTH_TOKEN_COOKIE, clearAuthCookies } from '../../cookies';
 
@@ -28,15 +29,16 @@ export async function POST(request: NextRequest) {
     }
     const token = request.cookies.get(AUTH_TOKEN_COOKIE)?.value;
     const payload = token ? verifyToken(token) : null;
-    if (!token || !payload?.id) {
+    if (!token || !payload?.id || typeof payload.sid !== 'string' || !payload.sid) {
       return reply({ error: 'No sign-in to complete. Try signing in again.' }, 401);
     }
     const user = await queryOne<any>(
       'SELECT id, username, email, is_active, password_hash FROM account WHERE id = ?',
       [payload.id]
     );
-    // Same checks as requireAuth: active, and not revoked by a hash change.
-    if (!user || !user.is_active || !tokenMatchesPassword(payload, user.password_hash)) {
+    // Same checks as requireAuth: active, not revoked by a hash change, and its
+    // session still live (R6.2: a token without a session is never handed out).
+    if (!user || !user.is_active || !tokenMatchesPassword(payload, user.password_hash) || !(await sessionIsLive(payload.sid))) {
       return reply({ error: 'No sign-in to complete. Try signing in again.' }, 401);
     }
     return reply(

@@ -5,10 +5,12 @@
 // answer, a number with its trace, a quantity field where Enter never saves. The look is V1's (LOOK-PORT.md, app/look.css).
 
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { usePathname, useRouter } from 'next/navigation'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AuthGuard } from '@/components/auth-guard'
 import { apiRequest } from '@/lib/api-client'
+import { signOut } from '@/lib/auth/sign-out'
+import { usePlatformAdmin } from '@/lib/auth/use-platform-admin'
 import { PixelMark, ShellIcon } from '@/components/lcapix/shell/shell-icons'
 import { PlaceTabs, placeLabel, screenOf } from './places'
 import { PeriodBar, PeriodContext, type Period } from './period'
@@ -110,6 +112,65 @@ function Crumbs({ path, company, here }: { path: string; company: string | null;
   )
 }
 
+/**
+ * The person's chip at the foot of the sidebar opens their account menu, as the V1-look sidebar's does: Profile,
+ * Integrations for a platform admin, and Sign out, which ends this session on the server (doc 15 gaps 3, R6.2).
+ */
+function AccountMenu({ fullName }: { fullName: string | null }) {
+  const router = useRouter()
+  const isPlatformAdmin = usePlatformAdmin()
+  const [open, setOpen] = useState(false)
+  // Where the menu opens: fixed above the chip, so the sidebar's scroll box cannot clip it when it narrows to icons.
+  const [at, setAt] = useState<{ left: number; bottom: number } | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  const toggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setAt({ left: r.left, bottom: window.innerHeight - r.top + 6 })
+    setOpen((o) => !o)
+  }
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+  }, [open])
+  const item = (label: string, icon: string, onClick: () => void) => (
+    <button type="button" role="menuitem" className="ds-nav-item" onClick={() => { setOpen(false); onClick() }}>
+      <ShellIcon name={icon} size={16} />{label}
+    </button>
+  )
+  return (
+    <div ref={ref} className="ds-account">
+      <button
+        type="button"
+        className="ds-focusable"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Account menu, ${fullName || 'your account'}`}
+        onClick={toggle}
+        style={{ display: 'block', width: '100%', background: 'none', border: 0, padding: 0, textAlign: 'left', font: 'inherit', color: 'inherit', cursor: 'pointer' }}
+      >
+        <div className="ds-user">
+          <span className="ds-avatar" aria-hidden><ShellIcon name="user" size={16} /></span>
+          <span className="ds-user-words">
+            <span className="ds-user-name">{fullName || 'Your account'}</span>
+            <span className="ds-user-sub">Signed in</span>
+          </span>
+        </div>
+      </button>
+      {open && at ? (
+        <div role="menu" className="ds-popover" style={{ position: 'fixed', left: at.left, bottom: at.bottom, width: 228, padding: 6 }}>
+          {item('Profile', 'report', () => router.push('/profile'))}
+          {isPlatformAdmin ? item('Integrations', 'analytics', () => router.push('/admin/integrations')) : null}
+          {item('Sign out', 'out', () => signOut((p) => router.push(p)))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 export function WsShell({ children }: { children: ReactNode }) {
   const path = usePathname() ?? ''
   const { data, error, reload } = useWs<{ company: { name: string }; needsYou: number; period: Period | null; facility: SiteFacility | null; books: string }>('')
@@ -171,15 +232,7 @@ export function WsShell({ children }: { children: ReactNode }) {
             <div className="ds-spacer" />
             <div className="ds-nav">{MORE.map(item)}</div>
             <div className="ds-side-rule" />
-            {fullName ? (
-              <div className="ds-user">
-                <span className="ds-avatar" aria-hidden><ShellIcon name="user" size={16} /></span>
-                <span className="ds-user-words">
-                  <span className="ds-user-name">{fullName}</span>
-                  <span className="ds-user-sub">Signed in</span>
-                </span>
-              </div>
-            ) : null}
+            <AccountMenu fullName={fullName} />
           </nav>
           {menu ? <div className="ds-side-scrim" onClick={() => setMenu(false)} /> : null}
           <main id="main" className="ds-main" tabIndex={-1}>

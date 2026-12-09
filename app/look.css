@@ -245,6 +245,7 @@
   .ds-nav-item .ds-count { position: absolute; top: 1px; right: -2px; font-size: 10px; line-height: 14px; padding: 0 4px; }
   .ds-side-rule { margin: 10px -10px 8px; align-self: stretch; }
   .ds-user { padding: 4px 0; justify-content: center; }
+  .ds-account [role='menu'] .ds-nav-item { width: 100%; padding: 0 10px; justify-content: flex-start; } /* R6.2: the account menu's rows stay rows */
   .ds-q { font-size: 24px; line-height: 30px; }
 }
 
@@ -454,6 +455,9 @@
 .ds-company-meta { font-size: 12px; line-height: 16px; color: var(--ds-text-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ds-side-rule { height: 1.5px; background: #d5dbd7; margin: 10px -14px 8px; }
 .ds-sidebar > .ds-user { margin: 0 -14px; padding: 0 20px 14px; min-height: 44px; }
+/* R6.2: the chip opens the account menu, so it sits in .ds-account; its place in the sidebar moves with it. */
+.ds-sidebar > .ds-account { margin: 0 -14px; }
+.ds-sidebar > .ds-account .ds-user { padding: 0 20px 14px; min-height: 44px; }
 .ds-user .ds-avatar { width: 32px; height: 32px; border-radius: 999px; background: var(--ds-green-wash); color: var(--ds-green); display: inline-flex; align-items: center; justify-content: center; }
 .ds-user-words { display: flex; flex-direction: column; min-width: 0; }
 .ds-user-name { font-size: 13px; line-height: 17px; }
@@ -527,6 +531,8 @@
   .ds-company-words, .ds-user-words { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .ds-side-divider { margin: 6px -10px 12px; align-self: stretch; }
   .ds-sidebar > .ds-user { margin: 0; padding: 4px 0 12px; }
+  .ds-sidebar > .ds-account { margin: 0; }
+  .ds-sidebar > .ds-account .ds-user { padding: 4px 0 12px; }
   .v2-body, .v2-body--wide, .v2-body--xl { grid-template-columns: minmax(0, 1fr) 340px; }
 }
 @media (max-width: 1023px) and (min-width: 768px) {

@@ -76,7 +76,8 @@ d('frozen runs (local DB, post-migrations 026/027)', () => {
     const [[acct]]: any = await conn.query(
       `SELECT id, email, password_hash FROM account WHERE is_active = 1 ORDER BY id LIMIT 1`,
     );
-    token = createToken({ id: acct.id, email: acct.email }, acct.password_hash);
+    const { openSession } = await import('@/lib/auth/sessions'); // R6.2: a token names its session
+    token = createToken({ id: acct.id, email: acct.email, sid: await openSession(acct.id, null) }, acct.password_hash);
 
     const [p]: any = await conn.query(
       `INSERT INTO project (project_name, description, owner_id) VALUES (?, 'frozen-run e2e throwaway', ?)`,

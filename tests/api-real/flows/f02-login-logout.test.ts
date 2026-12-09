@@ -4,11 +4,16 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import jwt from 'jsonwebtoken';
+import { createToken } from '@/lib/auth';
 import { hashSessionId } from '@/lib/auth/sessions';
 import { api } from '../support/api';
-import { sql } from '../support/db';
-import { freshIp, setCookies } from '../support/http';
+import { sql, sqlOne } from '../support/db';
+import { call, freshIp, setCookies } from '../support/http';
+import { loadHandler } from '../support/routes';
 import { changePasswordHash, createUser, deactivate, type TestUser } from '../support/users';
+
+// GET /api/w, the /w screens' own route (a catch-all, so loaded by its file as the matrix's R249 loads it).
+const w = async (token: string) => call(await loadHandler('/api/w/[[...path]]', 'GET'), 'GET', '/api/w', { token });
 
 const login = (email: unknown, password: unknown) => api.post('/api/auth/login', { json: { email, password }, ip: freshIp() });
 
@@ -113,6 +118,30 @@ describe('F2 log in and log out', () => {
     expect(ended.status).toBe(200);
     expect((await api.get('/api/auth/me', { token: other.json.token })).status).toBe(401);
     expect((await api.get('/api/auth/me', { token: kept.json.token })).status).toBe(200);
+  });
+
+  // R6.2 (doc 15 gaps 3 and 12): what the /w screens' Sign out does, and the tokens no sign-out could end.
+  it('signing out of the /w screens ends that session; the same person signed in elsewhere stays signed in', async () => {
+    const here = await login(u.email, u.password);
+    const elsewhere = await login(u.email, u.password);
+    expect((await w(here.json.token)).status).toBe(200);
+    // lib/auth/sign-out.ts sends the token with the logout, as here.
+    expect((await api.post('/api/auth/logout', { token: here.json.token })).status).toBe(200);
+    expect((await w(here.json.token)).status).toBe(401);
+    expect((await api.get('/api/auth/me', { token: here.json.token })).status).toBe(401);
+    expect((await w(elsewhere.json.token)).status).toBe(200);
+    const row = await sqlOne<{ revoked_reason: string }>(`SELECT revoked_reason FROM auth_sessions WHERE token_hash = ?`, [
+      hashSessionId((jwt.decode(here.json.token) as { sid: string }).sid),
+    ]);
+    expect(row?.revoked_reason).toBe('sign-out');
+  });
+
+  it('a validly signed token that names no session is refused: nothing could end it', async () => {
+    const { password_hash } = (await sqlOne<{ password_hash: string }>('SELECT password_hash FROM account WHERE id = ?', [u.id]))!;
+    const bare = createToken({ id: u.id, email: u.email, account_type: 'user' }, password_hash);
+    expect((await api.get('/api/auth/me', { token: bare })).status).toBe(401);
+    expect((await w(bare)).status).toBe(401);
+    expect((await api.get('/api/books/entries', { token: bare })).status).toBe(401);
   });
 
   it('a disabled account revokes the session, so turning the account back on does not revive it', async () => {
