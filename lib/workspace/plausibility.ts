@@ -18,6 +18,7 @@
  *            screens leave the tie to Ties; a stored standard price per product would bring it here (a storage change).
  */
 import Decimal from 'decimal.js'
+import { unitFamily } from '@/lib/units'
 import type { InputResult, Model, ProductResult } from '@/lib/model/types'
 import { isStepTimeBasis, itemOf, NO_CARBON } from '@/lib/model/engine'
 import { oneUnit } from '@/lib/ui/format'
@@ -52,9 +53,10 @@ const unitSaid = (res: ProductResult, name: string) => {
  * FB-9: the one walk the mass check and coverage both read. Every input of the product down to the bought ones, for one
  * of the product: a made part that is counted in its own unit is taken apart (its inputs scaled by how many of it go in),
  * one that is not (not in its own unit, or not counted) stays one line. A component's kg is its mass for one of the
- * product, or null with why it is not known; packaging is marked, since a product's own mass is net (as PACT's is).
+ * product, or null with why it is not known; packaging is marked, since a product's own mass is net (as PACT's is). R5a:
+ * a delivery (a transport leg, counted in t*km) is marked too: it carries a part, it is not one, so it has no mass.
  */
-export interface WalkedInput { input: InputResult; scale: Decimal; kg: Decimal | null; why?: string; packaging: boolean }
+export interface WalkedInput { input: InputResult; scale: Decimal; kg: Decimal | null; why?: string; packaging: boolean; delivery: boolean }
 export function walkInputs(res: ProductResult, model: Model): WalkedInput[] {
   const out: WalkedInput[] = []
   const walk = (r: ProductResult, scale: Decimal) => {
@@ -64,14 +66,15 @@ export function walkInputs(res: ProductResult, model: Model): WalkedInput[] {
       const why = i.massKg != null ? undefined
         : i.made ? (i.notCounted.join('; ') || 'not in its own unit')
         : i.quantity == null ? 'no quantity stated' : 'no density or weight for it'
-      out.push({ input: i, scale, kg: i.massKg != null ? D(i.massKg).times(scale) : null, ...(why ? { why } : {}), packaging })
+      const delivery = unitFamily(i.unit) === 'transport'
+      out.push({ input: i, scale, kg: i.massKg != null ? D(i.massKg).times(scale) : null, ...(why ? { why } : {}), packaging, delivery })
     }
   }
   walk(res, D(1))
   return out
 }
-/** The parts the mass is weighed by: the walk's components, packaging left out. */
-const partsOf = (res: ProductResult, model: Model) => walkInputs(res, model).filter((w) => w.input.kind === 'component' && !w.packaging)
+/** The parts the mass is weighed by: the walk's components, packaging and deliveries left out. */
+const partsOf = (res: ProductResult, model: Model) => walkInputs(res, model).filter((w) => w.input.kind === 'component' && !w.packaging && !w.delivery)
 
 /**
  * CHK-1: how much of a product a cost or a carbon figure covers. Every input down to the bought ones (a made part counted
@@ -116,7 +119,7 @@ export function coverage(res: ProductResult, model: Model): Coverage {
   // Each input not counted, its own reasons beside a plain missing price (factor), and none about the other figure.
   const costWhy: string[][] = [], carbonWhy: string[][] = []
   const own = (i: { notCounted?: string[] }, skip: RegExp) => (i.notCounted ?? []).filter((r) => !skip.test(r))
-  for (const { input: i, kg, packaging } of walkInputs(res, model)) {
+  for (const { input: i, kg, packaging, delivery } of walkInputs(res, model)) {
     // R4: a step's known time is the basis its place's rates act on, not an input to price or count carbon for; a time
     // not known yet stays an input not counted (nothing along it can be counted).
     if (isStepTimeBasis(i)) continue
@@ -125,7 +128,7 @@ export function coverage(res: ProductResult, model: Model): Coverage {
     if (i.kg != null) carboned++; else { notCarboned.push(i.label); carbonWhy.push(own(i, /^(no factor for |no price for |cost: )/)) }
     if (i.kind === 'driver') { drivers++; if (i.cost != null) costedDrivers++; if (i.kg != null) carbonedDrivers++ }
     if (i.kg != null && NO_CARBON.has(itemOf(model, i.itemId)?.category ?? '')) carbonFree++
-    if (i.kind !== 'component' || packaging) continue
+    if (i.kind !== 'component' || packaging || delivery) continue
     if (kg == null) { unknownMass++; continue }
     anyMass = true
     parts = parts.plus(kg)

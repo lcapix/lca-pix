@@ -8,7 +8,7 @@ import type { ForecastProduction, ProductionProduct } from '@/lib/forecast/produ
 
 const electricity = { id: 'electricity', name: 'Electricity', category: 'energy', prices: [], factors: [] } as any
 const product = (o: Partial<ProductionProduct> = {}): ProductionProduct => ({
-  id: 'p1', name: 'Product 1', row: 1, unit: 'piece', own: { cost: '10', kg: '2' }, costCovers: null, why: null,
+  id: 'p1', name: 'Product 1', row: 1, unit: 'piece', own: { cost: '10', kg: '2' }, costCovers: null, why: null, keyPerOne: { machine_h: '0.2', kWh: '8' },
   loads: [{ placeId: '7', place: 'Machining', driverId: 'd1', label: 'Machine power', item: electricity, unit: 'kWh', perOne: '8', basis: 'hour', perBasis: '40', service: 'electricity' }],
   rates: [], made: '1000', madeIn: [], plans: [], byMonth: null, shape: null, ...o,
 })

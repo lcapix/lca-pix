@@ -521,3 +521,130 @@ export function readRecommendations(t: Table, roles: Roles, file: string): Read 
   out.totals.saved = cents(saved)
   return out
 }
+
+
+/** R5a (D1): a file whose own first words say it is simulated is read as simulated, never as a record. */
+const simulatedTag = (t: Table, out: Read) => {
+  if (t.preamble?.some((x) => /^SIMULATED\b/.test(x))) out.values.simulated = 'yes'
+  // A file whose title names its year ("fiscal year 2023", "FY 2023") and whose rows give no dates: each line is that year.
+  const year = t.preamble?.map((x) => /\b(?:fiscal year|FY|year)\s*(\d{4})\b/i.exec(x)?.[1]).find(Boolean)
+  if (!year) return
+  out.values.year = Number(year)
+  for (const l of out.lines) if (l.fields.period_start == null) Object.assign(l.fields, { period_start: `${year}-01-01`, period_end: `${year}-12-31` })
+}
+/** A row that sums others ("Total expenses", "Gross profit", "Net income"): kept to check the lines against, never a line. */
+const SUBTOTAL = /^(total\b|gross (profit|margin)\b|net (income|operating income|profit|loss|other income)\b)/i
+
+/**
+ * R5a: spend by account, read only (D-8). A profit and loss or trial balance gives each account's amount (or its debit
+ * and credit); journal items give one posting a row, summed here by account. Subtotal rows are not lines: a total the
+ * file states is checked against the lines it sums. Amounts are debit less credit, as the books keep them.
+ */
+export function readSpend(t: Table, roles: Roles, file: string): Read {
+  const out = empty()
+  const col = (r: string) => column(roles, r)
+  const acct = col('account'), name = col('account_name'), type = col('type'), amount = col('amount'), debit = col('debit'), credit = col('credit'), date = col('date')
+  const journal = !!(date && debit && credit)
+  const by = new Map<string, { ref: string; name: string; type?: string; amount: number; rows: number; first: number; from?: string; to?: string }>()
+  const stated: Array<{ label: string; amount: number; row: number }> = []
+  for (const r of t.rows) {
+    const ref = acct ? String(r.cells[acct] ?? '').trim() : ''
+    const nm = name ? String(r.cells[name] ?? '').trim() : ''
+    const label = nm || ref
+    const v = debit && credit && (r.cells[debit] !== '' || r.cells[credit] !== '')
+      ? (toNumber(r.cells[debit]) ?? 0) - (toNumber(r.cells[credit]) ?? 0)
+      : amount ? toNumber(r.cells[amount]) : null
+    if (!label || v === null) continue
+    if (SUBTOTAL.test(label)) { stated.push({ label, amount: v, row: r.row }); continue }
+    const key = `${ref}|${nm}`
+    const day = date ? String(r.cells[date] ?? '').slice(0, 10) : ''
+    const had = by.get(key)
+    if (had) {
+      had.amount += v; had.rows++
+      if (day && (!had.from || day < had.from)) had.from = day
+      if (day && (!had.to || day > had.to)) had.to = day
+    } else by.set(key, { ref: ref || nm, name: nm || ref, ...(type && r.cells[type] ? { type: String(r.cells[type]).trim() } : {}), amount: v, rows: 1, first: r.row, ...(day ? { from: day, to: day } : {}) })
+  }
+  let total = 0
+  for (const a of by.values()) {
+    total += a.amount
+    out.lines.push({ ref: journal ? `${file}, account ${a.name} (${a.rows} row${a.rows === 1 ? '' : 's'})` : `${file} row ${a.first}`, fields: {
+      account: a.ref, name: a.name, amount: cents(a.amount), ...(a.type ? { type: a.type } : {}), ...(journal ? { rows: a.rows } : {}),
+      ...(a.from ? { period_start: a.from, period_end: a.to! } : {}),
+    } })
+  }
+  out.totals.amount = cents(total)
+  // A stated total checks the lines of its kind: "Total costs" every line but income; a profit and loss's other subtotals are shown, not checked.
+  for (const s of stated) {
+    const costs = cents(out.lines.filter((l) => !/income|revenue|sales/i.test(String(l.fields.type ?? ''))).reduce((x, l) => x + Number(l.fields.amount), 0))
+    if (/^total (costs|expenses and cost of goods sold)$/i.test(s.label) && Math.abs(costs - s.amount) > 0.005) {
+      out.flags.push({ code: 'total_off', text: `${s.label} on row ${s.row} is ${s.amount.toFixed(2)}; the lines it sums come to ${costs.toFixed(2)}.` })
+    }
+  }
+  if (journal) out.notes = [...(out.notes ?? []), `${t.rows.length} journal items summed by account into ${out.lines.length} accounts.`]
+  out.values.spend = 'yes'
+  simulatedTag(t, out)
+  out.values.accounts = out.lines.length
+  return out
+}
+
+/** R5a: payroll by department: people, hours paid, gross wages and the employer's costs on them. A total row is checked, never a line. */
+export function readPayroll(t: Table, roles: Roles, file: string): Read {
+  const out = empty()
+  const col = (r: string) => column(roles, r)
+  const dept = col('department'), emp = col('employees'), hrs = col('hours'), wages = col('wages'), ben = col('benefits')
+  let w = 0, b = 0, h = 0
+  let stated: { wages: number | null; benefits: number | null; row: number } | null = null
+  for (const r of t.rows) {
+    const d = dept ? String(r.cells[dept] ?? '').trim() : ''
+    const wv = wages ? toNumber(r.cells[wages]) : null
+    if (!d || wv === null) continue
+    const bv = ben ? toNumber(r.cells[ben]) : null
+    if (/^total\b/i.test(d)) { stated = { wages: wv, benefits: bv, row: r.row }; continue }
+    const hv = hrs ? toNumber(r.cells[hrs]) : null, ev = emp ? toNumber(r.cells[emp]) : null
+    w += wv; b += bv ?? 0; h += hv ?? 0
+    out.lines.push({ ref: `${file} row ${r.row}`, fields: {
+      department: d, wages: wv, ...(bv !== null ? { benefits: bv } : {}), ...(hv !== null ? { hours: hv } : {}), ...(ev !== null ? { employees: ev } : {}),
+      amount: cents(wv + (bv ?? 0)),
+    } })
+  }
+  out.totals.wages = cents(w); out.totals.benefits = cents(b); out.totals.amount = cents(w + b)
+  if (hrs) out.totals.hours = h
+  if (stated && stated.wages !== null && Math.abs(stated.wages - cents(w)) > 0.005) out.flags.push({ code: 'total_off', text: `The total row (row ${stated.row}) gives wages ${stated.wages.toFixed(2)}; the departments come to ${cents(w).toFixed(2)}.` })
+  if (stated && stated.benefits !== null && Math.abs(stated.benefits - cents(b)) > 0.005) out.flags.push({ code: 'total_off', text: `The total row (row ${stated.row}) gives benefits ${stated.benefits.toFixed(2)}; the departments come to ${cents(b).toFixed(2)}.` })
+  out.values.payroll = 'yes'
+  simulatedTag(t, out)
+  out.values.departments = out.lines.length
+  return out
+}
+
+/**
+ * R5a: a fixed-asset list in IRS Form 4562 Part III's columns: each asset, when placed in service, its basis, recovery
+ * period, method and convention, and this year's depreciation as the list states it. The deduction is read, never
+ * worked out here: a list that states none for an asset says so.
+ */
+export function readAssets(t: Table, roles: Roles, file: string): Read {
+  const out = empty()
+  const col = (r: string) => column(roles, r)
+  const desc = col('description'), placed = col('placed'), basis = col('basis'), rec = col('recovery'), method = col('method'), conv = col('convention'), dep = col('depreciation')
+  let d = 0, bsum = 0
+  const none: string[] = []
+  for (const r of t.rows) {
+    const name = desc ? String(r.cells[desc] ?? '').trim() : ''
+    const bv = basis ? toNumber(r.cells[basis]) : null
+    if (!name || bv === null || /^total\b/i.test(name)) continue
+    const dv = dep ? toNumber(r.cells[dep]) : null
+    if (dv === null) none.push(name)
+    d += dv ?? 0; bsum += bv
+    out.lines.push({ ref: `${file} row ${r.row}`, fields: {
+      description: name, basis: bv, ...(dv !== null ? { depreciation: dv, amount: dv } : {}),
+      ...(placed && r.cells[placed] ? { placed: String(r.cells[placed]).trim() } : {}), ...(rec && r.cells[rec] ? { recovery: String(r.cells[rec]).trim() } : {}),
+      ...(method && r.cells[method] ? { method: String(r.cells[method]).trim() } : {}), ...(conv && r.cells[conv] ? { convention: String(r.cells[conv]).trim() } : {}),
+    } })
+  }
+  out.totals.depreciation = cents(d); out.totals.amount = cents(d); out.totals.basis = cents(bsum)
+  if (none.length) out.flags.push({ code: 'no_depreciation', text: `No depreciation stated for ${none.slice(0, 3).join(', ')}${none.length > 3 ? ` and ${none.length - 3} more` : ''}: not counted until it is.` })
+  out.values.assets = out.lines.length
+  simulatedTag(t, out)
+  return out
+}

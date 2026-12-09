@@ -63,7 +63,7 @@ export async function loadPlaces(conn: Conn, orgId: number, itemOf: (itemId: num
     const item = d.item_id == null ? undefined : itemOf(Number(d.item_id))
     const driver: PlaceDriver = {
       id: `d${d.driver_id}`, basis: d.basis, label: d.label,
-      ...(d.item_id != null ? { ...(item ? { item: structuredClone(item) } : {}), quantity: num(d.quantity)!, unit: d.unit } : { amount: num(d.amount)!, currency: d.currency }),
+      ...(d.item_id != null ? { ...(item ? { item: structuredClone(item) } : {}), quantity: num(d.quantity)!, unit: d.unit } : d.minutes != null ? { minutes: num(d.minutes)! } : { amount: num(d.amount)!, currency: d.currency }),
       source: sourceOfRow(d.source, d.source_kind, d.source_url, d.source_year),
     }
     // A resource whose item cannot be read (it should always be): left off, never counted as nothing.
@@ -78,12 +78,37 @@ export async function loadPlaces(conn: Conn, orgId: number, itemOf: (itemId: num
  * attached, one shared object, so a draft that moves a step to a place no product uses yet still finds its drivers; the
  * model a screen is sent carries only the places it uses (placesUsed).
  */
-export function withPlant(model: Model, places: Record<string, Place>, grid: Model['grid'] | null): Model {
+export function withPlant(model: Model, places: Record<string, Place>, grid: Model['grid'] | null, batches?: Model['batches']): Model {
   if (Object.keys(places).length) model.places = places
   else delete model.places
   if (grid) model.grid = grid
   else delete model.grid
+  if (batches && Object.keys(batches).length) model.batches = batches
+  else delete model.batches
   return model
+}
+
+/**
+ * R5a: runs and units made in the year per product, from the production orders read into the workspace (each order is
+ * one run; a year's production log is not, so a plant that keeps only a yearly log states no runs, and says so). Keyed
+ * by the model's item id.
+ */
+export async function batchesOf(conn: Conn, orgId: number, year: number | null, itemOf: (itemId: number) => Item | undefined): Promise<NonNullable<Model['batches']>> {
+  if (year == null) return {}
+  const rows = await rowsOf(
+    conn,
+    `SELECT j.item_id, count(*)::text AS runs, sum(j.quantity)::text AS units FROM jobs j
+       JOIN document_drafts d ON d.document_id = j.document_id AND d.org_id = j.org_id AND d.intake_kind = 'production_orders'
+      WHERE j.org_id = ? AND j.item_id IS NOT NULL AND j.quantity > 0 AND extract(year FROM j.opened_on) = ?
+      GROUP BY j.item_id`,
+    [orgId, year],
+  )
+  const out: NonNullable<Model['batches']> = {}
+  for (const r of rows) {
+    const item = itemOf(Number(r.item_id))
+    if (item) out[item.id] = { runs: String(r.runs), units: String(Number(r.units)), year }
+  }
+  return out
 }
 
 /** The model as a screen is sent it: only the places its steps and versions are done at. */

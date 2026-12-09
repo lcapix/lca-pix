@@ -35,6 +35,12 @@ const ROLE_WORDS: Record<string, string> = {
   unit_price: 'the price of one', extended_price: 'the line total', group_multiplier: 'how many of the group one product has',
   reference_designators: 'the reference designators (R1, C3)', manufacturer_part_number: "the maker's part number", url: 'the web link',
   description: 'the description', group: 'the assembly the line belongs to',
+  // R5a: spend files (accounts, payroll by department, a fixed-asset list), read only.
+  account: 'the account', account_name: "the account's name", type: 'what kind of account', debit: 'the debit', credit: 'the credit',
+  date: 'the date', entry: 'the journal entry', label: 'what the line was for', department: 'the department', employees: 'how many people',
+  hours: 'the hours', wages: 'the gross wages', benefits: "the employer's costs on wages (benefits, payroll taxes)", placed: 'when it was placed in service',
+  basis: 'its basis for depreciation', recovery: 'its recovery period', method: 'the depreciation method', convention: 'the convention',
+  depreciation: "this year's depreciation",
 }
 /**
  * Words a role takes in one kind of table, where the same role means something else there: a production log's quantity
@@ -44,6 +50,9 @@ const KIND_WORDS: Record<string, Record<string, string>> = {
   // A parts list's quantity is how many of the part the product takes; an order's is how many were bought.
   bom: { quantity: 'how many of the part go into one', unit: "the part's unit" },
   distributor_order: { quantity: 'how many were ordered', unit: 'the unit ordered in' },
+  spend_by_account: { amount: 'the amount (debit less credit)', type: 'what kind of account (income, cost of goods sold, expense)' },
+  payroll_summary: { hours: 'the hours paid' },
+  asset_list: { description: 'the asset' },
   production_log: {
     quantity: 'how much was made', unit: 'the unit it was counted in', start: 'when it was made (or the first day)', end: 'the last day',
     hours: 'the production hours', place: 'where it was made',

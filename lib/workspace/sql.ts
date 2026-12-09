@@ -56,7 +56,7 @@ import type { PlanStatus, Product, ProductVersion, Workspace, WsFile } from './t
 import { keepOwnName, keepSpelling, waitingNames, confirmName } from '@/lib/items/identities'
 import { catalogueDataset, decideSuggestion, holdSuggestions, searchCatalogue, suggestionStates } from '@/lib/factors/catalogue'
 import { money } from '@/lib/exact-money'
-import { loadPlaces, withPlant } from '@/lib/plant/places'
+import { batchesOf, loadPlaces, withPlant } from '@/lib/plant/places'
 import { siteGridFactor } from '@/lib/plant/grid'
 import { carryOf } from '@/lib/plant/carry'
 import { unitFamily, type Family } from '@/lib/units'
@@ -302,10 +302,11 @@ async function loadRecipes(conn: Conn, orgId: number): Promise<RecipesLoaded> {
   const inputs = new Map<number, any[]>()
   for (const i of await q(
     conn,
-    `SELECT i.*, t.item_key AS input_item_key FROM recipe_inputs i
+    `SELECT i.*, t.item_key AS input_item_key, cr.item_key AS carries_item_key FROM recipe_inputs i
        JOIN recipes r ON r.recipe_id = i.recipe_id AND r.org_id = i.org_id
        JOIN stock_items s ON s.item_id = r.item_id AND s.org_id = r.org_id
        LEFT JOIN stock_items t ON t.item_id = i.item_id AND t.org_id = i.org_id
+       LEFT JOIN stock_items cr ON cr.item_id = i.carries_item_id AND cr.org_id = i.org_id
       WHERE i.org_id = ? AND s.item_key IS NOT NULL AND (i.kind = 'time' OR t.item_key IS NOT NULL) ORDER BY i.recipe_id, i.input_id`,
     [orgId],
   )) (inputs.get(Number(i.recipe_id)) ?? inputs.set(Number(i.recipe_id), []).get(Number(i.recipe_id))!).push(i)
@@ -319,6 +320,8 @@ function recipeOf(pick: any, recipes: RecipesLoaded, local: (k: string) => strin
   const toInput = (i: any): Input => ({
     id: i.input_key ?? `i${i.input_id}`, itemId: i.kind === 'time' ? '' : local(i.input_item_key), label: i.label, kind: i.kind, quantity: num(i.quantity), unit: i.unit,
     source: sourceOf(i.source, i.source_kind, i.source_url, i.source_year), ...(i.placed === 'first-operation' ? { placed: 'first-operation' as const } : {}),
+    // R5a: a transport leg (the part it carries, by its key in this product, and the km).
+    ...(i.carries_item_key ? { leg: { carries: local(i.carries_item_key), distanceKm: num(i.distance_km)! } } : {}),
   })
   const ins = recipes.inputs.get(Number(pick.recipe_id)) ?? []
   const operations: Operation[] = (recipes.ops.get(Number(pick.recipe_id)) ?? []).map((o) => ({
@@ -509,7 +512,11 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   // PER-1: in the reporting year the person chose, else the year the bills cover.
   const chosen = org.reporting_year == null ? null : Number(org.reporting_year)
   const books = await siteFromBooks(conn, orgId, site.itac ?? null, chosen)
-  const years = await recordYears(conn, orgId)
+  const booksYears = await recordYears(conn, orgId)
+  // R5a: a plant with no books (no bills, no journal entries) takes its production records' years, latest first, as its
+  // forecast already did (R3 months): its products' runs, setups and shares are read in the year its orders were made.
+  const years = booksYears.length ? booksYears
+    : (await q(conn, `SELECT DISTINCT extract(year FROM opened_on)::int AS y FROM jobs WHERE org_id = ? AND made_name IS NOT NULL AND quantity IS NOT NULL ORDER BY 1 DESC`, [orgId])).map((r) => Number(r.y))
   const period = { chosen, year: chosen ?? books?.year ?? years[0] ?? null, years }
   // UI-8: the site the shell asks about first (setUpBooks made it on the first visit).
   const [fac] = await q(conn, `SELECT facility_id, facility_name, region_code FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
@@ -518,7 +525,15 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   const itemById = new Map([...items.items.values()].map((v) => [Number(v.row.item_id), v.item]))
   const places = await loadPlaces(conn, orgId, (id) => itemById.get(id))
   const grid = siteGridFactor(facility?.region)
-  const onPlant = (m: Model) => withPlant(m, places, grid)
+  // R5a: how many lines of each spend file a person has placed (Records says where the file stands).
+  const pooled = await q(conn, `SELECT document_id, count(DISTINCT line_ref)::int AS n FROM pool_lines WHERE org_id = ? AND ended_at IS NULL GROUP BY document_id`, [orgId])
+  if (pooled.length) site = { ...site, pooled: Object.fromEntries(pooled.map((r) => [`d${r.document_id}`, Number(r.n)])) }
+  // R5a: runs per product in the year (production orders), what a driver per run (a setup) is spread over.
+  const batches = await batchesOf(conn, orgId, period.year, (id) => itemById.get(id))
+  // Runs are keyed by the item's stored key; a product's model names its own items without the product in front (a
+  // shared row has none), so each product takes them under its model's own ids.
+  const onPlant = (m: Model, key: string) =>
+    withPlant(m, places, grid, Object.fromEntries(Object.entries(batches).map(([k, b]) => [k.startsWith(`${key}/`) ? k.slice(key.length + 1) : k, b])))
   if (books) site = { ...site, record: books.record, emissions: books.emissions, year: books.year, facilities: books.facilities, charges: books.charges, demand: books.demand, records: books.records, region: books.region, periodBills: books.periodBills, cost: books.cost }
 
   // Products: their own models, versions, drafts, positions, files and answers.
@@ -534,14 +549,14 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
     const itemId = Number(r.item_id)
     const key = r.product_key as string
     const latest = productModel(key, items, recipes)
-    onPlant(latest.model)
+    onPlant(latest.model, key)
     const vs = versions.filter((v) => Number(v.item_id) === itemId)
     const scenario = drafts.find((d) => Number(d.item_id) === itemId)
     const p: Product = {
       id: key, name: r.product_name, itemId: String(r.item_key).slice(key.length + 1),
       versions: vs.map((v, n): ProductVersion => {
         const last = n === vs.length - 1
-        const model = last || opts.history !== key ? latest.model : onPlant(productModel(key, items, recipes, v.saved_on).model)
+        const model = last || opts.history !== key ? latest.model : onPlant(productModel(key, items, recipes, v.saved_on).model, key)
         // migrate-281: the figures kept when it was saved (none for saves before it).
         const figures = v.figures_kept ? { cost: v.cost ?? null, kg: v.kg ?? null, ...(v.figures_said ? { said: String(v.figures_said) } : {}) } : null
         return { version: Number(v.version_no), savedAt: iso(v.saved_at), note: v.note, model, ...(last ? {} : { asOf: v.saved_on }), ...(figures ? { figures } : {}) }
@@ -564,7 +579,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
     if (madeRows.length) site = { ...site, made: madeRows.map((r) => ({ name: String(r.made_name), quantity: String(Number(r.quantity)), unit: r.unit == null ? null : String(r.unit), year: period.year!, row: r.source_row ?? null })) }
     const stored = await latestShares(conn as any, orgId, period.year)
     // R2: with what the steps carry, so each share's exact kg is of what is shared (the bills less the steps' part).
-    const carry = stored.length ? carryOf(products, (x) => meta.products.get(x.id)?.itemId, today()) : undefined
+    const carry = stored.length ? carryOf(products, (x) => meta.products.get(x.id)?.itemId, today(), (x, id) => meta.products.get(x.id)?.items.get(id)?.itemId) : undefined
     const shares = stored.length ? withExact(stored, await workShares(conn as any, orgId, period.year, carry)) : stored
     if (shares.length) {
       site = { ...site, shares }
@@ -584,6 +599,11 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
           why: known ? null : `the records give no unit for the ${units.toNumber().toLocaleString('en-US')} made, so its share of the site's bills is not divided per unit`,
           billsCost: s.billsCost, billsKg: s.billsKg,
           ...(s.carriedCost != null ? { carriedCost: s.carriedCost, carriedKg: s.carriedKg! } : {}),
+          ...(s.spendCost ? { spendCost: s.spendCost } : {}),
+          ...(s.keys && (s.keys.cost.kind !== 'made' || s.keys.carbon.kind !== 'made') ? { keys: {
+            cost: { kind: s.keys.cost.kind, quantity: l.costKey?.quantity ?? null, total: s.keys.cost.total, unit: s.keys.cost.unit },
+            carbon: { kind: s.keys.carbon.kind, quantity: l.kgKey?.quantity ?? null, total: s.keys.carbon.total, unit: s.keys.carbon.unit },
+          } } : {}),
         }
       }
     }
@@ -621,7 +641,11 @@ function changeOf(c: any, library: Record<string, Item>): Change {
     case 'input.move': return { kind: 'input.move', inputId: c.input_ref, operationId: c.operation_ref, note }
     case 'input.add': return {
       kind: 'input.add', operationId: c.operation_ref, note,
-      input: { id: c.new_ref, itemId: c.item_ref, label: c.label, kind: c.input_kind, quantity: num(c.quantity), unit: c.unit, source: source(), ...(c.placed ? { placed: c.placed } : {}) },
+      input: {
+        id: c.new_ref, itemId: c.item_ref, label: c.label, kind: c.input_kind, quantity: num(c.quantity), unit: c.unit, source: source(), ...(c.placed ? { placed: c.placed } : {}),
+        // R5a: a transport leg: the part it carries and how far.
+        ...(c.carries_ref ? { leg: { carries: String(c.carries_ref), distanceKm: num(c.distance_km)! } } : {}),
+      },
     }
     case 'input.remove': return { kind: 'input.remove', inputId: c.input_ref, note }
     case 'item.price': return { kind: 'item.price', itemId: c.item_ref, price: dated(), note }
@@ -654,6 +678,7 @@ function changeRow(c: Change): Record<string, unknown> {
     case 'input.add': return {
       operation_ref: c.operationId, new_ref: c.input.id, item_ref: c.input.itemId, label: c.input.label.slice(0, 200), input_kind: c.input.kind,
       quantity: c.input.quantity, unit: c.input.unit, placed: c.input.placed ?? null, ...src(c.input.source),
+      carries_ref: c.input.leg?.carries.slice(0, 200) ?? null, distance_km: c.input.leg?.distanceKm ?? null,
     }
     case 'input.remove': return { input_ref: c.inputId }
     case 'item.price': return { item_ref: c.itemId, ...dated(c.price) }
@@ -679,7 +704,7 @@ function changeRow(c: Change): Record<string, unknown> {
 const CHANGE_COLUMNS = [
   'input_ref', 'operation_ref', 'item_ref', 'recipe_ref', 'new_ref', 'quantity', 'unit', 'label', 'input_kind', 'placed', 'value', 'per_unit',
   'valid_from', 'valid_to', 'rule', 'source_label', 'source_kind', 'source_url', 'source_year', 'op_name', 'op_seq', 'group_label', 'work_centre',
-  'remark', 'patched',
+  'remark', 'patched', 'carries_ref', 'distance_km',
 ]
 
 // ---- writing items, prices, factors and recipes ----------------------------------------------------------------------
@@ -988,9 +1013,10 @@ async function workCentreId(conn: Conn, orgId: number, name: string): Promise<nu
 
 async function writeRecipeBody(conn: Conn, orgId: number, recipeId: number, r: Recipe, itemIds: (key: string) => number) {
   const saveInput = (i: Input, opId: number | null) => conn.query(
-    `INSERT INTO recipe_inputs (org_id, recipe_id, operation_id, item_id, label, kind, quantity, unit, placed, source, source_url, source_kind, source_year, input_key)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, recipeId, opId, i.kind === 'time' ? null : itemIds(i.itemId), i.label.slice(0, 200), i.kind, i.quantity, i.unit.slice(0, 20), i.placed ?? 'named', ...sourceCols(i.source), i.id.slice(0, 200)],
+    `INSERT INTO recipe_inputs (org_id, recipe_id, operation_id, item_id, label, kind, quantity, unit, placed, source, source_url, source_kind, source_year, input_key, carries_item_id, distance_km)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [orgId, recipeId, opId, i.kind === 'time' ? null : itemIds(i.itemId), i.label.slice(0, 200), i.kind, i.quantity, i.unit.slice(0, 20), i.placed ?? 'named', ...sourceCols(i.source), i.id.slice(0, 200),
+      i.leg ? itemIds(i.leg.carries) : null, i.leg?.distanceKm ?? null],
   )
   for (const op of r.operations) {
     const wc = op.workCentre ? await workCentreId(conn, orgId, op.workCentre) : null
@@ -1251,7 +1277,11 @@ const rowOf = (file: string, ref: string) => (ref.startsWith(file) ? ref : `${fi
 /** The company's product of a name, when it has one (a job finds its product by what the record calls it). */
 async function madeItem(conn: Conn, orgId: number, name: string): Promise<number | null> {
   const [p] = await q(conn, `SELECT p.item_id FROM products p WHERE p.org_id = ? AND p.product_name = ? ORDER BY p.item_id LIMIT 1`, [orgId, name.slice(0, 200)])
-  return p ? Number(p.item_id) : null
+  if (p) return Number(p.item_id)
+  // R5a: a made part (a recipe of its own, used inside a product) made in its own orders: its runs spread its setups.
+  const [m] = await q(conn, `SELECT i.item_id FROM stock_items i JOIN recipes r ON r.item_id = i.item_id AND r.org_id = i.org_id AND r.valid_to IS NULL
+                              WHERE i.org_id = ? AND i.item_name = ? ORDER BY i.item_id LIMIT 1`, [orgId, name.slice(0, 200)])
+  return m ? Number(m.item_id) : null
 }
 
 async function firstFacility(conn: Conn, orgId: number): Promise<number> {
@@ -1679,10 +1709,16 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
   }
   // R3: the forecast from production reads the products' drivers, the units made and planned, and the year's bills check.
   if (['forecast', 'reports'].includes(req.path[0])) {
-    ws.forecast.production = await loadProduction(conn, orgId, ws, (x) => meta.products.get(x.id)?.itemId, String(req.query?.asOf || today()))
+    ws.forecast.production = await loadProduction(conn, orgId, ws, (x) => meta.products.get(x.id)?.itemId, String(req.query?.asOf || today()), (x, id) => meta.products.get(x.id)?.items.get(id)?.itemId)
   }
   const before = structuredClone(ws)
   const books: BooksHooks = {
+    async capacity() {
+      // The map's own figures (lib/plant/map.ts), loaded late: the map module reads the workspace this file loads.
+      const { plantModel } = await import('@/lib/plant/map')
+      const plant = await plantModel(conn, orgId, ws, meta)
+      return plant.places.filter((p) => p.capacity).map((p) => ({ place: p.name, year: plant.year, ...p.capacity! }))
+    },
     async facility(body) {
       const patch: Record<string, unknown> = {}
       for (const k of ['facility_name', 'naics_code', 'region_code'] as const) if (body?.[k] != null) patch[k] = body[k]
@@ -1895,6 +1931,6 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
   if (out.changed) await persistWorkspace(conn, orgId, userId, before, ws, meta)
   // LNK-1: after anything that may change a year's bills, production or products, its shares run again (a run is
   // written only for a place whose shares changed; a company with no production in its records runs nothing).
-  if (req.method !== 'GET') await runShares(conn as any, orgId, userId, carryOf(ws.products, (p) => meta.products.get(p.id)?.itemId, today()))
+  if (req.method !== 'GET') await runShares(conn as any, orgId, userId, carryOf(ws.products, (p) => meta.products.get(p.id)?.itemId, today(), (p, id) => meta.products.get(p.id)?.items.get(id)?.itemId))
   return out
 }

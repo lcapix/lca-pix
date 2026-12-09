@@ -20,6 +20,8 @@ export interface Table {
   /** Headers as written, trimmed; a blank header becomes "Column N". */
   headers: string[]
   rows: Row[]
+  /** R5a: the words above the header row (a title, a note): a file that says it is simulated (D1) says so here. */
+  preamble?: string[]
 }
 
 export interface ColumnProfile {
@@ -160,7 +162,8 @@ export function toTable(buf: Buffer, name: string): Table {
     if (isHeaderAgain(r)) return
     body.push({ row: h + 2 + i, cells: Object.fromEntries(headers.map((hd, j) => [hd, r[j] ?? ''])), ...(section ? { section } : {}) })
   })
-  return { sheet, headerRow: h + 1, headers, rows: body }
+  const preamble = rows.slice(0, h).map((r) => r.filter((c) => c).join(' ').trim()).filter(Boolean)
+  return { sheet, headerRow: h + 1, headers, rows: body, ...(preamble.length ? { preamble } : {}) }
 }
 
 export function profile(table: Table): ColumnProfile[] {

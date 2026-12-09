@@ -20,6 +20,9 @@ const insertId = async (conn: Conn, sql: string, key: string, params: unknown[])
 
 export class PlaceError extends Error {}
 
+/** R5a: the hourly rate worked out from a place's pool over its practical capacity (lib/plant/pools.ts); never typed. */
+export const POOL_RATE = 'Capacity rate, from its pool'
+
 export const PLACE_KINDS = ['line', 'stage', 'operation', 'task'] as const
 export type PlaceKind = (typeof PLACE_KINDS)[number]
 const RANK: Record<string, number> = { site: 0, line: 1, stage: 2, operation: 3, task: 4 }
@@ -169,6 +172,8 @@ export interface DriverInput {
   /** A rate: money per basis. */
   amount?: unknown
   currency?: unknown
+  /** R5a: per run only, a time (a setup), in minutes: priced at the place's hourly rates. */
+  minutes?: unknown
   source: unknown
   sourceKind?: unknown
   sourceUrl?: unknown
@@ -190,13 +195,14 @@ const positive = (v: unknown, what: string): Decimal => {
  * label is ended and this one added (an unchanged driver adds nothing). library: the company's Library, to check the
  * unit turns into the item's price or factor unit before it is kept.
  */
-export async function setDriver(conn: Conn, orgId: number, userId: number, placeId: number, o: DriverInput, library: Record<string, Item>): Promise<number | null> {
+export async function setDriver(conn: Conn, orgId: number, userId: number, placeId: number, o: DriverInput, library: Record<string, Item>, opts?: { fromPool?: boolean }): Promise<number | null> {
   const p = await placeRow(conn, orgId, placeId)
   if (!p.active) throw new PlaceError(`${p.name} is retired: restore it before setting what it carries`)
   const basis = String(o.basis ?? '').trim().toLowerCase()
-  if (!['hour', 'piece', 'year'].includes(basis)) throw new PlaceError('A driver is per hour of a step there, per piece through it, or per year standing')
+  if (!['hour', 'piece', 'year', 'batch'].includes(basis)) throw new PlaceError('A driver is per hour of a step there, per piece through it, per run, or per year standing')
   const label = String(o.label ?? '').replace(/\s+/g, ' ').trim()
   if (!label) throw new PlaceError('A driver needs a name a person knows it by, such as Laser power or Operator')
+  if (label.toLowerCase() === POOL_RATE.toLowerCase() && !opts?.fromPool) throw new PlaceError(`${POOL_RATE} is worked out from the place's pool and capacity: give a typed rate another name`)
   if (label.length > 120) throw new PlaceError('A driver name is at most 120 characters')
   const source = String(o.source ?? '').trim()
   if (!source) throw new PlaceError('A driver needs where it comes from: a nameplate, a meter reading, a time study, a quote')
@@ -207,7 +213,15 @@ export async function setDriver(conn: Conn, orgId: number, userId: number, place
   const url = o.sourceUrl == null || o.sourceUrl === '' ? null : String(o.sourceUrl).trim().slice(0, 500)
 
   let itemRow: number | null = null, quantity: string | null = null, unit: string | null = null, amount: string | null = null, currency: string | null = null
-  if (o.itemId) {
+  let minutes: string | null = null
+  if (o.minutes != null && o.minutes !== '') {
+    // R5a: a time per run (a setup): no item and no money; the place's hourly rates price it.
+    if (basis !== 'batch') throw new PlaceError('A time is per run only (a setup): a time per hour or per piece is the step\'s own time, on its routing')
+    if (o.itemId || (o.amount != null && o.amount !== '')) throw new PlaceError('A driver per run is a time, a resource or a rate: one of them')
+    const m = positive(o.minutes, 'The time per run')
+    if (m.lte(0)) throw new PlaceError('The time per run is more than zero minutes')
+    minutes = m.toFixed()
+  } else if (o.itemId) {
     const item = library[String(o.itemId)]
     if (!item) throw new PlaceError('That item is not in the Library: add it there first')
     const q = positive(o.quantity, 'How much')
@@ -231,12 +245,20 @@ export async function setDriver(conn: Conn, orgId: number, userId: number, place
   const [current] = await rows(conn, `SELECT * FROM place_drivers WHERE org_id = ? AND cost_center_id = ? AND basis = ? AND lower(label) = lower(?) AND ended_at IS NULL`, [orgId, placeId, basis, label])
   const num = (a: unknown, b: string | null) => (a == null ? b == null : b != null && new Decimal(String(a)).eq(b))
   const txt = (a: unknown, b: string | null) => (a == null ? null : String(a).trim()) === b
-  if (current && (current.item_id == null ? null : Number(current.item_id)) === itemRow && num(current.quantity, quantity) && txt(current.unit, unit) && num(current.amount, amount)
+  if (current && (current.item_id == null ? null : Number(current.item_id)) === itemRow && num(current.quantity, quantity) && txt(current.unit, unit) && num(current.amount, amount) && num(current.minutes, minutes)
     && txt(current.currency, currency) && current.source === source && current.source_kind === kind && (current.source_url ?? null) === url
     && (current.source_year == null ? null : Number(current.source_year)) === year) return null
   if (current) await conn.query(`UPDATE place_drivers SET ended_at = now(), ended_by = ? WHERE org_id = ? AND driver_id = ?`, [userId, orgId, current.driver_id])
-  return insertId(conn, `INSERT INTO place_drivers (org_id, facility_id, cost_center_id, basis, label, item_id, quantity, unit, amount, currency, source, source_url, source_kind, source_year, note, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 'driver_id',
-    [orgId, p.facilityId, placeId, basis, label, itemRow, quantity, unit, amount, currency, source.slice(0, 255), url, kind, year, o.note?.trim().slice(0, 500) || null, userId])
+  // R5a: a typed hourly rate and the rate worked out from the place's pool each end the other (both kept in the history).
+  if (basis === 'hour' && amount != null) {
+    const other = opts?.fromPool ? `lower(label) <> lower(?)` : `lower(label) = lower(?)`
+    await conn.query(
+      `UPDATE place_drivers SET ended_at = now(), ended_by = ?, note = ? WHERE org_id = ? AND cost_center_id = ? AND basis = 'hour' AND amount IS NOT NULL AND ended_at IS NULL AND ${other}`,
+      [userId, opts?.fromPool ? `replaced by ${POOL_RATE.toLowerCase()}` : `replaced by the typed rate ${label}`, orgId, placeId, POOL_RATE],
+    )
+  }
+  return insertId(conn, `INSERT INTO place_drivers (org_id, facility_id, cost_center_id, basis, label, item_id, quantity, unit, amount, currency, minutes, source, source_url, source_kind, source_year, note, added_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 'driver_id',
+    [orgId, p.facilityId, placeId, basis, label, itemRow, quantity, unit, amount, currency, minutes, source.slice(0, 255), url, kind, year, o.note?.trim().slice(0, 500) || null, userId])
 }
 
 export async function endDriver(conn: Conn, orgId: number, userId: number, driverId: number, note?: string): Promise<void> {

@@ -19,9 +19,9 @@ import { buildCC0015, call, CORPUS, ok, onMap, P1, P2 } from './cc0015'
 
 // The hand work (r2-hand.out.txt), per piece and for the year.
 const HAND = {
-  [P1]: { cost: '15.277734', kg: '13.818967', routed: '12.810369', routedKg: '3.985377' },
-  [P2]: { cost: '21.682918', kg: '16.771071', routed: '19.215554', routedKg: '6.937482' },
-  share: { cost: '2.467364', kg: '9.833589' },
+  // R5a: the rest is shared by machine hours (cost) and kWh (carbon), 9,120 h and 395,808 kWh each: half each.
+  [P1]: { cost: '14.866506', kg: '12.180035', routed: '12.810369', routedKg: '3.985377', share: ['2.056137', '8.194658'], keyed: "this product's 9,120 h of {place}'s 18,240 (50%)" },
+  [P2]: { cost: '22.299759', kg: '19.229468', routed: '19.215554', routedKg: '6.937482', share: ['3.084205', '12.291986'], keyed: "this product's 9,120 h of {place}'s 18,240 (50%)" },
   bills: { cost: '245070.17', kg: '960300.890' },
   carried: { cost: '57550.48', kg: '212948.120', kwh: '791616' },
   // Each place's rates in the year, and the year tied (r2-hand.out.txt section 9).
@@ -44,7 +44,7 @@ describe('R2 gate: the base plant CC0015 on the map from empty', () => {
       expect(before.products).toEqual([])
     })
 
-    // 5. The share run's own rows: what the steps carry, and the rest shared by units made.
+    // 5. The share run's own rows: what the steps carry, and the rest shared by the keys (cost by machine hours, carbon by kWh).
     const [run] = await query(ctx, `SELECT bills_cost::text AS bills_cost, bills_kg::text AS bills_kg, carried_cost::text AS carried_cost, carried_kg::text AS carried_kg FROM allocation_runs WHERE org_id = ? ORDER BY run_id DESC LIMIT 1`, [ctx.orgId])
     expect(new Decimal(run.bills_cost).toFixed(2)).toBe(HAND.bills.cost)
     expect(new Decimal(run.bills_kg).toFixed(3)).toBe(HAND.bills.kg)
@@ -57,6 +57,11 @@ describe('R2 gate: the base plant CC0015 on the map from empty', () => {
       const saved = d.answer.saved
       expect(new Decimal(saved.cost).toFixed(6), `${name} cost`).toBe(HAND[name].cost)
       expect(new Decimal(saved.kg).toFixed(6), `${name} kg`).toBe(HAND[name].kg)
+      // R5a: the share says its keys and their working, and its per-piece figures are the hand work's.
+      const share = saved.operations.find((o: any) => o.operationId === 'site-share')
+      expect([new Decimal(share.cost).toFixed(6), new Decimal(share.kg).toFixed(6)], `${name} share`).toEqual(HAND[name].share)
+      expect(share.inputs[0].trace, `${name} share working`).toContain(`Shared cost by machine hours: ${HAND[name].keyed.replace('{place}', share.inputs[0].label.split("'s bills")[0])}`)
+      expect(share.inputs[0].trace).toContain('carbon by kWh')
     }
 
     // 7. The map: the steps at their places, the drivers' figures, and the bills check at the site.
@@ -77,7 +82,8 @@ describe('R2 gate: the base plant CC0015 on the map from empty', () => {
     // The year tied: units made x cost per piece = every place's rates + what the steps carry + the shared rest.
     const year = new Decimal(45600).times(HAND[P1].cost).plus(new Decimal(30400).times(HAND[P2].cost))
     expect(new Decimal(HAND.machinist).plus(HAND.assembler).plus(check.carriedCost).plus(check.sharedCost).toFixed(2)).toBe(HAND.year)
-    expect(year.minus(HAND.year).abs().lte('0.01')).toBe(true)
+    // Each per-piece figure is the hand work's to 6 places: 76,000 pieces x half a unit in the 6th place bounds the drift ($0.038).
+    expect(year.minus(HAND.year).abs().toNumber(), 'year from the rounded per-piece figures').toBeLessThanOrEqual(76000 * 0.0000005)
     const row = (w: string) => check.rows.find((r: any) => r.service === w)
     for (const [svc, hand] of [['electricity', HAND.electricity], ['naturalGas', HAND.gas]] as const) {
       const r = row(svc)

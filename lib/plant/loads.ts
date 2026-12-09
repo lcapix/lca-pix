@@ -35,7 +35,13 @@ export function serviceOfItem(item: Item): string | null {
  * Every resource a product's steps take from their places, per one made, through its made parts too (a part's loads
  * times how many of it one product takes). Rates are money, not a resource, and are left to the product's own cost.
  */
-export function stepLoads(model: Model, res: ProductResult): StepLoad[] {
+/**
+ * R5a: walking a product's made parts, a part for which `skip` says yes (one made in its own orders in the year) is left
+ * to those orders: its work is counted once, by them, not again through the product.
+ */
+export type SkipPart = (itemId: string) => boolean
+
+export function stepLoads(model: Model, res: ProductResult, skip?: SkipPart): StepLoad[] {
   const out: StepLoad[] = []
   // The step and its recipe, to work the quantity per one again unrounded (the result's is to 8 places).
   const stepOf = new Map<string, { base: Decimal; hours: Decimal | null | undefined }>()
@@ -48,12 +54,42 @@ export function stepLoads(model: Model, res: ProductResult): StepLoad[] {
   const walk = (r: ProductResult, times: Decimal) => {
     for (const op of r.operations) {
       for (const i of op.inputs) {
-        if (i.made && i.madeQuantity != null) walk(i.made, times.times(i.madeQuantity))
+        if (i.made && i.madeQuantity != null && !skip?.(i.itemId)) walk(i.made, times.times(i.madeQuantity))
         const from = i.fromPlace
         if (!from || i.kind !== 'driver' || i.quantity == null) continue
         const driver: PlaceDriver | undefined = model.places?.[from.placeId]?.drivers.find((d) => d.id === from.driverId)
         if (!driver?.item) continue
         out.push({ placeId: from.placeId, driverId: from.driverId, label: driver.label, item: driver.item, unit: i.unit, perOne: times.times(exact(i.operationId, driver, i.quantity)), service: serviceOfItem(driver.item) })
+      }
+    }
+  }
+  walk(res, D(1))
+  return out
+}
+
+/**
+ * R5a: the hours a product's steps spend at each place, per one made, through its made parts too, with the setups' time
+ * (minutes per run over the year's runs). A place is powered when it draws a metered energy per hour (a machine): its
+ * hours are machine hours, the key the site's rest shares cost by.
+ */
+export interface StepTime { placeId: string; perOne: Decimal; setup: boolean; powered: boolean }
+export function stepTimes(model: Model, res: ProductResult, skip?: SkipPart): StepTime[] {
+  const out: StepTime[] = []
+  const stepOf = new Map<string, { base: Decimal; hours: Decimal | null | undefined; itemId: string; placeId?: string }>()
+  for (const r of Object.values(model.recipes)) for (const op of r.operations) stepOf.set(op.id, { base: D(r.baseQuantity), hours: stepHours(op, model.items), itemId: r.itemId, placeId: op.placeId })
+  const powered = (placeId: string) => !!model.places?.[placeId]?.drivers.some((d) => d.basis === 'hour' && d.item && serviceOfItem(d.item) != null)
+  const walk = (r: ProductResult, times: Decimal) => {
+    for (const op of r.operations) {
+      for (const i of op.inputs) if (i.made && i.madeQuantity != null && !skip?.(i.itemId)) walk(i.made, times.times(i.madeQuantity))
+      const s = stepOf.get(op.operationId)
+      if (!s?.placeId) continue
+      const place = model.places?.[s.placeId]
+      if (s.hours != null) out.push({ placeId: s.placeId, perOne: times.times(s.hours.div(s.base)), setup: false, powered: powered(s.placeId) })
+      const batch = model.batches?.[s.itemId]
+      if (!place || !batch || !D(batch.units).gt(0)) continue
+      for (const d of place.drivers) {
+        if (d.basis !== 'batch' || d.minutes == null) continue
+        out.push({ placeId: s.placeId, perOne: times.times(D(batch.runs).div(batch.units).times(d.minutes).div(60)), setup: true, powered: powered(s.placeId) })
       }
     }
   }
@@ -78,24 +114,25 @@ export interface RateLoad {
  * bill meters: shown at the place as what its work costs in the year (its activity cost), never set against the bills
  * and never shared. Worked unrounded from the step's time, as stepLoads works the resources.
  */
-export function rateLoads(model: Model, res: ProductResult): RateLoad[] {
+export function rateLoads(model: Model, res: ProductResult, skip?: SkipPart): RateLoad[] {
   const out: RateLoad[] = []
   const stepOf = new Map<string, { base: Decimal; hours: Decimal | null | undefined }>()
   for (const r of Object.values(model.recipes)) for (const op of r.operations) stepOf.set(op.id, { base: D(r.baseQuantity), hours: stepHours(op, model.items) })
   const walk = (r: ProductResult, times: Decimal) => {
     for (const op of r.operations) {
       for (const i of op.inputs) {
-        if (i.made && i.madeQuantity != null) walk(i.made, times.times(i.madeQuantity))
+        if (i.made && i.madeQuantity != null && !skip?.(i.itemId)) walk(i.made, times.times(i.madeQuantity))
         const from = i.fromPlace
         if (!from || i.kind !== 'rate') continue
         const driver: PlaceDriver | undefined = model.places?.[from.placeId]?.drivers.find((d) => d.id === from.driverId)
         if (!driver || driver.amount == null) continue
         const s = stepOf.get(i.operationId)
-        const per = !s ? null : driver.basis === 'hour' ? s.hours : driver.basis === 'piece' ? s.base : null
-        const each = s && per != null ? per.div(s.base) : i.quantity != null ? D(i.quantity) : null
+        // R5a: a setup's hours at this rate are its own (runs x minutes), not the step's time.
+        const per = !s || from.setup ? null : driver.basis === 'hour' ? s.hours : driver.basis === 'piece' ? s.base : null
+        const each = from.setup ? D(from.setup.hoursPerOne) : s && per != null ? per.div(s.base) : i.quantity != null ? D(i.quantity) : null
         if (each == null) continue
         const perOne = times.times(each)
-        out.push({ placeId: from.placeId, driverId: from.driverId, label: driver.label, unit: driver.basis === 'hour' ? 'h' : 'pieces', perOne, costPerOne: (driver.currency ?? 'USD') === 'USD' ? perOne.times(driver.amount) : null })
+        out.push({ placeId: from.placeId, driverId: from.driverId, label: driver.label, unit: driver.basis === 'hour' ? 'h' : driver.basis === 'batch' ? 'runs' : 'pieces', perOne, costPerOne: (driver.currency ?? 'USD') === 'USD' ? perOne.times(driver.amount) : null })
       }
     }
   }

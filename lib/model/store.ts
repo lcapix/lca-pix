@@ -102,9 +102,9 @@ export async function saveModel(conn: Conn, orgId: number, model: Model): Promis
     )
     const saveInput = async (i: Input, opId: number | null) =>
       conn.query(
-        `INSERT INTO recipe_inputs (org_id, recipe_id, operation_id, item_id, label, kind, quantity, unit, placed, source, source_url, source_kind, source_year)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [orgId, rid, opId, itemIds[i.itemId], i.label.slice(0, 200), i.kind, i.quantity, i.unit, i.placed ?? 'named', ...sourceCols(i.source)],
+        `INSERT INTO recipe_inputs (org_id, recipe_id, operation_id, item_id, label, kind, quantity, unit, placed, source, source_url, source_kind, source_year, carries_item_id, distance_km)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [orgId, rid, opId, itemIds[i.itemId], i.label.slice(0, 200), i.kind, i.quantity, i.unit, i.placed ?? 'named', ...sourceCols(i.source), i.leg ? itemIds[i.leg.carries] : null, i.leg?.distanceKm ?? null],
       )
     for (const op of r.operations) {
       const wc = op.workCentre ? await workCentre(conn, orgId, op.workCentre) : null
@@ -171,6 +171,7 @@ export async function loadModel(conn: Conn, orgId: number, itemId: number): Prom
       const toInput = (i: any): Input => ({
         id: `i${i.input_id}`, itemId: String(i.item_id), label: i.label, kind: i.kind, quantity: i.quantity, unit: i.unit,
         placed: i.placed, source: sourceOf(i),
+        ...(i.carries_item_id != null ? { leg: { carries: String(i.carries_item_id), distanceKm: String(Number(i.distance_km)) } } : {}),
       })
       const operations: Operation[] = ops.map((o) => ({
         id: `o${o.operation_id}`, seq: Number(o.seq), name: o.operation_name,

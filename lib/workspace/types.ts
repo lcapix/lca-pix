@@ -69,6 +69,16 @@ export interface SiteShare {
   /** R2: what the products' steps carry of those bills; the share is of the rest. Absent on a run before R2. */
   carriedCost?: string
   carriedKg?: string
+  /** R5a: the spend a person placed at the site's rest that joined the shared cost (overhead, not energy). */
+  spendCost?: string
+  /**
+   * R5a: what the rest's cost and carbon were shared by, the product's quantity of each and the place's total (its
+   * working); absent when both were shared by units made.
+   */
+  keys?: {
+    cost: { kind: 'made' | 'machine_h' | 'kWh'; quantity: string | null; total: string | null; unit: string | null }
+    carbon: { kind: 'made' | 'machine_h' | 'kWh'; quantity: string | null; total: string | null; unit: string | null }
+  }
 }
 
 export interface Product {
@@ -111,7 +121,7 @@ export interface Workspace {
    * The site. record and emissions come from Books each load (lib/workspace/site-books.ts: the year's utility bills and V2's
    * emission run); itac is the ITAC record kept as evidence with its reading (plant facts, recommendations), when there is one.
    */
-  site: { itac?: ItacRecord; itacFile?: string; peers?: Peers; record?: ItacRecord; emissions?: SiteEmissions; year?: number; facilities?: SiteFacility[]; charges?: SiteCharge[]; demand?: SiteDemand | null; records?: SiteRecords; region?: string | null; periodBills?: SiteBill[]; cost?: string; shares?: SharesRun[]; made?: Array<{ name: string; quantity: string; unit: string | null; year: number; row: string | null }> }
+  site: { itac?: ItacRecord; itacFile?: string; peers?: Peers; record?: ItacRecord; emissions?: SiteEmissions; year?: number; facilities?: SiteFacility[]; charges?: SiteCharge[]; demand?: SiteDemand | null; records?: SiteRecords; region?: string | null; periodBills?: SiteBill[]; cost?: string; shares?: SharesRun[]; made?: Array<{ name: string; quantity: string; unit: string | null; year: number; row: string | null }>; /** R5a: per spend file (its id), how many of its lines a person has placed (pool_lines). */ pooled?: Record<string, number> }
   /** Plan statuses set by people, by option id (ITAC recommendations start at their recorded status). */
   /** initiatives: V2's initiative summaries (listInitiatives), loaded each request; status: what people set, by option id. */
   plan: { status: Record<string, PlanStatus>; initiatives?: any[] }

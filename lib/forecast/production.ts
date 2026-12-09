@@ -14,7 +14,7 @@ import type { PoolConnection } from '@/lib/db'
 import { evaluate, ModelError } from '@/lib/model/engine'
 import type { FactorValue, Item, Model, Source } from '@/lib/model/types'
 import { placesOf, carryOf } from '@/lib/plant/carry'
-import { rateLoads, stepLoads } from '@/lib/plant/loads'
+import { rateLoads, stepLoads, stepTimes } from '@/lib/plant/loads'
 import { countsAs, workShares } from '@/lib/workspace/shares'
 import { WorkspaceError } from '@/lib/workspace/files'
 import { productVerdict } from '@/lib/checks/verdict'
@@ -39,7 +39,7 @@ export interface ProductionLoad {
   /** Per one made, unrounded. */
   perOne: string
   /** The driver as set on the map: how much per its basis. */
-  basis: 'hour' | 'piece' | 'year'; perBasis: string | null
+  basis: 'hour' | 'piece' | 'year' | 'batch'; perBasis: string | null
   /** The bills' service it is (electricity, naturalGas); null when no bill meters it. */
   service: string | null
 }
@@ -58,6 +58,11 @@ export interface ProductionProduct {
   loads: ProductionLoad[]
   /** Its rates per one made (money, no impact). */
   rates: Array<{ place: string; label: string; unit: string; perOne: string; costPerOne: string | null }>
+  /**
+   * R5a: per one made, the keys the site's rest is shared by: its hours at places that run machines (routing and setups)
+   * and the kWh its steps take; as the shares run weighs them (lib/workspace/shares.ts).
+   */
+  keyPerOne: { machine_h: string; kWh: string }
   /** Units made in the reporting year, in pieces its figures multiply; null when none are in the records. */
   made: string | null
   /** Units made in a unit its figures cannot multiply (left out, said why). */
@@ -119,7 +124,7 @@ async function plansOf(conn: Conn, orgId: number): Promise<Map<number, PlanRow[]
   return out
 }
 
-export async function loadProduction(conn: Conn, orgId: number, ws: Workspace, rowOf: (p: Product) => number | undefined, asOf: string): Promise<ForecastProduction | undefined> {
+export async function loadProduction(conn: Conn, orgId: number, ws: Workspace, rowOf: (p: Product) => number | undefined, asOf: string, partRowOf?: (p: Product, itemId: string) => number | undefined): Promise<ForecastProduction | undefined> {
   const places = placesOf(ws.products)
   // A plant with no drivers on its map carries nothing: its forecast stays from the bills.
   if (!Object.values(places).some((x) => x.drivers.length)) return undefined
@@ -140,6 +145,7 @@ export async function loadProduction(conn: Conn, orgId: number, ws: Workspace, r
     const recipe = model.items[p.itemId]?.recipeId ? model.recipes[model.items[p.itemId].recipeId!] : undefined
     const unit = recipe?.unit ?? 'piece'
     let own: ProductionProduct['own'] = null, costCovers: string | null = null, why: string | null = null, loads: ProductionLoad[] = [], rates: ProductionProduct['rates'] = []
+    let keyPerOne: ProductionProduct['keyPerOne'] = { machine_h: '0', kWh: '0' }
     try {
       const res = evaluate(model, p.itemId, { asOf })
       own = { cost: res.cost, kg: res.kg }
@@ -149,6 +155,10 @@ export async function loadProduction(conn: Conn, orgId: number, ws: Workspace, r
         return { placeId: l.placeId, place: model.places?.[l.placeId]?.name ?? l.placeId, driverId: l.driverId, label: l.label, item: l.item, unit: l.unit, perOne: l.perOne.toFixed(), basis: d?.basis ?? 'hour', perBasis: d?.quantity ?? null, service: l.service }
       })
       rates = rateLoads(model, res).map((r) => ({ place: model.places?.[r.placeId]?.name ?? r.placeId, label: r.label, unit: r.unit, perOne: r.perOne.toFixed(), costPerOne: r.costPerOne?.toFixed() ?? null }))
+      keyPerOne = {
+        machine_h: stepTimes(model, res).filter((t) => t.powered).reduce((a, t) => a.plus(t.perOne), new Decimal(0)).toFixed(),
+        kWh: loads.filter((l) => l.service === 'electricity' && l.unit.toLowerCase() === 'kwh').reduce((a, l) => a.plus(l.perOne), new Decimal(0)).toFixed(),
+      }
     } catch (e) {
       if (!(e instanceof ModelError)) throw e
       why = e.message
@@ -168,14 +178,14 @@ export async function loadProduction(conn: Conn, orgId: number, ws: Workspace, r
         if (of <= MONTHLY_DAYS) short = true
       } else madeIn.add(j.unit == null ? 'no unit' : String(j.unit))
     }
-    products.push({ id: p.id, name: p.name, row, unit, own, costCovers, why, loads, rates, made: made?.toFixed() ?? null, madeIn: [...madeIn], plans: plans.get(row) ?? [], byMonth: byMonth?.map((x) => x.toFixed()) ?? null, shape: byMonth ? (short ? 'dates' : 'days') : null })
+    products.push({ id: p.id, name: p.name, row, unit, own, costCovers, why, loads, rates, keyPerOne, made: made?.toFixed() ?? null, madeIn: [...madeIn], plans: plans.get(row) ?? [], byMonth: byMonth?.map((x) => x.toFixed()) ?? null, shape: byMonth ? (short ? 'dates' : 'days') : null })
   }
   const others = jobs.filter((j) => j.item_id == null || !rows.has(Number(j.item_id))).map((j) => ({ name: String(j.made_name), quantity: D(j.quantity).toFixed(), unit: j.unit == null ? null : String(j.unit) }))
 
   // The reporting year's bills and what the steps carried of them, as the shares run works them (the site's places
   // added up: a plant with sub-meters shares each meter's base load on its own when Stage 4 gives it line depth).
   const carriers = new Map<string, ProductionCarrier>()
-  const carry = year == null ? undefined : carryOf(ws.products, rowOf, asOf)
+  const carry = year == null ? undefined : carryOf(ws.products, rowOf, asOf, partRowOf)
   const worked = year == null ? null : await workShares(conn, orgId, year, carry)
   for (const pool of worked ?? []) {
     for (const m of pool.services) {

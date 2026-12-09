@@ -25,9 +25,9 @@ import { ocrPdf } from '@/lib/services/client'
 import { readSpecRecords, specRecords } from './specs'
 import { emptiesSaid, parseOData, readSapDocument, SAP_ENTITIES, sapDocument } from '@/lib/connectors/sap/odata'
 import { pactFootprints, readPact } from '@/lib/connectors/pact'
-import { isOdooFormat, proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
+import { isOdooFormat, isOdooJournal, proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
 import {
-  readBillLog, readItems, readOdooBoms, readOperations, readOrder, readOrders, readPartsList, readProduction, readRecommendations, readTimeLogs, readWorkCentres,
+  readBillLog, readItems, readOdooBoms, readOperations, readOrder, readOrders, readAssets, readPartsList, readPayroll, readProduction, readRecommendations, readSpend, readTimeLogs, readWorkCentres,
   type Flag, type Line, type Question, type Read,
 } from './read'
 
@@ -374,6 +374,9 @@ function readTable(t: Table, kind: Kind, roles: Record<string, Proposal<string>>
   if (kind === 'work_center_time') return readTimeLogs(t, roles, file)
   if (kind === 'utility_bill') return readBillLog(t, roles, file)
   if (kind === 'production_log') return readProduction(t, roles, file)
+  if (kind === 'spend_by_account') return readSpend(t, roles, file)
+  if (kind === 'payroll_summary') return readPayroll(t, roles, file)
+  if (kind === 'asset_list') return readAssets(t, roles, file)
   if (kind === 'recommendations') return readRecommendations(t, roles, file)
   return { lines: [], totals: {}, values: {}, questions: [], flags: [] }
 }
@@ -502,7 +505,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
     } else {
       kind = proposeKind(t, profiles)
       roles = proposeRoles(t, profiles, kind.value === 'unknown' ? 'bom' : kind.value)
-      if (kind.sure && isOdooFormat(t)) {
+      if (kind.sure && (isOdooFormat(t) || isOdooJournal(t))) {
         // Odoo's own export: its field names are fixed by Odoo, so it is a trusted format, stated as read.
         layout = `${kind.value}:${layoutKey(t.headers)}`
         read = readTable(t, kind.value, roles, file)

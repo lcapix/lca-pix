@@ -76,6 +76,7 @@ export function fileState(f: WsFile): 'needs you' | 'stated' | 'nothing read' {
 export type FileStage = 'received' | 'needs you' | 'ready' | 'in the numbers' | 'refused'
 const BUILT_FROM = ['bom', 'routing', 'work_centers', 'item_master', 'distributor_order']
 const ATTACHED = ['epd', 'supplier_pcf', 'sds', 'spec_sheet']
+const SPEND = ['spend_by_account', 'payroll_summary', 'asset_list']
 export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: string } {
   const log = !!f.result.read.values.bill_log || (f.result.kind.value === 'utility_bill' && f.result.asked.some((q) => q.code === 'confirm_columns'))
   const state = fileState(f)
@@ -103,6 +104,12 @@ export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: s
   if (state === 'nothing read') return { stage: 'received', said: `kept; nothing read from it${f.result.kind.value === 'unknown' ? ' (no rule recognised it)' : ''}` }
   const kind = String(f.result.kind.value)
   if (kind === 'production_orders' || kind === 'work_center_time') return { stage: 'in the numbers', said: 'in Ties and the coverage by month' }
+  // R5a: a spend file is read only (D-8): its lines are placed on the Plant map (a place's pool, the site's rest, ...).
+  if (SPEND.includes(kind)) {
+    const placed = ws.site.pooled?.[f.id] ?? 0, all = lineCount(f)
+    if (all && placed >= all) return { stage: 'in the numbers', said: 'every line placed on the Plant map: pools, the site\'s rest, the bills, the parts or outside' }
+    return { stage: 'ready', said: `${placed} of ${all} line${all === 1 ? '' : 's'} placed: place ${placed ? 'the rest' : 'them'} on the Plant map (Pools)` }
+  }
   // LNK-2: a production log's rows are what the site made; products built from it get the site's energy by them.
   if (kind === 'production_log') return { stage: 'in the numbers', said: ws.products.some((p) => p.siteShare) ? "what the site made: its products carry their share of the site's energy" : "what the site made: build its products on Products to give them their share of the site's energy" }
   if (BUILT_FROM.includes(kind)) return { stage: 'ready', said: 'build products from it on Products' }
@@ -129,6 +136,8 @@ export function fileUsers(ws: Workspace, f: WsFile, names?: Map<string, string>)
   if (kind === 'workbook') return [...new Set(ws.files.filter((t) => t.name.startsWith(`${f.name} › `)).flatMap((t) => fileUsers(ws, t, names)))]
   // Bills posted are on Site (Records said so for the file itself; a workbook's tab now says it too).
   if (posted && !built.length && (kind === 'utility_bill' || f.result.read.values.bill_log)) return ['Site']
+  // R5a: a spend file with lines placed is used by the Plant map (its pools and the site's rest).
+  if (SPEND.includes(kind)) return ws.site.pooled?.[f.id] ? ['Plant map'] : built
   if (kind !== 'production_log' || fileState(f) !== 'stated') return built
   // The year's production as loaded (each job's product and the file row it came from): a list request loads no file's
   // lines, so the log's own rows are not read here.

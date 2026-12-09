@@ -351,30 +351,50 @@ export function stepHours(op: Operation, items?: Model['items']): Dec | null | u
   return 'problem' in h ? null : h.value
 }
 
-const BASIS_WORDS: Record<PlaceDriver['basis'], string> = { hour: 'per hour there', piece: 'per one made', year: 'per year' }
+const BASIS_WORDS: Record<PlaceDriver['basis'], string> = { hour: 'per hour there', piece: 'per one made', year: 'per year', batch: 'per run' }
 
 type PlaceLine =
   | { ask: string; why: string; label: string }
-  | { driver: PlaceDriver; per: Dec; input: Input | null; said: string; from: NonNullable<InputResult['fromPlace']> }
+  | { driver: PlaceDriver; per: Dec; input: Input | null; said: string; from: NonNullable<InputResult['fromPlace']>; label?: string; key?: string }
 
 /**
  * R2: what a step's place gives it, per the recipe's base quantity. A resource becomes an input of its Library item
  * (priced and factored by it as any other); a rate is money along the step's time. Per-hour drivers wait on the step's
  * time (one question); per-year drivers are the place's standing load, carried by no product.
  */
-export function placeLines(place: Place, op: Operation, base: Dec, hours: Dec | null | undefined): PlaceLine[] {
+export function placeLines(place: Place, op: Operation, base: Dec, hours: Dec | null | undefined, runs?: Dec | null, stepRates: PlaceDriver[] = []): PlaceLine[] {
   const out: PlaceLine[] = []
   const hourly = place.drivers.filter((d) => d.basis === 'hour')
   if (hourly.length && hours == null) {
     out.push({ ask: `time:${op.id}`, label: `Time at ${place.name}`, why: `the step states no time, so ${place.name}'s ${hourly.length === 1 ? 'driver' : `${hourly.length} drivers`} per hour (${hourly.map((d) => d.label).join(', ')}) wait on it` })
   }
+  // R5a: drivers per run wait on the runs: the production records' orders for this product in the year.
+  const perRun = place.drivers.filter((d) => d.basis === 'batch')
+  if (perRun.length && runs == null) {
+    out.push({ ask: `runs:${op.id}`, label: `Runs at ${place.name}`, why: `the production records give no runs (orders) of this product in the year, so ${place.name}'s ${perRun.length === 1 ? 'driver' : `${perRun.length} drivers`} per run (${perRun.map((d) => d.label).join(', ')}) wait on them` })
+  }
   for (const d of place.drivers) {
     if (d.basis === 'year') continue
-    const per = d.basis === 'hour' ? hours : base
+    if (d.basis === 'batch' && runs == null) continue
+    // R5a: a setup's time, priced at each of the place's hourly rates (and so capacity used); with none, at the step's
+    // own rate from its record (an ERP's work centre cost per hour, as Odoo prices its own setups); no rate, no price yet.
+    if (d.minutes != null) {
+      const setupH = runs!.times(new D(d.minutes)).div(60)
+      const placeRates = hourly.filter((r) => r.amount != null)
+      const rates = placeRates.length ? placeRates : stepRates
+      if (!rates.length) out.push({ ask: `setup:${op.id}@${d.id}`, label: `${d.label} at ${place.name}`, why: `a setup is priced at the place's hourly rates, and ${place.name} has none yet: give it a rate, or a pool and its capacity` })
+      for (const r of rates) {
+        const from = { placeId: place.id, place: place.name, driverId: r.id, basis: 'hour' as const, per: r.amount!, unit: 'h', setup: { driverId: d.id, label: d.label, hoursPerOne: setupH.div(base).toFixed() } }
+        const said = `${place.name}, ${d.label} ${d.minutes} min per run x ${fmt(runs!.div(base), 8)} runs per one made, at ${r.label} $${r.amount} per hour`
+        out.push({ driver: r, per: setupH, input: null, said, from, label: `${d.label} (${r.label})`, key: `${d.id}~${r.id}` })
+      }
+      continue
+    }
+    const per = d.basis === 'hour' ? hours : d.basis === 'batch' ? runs! : base
     if (per == null) continue
-    const unit = d.basis === 'hour' ? 'h' : 'one made'
+    const unit = d.basis === 'hour' ? 'h' : d.basis === 'batch' ? 'run' : 'one made'
     const from = { placeId: place.id, place: place.name, driverId: d.id, basis: d.basis, per: d.item ? d.quantity! : d.amount!, unit: d.item ? d.unit! : unit }
-    const said = `${place.name}, ${d.item ? `${d.quantity} ${d.unit}` : `$${d.amount}`} ${BASIS_WORDS[d.basis]}${d.basis === 'hour' ? ` x ${fmt(per.div(base), 6)} h per one made` : ''}`
+    const said = `${place.name}, ${d.item ? `${d.quantity} ${d.unit}` : `$${d.amount}`} ${BASIS_WORDS[d.basis]}${d.basis === 'hour' ? ` x ${fmt(per.div(base), 6)} h per one made` : d.basis === 'batch' ? ` x ${fmt(per.div(base), 8)} runs per one made` : ''}`
     if (d.item) {
       out.push({ driver: d, per, said, from, input: { id: `${op.id}@${d.id}`, itemId: d.item.id, label: d.label, kind: 'driver', quantity: per.times(new D(d.quantity!)).toFixed(), unit: d.unit!, source: d.source } })
     } else out.push({ driver: d, per, said, from: { ...from, unit }, input: null })
@@ -385,6 +405,9 @@ export function placeLines(place: Place, op: Operation, base: Dec, hours: Dec | 
 function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string[]): ProductResult {
   if (path.includes(recipe.id)) throw new ModelError(`recipe ${recipe.id} makes itself (${[...path, recipe.id].join(' > ')})`)
   const base = new D(recipe.baseQuantity)
+  // R5a: runs per base quantity, from the production records' runs and units of this product in the year (none: unknown).
+  const batch = model.batches?.[recipe.itemId]
+  const runsPerBase = batch && new D(batch.units).gt(0) && new D(batch.runs).gt(0) ? new D(batch.runs).div(batch.units).times(base) : null
 
   const evalInput = (input: Input, operationId: string, own?: Item): { res: InputResult; c: Contribution } => {
     const c: Contribution = { cost: null, kg: null, byRule: {}, byCategory: {}, mass: null, questions: [], impacts: null, carbonOnly: [] }
@@ -404,6 +427,31 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
         res.trace = `${input.label}: ${fmt(new D(input.quantity).div(base), 6)} ${input.unit} per one made (${input.source.label})`
       }
       return { res, c }
+    }
+    // R5a: a transport leg's tonne-km, worked from the part it carries: that part's kg per base quantity x km / 1000.
+    let legSaid: string | null = null
+    if (input.leg) {
+      const carried = [...recipe.operations.flatMap((o) => o.inputs), ...recipe.unallocated].filter((x) => x.itemId === input.leg!.carries && !x.leg && x.kind === 'component')
+      const part = model.items[input.leg.carries]
+      let kgPerBase: Dec | null = carried.length ? ZERO : null
+      let problem: string | null = carried.length ? null : `the part it carries (${part?.name ?? input.leg.carries}) is not in this recipe`
+      for (const x of carried) {
+        if (x.quantity == null || kgPerBase == null) { kgPerBase = null; problem ??= `${x.label} has no quantity yet`; continue }
+        const m = convert(new D(x.quantity), x.unit, 'kg', part)
+        if ('problem' in m) { kgPerBase = null; problem = `${x.label} in kg: ${m.problem}`; continue }
+        kgPerBase = kgPerBase.plus(m.value)
+      }
+      if (kgPerBase == null) {
+        const res: InputResult = {
+          inputId: input.id, itemId: input.itemId, label: input.label, kind: input.kind, operationId, quantity: null, unit: 'tkm', cost: null, kg: null, massKg: null,
+          price: null, factor: null, notCounted: [`tonne-km not worked out: ${problem}`], questions: [`leg:${input.id}`], trace: `${input.label}: ${problem}`,
+        }
+        c.questions.push(`leg:${input.id}`)
+        return { res, c }
+      }
+      const tkm = kgPerBase.times(input.leg.distanceKm).div(1000)
+      legSaid = `carries ${fmt(kgPerBase.div(base), 6)} kg of ${part?.name ?? input.leg.carries} per one made ${input.leg.distanceKm} km = ${fmt(tkm.div(base), 8)} t*km`
+      input = { ...input, quantity: tkm.toFixed(), unit: 'tkm' }
     }
     // A place's resource brings its own Library item (R2); every other input names one of the model's.
     const item = own ?? model.items[input.itemId]
@@ -518,6 +566,7 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
     res.kg = c.kg == null ? null : fmt(c.kg)
     if (c.impacts) res.impacts = Object.fromEntries(Object.entries(c.impacts).map(([k, v]) => [k, sig(v!)]))
     res.massKg = c.mass == null ? null : fmt(c.mass)
+    if (legSaid) parts.unshift(legSaid)
     res.trace = `${input.label}: ${parts.join('; ') || 'nothing counted'}`
     return { res, c }
   }
@@ -555,7 +604,18 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
       const place = op.placeId ? model.places?.[op.placeId] : undefined
       const hours = stepHours(op, model.items)
       if (place) {
-        for (const line of placeLines(place, op, base, hours)) {
+        // R5a: the step's own time rates from its record (an ERP work centre's cost per hour), for a setup at a place
+        // with no rate of its own: per hour, in dollars, as the item's price says on the day.
+        const stepRates: PlaceDriver[] = []
+        for (const i of op.inputs) {
+          const it = i.kind === 'driver' && unitFamily(i.unit) === 'time' ? model.items[i.itemId] : undefined
+          const price = it && it.category === 'labour' ? priceOf(it, asOf) : null
+          if (!it || !price || unitFamily(price.perUnit) !== 'time') continue
+          const perH = convertQuantity(1, 'h', price.perUnit)
+          if (perH == null) continue
+          stepRates.push({ id: `step-${i.id}`, basis: 'hour', label: `${it.name}, the step's rate`, amount: new D(price.value).times(perH.quantity).toFixed(), currency: 'USD', source: price.source })
+        }
+        for (const line of placeLines(place, op, base, hours, runsPerBase, stepRates)) {
           if ('ask' in line) {
             const res: InputResult = {
               inputId: `${op.id}@time`, itemId: '', label: line.label, kind: 'time', operationId: op.id, quantity: null, unit: 'h', cost: null, kg: null,
@@ -572,7 +632,7 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
             const money = line.per.times(new D(line.driver.amount!)).div(base)
             const usd = (line.driver.currency ?? 'USD') === 'USD'
             const res: InputResult = {
-              inputId: `${op.id}@${line.driver.id}`, itemId: '', label: line.driver.label, kind: 'rate', operationId: op.id, quantity: fmt(line.per.div(base)),
+              inputId: `${op.id}@${line.key ?? line.driver.id}`, itemId: '', label: line.label ?? line.driver.label, kind: 'rate', operationId: op.id, quantity: fmt(line.per.div(base)),
               unit: line.from.unit, cost: usd ? fmt(money) : null, kg: '0', massKg: null,
               price: { value: line.driver.amount!, perUnit: line.from.unit, source: line.driver.source }, factor: null,
               notCounted: usd ? [] : [`a rate in ${line.driver.currency}: this model counts dollars`], questions: [], fromPlace: line.from,

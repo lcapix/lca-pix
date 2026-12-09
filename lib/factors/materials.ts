@@ -163,10 +163,13 @@ export const factorOfPick = (key: PickKey): FactorValue => factorOfDataset(PICKE
 
 /**
  * The unit a catalogue dataset is an item's factor per: its own (kg, m3, MJ, m2, m, h), "Item(s)" as a piece. A transport
- * dataset (t*km, p*km) is per a distance carried, not per anything an item is bought in: null, said by the caller.
+ * dataset per a distance people travel (p*km) is not per anything an item is bought in: null, said by the caller. A
+ * freight dataset (t*km) is the unit a transport leg is counted in (R5a).
  */
 export function factorUnit(unit: string): string | null {
   if (/^items?\(s\)$|^items?$/i.test(unit.trim())) return 'piece'
+  // R5a: a part carried a distance is a transport leg (t*km); a distance people travel (p*km) is still out of scope.
+  if (/^t\s*\*\s*km$/i.test(unit.trim())) return 't*km'
   if (/\*\s*km$/i.test(unit.trim())) return null
   return unit.trim()
 }

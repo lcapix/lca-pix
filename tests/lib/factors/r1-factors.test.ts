@@ -68,7 +68,8 @@ describe('a USLCI dataset as a factor', () => {
     expect([s.rule, s.value, s.source.label]).toEqual(['proxy', PICKED.al_ingot_mix.carbon, expect.stringMatching(/^stand-in: USLCI: /)])
   })
   it("a catalogue unit as an item's unit: Item(s) is a piece; a distance carried (t*km, p*km) is no item's unit", () => {
-    expect(['kg', 'm3', 'Item(s)', 't*km', 'p*km'].map(factorUnit)).toEqual(['kg', 'm3', 'piece', null, null])
+    // R5a: a transport dataset (t*km) may sit on an item a transport leg uses; people travelling (p*km) may not.
+    expect(['kg', 'm3', 'Item(s)', 't*km', 'p*km'].map(factorUnit)).toEqual(['kg', 'm3', 'piece', 't*km', null])
   })
 })
 

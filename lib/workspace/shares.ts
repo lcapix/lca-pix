@@ -35,7 +35,7 @@ import { factors, inFactorUnit } from '@/lib/carbon/emissions'
 import { money } from '@/lib/exact-money'
 import { isPiece } from '@/lib/model/engine'
 import type { FactorValue, PlaceDriver } from '@/lib/model/types'
-import { carriedOf, ratesCarriedOf, standingOf, type Carried, type RateCarried, type RateLoad, type StepLoad } from '@/lib/plant/loads'
+import { carriedOf, ratesCarriedOf, standingOf, type Carried, type RateCarried, type RateLoad, type StepLoad, type StepTime } from '@/lib/plant/loads'
 
 type Conn = PoolConnection
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -75,7 +75,16 @@ export interface SplitLine {
   keyUnit: string | null
   cost: Decimal
   kg: Decimal
+  /** R5a: the key the line was shared by ('made' when absent): machine_h for the rest's cost, kWh for its carbon. */
+  keyKind?: RestKey
+  /** R5a: the side it shares when the keys differ (cost or carbon); none when one key shares both. */
+  side?: 'cost' | 'carbon'
 }
+
+/** R5a: the keys the site's rest is shared by: cost by machine hours (default), carbon by kWh (default), or both by units made. */
+export type RestKey = 'made' | 'machine_h' | 'kWh'
+export const REST_KEY_WORDS: Record<RestKey, string> = { made: 'units made', machine_h: 'machine hours', kWh: 'kWh' }
+export const DEFAULT_KEYS: { cost: RestKey; carbon: RestKey } = { cost: 'machine_h', carbon: 'kWh' }
 
 /**
  * A whole (cost, kg) shared by a key: each part by its key quantity, and what the key does not explain (rest) as the
@@ -142,7 +151,18 @@ export interface SharesRun {
   carriedCost: string | null; carriedKg: string | null
   /** The place's kg exact (unrounded), when the books still give the run's figure: what screens add and round once. */
   exactKg?: string
-  lines: Array<{ name: string | null; itemId: number | null; reason: string | null; keyQuantity: string | null; keyUnit: string | null; cost: string; kg: string; exactKg?: string }>
+  lines: Array<{
+    name: string | null; itemId: number | null; reason: string | null; keyQuantity: string | null; keyUnit: string | null; cost: string; kg: string; exactKg?: string
+    /** R5a: what the cost and the carbon were shared by, with the line's quantity of each (its working). */
+    costKey?: { kind: RestKey; quantity: string | null; unit: string | null }
+    kgKey?: { kind: RestKey; quantity: string | null; unit: string | null }
+  }>
+  /** R5a: the spend a person placed at the site's rest that joined the shared cost (the lines less the bills' rest). */
+  spendCost?: string
+  /** R5a: the keys' totals at the place, so a screen shows each share as its part of them. */
+  keys?: { cost: { kind: RestKey; total: string | null; unit: string | null }; carbon: { kind: RestKey; total: string | null; unit: string | null } }
+  /** R5a: the rows as stored (one per product per key), for the run's change check. */
+  raw?: Array<{ name: string | null; itemId: number | null; reason: string | null; keyQuantity: string | null; keyUnit: string | null; cost: string; kg: string; keyKind: RestKey }>
 }
 
 /**
@@ -190,7 +210,8 @@ export function withExact(runs: SharesRun[], worked: Awaited<ReturnType<typeof w
   return runs.map((r) => {
     const w = worked.find((x) => x.place === r.place)
     if (!w || !D(r.billsKg).eq(w.kg) || !D(r.carriedKg ?? 0).eq(w.carriedKg)) return r
-    const weights = r.lines.map((l) => D(l.keyQuantity ?? 0))
+    // R5a: the carbon's own key (kWh) when it has one, else units made.
+    const weights = r.lines.map((l) => D((l.kgKey ? l.kgKey.quantity : l.keyQuantity) ?? 0))
     const total = weights.reduce((a, x) => a.plus(x), D(0))
     // What is shared is the bills less what the steps carry, exact.
     const shared = w.exactKg.minus(w.exactCarriedKg)
@@ -204,7 +225,7 @@ export function withExact(runs: SharesRun[], worked: Awaited<ReturnType<typeof w
 /** R2: what the steps carry, given by the caller from the workspace (lib/plant/carry.ts); none: nothing is carried. */
 export interface CarryInput {
   /** Per product, by its item's row id: its name, the unit its recipe makes, and its steps' loads per one made. */
-  loads: Map<number, { name: string; unit: string | null; loads: StepLoad[]; rates?: RateLoad[] }>
+  loads: Map<number, { name: string; unit: string | null; loads: StepLoad[]; rates?: RateLoad[]; hours?: StepTime[] }>
   /** Each place's per-year drivers (its standing load), by place id. */
   standing: Map<number, PlaceDriver[]>
   grid?: FactorValue
@@ -303,6 +324,12 @@ export async function workShares(conn: Conn, orgId: number, year: number, carry?
 
   // R2: what the steps carry, at the place whose bills meter it (poolOf).
   const carried = new Map<number, { steps: Carried[]; standing: Carried[]; rates: RateCarried[]; notes: string[] }>()
+  // R5a: the keys' quantities per place and product (by its item's row id).
+  const keyed = new Map<number, Map<number, { machine_h: Decimal; kWh: Decimal }>>()
+  const weigh = (place: number, row: number) => {
+    const m = keyed.get(place) ?? keyed.set(place, new Map()).get(place)!
+    return m.get(row) ?? m.set(row, { machine_h: D(0), kWh: D(0) }).get(row)!
+  }
   if (carry) {
     const at = (place: number) => carried.get(place) ?? carried.set(place, { steps: [], standing: [], rates: [], notes: [] }).get(place)!
     // Units made in the year, per product, in a unit its per-one figures multiply.
@@ -331,6 +358,20 @@ export async function workShares(conn: Conn, orgId: number, year: number, carry?
       }
     }
     for (const [place, list] of byPool) at(place).steps.push(...carriedOf(list, carry.grid, carry.asOf))
+    // R5a: each product's machine hours (its steps' time and setups at powered places) and kWh (the electricity its steps
+    // carry) in the year, at the place whose bills they sit under: the keys the rest is shared by.
+    for (const [row, p] of carry.loads) {
+      const n = units.get(row)
+      if (n == null) continue
+      for (const t of p.hours ?? []) {
+        const place = t.powered ? poolOf(Number(t.placeId)) : null
+        if (place != null) weigh(place, row).machine_h = weigh(place, row).machine_h.plus(n.times(t.perOne))
+      }
+      for (const l of p.loads) {
+        const place = l.service === 'electricity' && l.unit.toLowerCase() === 'kwh' ? poolOf(Number(l.placeId)) : null
+        if (place != null) weigh(place, row).kWh = weigh(place, row).kWh.plus(n.times(l.perOne))
+      }
+    }
     // The rates the steps take, over the same units made: each place's work in the year, shown with the place whose
     // bills it sits under, never set against them and never shared (the shares below read only the resources).
     const rateRows = new Map<number, Array<{ name: string; rates: RateLoad[]; units: Decimal | null }>>()
@@ -351,6 +392,12 @@ export async function workShares(conn: Conn, orgId: number, year: number, carry?
     for (const place of carried.keys()) if (!pools.has(place)) pool(place, kind.get(place)!.facility)
   }
 
+  // R5a: spend a person placed at the site's rest (pool_lines), in the year or with no period, joins the site's pool.
+  const spend = await restSpend(conn, orgId, from, to)
+  const sitePlace = site.size === 1 ? [...site.values()][0].id : null
+  if (sitePlace != null && spend.amount.gt(0) && !pools.has(sitePlace)) pool(sitePlace, kind.get(sitePlace)!.facility)
+  const keys = await restKeys(conn, orgId)
+
   return [...pools.entries()].map(([place, p]) => {
     const name = kind.get(place)?.name ?? 'the site'
     const cost = p.cost.toDecimalPlaces(2, Decimal.ROUND_HALF_UP), kg = p.kg.toDecimalPlaces(3, Decimal.ROUND_HALF_UP)
@@ -362,15 +409,128 @@ export async function workShares(conn: Conn, orgId: number, year: number, carry?
     const carriedKg = exactCarriedKg.toDecimalPlaces(3, Decimal.ROUND_HALF_UP)
     const rest = { cost: cost.minus(carriedCost), kg: kg.minus(carriedKg) }
     const over = rest.cost.isNegative() || rest.kg.isNegative()
-    const lines: SplitLine[] = over
-      ? [{ name: null, itemId: null, reason: `the steps carry more of ${name}'s bills in ${year} than the bills hold, so nothing is shared: check the drivers on the map`, keyQuantity: null, keyUnit: null, cost: rest.cost, kg: rest.kg }]
-      : splitMade(name, year, rest, p.made)
+    // R5a: the rest's spend (overhead a person placed at the site's rest) joins the cost shared, never the carbon.
+    const spendCost = place === sitePlace ? spend.amount : D(0)
+    if (spendCost.gt(0) && spend.undated) c.notes.push(`${spend.undated} of the spend lines placed at the site's rest give no period, so they are counted in ${year}`)
+    const want = keys.get(place) ?? DEFAULT_KEYS
+    const split = over
+      ? { lines: [{ name: null, itemId: null, reason: `the steps carry more of ${name}'s bills in ${year} than the bills hold, so nothing is shared: check the drivers on the map`, keyQuantity: null, keyUnit: null, cost: rest.cost.plus(spendCost), kg: rest.kg }] as SplitLine[], keys: { cost: { kind: 'made' as RestKey, total: null, unit: null }, carbon: { kind: 'made' as RestKey, total: null, unit: null } }, want, notes: [] }
+      : splitRest(name, year, { cost: rest.cost.plus(spendCost), kg: rest.kg }, p.made, keyed.get(place) ?? new Map(), want)
+    c.notes.push(...split.notes)
     return {
-      place, placeName: name, facility: p.facility, cost, kg, exactKg: p.kg, lines,
+      place, placeName: name, facility: p.facility, cost, kg, exactKg: p.kg, lines: split.lines, keys: split.keys, want: split.want, spendCost,
       carriedCost, carriedKg, exactCarriedKg,
       services: [...p.services.values()], carried: c.steps, standing: c.standing, rates: c.rates, notes: c.notes,
     }
   })
+}
+
+/**
+ * R5a: the rest of a place's bills (and the spend placed at the site's rest) shared by its keys: cost by machine hours,
+ * carbon by kWh, each as a person chose (allocation_rules). A key no product made there has any of falls back to units
+ * made, and says so. Both keys units made: the made key's rules, one line per product (as before R5a). Else one line
+ * per product per key (cost on the cost key's lines, carbon on the carbon key's), and a remainder for each.
+ */
+export function splitRest(
+  place: string, year: number, rest: { cost: Decimal; kg: Decimal }, made: Made[],
+  weights: Map<number, { machine_h: Decimal; kWh: Decimal }>, want: { cost: RestKey; carbon: RestKey },
+): { lines: SplitLine[]; keys: NonNullable<SharesRun['keys']>; want: { cost: RestKey; carbon: RestKey }; notes: string[] } {
+  const notes: string[] = []
+  const products = new Map<string, { name: string; itemId: number | null }>()
+  for (const m of made) if (!products.has(m.name.toLowerCase())) products.set(m.name.toLowerCase(), { name: m.name, itemId: m.itemId })
+  const of = (k: RestKey) => [...products.values()].map((p) => ({ ...p, quantity: k === 'made' || p.itemId == null ? D(0) : weights.get(p.itemId)?.[k] ?? D(0) }))
+  const resolve = (k: RestKey, side: 'cost' | 'carbon'): RestKey => {
+    if (k === 'made') return k
+    if (of(k).some((p) => p.quantity.gt(0))) return k
+    notes.push(k === 'machine_h'
+      ? `no product made at ${place} in ${year} has machine hours in the records (a step's time at a place that draws energy by the hour), so the rest's ${side} is shared by units made`
+      : `no product made at ${place} in ${year} has kWh at its steps in the records, so the rest's ${side} is shared by units made`)
+    return 'made'
+  }
+  const costKey = resolve(want.cost, 'cost'), kgKey = resolve(want.carbon, 'carbon')
+  const unitOf = (k: RestKey) => (k === 'machine_h' ? 'h' : k === 'kWh' ? 'kWh' : null)
+  const total = (k: RestKey) => (k === 'made' ? null : of(k).reduce((a, p) => a.plus(p.quantity), D(0)).toFixed())
+  const keys = { cost: { kind: costKey, total: total(costKey), unit: unitOf(costKey) }, carbon: { kind: kgKey, total: total(kgKey), unit: unitOf(kgKey) } }
+  if (costKey === 'made' && kgKey === 'made') return { lines: splitMade(place, year, rest, made).map((l) => ({ ...l, keyKind: 'made' as RestKey })), keys, want, notes }
+  const side = (k: RestKey, whole: { cost: Decimal; kg: Decimal }, what: 'cost' | 'carbon'): SplitLine[] => {
+    if (k === 'made') return splitMade(place, year, whole, made).map((l) => ({ ...l, keyKind: 'made' as RestKey, side: what }))
+    const parts = of(k).map((p) => ({ name: p.name, itemId: p.itemId, quantity: p.quantity, unit: unitOf(k) }))
+    const words = k === 'machine_h' ? "each product's hours at the places that run machines, from its routing and setups, times units made" : "the electricity each product's steps take, times units made"
+    return splitByKey(whole, parts, { quantity: D(0), reason: `nothing left: the rest of ${place}'s ${what} in ${year} is shared by ${REST_KEY_WORDS[k]} (${words})` }).map((l) => ({ ...l, keyKind: k, side: what }))
+  }
+  return { lines: [...side(costKey, { cost: rest.cost, kg: D(0) }, 'cost'), ...side(kgKey, { cost: D(0), kg: rest.kg }, 'carbon')], keys, want, notes }
+}
+
+/** R5a: the spend placed at the site's rest that falls in a period (or gives none), and how many lines give no period. */
+export async function restSpend(conn: Conn, orgId: number, from: string, to: string): Promise<{ amount: Decimal; undated: number }> {
+  const rows = await q(
+    conn,
+    `SELECT amount::text AS amount, period_start IS NULL AS undated FROM pool_lines
+      WHERE org_id = ? AND placed = 'rest' AND ended_at IS NULL AND (period_start IS NULL OR (period_start <= ?::date AND coalesce(period_end, period_start) >= ?::date))`,
+    [orgId, to, from],
+  )
+  return { amount: rows.reduce((a, r) => a.plus(r.amount), D(0)), undated: rows.filter((r) => r.undated).length }
+}
+
+/**
+ * R5a: the rest's keys a person chose per place (allocation_rules, basis cost or carbon, no receiving centres: Books'
+ * own rules always name one, so Books never runs these).
+ */
+export async function restKeys(conn: Conn, orgId: number): Promise<Map<number, { cost: RestKey; carbon: RestKey }>> {
+  const rows = await q(
+    conn,
+    `SELECT r.from_center_id, r.basis, r.key_kind FROM allocation_rules r
+      WHERE r.org_id = ? AND r.is_active AND r.basis IN ('cost', 'carbon') AND r.from_center_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM allocation_rule_shares s WHERE s.org_id = r.org_id AND s.rule_id = r.rule_id)`,
+    [orgId],
+  )
+  const out = new Map<number, { cost: RestKey; carbon: RestKey }>()
+  for (const r of rows) {
+    const k = String(r.key_kind) as RestKey
+    if (!['made', 'machine_h', 'kWh'].includes(k)) continue
+    const was = out.get(Number(r.from_center_id)) ?? { ...DEFAULT_KEYS }
+    out.set(Number(r.from_center_id), { ...was, [r.basis === 'cost' ? 'cost' : 'carbon']: k })
+  }
+  return out
+}
+
+/** Rest-key rules sit far above any run order a person gives Books' rules, so the two never collide. */
+const REST_RULE_ORDER = 1_000_000
+
+/** R5a: the rule a rest key is kept under (its row, made once and kept), and a person's choice of key (the last stays). */
+async function keyRule(conn: Conn, orgId: number, place: number, name: string, basis: 'cost' | 'carbon', k: RestKey, active: boolean): Promise<number> {
+  const [r] = await q(conn, `SELECT rule_id FROM allocation_rules r WHERE org_id = ? AND basis = ? AND key_kind = ? AND from_center_id = ?
+    AND NOT EXISTS (SELECT 1 FROM allocation_rule_shares s WHERE s.org_id = r.org_id AND s.rule_id = r.rule_id) ORDER BY rule_id DESC LIMIT 1`, [orgId, basis, k, place])
+  if (r) {
+    if (active) await conn.query(`UPDATE allocation_rules SET is_active = true WHERE org_id = ? AND rule_id = ?`, [orgId, r.rule_id])
+    return Number(r.rule_id)
+  }
+  const [n] = await q(conn, `SELECT greatest(coalesce(max(run_order), 0), ?) + 1 AS n FROM allocation_rules WHERE org_id = ? AND basis = ?`, [REST_RULE_ORDER, orgId, basis])
+  const words = k === 'machine_h' ? "machine hours: each product's hours at the places that run machines (routing and setups) times units made, from the production records"
+    : k === 'kWh' ? "kWh: the electricity each product's steps take (the place's drivers) times units made, from the production records"
+    : 'units made at the place in the period, from the production records (jobs)'
+  const [res] = await conn.query(
+    `INSERT INTO allocation_rules (org_id, basis, run_order, rule_name, from_center_id, key_kind, key_source, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [orgId, basis, Number(n.n), `${name}: the rest's ${basis} by ${REST_KEY_WORDS[k]}`.slice(0, 160), place, k, words, active],
+  )
+  return Number((res as any).insertId)
+}
+
+/** R5a: a person chooses the key a place's rest is shared by, for its cost or its carbon; the one before stays, inactive. */
+export async function setRestKey(conn: Conn, orgId: number, place: number, basis: unknown, key: unknown): Promise<void> {
+  const b = String(basis ?? '')
+  const k = String(key ?? '') as RestKey
+  if (b !== 'cost' && b !== 'carbon') throw new Error('A key shares the rest\'s cost or its carbon')
+  if (!['made', 'machine_h', 'kWh'].includes(k)) throw new Error('The rest is shared by machine hours, kWh or units made')
+  const { kind } = await placesOf(conn, orgId)
+  const at = kind.get(place)
+  if (!at) throw new Error('That place is not on the map')
+  await conn.query(
+    `UPDATE allocation_rules r SET is_active = false WHERE r.org_id = ? AND r.basis = ? AND r.from_center_id = ? AND r.is_active
+       AND NOT EXISTS (SELECT 1 FROM allocation_rule_shares s WHERE s.org_id = r.org_id AND s.rule_id = r.rule_id)`,
+    [orgId, b, place],
+  )
+  await keyRule(conn, orgId, place, at.name, b, k, true)
 }
 
 /** The "made" rule of a place: one rule for cost and carbon (S12), made once and kept. */
@@ -399,25 +559,62 @@ export async function latestShares(conn: Conn, orgId: number, year: number): Pro
   if (!runs.length) return []
   const lines = await q(
     conn,
-    `SELECT l.run_id, l.cost_center_id, CASE WHEN c.place_kind = 'site' THEN f.facility_name ELSE c.center_name END AS center_name, l.item_id, l.made_name, l.remainder_reason, l.key_quantity::text AS key_quantity, l.key_unit, l.cost::text AS cost, l.kg_co2e::text AS kg
+    `SELECT l.run_id, l.cost_center_id, CASE WHEN c.place_kind = 'site' THEN f.facility_name ELSE c.center_name END AS center_name, l.item_id, l.made_name, l.remainder_reason, l.key_quantity::text AS key_quantity, l.key_unit, l.cost::text AS cost, l.kg_co2e::text AS kg,
+            l.key_kind, coalesce(a.basis, 'both') AS side
        FROM allocation_run_lines l JOIN cost_centers c ON c.cost_center_id = l.cost_center_id AND c.org_id = l.org_id
        JOIN facilities f ON f.facility_id = c.facility_id AND f.org_id = c.org_id
+       LEFT JOIN allocation_rules a ON a.rule_id = l.rule_id AND a.org_id = l.org_id
       WHERE l.org_id = ? AND l.run_id = ANY(?::integer[]) ORDER BY l.line_id`,
     [orgId, runs.map((r) => Number(r.run_id))],
   )
+  // R5a: units made per product in the year (for a share by another key, its per-unit figure is still per unit made).
+  const made = new Map<number, { quantity: Decimal; units: Set<string> }>()
+  for (const j of await q(conn, `SELECT item_id, quantity::text AS quantity, unit FROM jobs WHERE org_id = ? AND item_id IS NOT NULL AND quantity IS NOT NULL AND opened_on BETWEEN ?::date AND ?::date`, [orgId, `${year}-01-01`, `${year}-12-31`])) {
+    const m = made.get(Number(j.item_id)) ?? made.set(Number(j.item_id), { quantity: D(0), units: new Set() }).get(Number(j.item_id))!
+    m.quantity = m.quantity.plus(j.quantity)
+    m.units.add(j.unit == null ? '' : String(j.unit))
+  }
   return runs.map((r) => {
     const mine = lines.filter((l) => Number(l.run_id) === Number(r.run_id) && Number(l.cost_center_id) === Number(r.cost_center_id))
-    return {
+    const raw = mine.map((l) => ({
+      name: l.made_name ?? null, itemId: l.item_id == null ? null : Number(l.item_id), reason: l.remainder_reason ?? null, keyQuantity: l.key_quantity ?? null, keyUnit: l.key_unit ?? null,
+      cost: String(l.cost), kg: String(l.kg), keyKind: (String(l.key_kind ?? 'made') as RestKey), side: String(l.side) as 'both' | 'cost' | 'carbon',
+    }))
+    const billsCost = String(r.bills_cost), carriedCost = r.carried_cost == null ? null : String(r.carried_cost)
+    const spend = raw.reduce((a, l) => a.plus(l.cost), D(0)).plus(carriedCost ?? 0).minus(billsCost)
+    const base = {
       runId: Number(r.run_id), year, facility: Number(r.facility_id), place: Number(r.cost_center_id), placeName: String(mine[0]?.center_name ?? 'the site'),
-      billsCost: String(r.bills_cost), billsKg: String(r.bills_kg),
-      carriedCost: r.carried_cost == null ? null : String(r.carried_cost), carriedKg: r.carried_kg == null ? null : String(r.carried_kg),
-      lines: mine.map((l) => ({ name: l.made_name ?? null, itemId: l.item_id == null ? null : Number(l.item_id), reason: l.remainder_reason ?? null, keyQuantity: l.key_quantity ?? null, keyUnit: l.key_unit ?? null, cost: String(l.cost), kg: String(l.kg) })),
+      billsCost, billsKg: String(r.bills_kg), carriedCost, carriedKg: r.carried_kg == null ? null : String(r.carried_kg),
+      raw: raw.map(({ side: _s, ...x }) => x), ...(spend.gt(0) ? { spendCost: spend.toFixed(2) } : {}),
     }
+    if (raw.every((l) => l.side === 'both')) {
+      return { ...base, keys: { cost: { kind: 'made' as RestKey, total: null, unit: null }, carbon: { kind: 'made' as RestKey, total: null, unit: null } }, lines: raw.map(({ keyKind: _k, side: _s, ...l }) => l) }
+    }
+    // One line per product (and one remainder): its cost from the cost side, its carbon from the carbon side.
+    const kindOf = (side: 'cost' | 'carbon') => raw.find((l) => l.side === side)?.keyKind ?? 'made'
+    const totalOf = (side: 'cost' | 'carbon') => kindOf(side) === 'made' ? null : raw.filter((l) => l.side === side && l.name != null).reduce((a, l) => a.plus(l.keyQuantity ?? 0), D(0)).toFixed()
+    const unitOf = (side: 'cost' | 'carbon') => kindOf(side) === 'made' ? null : raw.find((l) => l.side === side && l.name != null)?.keyUnit ?? null
+    const merged: SharesRun['lines'] = []
+    for (const l of raw) {
+      const key = l.name == null ? null : `${l.itemId ?? ''}|${l.name.toLowerCase()}`
+      let at = merged.find((m) => (key == null ? m.name == null : m.name != null && `${m.itemId ?? ''}|${m.name.toLowerCase()}` === key))
+      if (!at) {
+        const units = l.itemId == null ? undefined : made.get(l.itemId)
+        const unit = units && units.units.size === 1 ? [...units.units][0] || null : null
+        at = { name: l.name, itemId: l.itemId, reason: null, keyQuantity: l.name == null ? null : units ? units.quantity.toFixed() : null, keyUnit: l.name == null ? null : unit, cost: '0', kg: '0' }
+        merged.push(at)
+      }
+      at.cost = D(at.cost).plus(l.cost).toFixed(2)
+      at.kg = D(at.kg).plus(l.kg).toFixed(3)
+      if (l.reason) at.reason = at.reason ? (at.reason.includes(l.reason) ? at.reason : `${at.reason}; ${l.reason}`) : l.reason
+      if (l.name != null && l.side !== 'both') at[l.side === 'cost' ? 'costKey' : 'kgKey'] = { kind: l.keyKind, quantity: l.keyQuantity, unit: l.keyUnit }
+    }
+    return { ...base, keys: { cost: { kind: kindOf('cost'), total: totalOf('cost'), unit: unitOf('cost') }, carbon: { kind: kindOf('carbon'), total: totalOf('carbon'), unit: unitOf('carbon') } }, lines: merged }
   })
 }
 
-const same = (a: SharesRun['lines'], b: SplitLine[]) =>
-  a.length === b.length && a.every((x, i) => x.name === b[i].name && x.itemId === b[i].itemId && x.reason === b[i].reason && D(x.cost).eq(b[i].cost) && D(x.kg).eq(b[i].kg) && (x.keyUnit ?? null) === (b[i].keyUnit ?? null) && D(x.keyQuantity ?? 0).eq(b[i].keyQuantity ?? 0))
+const same = (a: NonNullable<SharesRun['raw']>, b: SplitLine[]) =>
+  a.length === b.length && a.every((x, i) => x.name === b[i].name && x.itemId === b[i].itemId && x.reason === b[i].reason && D(x.cost).eq(b[i].cost) && D(x.kg).eq(b[i].kg) && (x.keyUnit ?? null) === (b[i].keyUnit ?? null) && D(x.keyQuantity ?? 0).eq(b[i].keyQuantity ?? 0) && x.keyKind === (b[i].keyKind ?? 'made'))
 
 /**
  * Run the shares for every year that has production in the records: link each job to its product by name (a product
@@ -430,6 +627,16 @@ export async function runShares(conn: Conn, orgId: number, userId: number | null
       WHERE j.org_id = ? AND j.item_id IS NULL AND j.made_name IS NOT NULL AND p.org_id = j.org_id AND p.product_name = j.made_name`,
     [orgId],
   )
+  // R5a: a made part (a recipe of its own, inside a product) made in its own orders: linked to its item, so its runs
+  // spread its setups. A name both a product and a made part is the product's (above).
+  await conn.query(
+    `UPDATE jobs j SET item_id = m.item_id
+       FROM (SELECT DISTINCT ON (i.item_name) i.item_id, i.item_name FROM stock_items i
+               JOIN recipes r ON r.item_id = i.item_id AND r.org_id = i.org_id AND r.valid_to IS NULL
+              WHERE i.org_id = ? ORDER BY i.item_name, i.item_id) m
+      WHERE j.org_id = ? AND j.item_id IS NULL AND j.made_name IS NOT NULL AND m.item_name = j.made_name`,
+    [orgId, orgId],
+  )
   const years = (await q(conn, `SELECT DISTINCT extract(year FROM opened_on)::int AS y FROM jobs WHERE org_id = ? AND made_name IS NOT NULL ORDER BY 1`, [orgId])).map((r) => Number(r.y))
   const written: number[] = []
   for (const year of years) {
@@ -439,11 +646,17 @@ export async function runShares(conn: Conn, orgId: number, userId: number | null
     for (const w of worked) {
       const was = before.find((b) => b.place === w.place)
       // A place with no bills in the year has nothing to share: no run (its products carry no share line of zero).
-      if (!was && w.cost.isZero() && w.kg.isZero()) continue
-      if (was && D(was.billsCost).eq(w.cost) && D(was.billsKg).eq(w.kg) && D(was.carriedCost ?? 0).eq(w.carriedCost) && D(was.carriedKg ?? 0).eq(w.carriedKg) && same(was.lines, w.lines)) continue
-      const rule = await madeRule(conn, orgId, w.place, w.placeName)
-      // The shares and the remainder, with what the steps carry, are the bills to the cent and the gram.
-      const tied = w.lines.reduce((a, l) => a.plus(l.cost), D(0)).plus(w.carriedCost).eq(w.cost) && w.lines.reduce((a, l) => a.plus(l.kg), D(0)).plus(w.carriedKg).eq(w.kg)
+      if (!was && w.cost.isZero() && w.kg.isZero() && w.spendCost.isZero()) continue
+      if (was && D(was.billsCost).eq(w.cost) && D(was.billsKg).eq(w.kg) && D(was.carriedCost ?? 0).eq(w.carriedCost) && D(was.carriedKg ?? 0).eq(w.carriedKg) && same(was.raw ?? [], w.lines)) continue
+      // The made key's one rule for cost and carbon; R5a: a rule per side when the rest's keys differ.
+      const rules = new Map<string, number>()
+      const ruleOf = async (l: SplitLine) => {
+        const k = `${l.side ?? 'both'}|${l.keyKind ?? 'made'}`
+        if (!rules.has(k)) rules.set(k, l.side ? await keyRule(conn, orgId, w.place, w.placeName, l.side, l.keyKind ?? 'made', (l.keyKind ?? 'made') === w.want[l.side]) : await madeRule(conn, orgId, w.place, w.placeName))
+        return rules.get(k)!
+      }
+      // The shares and the remainder, with what the steps carry, are the bills (and the rest's spend) to the cent and the gram.
+      const tied = w.lines.reduce((a, l) => a.plus(l.cost), D(0)).plus(w.carriedCost).eq(w.cost.plus(w.spendCost)) && w.lines.reduce((a, l) => a.plus(l.kg), D(0)).plus(w.carriedKg).eq(w.kg)
       const [res] = await conn.query(
         `INSERT INTO allocation_runs (org_id, basis, period_from, period_to, result, reconciled, run_by, facility_id, bills_cost, bills_kg, carried_cost, carried_kg) VALUES (?, 'both', ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
         [orgId, `${year}-01-01`, `${year}-12-31`, tied, userId, w.facility, w.cost.toFixed(2), w.kg.toFixed(3), w.carriedCost.toFixed(2), w.carriedKg.toFixed(3)],
@@ -452,8 +665,8 @@ export async function runShares(conn: Conn, orgId: number, userId: number | null
       for (const l of w.lines) {
         await conn.query(
           `INSERT INTO allocation_run_lines (org_id, run_id, cost_center_id, rule_id, key_kind, item_id, made_name, remainder_reason, key_quantity, key_unit, cost, kg_co2e)
-           VALUES (?, ?, ?, ?, 'made', ?, ?, ?, ?, ?, ?, ?)`,
-          [orgId, runId, w.place, rule, l.name ? l.itemId : null, l.name ? l.name.slice(0, 200) : null, l.reason ? l.reason.slice(0, 500) : null, l.keyQuantity, l.keyUnit ? l.keyUnit.slice(0, 20) : null, l.cost.toFixed(2), l.kg.toFixed(3)],
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [orgId, runId, w.place, await ruleOf(l), l.keyKind ?? 'made', l.name ? l.itemId : null, l.name ? l.name.slice(0, 200) : null, l.reason ? l.reason.slice(0, 500) : null, l.keyQuantity, l.keyUnit ? l.keyUnit.slice(0, 20) : null, l.cost.toFixed(2), l.kg.toFixed(3)],
         )
       }
       written.push(runId)

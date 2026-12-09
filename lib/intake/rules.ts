@@ -9,6 +9,7 @@ import type { ColumnProfile, Table } from './table'
 
 export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time' | 'production_log'
+  | 'spend_by_account' | 'payroll_summary' | 'asset_list'
   | 'energy_assessment' | 'utility_bill' | 'invoice' | 'credit_note' | 'bank_statement' | 'waste_manifest'
   | 'epd' | 'supplier_pcf' | 'sds' | 'spec_sheet' | 'workbook' | 'recommendations' | 'unknown'
 
@@ -137,6 +138,81 @@ export function recommendationRoles(headers: string[]): Record<string, Proposal<
   return out
 }
 
+/** A header in plain words: lower case, punctuation as spaces. */
+const plain = (h: string) => low(h).replace(/[^a-z0-9#]+/g, ' ').trim()
+function rolesBy(headers: string[], rules: Array<[string, RegExp, string]>): Record<string, Proposal<string>> {
+  const out: Record<string, Proposal<string>> = {}
+  const taken = new Set<string>()
+  for (const h of headers) {
+    const w = plain(h)
+    const hit = rules.find(([role, re]) => !taken.has(role) && re.test(w))
+    if (hit) { out[h] = { value: hit[0], reason: hit[2], sure: false }; taken.add(hit[0]) }
+  }
+  return out
+}
+
+/**
+ * R5a: spend by account, read only (D-8): a profit and loss or trial balance (an account and its amount, or its debit
+ * and credit), or journal items (a date, an account and debit and credit on every row; summed by account when read).
+ */
+export function spendRoles(headers: string[]): Record<string, Proposal<string>> {
+  return rolesBy(headers, [
+    ['account_name', /^(account name|account description|account title)$/, 'header names the account'],
+    ['account', /^(account|account (number|no|code|#)|acct( no)?|gl account|gl code|account id)$/, 'header names the account'],
+    ['type', /^(type|account type|section|category|class)$/, 'header names what kind of account'],
+    ['debit', /^(debit|debits|dr)$/, 'header names the debit'],
+    ['credit', /^(credit|credits|cr)$/, 'header names the credit'],
+    ['amount', /^(amount|total|balance|net|net amount|ytd|year to date|value|actual)$/, 'header names the amount'],
+    ['date', /^(date|posting date|entry date|accounting date)$/, 'header names when'],
+    ['entry', /^(journal entry|entry|move|voucher|reference|journal)$/, 'header names the entry'],
+    ['label', /^(label|memo|narration|description)$/, 'header names what the line was for'],
+  ])
+}
+
+/** R5a: payroll by department (or class or cost centre): people, hours paid, wages and the employer's costs on them. */
+export function payrollRoles(headers: string[]): Record<string, Proposal<string>> {
+  return rolesBy(headers, [
+    ['department', /^(department|dept|class|cost cent(re|er)|location|division)$/, 'header names the department'],
+    ['employees', /^(employees|headcount|head count|staff|people|number of employees)$/, 'header names how many people'],
+    ['hours', /^(hours|hours paid|paid hours|hours worked|total hours)$/, 'header names the hours paid'],
+    ['wages', /^(gross wages|gross pay|wages|salaries( and wages)?|wages and salaries|gross)$/, 'header names the wages'],
+    ['benefits', /^(benefits.*|employer (taxes|contributions).*|payroll taxes.*|fringe.*)$/, "header names the employer's costs on wages"],
+  ])
+}
+
+/** R5a: a fixed-asset list as IRS Form 4562 Part III lays it out: each asset, when in service, its basis, and this year's depreciation. */
+export function assetRoles(headers: string[]): Record<string, Proposal<string>> {
+  return rolesBy(headers, [
+    ['description', /^(description( of property)?|asset|asset name|property|classification of property)$/, 'header names the asset'],
+    ['placed', /^((date|month and year) placed in service|placed in service|in service( date)?|date acquired|acquisition date)$/, 'header names when it was placed in service'],
+    ['basis', /^(cost( or other basis)?|basis( for depreciation)?|cost basis|depreciable basis)$/, 'header names its basis'],
+    ['recovery', /^(recovery period|life|useful life|years)$/, 'header names its recovery period'],
+    ['method', /^method$/, 'header names the method'],
+    ['convention', /^convention$/, 'header names the convention'],
+    ['depreciation', /^(depreciation( deduction| this year| expense| for the year)?|current (year )?depreciation)$/, "header names this year's depreciation"],
+  ])
+}
+
+/** Odoo's journal items export (account.move.line), its field labels as headers: read as Odoo wrote it (C2.11). */
+const ODOO_JOURNAL = ['date', 'journal entry', 'journal', 'account', 'partner', 'label', 'debit', 'credit', 'balance']
+export const isOdooJournal = (t: Table) => { const hs = t.headers.map(low); return hs.length === ODOO_JOURNAL.length && ODOO_JOURNAL.every((h) => hs.includes(h)) }
+
+function spendKind(t: Table): Proposal<Kind> | null {
+  if (isOdooJournal(t)) return { value: 'spend_by_account', reason: "Odoo's journal items export (Date, Journal Entry, Account, Debit, Credit)", sure: true }
+  const has = (roles: Record<string, Proposal<string>>, ...r: string[]) => { const v = new Set(Object.values(roles).map((x) => x.value)); return r.every((x) => v.has(x)) }
+  const asset = assetRoles(t.headers)
+  if (has(asset, 'description', 'basis', 'depreciation') && (has(asset, 'placed') || has(asset, 'recovery'))) {
+    return { value: 'asset_list', reason: "a fixed-asset list: each asset, its basis and this year's depreciation (IRS Form 4562's columns)", sure: false }
+  }
+  const pay = payrollRoles(t.headers)
+  if (has(pay, 'department', 'wages')) return { value: 'payroll_summary', reason: 'payroll by department: each department and its wages', sure: false }
+  const spend = spendRoles(t.headers)
+  if ((has(spend, 'account') || has(spend, 'account_name')) && (has(spend, 'amount') || has(spend, 'debit', 'credit'))) {
+    return { value: 'spend_by_account', reason: has(spend, 'date', 'debit', 'credit') ? 'journal items: a date, an account, debit and credit on every row' : 'spend by account: each account and its amount (a profit and loss or trial balance)', sure: false }
+  }
+  return null
+}
+
 export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind> {
   const hs = new Set(t.headers.map(low))
   const has = (...names: string[]) => names.every((n) => hs.has(n))
@@ -153,6 +229,9 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
   if (['ref', 'arc', 'cost', 'resource_1', 'saved_1'].every((r) => recc.has(r))) {
     return { value: 'recommendations', reason: "an energy assessment's recommended cuts in DOE ITAC's own columns (SUPERID, ARC2, IMPCOST, PSOURCCODE, PSAVED)", sure: true }
   }
+  // R5a: a spend file (accounts, payroll by department, a fixed-asset list), read only.
+  const spend = spendKind(t)
+  if (spend) return spend
   // A distributor's order: per-line availability or backorders, an order index, extended prices.
   const orderSignals = ['backorder', 'available', 'customer reference', 'index'].filter((n) => hs.has(n))
   const distributorCode = profiles.find((p) => p.samples.some((s) => /-ND$/i.test(s)))
@@ -233,6 +312,9 @@ export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): R
   if (kind === 'utility_bill') return billLogRoles(t.headers)
   if (kind === 'production_log') return productionRoles(t.headers)
   if (kind === 'recommendations') return recommendationRoles(t.headers)
+  if (kind === 'spend_by_account') return isOdooJournal(t) ? Object.fromEntries(Object.entries(spendRoles(t.headers)).map(([h, p]) => [h, { ...p, reason: `Odoo export field "${h}"`, sure: true }])) : spendRoles(t.headers)
+  if (kind === 'payroll_summary') return payrollRoles(t.headers)
+  if (kind === 'asset_list') return assetRoles(t.headers)
   const out: Record<string, Proposal<string>> = {}
   // An Odoo export of these kinds: every header one of Odoo's labels, or Odoo's own field paths ("Work Center/Work Center")
   // beside an extra column. R5: one plain word Odoo also uses ("Operation") no longer makes a plant's own routing sheet

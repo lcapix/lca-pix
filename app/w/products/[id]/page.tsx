@@ -220,7 +220,7 @@ function SharePanel({ op, onClose }: { op: any; onClose: () => void }) {
       <p style={{ fontSize: 13, margin: '0 0 8px' }}>{i?.label}</p>
       <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 8px' }}>{i?.trace}</p>
       {i?.notCounted?.length ? <p style={{ fontSize: 12, color: 'var(--ds-rust, #a0522d)' }}>{i.notCounted.join('; ')}</p> : null}
-      <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>It is the part of the site&apos;s bills that no step&apos;s drivers carry, shared by units made. To carry more of it on the steps, give their places drivers on the map.</p>
+      <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>It is the part of the site&apos;s bills that no step&apos;s drivers carry, with any overhead spend placed at the site&apos;s rest, shared by the keys set on the map (its working is above). To carry more of it on the steps, give their places drivers or pools on the map.</p>
       <div style={{ display: 'flex', gap: 8 }}>
         <Link className="ds-link" href="/w/site/plant">The bills check on the plant map</Link>
         <Button size="small" onClick={onClose}>Close</Button>
@@ -247,6 +247,10 @@ function OperationEditor({ op, ops, places, library, result, productName, busy, 
   const [name, setName] = useState(op.name)
   const [seq, setSeq] = useState(String(op.seq))
   const [add, setAdd] = useState({ itemId: '', quantity: '', unit: '' })
+  // R5a: a transport leg: a tonne-km dataset carrying one of the recipe's parts a distance.
+  const [leg, setLeg] = useState({ itemId: '', carries: '', km: '' })
+  const trucks = library.filter((l: any) => /^(t\*?-?km|tkm|tonne[-*]?km)$/i.test(String(l.unit ?? '')))
+  const parts = [...new Map(ops.flatMap((o: any) => o.inputs).filter((i: any) => i.kind === 'component' && !i.leg).map((i: any) => [i.itemId, i])).values()] as any[]
   const [qty, setQty] = useState<Record<string, string>>({})
   const byInput = new Map((result?.inputs ?? []).map((i: any) => [i.inputId, i]))
   // R2: the step's time at its place (one per step), per one made; and what the place gives it along that time.
@@ -300,9 +304,17 @@ function OperationEditor({ op, ops, places, library, result, productName, busy, 
             </div>
             {/* LANG-6: each quantity per one product, in its own unit; the record's per-batch figure is in its source. */}
             <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 4 }}>
-              <Field value={qty[i.id] ?? (r?.quantity ?? '')} onChange={(v) => setQty({ ...qty, [i.id]: v })} width={80} placeholder="not known" />
-              <span style={{ fontSize: 12, alignSelf: 'center' }}>{i.unit} per {productName}</span>
-              <Button size="small" busy={busy} disabled={qty[i.id] == null || qty[i.id] === (r?.quantity ?? '')} onClick={() => edit('setQuantity', { inputId: i.id, quantity: qty[i.id], perOne: true })}>Set</Button>
+              {i.leg ? (
+                <span style={{ fontSize: 12, alignSelf: 'center' }} data-testid="leg-line">
+                  {r?.quantity != null ? `${Number(r.quantity).toLocaleString('en-US', { maximumFractionDigits: 8 })} t*km per ${productName}` : 'tonne-km not worked out yet'}: carries {parts.find((x: any) => x.itemId === i.leg.carries)?.label ?? i.leg.carries} {Number(i.leg.distanceKm).toLocaleString('en-US')} km
+                </span>
+              ) : (
+                <>
+                  <Field value={qty[i.id] ?? (r?.quantity ?? '')} onChange={(v) => setQty({ ...qty, [i.id]: v })} width={80} placeholder="not known" />
+                  <span style={{ fontSize: 12, alignSelf: 'center' }}>{i.unit} per {productName}</span>
+                  <Button size="small" busy={busy} disabled={qty[i.id] == null || qty[i.id] === (r?.quantity ?? '')} onClick={() => edit('setQuantity', { inputId: i.id, quantity: qty[i.id], perOne: true })}>Set</Button>
+                </>
+              )}
               <select className="ds-input" style={{ width: 110 }} value="" onChange={(e) => e.target.value && edit('moveInput', { inputId: i.id, operationId: e.target.value })}>
                 <option value="">Move to...</option>
                 {ops.filter((o) => o.id !== op.id).map((o) => <option key={o.id} value={o.id}>{o.seq} {o.name}</option>)}
@@ -323,6 +335,21 @@ function OperationEditor({ op, ops, places, library, result, productName, busy, 
         <Field label="Unit" value={add.unit} onChange={(v) => setAdd({ ...add, unit: v })} width={60} placeholder="unit" />
         <Button size="small" busy={busy} disabled={!add.itemId || !add.unit} onClick={() => { edit('addFromLibrary', { itemId: add.itemId, operationId: op.id, quantity: add.quantity, unit: add.unit }); setAdd({ itemId: '', quantity: '', unit: '' }) }}>Add</Button>
       </div>
+      <h4 style={{ margin: '12px 0 6px', fontSize: 13 }}>Add a transport leg</h4>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', flexWrap: 'wrap' }} data-testid="add-leg">
+        <select className="ds-input" aria-label="Transport dataset" style={{ width: 200 }} value={leg.itemId} onChange={(e) => setLeg({ ...leg, itemId: e.target.value })}>
+          <option value="">{trucks.length ? 'Choose a transport (per t*km)' : 'No transport in the Library yet'}</option>
+          {trucks.map((l: any) => <option key={l.id} value={l.id}>{l.name}</option>)}
+        </select>
+        <select className="ds-input" aria-label="The part it carries" style={{ width: 170 }} value={leg.carries} onChange={(e) => setLeg({ ...leg, carries: e.target.value })}>
+          <option value="">The part it carries</option>
+          {parts.map((i: any) => <option key={i.itemId} value={i.itemId}>{i.label}</option>)}
+        </select>
+        <Field label="km" value={leg.km} onChange={(v) => setLeg({ ...leg, km: v })} width={70} placeholder="800" />
+        <Button size="small" busy={busy} disabled={!leg.itemId || !leg.carries || !leg.km.trim()} disabledReason={!trucks.length ? 'Add a transport dataset (per t*km) to the Library first, from the catalogue' : undefined}
+          onClick={() => { edit('addLeg', { itemId: leg.itemId, operationId: op.id, carries: leg.carries, distanceKm: leg.km.trim() }); setLeg({ itemId: '', carries: '', km: '' }) }}>Add leg</Button>
+      </div>
+      <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '4px 0 0' }}>Its tonne-km are worked from the part's kg per {productName} times the km, never typed.</p>
       <div style={{ marginTop: 16 }}>
         <Button size="small" variant="danger-quiet" busy={busy} onClick={() => edit('removeOperation', { operationId: op.id })}>Remove this operation</Button>
       </div>
@@ -388,6 +415,7 @@ function Results({ r, notCounted }: { r: any; notCounted: any[] }) {
 const CATEGORY_WORDS: Record<string, string> = {
   material: 'materials', part: 'bought parts', consumable: 'consumables', packaging: 'packaging', energy: 'energy', labour: 'labour',
   charge: 'charges', rate: 'rates at the steps\' places (machine, labour)', made: 'made parts',
+  overhead: 'overhead spend shared to it (Plant map, Pools)',
 }
 
 /**
@@ -399,7 +427,8 @@ function coverageWords(r: any): string {
   const shareOp = r.operations.find((o: any) => o.operationId === 'site-share')
   const share = !!shareOp
   // The share is counted as energy: energy is named only for what the steps themselves take.
-  const own = (k: string, v: unknown) => (k === 'energy' && shareOp ? Number(v) - Number(shareOp.cost) : Number(v))
+  // R5a: the share's overhead spend is its own category, and only the share brings it.
+  const own = (k: string, v: unknown) => (k === 'overhead' ? 0 : k === 'energy' && shareOp ? Number(v) - (Number(shareOp.cost) - Number(r.costByCategory?.overhead ?? 0)) : Number(v))
   const words = Object.entries(r.costByCategory ?? {}).filter(([k, v]) => Math.abs(own(k, v)) > 1e-9).map(([k]) => CATEGORY_WORDS[k] ?? k)
   if (!steps.length && share) return 'holds only its share of the site\'s bills: no steps or parts in it yet'
   if (!steps.length) return 'nothing in it yet: add its steps and parts on As made'

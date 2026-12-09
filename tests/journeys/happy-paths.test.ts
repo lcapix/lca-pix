@@ -675,9 +675,10 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     const screws = carbon.operations.flatMap((o: any) => o.inputs).find((i: any) => i.label === 'Screw')
     expect([screws.factor?.value, screws.kg, r(carbon.cost, 2)]).toEqual(['1.97347326', null, '223.68'])
     expect(screws.notCounted.join(' ')).toMatch(/weigh/)
-    // A transport dataset is per a distance carried (t*km), not per anything an item is bought in: refused.
+    // A transport dataset is per a distance a part is carried (t*km). Since R5a it is taken by an item that carries a part
+    // as a leg (r5a-abc.test.ts); on bolts the Table buys and uses by the piece it is refused, naming the Table.
     const truck = await call(ctx, 'POST', '/library/dataset', { itemId: bolts.id, datasetId: '1060609d-5399-31d3-ae65-76bc3141d232' })
-    expect([truck.status, (truck.json as any).error]).toEqual([400, expect.stringMatching(/is per t\*km, a distance carried: transport/)])
+    expect([truck.status, (truck.json as any).error]).toEqual([400, expect.stringMatching(/is per t\*km, a distance a part is carried: Bolt is bought and used as itself in .*Table/)])
     // The SAP files are Records' readings, not the books' documents: the books' Documents inbox does not list them.
     expect((await withBooks(ctx.userId, ctx.orgId, (conn) => listOriginals(conn as any, ctx.orgId))).map((d) => d.file_name)).toEqual([])
     // A request loads a file's lines only when it reads them (linesFor, lib/workspace/sql.ts): the listing counts them

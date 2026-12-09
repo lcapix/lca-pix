@@ -16,6 +16,7 @@ const KIND: Record<string, string> = {
   production_orders: 'production orders', work_center_time: 'work-centre time log', energy_assessment: 'DOE ITAC energy assessment', utility_bill: 'utility bill',
   invoice: 'supplier invoice', credit_note: 'credit note', bank_statement: 'bank statement', waste_manifest: 'waste manifest', epd: 'EPD',
   supplier_pcf: 'supplier footprint (PACT)', sds: 'safety data sheet', spec_sheet: 'spec sheet', workbook: 'workbook', unknown: 'not known yet',
+  spend_by_account: 'spend by account', payroll_summary: 'payroll by department', asset_list: 'fixed-asset list',
 }
 const kindWords = (k: string | null | undefined) => (k ? KIND[k] ?? k.replace(/_/g, ' ') : 'not known yet')
 
@@ -25,6 +26,7 @@ const VALUE_WORDS: Record<string, string> = {
   products: 'products', assessment: 'the assessment', recommendations: 'recommended cuts', boms: 'BOMs', items: 'items', groups: 'groups',
   levels: 'levels', done: 'done', issue_date: 'the issue date', sap_entity: "SAP's name for the records", tabs: 'tabs',
   productive_minutes: 'productive minutes', lost_minutes: 'minutes lost', weight_g: 'the weight, in g', material: 'the material',
+  spend: 'spend by account', accounts: 'accounts', payroll: 'payroll by department', departments: 'departments', assets: 'assets',
 }
 const keyWords = (k: string): string => {
   const of = /^([a-z0-9_]+):(.+)$/i.exec(k)

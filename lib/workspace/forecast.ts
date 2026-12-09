@@ -21,6 +21,7 @@ import { isPiece } from '@/lib/model/engine'
 import { carriedOf, type StepLoad } from '@/lib/plant/loads'
 import Decimal from 'decimal.js'
 import type { Workspace } from './types'
+import { REST_KEY_WORDS, type RestKey } from './shares'
 
 type Case = 'reference' | 'low' | 'high'
 type Series = Record<string, number>
@@ -368,19 +369,37 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
   const oneUnit = unitsMade.every((u) => isPiece(u)) || new Set(unitsMade.map((u) => u.trim().toLowerCase())).size <= 1
   const hasBase = mode.carriers.some((c) => c.base)
   const others = sum(P.others.map((o) => o.quantity))
+  // R5a: the base load is shared by the keys the product pages use (the site's rest keys: cost by machine hours, carbon
+  // by kWh, unless a person chose units made), each year weighted by that year's units. A key no product has falls back
+  // to units made, as the shares run does; units made needs every unit counted alike.
+  const want: { cost: RestKey; carbon: RestKey } = (() => {
+    const k = ws.products.find((p) => p.siteShare?.keys)?.siteShare?.keys
+    return k ? { cost: k.cost.kind, carbon: k.carbon.kind } : { cost: 'made', carbon: 'made' }
+  })()
+  const keyOf = (p: ProductionProduct, k: RestKey) => D(k === 'machine_h' ? p.keyPerOne.machine_h : k === 'kWh' ? p.keyPerOne.kWh : 0)
   const yearOf = (y: number) => {
     const plain = productionYear(ws, mode, y, [])
     const all = sum(plain.made.filter((x) => x.u).map((x) => x.u!.units)).plus(others)
     const baseCost = mode.carriers.reduce((a, c) => a.plus(D(c.base?.cost ?? 0).times(idx(c.service, y))), D(0))
     const baseKg = mode.carriers.reduce((a, c) => a.plus(c.base?.kg ?? 0), D(0))
-    const share = hasBase && oneUnit && all.gt(0) ? { cost: baseCost.div(all), kg: baseKg.div(all) } : null
-    const products = plain.made.filter((x) => x.p.own && x.u).map(({ p, u }) => {
+    const listed = plain.made.filter((x) => x.p.own && x.u)
+    const side = (k: RestKey, whole: Decimal): { by: RestKey; total: Decimal; per: (p: ProductionProduct) => Decimal; others: Decimal } | null => {
+      if (!hasBase) return null
+      if (k !== 'made') {
+        const total = listed.reduce((a, x) => a.plus(x.u!.units.times(keyOf(x.p, k))), D(0))
+        if (total.gt(0)) return { by: k, total, per: (p) => whole.times(keyOf(p, k)).div(total), others: D(0) }
+      }
+      return oneUnit && all.gt(0) ? { by: 'made', total: all, per: () => whole.div(all), others: others.times(whole.div(all)) } : null
+    }
+    const sc = side(want.cost, baseCost), sk = side(want.carbon, baseKg)
+    const share = sc && sk ? { cost: sc, kg: sk } : null
+    const products = listed.map(({ p, u }) => {
       const moves = mode.carriers.reduce((a, c) => a.plus(perOne.get(p.id)!.get(c.service)!.times(idx(c.service, y).minus(1))), D(0))
-      return { p, u: u!, cost: D(p.own!.cost).plus(moves).plus(share?.cost ?? 0), kg: D(p.own!.kg).plus(share?.kg ?? 0), rates: ratesPerOne(p) }
+      return { p, u: u!, cost: D(p.own!.cost).plus(moves).plus(sc ? sc.per(p) : 0), kg: D(p.own!.kg).plus(sk ? sk.per(p) : 0), rates: ratesPerOne(p) }
     })
     const energy = pricedIn(plain.total, y, 'reference', Y)
-    const allCost = products.reduce((a, x) => a.plus(x.u.units.times(x.cost)), D(0)).plus(share ? others.times(share.cost) : baseCost)
-    const allKg = products.reduce((a, x) => a.plus(x.u.units.times(x.kg)), D(0)).plus(share ? others.times(share.kg) : baseKg)
+    const allCost = products.reduce((a, x) => a.plus(x.u.units.times(x.cost)), D(0)).plus(sc ? sc.others : baseCost)
+    const allKg = products.reduce((a, x) => a.plus(x.u.units.times(x.kg)), D(0)).plus(sk ? sk.others : baseKg)
     const rates = products.reduce((a, x) => a.plus(x.u.units.times(x.rates)), D(0))
     return { y, plain, all, share, baseCost, baseKg, products, energy, allCost, allKg, rates }
   }
@@ -411,7 +430,12 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
       from: u.plan ? `planned: ${u.plan.source.label} (${u.plan.source.kind})` : `held at ${R}'s units made`,
       cost: dp(cost, 6), kg: dp(kg, 6),
     })),
-    share: x.share ? { cost: dp(x.share.cost, 6), kg: dp(x.share.kg, 6), units: x.all.toFixed() } : null,
+    // Per one made when the base load is shared by units made; by a key it differs per product (each product's figures hold it).
+    share: x.share ? {
+      cost: x.share.cost.by === 'made' ? dp(x.share.cost.per(P.products[0]), 6) : null, kg: x.share.kg.by === 'made' ? dp(x.share.kg.per(P.products[0]), 6) : null, units: x.all.toFixed(),
+      by: { cost: x.share.cost.by, carbon: x.share.kg.by },
+      keys: { cost: x.share.cost.by === 'made' ? null : x.share.cost.total.toFixed(), carbon: x.share.kg.by === 'made' ? null : x.share.kg.total.toFixed() },
+    } : null,
     all: { cost: dp(x.allCost, 2), kg: dp(x.allKg, 3), rates: dp(x.rates, 2), energy: dp(x.energy, 2), rest: dp(x.allCost.minus(x.rates).minus(x.energy), 2), base: dp(x.baseCost, 2) },
   }))
   const factorWords = (f: FactorUse | null, unit: string | null) => (!f ? `${R}'s own carbon (the bills give no quantity)` : 'reason' in f ? `not counted: ${f.reason}` : `${D(f.kgPerUnit).toDecimalPlaces(6).toString()} kg CO2e a ${unit} (${f.source}, today's)`)
@@ -463,7 +487,9 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
       years: perYear,
       // What does not move with volume, in the first year.
       held: held && first.energy.gt(0) ? { cost: dp(held, 2), of: dp(first.energy, 2), percent: held.div(first.energy).times(100).toDecimalPlaces(1).toFixed(1) } : null,
-      shared: first.share ? `The base load is shared by every year's units made, all counted in ${unitWord(P.products[0]?.unit ?? 'piece')}s, as the product pages share ${R}'s.` : hasBase ? `The base load is not shared per piece: what is made is counted in units that differ (${[...new Set(unitsMade)].join(', ')}), so it stays with the site.` : null,
+      shared: first.share ? (first.share.cost.by === 'made' && first.share.kg.by === 'made'
+        ? `The base load is shared by every year's units made, all counted in ${unitWord(P.products[0]?.unit ?? 'piece')}s, as the product pages share ${R}'s.`
+        : `The base load is shared as the product pages share ${R}'s: its cost by ${REST_KEY_WORDS[first.share.cost.by]}, its carbon by ${REST_KEY_WORDS[first.share.kg.by]}, each year weighted by that year's units of each product (what one takes of the key, times its units).`) : hasBase ? `The base load is not shared per piece: what is made is counted in units that differ (${[...new Set(unitsMade)].join(', ')}), so it stays with the site.` : null,
       others: P.others.map((o) => `${o.name}: ${n(o.quantity)}${o.unit ? ` ${o.unit}` : ''} made in ${R}, no product here; held at that in each year's sharing`),
       products: P.products.map((p) => ({
         id: p.id, name: p.name, unit: unitWord(p.unit), made: p.made, why: p.why,

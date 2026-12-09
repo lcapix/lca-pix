@@ -19,14 +19,14 @@ import { convertQuantity, normalizeUnit, unitFamily } from '@/lib/units'
 import { WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
 import { planAnswer } from './plan'
-import { latestModel, productAnswer, productById, savedOrWhy, today } from './products'
+import { latestModel, productAnswer, productById, savedOrWhy, shareKey, today } from './products'
 import { productCheck, withheld } from '@/lib/checks/verdict'
 import { siteAnswer } from './site'
 import { unitWords } from '@/lib/intake/rules'
 import { EGRID_2023 } from '@/lib/carbon/factors'
 import { CARBON_METHOD, IMPACTS, IMPACT_METHOD } from '@/lib/model/impacts'
-import { sourceWords, stepName } from '@/lib/ui/format'
-import type { Product, Workspace } from './types'
+import { grouped, sourceWords, stepName } from '@/lib/ui/format'
+import type { Product, SiteShare, Workspace } from './types'
 
 const D = (x: Decimal.Value) => new Decimal(x)
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x'
@@ -503,7 +503,7 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
       crossSectoralStandards: stated.crossSectoralStandards!,
       exemptedEmissionsPercent: exempted!,
       exemptedEmissionsDescription: !left.length ? `Every input in the saved recipe is counted. ${notInRecipe(model, res).length ? `Not in the recipe, so not in the figure: ${notInRecipe(model, res).join(', ')}. ` : ''}${siteBillsOutside(model, res) ? `Not in this figure: ${SITE_BILLS_OUTSIDE}. ` : ''}${notModelledSaid}` : `${exemptedWhy}. Not counted: ${left.map((i) => `${i.label}${i.under ? ` (in ${i.under})` : ''}`).join('; ')}; the share is estimated, ${uncountedShare(res).percent != null ? (uncountedShare(res) as { said: string }).said.replace(/^share left out: [\d.]+%, /, '') : ''}` + `. ${notModelledSaid}`,
-      allocationRulesDescription: `Per ${res.unit}: each step's inputs over the recipe's base quantity, and each place's drivers along the step's time${share != null ? `; the share of the site's ${share} bills that no step carries, split over the units made at the site` : ''}.`,
+      allocationRulesDescription: `Per ${res.unit}: each step's inputs over the recipe's base quantity, and each place's drivers along the step's time${share != null ? `; the share of the site's ${share} bills that no step carries, ${shareKey(p.siteShare?.keys?.carbon, 'split', p.siteShare?.place)}, then over this product's units made` : ''}.`,
       ...(sources.length ? { secondaryEmissionFactorSources: sources } : {}),
       primaryDataShare: pds.percent,
     },
@@ -581,6 +581,17 @@ export function recipeHolds(model: ReturnType<typeof latestModel>, res: ProductR
   })
 }
 const SITE_SHARE_ITEM = 'site-energy'
+
+/**
+ * R5a: how the site's rest reached this product, for its report: what the rest holds (the bills no step carries, and any
+ * overhead spend placed there), the key each of cost and carbon was split by, then the product's own units made.
+ */
+function restAllocation(sh: SiteShare | undefined): string {
+  const spend = sh?.spendCost != null && D(sh.spendCost).gt(0) ? ` and the overhead spend placed there on the Plant map ($${grouped(D(sh.spendCost).toFixed(2))}, dollars only)` : ''
+  const cost = shareKey(sh?.keys?.cost, 'cost', sh?.place), carbon = shareKey(sh?.keys?.carbon, 'carbon', sh?.place)
+  const same = cost.endsWith('by units made') && carbon.endsWith('by units made')
+  return `the site's rest that year (the bills no step carries${spend}) is shared among the products made there, ${cost}; ${carbon}${same ? ', so each unit of every product takes the same share (the key set on the Plant map; machine hours or kWh would split it differently)' : ''}; each product's share is then over its own units made`
+}
 
 /**
  * R4 (TR-10): a product's scope 1 and 2 per unit, as the site reports them: what its steps carry of the site's energy
@@ -704,12 +715,12 @@ export function productReport(ws: Workspace, productId: string, asOf = today(), 
       method: [
         `Each input's quantity per ${res.unit} times its emission factor (kg CO2e per unit of the input), added up over the operations; a part made in-house counts by its own recipe.`,
         facts.length ? `Of the ${facts.length} factor${facts.length === 1 ? '' : 's'}: ${rules.map(([r, n]) => `${n} ${RULE_WORDS[r]?.[n === 1 ? 0 : 1] ?? r}`).join(', ')}; each is listed with its source and year under impact assessment.` : siteShare ? "The recipe's own inputs carry no factors of their own." : 'No input has a factor yet.',
-        siteShare ? `The share of the site's bills is the site's scope 1 and location-based scope 2 for the year, each bill line at its own factor (listed on the retailer and CDP pack), split by units made: ${siteShare.traceExact ?? siteShare.trace ?? siteShare.label}.` : null,
+        siteShare ? `The share of the site's bills is the site's scope 1 and location-based scope 2 for the year, each bill line at its own factor (listed on the retailer and CDP pack), ${shareKey(p.siteShare?.keys?.carbon, 'split', p.siteShare?.place)}, then over this product's units made: ${siteShare.traceExact ?? siteShare.trace ?? siteShare.label}.` : null,
       ].filter(Boolean).join(' '),
       cutOff: left.length
         ? `${left.length} input${left.length === 1 ? ' is' : 's are'} not counted (listed under interpretation)${isShare(stated.leftOut) && stated.why?.trim() ? `; ${ws.company.name} states they leave out ${stated.leftOut!.trim()}% of the footprint, ${stated.why.trim()}` : ''}`
         : 'No cut-off rule is used: every input in the saved recipe is counted (what the recipe does not hold and what LCAPIX does not model are named under the system boundary, and not estimated).',
-      allocation: `Per ${res.unit}: each operation's inputs over the recipe's base quantity${siteShare ? "; the site's bills that no step carries over the units made at the site that year, so each unit of every product takes the same share (the key the company set on Site; a physical key such as machine hours or mass would split it differently, and is not shown)" : ''}`,
+      allocation: `Per ${res.unit}: each operation's inputs over the recipe's base quantity${siteShare ? `; ${restAllocation(p.siteShare)}` : ''}`,
       impactCategory: `Climate change at ${CARBON_METHOD} (kg CO2e); ${IMPACTS.map((i) => i.label.toLowerCase()).join(', ')} by ${IMPACT_METHOD} (FLCAC TRACI 1.2026-10.0), the three toxicity categories indicative. Fossil fuel depletion is not given: the FLCAC TRACI 2.1 package has no such category.`,
       electricity: [
         electricity.length ? `At ${electricity.join('; ')}.` : null,

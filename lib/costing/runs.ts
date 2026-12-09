@@ -63,7 +63,10 @@ export async function listRules(conn: Conn, orgId: number, basis?: 'cost' | 'car
   const rules = await rowsOf(
     conn,
     `SELECT rule_id, basis, run_order, rule_name, from_center_id, account_ids, key_kind, key_source, is_active FROM allocation_rules
-      WHERE org_id = ? AND (?::text IS NULL OR basis = ?::text) ORDER BY basis, run_order`,
+      WHERE org_id = ? AND (?::text IS NULL OR basis = ?::text)
+        -- R5a: a site's rest key (basis cost or carbon, no receiving centre) is the shares run's, not a Books rule.
+        AND NOT (basis IN ('cost', 'carbon') AND NOT EXISTS (SELECT 1 FROM allocation_rule_shares s WHERE s.org_id = allocation_rules.org_id AND s.rule_id = allocation_rules.rule_id))
+      ORDER BY basis, run_order`,
     [orgId, basis ?? null, basis ?? null],
   )
   const shares = await rowsOf(conn, `SELECT rule_id, to_center_id, key_quantity FROM allocation_rule_shares WHERE org_id = ? ORDER BY share_id`, [orgId])

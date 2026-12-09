@@ -10,6 +10,7 @@ import { afterPlantEdit, libraryOf, mapState, propose, save } from '@/lib/agent/
 import { MapError } from '@/lib/agent/store'
 import { addPlace, endDriver, placeHistory, PlaceError, restorePlace, retirePlace, setDriver, updatePlace } from '@/lib/plant/edit'
 import { TIERS } from '@/lib/agent/payload'
+import { confirmProposals, placeSpendLine, poolsState, setPlaceCapacity, setPlaceRestKey } from '@/lib/plant/pools-state'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -40,6 +41,8 @@ export async function GET(request: NextRequest, c: Ctx) {
     if (path.length === 3 && path[0] === 'places' && path[2] === 'history' && /^\d+$/.test(path[1])) {
       return NextResponse.json(await withBooks(caller.userId, orgId, (conn) => placeHistory(conn, orgId, Number(path[1]))))
     }
+    // R5a: the spend files' lines, where each is placed or proposed, the places' capacities and the rest's keys.
+    if (path.length === 1 && path[0] === 'pools') return NextResponse.json(await withBooks(caller.userId, orgId, (conn) => poolsState(conn, orgId)))
     if (path.length) return bad('Not found', 404)
     return NextResponse.json(await withBooks(caller.userId, orgId, (conn) => mapState(conn, orgId)))
   } catch (error) {
@@ -83,8 +86,13 @@ export async function POST(request: NextRequest, c: Ctx) {
         else if (edit.kind === 'update') await updatePlace(conn, orgId, caller.userId, edit.id, { ...('name' in body ? { name: body.name } : {}), ...('kind' in body ? { kind: body.kind } : {}), ...('parentId' in body ? { parentId: body.parentId == null ? null : Number(body.parentId) } : {}), note })
         else if (edit.kind === 'retire') await retirePlace(conn, orgId, caller.userId, edit.id, note)
         else if (edit.kind === 'restore') await restorePlace(conn, orgId, caller.userId, edit.id, note)
-        else if (edit.kind === 'driver') made = await setDriver(conn, orgId, caller.userId, edit.id, { basis: body.basis, label: body.label, itemId: body.itemId ? String(body.itemId) : null, quantity: body.quantity, unit: body.unit, amount: body.amount, currency: body.currency, source: body.source, sourceKind: body.sourceKind, sourceUrl: body.sourceUrl, sourceYear: body.sourceYear, note }, await libraryOf(conn, orgId))
+        else if (edit.kind === 'driver') made = await setDriver(conn, orgId, caller.userId, edit.id, { basis: body.basis, label: body.label, itemId: body.itemId ? String(body.itemId) : null, quantity: body.quantity, unit: body.unit, amount: body.amount, currency: body.currency, minutes: body.minutes, source: body.source, sourceKind: body.sourceKind, sourceUrl: body.sourceUrl, sourceYear: body.sourceYear, note }, await libraryOf(conn, orgId))
         else if (edit.kind === 'end') await endDriver(conn, orgId, caller.userId, edit.id, note)
+        // R5a: pools, capacity and the rest's key.
+        else if (edit.kind === 'line') await placeSpendLine(conn, orgId, caller.userId, edit.id, body.ref, body.parts)
+        else if (edit.kind === 'confirm') made = await confirmProposals(conn, orgId, caller.userId, edit.id)
+        else if (edit.kind === 'capacity') await setPlaceCapacity(conn, orgId, caller.userId, edit.id, body.hours, body.source)
+        else if (edit.kind === 'rest-key') await setPlaceRestKey(conn, orgId, edit.id, body.basis, body.key)
         await afterPlantEdit(conn, orgId, caller.userId)
         return { made, state: await mapState(conn, orgId) }
       })
@@ -97,7 +105,7 @@ export async function POST(request: NextRequest, c: Ctx) {
   }
 }
 
-type Edit = { kind: 'add' } | { kind: 'update' | 'retire' | 'restore' | 'driver' | 'end'; id: number }
+type Edit = { kind: 'add' } | { kind: 'update' | 'retire' | 'restore' | 'driver' | 'end' | 'line' | 'confirm' | 'capacity' | 'rest-key'; id: number }
 /** The map's edit paths: places, places/:id, places/:id/retire|restore|drivers, drivers/:id/end. */
 async function plantEdit(path: string[]): Promise<Edit | null> {
   const id = /^\d+$/.test(path[1] ?? '') ? Number(path[1]) : null
@@ -106,5 +114,8 @@ async function plantEdit(path: string[]): Promise<Edit | null> {
   if (path[0] === 'places' && id != null && path.length === 3 && (path[2] === 'retire' || path[2] === 'restore')) return { kind: path[2], id }
   if (path[0] === 'places' && id != null && path.length === 3 && path[2] === 'drivers') return { kind: 'driver', id }
   if (path[0] === 'drivers' && id != null && path.length === 3 && path[2] === 'end') return { kind: 'end', id }
+  // R5a: pools/:document/lines (place a line), pools/:document/confirm (its proposals), places/:id/capacity|rest-key.
+  if (path[0] === 'pools' && id != null && path.length === 3 && (path[2] === 'lines' || path[2] === 'confirm')) return { kind: path[2] === 'lines' ? 'line' : 'confirm', id }
+  if (path[0] === 'places' && id != null && path.length === 3 && (path[2] === 'capacity' || path[2] === 'rest-key')) return { kind: path[2], id }
   return null
 }

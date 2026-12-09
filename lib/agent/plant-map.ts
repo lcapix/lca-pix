@@ -82,7 +82,7 @@ export async function mapState(conn: Conn, orgId: number) {
  */
 export async function afterPlantEdit(conn: Conn, orgId: number, userId: number) {
   const { ws, meta } = await loadWorkspace(conn, orgId)
-  await runShares(conn as any, orgId, userId, carryOf(ws.products, (p) => meta.products.get(p.id)?.itemId, new Date().toISOString().slice(0, 10)))
+  await runShares(conn as any, orgId, userId, carryOf(ws.products, (p) => meta.products.get(p.id)?.itemId, new Date().toISOString().slice(0, 10), (p, id) => meta.products.get(p.id)?.items.get(id)?.itemId))
 }
 
 /** The Library as the driver check needs it (items by their id). */

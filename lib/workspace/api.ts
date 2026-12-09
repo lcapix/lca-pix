@@ -61,7 +61,12 @@ export interface BooksHooks {
   inService(initiativeId: number, date: string | null): Promise<void>
   /** R3: the units planned of each product by year (production_plans), one explicit save; how many rows changed. */
   plans(body: any): Promise<number>
+  /** R5a: each place's pool, practical capacity, rate, and the capacity used and unused in the year (the map's figures). */
+  capacity(): Promise<CapacityRow[]>
 }
+
+/** R5a: one place's capacity as Reports print it: unused capacity is shown apart and never charged to a product. */
+export interface CapacityRow { place: string; year: number | null; pool: string; lines: number; files: string[]; simulated: boolean; hours: string | null; hoursSource: string | null; rate: string | null; usedHours: string | null; usedCost: string | null; unusedHours: string | null; unusedCost: string | null; typed: boolean }
 export interface ApiCtx { ws: Workspace; store: WorkspaceStore; orgId: number; books?: BooksHooks }
 /** file.skipIfKept: a pulled document whose exact bytes the company already keeps is answered as unchanged, not refused (ID-6). */
 export interface ApiRequest { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; path: string[]; body?: any; query?: Record<string, string>; file?: { buf: Buffer; name: string; skipIfKept?: boolean } }
@@ -240,7 +245,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
         if (buf) {
           const proposal = JSON.parse(q1.proposed) as { kind: string | null; roles: Record<string, string> }
           const log = proposal.kind === 'utility_bill'
-          const readAs: Record<string, string> = { utility_bill: 'a log of bills', bom: 'a parts list', distributor_order: 'an order', production_log: 'a log of production', routing: 'operations (a routing)', recommendations: 'recommended cuts' }
+          const readAs: Record<string, string> = { utility_bill: 'a log of bills', bom: 'a parts list', distributor_order: 'an order', production_log: 'a log of production', routing: 'operations (a routing)', recommendations: 'recommended cuts', spend_by_account: 'spend by account', payroll_summary: 'payroll by department', asset_list: 'a fixed-asset list' }
           const words = readingInWords(toTable(buf, f.name), proposal.roles, readAs[proposal.kind ?? ''] ?? String(proposal.kind ?? 'a table').replace(/_/g, ' '), q1.reason, proposal.kind)
           const roles = log ? BILL_LOG_ROLES : [...new Set(Object.values(proposal.roles).filter(Boolean))]
           reading = { ...words, kind: proposal.kind, roles: proposal.roles, choices: roles.map((role) => ({ role, words: roleWords(role, proposal.kind) })) }
@@ -331,8 +336,14 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const d = await ctx.books.dataset(String(body.datasetId ?? ''))
       if (!d) return fail(400, `no catalogue dataset ${body.datasetId ?? '(none named)'} with carbon and every category`)
       const unit = factorUnit(d.unit)
-      if (!unit) return fail(400, `${d.name} is per ${d.unit}, a distance carried: transport, not something an item is bought in`)
+      if (!unit) return fail(400, `${d.name} is per ${d.unit}, a distance people travel: not something an item is bought in or a part is carried by`)
       if (!isPiece(unit) && !unitFamilyOf(unit)) return fail(400, `${d.name} is per ${d.unit}, a unit the model cannot convert`)
+      // R5a: a freight dataset (t*km) is for an item that carries a part as a transport leg. On an item a product buys and
+      // uses as itself (bolts by the piece) it could only end as "not counted", so it is refused there, naming where.
+      if (unit === 't*km') {
+        const usedBy = ws.products.filter((p) => Object.values(latestModel(p).recipes).some((r) => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated].some((x) => x.itemId === itemId && !x.leg))).map((p) => p.name)
+        if (usedBy.length) return fail(400, `${d.name} is per t*km, a distance a part is carried: ${item.name} is bought and used as itself in ${usedBy.join(', ')}, so it cannot take it. Add an item for the transport and put it on a step as a transport leg.`)
+      }
       const factor = factorOfDataset({ ...d, unit })
       const out = putFactor(ws, itemId, factor, `${item.name}: dataset chosen from the catalogue (${d.name})`)
       // A choice made where a suggestion was offered is that suggestion used, or the offer declined.
@@ -386,6 +397,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
         case 'updateOperation': editor.updateOperation(p, String(x.operationId), x.patch ?? {}); break
         case 'removeOperation': editor.removeOperation(p, String(x.operationId)); break
         case 'addFromLibrary': editor.addFromLibrary(ws, p, { itemId: String(x.itemId), operationId: String(x.operationId), quantity: x.quantity === '' || x.quantity == null ? null : String(x.quantity), unit: String(x.unit ?? ''), label: x.label || undefined }); break
+        case 'addLeg': editor.addLeg(ws, p, { itemId: String(x.itemId), operationId: String(x.operationId), carries: String(x.carries ?? ''), distanceKm: String(x.distanceKm ?? ''), label: x.label || undefined }); break
         case 'setQuantity': editor.setQuantity(p, String(x.inputId), x.quantity === '' || x.quantity == null ? null : String(x.quantity), x.perOne === true); break
         case 'moveInput': editor.moveInput(p, String(x.inputId), String(x.operationId)); break
         case 'removeInput': editor.removeInput(p, String(x.inputId)); break
@@ -461,7 +473,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
 
   // ── Reports ──
   if (a === 'reports') {
-    if (!b && GET) return ok({ question: 'What can I hand to someone else?', reports: reportCatalogue(ws) })
+    if (!b && GET) return ok({ question: 'What can I hand to someone else?', reports: reportCatalogue(ws), capacity: ctx.books ? await ctx.books.capacity() : [] })
     // Stage 6: the retailer and CDP pack for the reporting year, every figure traced to its bills and rows.
     if (b === 'pack' && GET) {
       const pack = packAnswer(ws, ctx.books && ws.site.year != null ? await ctx.books.trace(ws.site.year) : null)
@@ -493,7 +505,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     // R4: cost per product, for the plant's own accountant.
     if (b === 'cost' && GET) {
       if (!costReady(ws, asOf)) return fail(400, 'no product can be computed yet: add one with its steps and parts')
-      return download(costWorkbook(ws, asOf), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', `cost-per-product-${asOf}.xlsx`)
+      return download(costWorkbook(ws, asOf, ctx.books ? await ctx.books.capacity() : []), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', `cost-per-product-${asOf}.xlsx`)
     }
     if (b === 'pact' && c && POST) {
       const out = pactFootprint(ws, c, (body.stated ?? {}) as PactStated, { asOf })

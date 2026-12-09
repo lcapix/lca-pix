@@ -7,11 +7,12 @@
 import * as XLSX from 'xlsx'
 import type { ProductResult } from '@/lib/model/types'
 import { itemOf } from '@/lib/model/engine'
-import { latestModel, savedOrWhy, today } from '@/lib/workspace/products'
+import { latestModel, savedOrWhy, shareKey, today } from '@/lib/workspace/products'
 import type { Workspace } from '@/lib/workspace/types'
 import { sourceWords, stepName } from '@/lib/ui/format'
 import { productCheck, withheld } from '@/lib/checks/verdict'
 import { simulatedSaid } from '@/lib/workspace/reports'
+import type { CapacityRow } from '@/lib/workspace/api'
 
 type Cell = string | number | null
 const n = (v: string | null | undefined): Cell => (v == null || v === '' ? null : Number(v))
@@ -45,7 +46,7 @@ function format(sheet: XLSX.WorkSheet, from: number, cols: Record<number, string
 const simTag = (src: { kind: string; label: string }) => (src.kind === 'simulated' && !/^simulated\b/i.test(src.label) ? 'SIMULATED: ' : '')
 const whyNot = (i: ProductResult['operations'][number]['inputs'][number], what: RegExp) => i.notCounted.find((w) => what.test(w)) ?? null
 
-export function costWorkbook(ws: Workspace, asOf = today()): Buffer {
+export function costWorkbook(ws: Workspace, asOf = today(), capacity: CapacityRow[] = []): Buffer {
   const wb = XLSX.utils.book_new()
   const taken = new Set<string>(['summary'])
   const summary: Cell[][] = [
@@ -83,9 +84,9 @@ export function costWorkbook(ws: Workspace, asOf = today()): Buffer {
           const sh = p.siteShare
           const one = i.unit === 'pieces' ? 'piece' : i.unit
           rows.push([stepName(o), null, i.label, 'share of the site', n(i.quantity), i.unit, sh?.perUnitCost ? n(sh.perUnitCost) : null, sh ? `per ${one}` : null,
-            sh ? `the site's ${sh.year} bills no step carries, $${Number(sh.cost).toFixed(2)} over the ${Number(sh.units).toLocaleString('en-US')} made` : null,
+            sh ? `this product's share of the site's ${sh.year} rest (the bills no step carries${sh.spendCost != null && Number(sh.spendCost) > 0 ? ` and $${Number(sh.spendCost).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} of overhead spend placed there` : ''}), $${Number(sh.cost).toFixed(2)}, ${shareKey(sh.keys?.cost, 'cost', sh.place)}; over the ${Number(sh.units).toLocaleString('en-US')} made` : null,
             n(i.cost), n(i.kg), sh?.perUnitKg ? n(sh.perUnitKg) : null, sh ? `per ${one}` : null,
-            sh ? `the same bills' carbon, ${Number(sh.kg).toFixed(3)} kg CO2e over the ${Number(sh.units).toLocaleString('en-US')} made; each bill line at its own factor (the retailer and CDP pack lists them)` : null,
+            sh ? `this product's share of the carbon of the bills no step carries, ${Number(sh.kg).toFixed(3)} kg CO2e, ${shareKey(sh.keys?.carbon, 'carbon', sh.place)}; over the ${Number(sh.units).toLocaleString('en-US')} made; each bill line at its own factor (the retailer and CDP pack lists them)` : null,
             i.label])
           continue
         }
@@ -120,6 +121,21 @@ export function costWorkbook(ws: Workspace, asOf = today()): Buffer {
   format(sheet, 4, { 3: MONEY, 4: KG, 5: '#,##0', 7: MONEY, 8: KG })
   sheet['!cols'] = [{ wch: 32 }, { wch: 8 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 6 }, { wch: 18 }, { wch: 18 }, { wch: 10 }, { wch: 12 }, { wch: 28 }, { wch: 60 }]
   XLSX.utils.book_append_sheet(wb, sheet, 'Summary')
+  // R5a: each place's pool over its practical capacity, what its steps use (charged) and what is left unused (never charged).
+  if (capacity.length) {
+    const rows: Cell[][] = [
+      [`${ws.company.name}: capacity by place${capacity[0].year ? `, ${capacity[0].year}` : ''}`],
+      ['Activity-based costing: a place\'s rate is its pool of spend over its practical capacity. Its steps and setups are charged at that rate; the unused capacity is shown here apart and never charged to a product.'],
+      capacity.some((c) => c.simulated) ? ['SIMULATED: some pools rest on simulated spend files (said on each row).'] : [],
+      ['Place', 'Pool $', 'Spend lines', 'From', 'Practical capacity h', 'Where the capacity comes from', 'Rate $ an hour', 'Used h', 'Used $ (charged)', 'Unused h', 'Unused $ (not charged)', 'Note'],
+      ...capacity.map((c) => [c.place, n(c.pool), c.lines, `${c.simulated ? 'SIMULATED: ' : ''}${c.files.join(', ')}`, n(c.hours), c.hoursSource, n(c.rate), n(c.usedHours), n(c.usedCost), n(c.unusedHours), n(c.unusedCost),
+        c.typed ? 'a typed hourly rate is in force: the pool is shown, its rate is not used' : c.hours == null ? 'no practical capacity yet: its rate waits on it' : null]),
+    ]
+    const cap = XLSX.utils.aoa_to_sheet(rows)
+    format(cap, 4, { 1: '#,##0.00', 4: '#,##0', 6: MONEY, 7: QTY, 8: '#,##0.00', 9: QTY, 10: '#,##0.00' })
+    cap['!cols'] = [{ wch: 22 }, { wch: 14 }, { wch: 8 }, { wch: 40 }, { wch: 12 }, { wch: 48 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 48 }]
+    XLSX.utils.book_append_sheet(wb, cap, 'Capacity')
+  }
   // The summary first.
   wb.SheetNames = ['Summary', ...wb.SheetNames.filter((s) => s !== 'Summary')]
   return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer

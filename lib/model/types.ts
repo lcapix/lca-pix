@@ -89,6 +89,11 @@ export interface Input {
    * item's first operation because the record names none (the ERP convention; counted, and asked about).
    */
   placed?: 'named' | 'first-operation'
+  /**
+   * R5a: a transport leg: the part it carries (an item of this recipe, by id) and how far. Its quantity is worked, never
+   * typed: the part's kg per base quantity x the km / 1000, in tonne-km (t*km), as the USLCI truck datasets count it.
+   */
+  leg?: { carries: string; distanceKm: string }
 }
 
 export interface Operation {
@@ -134,6 +139,11 @@ export interface Model {
    * industry or global average; a supplier's own factor still wins, and a factor already at this region is kept.
    */
   grid?: FactorValue
+  /**
+   * R5a: runs and units made in the year per product (by item id), from the production records (jobs): what a driver per
+   * run (a setup) is spread over. Read live, never part of a version.
+   */
+  batches?: Record<string, { runs: string; units: string; year: number }>
 }
 
 /**
@@ -143,7 +153,8 @@ export interface Model {
  */
 export interface PlaceDriver {
   id: string
-  basis: 'hour' | 'piece' | 'year'
+  /** R5a: 'batch' is per run (one production order). */
+  basis: 'hour' | 'piece' | 'year' | 'batch'
   label: string
   /** A resource: the item (its prices and factors), how much per basis, in its unit. */
   item?: Item
@@ -152,6 +163,8 @@ export interface PlaceDriver {
   /** A rate: money per basis. */
   amount?: string
   currency?: string
+  /** R5a: per run only, a time (a setup) in minutes: priced at the place's hourly rates. */
+  minutes?: string
   source: Source
 }
 
@@ -220,7 +233,11 @@ export interface InputResult {
   /** A made component: how many of its declared unit this input stands for (2 kg of a premix made per kg is 2). */
   madeQuantity?: string | null
   /** R2: a line the step's place gave it (the driver, its basis and how much per basis). */
-  fromPlace?: { placeId: string; place: string; driverId: string; basis: PlaceDriver['basis']; per: string; unit: string }
+  fromPlace?: {
+    placeId: string; place: string; driverId: string; basis: PlaceDriver['basis']; per: string; unit: string
+    /** R5a: a setup's time priced at this hourly rate: the setup driver and its hours per one made, unrounded. */
+    setup?: { driverId: string; label: string; hoursPerOne: string }
+  }
   /** R4: where its quantity comes from: the recipe line's source, or, for a line a place gave, the place driver's. */
   quantitySource?: Source
   /** R4: what one piece weighs, when its pieces were turned into kg (for its factor, price or mass), and the weight's source. */

@@ -5,6 +5,9 @@
  * it (metered, carried by the steps, the standing load, the gap), and the products the map does not place yet.
  */
 import Decimal from 'decimal.js'
+import { capacities, capacityFigure, poolsByPlace, type CapacityFigure } from './pools'
+import { POOL_RATE } from './edit'
+import type { RestKey } from '@/lib/workspace/shares'
 import type { PoolConnection } from '@/lib/db'
 import type { Model, Place } from '@/lib/model/types'
 import { stepTimeInput } from '@/lib/model/engine'
@@ -24,9 +27,11 @@ const kgs = (d: Decimal | null) => (d == null ? null : d.toDecimalPlaces(3, Deci
 const qty = (d: Decimal | null) => (d == null ? null : d.toDecimalPlaces(6, Decimal.ROUND_HALF_UP).toFixed())
 
 export interface MapDriver {
-  id: string; basis: 'hour' | 'piece' | 'year'; label: string
+  id: string; basis: 'hour' | 'piece' | 'year' | 'batch'; label: string
   item: { id: string; name: string } | null; quantity: string | null; unit: string | null
   amount: string | null; currency: string | null
+  /** R5a: a time per run (a setup), in minutes. */
+  minutes?: string | null
   source: { label: string; kind: string; url?: string; year?: number }
 }
 export interface MapFigure {
@@ -42,6 +47,8 @@ export interface MapPlace {
   made: Array<{ product: string; productId: string }>
   /** What the steps here carry in the year, and the standing load, each resource figured once on its total. */
   figures: MapFigure[]
+  /** R5a: its pool of spend, practical capacity, rate, and the capacity its steps use and leave unused (never charged). */
+  capacity?: CapacityFigure
 }
 export interface BillRow {
   service: string; word: string; unit: string | null; mixedUnits: boolean
@@ -51,7 +58,13 @@ export interface BillRow {
   gap: { quantity: string | null; cost: string; kg: string }
   notes: string[]
 }
-export interface BillCheck { placeId: string; place: string; year: number; rows: BillRow[]; carriedCost: string; carriedKg: string; sharedCost: string; sharedKg: string; notes: string[] }
+export interface BillCheck {
+  placeId: string; place: string; year: number; rows: BillRow[]; carriedCost: string; carriedKg: string; sharedCost: string; sharedKg: string; notes: string[]
+  /** R5a: spend placed at the site's rest that joins the shared cost, and the keys the rest is shared by (chosen or the default). */
+  spendCost?: string
+  keys?: { cost: { kind: RestKey; total: string | null; unit: string | null }; carbon: { kind: RestKey; total: string | null; unit: string | null } }
+  want?: { cost: RestKey; carbon: RestKey }
+}
 export interface PlantModel {
   site: { name: string; region: string | null; grid: { region: string; kgPerKwh: string; source: string } | null }
   year: number | null
@@ -96,7 +109,7 @@ export async function plantModel(conn: Conn, orgId: number, ws: Workspace, meta:
       depth: pathOf(byId, r.id).length, path: pathOf(byId, r.id).map((n, i, a) => (i === a.length - 1 && byId.get(r.parentId!)?.kind === 'site' ? siteName : n)), retired: !r.active,
       drivers: (p?.drivers ?? []).map((d) => ({
         id: d.id, basis: d.basis, label: d.label, item: d.item ? { id: d.item.id, name: d.item.name } : null, quantity: d.quantity ?? null, unit: d.unit ?? null,
-        amount: d.amount ?? null, currency: d.currency ?? null, source: d.source,
+        amount: d.amount ?? null, currency: d.currency ?? null, ...(d.minutes != null ? { minutes: d.minutes } : {}), source: d.source,
       })),
       steps: [], made: [], figures: [],
     })
@@ -144,10 +157,13 @@ export async function plantModel(conn: Conn, orgId: number, ws: Workspace, meta:
 
   // What the steps carry and the bills check, for the workspace's year.
   const bills: BillCheck[] = []
+  const usedAt = new Map<string, Decimal>()
   if (year != null) {
-    const carry = carryOf(ws.products, (x) => meta.products.get(x.id)?.itemId, new Date().toISOString().slice(0, 10))
+    const carry = carryOf(ws.products, (x) => meta.products.get(x.id)?.itemId, new Date().toISOString().slice(0, 10), (x, id) => meta.products.get(x.id)?.items.get(id)?.itemId)
     const worked = await workShares(conn, orgId, year, carry)
     for (const w of worked ?? []) {
+      // R5a: the hours each place's steps (and setups) use, from its hourly rates (each rate carries the same hours).
+      for (const r of w.rates ?? []) if (r.unit === 'h' && !usedAt.has(r.placeId)) usedAt.set(r.placeId, r.quantity)
       for (const c of [...w.carried.map((x) => ({ x, standing: false })), ...w.standing.map((x) => ({ x, standing: true }))]) {
         const place = out.get(c.x.placeId)
         if (!place) continue
@@ -194,8 +210,19 @@ export async function plantModel(conn: Conn, orgId: number, ws: Workspace, meta:
       }
       if (!rowsOut.length && !w.notes.length) continue
       const shared = w.lines.reduce((a, l) => ({ cost: a.cost.plus(l.cost), kg: a.kg.plus(l.kg) }), { cost: D(0), kg: D(0) })
-      bills.push({ placeId: String(w.place), place: out.get(String(w.place))?.name ?? w.placeName, year, rows: rowsOut, carriedCost: w.carriedCost.toFixed(2), carriedKg: w.carriedKg.toFixed(3), sharedCost: shared.cost.toFixed(2), sharedKg: shared.kg.toFixed(3), notes: w.notes })
+      bills.push({ placeId: String(w.place), place: out.get(String(w.place))?.name ?? w.placeName, year, rows: rowsOut, carriedCost: w.carriedCost.toFixed(2), carriedKg: w.carriedKg.toFixed(3), sharedCost: shared.cost.toFixed(2), sharedKg: shared.kg.toFixed(3), notes: w.notes , ...(w.spendCost.gt(0) ? { spendCost: w.spendCost.toFixed(2) } : {}), keys: w.keys, want: w.want })
     }
+  }
+
+  // R5a: each place's pool and capacity (activity-based costing): its rate, and what its steps use and leave unused.
+  const pools = await poolsByPlace(conn, orgId)
+  const caps = await capacities(conn, orgId)
+  for (const place of out.values()) {
+    const pool = pools.get(place.id), cap = caps.get(place.id)
+    if (!pool && !cap) continue
+    const fromPool = place.drivers.find((d) => d.basis === 'hour' && d.label === POOL_RATE)
+    const typed = !fromPool && place.drivers.some((d) => d.basis === 'hour' && d.amount != null)
+    place.capacity = capacityFigure(pool ?? { amount: D(0), lines: 0, files: [], simulated: false }, cap, usedAt.get(place.id) ?? null, fromPool?.amount ?? null, typed)
   }
 
   return {

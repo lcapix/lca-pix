@@ -7,7 +7,7 @@
 
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
-import { Field, Pad, Problem, Question, Section, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { Field, Pad, Problem, Question, Section, Table, usd, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { CarbonPack } from '@/components/lcapix/workspace/carbon-pack'
 
 export default function ReportsPage() {
@@ -38,6 +38,22 @@ export default function ReportsPage() {
           ])}
         />
         </Section>
+        {data.capacity?.length > 0 && (
+          // R5a: unused capacity, shown apart and never charged to a product (the cost workbook's Capacity sheet holds the same).
+          <Section title={`Capacity by place${data.capacity[0].year ? `, ${data.capacity[0].year}` : ''}`} flush>
+            <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 8px' }} data-testid="reports-capacity">
+              A place's rate is its pool of spend over its practical capacity. Its steps and setups are charged at it; what is left is unused capacity, shown here apart and never in a product's cost.
+            </p>
+            <Table head={['Place', 'Pool', 'Practical capacity', 'Rate an hour', 'Used (charged)', 'Unused (not charged)']} rows={data.capacity.map((c: any) => [
+              `${c.place}${c.simulated ? ' (simulated)' : ''}`,
+              usd(c.pool),
+              c.hours != null ? `${Number(c.hours).toLocaleString('en-US')} h` : 'not set yet',
+              c.typed ? 'a typed rate is in force' : c.rate != null ? usd(c.rate) : 'waits on the capacity',
+              c.usedHours != null ? `${Number(c.usedHours).toLocaleString('en-US', { maximumFractionDigits: 1 })} h${c.usedCost != null ? `, ${usd(c.usedCost)}` : ''}` : '–',
+              c.unusedHours != null ? `${Number(c.unusedHours).toLocaleString('en-US', { maximumFractionDigits: 1 })} h${c.unusedCost != null ? `, ${usd(c.unusedCost)}` : ''}` : '–',
+            ])} />
+          </Section>
+        )}
         {pact && <PactExport productId={pact} key={pact} />}
         {leftOut && <LeftOutReport productId={leftOut} key={leftOut} get={get} />}
       </Pad>

@@ -16,7 +16,8 @@ import type { BillCheck, BillRow, MapDriver, MapPlace, PlantModel } from '@/lib/
 const KINDS = ['line', 'stage', 'operation', 'task'] as const
 const RANK: Record<string, number> = { site: 0, line: 1, stage: 2, operation: 3, task: 4 }
 const KIND_WORDS: Record<string, string> = { site: 'the site', line: 'line', stage: 'stage', operation: 'operation', task: 'task' }
-const BASIS_WORDS: Record<string, string> = { hour: 'per hour of a step here', piece: 'per piece through it', year: 'per year, standing (no step)' }
+const BASIS_WORDS: Record<string, string> = { hour: 'per hour of a step here', piece: 'per piece through it', batch: 'per run (one production order)', year: 'per year, standing (no step)' }
+const KEY_WORDS: Record<string, string> = { machine_h: 'machine hours', kWh: 'kWh', made: 'units made' }
 const SOURCE_WORDS = Object.fromEntries(SOURCE_KINDS)
 
 /** A place's figures in the year, added up: what its steps carry and its standing load. */
@@ -27,6 +28,7 @@ export function placeTotal(p: MapPlace): { cost: string | null; kg: string | nul
 }
 const driverWords = (d: MapDriver) => d.item
   ? `${Number(d.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 })} ${d.unit} of ${d.item.name}`
+  : d.minutes != null ? `${Number(d.minutes).toLocaleString('en-US', { maximumFractionDigits: 4 })} min a run (a setup, priced at the hourly rates here)`
   : `${d.currency === 'USD' ? usd(d.amount) : `${d.amount} ${d.currency}`}`
 const sourceWords = (s: MapDriver['source']) => `${SOURCE_WORDS[s.kind] ?? s.kind}: ${s.label}${s.year ? `, ${s.year}` : ''}`
 
@@ -116,7 +118,8 @@ export function PlantModelPanel({ plant, picked, onPick, onState }: {
         </div>
       </div>
 
-      <BillsCheck bills={plant.bills} year={plant.year} />
+      <BillsCheck bills={plant.bills} year={plant.year} busy={busy} act={act} />
+      <PoolsPanel plant={plant} busy={busy} act={act} />
       <Unplaced plant={plant} />
     </div>
   )
@@ -210,6 +213,7 @@ function PlaceEditor({ place, plant, busy, act, onClose }: {
         place.retired ? '' : <Button key="e" size="small" busy={busy} onClick={() => act(`/drivers/${d.id.replace(/^d/, '')}/end`, {}, `${d.label} is ended at ${place.name}; it stays in the history.`)}>End</Button>,
       ])} />
       {!place.retired && <SetDriver place={place} plant={plant} busy={busy} act={act} />}
+      {!isSite && !place.retired && <Capacity place={place} plant={plant} busy={busy} act={act} />}
 
       {place.steps.length > 0 && (
         <>
@@ -243,14 +247,15 @@ function PlaceEditor({ place, plant, busy, act, onClose }: {
 
 /** Set a driver: a resource from the Library (how much, in a unit) or a rate (money), per hour, per piece or per year. */
 function SetDriver({ place, plant, busy, act }: { place: MapPlace; plant: PlantModel; busy: boolean; act: (path: string, body: Record<string, unknown>, said: string) => Promise<any> }) {
-  const blank = { basis: 'hour', label: '', is: 'resource', itemId: '', quantity: '', unit: '', amount: '', currency: 'USD', source: '', sourceKind: 'typed', sourceYear: '', sourceUrl: '' }
+  const blank = { basis: 'hour', label: '', is: 'resource', itemId: '', quantity: '', unit: '', amount: '', currency: 'USD', minutes: '', source: '', sourceKind: 'typed', sourceYear: '', sourceUrl: '' }
   const [d, setD] = useState(blank)
   const set = (x: Partial<typeof blank>) => setD((v) => ({ ...v, ...x }))
   const items = plant.library.filter((i) => ['energy', 'labour', 'charge', 'consumable', 'material'].includes(i.category))
-  const ready = d.label.trim() && d.source.trim() && (d.is === 'resource' ? d.itemId && d.quantity.trim() && d.unit.trim() : d.amount.trim() && d.basis !== 'year')
+  const ready = d.label.trim() && d.source.trim() && (d.is === 'resource' ? d.itemId && d.quantity.trim() && d.unit.trim() : d.is === 'time' ? d.minutes.trim() && d.basis === 'batch' : d.amount.trim() && d.basis !== 'year')
   const save = async () => {
     const body: Record<string, unknown> = { basis: d.basis, label: d.label.trim(), source: d.source.trim(), sourceKind: d.sourceKind, ...(d.sourceYear ? { sourceYear: d.sourceYear } : {}), ...(d.sourceUrl ? { sourceUrl: d.sourceUrl } : {}) }
     if (d.is === 'resource') Object.assign(body, { itemId: d.itemId, quantity: d.quantity.trim(), unit: d.unit.trim() })
+    else if (d.is === 'time') Object.assign(body, { minutes: d.minutes.trim() })
     else Object.assign(body, { amount: d.amount.trim(), currency: d.currency })
     const out = await act(`/places/${place.id}/drivers`, body, `${d.label.trim()} is set at ${place.name}.`)
     if (out) setD(blank)
@@ -261,13 +266,14 @@ function SetDriver({ place, plant, busy, act }: { place: MapPlace; plant: PlantM
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <Field label="Name" value={d.label} onChange={(v) => set({ label: v })} width={140} placeholder="Machine power" />
         <label className="ds-field"><span className="ds-field-label">Basis</span>
-          <select className="ds-input" style={{ width: 190 }} value={d.basis} onChange={(e) => set({ basis: e.target.value })}>
+          <select className="ds-input" style={{ width: 190 }} value={d.basis} onChange={(e) => set({ basis: e.target.value, ...(e.target.value !== 'batch' && d.is === 'time' ? { is: 'resource' } : {}) })}>
             {Object.entries(BASIS_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
           </select></label>
         <label className="ds-field"><span className="ds-field-label">It is</span>
           <select className="ds-input" style={{ width: 170 }} value={d.is} onChange={(e) => set({ is: e.target.value })}>
             <option value="resource">a resource from the Library</option>
             <option value="rate" disabled={d.basis === 'year'}>a rate in money</option>
+            <option value="time" disabled={d.basis !== 'batch'}>a time per run (a setup)</option>
           </select></label>
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 6 }}>
@@ -281,6 +287,8 @@ function SetDriver({ place, plant, busy, act }: { place: MapPlace; plant: PlantM
             <Field label="How much" value={d.quantity} onChange={(v) => set({ quantity: v })} width={90} />
             <Field label="Unit" value={d.unit} onChange={(v) => set({ unit: v })} width={70} placeholder="kWh" />
           </>
+        ) : d.is === 'time' ? (
+          <Field label="Minutes per run" value={d.minutes} onChange={(v) => set({ minutes: v })} width={110} placeholder="45" />
         ) : (
           <>
             <Field label="Rate" value={d.amount} onChange={(v) => set({ amount: v })} width={90} placeholder="26.38" />
@@ -330,14 +338,15 @@ function Cell({ x, unit }: { x: BillRow['metered']; unit: string | null }) {
 }
 
 /** The bills check (doc 14 R2): per place whose bills meter it, per carrier, metered against what is carried. */
-function BillsCheck({ bills, year }: { bills: BillCheck[]; year: number | null }) {
+function BillsCheck({ bills, year, busy, act }: { bills: BillCheck[]; year: number | null; busy: boolean; act: (path: string, body: Record<string, unknown>, said: string) => Promise<any> }) {
   return (
     <div className="ds-card ds-card-pad" data-testid="bills-check" id="bills-check">
       <h2 style={{ fontSize: 15, margin: '0 0 4px' }}>The bills check</h2>
       <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 8px' }}>
         What the bills meter, set against what the steps carry (units made in the year × each step's time × its place's drivers) and the standing load
         (each place's per-year drivers). The gap is what neither explains; it is shown, never scaled into the drivers.
-        The standing load and the gap together are shared over the products by units made.
+        The standing load and the gap together, with any spend placed at the site's rest, are shared over the products: cost by machine hours and
+        carbon by kWh unless a person chooses units made (when no product has hours or kWh in the records, units made, and it says so).
       </p>
       {!bills.length && <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>{year == null ? 'No bill is in the records yet.' : `No bill is in ${year} yet, or no place carries anything to set against it.`}</p>}
       {bills.map((b) => (
@@ -348,9 +357,12 @@ function BillsCheck({ bills, year }: { bills: BillCheck[]; year: number | null }
             <Cell key="m" x={r.metered} unit={r.unit} />, <Cell key="c" x={r.carried} unit={r.unit} />, <Cell key="s" x={r.standing} unit={r.unit} />, <Cell key="g" x={r.gap} unit={r.unit} />,
           ])} />
           <p style={{ fontSize: 12, margin: '4px 0 0' }}>
-            The steps carry <Num v={b.carriedCost} unit="$" dp={2} /> and <Num v={b.carriedKg} dp={3} /> kg; the rest, <Num v={b.sharedCost} unit="$" dp={2} /> and <Num v={b.sharedKg} dp={3} /> kg, is shared by units made.
+            The steps carry <Num v={b.carriedCost} unit="$" dp={2} /> and <Num v={b.carriedKg} dp={3} /> kg; the rest, <Num v={b.sharedCost} unit="$" dp={2} /> and <Num v={b.sharedKg} dp={3} /> kg{b.spendCost ? <> (with <Num v={b.spendCost} unit="$" dp={2} /> of spend placed at the site's rest)</> : null}, is shared:
+            {' '}cost by {KEY_WORDS[b.keys?.cost.kind ?? 'made']}{b.keys?.cost.total != null ? <> (<Num v={b.keys.cost.total} unit={b.keys.cost.unit ?? undefined} /> in all)</> : null},
+            {' '}carbon by {KEY_WORDS[b.keys?.carbon.kind ?? 'made']}{b.keys?.carbon.total != null ? <> (<Num v={b.keys.carbon.total} unit={b.keys.carbon.unit ?? undefined} /> in all)</> : null}.
             {b.notes.length ? ` ${b.notes.join(' ')}` : ''}
           </p>
+          <RestKeys b={b} busy={busy} act={act} />
         </div>
       ))}
     </div>
@@ -372,5 +384,132 @@ function Unplaced({ plant }: { plant: PlantModel }) {
         u.why,
       ])} />
     </div>
+  )
+}
+
+/** R5a: the keys the rest is shared by, chosen by a person (the one before stays in the rules, inactive). */
+function RestKeys({ b, busy, act }: { b: BillCheck; busy: boolean; act: (path: string, body: Record<string, unknown>, said: string) => Promise<any> }) {
+  const [cost, setCost] = useState<string>(b.want?.cost ?? 'machine_h')
+  const [carbon, setCarbon] = useState<string>(b.want?.carbon ?? 'kWh')
+  const save = async () => {
+    if (cost !== (b.want?.cost ?? 'machine_h')) await act(`/places/${b.placeId}/rest-key`, { basis: 'cost', key: cost }, `The rest's cost at ${b.place} is shared by ${KEY_WORDS[cost]}.`)
+    if (carbon !== (b.want?.carbon ?? 'kWh')) await act(`/places/${b.placeId}/rest-key`, { basis: 'carbon', key: carbon }, `The rest's carbon at ${b.place} is shared by ${KEY_WORDS[carbon]}.`)
+  }
+  const changed = cost !== (b.want?.cost ?? 'machine_h') || carbon !== (b.want?.carbon ?? 'kWh')
+  return (
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 6 }} data-testid="rest-keys">
+      <label className="ds-field"><span className="ds-field-label">Share the rest's cost by</span>
+        <select className="ds-input" style={{ width: 150 }} value={cost} onChange={(e) => setCost(e.target.value)}>
+          <option value="machine_h">machine hours</option><option value="made">units made</option>
+        </select></label>
+      <label className="ds-field"><span className="ds-field-label">its carbon by</span>
+        <select className="ds-input" style={{ width: 150 }} value={carbon} onChange={(e) => setCarbon(e.target.value)}>
+          <option value="kWh">kWh</option><option value="made">units made</option>
+        </select></label>
+      <Button size="small" busy={busy} disabled={!changed} onClick={save}>Save keys</Button>
+    </div>
+  )
+}
+
+/** R5a: a place's pool, practical capacity and rate (pool over capacity), and the capacity its steps use and leave unused. */
+function Capacity({ place, plant, busy, act }: { place: MapPlace; plant: PlantModel; busy: boolean; act: (path: string, body: Record<string, unknown>, said: string) => Promise<any> }) {
+  const c = place.capacity
+  const [hours, setHours] = useState(c?.hours ?? '')
+  const [source, setSource] = useState(c?.hoursSource ?? '')
+  return (
+    <div style={{ marginTop: 12, padding: 10, border: '1px solid var(--ds-border-subtle)', borderRadius: 6 }} data-testid="place-capacity">
+      <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Its pool and capacity <span style={{ fontWeight: 400, color: 'var(--ds-text-2)' }}>(activity-based costing: the rate is the pool over the practical capacity)</span></div>
+      {c && c.lines > 0
+        ? <p style={{ fontSize: 13, margin: '0 0 6px' }} data-testid="capacity-pool">Pool <Num v={c.pool} unit="$" dp={2} /> from {c.lines} spend line{c.lines === 1 ? '' : 's'} of {c.files.join(', ')}{c.simulated ? ' (simulated)' : ''}.</p>
+        : <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 6px' }}>No spend is placed here yet: place spend lines on it in Pools below.</p>}
+      {c?.hours != null && <p style={{ fontSize: 13, margin: '0 0 6px' }}>Practical capacity <Num v={c.hours} unit="h" /> a year ({c.hoursSource}).</p>}
+      {c?.rate != null && <p style={{ fontSize: 13, margin: '0 0 6px' }} data-testid="capacity-rate">Its rate: <Num v={c.pool} unit="$" dp={2} /> ÷ <Num v={c.hours} unit="h" /> = <Num v={c.rate} unit="$" dp={4} /> an hour, set as {"“"}Capacity rate, from its pool{"”"} above.</p>}
+      {c?.typed && <p style={{ fontSize: 13, margin: '0 0 6px' }}>A typed hourly rate is in force here, so the pool's rate is not used; saving the capacity puts the pool's rate in its place (the typed one stays in the history).</p>}
+      {c?.usedHours != null && c.hours != null && (
+        <p style={{ fontSize: 13, margin: '0 0 6px' }} data-testid="capacity-used">
+          In {plant.year}, its steps and setups use <Num v={c.usedHours} unit="h" />{c.usedCost != null ? <> (<Num v={c.usedCost} unit="$" dp={2} />, charged to the products)</> : null};
+          {' '}unused <Num v={c.unusedHours} unit="h" />{c.unusedCost != null ? <> (<Num v={c.unusedCost} unit="$" dp={2} />)</> : null}, shown apart and never charged to a product.
+        </p>
+      )}
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <Field label="Practical capacity, h a year" value={hours} onChange={setHours} width={150} placeholder="45700" />
+        <Field label="Where it comes from" value={source} onChange={setSource} width={260} placeholder="hours paid x 80%, a time study" />
+        <Button size="small" busy={busy} disabled={!hours.trim() || !source.trim()} onClick={() => act(`/places/${place.id}/capacity`, { hours: hours.trim(), source: source.trim() }, `${place.name}'s practical capacity is ${hours.trim()} h a year.`)}>Save capacity</Button>
+      </div>
+    </div>
+  )
+}
+
+const PLACED_WORDS: Record<string, string> = { place: 'a place', rest: "the site's rest", bills: 'in the bills (Site)', parts: 'in the parts (recipes)', outside: "outside the plant's cost", file: 'split in another file' }
+
+/**
+ * R5a: the spend files (read only) and where each line goes. Rules propose; a line is placed only when a person saves it
+ * or confirms a file's proposals. What is placed and what is not add up to the file, to the cent.
+ */
+function PoolsPanel({ plant, busy, act }: { plant: PlantModel; busy: boolean; act: (path: string, body: Record<string, unknown>, said: string) => Promise<any> }) {
+  const [state, setState] = useState<any | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const load = async () => { try { setState(await ws.get('/plant-map/pools')) } catch (e: any) { setError(e.message) } }
+  useEffect(() => { load() }, [plant]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!state) return error ? <Problem error={error} onClose={() => setError(null)} /> : null
+  const after = async (path: string, body: Record<string, unknown>, said: string) => { const out = await act(path, body, said); if (out) await load() }
+  return (
+    <div className="ds-card ds-card-pad" data-testid="pools">
+      <h2 style={{ fontSize: 15, margin: '0 0 4px' }}>Pools: the plant's spend, placed</h2>
+      <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 8px' }}>
+        Each line of a spend file (a profit and loss, a payroll summary, an asset list) goes to a place's pool, to the site's rest, or is said to be in the
+        bills, in the parts, outside the plant's cost, or split in another file. A place's rate is its pool over its practical capacity. Nothing is placed until you save it.
+      </p>
+      {!state.files.length && <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>No spend file is read yet: drop a profit and loss, a payroll summary or an asset list on Records and confirm what it is.</p>}
+      {state.proposals.length > 0 && (
+        <div style={{ margin: '0 0 10px' }} data-testid="capacity-proposals">
+          {state.proposals.map((p: any) => (
+            <div key={p.placeId} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, marginBottom: 4 }}>
+              <span>{p.place}: practical capacity <Num v={p.hours} unit="h" /> ({p.source})</span>
+              <Button size="small" busy={busy} onClick={() => after(`/places/${p.placeId}/capacity`, { hours: p.hours, source: p.source }, `${p.place}'s practical capacity is ${Number(p.hours).toLocaleString('en-US')} h a year.`)}>Use it</Button>
+            </div>
+          ))}
+        </div>
+      )}
+      {state.files.map((f: any) => (
+        <div key={f.fileId} style={{ marginTop: 12 }} data-testid="pool-file">
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>{f.name}{f.simulated ? <span style={{ fontWeight: 400, color: 'var(--ds-rust, #a0522d)' }}> (simulated)</span> : null}</div>
+            <span style={{ fontSize: 12, color: 'var(--ds-text-2)' }} data-testid="pool-tie">placed <Num v={f.placed} unit="$" dp={2} /> + not placed <Num v={f.notPlaced} unit="$" dp={2} /> = the file <Num v={f.total} unit="$" dp={2} /></span>
+            {f.lines.some((l: any) => !l.rows.length && Number(l.amount) !== 0) && (
+              <Button size="small" busy={busy} onClick={() => after(`/pools/${f.documentId}/confirm`, {}, `Every line of ${f.name} not placed yet went where it was proposed.`)}>Confirm the proposals</Button>
+            )}
+          </div>
+          <Table head={['Line', 'Amount', 'Where it goes', '']} rows={f.lines.map((l: any) => [
+            <span key="n">{l.ref !== l.name ? <span style={{ fontSize: 11, color: 'var(--ds-text-3)' }}>{l.ref} </span> : null}{l.name}</span>,
+            <Num key="a" v={l.amount} unit="$" dp={2} />,
+            l.rows.length
+              ? <span key="w">{l.rows.map((r: any) => `${PLACED_WORDS[r.placed]}${r.place ? `: ${r.place}` : ''}${l.rows.length > 1 ? ` ${usd(r.amount)}` : ''}`).join('; ')}</span>
+              : <span key="w" style={{ color: 'var(--ds-text-2)' }}>proposed: {PLACED_WORDS[l.proposal.placed]}{l.proposal.placeId ? `: ${state.places.find((p: any) => p.id === l.proposal.placeId)?.name ?? ''}` : ''} <span style={{ fontSize: 11 }}>({l.proposal.reason})</span></span>,
+            <PlaceLine key="p" f={f} l={l} places={state.places} busy={busy} after={after} />,
+          ])} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function PlaceLine({ f, l, places, busy, after }: { f: any; l: any; places: any[]; busy: boolean; after: (path: string, body: Record<string, unknown>, said: string) => Promise<void> }) {
+  const [placed, setPlaced] = useState<string>(l.rows[0]?.placed ?? l.proposal.placed)
+  const [placeId, setPlaceId] = useState<string>(l.rows[0]?.placeId ?? l.proposal.placeId ?? '')
+  const targets = places.filter((p: any) => p.kind !== 'site')
+  return (
+    <span style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+      <select className="ds-input" aria-label={`Where ${l.name} goes`} style={{ width: 150 }} value={placed} onChange={(e) => setPlaced(e.target.value)}>
+        {Object.entries(PLACED_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
+      </select>
+      {placed === 'place' && (
+        <select className="ds-input" aria-label={`The place ${l.name} goes to`} style={{ width: 140 }} value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
+          <option value="">pick a place</option>
+          {targets.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      )}
+      <Button size="small" busy={busy} disabled={placed === 'place' && !placeId} onClick={() => after(`/pools/${f.documentId}/lines`, { ref: l.ref, parts: [{ amount: l.amount, placed, ...(placed === 'place' ? { placeId: Number(placeId) } : {}) }] }, `${l.name} is placed: ${PLACED_WORDS[placed]}.`)}>Save</Button>
+    </span>
   )
 }

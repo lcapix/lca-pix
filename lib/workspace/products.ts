@@ -53,6 +53,17 @@ export function productAnswer(p: Product, asOf = today()): { saved: ProductResul
 }
 
 /**
+ * R5a: how a product's share of the site's rest was split, in words with its working: by units made, or by the key a
+ * person chose on the map (cost by machine hours, carbon by kWh) with this product's quantity of the place's total, the
+ * place named (a buyer reads it in a PACT file with no map beside it). One
+ * wording for the product page, its report, its PACT file and the cost workbook.
+ */
+export function shareKey(k: NonNullable<SiteShare['keys']>['cost'] | undefined, what: string, place?: string): string {
+  if (!k || k.kind === 'made' || k.quantity == null || k.total == null || new Decimal(k.total).isZero()) return `${what} by units made`
+  return `${what} by ${k.kind === 'machine_h' ? 'machine hours' : 'kWh'}: this product's ${grouped(new Decimal(k.quantity).toDecimalPlaces(3).toFixed())} ${k.unit ?? (k.kind === 'machine_h' ? 'h' : 'kWh')} of ${place ? `${place}'s` : "the place's"} ${grouped(new Decimal(k.total).toDecimalPlaces(3).toFixed())} (${new Decimal(k.quantity).div(k.total).times(100).toDecimalPlaces(2).toFixed()}%)`
+}
+
+/**
  * LNK-1: a product made at the site carries its share of the site's bills for the year (the shares run, by units made),
  * per one of what it made: one operation, "Share of the site's energy", beside its own recipe. When the records give no
  * unit for what was made, the share is not divided: it is named as not counted per unit, with why, never a guess.
@@ -66,11 +77,19 @@ function withSiteShare(res: ProductResult, share: SiteShare | undefined): Produc
   const six = (x: string) => grouped(new Decimal(x).toFixed(6))
   // R2: when the steps carry part of the bills, the share is of the rest (standing load and what no driver explains).
   const carried = share.carriedCost != null && new Decimal(share.carriedCost).gt(0)
+  // R5a: spend placed at the site's rest joins the shared cost (dollars only: no carbon is counted for spend), so the
+  // card names it beside the bills; on a product per piece it can be most of the share.
+  const spend = share.spendCost != null && new Decimal(share.spendCost).gt(0) ? new Decimal(share.spendCost) : null
+  const andSpend = spend ? ' and overhead spend' : ''
+  const spendPart = spend ? `the overhead spend placed at the site's rest (Plant map, Pools) ${dollars(spend.toFixed())}, dollars only: no carbon is counted for it` : ''
   const label = carried
     // R4: the carbon of the whole bills and of what the steps carry, beside their dollars, so the share can be rebuilt.
-    ? `${share.place}'s bills no step carries, ${share.year}: ${dollars(share.cost)} and ${kgShown} kg CO2e for this product (the bills ${dollars(share.billsCost)} and ${grouped(new Decimal(share.billsKg).toFixed(3))} kg CO2e; every product's steps carry ${dollars(share.carriedCost!)}${share.carriedKg != null ? ` and ${grouped(new Decimal(share.carriedKg).toFixed(3))} kg` : ''} of them)`
-    : `${share.place}'s bills, ${share.year}: ${dollars(share.cost)} and ${kgShown} kg CO2e`
+    ? `${share.place}'s bills no step carries${andSpend}, ${share.year}: ${dollars(share.cost)} and ${kgShown} kg CO2e for this product (the bills ${dollars(share.billsCost)} and ${grouped(new Decimal(share.billsKg).toFixed(3))} kg CO2e; every product's steps carry ${dollars(share.carriedCost!)}${share.carriedKg != null ? ` and ${grouped(new Decimal(share.carriedKg).toFixed(3))} kg` : ''} of them${spend ? `; ${spendPart}` : ''})`
+    : `${share.place}'s bills${andSpend}, ${share.year}: ${dollars(share.cost)} and ${kgShown} kg CO2e${spend ? ` (${spendPart})` : ''}`
   const made = `${new Decimal(share.units).toNumber().toLocaleString('en-US')} made${share.unit ? ` (unit: ${unitWords(share.unit)})` : ''}`
+  // R5a: the rest is shared by a key a person chose (cost by machine hours, carbon by kWh); its working, said once.
+  const keysSaid = share.keys ? `Shared ${shareKey(share.keys.cost, 'cost', share.place)}; ${shareKey(share.keys.carbon, 'carbon', share.place)}. ` : ''
+  const spendSaid = spend ? `The shared cost holds ${dollars(spend.toFixed())} of overhead spend placed at the site's rest (Plant map, Pools). ` : ''
   const input: InputResult = {
     inputId: operationId, itemId: 'site-energy', label, kind: 'driver', operationId,
     quantity: share.perUnitCost != null ? '1' : null, unit: share.unit ?? 'unit not given', cost: share.perUnitCost, kg: share.perUnitKg, massKg: null,
@@ -78,7 +97,7 @@ function withSiteShare(res: ProductResult, share: SiteShare | undefined): Produc
     // On screen each per-unit figure is rounded once, to 6 places, and the tie is said to be worked on the unrounded
     // figure; the product report (an export) cites the unrounded figures (traceExact).
     trace: share.perUnitCost != null
-      ? `${dollars(share.cost)} / ${made} = $${six(share.perUnitCost)}; ${kgShown} kg / ${made} = ${six(share.perUnitKg ?? '0')} kg (each to 6 places; worked on the unrounded figures, times the ${grouped(new Decimal(share.units).toFixed())} made they give the site's share to the cent and the gram)`
+      ? `${keysSaid}${spendSaid}${dollars(share.cost)} / ${made} = $${six(share.perUnitCost)}; ${kgShown} kg / ${made} = ${six(share.perUnitKg ?? '0')} kg (each to 6 places; worked on the unrounded figures, times the ${grouped(new Decimal(share.units).toFixed())} made they give the site's share to the cent and the gram)`
       : `${dollars(share.cost)} and ${kgShown} kg for the ${made}, not divided: ${share.why}`,
     traceExact: share.perUnitCost != null
       ? `${dollars(share.cost)} / ${made} = $${share.perUnitCost}; ${kgShown} kg / ${made} = ${share.perUnitKg} kg`
@@ -86,16 +105,19 @@ function withSiteShare(res: ProductResult, share: SiteShare | undefined): Produc
   }
   // Its seq only orders it after the recipe's own steps; it is never shown (unnumbered).
   // A card of its own on the canvas (lib/workspace/canvas.ts), on no line: the site is not a step (fault 13).
-  const operation = { operationId, seq: 9999, unnumbered: true as const, name: carried ? `Share of ${share.place}'s bills no step carries, ${share.year}` : `Share of the site's energy, ${share.year}`, cost: share.perUnitCost ?? '0', kg: share.perUnitKg ?? '0', inputs: [input] }
+  const operation = { operationId, seq: 9999, unnumbered: true as const, name: carried ? `Share of ${share.place}'s bills no step carries${andSpend}, ${share.year}` : `Share of the site's energy${andSpend}, ${share.year}`, cost: share.perUnitCost ?? '0', kg: share.perUnitKg ?? '0', inputs: [input] }
   // Not divided: on the product as an input not counted, with why (as the engine marks any input it cannot count).
   if (share.perUnitCost == null) return { ...res, operations: [...res.operations, operation], notCounted: [...res.notCounted, input] }
   const add = (a: string, b: string) => new Decimal(a).plus(b).toFixed()
+  const restCost = new Decimal(share.billsCost).minus(share.carriedCost ?? 0).plus(spend ?? 0)
+  const overheadPerOne = spend && restCost.gt(0) ? new Decimal(share.perUnitCost).times(spend).div(restCost) : new Decimal(0)
   return {
     ...res,
     cost: add(res.cost, share.perUnitCost), kg: add(res.kg, share.perUnitKg!),
     // The site's own records, never a factor rule: its carbon is the bills' quantities at the site's factors.
     kgFromSiteRecords: add(res.kgFromSiteRecords ?? '0', share.perUnitKg!),
-    costByCategory: { ...res.costByCategory, energy: add(res.costByCategory.energy ?? '0', share.perUnitCost) },
+    // R5a: the part of the share that is overhead spend (not the bills) is its own category, in the rest's own proportion.
+    costByCategory: { ...res.costByCategory, energy: add(res.costByCategory.energy ?? '0', new Decimal(share.perUnitCost).minus(overheadPerOne).toFixed()), ...(overheadPerOne.gt(0) ? { overhead: add(res.costByCategory.overhead ?? '0', overheadPerOne.toFixed()) } : {}) },
     operations: [...res.operations, operation],
   }
 }
@@ -662,6 +684,32 @@ export const editor = {
     const kind = o.kind ?? (['energy', 'labour', 'charge'].includes(item.category) ? 'driver' : 'component')
     const input: Input = { id: nextId(p, 'in'), itemId: o.itemId, label: o.label ?? item.name, kind, quantity: o.quantity, unit: o.unit, source: { label: 'entered in the editor', kind: 'typed' } }
     changes.push({ kind: 'input.add', operationId: o.operationId, input, note: `add ${o.quantity ?? '?'} ${o.unit} of ${item.name}` })
+    return addChange(p, ...changes)
+  },
+  /**
+   * R5a: a transport leg: a Library item counted in tonne-km (a USLCI truck dataset) carrying a part of this recipe a
+   * distance. Its tonne-km are worked from the part's kg (lib/model/engine.ts), never typed.
+   */
+  addLeg(ws: Workspace, p: Product, o: { itemId: string; operationId: string; carries: string; distanceKm: string; label?: string }) {
+    const item = ws.library[o.itemId]
+    if (!item) throw new WorkspaceError(`no Library item ${o.itemId}`)
+    const perTkm = [...item.factors, ...item.prices].some((v) => unitFamily(v.perUnit) === 'transport')
+    if (!perTkm) throw new WorkspaceError(`${item.name} is not counted in tonne-km: a leg takes a transport dataset (per t*km), such as USLCI's combination truck`)
+    let km: Decimal
+    try { km = new Decimal(o.distanceKm) } catch { throw new WorkspaceError('the distance is a number of km, such as 800') }
+    if (!km.isFinite() || km.lte(0)) throw new WorkspaceError('the distance is more than zero km')
+    const model = applyChanges(latestModel(p), p.draft)
+    const recipe = Object.values(model.recipes).find((r) => r.operations.some((x) => x.id === o.operationId))
+    const carried = recipe && [...recipe.operations.flatMap((x) => x.inputs), ...recipe.unallocated].find((x) => x.itemId === o.carries && x.kind === 'component' && !x.leg)
+    if (!carried) throw new WorkspaceError('a leg carries a part of this recipe: pick one of its parts')
+    const changes: Change[] = []
+    if (!model.items[o.itemId]) changes.push({ kind: 'item.add', item, note: `bring ${item.name} from the Library` })
+    const part = model.items[o.carries]?.name ?? carried.label
+    const input: Input = {
+      id: nextId(p, 'in'), itemId: o.itemId, label: o.label?.trim() || `${part} carried ${km.toFixed()} km`, kind: 'component', quantity: null, unit: 'tkm',
+      source: { label: 'entered in the editor', kind: 'typed' }, leg: { carries: o.carries, distanceKm: km.toFixed() },
+    }
+    changes.push({ kind: 'input.add', operationId: o.operationId, input, note: `carry ${part} ${km.toFixed()} km by ${item.name}` })
     return addChange(p, ...changes)
   },
   /** perOne (LANG-6): the quantity a person typed is for one product; it is stored for the recipe's base quantity. */
