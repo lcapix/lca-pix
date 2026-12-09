@@ -42,7 +42,16 @@
     {
       "href": "/w/forecast",
       "label": "Forecast",
-      "places": []
+      "places": [
+        {
+          "slug": "by-month",
+          "label": "By month and account",
+          "v2": "/books/forecast",
+          "component": "ForecastPage",
+          "from": "@/components/lcapix/books/forecast-page",
+          "books": true
+        }
+      ]
     },
     {
       "href": "/w/records",
@@ -86,6 +95,15 @@
           "v2": "/books/readiness",
           "component": "ReadinessPage",
           "from": "@/components/lcapix/books/readiness-page"
+        },
+        {
+          "slug": "history",
+          "label": "Months and history",
+          "v2": "/books/history",
+          "component": "HistoryPage",
+          "from": "@/components/lcapix/books/history-page",
+          "ledger": true,
+          "books": true
         }
       ]
     },
@@ -130,6 +148,14 @@
       "href": "/w/settings",
       "label": "Settings",
       "places": [
+        {
+          "slug": "getting-started",
+          "label": "Getting started",
+          "v2": "/books/onboarding",
+          "component": "OnboardingPage",
+          "from": "@/components/lcapix/books/onboarding-page",
+          "books": true
+        },
         {
           "slug": "people",
           "label": "People and roles",
@@ -185,12 +211,6 @@
       "v2": "/books/projects"
     },
     {
-      "screen": "/w/forecast",
-      "slug": "by-month",
-      "label": "By month and account",
-      "v2": "/books/forecast"
-    },
-    {
       "screen": "/w/records",
       "slug": "bank",
       "label": "Bank",
@@ -201,12 +221,6 @@
       "slug": "ledger",
       "label": "Ledger",
       "v2": "/books/ledger"
-    },
-    {
-      "screen": "/w/records",
-      "slug": "history",
-      "label": "Months and history",
-      "v2": "/books/history"
     },
     {
       "screen": "/w/reports",
@@ -225,12 +239,6 @@
       "slug": "books",
       "label": "The books",
       "v2": "/books"
-    },
-    {
-      "screen": "/w/settings",
-      "slug": "getting-started",
-      "label": "Getting started",
-      "v2": "/books/onboarding"
     },
     {
       "screen": "/w/settings",
