@@ -218,7 +218,7 @@ export default function LibraryPage() {
           head={['Item', 'Kind', 'Price', 'Price source', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'Other categories', 'What one weighs', 'Check']}
           rows={data.items.map((i: any) => [
             i.name, i.category, i.prices[0] ? `${usd(i.prices[0].value)} / ${i.prices[0].perUnit}` : 'none', i.prices[0]?.source.label ?? '',
-            i.factors[0] ? `${i.factors[0].value} / ${i.factors[0].perUnit}` : i.category === 'labour' || i.category === 'charge' ? 'none needed' : 'none', i.factors[0] ? quality(i.factors[0]) : '', i.factors[0]?.source.label ?? '',
+            i.factors[0] ? `${sig6(i.factors[0].value)} / ${i.factors[0].perUnit}` : i.category === 'labour' || i.category === 'charge' ? 'none needed' : 'none', i.factors[0] ? quality(i.factors[0]) : '', i.factors[0]?.source.label ?? '',
             i.factors[0] ? <Categories key="c" f={i.factors[0]} /> : '', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />,
           ])}
         />
@@ -228,7 +228,7 @@ export default function LibraryPage() {
             <Table
               head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'Other categories', 'What one weighs', 'Check']}
               // The record's own code beside its name: SAP can give two materials one name (NMP and FURFURAL are both "Furfural").
-              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.join(', '), i.price ? `${usd(i.price.value)} / ${i.price.perUnit}` : 'none', i.factor ? `${i.factor.value} / ${i.factor.perUnit}` : 'none: not counted', i.factor ? quality(i.factor) : '', i.factor?.source.label ?? '', i.factor ? <Categories key="c" f={i.factor} /> : '', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />])}
+              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.join(', '), i.price ? `${usd(i.price.value)} / ${i.price.perUnit}` : 'none', i.factor ? `${sig6(i.factor.value)} / ${i.factor.perUnit}` : 'none: not counted', i.factor ? quality(i.factor) : '', i.factor?.source.label ?? '', i.factor ? <Categories key="c" f={i.factor} /> : '', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />])}
             />
           </Panel>
         ) : null}
@@ -253,6 +253,9 @@ function quality(f: { rule: string; region?: string | null; source: { year?: num
 }
 
 /** A figure to four significant digits, as the catalogue's are read (1.551, 4.623e-10 is 4.623e-10). */
+// R5: a factor in the item tables at 6 significant figures: what a person typed (53.1143) shows as typed, a stored
+// dataset or grid figure (0.35163523784851) without its float tail. The calculation keeps the stored value.
+const sig6 = (v: string | number) => { const n = Number(v); return n === 0 ? '0' : Math.abs(n) >= 0.001 && Math.abs(n) < 1e6 ? String(Number(n.toPrecision(6))) : n.toExponential(5) }
 const sig = (v: string | number) => { const n = Number(v); return n === 0 ? '0' : Math.abs(n) >= 0.001 && Math.abs(n) < 1e6 ? String(Number(n.toPrecision(4))) : n.toExponential(3) }
 
 /**

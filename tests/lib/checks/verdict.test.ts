@@ -59,6 +59,19 @@ describe('the site and its year (CHK-1)', () => {
     expect([o.verdict, o.rows]).toEqual(['warns', ['bill 13674495 (2024-01-23 to 2024-02-22) and bill 13798253 (2024-02-12 to 2024-03-22), 10 days']])
     expect(v.verdict).toBe('warns')
   })
+  it("R5: a year's bill over twelve monthly ones overlaps each of them at that month's days (365 in all), never a neighbour's end", () => {
+    // CC0015's case: the ITAC year's record (1 Jan to 31 Dec) dropped beside the same year's monthly bills. Before R5 only
+    // neighbours by start were compared, at the first one's end: two pairs, the second "334 days" for a 28-day February.
+    const ends = ['01-31', '02-28', '03-31', '04-30', '05-31', '06-30', '07-31', '08-31', '09-30', '10-31', '11-30', '12-31']
+    const month = (i: number): SiteBill => ({ id: i + 1, number: `2023-${ends[i]}`, meter: 1, service: 'electricity', billDate: `2023-${ends[i]}`, start: `2023-${String(i + 1).padStart(2, '0')}-01`, end: `2023-${ends[i]}`, quantity: '100', unit: 'kWh', total: '10' })
+    const year: SiteBill = { id: 13, number: '2023', meter: 1, service: 'electricity', billDate: '2023-12-31', start: '2023-01-01', end: '2023-12-31', quantity: '1200', unit: 'kWh', total: '120' }
+    const o = periodFindings([...ends.map((_, i) => month(i)), year], '2023-01-01', '2023-12-31', '2023').findings.find((f) => f.check === 'overlap')!
+    const days = o.rows!.map((r) => Number(r.match(/, (\d+) days?$/)![1]))
+    expect([o.verdict, o.rows!.length, days, days.reduce((a, d) => a + d, 0)]).toEqual(['warns', 12, [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], 365])
+    expect(o.rows![1]).toBe('bill 2023 (2023-01-01 to 2023-12-31) and bill 2023-02-28 (2023-02-01 to 2023-02-28), 28 days')
+    // Monthly bills alone, each the day after the last: no overlap.
+    expect(periodFindings(ends.map((_, i) => month(i)), '2023-01-01', '2023-12-31', '2023').findings.find((f) => f.check === 'overlap')!.verdict).toBe('passes')
+  })
   it('the grid region: none fails and holds back scope 2; the US average warns; a subregion passes', () => {
     const none = site(nycha(), null)
     expect([none.verdict, none.findings[0].withholds, withheld(none, 'scope2')?.check]).toEqual(['fails', ['scope2'], 'region'])

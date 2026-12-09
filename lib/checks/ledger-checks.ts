@@ -146,7 +146,7 @@ export async function ledgerChecks(conn: Conn, orgId: number, q: { from: string;
       if (p.price.greaterThan(high) || p.price.lessThan(low)) {
         findings.push({
           check: 'far_from_peers',
-          what: `Bill ${b.bill_number}: $${toDb(p.price, 4)} per ${p.per}, against $${s.p25} to $${s.p75} for the middle half of ${group!.plants} ITAC plants (${group!.group}).`,
+          what: `Bill ${b.bill_number}: $${toDb(p.price, 4)} per ${p.per}, against $${s.p25} to $${s.p75} for the middle half of ${Number(group!.plants).toLocaleString('en-US')} ITAC plants (${group!.group}).`,
           why: `More than a factor of two beyond the peers' middle half: often a slipped decimal or a wrong unit on the bill's quantity.`,
           fix: `Check the bill's quantity and unit against the paper bill; if they are right, say why this ${p.per} costs what it does.`,
           refs: { bill_id: Number(b.bill_id), price: toDb(p.price, 6), per: p.per, group: group!.group },

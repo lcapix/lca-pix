@@ -89,6 +89,10 @@ describe('R2 gate: the base plant CC0015 on the map from empty', () => {
         expect(r[k].kg, `${svc} ${k} kg`).toBe(kg)
       }
     }
+    // R5: Records names what uses the production log, both products by their share of the site's energy, on a list
+    // request, which loads no file's lines (linesFor). Before, it read "used by nothing yet".
+    const log = ok(await call(ctx, 'GET', '/files')).files.find((f: any) => f.kind === 'production_log')
+    expect([log.stage, log.usedBy]).toEqual(['in the numbers', [P1, P2]])
   })
 
   it('the second company (the Odoo demo): its routing reaches the map, its cost holds, a driver on a work centre carries along its time', { timeout: 300_000 }, async () => {

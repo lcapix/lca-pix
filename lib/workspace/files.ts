@@ -90,6 +90,8 @@ export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: s
   if (f.books?.status === 'held') return { stage: 'needs you', said: elsewhere ? 'read as a bill: confirm it on the Review queue to put it in the numbers' : 'read as a bill: approve it to post it to the books' }
   if (f.books?.status === 'rejected') return { stage: 'refused', said: elsewhere ? 'rejected on review: not in the numbers' : 'rejected on review: not in the books' }
   if (f.books && (f.books.status === 'approved' || f.books.postedId != null)) {
+    // R5: a list of cuts put in the plan is on Plan, never "purchases" or "the books".
+    if (String(f.result.kind.value) === 'recommendations') return { stage: 'in the numbers', said: 'in the plan: its cuts are on Plan' }
     // S8, LNK-6: a purchase line no rule could match to an item waits for a person to say which item it is.
     const n = f.books.waiting ?? 0
     if (n) return { stage: 'needs you', said: `in the numbers by its spend; ${n} line${n === 1 ? '' : 's'} to match to an item: say which item ${n === 1 ? 'it is' : 'each is'}` }
@@ -106,7 +108,34 @@ export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: s
   if (BUILT_FROM.includes(kind)) return { stage: 'ready', said: 'build products from it on Products' }
   if (ATTACHED.includes(kind)) return { stage: 'ready', said: "attach its figures to an item on the Library" }
   if (kind === 'workbook') return { stage: 'in the numbers', said: 'read as its tabs, each its own record' }
+  // R5: Plan offers a confirmed list of cuts (plan.ts, waitingFiles); before, Records said nothing used it.
+  if (kind === 'recommendations') return { stage: 'ready', said: 'its cuts wait on Plan: put them in the plan there' }
   return { stage: 'ready', said: 'read; nothing uses it yet' }
+}
+
+/**
+ * R5: who uses a file, by name, for Records' "used by": the products it built; for a production log, also the products
+ * whose share of the site's energy its rows give the units for (by the product each row names); Plan, for a list of cuts
+ * put in the plan; for a workbook, what uses its tabs; for bills posted, Site. Before, a log read "used by nothing yet"
+ * while both products carried their share through it, a workbook whose tabs built them did too, and the cuts read "used
+ * by Site".
+ */
+export function fileUsers(ws: Workspace, f: WsFile, names?: Map<string, string>): string[] {
+  const built = f.usedBy.map((id) => names?.get(id) ?? id)
+  const kind = String(f.result.kind.value)
+  const posted = !!f.books && (f.books.status === 'approved' || f.books.postedId != null)
+  if (kind === 'recommendations' && posted) return ['Plan']
+  // A workbook is used by what uses its tabs (each tab is its own record, "Book.xlsx › Tab.csv").
+  if (kind === 'workbook') return [...new Set(ws.files.filter((t) => t.name.startsWith(`${f.name} › `)).flatMap((t) => fileUsers(ws, t, names)))]
+  // Bills posted are on Site (Records said so for the file itself; a workbook's tab now says it too).
+  if (posted && !built.length && (kind === 'utility_bill' || f.result.read.values.bill_log)) return ['Site']
+  if (kind !== 'production_log' || fileState(f) !== 'stated') return built
+  // The year's production as loaded (each job's product and the file row it came from): a list request loads no file's
+  // lines, so the log's own rows are not read here.
+  const fromHere = (row: string | null) => !!row && (row === f.name || row.startsWith(`${f.name},`) || row.startsWith(`${f.name} `))
+  const made = new Set((ws.site.made ?? []).filter((m) => fromHere(m.row)).map((m) => m.name.trim().toLowerCase()))
+  const shared = ws.products.filter((p) => p.siteShare && made.has(p.name.trim().toLowerCase())).map((p) => p.name)
+  return [...new Set([...built, ...shared])]
 }
 
 function afterRead(ws: Workspace, f: WsFile, buf: Buffer) {

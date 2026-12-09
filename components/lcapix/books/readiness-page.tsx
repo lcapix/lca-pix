@@ -15,7 +15,7 @@ import { useBooksApi } from './use-books-api'
 type Readiness = {
   ready: boolean
   fields: Array<{ field: string; verdict: string; records: number; usable: number; share: string | null }>
-  capabilities: Array<{ capability: string; ready: boolean; waits_on: string[] }>
+  capabilities: Array<{ capability: string; ready: boolean; waits_on: string[]; kept?: string | null }>
   gaps: Array<{ field: string; what: string; why: string; fix: string; waits: string[] }>
   checks?: Array<{ check: string; verdict: string; said: string }>
 }
@@ -60,10 +60,10 @@ export function ReadinessPage() {
         <>
           {d.ready ? (
             <Callout tone="info" lead="Ready.">
-              The {year} records support every capability.
+              The {year} records support every capability{d.capabilities.some((c) => c.kept) ? ' read here' : ''}.
             </Callout>
           ) : (
-            <Callout lead={`${d.capabilities.filter((c) => c.ready).length} of ${d.capabilities.length} ready.`}>
+            <Callout lead={`${d.capabilities.filter((c) => c.ready).length} of ${d.capabilities.filter((c) => !c.kept).length} ready.`}>
               The {year} records leave {d.gaps.length} gap{d.gaps.length === 1 ? '' : 's'}; each says what fixes it.
             </Callout>
           )}
@@ -81,7 +81,7 @@ export function ReadinessPage() {
             <BooksTable
               empty="Nothing checked."
               head={['Capability', 'Ready', 'Waits on']}
-              rows={d.capabilities.map((c) => [capability(c.capability), c.ready ? 'yes' : 'not yet', c.waits_on.map(field).join(', ') || '–'])}
+              rows={d.capabilities.map((c) => (c.kept ? [capability(c.capability), 'done elsewhere', c.kept] : [capability(c.capability), c.ready ? 'yes' : 'not yet', c.waits_on.map(field).join(', ') || '–']))}
             />
           </BooksSection>
           <BooksSection title="Gaps">

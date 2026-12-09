@@ -11,7 +11,7 @@ import { productTree } from './canvas'
 import { hotspots, howSure, primaryShare } from './insight'
 import { BILL_LOG_ROLES, readingInWords, roleWords, type ReadingWords } from '@/lib/intake/words'
 import { toTable } from '@/lib/intake/table'
-import { addFile, answerFile, fileById, fileStage, fileState, lineCount, WorkspaceError } from './files'
+import { addFile, answerFile, fileById, fileStage, fileState, fileUsers, lineCount, WorkspaceError } from './files'
 import { forecastAnswer, productionMode } from './forecast'
 import { initiativeOf, planAnswer, setStatus } from './plan'
 import { regionWords } from '@/lib/carbon/grid-regions'
@@ -80,8 +80,8 @@ export const fileRow = (f: WsFile, names?: Map<string, string>, ws?: Workspace) 
   ...(ws ? (({ stage, said }) => ({ stage, stageSaid: said }))(fileStage(ws, f)) : {}),
   kind: f.result.kind.value, kindReason: f.result.kind.reason ?? null, layout: f.result.layout, message: f.result.message,
   asked: f.result.asked, lines: lineCount(f), values: Object.keys(f.result.read.values).length,
-  // The products it was used by, by name (UI-3: no ids on screen).
-  usedBy: f.usedBy.map((id) => names?.get(id) ?? id),
+  // What uses it, by name (UI-3: no ids on screen): its products, a log's products by their share, Plan (R5).
+  usedBy: ws ? fileUsers(ws, f, names) : f.usedBy.map((id) => names?.get(id) ?? id),
   books: f.books ?? null,
 })
 

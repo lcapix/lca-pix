@@ -86,8 +86,9 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
  * BOMs and their routing from an ERP's exports or a plant's own sheets (Odoo's four exports, or any confirmed BOM,
  * operations, work-centre and item-price tables: the readers give the same fields): products (items and their cost),
  * work centres (an hour of each, priced), BOMs (recipes; the first BOM of a product unless answers.bom_version says
- * otherwise) and operations. Only the BOMs are needed: with no operations the time is not counted, with no rates the
- * time is not priced, with no item prices the parts are not priced, each named as not counted. A BOM line's unit and an
+ * otherwise) and operations. Only the BOMs are needed: with no operations the time is not counted; a step whose work
+ * centre no rate prices keeps its time as the step's own, priced by its place's drivers on the map (R5); with no item
+ * prices the parts are not priced, each named as not counted. A BOM line's unit and an
  * item's price unit are kept (2.5 kg of steel at $1.20 a kg), and an item's weight unless the reader flagged the weights
  * as placeholders. answers.allocate: a line naming no operation on a routed BOM is consumed at the first operation
  * when it is 'the first operation', else held.
@@ -134,11 +135,16 @@ export function odooModel(set: { boms: IntakeResult; operations?: IntakeResult; 
     const rid = `${made.id}-v1`
     const operations: Operation[] = (set.operations?.read.lines ?? [])
       .filter((o) => o.fields.product === product)
-      .map((o) => ({
-        id: `${rid}-${slug(String(o.fields.operation))}`, seq: Number(o.fields.sequence ?? 0), name: String(o.fields.operation),
-        workCentre: String(o.fields.work_centre ?? ''), group: String(o.fields.work_centre ?? ''),
-        inputs: [{ id: `${rid}-${slug(String(o.fields.operation))}-time`, itemId: `wc-${slug(String(o.fields.work_centre))}`, label: `${o.fields.work_centre} time`, kind: 'driver', quantity: String(o.fields.minutes), unit: 'min', source: rec(`${o.ref}, Manual Duration`) } as Input],
-      }))
+      .map((o) => {
+        const id = `${rid}-${slug(String(o.fields.operation))}`, centre = `wc-${slug(String(o.fields.work_centre))}`
+        // R5: a work centre the rates price takes the time as its labour (R2: that time is also the step's at its place).
+        // One no rate prices (a plant's own routing with no rate sheet) gives the step its own time at its place, as a
+        // step built on the map has: the place's drivers price it. Before, the time named a rate item never made.
+        const time: Input = items[centre]
+          ? { id: `${id}-time`, itemId: centre, label: `${o.fields.work_centre} time`, kind: 'driver', quantity: String(o.fields.minutes), unit: 'min', source: rec(`${o.ref}, Manual Duration`) }
+          : { id: `${id}-time`, itemId: '', label: 'Time at the step', kind: 'time', quantity: String(o.fields.minutes), unit: 'min', source: rec(`${o.ref}, minutes`) }
+        return { id, seq: Number(o.fields.sequence ?? 0), name: String(o.fields.operation), workCentre: String(o.fields.work_centre ?? ''), group: String(o.fields.work_centre ?? ''), inputs: [time] }
+      })
     const routed = operations.length > 0
     if (!routed) operations.push({ id: `${rid}-no-routing`, seq: 10, name: 'No routing in the record', remark: 'the export holds no operation for this BOM', inputs: [] })
     const first = [...operations].sort((a, b) => a.seq - b.seq)[0]

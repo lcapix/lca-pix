@@ -82,6 +82,16 @@ export const NEEDS: Readonly<Record<Capability, readonly FieldName[]>> = {
   product_footprint: ['receipt.kg_co2e'],
   cash: ['bank.ledger_balance'],
 }
+/**
+ * R5: a company that keeps its books outside LCAPIX (Settings) has no payroll journal, stock receipts or bank here, so
+ * the capabilities that read only those are not gaps: each says where its work is done instead. Before, CC0015's
+ * Readiness said a product's footprint was "not yet" while Products showed both products' footprints.
+ */
+export const BOOKS_ONLY: Readonly<Partial<Record<Capability, string>>> = {
+  labour_allocation: "On the Plant map: each place's labour rates by its hours. The payroll is kept outside LCAPIX.",
+  product_footprint: "On Products: each product's footprint from its parts and steps. Stock receipts are kept outside LCAPIX.",
+  cash: 'Kept outside LCAPIX, with the bank.',
+}
 /** A forecast model also needs this many months of bills (FORECASTING.md 4, set 2026-10-21). */
 export const MODEL_MONTHS = 24
 
@@ -129,8 +139,9 @@ function perUnit(kind: string, amount: Money, qty: Money, unit: string): { price
 
 export async function readiness(conn: Conn, orgId: number, q: { from: string; to: string }) {
   const fields: FieldReport[] = []
-  const [settings] = await rowsOf(conn, `SELECT currency FROM org_settings WHERE org_id = ?`, [orgId])
+  const [settings] = await rowsOf(conn, `SELECT currency, books_kept_in FROM org_settings WHERE org_id = ?`, [orgId])
   const currency = String(settings?.currency ?? 'USD')
+  const elsewhere = String(settings?.books_kept_in ?? 'lcapix') === 'elsewhere'
 
   // ── utility bills ──
   const bills = await rowsOf(
@@ -430,16 +441,21 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
   const capabilities = (Object.keys(NEEDS) as Capability[]).map((c) => {
     const failing = NEEDS[c].filter((f) => by.get(f)!.verdict !== 'usable')
     const short = c === 'forecast_model' && monthsOfBills < MODEL_MONTHS
+    const kept = elsewhere ? BOOKS_ONLY[c] ?? null : null
+    if (kept) return { capability: c, ready: false, waits_on: [] as string[], kept }
     return {
       capability: c,
       ready: failing.length === 0 && !short && !doubled(c),
       waits_on: [...failing, ...(short ? [`${MODEL_MONTHS} months of bills (${monthsOfBills} here)`] : []), ...(doubled(c) ? ['a bill in the books twice'] : [])],
+      kept: null as string | null,
     }
   })
   const gaps: Gap[] = []
   for (const f of fields) {
     if (f.verdict === 'usable') continue
-    const waits = capabilities.filter((c) => (NEEDS[c.capability] as readonly string[]).includes(f.field)).map((c) => c.capability)
+    const waits = capabilities.filter((c) => !c.kept && (NEEDS[c.capability] as readonly string[]).includes(f.field)).map((c) => c.capability)
+    // A field only a capability done elsewhere reads holds nothing back here (R5).
+    if (elsewhere && !waits.length) continue
     gaps.push({ field: f.field, check: `readiness: ${f.verdict}`, ...GAP_WORDS[f.field](f), waits })
   }
   if (monthsOfBills < MODEL_MONTHS) {
@@ -454,7 +470,7 @@ export async function readiness(conn: Conn, orgId: number, q: { from: string; to
   }
   for (const f of twice) gaps.push({ field: 'bill.energy_quantity', check: 'checks: duplicate', what: f.said, why: "The same bill twice doubles its energy, cost and carbon; the site's figures are held back until one is voided.", fix: 'Void one of each pair (Books, Bills).', waits: (Object.keys(NEEDS) as Capability[]).filter(doubled) })
   for (const f of period.findings.filter((x) => x.check === 'overlap' && x.verdict !== 'passes')) gaps.push({ field: 'bill.service_period', check: 'checks: overlap', what: f.said, why: 'Days two bills both cover are counted twice, their cost and carbon too.', fix: 'Check the service periods against the bills; correct the one typed wrong.', waits: [] })
-  return { period: { from: q.from, to: q.to }, ready: capabilities.every((c) => c.ready), fields, capabilities, gaps, checks: period.findings }
+  return { period: { from: q.from, to: q.to }, ready: capabilities.every((c) => c.ready || !!c.kept), fields, capabilities, gaps, checks: period.findings }
 }
 
 const pct = (f: FieldReport) => (f.share === null ? 'none' : `${toDb(money(f.share)!.times(100), 0)}%`)

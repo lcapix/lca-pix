@@ -174,6 +174,9 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
   if (named.has('part_number') && named.has('quantity')) {
     return { value: 'bom', reason: 'a parts list: a part-number column and a quantity column on every line', sure: named.has('unit_price') || named.has('group') }
   }
+  if (named.has('product') && named.has('name') && named.has('quantity') && !named.has('minutes')) {
+    return { value: 'bom', reason: 'a parts list by product: the product made, each part and how much of it goes into one', sure: false }
+  }
   if (named.has('operation') && (named.has('minutes') || named.has('work_centre'))) return { value: 'routing', reason: 'operations with times or work centres', sure: false }
   const bill = new Set(Object.values(billLogRoles(t.headers)).map((r) => r.value))
   if ((bill.has('period_end') || bill.has('bill_date') || bill.has('year')) && bill.has('quantity') && (bill.has('amount') || bill.has('energy_amount'))) {
@@ -231,7 +234,11 @@ export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): R
   if (kind === 'production_log') return productionRoles(t.headers)
   if (kind === 'recommendations') return recommendationRoles(t.headers)
   const out: Record<string, Proposal<string>> = {}
-  if (isOdooExport(t) || ['routing', 'work_centers', 'item_master', 'production_orders', 'work_center_time'].includes(kind) && t.headers.some((h) => ODOO[low(h)])) {
+  // An Odoo export of these kinds: every header one of Odoo's labels, or Odoo's own field paths ("Work Center/Work Center")
+  // beside an extra column. R5: one plain word Odoo also uses ("Operation") no longer makes a plant's own routing sheet
+  // an Odoo export, which read only that column and dropped its product, step, work centre and minutes.
+  const odooOwn = t.headers.every((h) => ODOO[low(h)]) || t.headers.some((h) => h.includes('/') && ODOO[low(h)])
+  if (isOdooExport(t) || ['routing', 'work_centers', 'item_master', 'production_orders', 'work_center_time'].includes(kind) && odooOwn) {
     for (const h of t.headers) {
       let role = ODOO[low(h)]
       if (!role) continue
@@ -254,11 +261,31 @@ export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): R
   // Two part numbers side by side: the maker's and the seller's.
   const maker = find((h) => /manufacturer|mfr|mpn/.test(h) && /part|number|no/.test(h))
   if (maker) take(maker, 'manufacturer_part_number', 'header names the manufacturer\'s part number')
-  const part = find((h, p) => (/part|sku|item/.test(h) && /#|no\b|num|number|code|^part$|^sku$/.test(h)) || (/^part/.test(h) && share(p, p.code) > 0.8))
+  // R5: a sheet with a product column lists parts for several products; there a "Part" of names is each line's part
+  // (its name, below), not a key. A one-product list keeps "Part" as its key, codes or names, as before.
+  const byProduct = t.headers.some((h) => /^(product|product name|finished (good|product)|item made|made item|parent( item)?)$/.test(low(h)))
+  const part = find((h, p) => (/part|sku|item/.test(h) && /#|no\b|num|number|code|^sku$/.test(h)) || (h === 'part' && !byProduct) || (/^part/.test(h) && share(p, p.code) > 0.8))
   if (part) {
     const seller = maker && byHeader.get(part)!.samples.some((s) => /-ND$/i.test(s))
-    take(part, seller ? 'supplier_part_number' : 'part_number', seller ? 'part numbers with the distributor\'s -ND suffix, beside the maker\'s' : 'header names a part number and its values are codes')
+    const coded = share(byHeader.get(part)!, byHeader.get(part)!.code) > 0.5
+    take(part, seller ? 'supplier_part_number' : 'part_number', seller ? 'part numbers with the distributor\'s -ND suffix, beside the maker\'s' : coded ? 'header names a part number and its values are codes' : "header says Part: each line's part, as the sheet names it")
   }
+  // R5: a plant's own routing or parts sheet, kept by hand: its plain headers name the product made, the step's number,
+  // the operation (on a parts list, the one a part is used at), the work centre, minutes and the unit. Only Odoo's own
+  // field paths named these before, so "Product" fell to the text guesses below (a description) and a routing sheet
+  // was no kind at all. Each rule asks for the header's words and values of the right sort.
+  const text = (p: ColumnProfile) => share(p, p.numeric) === 0 && p.filled > 0
+  const product = find((h, p) => /^(product|product name|finished (good|product)|item made|made item|parent( item)?)$/.test(h) && text(p))
+  if (product) take(product, 'product', 'header names the product made, and every value is a name')
+  const seq = find((h, p) => /^(step|step no\.?|step number|seq|seq\.|sequence|op no\.?|op #|operation no\.?|operation number)$/.test(h) && share(p, p.integer) === 1)
+  if (seq) take(seq, 'sequence', "header names the step's number, and every value is a whole number")
+  const wcCol = find((h, p) => /^work ?cent(er|re)s?$|^workcent(er|re)$/.test(h) && text(p))
+  if (wcCol) take(wcCol, 'work_centre', 'header names the work centre')
+  const opCol = find((h, p) => /^(operation|operation name|process|step name|used at|used in|consumed (at|in)( operation)?)$/.test(h) && text(p))
+  if (opCol) take(opCol, 'operation', /used|consumed/.test(low(opCol)) ? 'header names the operation the part is used at' : 'header names the operation')
+  const minCol = find((h, p) => /\bmin(ute)?s?\b|cycle time|run time/.test(h) && !/setup|set-up|clean/.test(h) && share(p, p.numeric) === 1)
+  if (minCol) take(minCol, 'minutes', 'header names minutes, and every value is a number')
+  const unitCol = find((h, p) => /^(unit|units|uom|u\/m|unit of measure)$/.test(h) && text(p))
   const ext = find((h, p) => /extended|ext\b|line total|total/.test(h) && share(p, p.numeric) > 0.9)
   if (ext) take(ext, 'extended_price', 'header says extended or total and its values are amounts')
   const mult = find((h, p) => /multiplier|assemblies|qty per (rover|product|unit)|per product/.test(h) && share(p, p.numeric) === 1)
@@ -268,12 +295,18 @@ export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): R
   if (price) take(price, 'unit_price', 'header names a price or cost and its values are amounts')
   const qty = find((h, p) => /qty|quantity|req|count|#|number of/.test(h) && share(p, p.numeric) === 1)
   if (qty) take(qty, 'quantity', share(byHeader.get(qty)!, byHeader.get(qty)!.fractionLt1) > 0 ? 'header names a quantity; some are fractions of a purchase unit (0.5)' : 'header names a quantity and every value is a number')
+  if (unitCol && free.has(unitCol)) take(unitCol, 'unit', "header names the unit each quantity is in")
   // A column of reference designators (C2.10): "Designator", "Reference", "Ref", "RefDes". It is never a name or a
   // description; with no quantity column the parts list counts one part for each designator in it.
   const des = find((h) => /^(?:ref(?:erence)?\.?\s*)?designators?$|^ref(?:erence)?s?\.?$|^ref\s*des$/.test(h.trim()))
   if (des) take(des, 'reference_designators', 'header names the reference designators (R1, C3, SW5)')
   const group = find((h, p) => /assembly|assy|group|section|subassembly/.test(h) && share(p, p.numeric) === 0 && p.distinct <= Math.max(2, p.filled / 3))
   if (group) take(group, 'group', 'a few repeated names: the assembly each line belongs to')
+  // R5: a parts list by product (no part numbers), "Part" or "Component" holding names: each line's part, by its name.
+  if (product) {
+    const partName = find((h, p) => /^(part|parts|part name|component|component name|item|material)$/.test(h) && text(p))
+    if (partName) take(partName, 'name', 'header names the part, and its values are names, not codes')
+  }
   // Two text columns of names: the shorter is the name, the longer the description.
   const texts = [...free].map((h) => byHeader.get(h)!).filter((p) => share(p, p.numeric) === 0 && p.filled > 0 && p.url === 0)
   const desc = texts.find((p) => /desc|long/.test(low(p.header))) ?? (texts.length >= 2 ? [...texts].sort((a, b) => b.meanLength - a.meanLength)[0] : undefined)

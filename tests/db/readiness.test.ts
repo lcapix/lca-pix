@@ -34,6 +34,7 @@ let userId: number;
 let orgId: number;
 let planted: number;
 let bankOrg: number;
+let keptElsewhere: number;
 
 async function inBooks<T>(fn: () => Promise<T>, org = () => orgId): Promise<T> {
   await conn.beginTransaction();
@@ -94,6 +95,9 @@ beforeAll(async () => {
   await plant(orgId, usage('E2'));
   await plant(planted, usage('E2') / 10);
   await books(bankOrg);
+  keptElsewhere = (await rows(conn, `SELECT current_org_id FROM account WHERE id = ?`, [await createAccount(conn, 'readiness-elsewhere')]))[0].current_org_id;
+  await plant(keptElsewhere, usage('E2'));
+  await conn.query(`UPDATE org_settings SET books_kept_in = 'elsewhere' WHERE org_id = ?`, [keptElsewhere]);
 });
 
 afterAll(async () => {
@@ -126,6 +130,26 @@ describe("WV0661's real year", () => {
       ['bill.service_period', 'readiness: history'],
     ]);
     for (const g of m.gaps) for (const k of ['what', 'why', 'fix'] as const) expect(g[k].length).toBeGreaterThan(10);
+  });
+});
+
+describe('a company that keeps its books outside LCAPIX (R5)', () => {
+  it('labour, a footprint and cash say where they are done, not "not yet"; their book-only fields are not gaps; the rest is read as before', async () => {
+    const r = await inBooks(() => readiness(c(), keptElsewhere, YEAR), () => keptElsewhere);
+    const cap = Object.fromEntries(r.capabilities.map((x) => [x.capability, [x.ready, x.kept ?? null]]));
+    expect(cap.labour_allocation).toEqual([false, expect.stringMatching(/^On the Plant map: .*payroll is kept outside LCAPIX/)]);
+    expect(cap.product_footprint).toEqual([false, expect.stringMatching(/^On Products: .*Stock receipts are kept outside LCAPIX/)]);
+    expect(cap.cash).toEqual([false, 'Kept outside LCAPIX, with the bank.']);
+    // What it does read is unchanged: scope 2 ready, a forecast model and the benchmarks (sales by facility) not.
+    expect([cap.scope_2, cap.forecast_model, cap.benchmarks]).toEqual([[true, null], [false, null], [false, null]]);
+    expect(r.gaps.map((g) => g.field).filter((f) => ['payroll.hours', 'receipt.kg_co2e', 'bank.ledger_balance'].includes(f))).toEqual([]);
+    expect(r.gaps.some((g) => g.field === 'income.by_facility')).toBe(true);
+    // The same year with the books kept in LCAPIX (a new company keeps them elsewhere by default since migrate-243):
+    // every gap, as before.
+    await conn.query(`UPDATE org_settings SET books_kept_in = 'lcapix' WHERE org_id = ?`, [planted]);
+    const here = await inBooks(() => readiness(c(), planted, YEAR), () => planted);
+    expect(here.gaps.map((g) => g.field)).toEqual(expect.arrayContaining(['payroll.hours', 'receipt.kg_co2e', 'bank.ledger_balance']));
+    expect(here.capabilities.every((x) => x.kept === null)).toBe(true);
   });
 });
 

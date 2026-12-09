@@ -364,11 +364,13 @@ export function periodFindings(bills: SiteBill[], from: string, to: string, labe
     if (!twice.length && dated.length) findings.push({ check: 'duplicate', verdict: 'passes', short: `no ${service} bill twice`, said: `No ${service} bill is in the books twice: ${plural(dated.length, `distinct bill`)}.` })
     if (twice.length) findings.push({ check: 'duplicate', verdict: 'fails', short: `the same ${service} bill twice`, rows: twice, withholds: ['energy', 'spend', 'scope1', 'scope2'], said: `The same ${service} bill is in the books twice: ${twice.slice(0, 2).join('; ')}${twice.length > 2 ? `; and ${twice.length - 2} more` : ''}. The site's energy, spend and carbon are not shown until one of each pair is voided.` })
     // Periods that overlap on one meter count those days twice.
+    // R5: every pair a bill reaches, at the days both cover. Before, only neighbours by start were compared, at the first
+    // one's end: a year's bill over twelve monthly ones named two pairs, the second 334 days for a 28-day February.
     const over: string[] = []
     const kept = dated.filter((b) => !same.has(b.id))
-    for (let i = 1; i < kept.length; i++) {
-      const a = kept[i - 1], b = kept[i]
-      const d = Math.round((endOf(a) - day(b.start!)) / DAY)
+    for (let i = 0; i < kept.length; i++) for (let j = i + 1; j < kept.length && day(kept[j].start!) < endOf(kept[i]); j++) {
+      const a = kept[i], b = kept[j]
+      const d = Math.round((Math.min(endOf(a), endOf(b)) - day(b.start!)) / DAY)
       if (d > 0) over.push(`${words(a)} and ${words(b)}, ${plural(d, 'day')}`)
     }
     if (!over.length && kept.length > 1) findings.push({
