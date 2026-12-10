@@ -1,13 +1,16 @@
 'use client'
 
-// Site (stage E): "What does this site cost and emit, and what are we missing?" Scope 1 and 2 (location and market
-// side by side), energy, cost and its share of sales, the three costs per unit and why they differ, coverage with
-// what each gap blocks, peers, and the records reconciled against what the products carry.
+// Site (stage E): "What does this site cost and emit, and what are we missing?" First where the money goes (the
+// ledger: every dollar of the year's cost of making, in the products, unused capacity, materials or not placed yet),
+// then scope 1 and 2 (location and market side by side), energy, cost and its share of sales, the three costs per unit
+// and why they differ, coverage with what each gap blocks, peers, and the records reconciled against what the products
+// carry.
 
 import Link from 'next/link'
 import { useState } from 'react'
 import { Button, KeyValue } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Problem, Question, Section, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { SiteLedger } from '@/components/lcapix/site/site-ledger'
 
 /** L3: a tariff, the volume or the electricity supplier changed, the site before and after (nothing is saved). */
 function WhatIf() {
@@ -148,6 +151,18 @@ function Builds({ b }: { b: any }) {
 export default function SitePage() {
   const { data, error } = useWs<any>('/site')
   if (!data) return <Pad><Problem error={error} /></Pad>
+  // No bills: with the year's profit and loss, the ledger leads and the bills wait below it; with neither, the empty state.
+  if (data.empty && data.ledger) return (
+    <>
+      <Question q={data.question} />
+      <div className="v2-body v2-body--one">
+        <div className="v2-col">
+          <SiteLedger l={data.ledger} />
+          <p className="stat-note" data-testid="site-waits-for-bills">Energy and carbon wait for the site&apos;s bills. {data.empty} <Link className="ds-link" href="/w/records">Go to Records</Link></p>
+        </div>
+      </div>
+    </>
+  )
   if (data.empty) return <><Question q={data.question}><span>{data.empty}</span></Question><Pad><Link className="ds-link" href="/w/records">Go to Records</Link></Pad></>
   const e = data.emissions, u = data.perUnit, st = e.status, d = data.demand
   // The header drops any part with no value (SITE-9): no "% of sales" with no sales, no empty products clause.
@@ -159,6 +174,8 @@ export default function SitePage() {
       <Question q={data.question} />
       <div className={held ? 'v2-body v2-body--one' : 'v2-body v2-body--wide'}>
       <div className="v2-col">
+        {/* The screen leads with where the money goes (the ledger); a failing verdict holds it back with the rest. */}
+        {held ? null : <SiteLedger l={data.ledger} />}
         <div className="stat-row">
           {/* CHK-1: a failing site verdict (the same bill twice) holds the year's numbers back until it is fixed. */}
           {held ? <div className="stat"><span className="stat-label">for energy, cost or carbon: {held.short} (below)</span><span className="ds-big-word">No number</span>{plant ? <span className="stat-note">{plant}</span> : null}</div>

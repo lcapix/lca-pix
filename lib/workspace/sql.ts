@@ -1731,6 +1731,11 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       const plant = await plantModel(conn, orgId, ws, meta)
       return plant.places.filter((p) => p.capacity).map((p) => ({ place: p.name, year: plant.year, ...p.capacity! }))
     },
+    async ledgerFlows() {
+      // The Site ledger's figures for the year (lib/workspace/ledger-flows.ts), loaded late as the map is.
+      const { ledgerFlows } = await import('@/lib/workspace/ledger-flows')
+      return ledgerFlows(conn, orgId, ws, meta)
+    },
     async facility(body) {
       const patch: Record<string, unknown> = {}
       for (const k of ['facility_name', 'naics_code', 'region_code'] as const) if (body?.[k] != null) patch[k] = body[k]

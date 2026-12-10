@@ -1,0 +1,77 @@
+'use client'
+
+/**
+ * The Site ledger (doc 14, item 1): where every dollar of the year's cost of making lands (lib/workspace/ledger.ts).
+ * One headline and four bars (the products, unused capacity, materials, not placed yet), the unused capacity's insight,
+ * then every line behind a click: each line of the accounts and where it goes, the places and pools it passes through,
+ * the products one by one, the materials and what is not placed, with why.
+ */
+import { useState } from 'react'
+import { Num, Section, Table } from '@/components/lcapix/workspace/ws'
+import type { Ledger } from '@/lib/workspace/ledger'
+
+const usd = (x: string) => <Num v={x} unit="$" dp={2} />
+const hrs = (x: string | null) => (x == null ? '' : `${Number(x).toLocaleString('en-US', { maximumFractionDigits: 1 })} h`)
+
+export function SiteLedger({ l }: { l: Ledger | null | undefined }) {
+  const [open, setOpen] = useState(false)
+  if (!l) return null
+  const pl = l.lines.filter((x) => x.file === l.base.files.join(', '))
+  const others = [...new Set<string>(l.lines.filter((x) => x.file !== l.base.files.join(', ')).map((x) => x.file))]
+  const lineRows = (xs: Ledger["lines"]) => xs.map((x) => [
+    <span key="n" style={x.inMaking || others.includes(x.file) ? undefined : { color: 'var(--ds-text-2)' }}>{x.ref && x.ref !== x.name ? `${x.ref} ` : ''}{x.name}</span>,
+    usd(x.amount), x.goesTo, x.landsIn,
+  ])
+  return (
+    <Section id="site-ledger" title={l.headline} aside={l.base.from === 'accounts' ? `from the profit and loss${l.base.simulated ? ' (simulated)' : ''}` : 'from the bills'}>
+      <ul className="ds-builds" data-testid="site-ledger-landings">
+        {l.landings.map((x) => (
+          <li key={x.key} className="ds-build">
+            <div className="ds-build-head">
+              <span className="ds-build-name">{x.label}</span>
+              <span className="ds-build-fig">{usd(x.amount)} · {x.share ?? '0.0'}%</span>
+            </div>
+            <div className="ds-build-track" aria-hidden="true"><div className="ds-build-bar" style={{ width: `${Math.max(0, Number(x.share ?? 0))}%` }} /></div>
+          </li>
+        ))}
+      </ul>
+      <div className="ds-summary-line" style={{ marginTop: 14 }}>
+        <p style={{ margin: 0, fontSize: 13 }} role={l.tied ? undefined : 'alert'}>{l.said}</p>
+        <button type="button" className="ds-opener" aria-expanded={open} aria-controls="site-ledger-lines" onClick={() => setOpen((x) => !x)}>See every line</button>
+      </div>
+      {l.insight ? <p data-testid="site-ledger-insight" style={{ margin: '10px 0 0', fontSize: 13 }}>{l.insight}</p> : null}
+      <div id="site-ledger-lines" data-testid="site-ledger-lines" hidden={!open} style={{ marginTop: 14 }}>
+        <p style={{ fontSize: 13, margin: '0 0 6px' }}>{l.base.said}</p>
+        {pl.length ? (<>
+          <h3 className="ds-sec-title" style={{ fontSize: 14, margin: '12px 0 6px' }}>Each line of the profit and loss</h3>
+          <Table head={['Line', '$', 'Goes to', 'Lands in']} rows={[...lineRows(pl), [<strong key="t">What making cost</strong>, usd(l.base.amount), '', '']]} />
+        </>) : null}
+        {others.map((f) => (
+          <div key={f}>
+            <h3 className="ds-sec-title" style={{ fontSize: 14, margin: '12px 0 6px' }}>Split in {f}</h3>
+            <Table head={['Line', '$', 'Goes to', 'Lands in']} rows={lineRows(l.lines.filter((x) => x.file === f))} />
+          </div>
+        ))}
+        <h3 className="ds-sec-title" style={{ fontSize: 14, margin: '12px 0 6px' }}>Through the places and pools</h3>
+        <Table head={['', 'In', 'To the products', 'Unused', 'Not placed', 'How']} rows={l.pots.map((p) => [p.pot, usd(p.in), usd(p.products), usd(p.unused), usd(p.notPlaced), p.how])} />
+        <h3 className="ds-sec-title" style={{ fontSize: 14, margin: '12px 0 6px' }}>In the products, one by one</h3>
+        <Table head={['Product', 'Made', 'Through the places', 'Bills its steps carry', "Share of the site's rest", 'In all', 'A unit']} rows={[
+          ...l.products.rows.map((r) => [
+            `${r.product}${r.part ? ' (a made part)' : ''}`,
+            r.units == null ? 'not in the records' : `${Number(r.units).toLocaleString('en-US')}${r.unit ? ` ${r.unit}` : ''}`,
+            r.places.length ? <span key="p">{r.places.map((x, i) => <span key={x.place}>{i ? '; ' : ''}{x.place} {hrs(x.hours)} {usd(x.amount)}</span>)}</span> : '',
+            usd(r.carried), usd(r.share), usd(r.total), r.perUnit == null ? '' : <Num key="u" v={r.perUnit} unit="$" dp={6} />,
+          ]),
+          [<strong key="t">In the products</strong>, '', '', '', '', usd(l.products.amount), ''],
+        ]} />
+        {l.products.typedRates ? <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>The products also carry {usd(l.products.typedRates)} at hourly rates typed on the Plant map. No line of the accounts holds it, so it is not in this ledger.</p> : null}
+        <h3 className="ds-sec-title" style={{ fontSize: 14, margin: '12px 0 6px' }}>Materials</h3>
+        <p style={{ fontSize: 13, margin: '0 0 6px' }}>{l.materials.said}</p>
+        <Table head={['Line', '$']} rows={l.materials.lines.map((x) => [x.name, usd(x.amount)])} empty="No line is placed in the parts." />
+        <h3 className="ds-sec-title" style={{ fontSize: 14, margin: '12px 0 6px' }}>Not placed yet</h3>
+        <Table head={['What', '$', 'Why']} rows={l.notPlaced.lines.map((x) => [x.what, usd(x.amount), x.why])} empty="Nothing: every dollar is placed." />
+      </div>
+    </Section>
+  )
+}
+
