@@ -1,0 +1,82 @@
+# The promise checks (doc 17)
+
+One check per promise of the plan, read off the rendered screen in a real browser and compared with the hand work.
+The API's JSON is never the thing compared. Plan: `research/v2/redesign/17-test-redefinition-DRAFT.md`.
+
+| Check | The promise | Read on screen | Against |
+|---|---|---|---|
+| floor | Every screen a person can reach opens | Every page under `app/w`, every `/w` link a screen shows, every product tab | No error page, no console error, no "NaN", "undefined", "cannot be", "could not" (allow list in `checks/floor.mjs`, each with its reason) |
+| P1 | A stranger's files lead to cost and kg CO2e per product | Records, Products, the product page, Home, Forecast's first year, the customer pack, History, Recipe, Inventory's sources; and a product built by clicks from the Library (New product, one step, one Library input, Save), its Recipe | The hand script `answer-sets/r5a-abc/r5a-hand.py`; the plant's own parts sheet; the item and amount typed |
+| P2 | The ties hold to the cent | Pools, each place's pool and rate, the bills check, Site's tie, Home's split | The files' own totals and the hand script, added up here from the shown figures |
+| P3 | One edit moves the same number everywhere | Products, the product page, the map's card, Forecast, Plan, the pack; after each edit and after putting it back | The hand script with the edit (`hand/edit-hand.py`) |
+| P4 | The step panel and Inventory edit the model | Step boxes, the panel's rows, Enter, Save, History, Inventory | The rows' own arithmetic and the hand script |
+| P5 | Odd files read the same, or say what was not read | Records for each file (and the Review queue it points to), Products for the Odoo companies | `tests/answers/expected/<id>.json`; the same content in two forms |
+| P6 | The five tiers and the bottom-up flow stay clear | The As made drawing (boxes by their place on the page), the Plant map, the words on every screen | The patent's five names; the routing's order; the words scan's rules |
+
+A part of a check whose feature is not built yet is recorded as "waits on item N", never as a pass.
+
+## Run it
+
+Everything runs on its own stack: a throwaway `lcapix_t_` database, this tree built, a server on 3310 to 3319, all
+taken down after. A port counts as free only when nothing answers on it, and no check runs until the server that
+answers serves the build just made (its build id), so a check can never read another tree's server. Never port 3300, never another database; the local services on 8765 are only called.
+
+The env file is a gitignored `.env*.local` holding the database connection, `LCAPIX_SECRET_KEYS` (a generated test key,
+so the sign-up's second factor works), `MAIL_OUTBOX_DIR` (the local outbox the sign-up link is read from) and
+`LCAPIX_SERVICES_URL`. `ANSWERS_CORPUS_DIR` (the corpus) and `LCA_ROOT` (the folder holding `research/` and
+`lcapix-ingest/.venv`, for the hand scripts) come from the env file or the shell.
+
+Per change (her lighter rule): the base plant set up through the real routes, signed in as a person, then the check
+the change touches.
+
+```bash
+node tests/promises/stack.mjs --env .env.tests.local -- --checks floor,P1 --setup routes
+```
+
+Before a release: every check, the base plant set up by clicks from an empty company, the Library included.
+
+```bash
+node tests/promises/stack.mjs --env .env.tests.local -- --checks floor,P1,P2,P3,P4,P5,P6 --setup clicks
+```
+
+Against another checkout (a sibling session's branch, or a scratch copy with a forced red), the checks run from here:
+
+```bash
+node tests/promises/stack.mjs --env .env.tests.local --app ../some-tree -- --checks floor
+```
+
+Order: the checks on the base plant run first in the order given, then P1's last journey (it adds a product, so it
+waits until the others have read the plant as the hand work has it), then P5, which signs up its own companies and
+leaves the page signed in as the last of them.
+
+With a server already up: `node tests/promises/run.mjs --checks P2` (it reads `PROMISES_BASE`, default
+`http://localhost:3310`). `--headed` shows the browser.
+
+Each run writes `tests/promises/out/<run>/`: `summary.md` (each check's screen figure, hand figure and result),
+`result.json`, `screens/` (a screenshot of every screen a check read, and of every failure) and, for P6,
+`words-per-screen.json` (the words on each screen, the baseline for item 4). Looking at the screenshots is part of P6.
+
+## Forced reds
+
+Each check must go red on its own fault. They are made in a scratch copy, never in a tree a person works in, and run
+with `--app` pointing at it. P4's fault saves on Enter partway through its edit, which leaves product 1 in a state the
+later checks do not expect, so P6's fault is judged in a run without P4:
+
+| Check | The fault put in |
+|---|---|
+| P1 | The Library-item bug b9750a7 fixed: `productExplosion(p, asOf)` without the Library (`lib/workspace/api.ts`). CC0015's Recipe then lists electricity as a part, beside the sheet's parts |
+| floor | A syntax error in the Forecast page: `next build` fails, so no check runs |
+| P2 | One product's share on Site's tie a cent off (`app/w/site/page.tsx`) |
+| P3 | Forecast keeps each product's figure from its first read and never refreshes it after an edit (`lib/forecast/production.ts`). Reading an earlier save does not work as a fault: every saved version carries the latest model unless that product's history is asked for (`lib/workspace/sql.ts`) |
+| P4 | Enter in a step's amount saves (`components/lcapix/workspace/product-step-panel.tsx`) |
+| P5 | A parts list with groups read as a routing, the 2026-11-10 behaviour (`lib/intake/rules.ts`) |
+| P6 | The drawing top down: its `.reverse()` taken out (`components/lcapix/workspace/as-made-drawing.tsx`) |
+
+## The rest of the tests
+
+- `pnpm test`: unit tests of V2 code. `pnpm test:legacy`: the 51 tests of code no V2 screen reaches, listed with their
+  evidence in `tests/legacy-not-on-v2.json` (doc 17 T3); out of the per-change and release runs, nothing deleted.
+- `pnpm test:journeys`: the API lane. It walks the routes and the data, no page, and is the oracle P1 to P3 lean on.
+- `pnpm test:answers`, `test:db`, `test:api`: unchanged.
+
+Passing checks do not make a version demo-ready. Shreya's from-scratch run (R7) does.

@@ -41,9 +41,29 @@ try {
     r.log(`built by ${setup} in ${Math.round((Date.now() - t0) / 1000)} s`)
     await r.shot(page, 'setup-done')
   }
-  for (const c of checks) {
+  async function runLast(c, last) {
+    r.section(c)
+    r.log('its last journey, run after the other checks on the base plant')
+    try {
+      await last({ page, w, r, base, browser, setup })
+    } catch (e) {
+      r.check(`${c}'s last journey ran to its end`, false, { detail: String(e?.stack ?? e).slice(0, 600) })
+      await r.shot(page, `${c}-last-threw`)
+    }
+  }
+  // A check's `last` journey adds to the company (P1's product built from the Library), so it runs after every other
+  // check has read the plant as the hand work has it, and counts under its own check.
+  const lasts = []
+  // P5 signs up its own companies, and the page stays signed in as the last of them, so it runs after every check (and
+  // every last journey) that reads the base plant.
+  const ordered = [...checks.filter((c) => c !== 'P5'), ...checks.filter((c) => c === 'P5')]
+  for (const c of ordered) {
+    if (c === 'P5') {
+      for (const [lc, last] of lasts.splice(0)) await runLast(lc, last)
+    }
     r.section(c)
     const mod = await import(MODULES[c])
+    if (mod.last) lasts.push([c, mod.last])
     try {
       await mod.default({ page, w, r, base, browser, setup })
     } catch (e) {
@@ -52,6 +72,7 @@ try {
       await r.shot(page, `${c}-threw`)
     }
   }
+  for (const [c, last] of lasts) await runLast(c, last)
 } catch (e) {
   failed = e
   r.check('the setup ran to its end', false, { detail: String(e?.stack ?? e).slice(0, 600) })

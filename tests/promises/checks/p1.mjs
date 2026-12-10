@@ -9,6 +9,9 @@ import { cc0015Hand } from '../lib/hand.mjs'
 import { sameAtShown } from '../lib/figures.mjs'
 import { cell, figure, productHeader, tableWith, tablesWith } from '../lib/screen.mjs'
 import { BOOK, FILES } from '../setup/cc0015.mjs'
+// P1's second journey, a product built by clicks from the Library. It adds a product, so run.mjs runs it after every
+// other check has read the plant as the hand work has it.
+export { libraryProduct as last } from './p1-library.mjs'
 
 const same = (r, what, shown, hand) => r.check(what, sameAtShown(shown, hand), { screen: shown ?? 'not shown', hand })
 

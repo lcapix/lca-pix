@@ -1,0 +1,621 @@
+{
+ "about": "Doc 17 T3 (her pick a, 2026-12-10): unit tests of code no V2 screen reaches. Out of the per-change and release runs, kept in the repo, run on demand with pnpm test:legacy, until their code is parked. Nothing is deleted. Found by an import walk from every V2 entry (app/w, app/api, app/auth, app/legal, app/layout.tsx, app/page.tsx, middleware.ts) at 1b3b261, then each file read by hand: its code and who imports that code. Four the walk named are kept in the runs, with the reason.",
+ "checkedAt": "1b3b261",
+ "checkedOn": "2026-12-10",
+ "keptInTheRuns": [
+  {
+   "test": "tests/lib/observability/webhook.test.ts",
+   "why": "its code (lib/observability/webhook.ts) runs from instrumentation.ts on every server, V2 included"
+  },
+  {
+   "test": "tests/lib/answers/gate.test.ts",
+   "why": "it guards the answer sets' scorer (lib/answers), and the answer sets are kept"
+  },
+  {
+   "test": "tests/lib/answers/score-ocr.test.ts",
+   "why": "it guards the answer sets' scorer (lib/answers), and the answer sets are kept"
+  },
+  {
+   "test": "tests/lib/env-check.test.ts",
+   "why": "it guards scripts/ops/env-check.mjs, part of the R6.13 deploy kit"
+  }
+ ],
+ "legacy": [
+  {
+   "test": "tests/app/comparisons-redirect.test.tsx",
+   "code": [
+    "app/project/[projectId]/comparisons/page.tsx",
+    "app/project/[projectId]/comparisons/[comparisonId]/page.tsx"
+   ],
+   "usedBy": []
+  },
+  {
+   "test": "tests/app/import-append-wait.test.tsx",
+   "code": [
+    "components/auth-guard.tsx",
+    "app/project/[projectId]/import/page.tsx"
+   ],
+   "usedBy": [
+    "app/about/page.tsx",
+    "app/admin/integrations/page.tsx",
+    "app/auth/onboarding/page.tsx",
+    "app/guide/layout.tsx",
+    "app/library/factors/page.tsx",
+    "app/project/[projectId]/import/page.tsx"
+   ]
+  },
+  {
+   "test": "tests/app/import-quantities.test.tsx",
+   "code": [
+    "components/auth-guard.tsx",
+    "app/project/[projectId]/import/page.tsx"
+   ],
+   "usedBy": [
+    "app/about/page.tsx",
+    "app/admin/integrations/page.tsx",
+    "app/auth/onboarding/page.tsx",
+    "app/guide/layout.tsx",
+    "app/library/factors/page.tsx",
+    "app/project/[projectId]/import/page.tsx"
+   ]
+  },
+  {
+   "test": "tests/components/analytics-impacts.test.ts",
+   "code": [
+    "components/lcapix/results/analytics-impacts.ts"
+   ],
+   "usedBy": [
+    "lib/analytics/chart-data.ts",
+    "lib/analytics/use-analytics.ts"
+   ]
+  },
+  {
+   "test": "tests/components/compare/results-panel-no-change.test.tsx",
+   "code": [
+    "components/lcapix/compare/results-panel.tsx"
+   ],
+   "usedBy": [
+    "components/lcapix/compare/compare-page.tsx"
+   ]
+  },
+  {
+   "test": "tests/components/integrations-call-sites.test.tsx",
+   "code": [
+    "components/integrations/import-buttons.tsx",
+    "components/integrations/log-viewer.tsx"
+   ],
+   "usedBy": [
+    "app/admin/integrations/_components/overview-tab.tsx",
+    "app/admin/integrations/_components/log-tab.tsx"
+   ]
+  },
+  {
+   "test": "tests/components/magic-insights-limits.test.tsx",
+   "code": [
+    "components/lcapix/magic-insights-modal.tsx"
+   ],
+   "usedBy": [
+    "components/lcapix/workspace/case-workspace.tsx"
+   ]
+  },
+  {
+   "test": "tests/components/magic-insights-numbers.test.tsx",
+   "code": [
+    "components/lcapix/magic-insights-modal.tsx"
+   ],
+   "usedBy": [
+    "components/lcapix/workspace/case-workspace.tsx"
+   ]
+  },
+  {
+   "test": "tests/components/shell/project-switcher.test.tsx",
+   "code": [
+    "components/lcapix/shell/project-switcher.tsx"
+   ],
+   "usedBy": [
+    "components/lcapix/shell/sidebar.tsx"
+   ]
+  },
+  {
+   "test": "tests/components/workspace/amount-box.test.tsx",
+   "code": [
+    "components/lcapix/workspace/inventory-tab.tsx",
+    "lib/api-client.ts",
+    "lib/case-editor/use-flows.ts",
+    "lib/shell/use-shell.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/workspace/case-workspace.tsx",
+    "app/auth/login/page.tsx",
+    "app/auth/onboarding/page.tsx",
+    "app/invite/page.tsx",
+    "app/library/factors/page.tsx",
+    "app/project/[projectId]/import/_components/done-card.tsx"
+   ]
+  },
+  {
+   "test": "tests/components/workspace/cost-panel.test.tsx",
+   "code": [
+    "components/lcapix/workspace/cost-panel.tsx",
+    "lib/api-client.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/workspace/step-panel.tsx",
+    "app/auth/login/page.tsx",
+    "app/auth/onboarding/page.tsx",
+    "app/invite/page.tsx",
+    "app/library/factors/page.tsx",
+    "app/project/[projectId]/import/_components/done-card.tsx"
+   ]
+  },
+  {
+   "test": "tests/components/workspace/held-lines.test.tsx",
+   "code": [
+    "components/lcapix/workspace/held-lines.tsx",
+    "lib/api-client.ts",
+    "lib/case-editor/use-flows.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/workspace/inventory-tab.tsx",
+    "app/auth/login/page.tsx",
+    "app/auth/onboarding/page.tsx",
+    "app/invite/page.tsx",
+    "app/library/factors/page.tsx",
+    "app/project/[projectId]/import/_components/done-card.tsx"
+   ]
+  },
+  {
+   "test": "tests/lib/admin/integrations-schema.test.ts",
+   "code": [
+    "lib/admin/integrations.ts",
+    "lib/admin/integrations-schema.ts"
+   ],
+   "usedBy": [
+    "app/admin/integrations/_components/integrations-dashboard.tsx",
+    "app/admin/integrations/_components/keys-tab.tsx",
+    "app/admin/integrations/_components/kpi-cards.tsx",
+    "app/admin/integrations/_components/log-tab.tsx",
+    "app/admin/integrations/_components/overview-tab.tsx",
+    "app/admin/integrations/_components/schema-pipelines.tsx"
+   ]
+  },
+  {
+   "test": "tests/lib/admin/integrations.test.ts",
+   "code": [
+    "lib/admin/integrations.ts"
+   ],
+   "usedBy": [
+    "app/admin/integrations/_components/integrations-dashboard.tsx",
+    "app/admin/integrations/_components/keys-tab.tsx",
+    "app/admin/integrations/_components/kpi-cards.tsx",
+    "app/admin/integrations/_components/log-tab.tsx",
+    "app/admin/integrations/_components/overview-tab.tsx",
+    "app/admin/integrations/_components/schema-pipelines.tsx"
+   ]
+  },
+  {
+   "test": "tests/lib/analytics/case-view.test.ts",
+   "code": [
+    "lib/analytics/case-view.ts",
+    "lib/analytics/constants.ts",
+    "lib/analytics/types.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/project/case-analytics-page.tsx",
+    "lib/analytics/costs.ts",
+    "lib/analytics/derive.ts",
+    "lib/analytics/use-analytics.ts",
+    "lib/analytics/case-view.ts",
+    "lib/analytics/chart-data.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/analytics/chart-data.test.ts",
+   "code": [
+    "lib/analytics/chart-data.ts",
+    "lib/analytics/constants.ts",
+    "lib/analytics/types.ts"
+   ],
+   "usedBy": [
+    "lib/analytics/costs.ts",
+    "lib/analytics/derive.ts",
+    "lib/analytics/use-analytics.ts",
+    "lib/analytics/case-view.ts",
+    "lib/analytics/chart-data.ts",
+    "lib/analytics/constants.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/analytics/costs.test.ts",
+   "code": [
+    "lib/analytics/costs.ts",
+    "lib/analytics/constants.ts",
+    "lib/analytics/types.ts"
+   ],
+   "usedBy": [
+    "lib/analytics/use-analytics.ts",
+    "lib/analytics/costs.ts",
+    "lib/analytics/derive.ts",
+    "lib/analytics/case-view.ts",
+    "lib/analytics/chart-data.ts",
+    "lib/analytics/constants.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/analytics/csv.test.ts",
+   "code": [
+    "lib/analytics/csv.ts",
+    "lib/analytics/constants.ts",
+    "lib/analytics/types.ts"
+   ],
+   "usedBy": [
+    "lib/analytics/use-analytics.ts",
+    "lib/analytics/costs.ts",
+    "lib/analytics/derive.ts",
+    "lib/analytics/case-view.ts",
+    "lib/analytics/chart-data.ts",
+    "lib/analytics/constants.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/analytics/derive.test.ts",
+   "code": [
+    "lib/analytics/derive.ts",
+    "lib/analytics/constants.ts",
+    "lib/analytics/types.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/project/case-analytics-page.tsx",
+    "lib/analytics/case-view.ts",
+    "lib/analytics/chart-data.ts",
+    "lib/analytics/use-analytics.ts",
+    "lib/analytics/costs.ts",
+    "lib/analytics/derive.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/analytics/load.test.ts",
+   "code": [
+    "lib/analytics/load.ts"
+   ],
+   "usedBy": [
+    "lib/analytics/use-analytics.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/case-editor/case-tree.test.ts",
+   "code": [
+    "lib/case-editor/case-tree.ts"
+   ],
+   "usedBy": []
+  },
+  {
+   "test": "tests/lib/comparison-ranking.test.ts",
+   "code": [
+    "lib/comparison-engine.ts"
+   ],
+   "usedBy": []
+  },
+  {
+   "test": "tests/lib/costing/annualised.test.ts",
+   "code": [
+    "lib/costing/annualised.ts"
+   ],
+   "usedBy": [
+    "lib/forecast/economics.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/data-transformers.test.ts",
+   "code": [
+    "lib/data-transformers.ts"
+   ],
+   "usedBy": [
+    "lib/analytics/use-analytics.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/forecast/finance.test.ts",
+   "code": [
+    "lib/forecast/finance.ts",
+    "lib/costing/annualised.ts"
+   ],
+   "usedBy": [
+    "lib/forecast/economics.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/hierarchy.test.ts",
+   "code": [
+    "lib/hierarchy.ts"
+   ],
+   "usedBy": []
+  },
+  {
+   "test": "tests/lib/home/home-view.test.ts",
+   "code": [
+    "lib/home/home-view.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/home/edu-home.tsx",
+    "lib/home/use-continue.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/home/projects.test.ts",
+   "code": [
+    "lib/home/projects.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/project/people-page.tsx",
+    "components/lcapix/shell/sidebar.tsx"
+   ]
+  },
+  {
+   "test": "tests/lib/import/auth-headers.test.ts",
+   "code": [
+    "lib/import/auth-headers.ts"
+   ],
+   "usedBy": [
+    "lib/import/use-import.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/import/case-stands.test.ts",
+   "code": [
+    "lib/import/case-stands.ts"
+   ],
+   "usedBy": [
+    "app/project/[projectId]/import/_components/done-card.tsx"
+   ]
+  },
+  {
+   "test": "tests/lib/import/display.test.ts",
+   "code": [
+    "lib/import/display.ts"
+   ],
+   "usedBy": [
+    "app/project/[projectId]/import/_components/completeness-checklist.tsx",
+    "app/project/[projectId]/import/_components/flow-row.tsx",
+    "app/project/[projectId]/import/_components/flows-table.tsx",
+    "app/project/[projectId]/import/_components/hierarchy-card.tsx",
+    "app/project/[projectId]/import/_components/pick-form.tsx",
+    "app/project/[projectId]/import/_components/project-status-card.tsx"
+   ]
+  },
+  {
+   "test": "tests/lib/import/file-rules.test.ts",
+   "code": [
+    "lib/import/file-rules.ts"
+   ],
+   "usedBy": [
+    "app/project/[projectId]/import/_components/error-card.tsx",
+    "app/project/[projectId]/import/_components/pick-form.tsx",
+    "lib/import/use-import.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/import/line-status.test.ts",
+   "code": [
+    "lib/import/line-status.ts"
+   ],
+   "usedBy": [
+    "app/project/[projectId]/import/_components/flow-row.tsx",
+    "app/project/[projectId]/import/_components/flows-table.tsx"
+   ]
+  },
+  {
+   "test": "tests/lib/import/project-status.test.ts",
+   "code": [
+    "lib/import/project-status.ts"
+   ],
+   "usedBy": [
+    "app/project/[projectId]/import/_components/project-status-card.tsx",
+    "lib/import/use-import.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/import/steps-hours.test.ts",
+   "code": [
+    "lib/import/steps-hours.ts"
+   ],
+   "usedBy": [
+    "app/project/[projectId]/import/_components/flow-row.tsx",
+    "app/project/[projectId]/import/_components/steps-hours-card.tsx",
+    "app/project/[projectId]/import/page.tsx",
+    "lib/import/use-import.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/insights/citations.test.ts",
+   "code": [
+    "lib/insights/citations.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/magic-insights/cited-text.tsx"
+   ]
+  },
+  {
+   "test": "tests/lib/insights/insight-text.test.ts",
+   "code": [
+    "lib/insights/consultant.ts",
+    "lib/insights/magic-insights.ts",
+    "lib/insights/insight-text.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/magic-insights/consultant-list.tsx",
+    "lib/insights/citations.ts",
+    "lib/insights/insight-text.ts",
+    "lib/insights/magic-insights.ts",
+    "components/lcapix/magic-insights/action-chips.tsx",
+    "components/lcapix/magic-insights/cited-text.tsx"
+   ]
+  },
+  {
+   "test": "tests/lib/insights/magic-insights.test.ts",
+   "code": [
+    "lib/insights/consultant.ts",
+    "lib/insights/magic-insights.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/magic-insights/consultant-list.tsx",
+    "lib/insights/citations.ts",
+    "lib/insights/insight-text.ts",
+    "lib/insights/magic-insights.ts",
+    "components/lcapix/magic-insights/action-chips.tsx",
+    "components/lcapix/magic-insights/cited-text.tsx"
+   ]
+  },
+  {
+   "test": "tests/lib/insights-consultant.test.ts",
+   "code": [
+    "lib/insights/consultant.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/magic-insights/consultant-list.tsx",
+    "lib/insights/citations.ts",
+    "lib/insights/insight-text.ts",
+    "lib/insights/magic-insights.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/project/cases-view.test.ts",
+   "code": [
+    "lib/project/cases-view.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/project/cases-page.tsx",
+    "components/lcapix/project/new-case-form.tsx",
+    "lib/project/use-project-cases.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/project/people-view.test.ts",
+   "code": [
+    "lib/project/people-view.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/project/people-page.tsx",
+    "lib/project/use-people.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/project-role.test.ts",
+   "code": [
+    "lib/project-role.ts"
+   ],
+   "usedBy": [
+    "lib/workspace/use-workspace.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/reports/report-view.test.ts",
+   "code": [
+    "lib/reports/report-view.ts",
+    "lib/shell/routes.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/reports/reports-page.tsx",
+    "components/lcapix/shell/project-switcher.tsx",
+    "components/lcapix/shell/sidebar.tsx"
+   ]
+  },
+  {
+   "test": "tests/lib/results/results-view.test.ts",
+   "code": [
+    "lib/results/results-view.ts",
+    "lib/results/assessment.ts",
+    "lib/results/insights-inputs.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/reports/reports-page.tsx",
+    "components/lcapix/workspace/results-panel.tsx",
+    "lib/results/insights-inputs.ts",
+    "lib/results/results-view.ts",
+    "lib/workspace/use-runs.ts",
+    "components/lcapix/workspace/case-workspace.tsx"
+   ]
+  },
+  {
+   "test": "tests/lib/results/run-math.test.ts",
+   "code": [
+    "lib/results/run-math.ts"
+   ],
+   "usedBy": [
+    "lib/workspace/use-runs.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/step-match.test.ts",
+   "code": [
+    "lib/ingest/step-match.ts"
+   ],
+   "usedBy": [
+    "lib/import/node-edits.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/upload-limits.test.ts",
+   "code": [
+    "lib/upload-limits.ts"
+   ],
+   "usedBy": [
+    "app/project/[projectId]/import/_components/pick-form.tsx",
+    "lib/import/use-import.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/workspace/flow-cost-text.test.ts",
+   "code": [
+    "lib/workspace/cost-text.ts",
+    "lib/workspace/flow-cost-text.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/workspace/cost-panel.tsx",
+    "components/lcapix/workspace/flow-cost-notes.tsx",
+    "lib/workspace/flow-cost-text.ts",
+    "components/lcapix/workspace/step-panel.tsx",
+    "lib/workspace/use-step-costs.ts"
+   ]
+  },
+  {
+   "test": "tests/lib/workspace/per-unit-source.test.ts",
+   "code": [
+    "lib/workspace/per-unit.ts",
+    "lib/workspace/step-text.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/home/edu-home.tsx",
+    "components/lcapix/workspace/cost-panel.tsx",
+    "components/lcapix/workspace/phone-case.tsx",
+    "components/lcapix/workspace/results-panel.tsx",
+    "components/lcapix/workspace/step-panel.tsx",
+    "components/lcapix/workspace/tree-tab.tsx"
+   ]
+  },
+  {
+   "test": "tests/lib/workspace/phone-view.test.ts",
+   "code": [
+    "lib/workspace/phone-view.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/workspace/phone-case.tsx"
+   ]
+  },
+  {
+   "test": "tests/lib/workspace/results-view.test.ts",
+   "code": [
+    "lib/workspace/results-view.ts",
+    "lib/workspace/cost-text.ts"
+   ],
+   "usedBy": [
+    "components/lcapix/reports/reports-page.tsx",
+    "components/lcapix/workspace/case-workspace.tsx",
+    "components/lcapix/workspace/phone-case.tsx",
+    "components/lcapix/workspace/results-panel.tsx",
+    "lib/workspace/use-runs.ts",
+    "components/lcapix/workspace/cost-panel.tsx"
+   ]
+  }
+ ]
+}

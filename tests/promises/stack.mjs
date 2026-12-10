@@ -43,7 +43,13 @@ if (!env.LCA_ROOT) throw new Error('LCA_ROOT is not set (the env file or the she
 if (!env.MAIL_OUTBOX_DIR) throw new Error('the env file names no MAIL_OUTBOX_DIR: the sign-up link cannot be read')
 if (!env.LCAPIX_SECRET_KEYS) throw new Error('the env file holds no LCAPIX_SECRET_KEYS: the second factor cannot be set up')
 
-const free = (port) => new Promise((ok) => { const s = net.createServer().once('error', () => ok(false)).once('listening', () => s.close(() => ok(true))).listen(port, '127.0.0.1') })
+// A port is free only if nothing answers on it (127.0.0.1 or ::1) and a listen on every address works. A listen on
+// 127.0.0.1 alone succeeds beside a server holding *:port, and then the checks would read that other server.
+const answers = (port, host) => new Promise((ok) => { const c = net.connect({ port, host }).once('connect', () => { c.destroy(); ok(true) }).once('error', () => ok(false)) })
+const free = async (port) => {
+  if ((await answers(port, '127.0.0.1')) || (await answers(port, '::1'))) return false
+  return new Promise((ok) => { const s = net.createServer().once('error', () => ok(false)).once('listening', () => s.close(() => ok(true))).listen(port) })
+}
 let port = null
 for (let p = 3310; p <= 3319; p++) if (await free(p)) { port = p; break }
 if (!port) throw new Error('no free port from 3310 to 3319')
@@ -69,11 +75,17 @@ try {
   server = spawn(path.join(APP, 'node_modules', '.bin', 'next'), ['start', '-p', String(port)], { cwd: APP, env, stdio: ['ignore', fs.openSync(path.join(HERE, 'out', `server-${port}.log`), 'w'), 'inherit'] })
   const base = `http://localhost:${port}`
   for (let i = 0; i < 120; i++) {
+    if (server.exitCode != null) throw new Error(`the server for ${APP} stopped before it answered (exit ${server.exitCode})`)
     const ok = await fetch(`${base}/auth/login`).then((r) => r.status === 200).catch(() => false)
     if (ok) break
     if (i === 119) throw new Error(`the server on ${port} did not answer`)
     await new Promise((r) => setTimeout(r, 1000))
   }
+  // The server that answers must be this one, serving the build just made: its build id's manifest is served only by it.
+  const buildId = fs.readFileSync(path.join(APP, '.next', 'BUILD_ID'), 'utf8').trim()
+  const mine = await fetch(`${base}/_next/static/${buildId}/_buildManifest.js`).then((r) => r.status === 200).catch(() => false)
+  if (!mine || server.exitCode != null) throw new Error(`the server on ${port} is not serving ${APP}'s build ${buildId}`)
+  console.error(`server on ${port} serves ${APP}'s build ${buildId}`)
   let tree = ''
   try { tree = spawnSync('git', ['-C', APP, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).stdout.trim() + (APP === ROOT ? '' : ` in ${path.basename(APP)}`) } catch {}
   const c = spawnSync(node, [path.join(HERE, 'run.mjs'), '--tree', tree || path.basename(APP), ...pass], { cwd: ROOT, env: { ...env, PROMISES_BASE: base }, stdio: 'inherit' })
