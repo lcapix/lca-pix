@@ -52,6 +52,12 @@ See `.env.example` for every variable the code reads.
 - `ERROR_WEBHOOK_URL`: https, per DR-3.
 - Optional: `NEXT_PUBLIC_GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, `HF_TOKEN`, `UPSTASH_REDIS_REST_URL` and
   `UPSTASH_REDIS_REST_TOKEN`.
+- `RESEND_API_KEY` and `MAIL_FROM` (a sender on a domain verified at Resend): sign-up and password reset send links,
+  and answer 503 without them (doc 15 R6.5). Never `MAIL_OUTBOX_DIR` in production.
+- Optional, SAP: `SAP_BASE_URL` with `SAP_API_KEY` (or `SAP_USER` and `SAP_PASSWORD`), and `SAP_ORG_ID`, the one
+  company the connection belongs to (doc 15 R6.9). Without `SAP_ORG_ID` production treats SAP as not connected.
+- Then check them: `node scripts/ops/env-check.mjs` with the production settings loaded. It names what to fix, never a
+  value, and must print "settings: all pass".
 - Preview deployments get their own database through Neon's Vercel integration (DR-5), never the production URL.
 
 ## 6. Domain and Google

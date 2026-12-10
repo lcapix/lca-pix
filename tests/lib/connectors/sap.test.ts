@@ -3,11 +3,11 @@
  * own error), the merge of repeated records by SAP's keys, and the plan's forced red on the SAP-layout corpus: drop one
  * routing operation and the product's cost falls by exactly that operation's quantity x rate.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import Decimal from 'decimal.js'
-import { pullEntity, sapConnectionFromEnv, SapPullError, type SapConnection } from '@/lib/connectors/sap/pull'
+import { pullEntity, sapConnectionFor, sapConnectionFromEnv, SapPullError, type SapConnection } from '@/lib/connectors/sap/pull'
 import { parseOData, readSapDocument, sapDocument, sapKey } from '@/lib/connectors/sap/odata'
 import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
 import { evaluate } from '@/lib/model/engine'
@@ -96,6 +96,25 @@ describe('the SAP pull', () => {
     expect(sapConnectionFromEnv({ SAP_BASE_URL: 'https://x' })).toBeNull()
     expect(sapConnectionFromEnv({ SAP_BASE_URL: 'https://x/', SAP_USER: 'U', SAP_PASSWORD: 'P', SAP_CLIENT: '100', SAP_PATH_WorkCenterHeader: '/wc' }))
       .toEqual({ baseUrl: 'https://x', auth: { kind: 'basic', user: 'U', password: 'P' }, client: '100', paths: { WorkCenterHeader: '/wc' } })
+  })
+
+  // R6.9 (doc 15 gap 1): the deployment's one connection belongs to the one company SAP_ORG_ID names.
+  it('the connection serves only the company SAP_ORG_ID names; in production, unnamed, it serves none', () => {
+    const sap = { SAP_BASE_URL: 'https://x', SAP_API_KEY: 'k' }
+    expect(sapConnectionFor(7, { ...sap, SAP_ORG_ID: '7' })?.baseUrl).toBe('https://x')
+    expect(sapConnectionFor(8, { ...sap, SAP_ORG_ID: '7' })).toBeNull()
+    expect(sapConnectionFor(7, { ...sap, SAP_ORG_ID: '7', NODE_ENV: 'production' })?.baseUrl).toBe('https://x')
+    for (const bad of ['07', '7a', '-7', '0']) expect(sapConnectionFor(7, { ...sap, SAP_ORG_ID: bad })).toBeNull()
+    // An empty SAP_ORG_ID= line is no setting at all (as an env file writes it).
+    expect(sapConnectionFor(7, { ...sap, SAP_ORG_ID: ' ', NODE_ENV: 'development' })?.baseUrl).toBe('https://x')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(sapConnectionFor(7, { ...sap, NODE_ENV: 'production' })).toBeNull()
+    expect(sapConnectionFor(8, { ...sap, NODE_ENV: 'production' })).toBeNull()
+    expect(warn).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
+    // Outside production, unnamed, it serves every company (local demos against the API sandbox).
+    expect(sapConnectionFor(9, { ...sap, NODE_ENV: 'development' })?.baseUrl).toBe('https://x')
+    expect(sapConnectionFor(9, { SAP_ORG_ID: '9' })).toBeNull()
   })
 })
 

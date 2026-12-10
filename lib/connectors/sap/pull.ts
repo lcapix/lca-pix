@@ -42,6 +42,29 @@ export function sapConnectionFromEnv(env: Record<string, string | undefined> = p
   return { baseUrl: baseUrl.replace(/\/+$/, ''), auth, ...(env.SAP_CLIENT ? { client: env.SAP_CLIENT } : {}), paths }
 }
 
+/**
+ * The SAP connection a company may use (doc 15 R6.9, gap 1). The deployment's settings hold one SAP connection, so
+ * they name the one company it belongs to (SAP_ORG_ID): only that company sees SAP as connected and may pull. Any other
+ * company gets none, so one company's SAP data never lands in another's. In production an unnamed connection belongs to
+ * nobody (and the server log says so once); outside production it serves every company, as local demos need.
+ * Each company storing its own connection, sealed, waits for a company that runs SAP.
+ */
+export function sapConnectionFor(orgId: number, env: Record<string, string | undefined> = process.env): SapConnection | null {
+  const conn = sapConnectionFromEnv(env)
+  if (!conn) return null
+  const owner = env.SAP_ORG_ID?.trim()
+  if (owner) return /^[1-9][0-9]*$/.test(owner) && Number(owner) === orgId ? conn : null
+  if (env.NODE_ENV === 'production') {
+    if (!warnedUnbound) {
+      warnedUnbound = true
+      console.warn('SAP_BASE_URL is set without SAP_ORG_ID: in production SAP counts as not connected for every company until SAP_ORG_ID names the one it belongs to.')
+    }
+    return null
+  }
+  return conn
+}
+let warnedUnbound = false
+
 /** Each entity's change field and its OData type (SAP Cloud SDK 2.1.0). */
 export const SAP_CHANGED: Record<string, { field: string; type: 'DateTime' | 'DateTimeOffset' }> = {
   A_Product: { field: 'LastChangeDateTime', type: 'DateTimeOffset' },

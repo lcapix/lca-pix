@@ -9,7 +9,7 @@ import { RATE_LIMITS, enforceRateLimit } from '@/lib/rate-limit'
 import type { ApiRequest, ApiResponse } from '@/lib/workspace/api'
 import { companyReady, serveWorkspace, WorkspaceConflict, WorkspaceRollback } from '@/lib/workspace/sql'
 import { filePulled, pulledSaid } from '@/lib/workspace/sap-pull'
-import { pullSap, sapConnectionFromEnv, SapPullError } from '@/lib/connectors/sap/pull'
+import { pullSap, sapConnectionFor, SapPullError } from '@/lib/connectors/sap/pull'
 
 export const runtime = 'nodejs'
 /** The DOE ITAC workbook is about 17 MB; a company's files are kept whole (local demo, finish plan). */
@@ -59,15 +59,15 @@ async function serve(request: NextRequest, method: ApiRequest['method'], params:
         try { req.body = text ? JSON.parse(text) : {} } catch { return bad('Invalid JSON body') }
       }
     }
-    // Whether SAP is connected (its address and read-only user are among the secrets): Records shows the pull only then.
-    // Says yes or no, never the address or the user.
+    // Whether SAP is connected for this company (its address and read-only user are among the secrets, named for one
+    // company: R6.9): Records shows the pull only then. Says yes or no, never the address or the user.
     if (method === 'GET' && path[0] === 'connect' && path[1] === 'sap' && path.length === 2) {
-      return NextResponse.json({ connected: sapConnectionFromEnv() !== null, may_pull: OWNER_OR_ADMIN.includes(caller.org.org_role) })
+      return NextResponse.json({ connected: sapConnectionFor(caller.org.org_id) !== null, may_pull: OWNER_OR_ADMIN.includes(caller.org.org_role) })
     }
     // Pull from SAP (plan 08 P3b): read-only, with the company's own communication user from its secrets. The pull runs
     // before any transaction; each document it gets is then dropped as a file, as an extract would be, in one transaction.
     if (method === 'POST' && path[0] === 'connect' && path[1] === 'sap' && path.length === 2) {
-      const conn = sapConnectionFromEnv()
+      const conn = sapConnectionFor(caller.org.org_id)
       // In words a person reads (the settings' names stay in lib/connectors/sap/pull.ts).
       if (!conn) return bad('SAP is not connected, so nothing was pulled. Connecting it takes the company\'s SAP address and a read-only SAP user, kept with LCAPIX\'s secrets.', 400)
       const limited = await enforceRateLimit(RATE_LIMITS.uploads, [caller.userId])
