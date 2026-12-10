@@ -38,6 +38,7 @@ import { execute, insert, queryOne } from '@/lib/db-helpers';
 import { setAuthHandoffCookie } from '../cookies';
 import { needsOnboarding } from '@/lib/onboarding';
 import { RATE_LIMITS, clientIp, rateLimit } from '@/lib/rate-limit';
+import { noteRefusal, recordSecurityEvent } from '@/lib/security-events';
 
 const STATE_COOKIE = 'google_oauth';
 const STATE_PATH = '/api/auth/google';
@@ -101,13 +102,13 @@ function startFlow(request: NextRequest) {
   return res;
 }
 
-/** Find or create the account for a verified Google identity. */
+/** Find or create the account for a verified Google identity, and say which (the security log records it). */
 async function resolveAccount(
   googleUser: { email: string; name?: string | null }
-): Promise<{ user: any } | { error: string }> {
+): Promise<{ user: any; how: 'existing' | 'created' | 'switched' } | { error: string; userId?: number }> {
   const existing = await queryOne<any>('SELECT * FROM account WHERE email = ?', [googleUser.email]);
   if (existing) {
-    if (!existing.is_active) return { error: 'account_inactive' };
+    if (!existing.is_active) return { error: 'account_inactive', userId: Number(existing.id) };
     if (isPasswordLogin(existing.password_hash)) {
       // Take over: the verified Google identity owns this address. Replacing
       // the hash kills the password and, through pv, every existing session.
@@ -116,9 +117,9 @@ async function resolveAccount(
         existing.id,
       ]);
       console.info('[google-oauth] account %d switched to Google sign-in; earlier sessions revoked', existing.id);
-      return { user: { ...existing, password_hash: OAUTH_ONLY_PASSWORD_HASH } };
+      return { user: { ...existing, password_hash: OAUTH_ONLY_PASSWORD_HASH }, how: 'switched' };
     }
-    return { user: existing };
+    return { user: existing, how: 'existing' };
   }
 
   // New account. full_name is seeded from Google so onboarding can pre-fill
@@ -141,7 +142,7 @@ async function resolveAccount(
   }
   if (!userId) throw new Error('could not allocate a unique username');
   const user = await queryOne<any>('SELECT * FROM account WHERE id = ?', [userId]);
-  return user ? { user } : { error: 'server_error' };
+  return user ? { user, how: 'created' } : { error: 'server_error' };
 }
 
 export async function GET(request: NextRequest) {
@@ -149,6 +150,7 @@ export async function GET(request: NextRequest) {
     // 20 in 10 minutes per address, the start and the return from Google each counting; refused if the counter is
     // down (R6.3). A browser redirect, so it comes back to the login page with a code, not a 429 page.
     const limit = await rateLimit(RATE_LIMITS.google, [clientIp(request)]);
+    await noteRefusal(RATE_LIMITS.google, limit, { request });
     if (!limit.allowed) return toLogin(request, limit.unavailable ? 'sign_in_paused' : 'too_many_attempts');
     const searchParams = request.nextUrl.searchParams;
     const code = searchParams.get('code');
@@ -213,7 +215,10 @@ export async function GET(request: NextRequest) {
     }
 
     const resolved = await resolveAccount(googleUser);
-    if ('error' in resolved) return toLogin(request, resolved.error);
+    if ('error' in resolved) {
+      if (resolved.userId) await recordSecurityEvent('sign_in.failed', { userId: resolved.userId, request, details: { method: 'google', reason: 'inactive' } });
+      return toLogin(request, resolved.error);
+    }
     const user = resolved.user;
 
     // New users (no onboarded_at, no company) go through /auth/onboarding;
@@ -226,6 +231,10 @@ export async function GET(request: NextRequest) {
       { id: user.id, email: user.email, account_type: user.account_type, sid },
       user.password_hash
     );
+
+    if (resolved.how === 'created') await recordSecurityEvent('sign_up', { userId: user.id, request, details: { method: 'google' } });
+    if (resolved.how === 'switched') await recordSecurityEvent('sign_in.method_changed', { userId: user.id, request, details: { from: 'password', to: 'google' } });
+    await recordSecurityEvent('sign_in', { userId: user.id, request, details: { method: 'google' } });
 
     const callbackUrl = new URL('/auth/callback', request.url);
     callbackUrl.searchParams.set('next', nextPath);

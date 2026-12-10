@@ -15,7 +15,8 @@ import { readJson } from '@/lib/http';
 import { queryOne } from '@/lib/db-helpers';
 import { verifyPassword, dummyPasswordCheck, createToken } from '@/lib/auth';
 import { openSession } from '@/lib/auth/sessions';
-import { RATE_LIMITS, clientIp, enforceRateLimit, rateLimit, rateLimitResponse, rateLimitStatus } from '@/lib/rate-limit';
+import { RATE_LIMITS, clientIp, enforceRateLimit, rateLimit, rateLimitResponse, rateLimitStatus, type RateLimitPolicy, type RateLimitResult } from '@/lib/rate-limit';
+import { noteRefusal, recordSecurityEvent, type FailureReason } from '@/lib/security-events';
 
 const INVALID = 'Invalid email or password';
 
@@ -43,14 +44,20 @@ export async function POST(request: NextRequest) {
     // Three limits, each refusing (503) if the counter is down (R6.3): 5 a minute for this address and email, 60 an
     // hour for this address across emails, and 20 failed sign-ins an hour for the account from anywhere.
     const ip = clientIp(request);
-    const limited = (await enforceRateLimit(RATE_LIMITS.login, [ip, normalizedEmail]))
-      ?? (await enforceRateLimit(RATE_LIMITS.loginAddress, [ip]));
+    // Each limit's first refusal in its window goes in the security log (R6.4), by address: whose account it is stays unsaid.
+    let refusal: Promise<void> = Promise.resolve();
+    const note = (policy: RateLimitPolicy) => (r: RateLimitResult) => { refusal = noteRefusal(policy, r, { request }); };
+    const limited = (await enforceRateLimit(RATE_LIMITS.login, [ip, normalizedEmail], undefined, note(RATE_LIMITS.login)))
+      ?? (await enforceRateLimit(RATE_LIMITS.loginAddress, [ip], undefined, note(RATE_LIMITS.loginAddress)));
+    await refusal;
     if (limited) return limited;
     const account = await rateLimitStatus(RATE_LIMITS.loginAccount, [normalizedEmail]);
     if (!account.allowed) return rateLimitResponse(account);
-    // A failed sign-in counts against the account, an email with no account the same (the wait tells nothing).
-    const failed = async () => {
+    // A failed sign-in counts against the account, an email with no account the same (the wait tells nothing). Each
+    // goes in the security log: the account's when there is one, else the address's, never the email typed.
+    const failed = async (reason: FailureReason, userId: number | null) => {
       await rateLimit(RATE_LIMITS.loginAccount, [normalizedEmail]);
+      await recordSecurityEvent('sign_in.failed', { userId, request, details: { method: 'password', reason } });
       return NextResponse.json({ error: INVALID }, { status: 401 });
     };
 
@@ -63,16 +70,17 @@ export async function POST(request: NextRequest) {
 
     if (!user) {
       await dummyPasswordCheck(password);
-      return failed();
+      return failed('no_account', null);
     }
 
     // Password first: account state is only disclosed to its owner.
     const validPassword = await verifyPassword(password, user.password_hash);
     if (!validPassword) {
-      return failed();
+      return failed('wrong_password', user.id);
     }
 
     if (!user.is_active) {
+      await recordSecurityEvent('sign_in.failed', { userId: user.id, request, details: { method: 'password', reason: 'inactive' } });
       return NextResponse.json(
         { error: 'Account is inactive. Please contact support.' },
         { status: 403 }
@@ -85,6 +93,7 @@ export async function POST(request: NextRequest) {
       { id: user.id, email: user.email, account_type: user.account_type, sid },
       user.password_hash
     );
+    await recordSecurityEvent('sign_in', { userId: user.id, request, details: { method: 'password' } });
 
     return NextResponse.json({
       success: true,

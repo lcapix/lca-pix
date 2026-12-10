@@ -15,8 +15,9 @@ describe('route coverage', () => {
   const inMatrix = new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`));
 
   // R6.1 (doc 15): the 42 books routes no screen calls and the Electricity Maps sync are on branch v2-parked.
-  it('finds the 128 route files', () => {
-    expect(routes).toHaveLength(128);
+  // R6.4 adds one: GET /api/auth/security-events, a person's own security log.
+  it('finds the 129 route files', () => {
+    expect(routes).toHaveLength(129);
   });
 
   it('every route x method in the code has a permissions row', () => {

@@ -52,6 +52,8 @@ export interface RateLimitResult {
   retryAfterMs: number;
   /** The store could not count and the policy fails closed: refused with 503, not 429. */
   unavailable?: boolean;
+  /** The first refusal in this window for this caller: the one the security log records (lib/security-events.ts). */
+  firstRefusal?: boolean;
 }
 
 /** A backing store: record one hit for `key` under `policy` at time `now`. */
@@ -129,6 +131,7 @@ export const RATE_LIMITS = {
 interface Entry {
   hits: number[]; // ascending timestamps inside the window
   windowMs: number;
+  refused?: boolean; // refused since the last request it allowed
 }
 
 export class MemoryRateLimitStore implements RateLimitStore {
@@ -151,15 +154,19 @@ export class MemoryRateLimitStore implements RateLimitStore {
     while (entry.hits.length && entry.hits[0] <= cutoff) entry.hits.shift();
 
     if (entry.hits.length >= policy.limit) {
+      const firstRefusal = !entry.refused;
+      entry.refused = true;
       this.entries.set(key, entry);
       return {
         allowed: false,
         limit: policy.limit,
         remaining: 0,
         retryAfterMs: Math.max(1, entry.hits[0] + policy.windowMs - now),
+        firstRefusal,
       };
     }
 
+    entry.refused = false;
     entry.hits.push(now);
     // Re-insert so Map order tracks recency (oldest first for eviction).
     this.entries.delete(key);
@@ -249,6 +256,7 @@ export class UpstashRestRateLimitStore implements RateLimitStore {
       limit: policy.limit,
       remaining: Math.max(0, policy.limit - count),
       retryAfterMs: allowed ? 0 : (window + 1) * policy.windowMs - now,
+      ...(count === policy.limit + 1 ? { firstRefusal: true } : {}),
     };
   }
 
@@ -319,7 +327,13 @@ export class PostgresRateLimitStore implements RateLimitStore {
     if (!Number.isFinite(count) || count < 1) throw new Error('rate-limit store returned no count');
     this.sweep(now);
     const allowed = count <= policy.limit;
-    return { allowed, limit: policy.limit, remaining: Math.max(0, policy.limit - count), retryAfterMs: allowed ? 0 : Math.max(1, end - now) };
+    return {
+      allowed,
+      limit: policy.limit,
+      remaining: Math.max(0, policy.limit - count),
+      retryAfterMs: allowed ? 0 : Math.max(1, end - now),
+      ...(count === policy.limit + 1 ? { firstRefusal: true } : {}),
+    };
   }
 
   async peek(key: string, policy: RateLimitPolicy, now: number): Promise<RateLimitResult> {

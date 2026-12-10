@@ -9,7 +9,8 @@
  */
 import { NextResponse, type NextRequest } from 'next/server'
 import jwt from 'jsonwebtoken'
-import { RATE_LIMITS, clientIp, enforceRateLimit } from '@/lib/rate-limit'
+import { RATE_LIMITS, clientIp, enforceRateLimit, type RateLimitPolicy } from '@/lib/rate-limit'
+import { noteRefusal } from '@/lib/security-events'
 
 /** Routes outside the default limits, each with its reason (tests/lib/rate-limit-contract.test.ts reads this). */
 export const EXEMPT: Record<string, string> = {
@@ -36,11 +37,16 @@ export function callerKey(request: NextRequest): { kind: 'person'; id: number } 
 export async function middleware(request: NextRequest) {
   if (EXEMPT[request.nextUrl.pathname]) return NextResponse.next()
   const who = callerKey(request)
+  // A limit's first refusal in its window goes in the security log (R6.4): the person's, or the address's.
+  const userId = who.kind === 'person' ? who.id : null
+  let refusal: Promise<void> = Promise.resolve()
+  const note = (policy: RateLimitPolicy) => (r: Parameters<typeof noteRefusal>[1]) => { refusal = noteRefusal(policy, r, { userId, request }) }
   const limited = who.kind === 'address'
-    ? await enforceRateLimit(RATE_LIMITS.anonymous, [who.ip])
+    ? await enforceRateLimit(RATE_LIMITS.anonymous, [who.ip], undefined, note(RATE_LIMITS.anonymous))
     : READS.has(request.method)
-      ? await enforceRateLimit(RATE_LIMITS.reads, [who.id])
-      : await enforceRateLimit(RATE_LIMITS.writes, [who.id])
+      ? await enforceRateLimit(RATE_LIMITS.reads, [who.id], undefined, note(RATE_LIMITS.reads))
+      : await enforceRateLimit(RATE_LIMITS.writes, [who.id], undefined, note(RATE_LIMITS.writes))
+  await refusal
   return limited ?? NextResponse.next()
 }
 

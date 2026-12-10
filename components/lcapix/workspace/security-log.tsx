@@ -1,0 +1,119 @@
+'use client'
+
+// Your security log (doc 15 R6.4; SECURITY_PLAN S8): your sign-ins and failed ones, sign-outs, sessions ended, a limit
+// that stopped you, and changes to who belongs to an organisation, made by you or about you. Read from
+// GET /api/auth/security-events; nobody else's events are ever shown.
+import { useEffect, useState } from 'react'
+import { apiRequest } from '@/lib/api-client'
+import { Callout, Card, ErrorCard } from '@/components/lcapix/ds'
+import { BooksTable } from '@/components/lcapix/books/books-table'
+import { HeadParts } from './head-slots'
+
+type Shown = {
+  event_id: number
+  occurred_at: string
+  kind: string
+  about_you: boolean
+  address: string | null
+  user_agent: string | null
+  details: Record<string, any>
+  other_person: string | null
+  organisation: string | null
+}
+
+const METHOD: Record<string, string> = { password: 'with your password', google: 'with Google' }
+const REASON: Record<string, string> = {
+  wrong_password: 'the password was wrong',
+  inactive: 'the account is switched off',
+}
+const LIMIT: Record<string, string> = {
+  login: 'sign-in attempts from one place',
+  loginAddress: 'sign-in attempts from one address',
+  signup: 'sign-ups from one address',
+  google: 'Google sign-ins from one address',
+  reads: 'pages and data read in a minute',
+  writes: 'changes saved in a minute',
+  anonymous: 'requests while signed out',
+}
+const ROLE: Record<string, string> = { owner: 'owner', admin: 'admin', accountant: 'accountant', member: 'member' }
+const org = (e: Shown) => e.organisation ?? 'an organisation that no longer exists'
+const person = (e: Shown) => e.other_person ?? 'someone whose account is gone'
+
+/** One event in words, from the reader's side. */
+export function eventWords(e: Shown): string {
+  const d = e.details ?? {}
+  switch (e.kind) {
+    case 'sign_in': return `Signed in ${METHOD[d.method] ?? ''}`.trim()
+    case 'sign_in.failed': return `A sign-in failed: ${REASON[d.reason] ?? 'it was refused'}`
+    case 'sign_in.method_changed': return 'Your account now signs in with Google only; the password stopped working'
+    case 'sign_up': return `Account created ${METHOD[d.method] ?? ''}`.trim()
+    case 'sign_out': return 'Signed out'
+    case 'sessions.ended':
+      return d.reason === 'others'
+        ? `Signed out everywhere else (${d.sessions} session${d.sessions === 1 ? '' : 's'})`
+        : `Every session ended: the account was switched off`
+    case 'rate_limit.hit': return `Paused for going too fast: ${LIMIT[d.policy] ?? 'too many requests'}`
+    case 'member.added':
+      return e.about_you ? `${person(e)} added you to ${org(e)} as ${ROLE[d.role] ?? d.role}` : `You added ${person(e)} to ${org(e)} as ${ROLE[d.role] ?? d.role}`
+    case 'member.removed':
+      return e.about_you ? `${person(e)} removed you from ${org(e)}` : `You removed ${person(e)} from ${org(e)}`
+    case 'member.role_changed':
+      return e.about_you
+        ? `${person(e)} changed your role in ${org(e)} from ${ROLE[d.from] ?? d.from} to ${ROLE[d.to] ?? d.to}`
+        : `You changed ${person(e)}'s role in ${org(e)} from ${ROLE[d.from] ?? d.from} to ${ROLE[d.to] ?? d.to}`
+    default: return e.kind
+  }
+}
+
+/** The browser in a few words: the user agent's product, not its whole string. */
+function browserOf(agent: string | null): string {
+  if (!agent) return ''
+  const a = agent
+  const name = /Edg\//.test(a) ? 'Edge' : /Firefox\//.test(a) ? 'Firefox' : /Chrome\//.test(a) ? 'Chrome' : /Safari\//.test(a) ? 'Safari' : /node|undici|curl/i.test(a) ? 'a script' : 'a browser'
+  const os = /Windows/.test(a) ? 'Windows' : /Mac OS X|Macintosh/.test(a) ? 'Mac' : /Android/.test(a) ? 'Android' : /iPhone|iPad/.test(a) ? 'iPhone or iPad' : /Linux/.test(a) ? 'Linux' : ''
+  return os ? `${name} on ${os}` : name
+}
+
+const when = (iso: string) =>
+  new Date(iso).toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+export function SecurityLog() {
+  const [events, setEvents] = useState<Shown[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const load = () => {
+    setError(null)
+    apiRequest('/api/auth/security-events')
+      .then(async (r) => {
+        const b = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(b?.error ?? 'Could not read your security log')
+        setEvents(b.events ?? [])
+      })
+      .catch((e) => setError(e.message))
+  }
+  useEffect(load, [])
+  return (
+    <>
+      <HeadParts title="Security" />
+      <Callout tone="info">
+        Your last 50 events: sign-ins (and failed ones), sign-outs, a pause for going too fast, and changes to which companies you belong to.
+        If you see one you do not recognise, tell the company&apos;s owner.
+      </Callout>
+      {error ? (
+        <ErrorCard title="Could not read your security log" cause={error} onRetry={load} />
+      ) : (
+        <Card>
+          <BooksTable
+            label="Your security log"
+            head={['When', 'What', 'From']}
+            rows={(events ?? []).map((e) => [
+              when(e.occurred_at),
+              eventWords(e),
+              [e.address, browserOf(e.user_agent)].filter(Boolean).join(' · ') || 'not recorded',
+            ])}
+            empty={events === null ? 'Reading…' : 'Nothing yet.'}
+          />
+        </Card>
+      )}
+    </>
+  )
+}

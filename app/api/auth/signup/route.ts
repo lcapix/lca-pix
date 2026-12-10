@@ -18,7 +18,8 @@ import {
   isDuplicateKeyError,
 } from '@/lib/auth';
 import { openSession } from '@/lib/auth/sessions';
-import { RATE_LIMITS, clientIp, enforceRateLimit } from '@/lib/rate-limit';
+import { RATE_LIMITS, clientIp, enforceRateLimit, type RateLimitResult } from '@/lib/rate-limit';
+import { noteRefusal, recordSecurityEvent } from '@/lib/security-events';
 
 // Same shape the account table's chk_email_format constraint enforces.
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
@@ -58,7 +59,9 @@ export async function POST(request: NextRequest) {
     }
     const fullName = typeof fullNameRaw === 'string' ? fullNameRaw.trim().slice(0, 120) || null : null;
 
-    const limited = await enforceRateLimit(RATE_LIMITS.signup, [clientIp(request)]);
+    let seen: RateLimitResult | null = null;
+    const limited = await enforceRateLimit(RATE_LIMITS.signup, [clientIp(request)], undefined, (r) => { seen = r; });
+    if (seen) await noteRefusal(RATE_LIMITS.signup, seen, { request });
     if (limited) return limited;
 
     if (await exists('SELECT 1 FROM account WHERE email = ?', [normalizedEmail])) {
@@ -92,6 +95,7 @@ export async function POST(request: NextRequest) {
     // Create JWT token (bound to this password hash: a change revokes it)
     const sid = await openSession(userId, request.headers.get('user-agent'))
     const token = createToken({ id: userId, email: normalizedEmail, account_type: 'user', sid }, password_hash);
+    await recordSecurityEvent('sign_up', { userId, request, details: { method: 'password' } });
 
     return NextResponse.json({
       success: true,

@@ -127,9 +127,10 @@ describe('permissions matrix (docs/flows/flows.yaml)', () => {
   // Plan 08 P1 step 1 added R249 to R251, the /w area's GET, POST and PUT. R4 parked the books PACT export (R212);
   // R6.1 (doc 15) parked the 42 books routes no screen calls and the Electricity Maps sync: 56 rows, one per method;
   // and added R252 and R253, the plant map's GET and POST.
-  it('has 198 rows covering 195 route x method pairs', () => {
-    expect(rows).toHaveLength(198);
-    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(195);
+  // R6.4: one more, GET /api/auth/security-events.
+  it('has 199 rows covering 196 route x method pairs', () => {
+    expect(rows).toHaveLength(199);
+    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(196);
   });
 
   let booksSetUp = false;

@@ -59,26 +59,27 @@ export async function sessionIsLive(raw: string): Promise<boolean> {
   return true
 }
 
-export async function revokeSession(raw: string, reason: string): Promise<void> {
-  await execute(
+/** Ends one session; the number ended (0 or 1). */
+export async function revokeSession(raw: string, reason: string): Promise<number> {
+  return execute(
     `UPDATE auth_sessions SET revoked_at = now(), revoked_reason = ?
       WHERE token_hash = ? AND revoked_at IS NULL`,
     [reason.slice(0, 40), hashSessionId(raw)],
   )
 }
 
-/** Ends every session except the one identified by raw, which a password change keeps. */
-export async function revokeOtherSessions(userId: number, raw: string): Promise<void> {
-  await execute(
+/** Ends every session except the one identified by raw, which a password change keeps; the number ended. */
+export async function revokeOtherSessions(userId: number, raw: string): Promise<number> {
+  return execute(
     `UPDATE auth_sessions SET revoked_at = now(), revoked_reason = 'password-change'
       WHERE user_id = ? AND token_hash <> ? AND revoked_at IS NULL`,
     [userId, hashSessionId(raw)],
   )
 }
 
-/** Ends every session. An account being disabled calls this. */
-export async function revokeAllSessions(userId: number, reason: string): Promise<void> {
-  await execute(
+/** Ends every session. An account being disabled calls this. The number ended. */
+export async function revokeAllSessions(userId: number, reason: string): Promise<number> {
+  return execute(
     `UPDATE auth_sessions SET revoked_at = now(), revoked_reason = ?
       WHERE user_id = ? AND revoked_at IS NULL`,
     [reason.slice(0, 40), userId],

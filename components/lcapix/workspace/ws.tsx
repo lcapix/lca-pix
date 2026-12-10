@@ -163,6 +163,7 @@ function AccountMenu({ fullName }: { fullName: string | null }) {
       {open && at ? (
         <div role="menu" className="ds-popover" style={{ position: 'fixed', left: at.left, bottom: at.bottom, width: 228, padding: 6 }}>
           {item('Profile', 'report', () => router.push('/profile'))}
+          {item('Security', 'user', () => router.push('/w/account/security'))}
           {isPlatformAdmin ? item('Integrations', 'analytics', () => router.push('/admin/integrations')) : null}
           {item('Sign out', 'out', () => signOut((p) => router.push(p)))}
         </div>
@@ -186,7 +187,8 @@ export function WsShell({ children }: { children: ReactNode }) {
   // PER-1: a year picked is saved, then every screen loads again in it.
   const savePeriod = async (year: number | null) => { await ws.post('/period', { year }); window.location.reload() }
   // UI-8: while the site has no grid region, the site step stands in for every screen (nothing asks for a bill first).
-  const siteFirst = data?.facility && data.facility.region == null ? data.facility : null
+  // Your account's own pages (/w/account) are yours, not the company's: the site step never stands in for them.
+  const siteFirst = !path.startsWith('/w/account') && data?.facility && data.facility.region == null ? data.facility : null
   const saveSite = async (o: { name: string; region: string }) => { await ws.post('/site/facility', { facility_name: o.name, region_code: o.region }); window.location.reload() }
   // The page head (head-slots.tsx): a screen sends its question and actions up; its own title where it has one.
   const [title, setTitle] = useState<string | null>(null)

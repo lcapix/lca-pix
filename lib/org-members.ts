@@ -4,10 +4,12 @@
 // members (projects only). A person joins by the email of the account they
 // already have; V2 sends no invitation email. Only the owner makes or
 // unmakes an admin; the owner or an admin adds and removes accountants and
-// members. Each change is in the audit log.
+// members. Each change is in the audit log, and in the security log of both
+// people (lib/security-events.ts, R6.4).
 
 import { query, queryOne } from '@/lib/db-helpers'
 import { recordAudit } from '@/lib/audit'
+import { recordSecurityEvent } from '@/lib/security-events'
 import type { OrgRole } from '@/lib/org'
 
 export class MemberError extends Error {
@@ -56,6 +58,7 @@ export async function addMember(orgId: number, actor: { userId: number; role: Or
   }
   await query(`INSERT INTO org_members (org_id, user_id, org_role) VALUES (?, ?, ?)`, [orgId, userId, b.org_role])
   await recordAudit({ userId: actor.userId, action: 'create', table: 'org_members', recordId: userId, after: { org_id: orgId, org_role: b.org_role }, request })
+  await recordSecurityEvent('member.added', { userId: actor.userId, subjectUserId: userId, request, details: { org_id: orgId, role: b.org_role } })
   return (await listMembers(orgId)).find((m) => m.user_id === userId)!
 }
 
@@ -70,6 +73,7 @@ export async function changeRole(orgId: number, actor: { userId: number; role: O
   if (current === 'owner') throw new MemberError("The owner's role does not change here", 403)
   if (!mayManage(actor.role, current) || !mayManage(actor.role, role)) throw new MemberError('Only the owner makes or unmakes an admin', 403)
   await query(`UPDATE org_members SET org_role = ? WHERE org_id = ? AND user_id = ?`, [role, orgId, userId])
+  if (role !== current) await recordSecurityEvent('member.role_changed', { userId: actor.userId, subjectUserId: userId, request, details: { org_id: orgId, from: current, to: role } })
   await recordAudit({ userId: actor.userId, action: 'update', table: 'org_members', recordId: userId, before: { org_id: orgId, org_role: current }, after: { org_id: orgId, org_role: role }, request })
   return (await listMembers(orgId)).find((m) => m.user_id === userId)!
 }
@@ -83,4 +87,5 @@ export async function removeMember(orgId: number, actor: { userId: number; role:
   // Acting for an organisation they left is over: lib/org.ts picks another next time.
   await query(`UPDATE account SET current_org_id = NULL WHERE id = ? AND current_org_id = ?`, [userId, orgId])
   await recordAudit({ userId: actor.userId, action: 'delete', table: 'org_members', recordId: userId, before: { org_id: orgId, org_role: current }, request })
+  await recordSecurityEvent('member.removed', { userId: actor.userId, subjectUserId: userId, request, details: { org_id: orgId, role: current } })
 }

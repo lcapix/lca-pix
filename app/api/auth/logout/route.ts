@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/auth';
 import { revokeOtherSessions, revokeSession } from '@/lib/auth/sessions';
+import { recordSecurityEvent } from '@/lib/security-events';
 import { clearAuthCookies } from '../cookies';
 
 export async function POST(request: NextRequest) {
@@ -24,8 +25,13 @@ export async function POST(request: NextRequest) {
   const token = header.startsWith('Bearer ') ? header.slice(7) : ''
   const payload = token ? verifyToken(token) : null
   if (payload?.sid && payload.id) {
-    if (others) await revokeOtherSessions(payload.id, payload.sid)
-    else await revokeSession(payload.sid, 'sign-out')
+    // Each in the security log (R6.4), when it ended something: a second sign-out of the same session is not news.
+    if (others) {
+      const ended = await revokeOtherSessions(payload.id, payload.sid)
+      if (ended) await recordSecurityEvent('sessions.ended', { userId: payload.id, request, details: { reason: 'others', sessions: ended } })
+    } else if (await revokeSession(payload.sid, 'sign-out')) {
+      await recordSecurityEvent('sign_out', { userId: payload.id, request })
+    }
   }
   const res = NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
   clearAuthCookies(res);

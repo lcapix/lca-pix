@@ -46,6 +46,18 @@ describe('MemoryRateLimitStore (sliding window)', () => {
     expect((await store.hit('k', POLICY, t0 + 60_000)).allowed).toBe(true);
   });
 
+  it('marks only the first refusal since the last request it allowed (the security log records that one, R6.4)', async () => {
+    const store = new MemoryRateLimitStore();
+    for (let i = 0; i < 3; i++) expect((await store.hit('k', POLICY, i)).firstRefusal).toBeFalsy();
+    const first = await store.hit('k', POLICY, 10);
+    expect([first.allowed, first.firstRefusal]).toEqual([false, true]);
+    expect((await store.hit('k', POLICY, 11)).firstRefusal).toBe(false);
+    expect((await store.hit('k', POLICY, 12)).firstRefusal).toBe(false);
+    // Once a request is allowed again, the next refusal is a first again.
+    expect((await store.hit('k', POLICY, 60_000)).allowed).toBe(true); // the hit at 0 slid out
+    expect((await store.hit('k', POLICY, 60_000)).firstRefusal).toBe(true); // 1, 2 and 60 000 fill it again
+  });
+
   it('keeps keys independent', async () => {
     const store = new MemoryRateLimitStore();
     for (let i = 0; i < 3; i++) await store.hit('a', POLICY, 1);
@@ -313,5 +325,13 @@ describe('PostgresRateLimitStore (its statements, the database is tests/db/rate-
   it('a store answer with no count is an error, so the policy rule applies', async () => {
     const store = new PostgresRateLimitStore(async () => [], 60 * 60_000);
     await expect(store.hit('k', POLICY, Date.now())).rejects.toThrow(/no count/);
+  });
+
+  it('marks the refusal that takes the count one past the limit as the first, and no other', async () => {
+    let hits = 0;
+    const store = new PostgresRateLimitStore(async (sql) => (/INSERT INTO rate_counters/.test(sql) ? [{ hits: ++hits }] : []));
+    const seen = [];
+    for (let i = 0; i < POLICY.limit + 3; i++) seen.push((await store.hit("k", POLICY, Date.UTC(2026, 11, 9, 12, 0, 10))).firstRefusal ?? false);
+    expect(seen).toEqual([...Array(POLICY.limit).fill(false), true, false, false]);
   });
 });

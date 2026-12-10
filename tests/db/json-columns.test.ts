@@ -23,6 +23,7 @@ const ALLOWED: Record<string, string> = {
   'audit_log.old_values': AUDIT,
   'audit_log.new_values': AUDIT,
   'books_events.details': AUDIT,
+  'security_events.details': AUDIT,
   'org_deletions.rows_deleted': AUDIT,
   'integration_log.details': 'a log entry: what an outside source answered, kept as it answered',
   'document_drafts.reading': READ,

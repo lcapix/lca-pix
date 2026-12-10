@@ -227,7 +227,12 @@ export async function requireAuth(request: Request): Promise<number> {
   );
 
   if (!user || !user.is_active) {
-    await revokeAllSessions(payload.id, 'account-disabled').catch(() => {})
+    // Ended once: the first request after the account is disabled ends them all, and that goes in the security log.
+    const ended = user ? await revokeAllSessions(payload.id, 'account-disabled').catch(() => 0) : 0
+    if (ended) {
+      const { recordSecurityEvent } = await import('./security-events')
+      await recordSecurityEvent('sessions.ended', { userId: payload.id, details: { reason: 'account-disabled', sessions: ended } })
+    }
     throw new AuthError('User account not found or inactive');
   }
 

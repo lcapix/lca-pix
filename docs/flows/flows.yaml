@@ -1265,6 +1265,7 @@ permissions:
   - {id: R04, method: GET, path: /api/auth/me, rule: authenticated, expect: *A200}
   - {id: R05, method: GET, path: /api/auth/profile, rule: authenticated, expect: *A200}
   - {id: R06, method: PUT, path: /api/auth/profile, rule: authenticated, body: {fullName: 'Test User {role}', company: 'LCAPIX Test'}, expect: *A200}
+  - {id: R254, method: GET, path: /api/auth/security-events, rule: authenticated, expect: *A200, assert: 'your own events only (R6.4): tests/api-real/security/security-events.test.ts'}
   - {id: R63, method: POST, path: /api/auth/logout, rule: public, session: fresh, expect: *PUB200, assert: 'Set-Cookie expires auth_token and user_data (Max-Age=0, httpOnly, SameSite=Lax, Path=/). The token this row signed in with is then refused by GET /api/auth/me (401). Anon sends no token.'}
   - {id: R64, method: POST, path: /api/auth/google/session, rule: 'hand-off cookie', expect: *H401, note: '200 {token, user} once with a valid hand-off cookie; 401 on the second call; 403 for Sec-Fetch-Site: cross-site'}
 

@@ -261,6 +261,7 @@ describe('schema after the baseline and every migration', () => {
     // day; a product run never changes; a stock move names only a stocked item.
     // migrate-249 (places): a facility gets its site place; a place's parent is filled in and never makes a loop.
     // migrate-280 (the plant map): an agent's proposal is decided once.
+    // migrate-289 (the security log): never edited; a row goes with its accounts, or after a year.
     expect(triggers.filter((r) => r.fn !== 'set_updated_at').map((r) => `${r.t}: ${r.fn}`)).toEqual([
       'account: lcapix_account_org',
       'agent_proposals: lcapix_proposal_decided_once',
@@ -306,6 +307,7 @@ describe('schema after the baseline and every migration', () => {
       'project_members: lcapix_member_joins_org',
       'rate_card_versions: lcapix_rate_window',
       'recipes: lcapix_recipe_window',
+      'security_events: lcapix_security_event_append_only',
       'stock_moves: lcapix_move_stocked',
       'stock_moves: lcapix_stock_move_guard',
       'tax_codes: lcapix_tax_window',
@@ -357,6 +359,7 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_rate_window',
       'lcapix_recipe_window',
       'lcapix_run_frozen',
+      'lcapix_security_event_append_only',
       'lcapix_settings_event',
       'lcapix_settings_lock',
       'lcapix_site_place',
