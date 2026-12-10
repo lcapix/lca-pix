@@ -15,6 +15,9 @@ import { evaluate, ModelError } from '@/lib/model/engine'
 import type { FactorValue, Item, Model, Source } from '@/lib/model/types'
 import { placesOf, carryOf } from '@/lib/plant/carry'
 import { rateLoads, stepLoads, stepTimes } from '@/lib/plant/loads'
+import { machinePlan, machinesState, type MachinePlanPlace } from '@/lib/plant/machines'
+import { capacities, poolsByPlace } from '@/lib/plant/pools'
+import { POOL_RATE } from '@/lib/plant/edit'
 import { countsAs, workShares } from '@/lib/workspace/shares'
 import { WorkspaceError } from '@/lib/workspace/files'
 import { productVerdict } from '@/lib/checks/verdict'
@@ -56,8 +59,8 @@ export interface ProductionProduct {
   costCovers: string | null
   why: string | null
   loads: ProductionLoad[]
-  /** Its rates per one made (money, no impact). */
-  rates: Array<{ place: string; label: string; unit: string; perOne: string; costPerOne: string | null }>
+  /** Its rates per one made (money, no impact); placeId: the place on the map whose rate it is; fromPool: its capacity rate. */
+  rates: Array<{ place: string; placeId?: string; label: string; unit: string; perOne: string; costPerOne: string | null; fromPool?: boolean }>
   /**
    * R5a: per one made, the keys the site's rest is shared by: its hours at places that run machines (routing and setups)
    * and the kWh its steps take; as the shares run weighs them (lib/workspace/shares.ts).
@@ -99,6 +102,11 @@ export interface ForecastProduction {
   others: Array<{ name: string; quantity: string; unit: string | null }>
   /** The reporting year's bills at the site, per carrier; empty when that year has none (or no production records). */
   carriers: ProductionCarrier[]
+  /**
+   * Plan item 2: each place's machines (an asset list) in the years after the reporting year, by their plan, against the
+   * reporting year's actuals they replace; with the place's pool and practical capacity (a site's rest has neither).
+   */
+  machines?: Array<MachinePlanPlace & { pool: string | null; capacity: string | null; rate: string | null }>
 }
 
 const latest = (p: Product): Model => p.versions[p.versions.length - 1].model
@@ -154,7 +162,7 @@ export async function loadProduction(conn: Conn, orgId: number, ws: Workspace, r
         const d = model.places?.[l.placeId]?.drivers.find((x) => x.id === l.driverId)
         return { placeId: l.placeId, place: model.places?.[l.placeId]?.name ?? l.placeId, driverId: l.driverId, label: l.label, item: l.item, unit: l.unit, perOne: l.perOne.toFixed(), basis: d?.basis ?? 'hour', perBasis: d?.quantity ?? null, service: l.service }
       })
-      rates = rateLoads(model, res).map((r) => ({ place: model.places?.[r.placeId]?.name ?? r.placeId, label: r.label, unit: r.unit, perOne: r.perOne.toFixed(), costPerOne: r.costPerOne?.toFixed() ?? null }))
+      rates = rateLoads(model, res).map((r) => ({ place: model.places?.[r.placeId]?.name ?? r.placeId, placeId: r.placeId, ...(r.label.toLowerCase() === POOL_RATE.toLowerCase() ? { fromPool: true } : {}), label: r.label, unit: r.unit, perOne: r.perOne.toFixed(), costPerOne: r.costPerOne?.toFixed() ?? null }))
       keyPerOne = {
         machine_h: stepTimes(model, res).filter((t) => t.powered).reduce((a, t) => a.plus(t.perOne), new Decimal(0)).toFixed(),
         kWh: loads.filter((l) => l.service === 'electricity' && l.unit.toLowerCase() === 'kwh').reduce((a, l) => a.plus(l.perOne), new Decimal(0)).toFixed(),
@@ -210,8 +218,21 @@ export async function loadProduction(conn: Conn, orgId: number, ws: Workspace, r
       }
     }
   }
-  return { year, asOf, ...(grid ? { grid } : {}), products, others, carriers: [...carriers.values()] }
+  // Plan item 2: the machines' plan for the years after the reporting year (Pub 946's depreciation and the maintenance plan).
+  const ms = year == null ? null : await machinesState(conn, orgId, ws)
+  let machines: ForecastProduction['machines']
+  if (ms && year != null) {
+    const caps = await capacities(conn, orgId), pools = await poolsByPlace(conn, orgId)
+    machines = machinePlan(ms, Array.from({ length: MACHINE_YEARS }, (_, i) => year + 1 + i)).map((p) => {
+      const rate = p.placeId ? places[p.placeId]?.drivers.find((d) => d.basis === 'hour' && d.label === POOL_RATE)?.amount ?? null : null
+      return { ...p, pool: p.placeId ? pools.get(p.placeId)?.amount.toFixed(2) ?? null : null, capacity: p.placeId ? caps.get(p.placeId)?.hours ?? null : null, rate }
+    })
+  }
+  return { year, asOf, ...(grid ? { grid } : {}), products, others, carriers: [...carriers.values()], ...(machines?.length ? { machines } : {}) }
 }
+
+/** How many years after the reporting year the machines' plan is worked for (a forecast reads as many as it shows). */
+const MACHINE_YEARS = 30
 
 /**
  * A person's planned units, as one save (explicit; nothing saves on its own): each product and year a number of units,

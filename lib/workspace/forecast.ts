@@ -381,6 +381,32 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
   // page, so the forecast shares it too, by the same cost key, held at the reporting year's accounts (it does not move
   // with volume or the energy outlook). Without it a piece read $33.70 here and $99.86 on Products.
   const overhead = (ws.site.shares ?? []).filter((r) => r.year === R).reduce((a, r) => a.plus(r.spendCost ?? 0), D(0))
+  // Plan item 2: after the reporting year a place's machines cost what their plan says, never the year's actuals as well.
+  // Its capacity rate is worked again with the year's machine depreciation and repairs taken out of its pool and the
+  // plan's (Pub 946's depreciation for that year and the planned maintenance) put in, over the same practical capacity;
+  // a product moves by its hours there per one made times the change in the rate. Machines at the site's rest move the
+  // overhead the same way. The reporting year itself stays on its actuals.
+  const machines = P.machines ?? []
+  const after = (y: number) => R != null && y > R
+  const planOf = (placeId: string | null, y: number) => {
+    const m = machines.find((x) => x.placeId === placeId)
+    const py = m && after(y) ? m.years.find((x) => x.year === y) : undefined
+    return m && py ? { m, py, swap: D(py.depreciation).plus(py.maintenance).minus(m.actual.depreciation).minus(m.actual.repairs) } : null
+  }
+  const rateIn = (placeId: string, y: number): Exact | null => {
+    const x = planOf(placeId, y)
+    if (!x || !x.m.pool || !x.m.capacity || !x.m.rate || D(x.m.capacity).lte(0)) return null
+    return D(x.m.pool).plus(x.swap).div(x.m.capacity).toDecimalPlaces(8, Decimal.ROUND_HALF_UP)
+  }
+  const machineMove = (p: ProductionProduct, y: number) => p.rates.reduce((a, r) => {
+    if (!r.fromPool || !r.placeId || r.costPerOne == null) return a
+    const to = rateIn(r.placeId, y), from = machines.find((x) => x.placeId === r.placeId)?.rate
+    return to && from ? a.plus(D(r.perOne).times(to.minus(from))) : a
+  }, D(0))
+  const overheadIn = (y: number) => {
+    const x = overhead.gt(0) ? planOf(null, y) : null
+    return x ? Decimal.max(overhead.plus(x.swap), 0) : overhead
+  }
   const yearOf = (y: number) => {
     const plain = productionYear(ws, mode, y, [])
     const all = sum(plain.made.filter((x) => x.u).map((x) => x.u!.units)).plus(others)
@@ -396,15 +422,17 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
       return oneUnit && all.gt(0) ? { by: 'made', total: all, per: () => whole.div(all), others: others.times(whole.div(all)) } : null
     }
     const sc = side(want.cost, baseCost), sk = side(want.carbon, baseKg)
-    const so = overhead.gt(0) ? side(want.cost, overhead) : null
+    const ov = overheadIn(y)
+    const so = ov.gt(0) ? side(want.cost, ov) : null
     const share = sc && sk ? { cost: sc, kg: sk } : null
     const products = listed.map(({ p, u }) => {
       const moves = mode.carriers.reduce((a, c) => a.plus(perOne.get(p.id)!.get(c.service)!.times(idx(c.service, y).minus(1))), D(0))
-      return { p, u: u!, cost: D(p.own!.cost).plus(moves).plus(sc ? sc.per(p) : 0).plus(so ? so.per(p) : 0), kg: D(p.own!.kg).plus(sk ? sk.per(p) : 0), rates: ratesPerOne(p), overhead: so ? so.per(p) : D(0) }
+      const mm = machineMove(p, y)
+      return { p, u: u!, cost: D(p.own!.cost).plus(moves).plus(mm).plus(sc ? sc.per(p) : 0).plus(so ? so.per(p) : 0), kg: D(p.own!.kg).plus(sk ? sk.per(p) : 0), rates: ratesPerOne(p).plus(mm), overhead: so ? so.per(p) : D(0) }
     })
     const energy = pricedIn(plain.total, y, 'reference', Y)
-    const allCost = products.reduce((a, x) => a.plus(x.u.units.times(x.cost)), D(0)).plus(sc ? sc.others : baseCost).plus(so ? so.others : overhead)
-    const overheadAll = products.reduce((a, x) => a.plus(x.u.units.times(x.overhead)), D(0)).plus(so ? so.others : overhead)
+    const allCost = products.reduce((a, x) => a.plus(x.u.units.times(x.cost)), D(0)).plus(sc ? sc.others : baseCost).plus(so ? so.others : ov)
+    const overheadAll = products.reduce((a, x) => a.plus(x.u.units.times(x.overhead)), D(0)).plus(so ? so.others : ov)
     const allKg = products.reduce((a, x) => a.plus(x.u.units.times(x.kg)), D(0)).plus(sk ? sk.others : baseKg)
     const rates = products.reduce((a, x) => a.plus(x.u.units.times(x.rates)), D(0))
     return { y, plain, all, share, baseCost, baseKg, products, energy, allCost, allKg, rates, overheadAll }
@@ -429,7 +457,8 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
       withPlan: b ? { cost: fix(pricedIn(b, y, 'reference', Y), 2), kg: fix(b.kg, 3), carbonT: fix(b.kg.div(1000), 3) } : null,
     }
   })
-  const perYear = Array.from({ length: years }, (_, k) => yearOf(Y + k)).map((x) => ({
+  const perYearYears = Array.from({ length: years }, (_, k) => Y + k)
+  const perYear = perYearYears.map((y) => yearOf(y)).map((x) => ({
     year: x.y,
     products: x.products.map(({ p, u, cost, kg }) => ({
       id: p.id, name: p.name, unit: unitWord(p.unit), units: u.units.toFixed(), planned: !!u.plan,
@@ -489,7 +518,18 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
     production: {
       reportingYear: R,
       billed: mode.billed,
-      overhead: overhead.gt(0) ? { amount: dp(overhead, 2), said: `the overhead spend placed at ${R}'s site rest on the Plant map (from the accounts), held at ${R} each year and shared by the same key as the base load's cost` } : null,
+      overhead: overhead.gt(0) ? { amount: dp(overhead, 2), said: `the overhead spend placed at ${R}'s site rest on the Plant map (from the accounts), held at ${R} each year${machines.some((m) => m.placeId == null) ? ' but for its machines, which follow their plan' : ''}, and shared by the same key as the base load's cost` } : null,
+      machines: machines.length ? {
+        said: `After ${R} the machines cost what their plan says, never ${R}'s actuals as well: at each place ${R}'s machine depreciation and repairs leave its pool and the plan's go in (each machine's depreciation for that year by its table, and its planned maintenance); its capacity rate is worked again over the same practical capacity, and a product moves by its hours there. ${R} itself stays on its actuals.`,
+        places: machines.map((m) => ({
+          place: m.place, placeId: m.placeId, actual: m.actual, rate: m.rate, capacity: m.capacity,
+          years: perYearYears.map((y) => {
+            const py = m.years.find((x) => x.year === y)
+            const to = m.placeId ? rateIn(m.placeId, y) : null
+            return py ? { year: y, depreciation: py.depreciation, maintenance: py.maintenance, rate: to ? to.toFixed(8) : null, overhead: m.placeId == null ? dp(overheadIn(y), 2) : null, held: py.held } : { year: y, depreciation: null, maintenance: null, rate: null, overhead: null, held: [] as string[] }
+          }),
+        })),
+      } : null,
       anyUnits,
       years: perYear,
       // What does not move with volume, in the first year.
@@ -512,7 +552,7 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
           const hours = l.basis === 'hour' && l.perBasis && D(l.perBasis).gt(0) ? D(l.perOne).div(l.perBasis) : null
           return `${l.place}, ${l.label}: ${n(l.perOne)} ${l.unit} a ${unitWord(p.unit)}${hours ? ` (${n(l.perBasis!)} ${l.unit} an hour x ${n(hours.toDecimalPlaces(6))} h of its step)` : l.basis === 'piece' && l.perBasis ? ` (${n(l.perBasis)} ${l.unit} a piece through it)` : ''}${counted ? '' : mode.billed ? ': no bill meters it, so it stays in the product\'s own figures and not in the site\'s' : ': not a carrier the forecast counts'}`
         }),
-        rates: p.rates.map((r) => `${r.place}, ${r.label}: ${r.costPerOne == null ? 'not in dollars' : `$${D(r.costPerOne).toDecimalPlaces(6).toString()}`} a ${unitWord(p.unit)}, held`),
+        rates: p.rates.map((r) => `${r.place}, ${r.label}: ${r.costPerOne == null ? 'not in dollars' : `$${D(r.costPerOne).toDecimalPlaces(6).toString()}`} a ${unitWord(p.unit)}, ${r.fromPool && r.placeId && machines.some((m) => m.placeId === r.placeId) ? `after ${R} moved by its machines' plan` : 'held'}`),
       })),
       base: mode.carriers.filter((c) => c.base).map((c) => {
         const s = c.src!

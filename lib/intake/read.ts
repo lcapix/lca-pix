@@ -627,6 +627,8 @@ export function readAssets(t: Table, roles: Roles, file: string): Read {
   const out = empty()
   const col = (r: string) => column(roles, r)
   const desc = col('description'), placed = col('placed'), basis = col('basis'), rec = col('recovery'), method = col('method'), conv = col('convention'), dep = col('depreciation')
+  // Plan item 2: the optional columns (where it sits, its power, its maintenance plan), copied as written when present.
+  const extra = (['place', 'power_kw', 'load_factor', 'hours_share', 'maintenance_plan', 'maintenance_year'] as const).map((k) => [k, col(k)] as const).filter(([, c]) => c)
   let d = 0, bsum = 0
   const none: string[] = []
   for (const r of t.rows) {
@@ -640,6 +642,7 @@ export function readAssets(t: Table, roles: Roles, file: string): Read {
       description: name, basis: bv, ...(dv !== null ? { depreciation: dv, amount: dv } : {}),
       ...(placed && r.cells[placed] ? { placed: String(r.cells[placed]).trim() } : {}), ...(rec && r.cells[rec] ? { recovery: String(r.cells[rec]).trim() } : {}),
       ...(method && r.cells[method] ? { method: String(r.cells[method]).trim() } : {}), ...(conv && r.cells[conv] ? { convention: String(r.cells[conv]).trim() } : {}),
+      ...Object.fromEntries(extra.map(([k, c]) => [k, String(r.cells[c!] ?? '').trim()]).filter(([, v]) => v)),
     } })
   }
   out.totals.depreciation = cents(d); out.totals.amount = cents(d); out.totals.basis = cents(bsum)
