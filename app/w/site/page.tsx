@@ -1,13 +1,16 @@
 'use client'
 
-// Site (stage E): "What does this site cost and emit, and what are we missing?" Scope 1 and 2 (location and market
-// side by side), energy, cost and its share of sales, the three costs per unit and why they differ, coverage with
-// what each gap blocks, peers, and the records reconciled against what the products carry.
+// Site (stage E): "What does this site cost and emit, and what are we missing?" First where the money goes (the
+// ledger: every dollar of the year's cost of making, in the products, unused capacity, materials or not placed yet),
+// then scope 1 and 2 (location and market side by side), energy, cost and its share of sales, the three costs per unit
+// and why they differ, coverage with what each gap blocks, peers, and the records reconciled against what the products
+// carry.
 
 import Link from 'next/link'
 import { useState } from 'react'
 import { Button, KeyValue } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Problem, Question, Section, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { SiteLedger } from '@/components/lcapix/site/site-ledger'
 
 /** L3: a tariff, the volume or the electricity supplier changed, the site before and after (nothing is saved). */
 function WhatIf() {
@@ -159,6 +162,8 @@ export default function SitePage() {
       <Question q={data.question} />
       <div className={held ? 'v2-body v2-body--one' : 'v2-body v2-body--wide'}>
       <div className="v2-col">
+        {/* The screen leads with where the money goes (the ledger); a failing verdict holds it back with the rest. */}
+        {held ? null : <SiteLedger l={data.ledger} />}
         <div className="stat-row">
           {/* CHK-1: a failing site verdict (the same bill twice) holds the year's numbers back until it is fixed. */}
           {held ? <div className="stat"><span className="stat-label">for energy, cost or carbon: {held.short} (below)</span><span className="ds-big-word">No number</span>{plant ? <span className="stat-note">{plant}</span> : null}</div>

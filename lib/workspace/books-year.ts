@@ -46,23 +46,26 @@ export interface BooksYear {
   groups: Record<BooksGroup, string>
   /** Cost lines placed outside (selling, advertising), with their names. */
   outside: { amount: string; names: string[] }
-  /** The lines that make up each group, by name, for the trace. */
-  lines: Array<{ name: string; amount: string; group: BooksGroup | 'outside' | 'sales' }>
+  /**
+   * The lines that make up each group, by name, for the trace. The Site ledger reads where each went: the line's
+   * account (ref), the placement a person chose on Pools (none for sales and the part not placed) and its place.
+   */
+  lines: Array<{ name: string; amount: string; group: BooksGroup | 'outside' | 'sales'; ref?: string; placed?: string | null; placeId?: string | null; place?: string | null }>
 }
 
-const income = (type: unknown, name: string) => (type != null && String(type).trim() !== '' ? /\b(income|revenue)\b/i.test(String(type)) : /\b(sales|revenue|turnover)\b/i.test(name))
+export const income = (type: unknown, name: string) => (type != null && String(type).trim() !== '' ? /\b(income|revenue)\b/i.test(String(type)) : /\b(sales|revenue|turnover)\b/i.test(name))
 const lineRef = (f: Record<string, unknown>) => String(f.account ?? f.department ?? f.description ?? '').trim()
 const lineName = (f: Record<string, unknown>) => String(f.name ?? f.department ?? f.description ?? '').trim()
 
 /** Whether a line's period touches the year (a line with no period counts). */
-function inYear(start: unknown, end: unknown, year: number): boolean {
+export function inYear(start: unknown, end: unknown, year: number): boolean {
   if (start == null || String(start) === '') return true
   const s = String(start).slice(0, 10), e = String(end ?? start).slice(0, 10)
   return s <= `${year}-12-31` && e >= `${year}-01-01`
 }
 
 export interface BooksLine { ref: string; name: string; type: unknown; amount: string; periodStart: unknown; periodEnd: unknown }
-export interface BooksPlaced { documentId: number; ref: string; amount: string; placed: string; periodStart: string | null; periodEnd: string | null }
+export interface BooksPlaced { documentId: number; ref: string; amount: string; placed: string; periodStart: string | null; periodEnd: string | null; placeId?: string | null; place?: string | null }
 
 /** The year from the files' lines and what is placed of them (pure: the loader below reads both). */
 export function booksYear(files: Array<{ documentId: number; name: string; simulated: boolean; lines: BooksLine[] }>, placed: BooksPlaced[], year: number): BooksYear | null {
@@ -76,7 +79,7 @@ export function booksYear(files: Array<{ documentId: number; name: string; simul
       if (!inYear(l.periodStart, l.periodEnd, year)) continue
       const amount = D(l.amount || 0)
       if (amount.isZero()) continue
-      if (income(l.type, l.name)) { sales = (sales ?? D(0)).plus(amount); lines.push({ name: l.name, amount: amount.toFixed(2), group: 'sales' }); continue }
+      if (income(l.type, l.name)) { sales = (sales ?? D(0)).plus(amount); lines.push({ name: l.name, amount: amount.toFixed(2), group: 'sales', ref: l.ref, placed: null, placeId: null, place: null }); continue }
       const rows = placed.filter((p) => p.documentId === f.documentId && p.ref === l.ref && inYear(p.periodStart, p.periodEnd, year))
       let left = amount
       for (const r of rows) {
@@ -85,9 +88,9 @@ export function booksYear(files: Array<{ documentId: number; name: string; simul
         left = left.minus(a)
         if (g === 'outside') { outside.amount = outside.amount.plus(a); if (!outside.names.includes(l.name)) outside.names.push(l.name) }
         else groups[g] = groups[g].plus(a)
-        lines.push({ name: l.name, amount: a.toFixed(2), group: g })
+        lines.push({ name: l.name, amount: a.toFixed(2), group: g, ref: l.ref, placed: r.placed, placeId: r.placeId ?? null, place: r.place ?? null })
       }
-      if (!left.isZero()) { groups.notPlaced = groups.notPlaced.plus(left); lines.push({ name: l.name, amount: left.toFixed(2), group: 'notPlaced' }) }
+      if (!left.isZero()) { groups.notPlaced = groups.notPlaced.plus(left); lines.push({ name: l.name, amount: left.toFixed(2), group: 'notPlaced', ref: l.ref, placed: null, placeId: null, place: null }) }
     }
   }
   const making = Object.values(groups).reduce((a, x) => a.plus(x), D(0))
@@ -101,31 +104,48 @@ export function booksYear(files: Array<{ documentId: number; name: string; simul
   }
 }
 
+/** A spend file as read (its lines), for the year's accounts and the Site ledger. */
+export interface SpendRead { documentId: number; name: string; kind: string; simulated: boolean; lines: BooksLine[] }
+
+/**
+ * The stated spend files of the given kinds with their read lines (from each file's reading, whatever the request
+ * loads). None when no such file has a reading; a file with none has no lines.
+ */
+export async function readSpendFiles(conn: Conn, orgId: number, files: WsFile[], draftOf: (id: string) => number | undefined, kinds: string[]): Promise<SpendRead[]> {
+  const spend = files.filter((f) => kinds.includes(String(f.result.kind.value)) && fileState(f) === 'stated')
+  const drafts = spend.map((f) => draftOf(f.id)).filter((x): x is number => x != null)
+  if (!drafts.length) return []
+  const read = new Map<number, any[]>()
+  for (const r of await q(conn, `SELECT draft_id, COALESCE(reading #> '{result,read,lines}', '[]'::jsonb) AS lines FROM document_drafts WHERE org_id = ? AND draft_id IN (${drafts.map(() => '?').join(', ')})`, [orgId, ...drafts])) {
+    read.set(Number(r.draft_id), typeof r.lines === 'string' ? JSON.parse(r.lines) : r.lines ?? [])
+  }
+  return spend.map((f) => ({
+    documentId: Number(f.id.replace(/^d/, '')), name: f.name, kind: String(f.result.kind.value), simulated: f.result.read.values?.simulated === 'yes',
+    lines: (read.get(draftOf(f.id) ?? -1) ?? []).map((l: any) => {
+      const fl = l.fields ?? {}
+      return { ref: lineRef(fl), name: lineName(fl), type: fl.type, amount: String(fl.amount ?? 0), periodStart: fl.period_start, periodEnd: fl.period_end }
+    }),
+  }))
+}
+
+/** Every spend line a person has placed, now in force, with the place's name. */
+export async function placedLines(conn: Conn, orgId: number): Promise<BooksPlaced[]> {
+  return (await q(
+    conn,
+    `SELECT l.document_id, l.line_ref, l.amount::text AS amount, l.placed, l.cost_center_id, c.center_name, to_char(l.period_start, 'YYYY-MM-DD') AS ps, to_char(l.period_end, 'YYYY-MM-DD') AS pe
+       FROM pool_lines l LEFT JOIN cost_centers c ON c.cost_center_id = l.cost_center_id AND c.org_id = l.org_id
+      WHERE l.org_id = ? AND l.ended_at IS NULL ORDER BY l.pool_line_id`,
+    [orgId],
+  )).map((r) => ({ documentId: Number(r.document_id), ref: String(r.line_ref), amount: String(r.amount), placed: String(r.placed), periodStart: r.ps ?? null, periodEnd: r.pe ?? null, placeId: r.cost_center_id == null ? null : String(r.cost_center_id), place: r.center_name ?? null }))
+}
+
 /**
  * The year's accounts for a company: its stated spend-by-account files (their lines read here, whatever the request
  * loads) and what a person placed of them. Null without such a file or a year.
  */
 export async function loadBooksYear(conn: Conn, orgId: number, files: WsFile[], draftOf: (id: string) => number | undefined, year: number | null): Promise<BooksYear | null> {
   if (year == null) return null
-  const spend = files.filter((f) => String(f.result.kind.value) === 'spend_by_account' && fileState(f) === 'stated')
+  const spend = await readSpendFiles(conn, orgId, files, draftOf, ['spend_by_account'])
   if (!spend.length) return null
-  const drafts = spend.map((f) => draftOf(f.id)).filter((x): x is number => x != null)
-  if (!drafts.length) return null
-  const read = new Map<number, any[]>()
-  for (const r of await q(conn, `SELECT draft_id, COALESCE(reading #> '{result,read,lines}', '[]'::jsonb) AS lines FROM document_drafts WHERE org_id = ? AND draft_id IN (${drafts.map(() => '?').join(', ')})`, [orgId, ...drafts])) {
-    read.set(Number(r.draft_id), typeof r.lines === 'string' ? JSON.parse(r.lines) : r.lines ?? [])
-  }
-  const placed = (await q(
-    conn,
-    `SELECT document_id, line_ref, amount::text AS amount, placed, to_char(period_start, 'YYYY-MM-DD') AS ps, to_char(period_end, 'YYYY-MM-DD') AS pe
-       FROM pool_lines WHERE org_id = ? AND ended_at IS NULL`,
-    [orgId],
-  )).map((r) => ({ documentId: Number(r.document_id), ref: String(r.line_ref), amount: String(r.amount), placed: String(r.placed), periodStart: r.ps ?? null, periodEnd: r.pe ?? null }))
-  return booksYear(spend.map((f) => ({
-    documentId: Number(f.id.replace(/^d/, '')), name: f.name, simulated: f.result.read.values?.simulated === 'yes',
-    lines: (read.get(draftOf(f.id)!) ?? []).map((l: any) => {
-      const fl = l.fields ?? {}
-      return { ref: lineRef(fl), name: lineName(fl), type: fl.type, amount: String(fl.amount ?? 0), periodStart: fl.period_start, periodEnd: fl.period_end }
-    }),
-  })), placed, year)
+  return booksYear(spend, await placedLines(conn, orgId), year)
 }

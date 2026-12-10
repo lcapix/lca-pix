@@ -28,6 +28,7 @@ import { packPdf } from '@/lib/reports/pack-pdf'
 import { costReady, costWorkbook } from '@/lib/reports/cost-xlsx'
 import { productReportPdf, productReportPptx } from './report-files'
 import { siteAnswer, siteWhatIf } from './site'
+import { siteLedger, type LedgerFlows } from './ledger'
 import { coverageGrid, recordedCosts, recordedFor, ties } from './records'
 import { productCheck, productVerdict, itemVerdicts, type ProductVerdict } from '@/lib/checks/verdict'
 import type { WorkspaceStore } from './store'
@@ -64,6 +65,8 @@ export interface BooksHooks {
   plans(body: any): Promise<number>
   /** R5a: each place's pool, practical capacity, rate, and the capacity used and unused in the year (the map's figures). */
   capacity(): Promise<CapacityRow[]>
+  /** The Site ledger's figures for the year: places, pools and capacity, hours and carried bills by product, payroll lines. */
+  ledgerFlows?(): Promise<LedgerFlows>
 }
 
 /** R5a: one place's capacity as Reports print it: unused capacity is shown apart and never charged to a product. */
@@ -431,7 +434,16 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     const out = siteWhatIf(ws, body ?? {})
     return out ? ok(out) : fail(400, "the site has no utility bills in the books yet: drop its bills or ITAC workbook on Records")
   }
-  if (a === 'site' && GET) return ok(siteAnswer(ws) ?? { question: 'What does this site cost and emit, and what are we missing?', empty: siteEmpty(ws) })
+  if (a === 'site' && GET) {
+    const site = siteAnswer(ws)
+    if (!site) return ok({ question: 'What does this site cost and emit, and what are we missing?', empty: siteEmpty(ws) })
+    // The ledger: where every dollar of the year's cost of making lands (lib/workspace/ledger.ts), beside the bills' tie.
+    const year = Number(ws.site.year ?? site.plant.fiscalYear.value)
+    const books = ws.site.booksYear && ws.site.booksYear.year === year ? ws.site.booksYear : null
+    const flows = ctx.books?.ledgerFlows ? await ctx.books.ledgerFlows() : null
+    // A failing site verdict that holds back the spend (the same bill twice) holds the ledger back too.
+    return ok({ ...site, ledger: site.withheld.includes('spend') ? null : siteLedger(ws, books, site.reconciliation, flows) })
+  }
   if (a === 'plan') {
     // Stage 5: the plan is the company's cuts (V2's initiatives): an assessment's recommendations file, an ITAC workbook's
     // import, or a cut typed in plain units. A confirmed recommendations file not in the plan yet is offered here.
