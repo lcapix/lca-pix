@@ -51,7 +51,7 @@ export default function HomePage() {
       <Question q={data.question}>
         <div className="ds-answer-eyebrow">{data.site}, {data.year}</div>
         <div className="ds-tiles ds-tiles--in" data-testid="home-figures">
-          <Tile label={`Spent in ${data.year}`} note={spend.withheld ?? [spend.energy != null ? `energy ${usd(spend.energy)} (${spend.energySaid})` : null, spend.purchases != null ? `purchases ${usd(spend.purchases)} (${spend.purchasesSaid})` : spend.purchasesSaid].filter(Boolean).join('; ')}>
+          <Tile label={spend.books ? `Spent on making in ${data.year}` : `Spent in ${data.year}`} note={spend.withheld ?? (spend.books ? `${spend.books.files.join(', ')}${spend.books.simulated ? ' (simulated)' : ''}, as placed on the Plant map: the split is below` : null) ?? [spend.energy != null ? `energy ${usd(spend.energy)} (${spend.energySaid})` : null, spend.purchases != null ? `purchases ${usd(spend.purchases)} (${spend.purchasesSaid})` : spend.purchasesSaid].filter(Boolean).join('; ')}>
             {spend.total == null ? <span style={{ color: 'var(--ds-text-2)' }}>held back</span> : <Num v={spend.total} unit="$" dp={2} big />}
           </Tile>
           <Tile label={`Emitted in ${data.year}`} note={emissions.total ? emissions.totalSaid : null}>
@@ -67,6 +67,15 @@ export default function HomePage() {
           The customer pack for {data.year} is {data.pack.ready ? (data.pack.verdict === 'warns' ? 'ready, with a note' : 'ready') : 'not ready yet'}: <Link className="ds-link" href="/w/reports">Reports</Link>.
         </p>
 
+        {spend.books && (
+          <Section title={`What making cost in ${data.year}`} aside={[spend.books.energyCheck, spend.books.outside ? `${spend.books.outside.names.join(' and ')} (${usd(spend.books.outside.amount)}) placed outside: not a cost of making` : null, spend.books.sales ? `sales ${usd(spend.books.sales)}` : null].filter(Boolean).join('; ')} flush>
+            <div data-testid="home-making"><Table head={['Where it went', 'Amount', 'Share']} rows={[
+              ...spend.books.groups.map((g: any) => [cap(g.what), <Num key="a" v={g.amount} unit="$" dp={2} />, `${(100 * Number(g.amount) / Number(spend.books.making)).toFixed(1)}%`]),
+              [<b key="t">All of making</b>, <Num key="a" v={spend.books.making} unit="$" dp={2} />, '100%'],
+            ]} /></div>
+            {spend.books.partsCheck && <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '8px 0 0' }} data-testid="home-parts-check">Parts check: {spend.books.partsCheck.said}.</p>}
+          </Section>
+        )}
         <Section title="The products that matter most" aside={`${cap(products.said)}. Each opens on its process.`} flush>
         {products.rows.length > 0 && (
           <div data-testid="home-products"><Table

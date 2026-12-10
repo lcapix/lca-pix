@@ -256,18 +256,38 @@ function EnergyFlow({ drawing: d, plant }: { drawing: Drawing; plant: PlantModel
   }
   // The agent's products and those built in the app (R2), each once by name.
   const drawnNames = new Set(d.products.map((p) => p.name.trim().toLowerCase()))
+  // F5: only energy flows here. The overhead spend placed at the site's rest is shared to the products in the same key,
+  // so each product's share less its overhead part is its energy.
+  const drawnNamesEarly = new Set(d.products.map((p) => p.name.trim().toLowerCase()))
+  const energyOf = (s: { cost: string | null; overhead?: string | null }) => ({ cost: (Number(s.cost ?? 0) - Number(s.overhead ?? 0)).toFixed(2) })
+  // The overhead named is the spend the accounts placed at the site's rest, as Pools gives it (each line's part of it is
+  // rounded to the cent, so their sum can be a cent off).
+  const placedSpend = (plant?.bills ?? []).reduce((a, b) => a + Number(b.spendCost ?? 0), 0)
+  const overhead = placedSpend > 0 ? placedSpend : d.products.reduce((a, p) => a + Number(p.share.overhead ?? 0), 0) + Number(d.remainder?.overhead ?? 0)
+    + (plant?.products ?? []).filter((p) => !drawnNamesEarly.has(p.product.trim().toLowerCase())).reduce((a, p) => a + Number(p.share?.overhead ?? 0), 0)
   const shared = [
-    ...d.products.filter((p) => p.share.cost != null && Number(p.share.cost) > 0).map((p) => ({ name: p.name, share: p.share })),
-    ...(plant?.products ?? []).filter((p) => !drawnNames.has(p.product.trim().toLowerCase()) && p.share && Number(p.share.cost) > 0).map((p) => ({ name: p.product, share: { cost: p.share!.cost, kg: p.share!.kg } })),
+    ...d.products.filter((p) => p.share.cost != null && Number(energyOf(p.share).cost) > 0).map((p) => ({ name: p.name, share: energyOf(p.share) })),
+    ...(plant?.products ?? []).filter((p) => !drawnNames.has(p.product.trim().toLowerCase()) && p.share && Number(energyOf(p.share).cost) > 0).map((p) => ({ name: p.product, share: energyOf(p.share!) })),
   ]
   // What the share run could not give to a product stays named, so the flow out of the site adds up to the bills.
-  const rest = d.remainder && Number(d.remainder.cost) > 0 ? d.remainder : null
-  const nodes = [...streams.map((s) => ({ name: s.name })), { name: d.site.name }, ...shared.map((p) => ({ name: p.name })), ...(rest ? [{ name: 'Not shared to a product' }] : [])]
+  const rest = d.remainder && Number(energyOf(d.remainder).cost) > 0.004 ? { ...d.remainder, cost: energyOf(d.remainder).cost } : null
+  // What the steps carry of the bills (R2's drivers) flows to them, so the flow out of the site adds up to the bills.
+  const carried = (plant?.bills ?? []).reduce((a, b) => a + Number(b.carriedCost ?? 0), 0)
+  const steps = carried > 0.004 ? [{ name: "Carried by the steps' drivers", share: { cost: carried.toFixed(2) } }] : []
+  // Each product's energy is its share less its overhead part, each to the cent; the cent those roundings leave goes to the
+  // largest, so the flow out of the site adds to the bills to the cent (largest remainder).
+  const gap = Math.round((Number(d.site.cost) - carried - (rest ? Number(rest.cost) : 0) - shared.reduce((a, p) => a + Number(p.share.cost), 0)) * 100) / 100
+  if (shared.length && gap !== 0 && Math.abs(gap) <= 0.01 * shared.length) {
+    const big = shared.reduce((m, p) => (Number(p.share.cost) > Number(m.share.cost) ? p : m))
+    big.share = { cost: (Number(big.share.cost) + gap).toFixed(2) }
+  }
+  const outs = [...steps, ...shared]
+  const nodes = [...streams.map((s) => ({ name: s.name })), { name: d.site.name }, ...outs.map((p) => ({ name: p.name })), ...(rest ? [{ name: 'Not shared to a product' }] : [])]
   const site = streams.length
   const links = [
     ...streams.map((s, i) => ({ source: i, target: site, value: Number(s.cost) })),
-    ...shared.map((p, i) => ({ source: site, target: site + 1 + i, value: Number(p.share.cost) })),
-    ...(rest ? [{ source: site, target: site + 1 + shared.length, value: Number(rest.cost) }] : []),
+    ...outs.map((p, i) => ({ source: site, target: site + 1 + i, value: Number(p.share.cost) })),
+    ...(rest ? [{ source: site, target: site + 1 + outs.length, value: Number(rest.cost) }] : []),
   ]
   const unshared = d.products.some((p) => p.share.cost == null && p.share.said.startsWith('its share')) || (!!plant?.products.length && plant.products.every((p) => !p.share))
   return (
@@ -276,6 +296,7 @@ function EnergyFlow({ drawing: d, plant }: { drawing: Drawing; plant: PlantModel
       <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 8px' }}>
         {usd(d.site.cost)} on the bills.{unshared ? " Each product's share of it is not worked out yet." : ''}
         {rest ? ` ${usd(rest.cost)} is not shared to a product: ${rest.reasons.join('; ')}.` : ''}
+        {overhead > 0.004 ? ` The overhead spend placed at the site's rest (${usd(String(overhead.toFixed(2)))}) is shared to the products too, by the same key; it is not energy, so it is not drawn here (Home shows the year's whole cost).` : ''}
       </p>
       <div style={{ width: '100%', height: Math.max(160, streams.length * 44) }}>
         <ResponsiveContainer>

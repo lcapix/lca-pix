@@ -13,8 +13,9 @@ import type { Model, Place } from '@/lib/model/types'
 import { stepTimeInput } from '@/lib/model/engine'
 import { WORD_OF } from '@/lib/agent/drawing'
 import type { Meta } from '@/lib/workspace/sql'
-import { workShares, type Metered } from '@/lib/workspace/shares'
+import { workShares, type Metered, overheadOf } from '@/lib/workspace/shares'
 import type { Workspace } from '@/lib/workspace/types'
+import { wholeOf, type ProductWhole } from '@/lib/workspace/products'
 import { carryOf, placesOf } from './carry'
 import { placeRows, pathOf } from './places'
 import { siteGridFactor } from './grid'
@@ -65,13 +66,17 @@ export interface BillCheck {
   keys?: { cost: { kind: RestKey; total: string | null; unit: string | null }; carbon: { kind: RestKey; total: string | null; unit: string | null } }
   want?: { cost: RestKey; carbon: RestKey }
 }
+export type { ProductWhole } from '@/lib/workspace/products'
+
 export interface PlantModel {
   site: { name: string; region: string | null; grid: { region: string; kgPerKwh: string; source: string } | null }
   year: number | null
   places: MapPlace[]
   library: Array<{ id: string; name: string; category: string; unit: string | null }>
   /** Every product: the places its steps are done at (in step order), where it is made, and its share of the bills. */
-  products: Array<{ product: string; productId: string; places: string[]; madeAt: string | null; share: { cost: string; kg: string } | null }>
+  products: Array<{ product: string; productId: string; places: string[]; madeAt: string | null; share: { cost: string; kg: string; overhead?: string } | null
+    /** F6: the product's own figure, as Products and Home give it: per one made, and times the units made in the year. */
+    whole?: ProductWhole | null }>
   /** Products the map does not place: no place said for where they are made, and no step at a place. */
   unplaced: Array<{ product: string; productId: string; units: string | null; unit: string | null; why: string }>
   bills: BillCheck[]
@@ -140,10 +145,11 @@ export async function plantModel(conn: Conn, orgId: number, ws: Workspace, meta:
       }
     }
     if (recipe?.madeAt && out.has(recipe.madeAt)) { placed = true; out.get(recipe.madeAt)!.made.push({ product: p.name, productId: p.id }) }
-    const mine = (ws.site.shares ?? []).flatMap((run) => run.lines).filter((l) => l.name != null && l.name.trim().toLowerCase() === p.name.trim().toLowerCase())
+    const mine = (ws.site.shares ?? []).flatMap((run) => run.lines.map((l) => ({ ...l, overhead: overheadOf(run, l.cost) }))).filter((l) => l.name != null && l.name.trim().toLowerCase() === p.name.trim().toLowerCase())
     products.push({
       product: p.name, productId: p.id, places: at, madeAt: recipe?.madeAt && out.has(recipe.madeAt) ? recipe.madeAt : null,
-      share: mine.length ? { cost: mine.reduce((a, l) => a.plus(l.cost), D(0)).toFixed(2), kg: mine.reduce((a, l) => a.plus(l.kg), D(0)).toFixed(3) } : null,
+      whole: wholeOf(ws, p),
+      share: mine.length ? { cost: mine.reduce((a, l) => a.plus(l.cost), D(0)).toFixed(2), kg: mine.reduce((a, l) => a.plus(l.kg), D(0)).toFixed(3), overhead: mine.reduce((a, l) => a.plus(l.overhead), D(0)).toFixed(2) } : null,
     })
     if (!placed) {
       const m = madeUnits.get(p.name.toLowerCase())

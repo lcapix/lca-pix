@@ -9,8 +9,9 @@ import { useEffect, useState } from 'react'
 import { Button, ErrorCard, SavedLine } from '@/components/lcapix/ds'
 import { apiRequest } from '@/lib/api-client'
 import { Question, ws } from './ws'
+import PURCHASES from '@/lib/integrations/purchase-prices-2023.json'
 
-interface Rate { rateValue: number; unit: string; source: string; effectiveDate: string }
+interface Rate { rateValue: number; unit: string; source: string; effectiveDate: string; published?: { year: number; url: string } }
 interface LibItem { id: string; name: string; category: string }
 
 const METALS: Array<[string, string]> = [['ALU', 'Aluminium'], ['XCU', 'Copper'], ['ZNC', 'Zinc'], ['NIK', 'Nickel'], ['LEA', 'Lead'], ['TIN', 'Tin'], ['STL', 'Steel']]
@@ -31,7 +32,7 @@ function Answer({ rate, items }: { rate: Rate; items: LibItem[] }) {
   const use = async () => {
     setError(null); setSaved(null)
     try {
-      const r = await ws.post('/library/price', { itemId, value: String(rate.rateValue), perUnit: per, source: rate.source, validFrom: /^\d{4}-\d{2}-\d{2}$/.test(rate.effectiveDate) ? rate.effectiveDate : undefined })
+      const r = await ws.post('/library/price', { itemId, value: String(rate.rateValue), perUnit: per, source: rate.source, validFrom: /^\d{4}-\d{2}-\d{2}$/.test(rate.effectiveDate) ? rate.effectiveDate : undefined, ...(rate.published ? { sourceKind: 'published', year: rate.published.year, url: rate.published.url } : {}) })
       setSaved(`${items.find((i) => i.id === itemId)?.name}: ${rate.rateValue} per ${per}; ${r.products.length} ${r.products.length === 1 ? 'product' : 'products'} took it in a new version`)
     } catch (e: any) { setError(e.message) }
   }
@@ -42,7 +43,7 @@ function Answer({ rate, items }: { rate: Rate; items: LibItem[] }) {
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <label>Use as the rate of{' '}
           <select className="ds-input" value={itemId} onChange={(e) => setItemId(e.target.value)}>
-            <option value="">a Library item…</option>
+            <option value="">a Library item or a bought part…</option>
             {items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
           </select>
         </label>
@@ -70,12 +71,14 @@ function Lookup({ title, children, run, items }: { title: string; children: Reac
 }
 
 export function PublicPricesPage() {
+  const [purchase, setPurchase] = useState('')
   const [items, setItems] = useState<LibItem[]>([])
   const [error, setError] = useState<string | null>(null)
   const [fuel, setFuel] = useState('electricity'), [state, setState] = useState('US'), [sector, setSector] = useState('IND')
   const [metal, setMetal] = useState('ALU')
   const [occupation, setOccupation] = useState(''), [wageState, setWageState] = useState('US')
-  useEffect(() => { ws.get('/library').then((d) => setItems(d.items ?? [])).catch((e) => setError(e.message)) }, [])
+  // F7: the parts the products buy (bought items) take a price here too, not only the Library's own items.
+  useEffect(() => { ws.get('/library').then((d) => setItems([...(d.items ?? []), ...(d.bought ?? []).map((b: any) => ({ id: b.id, name: `${b.name} (bought: ${(b.products ?? []).join(', ')})`, category: b.category }))])).catch((e) => setError(e.message)) }, [])
   return (
     <>
       <Question q="What do public sources say energy, metals and labour cost, and which Library rates should take it?">
@@ -90,6 +93,16 @@ export function PublicPricesPage() {
         </Lookup>
         <Lookup title="Metals" items={items} run={() => lookup('/api/integrations/metals/fetch-price', { symbol: metal })}>
           <select className="ds-input" value={metal} onChange={(e) => setMetal(e.target.value)}>{METALS.map(([s, n]) => <option key={s} value={s}>{n}</option>)}</select>
+        </Lookup>
+        <Lookup title="Purchased materials and freight (published US figures, 2023)" items={items} run={async () => {
+          const p = PURCHASES.prices.find((x) => x.id === purchase)
+          if (!p) throw new Error('Choose what was bought first')
+          return { rateValue: Number(p.value), unit: `$/${p.perUnit}`, source: p.source, effectiveDate: `the year ${p.year}`, published: { year: p.year, url: p.url } }
+        }}>
+          <select className="ds-input" aria-label="What was bought" value={purchase} onChange={(e) => setPurchase(e.target.value)}>
+            <option value="">what was bought…</option>
+            {PURCHASES.prices.map((p) => <option key={p.id} value={p.id}>{p.name}, per {p.perUnit === 'tkm' ? 't*km' : p.perUnit} ({p.year})</option>)}
+          </select>
         </Lookup>
         <Lookup title="Wages (US BLS, by occupation)" items={items} run={() => lookup('/api/integrations/bls/fetch-wage', { occupation: occupation.trim(), state: wageState.trim().toUpperCase() })}>
           <label>SOC code <input className="ds-input" value={occupation} placeholder="51-4041" size={9} onChange={(e) => setOccupation(e.target.value)} onKeyDown={noEnter} /></label>

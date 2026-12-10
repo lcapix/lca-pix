@@ -14,13 +14,6 @@
           "from": "@/components/lcapix/site/plant-map-page"
         },
         {
-          "slug": "machines",
-          "label": "Machines",
-          "v2": "/books/assets",
-          "component": "AssetsPage",
-          "from": "@/components/lcapix/books/assets-page"
-        },
-        {
           "slug": "carbon",
           "label": "Carbon",
           "v2": "/books/carbon",
@@ -251,6 +244,13 @@
       "slug": "opening",
       "label": "Opening balances",
       "v2": "/books/opening"
+    },
+    {
+      "screen": "/w/site",
+      "slug": "machines",
+      "label": "Machines",
+      "v2": "/books/assets",
+      "why": "F8 (2026-12-10 walkthrough): the books asset register; no V2 screen reads it (its depreciation and practical hours do not reach Pools), so it is hidden until it is connected"
     }
   ]
 }

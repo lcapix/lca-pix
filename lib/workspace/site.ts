@@ -232,7 +232,10 @@ function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissio
   // Fault 4 (doc 14, R0): sales and production are two records. Units made (the record's production level, or the site's
   // production records for the year) give the costs per unit; only sales give energy as a share of sales. Saying a
   // missing sales figure blocks the costs per unit, beside a cost per unit, was wrong.
-  const sales = Number(rec.plant.salesCents.value ?? 0) > 0
+  // F1: the plant's accounts (a spend-by-account file placed on Pools) give its sales, labour and materials for the year.
+  const books = ws.site.booksYear && ws.site.booksYear.year === year ? ws.site.booksYear : null
+  const fromBooks = books ? `${books.files.join(', ')}${books.simulated ? ' (simulated)' : ''}` : ''
+  const sales = Number(rec.plant.salesCents.value ?? 0) > 0 || !!(books?.sales && Number(books.sales) > 0)
   const made = (ws.site.made ?? []).filter((m) => Number(m.quantity) > 0 && m.year === year)
   const level = Number(rec.plant.productionLevel.value ?? 0) > 0
   const madeFrom = made.length
@@ -243,6 +246,7 @@ function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissio
     if (madeFrom) out.push({ what: 'Production', status: 'yes', from: madeFrom })
     else out.push({ what: 'Production', status: 'missing', blocks: 'the costs per unit' })
     if (!sales) out.push({ what: 'Sales', status: 'missing', blocks: 'energy as a share of sales' })
+    else if (books?.sales && !(Number(rec.plant.salesCents.value ?? 0) > 0)) out.push({ what: 'Sales', status: 'yes', from: `${fromBooks}: ${usdWords(books.sales)}` })
   }
   if ((em?.uncounted ?? []).length) {
     // One line per reason, not one per bill line: "11 electricity bill lines: the facility has no grid region ...".
@@ -254,16 +258,20 @@ function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissio
   const priced = (cats: string[]) => ws.products.filter((p) => Object.values(latest(p)?.items ?? {}).some((i) => cats.includes(i.category) && i.prices.length > 0)).length
   const materials = priced(['material', 'consumable', 'packaging', 'part'])
   if (recs && recs.purchases > 0) out.push({ what: 'Materials and purchases', status: 'yes', from: `${plural(recs.purchases, 'purchase bill')} of ${year}` })
+  else if (books && Number(books.groups.materials) > 0) out.push({ what: 'Materials and purchases', status: 'partial', from: `${fromBooks}: materials and bought-in work ${usdWords(books.groups.materials)}, placed in the parts`, blocks: 'no purchase bills: which part each dollar bought is not known, and scope 3 purchased goods is counted only through the parts the products name' })
   else if (materials) out.push({ what: 'Materials and purchases', status: 'partial', from: `prices on ${plural(materials, 'product')}' parts`, blocks: 'no purchase bills: scope 3 purchased goods is not counted' })
   else out.push({ what: 'Materials and purchases', status: 'missing', blocks: 'product carbon beyond energy; scope 3 purchased goods' })
   const rates = priced(['labour'])
-  if (recs && (recs.payroll > 0 || recs.hoursLogged > 0)) out.push({ what: 'Labour', status: 'yes', from: [recs.payroll ? plural(recs.payroll, 'payroll run') : null, recs.hoursLogged ? plural(recs.hoursLogged, 'logged time entry', 'logged time entries') : null].filter(Boolean).join(', ') + ` in ${year}` })
+  if (books && Number(books.groups.people) > 0 && !(recs && (recs.payroll > 0 || recs.hoursLogged > 0))) out.push({ what: 'Labour', status: 'yes', from: `${fromBooks}: people ${usdWords(books.groups.people)}, split by the payroll file on the Plant map` })
+  else if (recs && (recs.payroll > 0 || recs.hoursLogged > 0)) out.push({ what: 'Labour', status: 'yes', from: [recs.payroll ? plural(recs.payroll, 'payroll run') : null, recs.hoursLogged ? plural(recs.hoursLogged, 'logged time entry', 'logged time entries') : null].filter(Boolean).join(', ') + ` in ${year}` })
   else if (rates) out.push({ what: 'Labour', status: 'partial', from: `work-centre rates on ${plural(rates, 'product')}`, blocks: 'no payroll or logged hours: labour actuals cannot be checked against the rates' })
   else out.push({ what: 'Labour', status: 'missing', blocks: 'cost per unit beyond energy' })
   if (recs && recs.wasteManifests > 0) out.push({ what: 'Waste', status: 'yes', from: `${plural(recs.wasteManifests, 'waste manifest')} shipped in ${year}` })
   else out.push({ what: 'Waste', status: 'missing', blocks: 'scope 3 waste' })
   return out
 }
+
+const usdWords = (x: string) => `$${Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 /** The three costs per unit and why they differ (05, decision 5). */
 function unitCosts(rec: ItacRecord, units: Decimal, total: Decimal) {
@@ -302,24 +310,37 @@ function reconcile(ws: Workspace, records: Decimal) {
   const shares = ws.site.shares ?? []
   if (shares.length) {
     let billsCost = D(0), billsKg = D(0), cost = D(0), kg = D(0), leftCost = D(0), leftKg = D(0)
+    // The cross-screen fix (2026-12-10): the bills reach the products in two ways, both counted here. What the steps' own
+    // drivers carry (the map's step energy), and the rest shared by the run's key. Since R5a the shared rest also holds the
+    // overhead spend the accounts placed at the site's rest: that is not on the bills, so only each line's bills part is
+    // set against them (the overhead is named apart). Each line's bills part is its cost x (bills - carried) / (bills -
+    // carried + spend), unrounded; the tie adds the unrounded parts and rounds once.
+    let carriedCost = D(0), carriedKg = D(0), spend = D(0), exactCost = D(0)
     const lines: Array<{ product: string; perUnit: string | null; perUnitKg: string | null; units: string; unit: string | null; unitWords: string | null; total: string; kg: string; why: string | null }> = []
     const remainder: Array<{ place: string; reason: string; cost: string; kg: string }> = []
     for (const s of shares) {
       billsCost = billsCost.plus(s.billsCost); billsKg = billsKg.plus(s.billsKg)
+      carriedCost = carriedCost.plus(s.carriedCost ?? 0); carriedKg = carriedKg.plus(s.carriedKg ?? 0)
+      const runSpend = D(s.spendCost ?? 0)
+      spend = spend.plus(runSpend)
+      const rest = D(s.billsCost).minus(s.carriedCost ?? 0)
+      const frac = runSpend.gt(0) && rest.plus(runSpend).gt(0) ? rest.div(rest.plus(runSpend)) : D(1)
       for (const l of s.lines) {
+        const billsPart = D(l.cost).times(frac)
+        exactCost = exactCost.plus(billsPart)
         // A line's kg exact when the run carries it (shares.ts withExact), each figure rounded once as shown.
         const lkg = D(l.exactKg ?? l.kg)
         if (l.name == null) {
-          leftCost = leftCost.plus(l.cost); leftKg = leftKg.plus(lkg)
-          remainder.push({ place: s.placeName, reason: l.reason ?? '', cost: D(l.cost).toFixed(2), kg: lkg.toFixed(3) })
+          leftCost = leftCost.plus(billsPart); leftKg = leftKg.plus(lkg)
+          remainder.push({ place: s.placeName, reason: l.reason ?? '', cost: billsPart.toFixed(2), kg: lkg.toFixed(3) })
           continue
         }
         const units = D(l.keyQuantity ?? 0)
         const known = l.keyUnit != null && units.gt(0)
         // The same per-unit figures the product carries (lib/workspace/sql.ts, to 10 places), times units made.
-        const perUnit = known ? D(l.cost).div(units).toDecimalPlaces(10) : null
+        const perUnit = known ? billsPart.div(units).toDecimalPlaces(10) : null
         const perUnitKg = known ? lkg.div(units).toDecimalPlaces(10) : null
-        const total = perUnit ? perUnit.times(units).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) : D(l.cost)
+        const total = perUnit ? perUnit.times(units).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) : billsPart.toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
         const xkg = perUnitKg ? perUnitKg.times(units) : lkg
         const tkg = xkg.toDecimalPlaces(3, Decimal.ROUND_HALF_UP)
         cost = cost.plus(total); kg = kg.plus(xkg)
@@ -330,11 +351,14 @@ function reconcile(ws: Workspace, records: Decimal) {
       }
     }
     // Carbon ties when the exact parts, added and rounded once, give the records' figure (parts shown may be a gram off).
-    const tied = cost.plus(leftCost).eq(billsCost.toDecimalPlaces(2)) && kg.plus(leftKg).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).eq(billsKg.toDecimalPlaces(3))
+    const tied = carriedCost.plus(exactCost).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).eq(billsCost.toDecimalPlaces(2))
+      && carriedKg.plus(kg).plus(leftKg).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).eq(billsKg.toDecimalPlaces(3))
     return {
       by: 'units made' as const, year: shares[0].year,
       records: billsCost.toFixed(2), allocated: cost.toFixed(2), notAllocated: leftCost.toFixed(2),
       kg: { records: billsKg.toFixed(3), allocated: kg.toFixed(3), notAllocated: leftKg.toFixed(3) },
+      carried: carriedCost.gt(0) || carriedKg.gt(0) ? { cost: carriedCost.toFixed(2), kg: carriedKg.toFixed(3) } : null,
+      overhead: spend.gt(0) ? spend.toFixed(2) : null,
       lines, remainder, tied,
     }
   }

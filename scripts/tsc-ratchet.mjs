@@ -54,6 +54,21 @@ if (errorLines.length === 0 && result.status !== 0) {
   process.exit(result.status || 1);
 }
 
+// A syntax error makes tsc skip every type check, so the count can fall below the baseline while the code does not even
+// parse (2026-12-10: a JSX edit in app/w/forecast/page.tsx read as "below baseline, 6"). Ask TypeScript for the syntax
+// errors on their own and fail on any.
+{
+  const ts = require('typescript');
+  const cfg = ts.getParsedCommandLineOfConfigFile(path.join(root, 'tsconfig.json'), {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} });
+  const program = ts.createProgram(cfg?.fileNames ?? [], cfg?.options ?? {});
+  const syntax = program.getSyntacticDiagnostics().filter((d) => !d.file || !path.relative(root, d.file.fileName).startsWith('.next'));
+  if (syntax.length > 0) {
+    console.error(ts.formatDiagnostics(syntax, { getCanonicalFileName: (f) => f, getCurrentDirectory: () => root, getNewLine: () => '\n' }));
+    console.error(`tsc-ratchet: ${syntax.length} syntax error(s). The code does not parse, so the type count means nothing; fix these first.`);
+    process.exit(1);
+  }
+}
+
 if (generated.length > 0) {
   console.log(`tsc-ratchet: ${generated.length} error(s) in generated .next/types (not counted; they appear only after next build):`);
   for (const line of generated) console.log(`  ${line}`);

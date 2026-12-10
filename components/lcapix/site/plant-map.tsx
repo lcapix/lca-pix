@@ -51,6 +51,9 @@ interface MapNode {
   look: Look | 'open'
   carbon: string | null
   cost: string | null
+  /** F6: a product's own figure per one and for the year, and its share of the site's rest (what the card used to show). */
+  whole?: { perOneKg: string | null; perOneCost: string | null; unit: string | null; units: string | null; yearKg: string | null; yearCost: string | null } | null
+  share?: { cost: string; kg: string; overhead?: string } | null
   /** The place (or the site) it hangs under on the map; null for the site, the streams, the products and the questions. */
   parent: string | null
   children: string[]
@@ -140,11 +143,13 @@ function withPlantModel(out: Map<string, MapNode>, plant: PlantModel) {
     const drawn = [...out.values()].find((n) => n.band === 'product' && same(n.name) === same(p.product))
     if (drawn) {
       drawn.productId = p.productId
+      if (p.whole?.yearKg != null || p.whole?.yearCost != null) Object.assign(drawn, { carbon: p.whole.yearKg ?? drawn.carbon, cost: p.whole.yearCost ?? drawn.cost, whole: p.whole, share: p.share })
       for (const k of through) if (!drawn.through.includes(k)) drawn.through.push(k)
       continue
     }
     const key = `w:${p.productId}`
-    out.set(key, { key, id: null, name: p.product, band: 'product', look: 'accepted', carbon: p.share?.kg ?? null, cost: p.share?.cost ?? null, parent: null, children: [], through: [...new Set(through)], printed: null, productId: p.productId })
+    // F6: the product's own year (Products' per one x units made), with its share of the site's rest named under it.
+    out.set(key, { key, id: null, name: p.product, band: 'product', look: 'accepted', carbon: p.whole?.yearKg ?? p.share?.kg ?? null, cost: p.whole?.yearCost ?? p.share?.cost ?? null, parent: null, children: [], through: [...new Set(through)], printed: null, productId: p.productId, whole: p.whole ?? null, share: p.share })
   }
 }
 
@@ -524,7 +529,10 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
 function Facts({ n, p, proposed }: { n: MapNode; p: ProposalRow | null; proposed: (p: ProposalRow) => ReactNode }) {
   // The old drawing's words: a stream's "$ this year", a product's "$ and kg CO2e" "of the site's energy", the bills' "$ on the bills".
   const said = n.band === 'product'
-    ? (n.cost != null && n.carbon != null ? `${usd(n.cost)} and ${kgWords(n.carbon)} CO2e of the site's energy.` : null)
+    ? (n.whole?.yearKg != null
+      ? `${n.whole.perOneKg != null ? `${kgWords(n.whole.perOneKg)} CO2e` : ''}${n.whole.perOneCost != null ? ` and ${usd(n.whole.perOneCost)}` : ''} a ${n.whole.unit ?? 'unit'}, as Products gives it, times ${Number(n.whole.units).toLocaleString('en-US')} made: ${kgWords(n.whole.yearKg)} CO2e${n.whole.yearCost != null ? ` and ${usd(n.whole.yearCost)}` : ''} in the year.`
+        + (n.share ? ` Of that, its share of the site's bills no step carries${Number(n.share.overhead ?? 0) > 0 ? ' and the overhead spend' : ''} is ${kgWords(n.share.kg)} CO2e and ${usd(n.share.cost)}; the rest is its steps, its parts and their transport.` : '')
+      : n.cost != null && n.carbon != null ? `${usd(n.cost)} and ${kgWords(n.carbon)} CO2e of the site's energy.` : null)
     : PLACES.includes(n.band) && n.placeId
       ? (n.cost != null || n.carbon != null ? `Its steps and standing load carry ${[n.cost != null ? usd(n.cost) : null, n.carbon != null ? `${kgWords(n.carbon)} CO2e` : null].filter(Boolean).join(' and ')} in the year.` : 'It carries nothing yet: give it drivers, and steps a time here.')
     : [n.cost != null ? (n.band === 'site' ? `${usd(n.cost)} on the bills` : `${usd(n.cost)} this year`) : null, n.carbon != null ? `${kgWords(n.carbon)} CO2e` : null].filter(Boolean).join('; ')

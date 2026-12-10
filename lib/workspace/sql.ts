@@ -61,6 +61,7 @@ import { batchesOf, loadPlaces, withPlant } from '@/lib/plant/places'
 import { siteGridFactor } from '@/lib/plant/grid'
 import { carryOf } from '@/lib/plant/carry'
 import { unitFamily, type Family } from '@/lib/units'
+import { loadBooksYear } from '@/lib/workspace/books-year'
 
 type Conn = PoolConnection
 
@@ -533,6 +534,9 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   // R5a: how many lines of each spend file a person has placed (Records says where the file stands).
   const pooled = await q(conn, `SELECT document_id, count(DISTINCT line_ref)::int AS n FROM pool_lines WHERE org_id = ? AND ended_at IS NULL GROUP BY document_id`, [orgId])
   if (pooled.length) site = { ...site, pooled: Object.fromEntries(pooled.map((r) => [`d${r.document_id}`, Number(r.n)])) }
+  // F1: the year's accounts (the spend-by-account file as placed on Pools), for Home's spend and Site's coverage.
+  const booksYearRead = await loadBooksYear(conn, orgId, files, (id) => meta.files.get(id)?.draftId, period.year)
+  if (booksYearRead) site = { ...site, booksYear: booksYearRead }
   // R5a: runs per product in the year (production orders), what a driver per run (a setup) is spread over.
   const batches = await batchesOf(conn, orgId, period.year, (id) => itemById.get(id))
   // Runs are keyed by the item's stored key; a product's model names its own items without the product in front (a

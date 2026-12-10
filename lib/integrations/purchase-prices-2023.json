@@ -1,0 +1,59 @@
+{
+  "about": "F7 (2026-12-10 walkthrough): published US prices for purchased materials and freight, 2023, each worked from the figures its source prints (the arithmetic is in its label). Read and checked 2026-12-10; the PDFs are in corpus/prices-2023 and listed in corpus/SOURCES.md. Each is a public average, not a plant's own invoice: a plant's purchase bills replace it.",
+  "prices": [
+    {
+      "id": "aluminium-extrusions-2023",
+      "name": "Aluminium extrusions (bar, rod, profile)",
+      "value": "6.266315",
+      "perUnit": "kg",
+      "year": 2023,
+      "source": "USITC Pub. 5560 (Nov 2024), Aluminum Extrusions, Table III-9, U.S. producers' U.S. shipments 2023: $6,822,601k / 1,200,168 short tons (907.18474 kg each) = $6.2663/kg; all alloys and profiles, f.o.b.",
+      "url": "https://www.usitc.gov/publications/701_731/pub5560.pdf"
+    },
+    {
+      "id": "aluminium-ingot-2023",
+      "name": "Aluminium ingot (unwrought)",
+      "value": "2.775620",
+      "perUnit": "kg",
+      "year": 2023,
+      "source": "USGS Mineral Commodity Summaries 2025 data release, Aluminum, average U.S. market (spot) ingot price 2023: 125.9 cents/lb / 0.45359237 kg = $2.7756/kg; raw metal, not extrusion",
+      "url": "https://doi.org/10.5066/P13XCP3R"
+    },
+    {
+      "id": "stainless-woven-cloth-2023",
+      "name": "Stainless steel woven cloth (mesh)",
+      "value": "9.223858",
+      "perUnit": "kg",
+      "year": 2023,
+      "source": "UN Comtrade, US imports from the world 2023, HS 7314.14 (woven cloth of stainless steel): $90,797,009 customs value / 9,843,713 kg = $9.2239/kg; an import unit value, not a delivered price; all grades",
+      "url": "https://comtradeapi.un.org/public/v1/preview/C/A/HS?reporterCode=842&period=2023&partnerCode=0&cmdCode=731414&flowCode=M&includeDesc=true"
+    },
+    {
+      "id": "stainless-sheet-cold-rolled-2023",
+      "name": "Stainless steel sheet, cold-rolled",
+      "value": "2.943778",
+      "perUnit": "kg",
+      "year": 2023,
+      "source": "U.S. Census Bureau FT-900A supplement, final 2023 imports of steel products, Exhibit 1b, stainless sheets cold rolled: $752,777k / 255,718 t = $2.9438/kg; an import unit value, all grades",
+      "url": "https://www.census.gov/foreign-trade/Press-Release/steel/steelf_2312.pdf"
+    },
+    {
+      "id": "corrugated-boxes-2023",
+      "name": "Corrugated boxes and cases",
+      "value": "2.216231",
+      "perUnit": "kg",
+      "year": 2023,
+      "source": "UN Comtrade, US imports from the world 2023, HS 4819.10 (cartons, boxes and cases of corrugated paper): $636,273,831 customs value / 287,097,214 kg = $2.2162/kg; an import unit value, likely above domestic commodity boxes",
+      "url": "https://wits.worldbank.org/trade/comtrade/en/country/USA/year/2023/tradeflow/Imports/partner/ALL/product/481910"
+    },
+    {
+      "id": "truck-freight-2022",
+      "name": "Truck freight",
+      "value": "0.185414",
+      "perUnit": "tkm",
+      "year": 2022,
+      "source": "BTS National Transportation Statistics, Table 3-21, average freight revenue per ton-mile, truck 2022 (latest; 2023 not available): 27.07 cents per short ton-mile / 1.459972 t*km = $0.1854/t*km; general freight carriers, mostly less-than-truckload",
+      "url": "https://www.bts.gov/content/average-freight-revenue-ton-mile"
+    }
+  ]
+}

@@ -140,7 +140,7 @@ export default function PlanPage() {
         </div>
         <Panel id="plan-cuts">
         <Table
-          head={['#', 'Cut', 'Status', 'In service from', 'Cost $', 'Saves $ a year', 't CO2e a year', 'Site, its year (t)', 'Forecast, its year (t)', 'Product (kg per unit made)', 'Read from']}
+          head={['#', 'Cut', 'Status', 'In service from', 'Cost $', 'Saves $ a year', 't CO2e a year', 'Payback (years)', 'NPV $', '$ per t CO2e', 'Site, its year (t)', 'Forecast, its year (t)', 'Product (kg per unit made)', 'Read from']}
           rows={data.options.map((o: any) => [
             o.number ?? '', o.nameSource ? <span key="n"><a href={o.nameSource} target="_blank" rel="noreferrer">{o.name}</a><span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>ITAC code {o.arc}</span></span> : o.name,
             <StatusPick key={`s${o.id}${o.status}`} o={o} onSave={status} />,
@@ -148,10 +148,15 @@ export default function PlanPage() {
             o.cost == null ? <span key="c" style={{ color: 'var(--ds-text-2)' }} title="Its source gives no implementation cost: left out of the budget choice and NPV; its carbon is counted">not given</span> : <Num key="c" v={o.cost} dp={0} />,
             <span key="s2"><Num v={o.savesPerYear} dp={2} trace={o.lines.map((l: any) => `${l.words}: ${l.quantity != null ? `${Number(l.quantity).toLocaleString('en-US')} ${l.unit}, ` : ''}$${Number(l.saved).toLocaleString('en-US')} ${l.code === 'R6' ? 'once' : 'a year'} (${l.method})`).join('; ')} />{o.oneTime != null && <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>plus <Num v={o.oneTime} unit="$" dp={0} /> once (one-time revenue or avoided cost)</span>}</span>,
             <Num key="t" v={t(o.avoidsKgPerYear)} dp={3} trace={o.lines.map((l: any) => l.trace).join('; ')} />,
+            // F4 (2026-12-10 walkthrough): the money columns the plan already works out (payback = cost / yearly saving;
+            // NPV at the rate and life under the table; cost per tonne = cost / tonnes avoided in a year).
+            o.payback == null ? <span key="pb" style={{ color: 'var(--ds-text-2)' }}>{o.cost == null ? 'no cost' : 'no saving'}</span> : <Num key="pb" v={o.payback} dp={2} trace={`$${Number(o.cost).toLocaleString('en-US')} / $${Number(o.savesPerYear).toLocaleString('en-US')} a year`} />,
+            o.npv == null ? <span key="npv" style={{ color: 'var(--ds-text-2)' }}>no cost</span> : <Num key="npv" v={o.npv} dp={2} trace={data.npvAssumption ?? undefined} />,
+            o.costPerTonne == null ? <span key="cpt" style={{ color: 'var(--ds-text-2)' }}>{o.cost == null ? 'no cost' : 'no carbon'}</span> : <Num key="cpt" v={o.costPerTonne} dp={2} trace={`$${Number(o.cost).toLocaleString('en-US')} / ${t(o.avoidsKgPerYear)} t a year`} />,
             o.effect.site ? <span key="es"><Num v={t(o.effect.site.before)} dp={3} /> to <Num v={t(o.effect.site.after)} dp={3} trace={`${o.effect.site.year}: ${grouped(o.effect.site.before, 3)} kg less this cut, a whole year at the site's factor: ${grouped(o.effect.site.after, 3)} kg`} /></span> : 'no site year',
             o.effect.forecast ? <span key="ef"><Num v={t(o.effect.forecast.before)} dp={3} /> to <Num v={t(o.effect.forecast.after)} dp={3} trace={`${o.effect.forecast.year}: ${grouped(o.effect.forecast.before, 3)} kg less this cut from ${o.inService ?? '1 January (no date given)'}: ${grouped(o.effect.forecast.after, 3)} kg`} /></span> : 'no forecast',
             o.effect.product.length ? <span key="ep">{o.effect.product.map((p: any) => p.perUnit
-              ? <span key={p.product} style={{ display: 'block' }}>{p.product}: <Num v={p.perUnit.before} dp={6} /> to <Num v={p.perUnit.after} dp={6} trace={`${p.year}: its share of the site less ${Number(p.kg).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg of this cut, over ${Number(p.units).toLocaleString('en-US')} ${p.unitWords}: ${grouped(p.perUnit.drop, 6)} kg less a ${oneUnit(p.unit)}`} /> kg per {oneUnit(p.unit)} (<Num v={p.perUnit.drop} dp={6} /> less)</span>
+              ? <span key={p.product} style={{ display: 'block' }}>{p.product}: <Num v={p.perUnit.before} dp={6} /> to <Num v={p.perUnit.after} dp={6} trace={`${p.year}: ${p.product} as Products gives it, less ${Number(p.kg).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg of this cut, over ${Number(p.units).toLocaleString('en-US')} ${p.unitWords}: ${grouped(p.perUnit.drop, 6)} kg less a ${oneUnit(p.unit)}`} /> kg per {oneUnit(p.unit)} (<Num v={p.perUnit.drop} dp={6} /> less)</span>
               : <span key={p.product} style={{ display: 'block' }}>{p.product}, its share whole (kg): <Num v={p.whole.before} dp={3} /> to <Num v={p.whole.after} dp={3} trace={p.why} /></span>)}</span> : (data.productNote ? 'none' : 'no product yet'),
             o.row ?? o.source,
           ])}

@@ -16,6 +16,7 @@ import { unitWords } from '@/lib/intake/rules'
 import { WorkspaceError } from './files'
 import { forecastCuts, forecastYear, optionId } from './forecast'
 import type { PlanStatus, Workspace } from './types'
+import { wholeOf } from './products'
 
 const D = (x: Decimal.Value) => new Decimal(x)
 /** The discount rate for NPV: OMB Circular A-94 (7% real, the long-standing base rate); the life is the person's assumption. */
@@ -100,24 +101,33 @@ function siteShares(ws: Workspace) {
 function productEffect(ws: Workspace, cutKgAtSite: Exact): ProductEffect[] {
   const run = siteShares(ws)
   if (!run) return []
-  // The cut's exact kg shared as the run shares the site's kg, by each line's key quantity (the remainder takes part only
-  // when it carries a key, such as hours the routings do not explain). Before is the line's exact share, after is that
-  // less its exact part of the cut, each rounded once as shown (the rule on every screen: add exact, round once).
-  const weights = run.lines.map((l) => X(l.keyQuantity ?? 0))
+  // The cut's exact kg shared as the run shares the site's carbon: by each line's carbon key (R5a: the kWh its steps take,
+  // kgKey), else its key quantity (a run before R5a shares by units made). The remainder takes part only when it carries
+  // a key, such as hours the routings do not explain.
+  // F3 (2026-12-10 walkthrough): "before" per unit is the product's own figure as Products gives it (its parts, its steps
+  // and its share of the site), not its share of the site's rest alone divided by units: Plan showed 8.19 kg a piece
+  // for a product Products shows at 12.201. After is that less the cut's exact part per unit made, rounded once.
+  const weights = run.lines.map((l) => X((l.kgKey ? l.kgKey.quantity : l.keyQuantity) ?? 0))
   const total = weights.reduce((a, w) => a.plus(w), X(0))
   const parts = weights.map((w) => (total.gt(0) ? cutKgAtSite.times(w).div(total) : X(0)))
   return run.lines.flatMap((l, k) => (l.name == null ? [] : [{ l, kg: parts[k] }])).map(({ l, kg }) => {
+    const product = ws.products.find((p) => (l.itemId != null && p.id === String(l.itemId)) || p.name.trim().toLowerCase() === String(l.name).trim().toLowerCase())
+    const whole = product ? wholeOf(ws, product) : null
+    // Per unit only when the records give the unit (as before); the product's own figure then replaces its share alone.
     const qty = X(l.keyQuantity ?? 0)
     const known = l.keyUnit != null && qty.gt(0)
-    const before = X(l.exactKg ?? l.kg), after = before.minus(kg)
-    // Per unit divides the exact figures by the units made and rounds once (the answer set, corrected 2026-12-03:
-    // 88,152.714289498 / 140,400 = 0.62786834 at 8 places; dividing the rounded cut rounds twice and gives ...33).
     const per = (x: Exact) => x.div(qty).toDecimalPlaces(10).toFixed()
+    const ownPer = whole?.perOneKg != null ? X(whole.perOneKg) : null
+    const before = X(l.exactKg ?? l.kg), after = before.minus(kg)
     return {
       product: String(l.name), year: run.year, units: qty.toFixed(), unit: l.keyUnit, unitWords: unitWords(l.keyUnit), kg: fix(kg, 3),
-      perUnit: known ? { before: per(before), after: per(after), drop: per(kg) } : null,
+      perUnit: known
+        ? ownPer
+          ? { before: ownPer.toFixed(), after: ownPer.minus(kg.div(qty)).toDecimalPlaces(10).toFixed(), drop: per(kg) }
+          : { before: per(before), after: per(after), drop: per(kg) }
+        : null,
       whole: known ? null : { before: fix(before, 3), after: fix(after, 3) },
-      why: known ? null : `the records give no unit for the ${qty.toNumber().toLocaleString('en-US')} made: the cut lowers its share whole, not per unit`,
+      why: known ? (ownPer ? null : "the product's own figure cannot be worked out, so this is its share of the site's rest alone") : `the records give no unit for the ${qty.toNumber().toLocaleString('en-US')} made: the cut lowers its share whole, not per unit`,
     }
   })
 }

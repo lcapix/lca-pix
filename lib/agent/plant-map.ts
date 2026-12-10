@@ -4,6 +4,7 @@
  * rests on the rows it was given, and a person accepts or rejects each proposal once and saves. The drawing shows the
  * plant from the accepted map, with every number from the engine.
  */
+import Decimal from 'decimal.js'
 import type { PoolConnection } from '@/lib/db'
 import { withBooks } from '@/lib/ledger/books'
 import { loadWorkspace } from '@/lib/workspace/sql'
@@ -36,7 +37,14 @@ export async function namesOf(conn: Conn, orgId: number) {
  */
 function shares(runs: SharesRun[] | undefined): EngineShare[] | null {
   if (!runs?.length) return null
-  return runs.flatMap((r) => r.lines.map((l) => ({ product: l.name, cost: l.cost, kg: l.kg, year: r.year, reason: l.reason })))
+  // F5: the spend placed at the site's rest is shared with the bills' rest in one cost key; a line's part of it is
+  // named (overhead, not energy), so the energy flow draws only the bills.
+  return runs.flatMap((r) => {
+    const spend = new Decimal(r.spendCost ?? 0)
+    const billsRest = new Decimal(r.billsCost).minus(r.carriedCost ?? 0)
+    const share = spend.gt(0) && billsRest.plus(spend).gt(0) ? spend.div(billsRest.plus(spend)) : null
+    return r.lines.map((l) => ({ product: l.name, cost: l.cost, kg: l.kg, year: r.year, reason: l.reason, overhead: share ? new Decimal(l.cost).times(share).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2) : '0.00' }))
+  })
 }
 
 /** What the plant map screen shows: the site's figures from the engine, the latest run and its proposals, the drawing. */

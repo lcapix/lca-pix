@@ -40,6 +40,9 @@ export interface Scope3Input {
   energy: Array<{ what: string; quantity: string; unit: string }>
   /** The inventory's uncounted lines that are scope 3 (purchases or waste with no factor), as reasons. */
   uncounted: Array<{ what: string; reason: string }>
+  /** F2: what else is known of purchases: the products whose parts carry carbon per one made (cradle to gate), and the
+   *  accounts' materials and bought-in work for the year (dollars, with no carbon yet). */
+  products?: { withParts: string[]; booksMaterials: string | null; booksFile: string | null }
 }
 
 export interface Scope3Row {
@@ -58,6 +61,8 @@ const D = (x: Decimal.Value) => new Decimal(x)
 const t = (kg: Decimal) => kg.div(1000).toFixed(3)
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const grouped = (x: string) => Number(x).toLocaleString('en-US', { maximumFractionDigits: 3 })
+
+const usdShort = (x: string) => `$${Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 export function scope3Rows(x: Scope3Input): Scope3Row[] {
   const y = x.period
@@ -78,9 +83,12 @@ export function scope3Rows(x: Scope3Input): Scope3Row[] {
   } else {
     said[1] = {
       n: 1, name: '', counted: false, t: null,
-      said: x.purchaseBills > 0
+      said: (x.purchaseBills > 0
         ? `not counted: ${plural(x.purchaseBills, 'purchase bill')} of ${y} in the records, none yet with an item's factor or an account mapped to an industry`
-        : `not counted: no purchase bills or invoices for ${y} in the records`,
+        : `not counted: no purchase bills or invoices for ${y} in the records`)
+        // F2 (2026-12-10 walkthrough): say what is counted elsewhere, so this row and Products do not read as a contradiction.
+        + (x.products?.withParts.length ? `. The products count their parts' carbon per one made (cradle to gate, on Products: ${x.products.withParts.join(', ')}), but the company's year of purchases is not added up from them` : '')
+        + (x.products?.booksMaterials ? `. ${x.products.booksFile ?? 'The accounts'} hold ${usdShort(x.products.booksMaterials)} of materials and bought-in work for ${y}, in dollars with no carbon yet` : ''),
     }
   }
   said[2] = { n: 2, name: '', counted: false, t: null, said: notYet('capital purchases (equipment, buildings) kept apart from other purchases') }

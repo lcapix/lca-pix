@@ -100,7 +100,7 @@ function Production({ data, wp, reload }: { data: any; wp: any; reload: () => vo
         />
       </Section>
       <Section title="Each product, a piece" flush>
-        <p style={{ fontSize: 13 }}>Its own routing and parts, plus the base load over the year&apos;s units (before the plan&apos;s cuts, which come off the site).</p>
+        <p style={{ fontSize: 13 }}>Its own routing and parts, plus the base load{p.overhead ? ' and the overhead' : ''} over the year&apos;s units (before the plan&apos;s cuts, which come off the site). {p.reportingYear}&apos;s figure is the one Products shows.{p.overhead ? ` Overhead: ${p.overhead.said}.` : ''}</p>
         <Table
           head={['Year', 'Product', 'Units', 'From', '$ a piece', 'kg CO2e a piece']}
           rows={p.years.flatMap((y: any) => y.products.map((x: any) => [y.year, x.name, <Num key="u" v={x.units} dp={0} />, x.from, <Num key="c" v={x.cost} unit="$" dp={6} />, <Num key="k" v={x.kg} dp={6} />]))}
@@ -111,9 +111,18 @@ function Production({ data, wp, reload }: { data: any; wp: any; reload: () => vo
         <p style={{ fontSize: 13 }}>Units x each a piece: the energy (as in the coming years, before cuts; the base load is part of it), the rates (people&apos;s time) and the rest (parts and other inputs).</p>
         <Table
           tight
-          head={['Year', 'All of it', 'Energy', 'Base load', 'Rates', 'Parts, other', 't CO2e']}
-          rows={p.years.map((y: any) => [y.year, <Num key="a" v={y.all.cost} unit="$" dp={2} />, <Num key="e" v={y.all.energy} unit="$" dp={2} />, <Num key="b" v={y.all.base} unit="$" dp={2} />, <Num key="r" v={y.all.rates} unit="$" dp={2} />, <Num key="p" v={y.all.rest} unit="$" dp={2} />, <Num key="k" v={Number(y.all.kg) / 1000} dp={3} />])}
+          head={['Year', 'All of it', 'Energy', 'Base load', 'Rates', ...(p.overhead ? ['Overhead'] : []), 'Parts, other', 't CO2e, with the parts']}
+          rows={p.years.map((y: any) => [y.year, <Num key="a" v={y.all.cost} unit="$" dp={2} />, <Num key="e" v={y.all.energy} unit="$" dp={2} />, <Num key="b" v={y.all.base} unit="$" dp={2} />, <Num key="r" v={y.all.rates} unit="$" dp={2} />, ...(p.overhead ? [<Num key="o" v={y.all.overhead} unit="$" dp={2} />] : []), <Num key="p" v={y.all.rest} unit="$" dp={2} />, <Num key="k" v={Number(y.all.kg) / 1000} dp={3} />])}
         />
+        {(() => {
+          // The cross-screen fix (2026-12-10): this column is the products' whole footprints (Products' kg a piece x units), so
+          // it is the site's own scope 1 and 2 (the coming years above) plus what the parts and their transport carry.
+          const first = p.years[0]
+          const site = data.rows.find((r: any) => r.year === first?.year)
+          if (!first || !site) return null
+          const parts = Number(first.all.kg) / 1000 - Number(site.carbonT)
+          return <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }} data-testid="forecast-carbon-words">The carbon here is each product&apos;s whole footprint, as Products gives it: in {first.year}, the site&apos;s own <Num v={site.carbonT} unit="t" dp={3} /> (scope 1 and 2, as in the coming years above) and <Num v={parts.toFixed(3)} unit="t" dp={3} /> that the products&apos; parts and their transport carry (scope 3, upstream).</p>
+        })()}
         {p.products.some((x: any) => x.costCovers) && (
           <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }} data-testid="forecast-unpriced">
             Parts, other counts only the inputs with a price: {p.products.filter((x: any) => x.costCovers).map((x: any) => x.name).join(' and ')} {p.products.filter((x: any) => x.costCovers).length === 1 ? 'has' : 'have'} inputs with none (named under What it reads). Price them on the Library to count them.

@@ -19,6 +19,7 @@ import { mapState } from '@/lib/agent/plant-map'
 import { setDriver } from '@/lib/plant/edit'
 import { confirmProposals, poolsState, setPlaceCapacity } from '@/lib/plant/pools-state'
 import { buildCC0015, call, CORPUS, ok, onMap, P1, P2 } from './cc0015'
+import { drawingAddsUp } from './as-made'
 
 const DIR = path.join(CORPUS, 'base-plant-cc0015')
 const PL = 'CC0015-profit-and-loss-simulated.xlsx'
@@ -238,5 +239,10 @@ describe('R5a gate, the second company: the Odoo demo from its own journal, orde
 
     // 5. Reports: no pool at a place, so no capacity rows.
     expect(ok(await call(ctx, 'GET', '/reports')).capacity).toEqual([])
+
+    // 6. F9: each product's "As made" drawing adds up, the Table's made Table Top drawn as a branch into its step.
+    const cards = Object.fromEntries(NAMES.map((n) => [n, drawingAddsUp(after[n], n)]))
+    expect(after.Table.operations.some((o: any) => o.inputs.some((i: any) => i.made)), 'the Table has a made part').toBe(true)
+    expect(Object.values(cards).every((c) => c > 0), JSON.stringify(cards)).toBe(true)
   })
 })

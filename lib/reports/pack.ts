@@ -20,6 +20,7 @@ import { siteEnergyPerUnit } from '@/lib/workspace/reports'
 import { KWH_PER_MMBTU } from '@/lib/workspace/library'
 import { planOptions, type PlanOption } from '@/lib/workspace/plan'
 import type { Workspace } from '@/lib/workspace/types'
+import { wholeOf } from '@/lib/workspace/products'
 import { oneUnit } from '@/lib/ui/format'
 import type { MarketPart, TraceRow, YearTrace } from './trace'
 import { scope3Rows, scope3Summary, type Scope3Row } from './scope3'
@@ -149,6 +150,11 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
     category5Kg: trace.scope3.category5Kg,
     purchaseBills: trace.purchases.bills, wasteManifests: ws.site.records?.wasteManifests ?? 0,
     energy, uncounted: trace.uncounted,
+    products: {
+      withParts: ws.products.filter((p) => Object.values(p.versions[p.versions.length - 1]?.model.items ?? {}).some((i) => ['material', 'part', 'packaging', 'consumable'].includes(i.category))).map((p) => p.name),
+      booksMaterials: ws.site.booksYear?.year === year && Number(ws.site.booksYear.groups.materials) > 0 ? ws.site.booksYear.groups.materials : null,
+      booksFile: ws.site.booksYear ? `${ws.site.booksYear.files.join(', ')}${ws.site.booksYear.simulated ? ' (simulated)' : ''}` : null,
+    },
   })
   const s3 = scope3Summary(scope3)
 
@@ -259,7 +265,7 @@ export function customerAllocations(ws: Workspace, site: ReturnType<typeof siteA
     if (!own) { all = false; continue }
     const per = D(own.kg), unit = oneUnit(l.unitWords ?? l.unit)
     made = made.plus(l.units); allocatedKg = allocatedKg.plus(per.times(l.units))
-    basis.push(`each customer's scope 1 and 2 carbon from ${l.product} = what it bought x ${per.toDecimalPlaces(6).toFixed(6)} kg CO2e per ${unit}: ${D(own.steps).gt(0) ? `${D(own.steps).toDecimalPlaces(6).toFixed(6)} kg its steps carry of the site's energy${own.simulated ? " (from step quantities that are SIMULATED, not records, so the split between the steps and the share is too; the two add to the same total)" : ''}, and ` : ''}${D(own.share).toDecimalPlaces(6).toFixed(6)} kg its share of the bills no step carries (the ${grouped(T(l.kg))} t of them over the ${Number(l.units).toLocaleString('en-US')} made)`)
+    basis.push(`each customer's scope 1 and 2 carbon from ${l.product} = what it bought x ${per.toDecimalPlaces(6).toFixed(6)} kg CO2e per ${unit}: ${D(own.steps).gt(0) ? `${D(own.steps).toDecimalPlaces(6).toFixed(6)} kg its steps carry of the site's energy${own.simulated ? " (from step quantities that are SIMULATED, not records, so the split between the steps and the share is too; the two add to the same total)" : ''}, and ` : ''}${D(own.share).toDecimalPlaces(6).toFixed(6)} kg its share of the bills no step carries (the ${grouped(T(l.kg))} t of them over the ${Number(l.units).toLocaleString('en-US')} made)${wholePer(ws, l.product, per)}`)
   }
   // The check a customer can make: the products' figures times units made give back the site's scope 1 and 2.
   if (basis.length && all && siteKg != null) {
@@ -267,6 +273,21 @@ export function customerAllocations(ws: Workspace, site: ReturnType<typeof siteA
     basis.push(`check: these per-unit figures times the ${grouped(made.toFixed())} made add to ${grouped(T(allocatedKg.toFixed()))} t CO2e; the site's scope 1 and location-based scope 2 are ${grouped(T(siteKg))} t${gap.abs().lt(1) ? ', so they tie' : `, ${grouped(T(gap.toFixed()))} t not carried by these products (a step's energy the bills do not meter, or a place's bills no product shares)`}`)
   }
   return { rows: [], basis, needs }
+}
+
+/**
+ * F3 (2026-12-10 walkthrough): the per-unit figure here is the site's scope 1 and 2 only; Products shows the product's
+ * whole cradle-to-gate figure, its parts and their transport included. Name the other beside it, so a reader of both
+ * sees one product with two scopes, not two answers.
+ */
+function wholePer(ws: Workspace, name: string, scope12: Decimal): string {
+  const p = ws.products.find((x) => x.name === name)
+  const w = p ? wholeOf(ws, p) : null
+  if (!w?.perOneKg) return ''
+  const bought = D(w.perOneKg).minus(scope12)
+  // Nothing bought (every kg is the site's own): the two figures are one, and there is nothing to name.
+  if (bought.abs().lt('0.0000005')) return ''
+  return `; its whole footprint on Products is ${D(w.perOneKg).toDecimalPlaces(6).toFixed(6)} kg CO2e a piece, of which ${bought.toDecimalPlaces(6).toFixed(6)} kg is its parts and their transport (the customer's supplier's scope 3, not in this allocation)`
 }
 
 export type Pack = ReturnType<typeof packAnswer>

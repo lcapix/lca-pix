@@ -8,6 +8,7 @@
  */
 import { clip } from '@/lib/text/clip'
 import Decimal from 'decimal.js'
+import { countsAs } from '@/lib/workspace/shares'
 import { applyChanges, checkModel, evaluate, explode, factorOf, inForce, isPack, isPiece, isStepTimeBasis, ModelError, modelOf } from '@/lib/model/engine'
 import type { Change, DatedValue, FactorValue, Input, InputResult, Item, Model, Operation, ProductResult, Recipe, Source } from '@/lib/model/types'
 import { IMPACT_CODES, type ImpactCode } from '@/lib/model/impacts'
@@ -165,12 +166,15 @@ const NOT_A_COMPONENT = new Set(['labour', 'energy', 'charge'])
  * in pieces or packs (never minutes added to pieces), and the BOM it comes from: its number, valid from, base quantity,
  * plant and levels. The rover's 792 pieces in 172 purchases.
  */
-export function productExplosion(p: Product, asOf = today()) {
+export function productExplosion(p: Product, asOf = today(), library: Record<string, { name: string; category: string; code?: string | null; perPurchase?: string | null }> = {}) {
   const model = latestModel(p)
   const ex = explode(model, p.itemId, asOf)
   let purchases = new Decimal(0), pieces = new Decimal(0)
-  const rows = Object.entries(ex.items).filter(([id]) => !NOT_A_COMPONENT.has(model.items[id]?.category)).map(([id, v]) => {
-    const it = model.items[id]
+  // 2026-12-10: a product built by clicks uses Library items its own model does not list (the page said "cannot be
+  // exploded" for every such product); each is read from the Library. A transport leg is no component (it is on Drivers).
+  const itemOf = (id: string) => model.items[id] ?? library[id] ?? null
+  const rows = Object.entries(ex.items).filter(([id, v]) => { const c = itemOf(id)?.category; return !NOT_A_COMPONENT.has(c as any) && unitFamily(v.unit) !== 'transport' }).map(([id, v]) => {
+    const it = itemOf(id) ?? { name: id, category: 'unknown', code: null, perPurchase: null }
     // Pieces however the records spell them (piece, pc, Units, each); a pack by its pieces per pack.
     const counted = isPack(v.unit) || isPiece(v.unit)
     const per = isPack(v.unit) ? it.perPurchase ?? null : isPiece(v.unit) ? '1' : null
@@ -287,7 +291,7 @@ export function addLibraryItem(ws: Workspace, o: { name: string; category?: stri
  * A Library item's rate (an hour at a work centre, say), as the person states it with where it comes from; every
  * product using the item takes it in a new version (as a document's factor does).
  */
-export function setLibraryPrice(ws: Workspace, o: { itemId: string; value: string; perUnit: string; source: string; validFrom?: string }): { price: DatedValue; products: string[] } {
+export function setLibraryPrice(ws: Workspace, o: { itemId: string; value: string; perUnit: string; source: string; validFrom?: string; published?: { year: number; url?: string } }): { price: DatedValue; products: string[] } {
   // A Library item, or an item bought for the products (a material from a BOM, say): its price typed with its source.
   const lib = ws.library[o.itemId]
   const item = lib ?? ws.products.map((p) => latestModel(p).items[o.itemId]).find(Boolean)
@@ -303,7 +307,8 @@ export function setLibraryPrice(ws: Workspace, o: { itemId: string; value: strin
   if (inForce && o.validFrom) throw new WorkspaceError(`${item.name}'s rate per ${inForce.perUnit} in force starts on ${inForce.validFrom}: a new rate starts on or after that day`)
   const perUnit = o.perUnit.trim()
   if (!isPiece(perUnit) && !unitFamily(perUnit) && !lib) throw new WorkspaceError(`per ${perUnit}: a price is per a unit such as kg, t, L, m3, kWh or piece`)
-  const price: DatedValue = { value: value.toFixed(), perUnit, ...(o.validFrom ? { validFrom: o.validFrom } : {}), source: { label: clip(o.source.trim(), 255), kind: 'typed' } }
+  // F7: a published figure (Public prices' cited list) keeps its kind and year, so the product page says it is published.
+  const price: DatedValue = { value: value.toFixed(), perUnit, ...(o.validFrom ? { validFrom: o.validFrom } : {}), source: o.published ? { label: clip(o.source.trim(), 255), kind: 'published', year: o.published.year, ...(o.published.url ? { url: o.published.url } : {}) } : { label: clip(o.source.trim(), 255), kind: 'typed' } }
   // Every product using the item is checked before anything is saved (none is left half-priced by a refusal).
   const using = ws.products.filter((p) => latestModel(p).items[o.itemId])
   const open = using.find((p) => p.draft.length)
@@ -906,4 +911,27 @@ export function attachDocumentFactor(ws: Workspace, o: { fileId: string; figure:
   }
   f.usedBy.push(...touched.filter((t) => !f.usedBy.includes(t)))
   return { factor, products: touched }
+}
+
+/** F6: a product's figure per one made (its saved version, its share of the site in it) and for the year's units. */
+export interface ProductWhole { perOneKg: string | null; perOneCost: string | null; unit: string | null; units: string | null; yearKg: string | null; yearCost: string | null }
+
+/**
+ * F6 (2026-12-10 walkthrough): a product's card on the map read the share of the site's rest alone (373,676.4 kg for a
+ * product whose year is 556,378 kg), so the map and Products disagreed. Here the card takes Products' own answer, per one
+ * made and times the units made in the year (Home's rule: per unit x units made), and the share stays named under it.
+ */
+export function wholeOf(ws: Workspace, p: Product): ProductWhole | null {
+  try {
+    const a = productAnswer(p).saved
+    const year = ws.site.year ?? null
+    // Units made count only in a unit its per-one figures multiply (the shares run's rule): records with no unit, or in
+    // another unit, give no year figure (never divided or multiplied across units).
+    const made = (ws.site.made ?? []).filter((m) => year != null && m.year === year && m.name.trim().toLowerCase() === p.name.trim().toLowerCase() && countsAs(m.unit, a.unit))
+    const units = p.unitsPerYear ?? (made.length ? made.reduce((x, m) => x.plus(m.quantity), new Decimal(0)).toFixed() : null)
+    const times = (v: string | null | undefined, dp: number) => (v != null && units != null ? new Decimal(v).times(units).toDecimalPlaces(dp, Decimal.ROUND_HALF_UP).toFixed(dp) : null)
+    return { perOneKg: a.kg ?? null, perOneCost: a.cost ?? null, unit: a.unit ?? null, units, yearKg: times(a.kg, 3), yearCost: times(a.cost, 2) }
+  } catch {
+    return null
+  }
 }

@@ -27,13 +27,15 @@ describe.skipIf(!existsSync(LEDGER))('the P4 places check', () => {
     // Parked places (doc 14, R0) are out of the screens and their ledger rows say parked, so they are not looked for.
     expect(checkPlaces(ROOT, places(), ledger())).toEqual([])
   })
-  it('fails when Site: Machines is hidden, naming V2\'s assets screen and the routes only it calls', () => {
+  // Site: Machines was the forced red until F8 (2026-12-10) parked it on purpose (its rows say parked); Records: Bills is
+  // a live place whose screen and routes nothing else carries, so hiding it must still fail the check.
+  it('fails when Records: Bills is hidden, naming V2\'s payables screen and the routes only it calls', () => {
     const p = places()
-    const site = p.screens.find((s: any) => s.href === '/w/site')
-    site.places = site.places.filter((x: any) => x.slug !== 'machines')
+    const records = p.screens.find((s: any) => s.href === '/w/records')
+    records.places = records.places.filter((x: any) => x.slug !== 'bills')
     const problems: string[] = checkPlaces(ROOT, p, ledger())
-    expect(problems).toContain('P4 screen no place carries: /books/assets')
-    expect(problems).toContain('P4 route no carried screen calls: /api/books/assets/[assetId]/dispose')
+    expect(problems).toContain('P4 screen no place carries: /books/payables')
+    expect(problems).toContain('P4 route no carried screen calls: /api/books/payments')
   })
   it('fails when a place\'s page does not render its component', () => {
     const p = places()

@@ -130,7 +130,7 @@ export function productDetail(ws: Workspace, id: string, asOf = today()) {
     // S6: a draft that changes a part made for other products too names them before it saves (and which one waits on its own draft).
     alsoChanges: (() => { const c = sharedPartChanges(ws, p); return c.products.length ? { parts: c.parts.map((x) => x.name), products: c.products.map((q) => q.name), open: c.products.find((q) => q.draft.length)?.name ?? null } : null })(),
     answer, notCounted: notCountedAll(shown), hotspots: hotspots(shown), howSure: howSure(answer.saved), canvas: productTree(p.name, shown), model: placesUsed(model), recipeId: model.items[p.itemId].recipeId, versions,
-    explosion: (() => { try { return productExplosion(p, asOf) } catch { return null } })(),
+    explosion: (() => { try { return productExplosion(p, asOf, ws.library as any) } catch { return null } })(),
     library: Object.values(ws.library).map((i) => ({ id: i.id, name: i.name, category: i.category, unit: i.prices[0]?.perUnit ?? i.factors[0]?.perUnit ?? null })),
     // R2: the map's places in use, for a step's place and where the product is made (the model carries only those used).
     places: Object.values(model.places ?? {}).filter((x) => !x.retired && x.kind !== 'site' && !(x.books && !x.drivers.length)).map((x) => ({ id: x.id, name: x.name, kind: x.kind, path: x.path }))
@@ -355,7 +355,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     }
     if (b === 'items' && POST) return ok({ item: addLibraryItem(ws, { name: String(body.name ?? ''), category: body.category ? String(body.category) : undefined }) }, true)
     if (b === 'price' && POST) {
-      const r = setLibraryPrice(ws, { itemId: String(body.itemId), value: String(body.value ?? ''), perUnit: String(body.perUnit ?? ''), source: String(body.source ?? ''), validFrom: body.validFrom ? String(body.validFrom) : undefined })
+      const r = setLibraryPrice(ws, { itemId: String(body.itemId), value: String(body.value ?? ''), perUnit: String(body.perUnit ?? ''), source: String(body.source ?? ''), validFrom: body.validFrom ? String(body.validFrom) : undefined, published: body.sourceKind === 'published' && Number.isInteger(Number(body.year)) ? { year: Number(body.year), url: body.url ? String(body.url) : undefined } : undefined })
       return ok(r, true)
     }
     if (b === 'density' && POST) {

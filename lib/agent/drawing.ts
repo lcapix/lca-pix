@@ -38,9 +38,9 @@ export interface DrawnStream {
   kg: string | null
 }
 /** A product's share of the site's energy, from the engine's share run; null figures until that run exists. */
-export interface ProductShare { cost: string | null; kg: string | null; said: string }
+export interface ProductShare { cost: string | null; kg: string | null; said: string; /** F5: of the cost, the overhead spend placed at the site's rest (not energy). */ overhead?: string | null }
 /** What the share run could not give to a product (S13's named remainder), with its reasons; null with no run. */
-export interface Remainder { cost: string; kg: string; reasons: string[] }
+export interface Remainder { cost: string; kg: string; reasons: string[]; overhead?: string }
 export interface Drawing {
   site: { name: string; cost: string | null; scope1Kg: string | null; scope2Kg: string | null; totalKg: string | null }
   streams: DrawnStream[]
@@ -60,7 +60,7 @@ export interface EngineSite {
   streamKg?: Record<string, string | null>
 }
 /** A product's share as Stage 4's run gives it (S13 rows), by the product's name; a null product is the remainder. */
-export interface EngineShare { product: string | null; cost: string; kg: string; year: number; reason: string | null }
+export interface EngineShare { product: string | null; cost: string; kg: string; year: number; reason: string | null; overhead?: string }
 
 /** The bills' service a stream's printed name stands for. */
 const SERVICE_OF: Array<[RegExp, string[]]> = [
@@ -116,11 +116,12 @@ export function drawPlant(proposals: ProposalRow[], engine: EngineSite, shares: 
     if (!mine.length) return { cost: null, kg: null, said: 'no share: nothing made of it is recorded for the year' }
     const cost = mine.reduce((a, x) => a.plus(x.cost), new Decimal(0)).toFixed(2)
     const kg = mine.reduce((a, x) => a.plus(x.kg), new Decimal(0)).toFixed(3)
-    return { cost, kg, said: `its share of the site's energy in ${mine[0].year}, by units made` }
+    const overhead = mine.reduce((a, x) => a.plus(x.overhead ?? 0), new Decimal(0))
+    return { cost, kg, ...(overhead.gt(0) ? { overhead: overhead.toFixed(2) } : {}), said: overhead.gt(0) ? `its share of the site's energy and overhead in ${mine[0].year}` : `its share of the site's energy in ${mine[0].year}, by units made` }
   }
   const rest = shares?.filter((x) => x.product == null) ?? null
   const remainder: Remainder | null = rest && rest.length
-    ? { cost: rest.reduce((a, x) => a.plus(x.cost), new Decimal(0)).toFixed(2), kg: rest.reduce((a, x) => a.plus(x.kg), new Decimal(0)).toFixed(3), reasons: [...new Set(rest.map((x) => x.reason).filter((r): r is string => !!r))] }
+    ? { cost: rest.reduce((a, x) => a.plus(x.cost), new Decimal(0)).toFixed(2), kg: rest.reduce((a, x) => a.plus(x.kg), new Decimal(0)).toFixed(3), overhead: rest.reduce((a, x) => a.plus(x.overhead ?? 0), new Decimal(0)).toFixed(2), reasons: [...new Set(rest.map((x) => x.reason).filter((r): r is string => !!r))] }
     : null
   const products: DrawnProduct[] = shown.filter((p) => tierOf(p) === 'product').map((p) => ({
     id: p.id, name: p.name, look: look(p), cites: p.cites, share: shareOf(p.name),

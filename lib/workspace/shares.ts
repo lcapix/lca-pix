@@ -205,6 +205,17 @@ export async function exactCarbon(conn: Conn, orgId: number, from: string, to: s
  * Each run with its place's exact kg and each line's exact share (the place's exact kg by the run's key), when the books
  * as they stand still give the run's rounded figure; else the run as stored.
  */
+/**
+ * F5: of a share line's cost, the part that is overhead spend placed at the site's rest (not energy). The rest of the
+ * bills and the spend are shared in one cost key, so each line's overhead is its cost times spend / (bills' rest + spend).
+ */
+export function overheadOf(run: Pick<SharesRun, 'billsCost' | 'carriedCost' | 'spendCost'>, lineCost: string): Decimal {
+  const spend = D(run.spendCost ?? 0)
+  const whole = D(run.billsCost).minus(run.carriedCost ?? 0).plus(spend)
+  if (!spend.gt(0) || !whole.gt(0)) return D(0)
+  return D(lineCost).times(spend).div(whole).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+}
+
 export function withExact(runs: SharesRun[], worked: Awaited<ReturnType<typeof workShares>>): SharesRun[] {
   if (!worked) return runs
   return runs.map((r) => {

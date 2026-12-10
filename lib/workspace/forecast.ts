@@ -377,6 +377,10 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
     return k ? { cost: k.cost.kind, carbon: k.carbon.kind } : { cost: 'made', carbon: 'made' }
   })()
   const keyOf = (p: ProductionProduct, k: RestKey) => D(k === 'machine_h' ? p.keyPerOne.machine_h : k === 'kWh' ? p.keyPerOne.kWh : 0)
+  // F3 (2026-12-10 walkthrough): the overhead spend placed at the site's rest (R5a) is part of each product's cost on its
+  // page, so the forecast shares it too, by the same cost key, held at the reporting year's accounts (it does not move
+  // with volume or the energy outlook). Without it a piece read $33.70 here and $99.86 on Products.
+  const overhead = (ws.site.shares ?? []).filter((r) => r.year === R).reduce((a, r) => a.plus(r.spendCost ?? 0), D(0))
   const yearOf = (y: number) => {
     const plain = productionYear(ws, mode, y, [])
     const all = sum(plain.made.filter((x) => x.u).map((x) => x.u!.units)).plus(others)
@@ -392,16 +396,18 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
       return oneUnit && all.gt(0) ? { by: 'made', total: all, per: () => whole.div(all), others: others.times(whole.div(all)) } : null
     }
     const sc = side(want.cost, baseCost), sk = side(want.carbon, baseKg)
+    const so = overhead.gt(0) ? side(want.cost, overhead) : null
     const share = sc && sk ? { cost: sc, kg: sk } : null
     const products = listed.map(({ p, u }) => {
       const moves = mode.carriers.reduce((a, c) => a.plus(perOne.get(p.id)!.get(c.service)!.times(idx(c.service, y).minus(1))), D(0))
-      return { p, u: u!, cost: D(p.own!.cost).plus(moves).plus(sc ? sc.per(p) : 0), kg: D(p.own!.kg).plus(sk ? sk.per(p) : 0), rates: ratesPerOne(p) }
+      return { p, u: u!, cost: D(p.own!.cost).plus(moves).plus(sc ? sc.per(p) : 0).plus(so ? so.per(p) : 0), kg: D(p.own!.kg).plus(sk ? sk.per(p) : 0), rates: ratesPerOne(p), overhead: so ? so.per(p) : D(0) }
     })
     const energy = pricedIn(plain.total, y, 'reference', Y)
-    const allCost = products.reduce((a, x) => a.plus(x.u.units.times(x.cost)), D(0)).plus(sc ? sc.others : baseCost)
+    const allCost = products.reduce((a, x) => a.plus(x.u.units.times(x.cost)), D(0)).plus(sc ? sc.others : baseCost).plus(so ? so.others : overhead)
+    const overheadAll = products.reduce((a, x) => a.plus(x.u.units.times(x.overhead)), D(0)).plus(so ? so.others : overhead)
     const allKg = products.reduce((a, x) => a.plus(x.u.units.times(x.kg)), D(0)).plus(sk ? sk.others : baseKg)
     const rates = products.reduce((a, x) => a.plus(x.u.units.times(x.rates)), D(0))
-    return { y, plain, all, share, baseCost, baseKg, products, energy, allCost, allKg, rates }
+    return { y, plain, all, share, baseCost, baseKg, products, energy, allCost, allKg, rates, overheadAll }
   }
   const first = yearOf(Y)
   const one = cuts.done.length ? productionYear(ws, mode, Y, cuts.done) : first.plain
@@ -436,7 +442,7 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
       by: { cost: x.share.cost.by, carbon: x.share.kg.by },
       keys: { cost: x.share.cost.by === 'made' ? null : x.share.cost.total.toFixed(), carbon: x.share.kg.by === 'made' ? null : x.share.kg.total.toFixed() },
     } : null,
-    all: { cost: dp(x.allCost, 2), kg: dp(x.allKg, 3), rates: dp(x.rates, 2), energy: dp(x.energy, 2), rest: dp(x.allCost.minus(x.rates).minus(x.energy), 2), base: dp(x.baseCost, 2) },
+    all: { cost: dp(x.allCost, 2), kg: dp(x.allKg, 3), rates: dp(x.rates, 2), energy: dp(x.energy, 2), rest: dp(x.allCost.minus(x.rates).minus(x.energy).minus(x.overheadAll), 2), base: dp(x.baseCost, 2), overhead: dp(x.overheadAll, 2) },
   }))
   const factorWords = (f: FactorUse | null, unit: string | null) => (!f ? `${R}'s own carbon (the bills give no quantity)` : 'reason' in f ? `not counted: ${f.reason}` : `${D(f.kgPerUnit).toDecimalPlaces(6).toString()} kg CO2e a ${unit} (${f.source}, today's)`)
   const firstSteps = new Map(first.plain.carriers.map((x) => [x.c.service, x]))
@@ -483,6 +489,7 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
     production: {
       reportingYear: R,
       billed: mode.billed,
+      overhead: overhead.gt(0) ? { amount: dp(overhead, 2), said: `the overhead spend placed at ${R}'s site rest on the Plant map (from the accounts), held at ${R} each year and shared by the same key as the base load's cost` } : null,
       anyUnits,
       years: perYear,
       // What does not move with volume, in the first year.

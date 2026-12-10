@@ -9,7 +9,7 @@ import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Segmented, Tabs } from '@/components/lcapix/ds'
-import { TreeCanvas } from '@/components/lcapix/case/tree-canvas'
+import { AsMadeDrawing } from '@/components/lcapix/workspace/as-made-drawing'
 import { Field, Num, Pad, Panel, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { oneUnit, stepName } from '@/lib/ui/format'
 import { CARBON_METHOD, IMPACTS } from '@/lib/model/impacts'
@@ -132,7 +132,8 @@ function AsMade({ data, shown, busy, edit, act, onMoved }: { data: any; shown: a
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 380px', gap: 16 }}>
       <div className="ds-canvas-frame" style={{ position: 'relative', height: 560 }}>
-        <TreeCanvas key={canvasKey} root={data.canvas.root} flat={data.canvas.flat} selected={selected} onSelect={setSelected} saved={data.product.positions} onMoved={onMoved} legend={false} />
+        {/* F9: bottom up, as made (the first step at the bottom, the product at the top, the site's share beside it). */}
+        <AsMadeDrawing key={canvasKey} name={data.product.name} result={shown} items={data.model.items} selected={selected} onSelect={setSelected} />
       </div>
       <aside className="ds-card ds-card-pad" style={{ alignSelf: 'start' }}>
         {shareOp ? (

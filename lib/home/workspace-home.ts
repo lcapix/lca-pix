@@ -7,12 +7,13 @@
 import Decimal from 'decimal.js'
 import { productCheck } from '@/lib/checks/verdict'
 import { siteAnswer } from '@/lib/workspace/site'
-import { productAnswer } from '@/lib/workspace/products'
+import { productAnswer, wholeOf } from '@/lib/workspace/products'
 import { fileStage } from '@/lib/workspace/files'
 import type { Workspace } from '@/lib/workspace/types'
 import type { YearTrace } from '@/lib/reports/trace'
 import { packAnswer } from '@/lib/reports/pack'
 import { unitWords } from '@/lib/intake/rules'
+import { BOOKS_GROUP_WORDS, type BooksGroup } from '@/lib/workspace/books-year'
 
 const D = (x: Decimal.Value) => new Decimal(x)
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -36,6 +37,63 @@ export function startSteps(ws: Workspace): Array<{ step: string; where: string; 
       done: made.length ? `production read for ${plural(new Set(made.map((m) => m.name)).size, 'product')}` : null },
   ]
 }
+
+/**
+ * F1: the year's spend from the plant's accounts, when a spend-by-account file is read and its year is the reporting
+ * year: the cost of making (every cost line less those placed outside) by group, sales apart, and the accounts' energy
+ * lines checked against the utility bills (the same money, read twice).
+ */
+export function booksSpend(ws: Workspace, year: number, billsEnergy: Decimal | null) {
+  const b = ws.site.booksYear
+  if (!b || b.year !== year || !D(b.making).gt(0)) return null
+  const groups = (Object.keys(BOOKS_GROUP_WORDS) as BooksGroup[]).filter((g) => !D(b.groups[g]).isZero()).map((g) => ({ group: g, what: BOOKS_GROUP_WORDS[g], amount: b.groups[g] }))
+  const diff = billsEnergy == null ? null : D(b.groups.energy).minus(billsEnergy)
+  // F7, the parts check (the bills check's rule: the gap is shown, never spread): the accounts' materials and bought-in
+  // work against what the products' priced parts come to in the year (per one made x units made).
+  const parts = partsInYear(ws)
+  const partsCheck = D(b.groups.materials).gt(0) ? {
+    books: b.groups.materials, products: parts.total.toFixed(2), gap: D(b.groups.materials).minus(parts.total).toFixed(2),
+    unpriced: parts.unpriced,
+    said: `the products' priced parts come to ${usdText(parts.total)} in the year (${parts.lines.join('; ') || 'none priced'})`
+      + `; ${usdText(D(b.groups.materials).minus(parts.total).abs())} of the accounts' materials and bought-in work is ${D(b.groups.materials).gte(parts.total) ? 'not in any product here (other products, stock, scrap, or prices that differ): it is shown, not spread' : 'less than the products\' parts: check the parts\' prices'}`
+      + (parts.unpriced.length ? `; with no price yet: ${parts.unpriced.join(', ')}` : ''),
+  } : null
+  return {
+    partsCheck,
+    making: b.making, sales: b.sales, groups, files: b.files, simulated: b.simulated,
+    outside: D(b.outside.amount).gt(0) ? { amount: b.outside.amount, names: b.outside.names } : null,
+    energyCheck: billsEnergy == null ? null
+      : diff!.isZero() ? `the accounts' energy lines match the utility bills (${usdText(billsEnergy)})`
+        : `the accounts' energy lines (${usdText(b.groups.energy)}) differ from the utility bills (${usdText(billsEnergy)}) by ${usdText(diff!.abs())}`,
+    said: `from ${b.files.join(', ')}${b.simulated ? ' (simulated)' : ''}, as placed on the Plant map: ${groups.map((g) => `${g.what} ${usdText(g.amount)}`).join(', ')}`
+      + `${D(b.outside.amount).gt(0) ? `; ${b.outside.names.join(' and ').toLowerCase()} (${usdText(b.outside.amount)}) placed outside, not a cost of making` : ''}`
+      + `${b.sales ? `; sales ${usdText(b.sales)}` : ''}`,
+  }
+}
+/** F7: what the products' priced parts (materials, parts, packaging, consumables) come to in the year, and which have no price. */
+function partsInYear(ws: Workspace) {
+  const PARTS = ['material', 'part', 'packaging', 'consumable']
+  let total = D(0)
+  const lines: string[] = []
+  const unpriced = new Set<string>()
+  for (const p of ws.products) {
+    const w = wholeOf(ws, p)
+    let a
+    try { a = productAnswer(p).saved } catch { continue }
+    const per = PARTS.reduce((x, c) => x.plus(a.costByCategory?.[c] ?? 0), D(0))
+    for (const i of [...a.operations.flatMap((o) => o.inputs), ...a.unallocated]) {
+      if (i.cost == null && PARTS.includes(String((latestItem(p, i.itemId))?.category ?? ''))) unpriced.add(i.label)
+    }
+    if (w?.units == null || per.isZero()) continue
+    const year = per.times(w.units)
+    total = total.plus(year)
+    lines.push(`${p.name} ${usdText(per)} a piece x ${Number(w.units).toLocaleString('en-US')}`)
+  }
+  return { total, lines, unpriced: [...unpriced] }
+}
+const latestItem = (p: Workspace['products'][number], itemId: string) => p.versions[p.versions.length - 1]?.model.items[itemId]
+
+const usdText = (x: Decimal.Value) => `$${D(x).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`
 
 export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
   const question = 'Your finances and your carbon in one place'
@@ -63,7 +121,10 @@ export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
     purchasesSaid: trace.purchases.bills ? `${plural(trace.purchases.bills, 'purchase bill')} of ${year}` : `no purchase bills for ${year} in the records`,
     total: held.has('spend') ? null : energy.plus(purchases).toFixed(2),
     withheld: held.has('spend') ? site.check.findings.filter((f) => f.withholds?.includes('spend')).map((f) => f.said).join(' ') : null,
+    // F1: with the plant's accounts read and placed, what making cost it in the year, by where each line was placed.
+    books: booksSpend(ws, year, held.has('spend') ? null : energy),
   }
+  if (spend.books && !held.has('spend')) spend.total = spend.books.making
   // Emissions: the pack's figures (scope 1 and 2 traced to rows; scope 3 counted by category or left out).
   const pack = packAnswer(ws, trace)
   const figures = pack.scopes ?? []

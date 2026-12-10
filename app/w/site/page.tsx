@@ -207,21 +207,27 @@ export default function SitePage() {
         <Section title="Records against the products">
         {data.reconciliation.by === 'units made' ? (<>
           <p style={{ fontSize: 13, margin: '0 0 6px' }}>
-            The site&apos;s bills for {data.reconciliation.year} reach what it made, by units made: each product&apos;s cost and carbon per unit, times the units made, plus what is left, add up to the bills.
+            The site&apos;s bills for {data.reconciliation.year} reach what it made{data.reconciliation.carried ? ': what the steps carry on the Plant map, then' : ','} by units made: each product&apos;s part of the bills per unit, times the units made, plus what is left, add up to the bills.
             {' '}{data.reconciliation.tied ? 'They tie to the cent and the gram.' : 'They do not tie: see the lines below.'}
           </p>
           <Table head={['', '$', 'kg CO2e']} rows={[
             [`The site's bills, ${data.reconciliation.year}`, <Num key="r" v={data.reconciliation.records} unit="$" dp={2} />, <Num key="rk" v={data.reconciliation.kg.records} unit="kg" dp={3} />],
+            ...(data.reconciliation.carried ? [["Carried by the steps' drivers (each step's energy at its place on the Plant map)", <Num key="c" v={data.reconciliation.carried.cost} unit="$" dp={2} />, <Num key="ck" v={data.reconciliation.carried.kg} unit="kg" dp={3} />]] : []),
             ...data.reconciliation.lines.map((l: any) => [
               l.perUnit != null
                 // Each per-unit figure rounded once, to 6 places (round once, at display); the tie is worked on the
                 // unrounded figures, and the sentence says so.
-                ? `${l.product}: $${six(l.perUnit)} and ${six(l.perUnitKg)} kg per unit x ${Number(l.units).toLocaleString('en-US')} made (unit: ${l.unitWords ?? l.unit}); worked on the unrounded figures, this gives its share to the cent and the gram`
+                ? `${l.product}: $${six(l.perUnit)} and ${six(l.perUnitKg)} kg of the bills per unit x ${Number(l.units).toLocaleString('en-US')} made (unit: ${l.unitWords ?? l.unit}); worked on the unrounded figures, this gives its share to the cent and the gram`
                 : `${l.product}: ${Number(l.units).toLocaleString('en-US')} made, its share whole (${l.why})`,
               <Num key={l.product} v={l.total} unit="$" dp={2} />, <Num key={`${l.product}-kg`} v={l.kg} unit="kg" dp={3} />,
             ]),
             ...data.reconciliation.remainder.map((r: any, i: number) => [`Not shared to a product: ${r.reason}`, <Num key={`n${i}`} v={r.cost} unit="$" dp={2} />, <Num key={`nk${i}`} v={r.kg} unit="kg" dp={3} />]),
           ]} />
+          {data.reconciliation.overhead && (
+            <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '6px 0 0' }} data-testid="site-overhead-apart">
+              Not in this tie: <Num v={data.reconciliation.overhead} unit="$" dp={2} /> of overhead spend from the accounts, placed at the site&apos;s rest on the Plant map and shared to the products by the same key. It is not on the bills; each product&apos;s cost on Products carries its part, and Home shows the year&apos;s whole cost.
+            </p>
+          )}
         </>) : (
         <Table head={['', '$']} rows={[
           ['Energy in the records', <Num key="r" v={data.reconciliation.records} unit="$" dp={2} />],
