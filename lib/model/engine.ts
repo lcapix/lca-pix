@@ -172,7 +172,11 @@ export function applyChanges(model: Model, changes: Change[]): Model {
   for (const c of changes) {
     if (c.kind === 'input.quantity') {
       const { op, i } = findInput(c.inputId)
-      op.inputs[i] = { ...op.inputs[i], quantity: c.quantity }
+      // A quantity a person typed says so, and names the record it replaces: the file's row no longer backs the figure
+      // (2026-12-10: the step panel showed a typed 0.35 kg as "Parts.csv row 4").
+      const was = op.inputs[i].source
+      const source = was?.kind === 'typed' ? was : { label: was?.label ? `entered in the editor, replacing ${was.label}` : 'entered in the editor', kind: 'typed' as const }
+      op.inputs[i] = { ...op.inputs[i], quantity: c.quantity, source }
     } else if (c.kind === 'input.move') {
       const { op, i } = findInput(c.inputId)
       const [moved] = op.inputs.splice(i, 1)
@@ -521,7 +525,9 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
         } else {
           c.cost = p.value.times(new D(price.value))
           c.byCategory[item.category] = c.cost
-          parts.push(`${fmt(p.value, 6)} ${price.perUnit} x $${price.value}/${price.perUnit} = $${fmt(c.cost, 4)} (${price.source.label})`)
+          const m = `${fmt(p.value, 6)} ${price.perUnit} x $${price.value}/${price.perUnit} = $${fmt(c.cost, 4)}`
+          res.math = { ...res.math, cost: m }
+          parts.push(`${m} (${price.source.label})`)
         }
       }
       if (NO_CARBON.has(item.category)) {
@@ -540,7 +546,9 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
           } else {
             c.kg = f.value.times(new D(factor.value))
             c.byRule[factor.rule] = c.kg
-            parts.push(`${fmt(f.value, 6)} ${factor.perUnit} x ${factor.value} kg/${factor.perUnit} = ${fmt(c.kg, 4)} kg (${factor.source.label}, ${factor.rule})`)
+            const m = `${fmt(f.value, 6)} ${factor.perUnit} x ${factor.value} kg/${factor.perUnit} = ${fmt(c.kg, 4)} kg`
+            res.math = { ...res.math, kg: m }
+            parts.push(`${m} (${factor.source.label}, ${factor.rule})`)
             const per = factor.impacts
             if (per && IMPACT_CODES.every((k) => per[k] != null)) c.impacts = Object.fromEntries(IMPACT_CODES.map((k) => [k, f.value.times(new D(per[k]!))]))
             else if (!c.kg.isZero()) c.carbonOnly.push(input.label)
@@ -627,6 +635,7 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
             const { res, c } = evalInput(line.input, op.id, line.driver.item)
             res.fromPlace = line.from
             res.trace = `${line.said}: ${res.trace}`
+            res.math = { ...res.math, place: line.said }
             inputs.push(take(res, c))
           } else {
             const money = line.per.times(new D(line.driver.amount!)).div(base)
@@ -636,6 +645,7 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
               unit: line.from.unit, cost: usd ? fmt(money) : null, kg: '0', massKg: null,
               price: { value: line.driver.amount!, perUnit: line.from.unit, source: line.driver.source }, factor: null,
               notCounted: usd ? [] : [`a rate in ${line.driver.currency}: this model counts dollars`], questions: [], fromPlace: line.from,
+              math: { cost: `${fmt(line.per.div(base), 6)} ${line.from.unit} x $${line.driver.amount}/${line.from.unit} = $${fmt(money, 4)}`, place: line.said },
               trace: `${line.said}: ${fmt(line.per.div(base), 6)} ${line.from.unit} x $${line.driver.amount}/${line.from.unit} = $${fmt(money, 4)} (${line.driver.source.label}; a rate carries no impact)`,
             }
             take(res, { cost: usd ? money : null, kg: ZERO, byRule: {}, byCategory: usd ? { rate: money } : {}, mass: null, questions: [], impacts: null, carbonOnly: [] })

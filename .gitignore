@@ -73,3 +73,5 @@ __pycache__/
 
 # R6.5: the local email outbox (lib/email.ts); its files hold working sign-in links
 /.data/
+# Parallel sessions keep their own git worktrees here (2026-12-10).
+.claude/worktrees/

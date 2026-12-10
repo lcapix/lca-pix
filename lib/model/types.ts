@@ -242,6 +242,10 @@ export interface InputResult {
   quantitySource?: Source
   /** R4: what one piece weighs, when its pieces were turned into kg (for its factor, price or mass), and the weight's source. */
   weight?: { kgEach: string; source: Source }
+  /** The arithmetic as the engine worked it, its source left out (the step panel and Inventory show it beside the source):
+   *  cost "0.3 kg x $2.1/kg = $0.63", kg "0.3 kg x 4.6466 kg/kg = 1.394 kg", place what the step's place gives it along
+   *  its time ("Machining, 43.4 kWh per hour x 0.2 h per one made"). */
+  math?: { cost?: string; kg?: string; place?: string }
 }
 
 export interface OperationResult {

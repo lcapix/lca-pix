@@ -20,3 +20,5 @@ archive-conflicting-scripts
 # The services build from their own folder (services/Dockerfile); deploy/ holds the server's settings.
 services
 deploy
+# Parallel sessions keep their git worktrees here; never part of the image.
+.claude

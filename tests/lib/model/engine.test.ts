@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import Decimal from 'decimal.js'
-import { convert, evaluate, inForce, modelOf } from '@/lib/model/engine'
+import { applyChanges, convert, evaluate, inForce, modelOf } from '@/lib/model/engine'
 import type { Item, Model } from '@/lib/model/types'
 
 const src = { label: 'test', kind: 'typed' as const }
@@ -64,6 +64,16 @@ describe('evaluate', () => {
     const res = evaluate(base, 'top', { asOf: '2026-01-01', changes: [{ kind: 'input.quantity', inputId: 'a', quantity: '2', note: 'double' }] })
     expect(res.kg).toBe('4.5')
     expect(base.recipes['sub-v1'].operations[0].inputs[0].quantity).toBe('1')
+  })
+  it('a typed quantity says so and names the record it replaced (the step panel showed a typed amount as the file row)', () => {
+    const base = model()
+    const was = base.recipes['sub-v1'].operations[0].inputs[0].source
+    const once = applyChanges(base, [{ kind: 'input.quantity', inputId: 'a', quantity: '2', note: 'double' }])
+    const typed = once.recipes['sub-v1'].operations[0].inputs[0].source
+    expect(typed.kind).toBe('typed')
+    expect(typed.label).toBe(was.kind === 'typed' ? was.label : `entered in the editor, replacing ${was.label}`)
+    const twice = applyChanges(base, [{ kind: 'input.quantity', inputId: 'a', quantity: '2', note: '' }, { kind: 'input.quantity', inputId: 'a', quantity: '3', note: '' }])
+    expect(twice.recipes['sub-v1'].operations[0].inputs[0].source).toEqual(typed)
   })
 })
 

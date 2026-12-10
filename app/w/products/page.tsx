@@ -67,7 +67,8 @@ export default function ProductsPage() {
       </label>
     )
   }
-  const count = products.length ? `${products.length} product${products.length === 1 ? '' : 's'}` : 'No products yet'
+  // Until the list arrives it says so: "No products yet" flashed on a company with products (2026-12-10 walkthrough).
+  const count = !data ? 'Reading the products' : products.length ? `${products.length} product${products.length === 1 ? '' : 's'}` : 'No products yet'
   return (
     <>
       <Question q="What do our products cost and emit?" actions={<Button variant="primary" onClick={() => setMode('blank')}>New product</Button>} />
@@ -100,7 +101,7 @@ export default function ProductsPage() {
             p.check ? <Checks key="m" check={p.check} /> : '',
             p.notCounted ? `${p.notCounted} input${p.notCounted === 1 ? '' : 's'}` : 'nothing', p.error ?? '',
           ])}
-          empty={all.length ? 'No product matches that name or code.' : 'Drop a parts list on Records, or start a new product and build it from the Library.'}
+          empty={!data ? 'Reading the products.' : all.length ? 'No product matches that name or code.' : 'Drop a parts list on Records, or start a new product and build it from the Library.'}
         />
         </div>
         </section>

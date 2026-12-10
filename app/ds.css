@@ -1282,3 +1282,18 @@
   .lp-figs, .lp-cards, .lp-methods, .lp-foot { grid-template-columns: minmax(0, 1fr); }
 }
 .pp-wrap:focus-visible { outline: 2px solid var(--ds-green); outline-offset: 2px; }
+
+/* The step panel and Inventory, ported from the education V1 (2026-12-10): the same rules as its ds.css. */
+.ws-inv-side { display: grid; gap: 10px; min-width: 0; }
+.ws-draft-note { font-size: 12px; color: var(--ds-text-3); }
+.ws-flow-links { display: flex; gap: 12px; flex-wrap: wrap; padding: 0 0 4px; }
+.ws-flow-links .ds-link, .ws-inv-more { min-height: 24px; }
+.ws-step-head { display: flex; gap: 12px; align-items: center; }
+.ws-noimpact { display: block; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--ds-warn); }
+.ws-inv-steprow .ws-noimpact { display: inline; margin: 0 0 0 10px; }
+.ws-inv-steprow th { background: var(--ds-head-row); text-align: left; font-size: 13px; font-weight: 600; padding: 8px 16px; text-transform: none; letter-spacing: 0; }
+.ws-inv-costrow td { background: #fbfcfb; }
+.ws-inv-math { display: block; font-size: 12px; line-height: 17px; color: var(--ds-text); }
+.ws-inv-muted { color: var(--ds-text-3); }
+.ws-flow[data-dirty] { background: #fbfaf3; }
+.ws-step-panel details > summary { list-style: revert; }

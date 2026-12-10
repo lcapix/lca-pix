@@ -17,6 +17,8 @@ import { confirmProposals, poolsState, setPlaceCapacity } from '@/lib/plant/pool
 import { buildCC0015, call, CORPUS, ok, onMap, P1, P2 } from './cc0015'
 import PURCHASES from '@/lib/integrations/purchase-prices-2023.json'
 import { drawingAddsUp } from './as-made'
+import { setDriver } from '@/lib/plant/edit'
+import { stepEntries } from '@/lib/workspace/step-tree'
 
 const DIR = path.join(CORPUS, 'base-plant-cc0015')
 const PL = 'CC0015-profit-and-loss-simulated.xlsx'
@@ -25,10 +27,47 @@ const UNITS: Record<string, number> = { [P1]: 45600, [P2]: 30400 }
 // The profit and loss's cost of making (r5a-hand.out.txt): every line but sales, advertising and the income lines.
 const MAKING = '26135881.93'
 
+/** Every screen that shows a product, read as each serves it. */
+async function screens(ctx: any, p1: string, p2: string) {
+  const products: Record<string, any> = { [P1]: ok(await call(ctx, 'GET', `/products/${p1}`)).answer.saved, [P2]: ok(await call(ctx, 'GET', `/products/${p2}`)).answer.saved }
+  const plant = ((await withBooks(ctx.userId, ctx.orgId, (conn) => mapState(conn, ctx.orgId))) as any).plant
+  const forecast = ok(await call(ctx, 'GET', '/forecast'))
+  const plan = ok(await call(ctx, 'GET', '/plan'))
+  const site = ok(await call(ctx, 'GET', '/site'))
+  const pack = ok(await call(ctx, 'GET', '/reports/pack'))
+  return { products, plant, forecast, plan, site, pack }
+}
+
+/** One product, one cost and one carbon: the map, Forecast, Plan and the pack each hold what Products holds. */
+function agree(s: Awaited<ReturnType<typeof screens>>, when: string) {
+  const first = s.forecast.production.years[0]
+  const cut = s.plan.options.find((o: any) => o.name === 'Cross-screen cut')
+  for (const n of [P1, P2]) {
+    const at = `${n}, ${when}`
+    const pr = s.products[n]
+    const whole = s.plant.products.find((x: any) => x.product === n).whole
+    expect([whole.perOneCost, whole.perOneKg, whole.units], at).toEqual([pr.cost, pr.kg, String(UNITS[n])])
+    expect(whole.yearKg, at).toBe(new Decimal(pr.kg).times(UNITS[n]).toFixed(3))
+    expect(whole.yearCost, at).toBe(new Decimal(pr.cost).times(UNITS[n]).toFixed(2))
+    const fc = first.products.find((x: any) => x.name === n)
+    expect(new Decimal(fc.kg).minus(pr.kg).abs().toNumber(), `${at}: forecast kg ${fc.kg} vs ${pr.kg}`).toBeLessThanOrEqual(0.0000005)
+    expect(new Decimal(fc.cost).minus(pr.cost).abs().toNumber(), `${at}: forecast cost ${fc.cost} vs ${pr.cost}`).toBeLessThanOrEqual(0.005)
+    const pe = cut.effect.product.find((x: any) => x.product === n)
+    expect(pe?.perUnit?.before, `${at}: ${pe?.why}`).toBe(new Decimal(pr.kg).toFixed())
+    expect((s.pack.cdp?.allocations?.basis ?? []).join('\n'), at).toContain(`its whole footprint on Products is ${new Decimal(pr.kg).toFixed(6)} kg CO2e a piece`)
+    expect(drawingAddsUp(pr, n), at).toBe(2)
+  }
+  expect(s.site.reconciliation.tied, `${when}: ${JSON.stringify(s.site.reconciliation)}`).toBe(true)
+}
+
+/** A step of a product's answer, as the step panel shows it (its inputs, its own costs, its time). */
+const stepOf = (answer: any, name: string) => stepEntries(answer).find((e) => e.op.name === name)!
+
 describe('cross-screen: one product, one cost and one carbon on every screen', () => {
   it('Products, the map, Forecast, Plan, Home and the pack agree on CC0015 with its accounts', { timeout: 300_000 }, async () => {
     const ctx = await company('Cross-screen CC0015')
-    const { p1, p2 } = await buildCC0015(ctx)
+    const built = await buildCC0015(ctx)
+    const { p1, p2 } = built
     for (const name of [PL, PAY]) ok(await request(ctx, { method: 'POST', path: ['files'], file: { buf: readFileSync(path.join(DIR, name)), name } }))
     const files = ok(await call(ctx, 'GET', '/files')).files as any[]
     for (const name of [PL, PAY]) {
@@ -132,5 +171,44 @@ describe('cross-screen: one product, one cost and one carbon on every screen', (
     expect([site.reconciliation.tied, site.reconciliation.overhead, site.reconciliation.carried != null], JSON.stringify(site.reconciliation)).toEqual([true, '6033393.31', true])
     // The forecast's overhead is the spend placed at the site's rest, held at the reporting year.
     expect(forecast.production.overhead?.amount).toBe('6033393.31')
+
+    // The step panel (2026-12-10 port): Machining shows what it uses with the engine's own working, its place's energy
+    // with where it comes from, and its rate under its own costs.
+    const before = await screens(ctx, p1, p2)
+    agree(before, 'as built')
+    const m0 = stepOf(before.products[P1], 'Machining')
+    const power0 = m0.flows.find((i) => i.label === 'Machine power')!
+    expect([m0.flows.map((i) => i.label).sort(), m0.rates.length, m0.time?.quantity, m0.time?.unit]).toEqual([['Aluminium frame stock', 'Aluminium frame stock carried 800 km', 'Corrugated box', 'Machine power'], 1, '12', 'min'])
+    expect([power0.quantity, !!power0.math?.kg, !!power0.math?.cost, /^Machining, 43\.4 kWh/.test(power0.math?.place ?? '')], JSON.stringify(power0.math)).toEqual(['8.68', true, true, true])
+    expect(m0.rates[0].math?.cost, 'the rate shows its working').toMatch(/^0\.2 h x \$[\d.]+\/h = \$[\d.]+$/)
+
+    // Edit 1, on the product, as the step panel does it: Machining takes 15 minutes, not 12. Until Save every other
+    // screen keeps the saved figures; after Save each moves to the same new figure.
+    ok(await call(ctx, 'POST', `/products/${p1}/edit`, { action: 'setStepTime', args: { operationId: machining.id, quantity: '15', unit: 'min', perOne: true } }))
+    const drafted = await screens(ctx, p1, p2)
+    expect([drafted.products[P1].cost, drafted.products[P1].kg], 'a draft changes nothing until Save').toEqual([before.products[P1].cost, before.products[P1].kg])
+    agree(drafted, 'with a draft open')
+    ok(await call(ctx, 'POST', `/products/${p1}/save`, { note: 'cross-screen: Machining takes 15 minutes (SIMULATED, D1)' }))
+    const timed = await screens(ctx, p1, p2)
+    agree(timed, 'after the time edit')
+    const m1 = stepOf(timed.products[P1], 'Machining')
+    const power1 = m1.flows.find((i) => i.label === 'Machine power')!
+    // The step's time drives its rate and its place's energy: both move by 15/12, nothing else on the step moves.
+    expect([m1.time?.quantity, power1.quantity]).toEqual(['15', '10.85'])
+    expect(new Decimal(m1.rates[0].cost!).div(m0.rates[0].cost!).toDecimalPlaces(9).toFixed(), 'the rate moves with the time').toBe('1.25')
+    expect(new Decimal(power1.kg!).div(power0.kg!).toDecimalPlaces(6).toFixed(), 'the energy moves with the time (each kg is stored rounded)').toBe('1.25')
+    for (const label of ['Aluminium frame stock', 'Aluminium frame stock carried 800 km', 'Corrugated box']) expect(m1.flows.find((i) => i.label === label)!.kg, label).toBe(m0.flows.find((i) => i.label === label)!.kg)
+    expect(new Decimal(timed.products[P1].cost).gt(before.products[P1].cost), 'product 1 costs more').toBe(true)
+    // Product 2's own steps are untouched by product 1's edit.
+    expect(stepOf(timed.products[P2], 'Machining').op.cost).toBe(stepOf(before.products[P2], 'Machining').op.cost)
+
+    // Edit 2, on the plant map: Machining's machine power, 43.4 kWh an hour, becomes 50. Both products' Machining
+    // steps carry the new figure on every screen, with no save on the products (the map is the place's own record).
+    const { ids } = built
+    await onMap(ctx, (conn, library) => setDriver(conn, ctx.orgId, ctx.userId, ids.mach, { basis: 'hour', label: 'Machine power', itemId: 'electricity', quantity: '50', unit: 'kWh', source: 'typed for the cross-screen check (SIMULATED, D1)', sourceKind: 'simulated' }, library))
+    const mapped = await screens(ctx, p1, p2)
+    agree(mapped, 'after the map edit')
+    expect(stepOf(mapped.products[P1], 'Machining').flows.find((i) => i.label === 'Machine power')!.quantity, 'product 1: 50 kWh x 0.25 h').toBe('12.5')
+    expect(stepOf(mapped.products[P2], 'Machining').flows.find((i) => i.label === 'Machine power')!.math?.place, 'product 2 reads the new driver').toMatch(/^Machining, 50 kWh/)
   })
 })

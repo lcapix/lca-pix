@@ -1,16 +1,19 @@
 'use client'
 
-// F9 (2026-12-10 walkthrough, her words): "As made" is drawn bottom up. The first step sits at the bottom with what goes
-// into it; each next step stacks above the one before; a made part's own steps branch in from the side at the step that
-// uses it; the finished product is at the top. Each step card shows its own cost and carbon and the running total so far,
-// so the figures add up as the eye goes up.
-// The patent's five tiers stay named and coloured on every box (her pick 2026-12-10, "today's stack, tiers named", after
-// the first redraw lost them): Product on top; Machine / line as the frame around the steps done on it; Subprocess for a
-// made part; Operation for each step, with its machine (the place) and its cost factors (its time times the place's rate)
-// inside it, as V1 kept them; Elemental task for what flows into a step (its parts, energy, transport legs), where
-// impact starts. A rate is a cost factor, never a task (her correction, 2026-12-10). The product's share of its site's bills and overhead is
-// no tier and no step: it sits beside the product, in grey.
+// F9 (2026-12-10 walkthrough, her words): "As made" is drawn bottom up. The first step sits at the bottom; each next step
+// stacks above the one before; a made part's own steps branch in from the side at the step that uses it; the finished
+// product is at the top, and each box shows its running total so the figures add up as the eye goes up.
+// The patent's five tiers stay named and coloured (her pick 2026-12-10): Product on top; Machine / line as the frame
+// around the steps done on it; Subprocess for a made part; Operation for each step. What a step uses (its parts, energy,
+// transport) and its own costs (its time times its place's rates) are inside the step, never boxes of their own: the
+// patent attaches them to the process (US 6,490,569, FIG. 7; col 7-8) and the education V1 showed them only when a step
+// was clicked, in a panel where they could be changed (Shreya, 2026-12-10). So a box stays small: its tier and place,
+// its name, how much it uses, and one figure (Carbon or Cost, by the switch). The Elemental task tier is a real sub-step
+// of an operation; a product with none says so in the key. The product's share of its site's bills and overhead is no
+// tier and no step: it sits beside the product, in grey.
 
+import { useState } from 'react'
+import { Segmented } from '@/components/lcapix/ds'
 import { TIER_COLOURS, TIER_LABEL, TIERS, type Tier } from '@/lib/workspace/tier-layout'
 import { stepName } from '@/lib/ui/format'
 import { asMadeRows } from '@/lib/workspace/as-made'
@@ -19,14 +22,14 @@ import type { InputResult, ProductResult } from '@/lib/model/types'
 const SHARE = 'site-share'
 const usd = (x: number) => `$${x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const kgs = (x: number) => `${x.toLocaleString('en-US', { maximumFractionDigits: 3 })} kg`
-const qty = (i: InputResult) => (i.quantity == null ? '' : `${Number(i.quantity).toLocaleString('en-US', { maximumFractionDigits: 4 })} ${i.unit === 'tkm' ? 't*km' : i.unit}`)
+type View = 'carbon' | 'cost'
 const tier = (t: Tier) => ({ background: TIER_COLOURS[t].fill, borderColor: TIER_COLOURS[t].border, color: TIER_COLOURS[t].ink })
 
 interface Props {
   name: string
   result: ProductResult
-  /** The model's items, for each input's category (what goes in: a part, energy, people's time). */
-  items: Record<string, { category: string; name: string }>
+  /** Kept for callers; the boxes no longer draw what a step uses (the panel does). */
+  items?: Record<string, { category: string; name: string }>
   selected: string | null
   onSelect: (id: string) => void
 }
@@ -34,37 +37,39 @@ interface Props {
 /** Which of the five tiers this product has, its made parts included (the key marks the others "none here"). */
 function tiersIn(r: ProductResult, out = new Set<Tier>(['product'])): Set<Tier> {
   const { frames } = asMadeRows(r)
-  if (r.unallocated.length) out.add('elemental_task')
   for (const f of frames) {
     if (f.line) out.add('machine_line')
     for (const o of f.ops) {
       out.add('operation')
-      if (o.chips.length) out.add('elemental_task')
       for (const m of o.made) { out.add('subprocess'); tiersIn(m.made!, out) }
     }
   }
   return out
 }
 
-function Elemental({ i }: { i: InputResult }) {
-  return (
-    <div className="am-chip" title={i.trace} style={tier('elemental_task')}>
-      <span className="am-chip-kicker">Elemental task</span>
-      <span><strong>{i.label}</strong> {qty(i)}</span>
-      <span className="am-chip-fig">{i.cost != null ? usd(Number(i.cost)) : 'no price'} · {i.kg != null ? kgs(Number(i.kg)) : 'no factor'}</span>
-    </div>
-  )
+/** What a step box says under its name: how much it uses, counted, so the box stays small (the panel has the rest). */
+function uses(o: { chips: InputResult[]; rates: InputResult[]; made: InputResult[]; inputs: InputResult[] }): string {
+  const n = o.inputs.filter((i) => !i.made && i.kind !== 'rate' && i.kind !== 'time').length
+  const bits = [`${n} input${n === 1 ? '' : 's'}`]
+  if (o.rates.length) bits.push(`${o.rates.length} rate${o.rates.length === 1 ? '' : 's'}`)
+  if (o.made.length) bits.push(`${o.made.length} made part${o.made.length === 1 ? '' : 's'}`)
+  return bits.join(' · ')
 }
 
-function Stack({ r, path, items, selected, onSelect }: { r: ProductResult; path: string; items: Props['items']; selected: string | null; onSelect: (id: string) => void }) {
+function Stack({ r, path, total, view, selected, onSelect }: { r: ProductResult; path: string; total: ProductResult; view: View; selected: string | null; onSelect: (id: string) => void }) {
   const { frames } = asMadeRows(r)
+  const fig = (x: { cost: string; kg: string }) => (view === 'cost' ? usd(Number(x.cost)) : kgs(Number(x.kg)))
+  const share = (x: { cost: string; kg: string }) => {
+    const whole = Number(view === 'cost' ? total.cost : total.kg)
+    return whole > 0 ? `${Math.round((Number(view === 'cost' ? x.cost : x.kg) / whole) * 1000) / 10}%` : ''
+  }
   return (
     <div className="am-stack">
       {r.unallocated.length > 0 && (
         <div className="am-loose-row">
           <div className="am-card am-card--loose">
-            <div className="am-kicker">Not at a step</div>
-            <div className="am-ins">{r.unallocated.map((i) => <Elemental key={i.inputId} i={i} />)}</div>
+            <div className="am-kicker">Not at a step yet</div>
+            <div className="am-fig">{r.unallocated.length} input{r.unallocated.length === 1 ? '' : 's'}: see Inventory</div>
           </div>
         </div>
       )}
@@ -81,8 +86,8 @@ function Stack({ r, path, items, selected, onSelect }: { r: ProductResult; path:
                   <div className="am-branches">
                     {o.made.map((i) => (
                       <div key={i.inputId} className="am-branch">
-                        <div className="am-branch-label"><span className="am-pill" style={tier('subprocess')}>{TIER_LABEL.subprocess}</span> {i.label}, made here ({qty(i)} a piece)</div>
-                        <Stack r={i.made!} path={`${id}/${i.inputId}`} items={items} selected={selected} onSelect={onSelect} />
+                        <div className="am-branch-label"><span className="am-pill" style={tier('subprocess')}>{TIER_LABEL.subprocess}</span> {i.label}</div>
+                        <Stack r={i.made!} path={`${id}/${i.inputId}`} total={total} view={view} selected={selected} onSelect={onSelect} />
                         <div className="am-branch-arrow" aria-hidden>→</div>
                       </div>
                     ))}
@@ -90,21 +95,18 @@ function Stack({ r, path, items, selected, onSelect }: { r: ProductResult; path:
                 )}
                 </div>
                 <div className="am-col">
-                  <button type="button" className={`am-card${selected === id ? ' am-card--on' : ''}`} onClick={() => onSelect(id)} style={tier('operation')}>
+                  {/* A step box stays small, as the education V1 drew it: what it is, where, and one figure. Click it and the
+                      panel shows what it uses, each with its working, and lets you change it. */}
+                  <button type="button" data-testid="as-made-step" className={`am-card${selected === id ? ' am-card--on' : ''}`} onClick={() => onSelect(id)} style={tier('operation')}>
                     <div className="am-kicker">{TIER_LABEL.operation}{o.place ? ` at ${o.place.name}` : ''}</div>
                     <div className="am-name">{stepName(o)}</div>
-                    {/* The step's cost factors sit in the step with its machine: its time at the place, times the rate. */}
-                    {o.rates.map((i) => (
-                      <div key={i.inputId} className="am-rate" title={i.trace}>
-                        {o.place?.name ?? 'its'} time {qty(i)} x ${Number(i.price?.value ?? 0).toLocaleString('en-US', { maximumFractionDigits: 2 })} per {i.price?.perUnit ?? i.unit} ({i.label.toLowerCase()}) = {i.cost != null ? usd(Number(i.cost)) : 'not in dollars'}
-                      </div>
-                    ))}
-                    <div className="am-fig">this step {usd(Number(o.cost))} · {kgs(Number(o.kg))}</div>
-                    <div className="am-fig am-fig--run">{first ? 'so far' : 'so far, with the steps below'} {usd(Number(o.run.cost))} · {kgs(Number(o.run.kg))}</div>
+                    <div className="am-sub">{uses(o)}</div>
+                    <div className="am-fig">{fig(o)} <span className="am-share">{share(o)}</span></div>
+                    <div className="am-fig am-fig--run">so far {fig(o.run)}</div>
                   </button>
                   {!first && <div className="am-up" aria-hidden>↑</div>}
                 </div>
-                <div className="am-right">{o.chips.length > 0 && <div className="am-ins"><span className="am-into" aria-hidden>←</span>{o.chips.map((i) => <Elemental key={i.inputId} i={i} />)}</div>}</div>
+                <div className="am-right" />
               </div>
             )
           }).reverse()}
@@ -114,20 +116,23 @@ function Stack({ r, path, items, selected, onSelect }: { r: ProductResult; path:
   )
 }
 
-export function AsMadeDrawing({ name, result, items, selected, onSelect }: Props) {
+export function AsMadeDrawing({ name, result, selected, onSelect }: Props) {
   const { share, steps, loose } = asMadeRows(result)
   const here = tiersIn(result)
   const shareId = `${result.itemId}/${SHARE}`
+  const [view, setView] = useState<View>('cost')
+  const fig = (x: { cost: string; kg: string }) => (view === 'cost' ? usd(Number(x.cost)) : kgs(Number(x.kg)))
   return (
     <div className="am-wrap" data-testid="as-made-drawing">
       <style>{CSS}</style>
       {/* The drawing is as wide as it needs; centred when it fits, scrolled (never cut off on the left) when it does not. */}
       <div className="am-inner">
         <div className="am-key" data-testid="as-made-tiers">
+          <Segmented<View> label="Show on each step" value={view} onChange={setView} options={[{ value: 'cost', label: 'Cost' }, { value: 'carbon', label: 'Carbon' }]} />
           <div className="am-kicker">The five tiers</div>
           {TIERS.map((t) => (
             <div key={t} className={`am-key-row${here.has(t) ? '' : ' am-key-row--none'}`}>
-              <span className="am-swatch" style={tier(t)} />{TIER_LABEL[t]}{here.has(t) ? '' : ': none in this product'}
+              <span className="am-swatch" style={tier(t)} />{TIER_LABEL[t]}{here.has(t) ? '' : t === 'elemental_task' ? ': none here (what a step uses is inside it)' : ': none in this product'}
             </div>
           ))}
           <div className="am-key-row"><span className="am-swatch am-swatch--share" />Shared cost: beside the product, no tier</div>
@@ -140,7 +145,7 @@ export function AsMadeDrawing({ name, result, items, selected, onSelect }: Props
               <div className="am-kicker">{TIER_LABEL.product}, one made</div>
               <div className="am-name">{name}</div>
               <div className="am-fig am-fig--big">{usd(Number(result.cost))} · {kgs(Number(result.kg))}</div>
-              <div className="am-fig">the steps below {usd(Number(steps.cost))} · {kgs(Number(steps.kg))}{loose ? ` + not at a step ${usd(Number(loose.cost))} · ${kgs(Number(loose.kg))}` : ''}{share ? ` + the site's share ${usd(Number(share.cost))} · ${kgs(Number(share.kg))}` : ''}</div>
+              <div className="am-fig">steps {fig(steps)}{loose ? ` + not at a step ${fig(loose)}` : ''}{share ? ` + site's share ${fig(share)}` : ''}</div>
             </div>
             <div className="am-up am-up--top" aria-hidden>↑</div>
             </div>
@@ -149,13 +154,13 @@ export function AsMadeDrawing({ name, result, items, selected, onSelect }: Props
               <button type="button" className={`am-card am-card--share${selected === shareId ? ' am-card--on' : ''}`} onClick={() => onSelect(shareId)}>
                 <div className="am-kicker">Beside it: no tier, no step</div>
                 <div className="am-name">{share.name}</div>
-                <div className="am-fig">{usd(Number(share.cost))} · {kgs(Number(share.kg))} a piece</div>
+                <div className="am-fig">{fig(share)} a piece</div>
               </button>
             )}
             </div>
           </div>
-          <Stack r={result} path={result.itemId} items={items} selected={selected} onSelect={onSelect} />
-          <p className="am-note">Read from the bottom: what goes into the first step, the first step, each next step above it, the product at the top. Click a step to change it.</p>
+          <Stack r={result} path={result.itemId} total={result} view={view} selected={selected} onSelect={onSelect} />
+          <p className="am-note">Read from the bottom up. Click a step to see and change what it uses.</p>
         </div>
       </div>
     </div>
@@ -177,8 +182,8 @@ const CSS = `
 .am-frame-label{position:absolute;top:4px;left:10px;font-size:11px;font-weight:600;color:${TIER_COLOURS.machine_line.ink}}
 .am-pill{display:inline-block;border:1px solid;border-radius:4px;padding:0 5px;font-size:9px;letter-spacing:.05em;text-transform:uppercase;font-weight:600;margin-right:4px}
 /* Every row is three columns, the step in the middle, so the steps stand one above the other and the arrows meet. */
-.am-row{display:grid;grid-template-columns:1fr 236px 1fr;align-items:center;gap:14px}
-.am-row--top{grid-template-columns:1fr 300px 1fr}
+.am-row{display:grid;grid-template-columns:1fr 190px 1fr;align-items:center;gap:14px}
+.am-row--top{grid-template-columns:1fr 260px 1fr}
 .am-left{justify-self:end}
 .am-right{justify-self:start}
 .am-loose-row{display:flex;justify-content:center}
@@ -193,14 +198,11 @@ const CSS = `
 .am-name{font-size:14px;font-weight:600;margin:2px 0}
 .am-fig{font-family:var(--ds-mono,ui-monospace,monospace);font-size:11px}
 .am-fig--big{font-size:13px;font-weight:600}
-.am-rate{font-size:11px;margin:2px 0 4px;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,.45)}
+.am-sub{font-size:11px;opacity:.8;margin:0 0 2px}
+.am-share{opacity:.7}
 .am-fig--run{opacity:.8}
 .am-up{font-size:16px;line-height:16px;color:var(--ds-text-2,#666)}
 .am-ins,.am-branches{display:flex;flex-direction:column;gap:4px;position:relative}
-.am-into{position:absolute;left:-12px;top:50%;transform:translateY(-50%);color:var(--ds-text-2,#666)}
-.am-chip{display:flex;flex-direction:column;gap:1px;border:1.5px solid;border-radius:6px;padding:4px 8px;width:220px;box-sizing:border-box}
-.am-chip-kicker{font-size:9px;letter-spacing:.05em;text-transform:uppercase;opacity:.75}
-.am-chip-fig{font-family:var(--ds-mono,ui-monospace,monospace);font-size:10px;opacity:.85}
 .am-branch{display:flex;align-items:center;gap:6px;border:1.5px solid ${TIER_COLOURS.subprocess.border};border-radius:10px;padding:24px 8px 8px;position:relative;background:rgba(245,201,113,.14)}
 .am-branch-label{position:absolute;top:4px;left:8px;font-size:11px;font-weight:600;color:${TIER_COLOURS.subprocess.ink}}
 .am-branch-arrow{font-size:18px;color:var(--ds-text-2,#666)}

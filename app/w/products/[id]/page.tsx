@@ -1,20 +1,23 @@
 'use client'
 
-// A product (stage D): "What does one X cost and emit, and why?" The answer first, then the model: As made (the
-// existing canvas, positions kept, an editor beside it), Drivers (every quantity), Results, Recipe (pieces and
-// purchases), History (every saved version). Edits collect in a draft shown before and after; nothing saves until
-// Save; Enter never saves.
+// A product (stage D): "What does one X cost and emit, and why?" The answer first, then the model: As made (the steps
+// bottom up; click one and its panel shows what it uses, each with its working, all changeable), Inventory (every input
+// by step, as the education V1 had it), Results, Recipe (pieces and purchases), History (every saved version). Edits
+// collect in a draft shown before and after; nothing saves until Save; Enter never saves.
 
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Segmented, Tabs } from '@/components/lcapix/ds'
 import { AsMadeDrawing } from '@/components/lcapix/workspace/as-made-drawing'
+import { ProductStepPanel } from '@/components/lcapix/workspace/product-step-panel'
+import { ProductInventory } from '@/components/lcapix/workspace/product-inventory'
+import { stepEntries } from '@/lib/workspace/step-tree'
 import { Field, Num, Pad, Panel, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { oneUnit, stepName } from '@/lib/ui/format'
 import { CARBON_METHOD, IMPACTS } from '@/lib/model/impacts'
 
-type Tab = 'made' | 'drivers' | 'results' | 'recipe' | 'history'
+type Tab = 'made' | 'inventory' | 'results' | 'recipe' | 'history'
 
 export default function ProductPage() {
   const { id } = useParams<{ id: string }>()
@@ -22,6 +25,8 @@ export default function ProductPage() {
   const [tab, setTab] = useState<Tab>('made')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  // The open step, shared by As made and Inventory (a step name in Inventory opens its panel on As made).
+  const [selected, setSelected] = useState<string | null>(null)
   // Every change says which revision it was made from; one made from an older revision is refused (another tab saved first).
   const act = async (path: string, body: Record<string, unknown>) => {
     setBusy(true)
@@ -30,6 +35,15 @@ export default function ProductPage() {
   const edit = (action: string, args: Record<string, unknown>) => act('/edit', { action, args })
   // The browser tab names the product (UI-2).
   useEffect(() => { if (data?.product?.name) document.title = `${data.product.name} · LCAPIX` }, [data?.product?.name])
+  // ?step=<operation id> opens that step's panel (the plant map's "Steps done here" links to it).
+  const ready = !!data
+  useEffect(() => {
+    if (!ready) return
+    const want = new URLSearchParams(window.location.search).get('step')
+    const hit = want ? stepEntries(data.answer.draft ?? data.answer.saved).find((e) => e.op.operationId === want) : null
+    if (hit) { setTab('made'); setSelected(hit.key) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready])
   if (!data) return <Pad><Problem error={error} /></Pad>
   const { saved, draft } = data.answer
   const shown = draft ?? saved
@@ -90,11 +104,11 @@ export default function ProductPage() {
           </div>
         )}
         <Tabs<Tab> label="Product views" selected={tab} onSelect={setTab} tabs={[
-          { id: 'made', label: 'As made' }, { id: 'drivers', label: 'Drivers' }, { id: 'results', label: 'Results' }, { id: 'recipe', label: 'Recipe' }, { id: 'history', label: 'History', badge: data.versions.length },
+          { id: 'made', label: 'As made' }, { id: 'inventory', label: 'Inventory' }, { id: 'results', label: 'Results' }, { id: 'recipe', label: 'Recipe' }, { id: 'history', label: 'History', badge: data.versions.length },
         ]} />
         <div style={{ marginTop: 16 }}>
-          {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} act={act} onMoved={(nodeId, pos) => ws.post(`/products/${id}/positions`, { nodeId, ...pos }).catch((e) => setError(e.message))} />}
-          {tab === 'drivers' && <Drivers shown={shown} per={per} busy={busy} edit={edit} />}
+          {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} act={act} selected={selected} setSelected={setSelected} />}
+          {tab === 'inventory' && <ProductInventory result={shown} lines={new Map(operationsOf(data.model, data.recipeId).flatMap((o) => o.inputs).map((i: any) => [i.id, i]))} per={data.product.name} busy={busy} edit={edit} onOpenStep={(key) => { setSelected(key); setTab('made') }} />}
           {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} reload={reload} setError={setError} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} /></>}
           {tab === 'recipe' && <Recipe ex={data.explosion} name={data.product.name} notes={data.product.notes ?? []} />}
           {tab === 'history' && <Panel><Table head={['Version', 'Saved', `Cost per ${per}`, `kg CO2e per ${per}`, 'What changed']} rows={[...data.versions].reverse().map((v: any) => [
@@ -117,8 +131,7 @@ function operationsOf(model: any, recipeId: string) {
   return [...own, ...rest] as any[]
 }
 
-function AsMade({ data, shown, busy, edit, act, onMoved }: { data: any; shown: any; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void; act: (path: string, body: Record<string, unknown>) => void; onMoved: (id: string, pos: { x: number; y: number }) => void }) {
-  const [selected, setSelected] = useState<string | null>(null)
+function AsMade({ data, shown, busy, edit, act, selected, setSelected }: { data: any; shown: any; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void; act: (path: string, body: Record<string, unknown>) => void; selected: string | null; setSelected: (id: string | null) => void }) {
   const [newOp, setNewOp] = useState({ name: '', seq: '', group: '' })
   const [grouping, setGrouping] = useState<{ ids: string[]; name: string }>({ ids: [], name: '' })
   const ops = operationsOf(data.model, data.recipeId)
@@ -135,11 +148,11 @@ function AsMade({ data, shown, busy, edit, act, onMoved }: { data: any; shown: a
         {/* F9: bottom up, as made (the first step at the bottom, the product at the top, the site's share beside it). */}
         <AsMadeDrawing key={canvasKey} name={data.product.name} result={shown} items={data.model.items} selected={selected} onSelect={setSelected} />
       </div>
-      <aside className="ds-card ds-card-pad" style={{ alignSelf: 'start' }}>
+      <aside className={op && !shareOp ? 'ds-card' : 'ds-card ds-card-pad'} style={{ alignSelf: 'start', overflow: 'hidden' }}>
         {shareOp ? (
           <SharePanel op={shareOp} onClose={() => setSelected(null)} />
         ) : op ? (
-          <OperationEditor key={op.id} op={op} ops={ops} places={data.places ?? []} library={data.library} result={findOperation(shown, op.id)} productName={madeBy(data.model, op.id) ?? data.product.name} busy={busy} edit={edit} />
+          <ProductStepPanel key={`${op.id}:${data.product.revision ?? 0}`} entry={stepEntries(shown).find((e) => e.key === selected) ?? null} op={op} ops={ops} places={data.places ?? []} library={data.library} per={madeBy(data.model, op.id) ?? data.product.name} busy={busy} edit={edit} onClose={() => setSelected(null)} />
         ) : (
           <>
             <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>Add an operation</h3>
@@ -166,7 +179,7 @@ function AsMade({ data, shown, busy, edit, act, onMoved }: { data: any; shown: a
                 <Button size="small" busy={busy} disabled={madeAt === (data.madeAt?.id ?? '') || data.product.draft.length > 0} onClick={() => act('/made-at', { placeId: madeAt || null })}>Save where it is made</Button>
               </div>
             )}
-            <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>Click an operation on the canvas to change it and add what it uses from the Library. Drag cards to arrange them; their places are kept.</p>
+            <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>Click a step to see what it uses and change it.</p>
             {ops.length > 1 && (
               <>
                 <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>Group operations into a made part</h3>
@@ -199,15 +212,6 @@ function madeBy(model: any, opId: string): string | null {
   return name && r.unit && !['piece', 'pieces', 'pc', 'pcs', 'ea', 'each', 'unit', 'units'].includes(String(r.unit).toLowerCase()) ? `${r.unit} of ${name}` : name
 }
 
-/** An operation's result anywhere in the product, a made part's included. */
-function findOperation(res: any, id: string): any {
-  for (const o of res.operations) {
-    if (o.operationId === id) return o
-    for (const i of o.inputs) if (i.made) { const f = findOperation(i.made, id); if (f) return f }
-  }
-  return null
-}
-
 /** A place by its path on the map, the site left out: "Filter line › Machining". */
 const placeWords = (x: { name: string; path: string[] }) => [...x.path].reverse().slice(1).concat(x.name).join(' › ')
 
@@ -232,153 +236,10 @@ function SharePanel({ op, onClose }: { op: any; onClose: () => void }) {
 
 /** Money in cents; four places only for an amount under a dollar a piece (LANG-4). */
 const cents = (v: unknown) => (v != null && Math.abs(Number(v)) < 1 ? 4 : 2)
-/** Inputs with nothing counted anywhere inside a result, its made parts' included (TR-2). */
-const uncountedIn = (res: any): number => res.notCounted.length + res.operations.reduce((n: number, o: any) => n + o.inputs.reduce((m: number, i: any) => m + (i.made ? uncountedIn(i.made) : 0), 0), 0)
 
 /** One date format on every screen (LANG-4): 1 Dec 2026, 17:04. */
 const when = (iso: string) => { const d = new Date(iso); return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` }
 
-/** A source in words, its record behind the link when it has one (LANG-1). */
-function SourceLink({ s }: { s: any }) {
-  if (!s) return null
-  return s.url ? <a className="ds-link" href={s.url} title="Open the record this was read from">{s.label}</a> : <>{s.label}</>
-}
-
-function OperationEditor({ op, ops, places, library, result, productName, busy, edit }: { op: any; ops: any[]; places: any[]; library: any[]; result: any; productName: string; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void }) {
-  const [name, setName] = useState(op.name)
-  const [seq, setSeq] = useState(String(op.seq))
-  const [add, setAdd] = useState({ itemId: '', quantity: '', unit: '' })
-  // R5a: a transport leg: a tonne-km dataset carrying one of the recipe's parts a distance.
-  const [leg, setLeg] = useState({ itemId: '', carries: '', km: '' })
-  const trucks = library.filter((l: any) => /^(t\*?-?km|tkm|tonne[-*]?km)$/i.test(String(l.unit ?? '')))
-  const parts = [...new Map(ops.flatMap((o: any) => o.inputs).filter((i: any) => i.kind === 'component' && !i.leg).map((i: any) => [i.itemId, i])).values()] as any[]
-  const [qty, setQty] = useState<Record<string, string>>({})
-  const byInput = new Map((result?.inputs ?? []).map((i: any) => [i.inputId, i]))
-  // R2: the step's time at its place (one per step), per one made; and what the place gives it along that time.
-  const timeIn = op.inputs.find((i: any) => i.kind === 'time')
-  const timeNow: any = timeIn ? byInput.get(timeIn.id) : null
-  const [time, setTime] = useState({ quantity: timeNow?.quantity ?? '', unit: timeIn?.unit ?? 'min' })
-  const fromPlace = (result?.inputs ?? []).filter((i: any) => i.fromPlace || i.kind === 'rate' || String(i.inputId).endsWith('@time'))
-  return (
-    <div data-testid="operation-editor">
-      <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>{op.seq} {op.name}</h3>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-        <Field label="Step" value={seq} onChange={setSeq} width={60} />
-        <Field label="Name" value={name} onChange={setName} width={170} />
-        <Button size="small" busy={busy} disabled={name === op.name && seq === String(op.seq)} onClick={() => edit('updateOperation', { operationId: op.id, patch: { name, seq: Number(seq) } })}>Change</Button>
-      </div>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 10 }} data-testid="step-place">
-        <label className="ds-field"><span className="ds-field-label">At (a place on the map)</span>
-          <select className="ds-input" style={{ width: 200 }} value={op.workCentre ?? ''} onChange={(e) => edit('updateOperation', { operationId: op.id, patch: { workCentre: e.target.value } })}>
-            <option value="">no place on the map</option>
-            {op.workCentre && !places.some((x) => x.name === op.workCentre) ? <option value={op.workCentre}>{op.workCentre}</option> : null}
-            {places.map((x) => <option key={x.id} value={x.name}>{placeWords(x)}</option>)}
-          </select></label>
-      </div>
-      <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 8 }} data-testid="step-time">
-        <Field label="Time at this step" value={time.quantity} onChange={(v) => setTime({ ...time, quantity: v })} width={80} placeholder="not known" />
-        <select className="ds-input" style={{ width: 70 }} value={time.unit} onChange={(e) => setTime({ ...time, unit: e.target.value })} aria-label="Unit of time">
-          {['min', 'h', 's'].map((u) => <option key={u} value={u}>{u}</option>)}
-        </select>
-        <span style={{ fontSize: 12, alignSelf: 'center' }}>per {productName}</span>
-        <Button size="small" busy={busy} disabled={time.quantity === (timeNow?.quantity ?? '') && time.unit === (timeIn?.unit ?? 'min')} onClick={() => edit('setStepTime', { operationId: op.id, quantity: time.quantity, unit: time.unit, perOne: true })}>Set</Button>
-      </div>
-      {fromPlace.length > 0 && (
-        <div style={{ marginTop: 8 }} data-testid="from-place">
-          <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 2px' }}>What {result?.place?.name ?? 'its place'} gives it (set on the plant map)</p>
-          {fromPlace.map((i: any) => (
-            <div key={i.inputId} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13, borderTop: '1px solid var(--ds-border-subtle)', padding: '4px 0' }}>
-              <span>{i.label}{i.quantity != null ? ` (${Number(i.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 })} ${i.unit})` : ''}{i.notCounted?.length ? <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-rust, #a0522d)' }}>{i.notCounted.join('; ')}</span> : null}</span>
-              <span><Num v={i.cost} unit="$" dp={4} trace={i.trace} />{i.kind === 'rate' ? '' : <>, <Num v={i.kg} dp={3} trace={i.trace} /> kg</>}</span>
-            </div>
-          ))}
-        </div>
-      )}
-      <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '10px 0 4px' }}>Uses ({result ? <><Num v={result.cost} unit="$" dp={4} />, <Num v={result.kg} unit="kg CO2e" dp={3} /></> : 'not evaluated'})</p>
-      {op.inputs.filter((i: any) => i.kind !== 'time').map((i: any) => {
-        const r: any = byInput.get(i.id)
-        return (
-          <div key={i.id} style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '6px 0', fontSize: 13 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-              <span>{i.label}</span>
-              <span><Num v={r?.kg} dp={3} trace={r?.trace} /> kg</span>
-            </div>
-            {/* LANG-6: each quantity per one product, in its own unit; the record's per-batch figure is in its source. */}
-            <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 4 }}>
-              {i.leg ? (
-                <span style={{ fontSize: 12, alignSelf: 'center' }} data-testid="leg-line">
-                  {r?.quantity != null ? `${Number(r.quantity).toLocaleString('en-US', { maximumFractionDigits: 8 })} t*km per ${productName}` : 'tonne-km not worked out yet'}: carries {parts.find((x: any) => x.itemId === i.leg.carries)?.label ?? i.leg.carries} {Number(i.leg.distanceKm).toLocaleString('en-US')} km
-                </span>
-              ) : (
-                <>
-                  <Field value={qty[i.id] ?? (r?.quantity ?? '')} onChange={(v) => setQty({ ...qty, [i.id]: v })} width={80} placeholder="not known" />
-                  <span style={{ fontSize: 12, alignSelf: 'center' }}>{i.unit} per {productName}</span>
-                  <Button size="small" busy={busy} disabled={qty[i.id] == null || qty[i.id] === (r?.quantity ?? '')} onClick={() => edit('setQuantity', { inputId: i.id, quantity: qty[i.id], perOne: true })}>Set</Button>
-                </>
-              )}
-              <select className="ds-input" style={{ width: 110 }} value="" onChange={(e) => e.target.value && edit('moveInput', { inputId: i.id, operationId: e.target.value })}>
-                <option value="">Move to...</option>
-                {ops.filter((o) => o.id !== op.id).map((o) => <option key={o.id} value={o.id}>{o.seq} {o.name}</option>)}
-              </select>
-              <Button size="small" variant="danger-quiet" busy={busy} onClick={() => edit('removeInput', { inputId: i.id })}>Remove</Button>
-            </div>
-            {r?.notCounted?.length ? <p style={{ fontSize: 12, color: 'var(--ds-rust, #a0522d)', margin: '2px 0 0' }}>{r.notCounted.join('; ')}</p> : null}
-          </div>
-        )
-      })}
-      <h4 style={{ margin: '12px 0 6px', fontSize: 13 }}>Add from the Library</h4>
-      <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-        <select className="ds-input" aria-label="Library item" style={{ width: 170 }} value={add.itemId} onChange={(e) => { const it = library.find((l) => l.id === e.target.value); setAdd({ ...add, itemId: e.target.value, unit: it?.unit ?? add.unit }) }}>
-          <option value="">Choose an item</option>
-          {library.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-        </select>
-        <Field label="How much" value={add.quantity} onChange={(v) => setAdd({ ...add, quantity: v })} width={70} placeholder="qty" />
-        <Field label="Unit" value={add.unit} onChange={(v) => setAdd({ ...add, unit: v })} width={60} placeholder="unit" />
-        <Button size="small" busy={busy} disabled={!add.itemId || !add.unit} onClick={() => { edit('addFromLibrary', { itemId: add.itemId, operationId: op.id, quantity: add.quantity, unit: add.unit }); setAdd({ itemId: '', quantity: '', unit: '' }) }}>Add</Button>
-      </div>
-      <h4 style={{ margin: '12px 0 6px', fontSize: 13 }}>Add a transport leg</h4>
-      <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', flexWrap: 'wrap' }} data-testid="add-leg">
-        <select className="ds-input" aria-label="Transport dataset" style={{ width: 200 }} value={leg.itemId} onChange={(e) => setLeg({ ...leg, itemId: e.target.value })}>
-          <option value="">{trucks.length ? 'Choose a transport (per t*km)' : 'No transport in the Library yet'}</option>
-          {trucks.map((l: any) => <option key={l.id} value={l.id}>{l.name}</option>)}
-        </select>
-        <select className="ds-input" aria-label="The part it carries" style={{ width: 170 }} value={leg.carries} onChange={(e) => setLeg({ ...leg, carries: e.target.value })}>
-          <option value="">The part it carries</option>
-          {parts.map((i: any) => <option key={i.itemId} value={i.itemId}>{i.label}</option>)}
-        </select>
-        <Field label="km" value={leg.km} onChange={(v) => setLeg({ ...leg, km: v })} width={70} placeholder="800" />
-        <Button size="small" busy={busy} disabled={!leg.itemId || !leg.carries || !leg.km.trim()} disabledReason={!trucks.length ? 'Add a transport dataset (per t*km) to the Library first, from the catalogue' : undefined}
-          onClick={() => { edit('addLeg', { itemId: leg.itemId, operationId: op.id, carries: leg.carries, distanceKm: leg.km.trim() }); setLeg({ itemId: '', carries: '', km: '' }) }}>Add leg</Button>
-      </div>
-      <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '4px 0 0' }}>Its tonne-km are worked from the part's kg per {productName} times the km, never typed.</p>
-      <div style={{ marginTop: 16 }}>
-        <Button size="small" variant="danger-quiet" busy={busy} onClick={() => edit('removeOperation', { operationId: op.id })}>Remove this operation</Button>
-      </div>
-    </div>
-  )
-}
-
-function Drivers({ shown, per, busy, edit }: { shown: any; per: string; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void }) {
-  const [qty, setQty] = useState<Record<string, string>>({})
-  const rows = shown.operations.flatMap((o: any) => o.inputs.map((i: any) => ({ op: stepName(o), ...i })))
-  return (
-    <Panel>
-    <Table
-      head={['Operation', 'Input', `Quantity per ${per}`, '', 'Cost', 'kg CO2e', 'Price from', 'Factor from']}
-      rows={rows.map((i: any) => [
-        i.op, i.label,
-        <span key="q" style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><Field value={qty[i.inputId] ?? (i.quantity ?? '')} onChange={(v) => setQty({ ...qty, [i.inputId]: v })} width={80} placeholder="not known" /> {i.unit}</span>,
-        <Button key="s" size="small" busy={busy} disabled={qty[i.inputId] == null || qty[i.inputId] === (i.quantity ?? '')} onClick={() => edit('setQuantity', { inputId: i.inputId, quantity: qty[i.inputId], perOne: true })}>Set</Button>,
-        <Num key="c" v={i.cost} unit="$" dp={cents(i.cost)} trace={i.trace} />,
-        // A made part whose own inputs are not counted shows that, never a 0 (TR-2).
-        i.made && uncountedIn(i.made) && Number(i.kg ?? 0) === 0 ? <span key="k" style={{ color: 'var(--ds-text-2)' }}>not counted ({uncountedIn(i.made)} input{uncountedIn(i.made) === 1 ? '' : 's'})</span> : <Num key="k" v={i.kg} dp={4} trace={i.trace} />,
-        i.price?.source ? <SourceLink key="p" s={i.price.source} /> : <span key="p" style={{ color: 'var(--ds-text-3)' }}>{i.notCounted?.join('; ') || 'none'}</span>, i.factor ? <span key="f"><SourceLink s={i.factor.source} /> ({i.factor.rule})</span> : <span key="f" style={{ color: 'var(--ds-text-3)' }}>none</span>,
-      ])}
-      empty="No inputs yet: add operations and what they use on As made."
-    />
-    </Panel>
-  )
-}
 
 function Hotspots({ h }: { h: any }) {
   const [by, setBy] = useState<'bySteps' | 'byItems' | 'byCentres'>('byItems')
