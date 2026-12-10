@@ -1,13 +1,19 @@
 import { LegalShell } from '../legal-layout'
+import { LEGAL_UPDATED } from '../facts'
 
 export const metadata = { title: 'Terms of service: LCAPIX' }
+
+// R6.12 changed only section 4, whose description of deletion was not what the product does (there is no
+// cancellation; a company's owner deletes it, at once). The rest are commitments only Shreya can set, open before
+// launch: the 99.9% uptime aim and 7 days' notice of maintenance (section 1), the Free, Pro and Enterprise plans
+// (section 3; none is billed today), the liability cap (section 5) and 30 days' notice of changes (section 6).
 
 export default function TermsPage() {
   return (
     <LegalShell
       eyebrow="TERMS"
       title="Terms of service"
-      effective="January 1, 2026"
+      effective={LEGAL_UPDATED}
     >
       <p>
         These terms govern your use of the LCAPIX platform. By signing up, you
@@ -40,8 +46,10 @@ export default function TermsPage() {
       <p>
         Your data is your data. We hold a license to process it solely to
         provide the service. We do not train models on customer data. We do
-        not sell it. Cancel and you can export everything; 90 days after
-        cancellation we delete it.
+        not sell it. A company&apos;s owner can export everything it holds,
+        and delete it, at any time from its People page; deleting removes its
+        records from the service at once, and copies in the database&apos;s
+        backups age out after them.
       </p>
 
       <h2>5. Liability</h2>

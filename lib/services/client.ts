@@ -14,6 +14,15 @@
 
 export const DEFAULT_SERVICES_URL = 'http://127.0.0.1:8765'
 
+/**
+ * The services' shared secret (R6.12): on a server of their own they answer only requests that carry it
+ * (lcapix-services/serve.py, LCAPIX_SERVICES_TOKEN on both sides). Unset (the services on this machine), none is sent.
+ */
+export function servicesHeaders(contentType: string, env: Record<string, string | undefined> = process.env): Record<string, string> {
+  const token = env.LCAPIX_SERVICES_TOKEN?.trim()
+  return token ? { 'content-type': contentType, authorization: `Bearer ${token}` } : { 'content-type': contentType }
+}
+
 export function servicesUrl(): string {
   return (process.env.LCAPIX_SERVICES_URL || DEFAULT_SERVICES_URL).replace(/\/+$/, '')
 }
@@ -44,7 +53,7 @@ async function call<T>(path: string, body: BodyInit, contentType: string, timeou
   try {
     res = await fetch(`${url}${path}`, {
       method: 'POST',
-      headers: { 'content-type': contentType },
+      headers: servicesHeaders(contentType),
       body,
       signal: AbortSignal.timeout(timeoutMs),
     })

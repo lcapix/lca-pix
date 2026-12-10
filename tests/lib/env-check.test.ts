@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { checkSettings } from '../../scripts/ops/env-check.mjs';
 
 // scripts/ops/env-check.mjs (doc 15 R6.9): the deploy checklist's reading of the production settings.
+const KEY = Buffer.alloc(32, 7).toString('base64'); // a fixed placeholder, never a real key
 const GOOD = {
   JWT_SECRET: 'x'.repeat(88),
   NEXT_PUBLIC_APP_URL: 'https://app.example.test',
   RESEND_API_KEY: 're_placeholder',
   MAIL_FROM: 'LCAPIX <no-reply@example.test>',
+  DATABASE_URL: 'postgresql://lcapix_app:placeholder@db.example.test/lcapix?sslmode=require',
+  LCAPIX_SECRET_KEYS: `k1:${KEY}`,
+  ERROR_WEBHOOK_URL: 'https://hooks.example.test/lcapix',
 };
 const failing = (env: Record<string, string>) => checkSettings(env).filter((r: any) => !r.ok).map((r: any) => r.what);
 
@@ -34,5 +38,30 @@ describe('env-check', () => {
       expect(failing({ ...GOOD, NEXT_PUBLIC_APP_URL: bad }), bad).toEqual([expect.stringMatching(/^NEXT_PUBLIC_APP_URL/)]);
     }
     expect(failing({ ...GOOD, JWT_SECRET: 'short' })).toEqual([expect.stringMatching(/^JWT_SECRET/)]);
+  });
+
+  it('R6.12: the database connects as lcapix_app, not the owner; the rate store is not memory', () => {
+    expect(failing({ ...GOOD, DATABASE_URL: 'postgresql://neondb_owner:placeholder@db.example.test/lcapix' })).toEqual([expect.stringMatching(/^DATABASE_URL \(or DATABASE_USER\) connects as lcapix_app/)]);
+    const { DATABASE_URL: _drop, ...noUrl } = GOOD;
+    expect(failing({ ...noUrl, DATABASE_USER: 'lcapix_app' })).toEqual([]);
+    expect(failing({ ...noUrl, DATABASE_USER: 'postgres' })).toHaveLength(1);
+    expect(failing({ ...GOOD, RATE_LIMIT_STORE: 'memory' })).toEqual([expect.stringMatching(/^RATE_LIMIT_STORE/)]);
+  });
+
+  it('R6.12: the secret keys parse as the app reads them; the error webhook is https', () => {
+    for (const bad of ['', 'k1', `k1:${Buffer.alloc(16).toString('base64')}`, `k1:${KEY},k1:${KEY}`, `bad id:${KEY}`]) {
+      expect(failing({ ...GOOD, LCAPIX_SECRET_KEYS: bad }), bad).toEqual([expect.stringMatching(/^LCAPIX_SECRET_KEYS/)]);
+    }
+    expect(failing({ ...GOOD, LCAPIX_SECRET_KEYS: `new:${KEY},old:${KEY}` })).toEqual([]);
+    expect(failing({ ...GOOD, ERROR_WEBHOOK_URL: '' })).toEqual([expect.stringMatching(/^ERROR_WEBHOOK_URL/)]);
+    expect(failing({ ...GOOD, ERROR_WEBHOOK_URL: 'http://hooks.example.test/x' })).toHaveLength(1);
+  });
+
+  it('R6.12: the services off this machine need https (or a private .internal name) and the shared token', () => {
+    expect(failing({ ...GOOD, LCAPIX_SERVICES_URL: 'http://127.0.0.1:8765' })).toEqual([]);
+    expect(failing({ ...GOOD, LCAPIX_SERVICES_URL: 'https://models.example.test' })).toEqual([expect.stringMatching(/^LCAPIX_SERVICES_TOKEN/)]);
+    expect(failing({ ...GOOD, LCAPIX_SERVICES_URL: 'http://models.example.test', LCAPIX_SERVICES_TOKEN: 't'.repeat(40) })).toEqual([expect.stringMatching(/^LCAPIX_SERVICES_URL off this machine/)]);
+    expect(failing({ ...GOOD, LCAPIX_SERVICES_URL: 'http://models.railway.internal:8765', LCAPIX_SERVICES_TOKEN: 't'.repeat(40) })).toEqual([]);
+    expect(failing({ ...GOOD, LCAPIX_COMPANY_FILES_MAX_MB: '0' })).toHaveLength(1);
   });
 });

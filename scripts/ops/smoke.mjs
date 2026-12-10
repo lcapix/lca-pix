@@ -3,8 +3,9 @@
  * The smoke test for a live address (DEPLOY_RUNBOOK.md part A.3, run at B.8).
  * Through the public routes only, as a person would:
  *
- *   1. /api/health answers, and the security headers are there
- *      (scripts/security/check-headers.mjs);
+ *   1. /api/health answers, row-level security binds the app's database
+ *      connection (it connects as lcapix_app: doc 15 R6.12, gap 2), and the
+ *      security headers are there (scripts/security/check-headers.mjs);
  *   2. two throwaway accounts sign up, confirm from the emailed link (read
  *      from the local outbox, MAIL_OUTBOX_DIR; scripts/ops/outbox.mjs), and
  *      each sets up its books;
@@ -66,11 +67,12 @@ const expectStatus = (r, status, what) => {
 }
 
 // 1. Health and headers.
-expectStatus(await call('GET', '/api/health'), 200, 'health')
+const health = expectStatus(await call('GET', '/api/health'), 200, 'health')
+if (health.body?.rls !== true) fail('health: row-level security does not bind the app\'s database connection (it must connect as lcapix_app, not the owner)')
 const headers = spawnSync(process.execPath, [path.join(HERE, '..', 'security', 'check-headers.mjs'), BASE], { encoding: 'utf8' })
 process.stdout.write(headers.stdout)
 if (headers.status !== 0) fail('security headers (above)')
-step('health and security headers pass')
+step('health, row-level security and security headers pass')
 
 // 2. Two throwaway accounts, each with its books.
 const tag = `${Date.now().toString(36)}${randomBytes(2).toString('hex')}`

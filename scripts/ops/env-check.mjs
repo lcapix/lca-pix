@@ -40,6 +40,60 @@ export function checkSettings(env) {
   } else {
     check(!set(env, 'SAP_ORG_ID') && !set(env, 'SAP_API_KEY') && !set(env, 'SAP_USER') && !set(env, 'SAP_PASSWORD'), 'SAP: no stray SAP_* settings without SAP_BASE_URL')
   }
+  // Database (R6.12, gap 2): the app connects as lcapix_app, so row-level security binds every company's rows.
+  let dbUser = ''
+  if (set(env, 'DATABASE_URL')) {
+    try {
+      dbUser = decodeURIComponent(new URL(env.DATABASE_URL).username)
+    } catch {}
+  } else {
+    dbUser = (env.DATABASE_USER ?? '').trim()
+  }
+  check(dbUser === 'lcapix_app', 'DATABASE_URL (or DATABASE_USER) connects as lcapix_app, not the owner (as the owner, row-level security is skipped: db/pg/roles/app-role.sql)')
+  check(!set(env, 'RATE_LIMIT_STORE') || env.RATE_LIMIT_STORE.trim() === 'postgres', 'RATE_LIMIT_STORE is unset or postgres (memory counts per server process, so limits multiply with servers)')
+
+  // Sealed secrets (R6.9, R6.11): authenticator-app secrets and connector secrets are sealed with these keys.
+  let keysOk = false
+  if (set(env, 'LCAPIX_SECRET_KEYS')) {
+    const ids = new Set()
+    keysOk = env.LCAPIX_SECRET_KEYS.split(',').map((p) => p.trim()).filter(Boolean).every((part) => {
+      const i = part.indexOf(':')
+      const id = i < 0 ? '' : part.slice(0, i)
+      if (!/^[A-Za-z0-9_-]{1,32}$/.test(id) || ids.has(id)) return false
+      ids.add(id)
+      return Buffer.from(part.slice(i + 1), 'base64').length === 32
+    }) && ids.size > 0
+  }
+  check(keysOk, 'LCAPIX_SECRET_KEYS is "id:key" pairs, each key 32 random bytes in base64, ids unique (without it no one can add an authenticator app)')
+
+  // Error monitoring (R6.12): unset, errors stay only in the host's logs.
+  let hookOk = false
+  try {
+    hookOk = new URL((env.ERROR_WEBHOOK_URL ?? '').trim()).protocol === 'https:'
+  } catch {}
+  check(hookOk, 'ERROR_WEBHOOK_URL is an https address that takes a JSON POST (a team chat\'s incoming webhook works), so errors reach a person')
+
+  // The local services (OCR, the local model, embeddings): on another machine they need the shared token.
+  if (set(env, 'LCAPIX_SERVICES_URL')) {
+    let local = false
+    let proto = ''
+    let host = ''
+    try {
+      const u = new URL(env.LCAPIX_SERVICES_URL.trim())
+      host = u.hostname
+      proto = u.protocol
+      local = ['127.0.0.1', 'localhost', '[::1]'].includes(host)
+    } catch {}
+    check(proto === 'http:' || proto === 'https:', 'LCAPIX_SERVICES_URL is an http(s) address')
+    if (!local) {
+      check(proto === 'https:' || host.endsWith('.internal'), 'LCAPIX_SERVICES_URL off this machine is https, or http on the host\'s private network (a name ending .internal)')
+      check(set(env, 'LCAPIX_SERVICES_TOKEN') && env.LCAPIX_SERVICES_TOKEN.trim().length >= 32, 'LCAPIX_SERVICES_TOKEN is set, at least 32 characters, the same value as on the services (serve.py answers nothing else off this machine)')
+    }
+  }
+  if (set(env, 'LCAPIX_COMPANY_FILES_MAX_MB')) {
+    const mb = Number(env.LCAPIX_COMPANY_FILES_MAX_MB)
+    check(Number.isFinite(mb) && mb > 0, 'LCAPIX_COMPANY_FILES_MAX_MB, when set, is a number of megabytes above 0')
+  }
   return out
 }
 
