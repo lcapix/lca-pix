@@ -190,6 +190,13 @@ export function assetRoles(headers: string[]): Record<string, Proposal<string>> 
     ['method', /^method$/, 'header names the method'],
     ['convention', /^convention$/, 'header names the convention'],
     ['depreciation', /^(depreciation( deduction| this year| expense| for the year)?|current (year )?depreciation)$/, "header names this year's depreciation"],
+    // Plan item 2: where each machine sits, its power and its maintenance plan, when the list has them (optional).
+    ['place', /^(location|department|cost cent(er|re)|work cent(er|re)|place)$/, 'header names where it sits'],
+    ['power_kw', /^(rated power|connected load|power|rated load)( kw)?$/, 'header names its rated power'],
+    ['load_factor', /^(load factor|average load( factor)?)$/, 'header names its load factor'],
+    ['hours_share', /^(share of (its|the) place s hours|share of hours|hours share)$/, "header names its share of the place's hours"],
+    ['maintenance_plan', /^(maintenance plan|preventive maintenance( plan)?|pm plan|service plan)$/, 'header names its maintenance plan'],
+    ['maintenance_year', /^(planned maintenance|maintenance plan cost|planned maintenance cost)( a year| per year)?$/, 'header names what its maintenance plan costs a year'],
   ])
 }
 
