@@ -13,5 +13,10 @@ docs
 *.md
 *.sql
 *.tar.gz
-scripts
+scripts/**
+# The settings check runs inside the image (Dockerfile).
+!scripts/ops/env-check.mjs
 archive-conflicting-scripts
+# The services build from their own folder (services/Dockerfile); deploy/ holds the server's settings.
+services
+deploy

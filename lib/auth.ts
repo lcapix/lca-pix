@@ -12,10 +12,14 @@ import { isOrgMember } from './org';
 import { sessionTokenFromCookie } from './auth/session-cookie';
 
 // A guessable signing secret turns every account into a forgeable token; the
-// app refuses to start without a real one (tests may inject their own).
+// app refuses to start without a real one (tests may inject their own). `next
+// build` imports this module too, to collect page data, and a build never holds
+// production secrets (R6.13: the image is built without them); the running
+// server evaluates the module afresh, with its own settings, and refuses there.
 const JWT_SECRET = process.env.JWT_SECRET as string;
-if (!JWT_SECRET && process.env.NODE_ENV !== 'test') {
-  throw new Error('JWT_SECRET is not set: configure it in .env.local / Vercel env');
+const BUILDING = process.env.NEXT_PHASE === 'phase-production-build';
+if (!JWT_SECRET && process.env.NODE_ENV !== 'test' && !BUILDING) {
+  throw new Error('JWT_SECRET is not set: set it in the server\'s settings (.env.local in development)');
 }
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 

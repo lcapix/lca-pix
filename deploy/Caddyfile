@@ -1,0 +1,7 @@
+# HTTPS for the domain (a certificate from Let's Encrypt, renewed by Caddy), passed to the app. Caddy ignores
+# X-Forwarded-For from clients (no proxy is trusted by default) and sets it to the caller's address, which is what the
+# rate limits read (lib/rate-limit.ts). No body limit here: the app holds uploads to 40 MB itself (R6.7).
+{$LCAPIX_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}

@@ -35,7 +35,8 @@ import { totpNow } from './totp.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const BASE = process.env.LOAD_BASE ?? 'http://localhost:3130'
-if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE)) throw new Error(`LOAD_BASE must be a local server, not ${BASE}`)
+// Local only, never a live server; https too, for the containers behind Caddy (R6.13 rehearsal).
+if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE)) throw new Error(`LOAD_BASE must be a local server, not ${BASE}`)
 const opt = (k, d) => {
   const a = process.argv.slice(2).find((x) => x.startsWith(`--${k}=`))
   return a ? Number(a.slice(k.length + 3)) : d

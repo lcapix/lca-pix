@@ -32,3 +32,12 @@ describe('/api/health and row-level security', () => {
     expect(r.json).toMatchObject({ status: 'ok', rls: true })
   })
 })
+
+describe('/api/health?live=1 (R6.13)', () => {
+  it('answers 200 without the database, for the container check every 30 s', async () => {
+    const handler = await loadHandler('/api/health', 'GET')
+    const r = await call(handler, 'GET', '/api/health?live=1')
+    expect(r.status).toBe(200)
+    expect(r.json).toEqual({ status: 'live' })
+  })
+})

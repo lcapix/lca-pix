@@ -1,0 +1,3 @@
+# llama-cpp-python 0.3.36, its source release (the one verified 2026-11-16), by every sha256 PyPI publishes for it.
+llama-cpp-python==0.3.36 \
+    --hash=sha256:832db0699007f1be95a7e41ef12e88926b02ba836461e36a36372db2760c1a2e

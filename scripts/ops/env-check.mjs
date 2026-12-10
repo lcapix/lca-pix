@@ -86,7 +86,9 @@ export function checkSettings(env) {
     } catch {}
     check(proto === 'http:' || proto === 'https:', 'LCAPIX_SERVICES_URL is an http(s) address')
     if (!local) {
-      check(proto === 'https:' || host.endsWith('.internal'), 'LCAPIX_SERVICES_URL off this machine is https, or http on the host\'s private network (a name ending .internal)')
+      // A private network's name has no dot (Docker compose's "services", deploy/compose.yaml) or ends .internal.
+      const privateName = host !== '' && (!host.includes('.') || host.endsWith('.internal'))
+      check(proto === 'https:' || privateName, 'LCAPIX_SERVICES_URL off this machine is https, or http on a private network (a name with no dot, as in deploy/compose.yaml, or ending .internal)')
       check(set(env, 'LCAPIX_SERVICES_TOKEN') && env.LCAPIX_SERVICES_TOKEN.trim().length >= 32, 'LCAPIX_SERVICES_TOKEN is set, at least 32 characters, the same value as on the services (serve.py answers nothing else off this machine)')
     }
   }

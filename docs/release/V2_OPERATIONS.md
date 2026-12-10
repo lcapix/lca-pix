@@ -45,11 +45,21 @@ any difference. `--plant` deletes one restored row first, to show the drill fail
 loses data. Local run on the database the DB suite leaves behind: 96 tables, 11,605 rows, every check
 held; backup 0.3 s, restore 0.6 s.
 
-On the database host chosen at R6.13: use its own point-in-time history if it has one, and prove it
-the same way. Restore (or branch) to a moment, take a `pg_dump` of production at that moment with a
-client of the host's Postgres version, restore both locally, and compare with the drill's measure. Run
-it before the first customer and after any change to the schema. The host's history window is how
-long a deleted company's rows survive in backups; the privacy page says copies "age out".
+In production (R6.13, Neon's free plan) there are two layers. Neon's own history covers the last 6
+hours: restore or branch to a moment in it. Behind that, the `backup` container (`deploy/backup.sh`)
+dumps the whole database as the owner with `pg_dump -Fc` once a day into `deploy/backups/` on the server,
+keeps 14 days, and writes the last good time to `backups/last-ok`. The dumps are root's, readable by
+root only, because each holds every company's records: copy one off with sudo. A failed dump shows only
+in `docker compose logs backup`, so read `last-ok` weekly. A deleted company's rows survive in the
+dumps for those 14 days; the privacy page says copies "age out".
+
+Prove a dump by restoring it into a new local database and comparing it with its source:
+`node --env-file=<drill env> scripts/ops/restore-drill.mjs --compare`, with `DATABASE_URL` the source
+(in production, a Neon branch taken at the dump's moment) and `COMPARE_URL` the restore. Rehearsed on
+2026-12-10 with the containers on the Mac: the backup container's first dump (4.5 MB) restored with
+`pg_restore` from the postgres:18 image into a new database, and compared with its source: 142 tables
+and 109,755 rows row for row, schema, migrations, 99 policies and their forcing equal, every entry
+balancing. Run it before the first customer and after any change to the schema.
 
 ## 3. Load
 
@@ -60,6 +70,13 @@ forecast, year-end totals), and reports p50, p95 and p99 per route. It runs agai
 build on a throwaway database only. `--target-p95` and `--max-errors` make it fail when over: **the
 target is the plant's to set.** Local baseline (production build, local Postgres, 20 people for 60 s):
 19,177 reads, no errors, p95 136 ms overall, the forecast slowest at p95 199 ms.
+
+It spreads its people over made-up `x-forwarded-for` addresses, so the per-address limits do not
+throttle it. Caddy (R6.13) discards a client's own `x-forwarded-for` and sends the real one: checked on
+2026-12-10, a sign-in failure sent with a forged address was logged under the real peer. So through
+Caddy the load test stops at the sign-up limit, as any one address should. Run it against the app
+container directly (`127.0.0.1` only): on 2026-12-10, 5 people for 20 s gave 1,267 requests, no
+errors, p95 253 ms, with the app container at 315 MB.
 
 ## 4. Error monitoring
 
@@ -123,6 +140,16 @@ start with a wide host and no token. The app sends the token from `lib/services/
 settings check asks for it whenever `LCAPIX_SERVICES_URL` is off this machine. Checked by hand on
 2026-12-10 on port 8766: no token, or a wrong one, got 401; the right one got 200 on /health and
 /embed; a wide host without a token exited 1.
+
+In production it runs from `services/` (R6.13): the same `serve.py`, the same package versions pinned
+to every sha256 PyPI publishes for them, the models checked against the hub's own record at image
+build. The container gets only its token. Compared with the Mac's copy on 2026-12-10, on the first
+page of two corpus PDFs (`sds/nydot_coating_msds.pdf`, `epd/thyssenkrupp_hot_rolled_steel_coil_epd.pdf`):
+OCR gave the same 137 boxes in the same places, embeddings of 32 of those lines agreed to a cosine of
+0.99996 or more, and the model's two choices were the same. On the CPU in Docker a choice took 10 to
+13 s against 1.5 to 4.7 s on the Mac's GPU; the app waits up to 120 s for one, and a timed-out choice
+leaves that field unproposed. Speed on the server's 2 cores is not yet measured. With all three models
+used, the container held 1.0 GB (the model file is mapped from disk, so the page cache is not counted).
 
 ## 8. The legal pages
 

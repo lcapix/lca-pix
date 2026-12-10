@@ -62,6 +62,9 @@ describe('env-check', () => {
     expect(failing({ ...GOOD, LCAPIX_SERVICES_URL: 'https://models.example.test' })).toEqual([expect.stringMatching(/^LCAPIX_SERVICES_TOKEN/)]);
     expect(failing({ ...GOOD, LCAPIX_SERVICES_URL: 'http://models.example.test', LCAPIX_SERVICES_TOKEN: 't'.repeat(40) })).toEqual([expect.stringMatching(/^LCAPIX_SERVICES_URL off this machine/)]);
     expect(failing({ ...GOOD, LCAPIX_SERVICES_URL: 'http://models.railway.internal:8765', LCAPIX_SERVICES_TOKEN: 't'.repeat(40) })).toEqual([]);
+    // R6.13: deploy/compose.yaml's own private name.
+    expect(failing({ ...GOOD, LCAPIX_SERVICES_URL: 'http://services:8765', LCAPIX_SERVICES_TOKEN: 't'.repeat(40) })).toEqual([]);
+    expect(failing({ ...GOOD, LCAPIX_SERVICES_URL: 'http://services:8765' })).toEqual([expect.stringMatching(/^LCAPIX_SERVICES_TOKEN/)]);
     expect(failing({ ...GOOD, LCAPIX_COMPANY_FILES_MAX_MB: '0' })).toHaveLength(1);
   });
 });

@@ -6,9 +6,12 @@
  *   1. /api/health answers, row-level security binds the app's database
  *      connection (it connects as lcapix_app: doc 15 R6.12, gap 2), and the
  *      security headers are there (scripts/security/check-headers.mjs);
- *   2. two throwaway accounts sign up, confirm from the emailed link (read
- *      from the local outbox, MAIL_OUTBOX_DIR; scripts/ops/outbox.mjs), and
- *      each sets up its books;
+ *   2. two throwaway accounts sign up, confirm from the emailed link, and
+ *      each sets up its books. The link is read from the local outbox
+ *      (MAIL_OUTBOX_DIR; scripts/ops/outbox.mjs), or, on a live address whose
+ *      mail goes out through Resend (R6.13), pasted by the person running it:
+ *      SMOKE_INBOX is an address they read with {n} in it, for example
+ *      you+lcapix-{n}@yourdomain, and smoke asks for each account's link;
  *   3. each enters the Green Button Alliance's published example bill
  *      ($68.27, four charges, the bill-mapping guide's own figures) and reads
  *      its profit and loss for the bill's year;
@@ -16,6 +19,7 @@
  *   5. each exports its organisation, then deletes it.
  *
  *   node scripts/ops/smoke.mjs https://<domain>
+ *   SMOKE_INBOX='you+lcapix-{n}@yourdomain' node scripts/ops/smoke.mjs https://<domain>
  *
  * Exits 1 at the first step that fails, saying which. The two accounts stay
  * (there is no route that deletes an account); their organisations do not.
@@ -23,6 +27,7 @@
  * once an hour.
  */
 import { randomBytes } from 'node:crypto'
+import readline from 'node:readline'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,9 +39,30 @@ if (!/^https?:\/\//.test(BASE)) {
   console.error('Usage: node scripts/ops/smoke.mjs https://<domain>')
   process.exit(2)
 }
-if (!outboxReady()) {
-  console.error('smoke: sign-up confirms by email (R6.5); set MAIL_OUTBOX_DIR to the outbox the server writes to')
+// R6.13: on a live address the emails really go out; the person running smoke pastes each confirmation link.
+const INBOX = (process.env.SMOKE_INBOX ?? '').trim()
+const PASTE = !outboxReady()
+if (PASTE && !/^[^@\s]*\{n\}[^@\s]*@[^@\s]+\.[^@\s]+$/.test(INBOX)) {
+  console.error('smoke: sign-up confirms by email (R6.5). Set MAIL_OUTBOX_DIR to the outbox the server writes to, or, on a live')
+  console.error("address, SMOKE_INBOX to an address you read with {n} in it (for example 'you+lcapix-{n}@yourdomain').")
   process.exit(2)
+}
+// Lines typed or piped in, buffered as they come, so a link pasted early is not lost.
+const pasted = PASTE ? readline.createInterface({ input: process.stdin, terminal: false })[Symbol.asyncIterator]() : null
+async function pastedToken(email) {
+  process.stdout.write(`smoke: paste the confirmation link emailed to ${email}, then Enter: `)
+  const { value, done } = await pasted.next()
+  if (done) fail(`no link was pasted for ${email}`)
+  if (!process.stdin.isTTY) process.stdout.write('\n') // piped in: end the prompt's line, as Enter does in a terminal
+  const text = String(value).trim()
+  let token = null
+  try {
+    token = new URL(text).searchParams.get('token')
+  } catch {
+    token = /^[A-Za-z0-9_-]{20,}$/.test(text) ? text : null
+  }
+  if (!token) fail('that is not the confirmation link (it has ?token= in it)')
+  return token
 }
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const step = (s) => console.log(`smoke: ${s}`)
@@ -77,11 +103,11 @@ step('health, row-level security and security headers pass')
 // 2. Two throwaway accounts, each with its books.
 const tag = `${Date.now().toString(36)}${randomBytes(2).toString('hex')}`
 async function account(n) {
-  const email = `smoke-${tag}-${n}@example.invalid`
+  const email = PASTE ? INBOX.replace('{n}', `${tag}-${n}`) : `smoke-${tag}-${n}@example.invalid`
   const password = randomBytes(18).toString('base64url')
   expectStatus(await call('POST', '/api/auth/signup', { json: { email, password, full_name: `Smoke ${n}` } }), 202, `sign-up ${n}`)
   // R6.5: the account opens from its emailed link, with its password.
-  const confirmed = expectStatus(await call('POST', '/api/auth/verify-email', { json: { token: await confirmationToken(email), password } }), 200, `confirm ${n}`)
+  const confirmed = expectStatus(await call('POST', '/api/auth/verify-email', { json: { token: PASTE ? await pastedToken(email) : await confirmationToken(email), password } }), 200, `confirm ${n}`)
   const token = confirmed.body.token
   // R6.11: the company asks its owner for a second factor before the books open: an authenticator app, by its key.
   const app = expectStatus(await call('POST', '/api/auth/second-factor/app', { token, json: {} }), 200, `start app ${n}`).body
@@ -140,5 +166,6 @@ step('each organisation sees only its own bill and export')
 for (const [who, n] of [[a, 'a'], [b, 'b']]) {
   expectStatus(await call('DELETE', '/api/orgs/current', { token: who.token, json: { confirm_name: who.org.org_name, acknowledge_retention: true, password: who.password } }), 200, `delete organisation ${n}`)
 }
-step(`both organisations deleted (the accounts smoke-${tag}-a and -b stay)`)
+step(`both organisations deleted (the accounts ${PASTE ? INBOX.replace('{n}', `${tag}-a`) : `smoke-${tag}-a`} and -b stay)`)
 console.log('smoke: PASSED')
+process.exit(0)
