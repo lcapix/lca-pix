@@ -1,7 +1,8 @@
 import type React from "react"
 import type { Metadata } from "next"
 import { headers } from "next/headers"
-import { Inter_Tight, IBM_Plex_Mono } from "next/font/google"
+// The fonts are kept in the repo (app/fonts/README.md): a build never calls Google Fonts, whose answers broke builds.
+import localFont from "next/font/local"
 import "./globals.css"
 import "./lcapix.css"
 import "./ds.css"
@@ -14,18 +15,23 @@ import { RouteProgress } from "@/components/global/route-progress"
 import { ScrollProgress } from "@/components/global/scroll-progress"
 import { Toaster } from "@/components/ui/sonner"
 
-const interTight = Inter_Tight({
-  subsets: ["latin"],
+const interTight = localFont({
+  src: [{ path: "./fonts/inter-tight-latin-400-800.woff2", weight: "400 800", style: "normal" }],
+  // The same family name Google's loader gave it: ds.css and lcapix.css also name the fonts directly.
+  declarations: [{ prop: "font-family", value: "'Inter Tight'" }],
   display: "swap",
   variable: "--font-sans",
-  weight: ["400", "500", "600", "700", "800"],
 })
 
-const plexMono = IBM_Plex_Mono({
-  subsets: ["latin"],
+const plexMono = localFont({
+  src: [
+    { path: "./fonts/ibm-plex-mono-latin-400.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/ibm-plex-mono-latin-500.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/ibm-plex-mono-latin-600.woff2", weight: "600", style: "normal" },
+  ],
+  declarations: [{ prop: "font-family", value: "'IBM Plex Mono'" }],
   display: "swap",
   variable: "--font-mono",
-  weight: ["400", "500", "600"],
 })
 
 export const metadata: Metadata = {
