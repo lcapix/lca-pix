@@ -2,10 +2,11 @@
 import { describe, it, expect, vi } from 'vitest'
 import type React from 'react'
 
-vi.mock('next/font/google', () => ({
-  Inter_Tight: () => ({ variable: 'font-sans' }),
-  IBM_Plex_Mono: () => ({ variable: 'font-mono' }),
-}))
+// The fonts are kept in the repo (app/fonts): next/font/local, called once per font, sans first.
+vi.mock('next/font/local', () => {
+  let n = 0
+  return { default: () => ({ variable: n++ % 2 === 0 ? 'font-sans' : 'font-mono' }) }
+})
 vi.mock('@/components/global/command-palette', () => ({ GlobalCommandPalette: () => null }))
 vi.mock('@/components/global/shortcut-help', () => ({ ShortcutHelp: () => null }))
 vi.mock('@/components/global/route-progress', () => ({ RouteProgress: () => null }))
