@@ -436,7 +436,14 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   }
   if (a === 'site' && GET) {
     const site = siteAnswer(ws)
-    if (!site) return ok({ question: 'What does this site cost and emit, and what are we missing?', empty: siteEmpty(ws) })
+    if (!site) {
+      // No bills yet. A company with the year's profit and loss (Odoo's journal, say) still sees where its dollars land
+      // (Shreya, 2026-12-10); with no profit and loss either, Site's empty state stays as it was.
+      const year = ws.period?.year ?? null
+      const books = year != null && ws.site.booksYear && ws.site.booksYear.year === year ? ws.site.booksYear : null
+      const ledger = books && ctx.books?.ledgerFlows ? siteLedger(ws, books, null, await ctx.books.ledgerFlows()) : null
+      return ok({ question: 'What does this site cost and emit, and what are we missing?', empty: siteEmpty(ws), ...(ledger ? { ledger } : {}) })
+    }
     // The ledger: where every dollar of the year's cost of making lands (lib/workspace/ledger.ts), beside the bills' tie.
     const year = Number(ws.site.year ?? site.plant.fiscalYear.value)
     const books = ws.site.booksYear && ws.site.booksYear.year === year ? ws.site.booksYear : null

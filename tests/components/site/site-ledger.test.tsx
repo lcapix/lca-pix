@@ -5,9 +5,14 @@
  * line". The ledger is the pure one (lib/workspace/ledger.ts) on worked small numbers (a test of the screen, not data).
  */
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { SiteLedger } from '@/components/lcapix/site/site-ledger'
 import { siteLedger } from '@/lib/workspace/ledger'
+import SitePage from '@/app/w/site/page'
+
+// The Site page reads /site through useWs; here it is handed the answer a company with a profit and loss and no bills gets.
+const site = vi.hoisted(() => ({ answer: null as any }))
+vi.mock('@/components/lcapix/workspace/ws', async (orig) => ({ ...(await orig<any>()), useWs: () => ({ data: site.answer, error: null }) }))
 
 const line = (ref: string, name: string, amount: string, group: string, placed: string | null, placeId: string | null = null) => ({ ref, name, amount, group: group as any, placed, placeId, place: placeId ? 'M' : null })
 const books = {
@@ -47,5 +52,21 @@ describe('SiteLedger', () => {
   it('shows nothing with no ledger', () => {
     const { container } = render(<SiteLedger l={null} />)
     expect(container.textContent).toBe('')
+  })
+
+  it('on the Site page with no bills, the ledger leads and the bills wait below it; with no ledger, the empty state', () => {
+    const EMPTY = "Drop the site's utility bills (or a DOE ITAC workbook) on Records and post them."
+    site.answer = { question: 'What does this site cost and emit, and what are we missing?', empty: EMPTY, ledger: siteLedger(ws, books, null, flows) }
+    const { unmount } = render(<SitePage />)
+    const head = screen.getByRole('heading', { name: 'Where the $1,000.00 it cost to make things in 2023 went' })
+    const note = screen.getByTestId('site-waits-for-bills')
+    expect(note.textContent).toBe(`Energy and carbon wait for the site's bills. ${EMPTY} Go to Records`)
+    // The headline comes before the bills' note on the page.
+    expect(head.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    unmount()
+    site.answer = { question: 'What does this site cost and emit, and what are we missing?', empty: EMPTY }
+    render(<SitePage />)
+    expect([screen.queryByTestId('site-ledger-landings'), screen.queryByTestId('site-waits-for-bills')]).toEqual([null, null])
+    expect(screen.getByText(EMPTY)).toBeTruthy()
   })
 })

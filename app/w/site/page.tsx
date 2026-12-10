@@ -151,6 +151,18 @@ function Builds({ b }: { b: any }) {
 export default function SitePage() {
   const { data, error } = useWs<any>('/site')
   if (!data) return <Pad><Problem error={error} /></Pad>
+  // No bills: with the year's profit and loss, the ledger leads and the bills wait below it; with neither, the empty state.
+  if (data.empty && data.ledger) return (
+    <>
+      <Question q={data.question} />
+      <div className="v2-body v2-body--one">
+        <div className="v2-col">
+          <SiteLedger l={data.ledger} />
+          <p className="stat-note" data-testid="site-waits-for-bills">Energy and carbon wait for the site&apos;s bills. {data.empty} <Link className="ds-link" href="/w/records">Go to Records</Link></p>
+        </div>
+      </div>
+    </>
+  )
   if (data.empty) return <><Question q={data.question}><span>{data.empty}</span></Question><Pad><Link className="ds-link" href="/w/records">Go to Records</Link></Pad></>
   const e = data.emissions, u = data.perUnit, st = e.status, d = data.demand
   // The header drops any part with no value (SITE-9): no "% of sales" with no sales, no empty products clause.

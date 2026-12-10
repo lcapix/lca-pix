@@ -111,7 +111,27 @@ describe('siteLedger', () => {
     expect([landing(l, 'products'), landing(l, 'notPlaced'), l.notPlaced.lines.map((x) => x.what), l.tied]).toEqual(['64.00', '36.00', ['Bills no product carries'], true])
   })
 
-  it('no figures from the map: no ledger', () => {
+  it('a profit and loss with no bills: no bills pot, and its energy placed in the bills is named as not placed', () => {
+    // No bills: the share run shares the spend alone (rent 50 and staff 150), A 120 and B 80; the steps carry nothing.
+    const l = siteLedger(ws([run({ billsCost: '0.00', carriedCost: '0.00', lines: [{ name: 'A', itemId: 1, reason: null, keyQuantity: '10', keyUnit: 'pieces', cost: '120.00', kg: '0' }, { name: 'B', itemId: 2, reason: null, keyQuantity: '5', keyUnit: 'pieces', cost: '80.00', kg: '0' }] })]),
+      books(), null, flows({ carried: [] }))!
+    expect(l.landings.map((x) => [x.key, x.amount])).toEqual([['products', '440.00'], ['unused', '160.00'], ['materials', '300.00'], ['notPlaced', '100.00']])
+    expect([l.base.from, l.headline, l.tied]).toEqual(['accounts', 'Where the $1,000.00 it cost to make things in 2023 went', true])
+    expect(l.notPlaced.lines).toEqual([{ what: "The profit and loss's energy placed in the bills", amount: '100.00', why: "no bills for 2023 are read, so nothing carries these lines to the products: drop the site's bills on Records", named: true }])
+    expect(l.pots.map((p) => [p.pot, p.in, p.products, p.how])).toEqual([["M's pool", '400.00', '240.00', expect.any(String)], ["The site's rest", '200.00', '200.00', 'the spend placed there ($200.00), shared by machine hours']])
+    expect(l.lines.find((x) => x.name === 'Electricity')!.landsIn).toBe('not placed yet (no bills are read for the year)')
+  })
+
+  it("names a line once where its ref repeats it, and gives a journal's sales (a credit) without the sign", () => {
+    const b = books()
+    const odooish = { ...b, sales: '-2000.00', lines: b.lines.map((x) => (x.name === 'Rent' ? { ...x, ref: 'Rent', placed: null, group: 'notPlaced' as any } : x)) }
+    const l = siteLedger(ws(), odooish, bills, flows())!
+    expect(l.notPlaced.lines.map((x) => [x.what, x.amount])).toEqual([["The site's rest", '-50.00'], ['Rent', '50.00']])
+    expect(l.base.said).toMatch(/ Sales of \$2,000\.00 are not a cost\.$/)
+  })
+
+  it('no figures from the map, or neither a profit and loss nor bills: no ledger', () => {
     expect(siteLedger(ws(), books(), bills, null)).toBeNull()
+    expect(siteLedger(ws(), null, null, flows())).toBeNull()
   })
 })
