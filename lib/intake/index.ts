@@ -27,7 +27,7 @@ import { emptiesSaid, parseOData, readSapDocument, SAP_ENTITIES, sapDocument } f
 import { pactFootprints, readPact } from '@/lib/connectors/pact'
 import { isOdooFormat, isOdooJournal, proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
 import {
-  readBillLog, readItems, readOdooBoms, readOperations, readOrder, readOrders, readAssets, readPartsList, readPayroll, readProduction, readRecommendations, readSpend, readTimeLogs, readWorkCentres,
+  readBillLog, readItems, readOdooBoms, readOperations, readOrder, readOrders, readAssets, readPartsList, readPayroll, readProduction, readPurchases, readRecommendations, readSpend, readTimeLogs, readWorkCentres,
   type Flag, type Line, type Question, type Read,
 } from './read'
 
@@ -238,11 +238,20 @@ function readStandard(kind: string, buf: Buffer, file: string): Read {
   return out
 }
 
-/** EPA e-Manifest JSON (its own schema): waste lines with quantity, unit code and waste codes. */
+/** Litres in one of the manifest's volume units (EPA Table II): gallons, litres, cubic yards, cubic metres. */
+const MANIFEST_LITRES: Record<string, number> = { G: 3.785411784, L: 1, Y: 764.554857984, N: 1000 }
+const MANIFEST_VOLUME: Record<string, string> = { G: 'gallons', L: 'litres', Y: 'cubic_yards', N: 'cubic_metres' }
+
+/**
+ * EPA e-Manifest JSON (its own schema): waste lines with quantity, unit code and waste codes; the tracking number and
+ * the dates it shipped and was received; a manifest whose own handling instructions say SIMULATED (doc 14 D1) is read
+ * as simulated. Mass units count in kg; a line given by volume is totalled in its unit and asks its waste's density
+ * (one question per waste, kept for the company), never a guessed one: until it is given, no kg is counted for it.
+ */
 function readManifest(doc: any, file: string): Read {
-  const out: Read = { lines: [], totals: {}, values: {}, questions: [], flags: [] }
+  const out: Read = { lines: [], totals: {}, values: {}, questions: [], flags: [], notes: [] }
   const toKg: Record<string, number> = { K: 1, M: 1000, P: 0.45359237, T: 907.18474 }
-  const volume: string[] = []
+  const volume = new Map<string, { refs: string[]; said: string[]; what: string }>()
   let kg = 0
   ;(doc.wastes ?? []).forEach((w: any, i: number) => {
     const q = Number(w?.quantity?.quantity)
@@ -251,21 +260,58 @@ function readManifest(doc: any, file: string): Read {
     const n = Number(w.lineNumber ?? i + 1)
     const ref = `${file} wastes[${i}]`
     const code = w?.hazardousWaste?.federalWasteCodes?.[0]?.code
-    out.lines.push({ ref, fields: { line: n, quantity: q, unit, ...(code ? { waste_code: code } : {}) } })
+    const what = String(w?.dotInformation?.printedDotInformation ?? w?.wasteDescription ?? `waste line ${n}`)
+    // The waste a density belongs to: its DOT number, else its first federal waste code, else the line.
+    const waste = String(w?.dotInformation?.idNumber?.code ?? code ?? `line ${n}`)
+    const litres = MANIFEST_LITRES[unit] ? Math.round(q * MANIFEST_LITRES[unit] * 1000) / 1000 : null
+    out.lines.push({ ref, fields: { line: n, quantity: q, unit, ...(code ? { waste_code: code } : {}), description: what.slice(0, 200), ...(litres != null ? { litres, waste } : {}) } })
     if (code) out.values[`line${n}_code`] = code
     out.values[`line${n}_quantity`] = q
     out.values[`line${n}_unit`] = unit
     if (toKg[unit] !== undefined) kg += q * toKg[unit]
-    else volume.push(ref)
+    else if (litres != null) {
+      const v = volume.get(waste) ?? { refs: [], said: [], what }
+      v.refs.push(ref)
+      v.said.push(`${q.toLocaleString('en-US')} ${MANIFEST_VOLUME[unit].replace(/_/g, ' ')}`)
+      volume.set(waste, v)
+      out.totals[MANIFEST_VOLUME[unit]] = (out.totals[MANIFEST_VOLUME[unit]] ?? 0) + q
+    } else out.flags.push({ code: 'unit_unknown', text: `${ref}: unit "${unit || 'none'}" is not one of the manifest's (EPA Table II), so nothing is counted for it` })
   })
   out.totals.kg = Math.round(kg * 1000) / 1000
-  if (volume.length) {
+  for (const [waste, v] of volume) {
     out.questions.push({
-      code: 'density', text: `${volume.length} waste line${volume.length > 1 ? 's are' : ' is'} given by volume (gallons, litres or cubic units): what is the density, to count it in kg?`,
-      covers: volume, proposed: '', reason: 'the manifest states a volume; mass needs the density of that waste',
+      code: `density:${waste}`,
+      text: `${v.what} is given by volume (${v.said.join(', ')}): what is its density, in kg per litre? A safety data sheet states it. Until it is given, no kg is counted for it.`,
+      covers: v.refs, proposed: '', reason: 'the manifest states a volume; its mass needs the density of that waste, which the manifest does not give',
     })
   }
+  if (typeof doc.manifestTrackingNumber === 'string') out.values.tracking_number = doc.manifestTrackingNumber
+  for (const [k, key] of [['shippedDate', 'shipped_date'], ['receivedDate', 'received_date']] as const) {
+    if (/^\d{4}-\d{2}-\d{2}/.test(String(doc[k] ?? ''))) out.values[key] = String(doc[k]).slice(0, 10)
+  }
+  if (/^SIMULATED\b/.test(String(doc?.additionalInfo?.handlingInstructions ?? ''))) out.values.simulated = 'yes'
   return out
+}
+
+/**
+ * A density the person gave for a waste given by volume (its `density:<waste>` answer, kept for the company): that
+ * waste's litres x the density are counted in kg, and the reading says so. An answer that is not a density in kg per
+ * litre (a number above 0 and at most 23, the densest material) counts nothing, and the reading says that plainly.
+ */
+function applyDensities(read: Read, given: Array<{ question: Question; answer: string }>): void {
+  for (const { question, answer } of given) {
+    if (!question.code.startsWith('density:')) continue
+    const waste = question.code.slice('density:'.length)
+    const said = String(answer ?? '').trim()
+    const d = Number(said.replace(/\s*kg\s*(\/|per)\s*l(itre|iter)?$/i, ''))
+    if (!said || !Number.isFinite(d) || d <= 0 || d > 23) {
+      read.flags.push({ code: 'density_not_read', text: `the density given for ${waste} ("${said}") is not a number of kg per litre, so no kg is counted for it` })
+      continue
+    }
+    const litres = read.lines.filter((l) => l.fields.waste === waste && typeof l.fields.litres === 'number').reduce((a, l) => a + Number(l.fields.litres), 0)
+    read.totals.kg = Math.round((read.totals.kg + litres * d) * 1000) / 1000
+    read.notes = [...(read.notes ?? []), `${Math.round(litres * 1000) / 1000} L of ${waste} counted as ${Math.round(litres * d * 1000) / 1000} kg at ${d} kg per litre, the density given`]
+  }
 }
 
 /** The DOE ITAC workbook: one plant's row on ASSESS (its yearly streams) and its rows on RECC. */
@@ -378,6 +424,7 @@ function readTable(t: Table, kind: Kind, roles: Record<string, Proposal<string>>
   if (kind === 'payroll_summary') return readPayroll(t, roles, file)
   if (kind === 'asset_list') return readAssets(t, roles, file)
   if (kind === 'recommendations') return readRecommendations(t, roles, file)
+  if (kind === 'purchases') return readPurchases(t, roles, file)
   return { lines: [], totals: {}, values: {}, questions: [], flags: [] }
 }
 
@@ -540,6 +587,8 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
     if (answer !== undefined) remembered.push({ question: q, answer })
     else asked.push(q)
   }
+  // A waste manifest given by volume is counted in kg once its waste's density is given (and only then).
+  if (kind.value === 'waste_manifest') applyDensities(read, remembered)
   return { ...base, duplicate: false, kind, roles, layout, read, asked, remembered, message, status: held || (heldUntilAnswered && asked.length) ? 'held' : 'stated', ...(signature ? { signature } : {}), ...(layoutId ? { layoutId } : {}) }
 }
 

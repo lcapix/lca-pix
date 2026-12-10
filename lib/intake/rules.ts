@@ -9,7 +9,7 @@ import type { ColumnProfile, Table } from './table'
 
 export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time' | 'production_log'
-  | 'spend_by_account' | 'payroll_summary' | 'asset_list'
+  | 'spend_by_account' | 'payroll_summary' | 'asset_list' | 'purchases'
   | 'energy_assessment' | 'utility_bill' | 'invoice' | 'credit_note' | 'bank_statement' | 'waste_manifest'
   | 'epd' | 'supplier_pcf' | 'sds' | 'spec_sheet' | 'workbook' | 'recommendations' | 'unknown'
 
@@ -152,6 +152,27 @@ function rolesBy(headers: string[], rules: Array<[string, RegExp, string]>): Rec
 }
 
 /**
+ * Doc 14 item 3: a purchases ledger, one row a supplier bill line (QuickBooks' "Purchases by Vendor Detail", a bill line
+ * export, a plant's own purchase book): who it was bought from, the account or item, and the line's amount, with a date
+ * or bill number and a quantity or rate. Read only: the profit and loss already counts these dollars.
+ */
+export function purchaseRoles(headers: string[]): Record<string, Proposal<string>> {
+  return rolesBy(headers, [
+    ['date', /^(date|bill date|invoice date|txn date|transaction date|posting date)$/, 'header names the date of the bill'],
+    ['bill_number', /^(no|num|bill no|bill number|bill #|invoice no|invoice number|invoice #|ref no|doc no)$/, "header names the supplier's bill number"],
+    ['vendor', /^(vendor|supplier|vendor name|supplier name|payee)$/, 'header names who it was bought from'],
+    ['account_name', /^(account name|account description|account title)$/, "header names the account's name"],
+    ['account', /^(account|account (number|no|code|#)|acct( no)?|gl account|gl code|expense account)$/, 'header names the account'],
+    ['item', /^(item|item name|product service|product|service|part|material)$/, 'header names what was bought'],
+    ['description', /^(description|memo|memo description|line description)$/, 'header names what the line was for'],
+    ['quantity', /^(qty|quantity|quantity bought)$/, 'header names how much was bought'],
+    ['unit', /^(unit|uom|u m|unit of measure)$/, 'header names the unit bought in'],
+    ['unit_price', /^(rate|price|unit price|unit cost|cost each)$/, 'header names the price of one unit'],
+    ['amount', /^(amount|line amount|line total|extended|extended amount|net amount|total)$/, "header names the line's amount"],
+  ])
+}
+
+/**
  * R5a: spend by account, read only (D-8): a profit and loss or trial balance (an account and its amount, or its debit
  * and credit), or journal items (a date, an account and debit and credit on every row; summed by account when read).
  */
@@ -236,6 +257,13 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
   if (['ref', 'arc', 'cost', 'resource_1', 'saved_1'].every((r) => recc.has(r))) {
     return { value: 'recommendations', reason: "an energy assessment's recommended cuts in DOE ITAC's own columns (SUPERID, ARC2, IMPCOST, PSOURCCODE, PSAVED)", sure: true }
   }
+  // Doc 14 item 3: a purchases ledger (who from, the account or item, each line's amount, how much or a rate, and when)
+  // is asked about before the spend rules, which would read its account and amount columns as a profit and loss (and
+  // pool the same dollars twice).
+  const bought = new Set(Object.values(purchaseRoles(t.headers)).map((r) => r.value))
+  if (bought.has('vendor') && bought.has('amount') && (bought.has('account') || bought.has('item')) && (bought.has('quantity') || bought.has('unit_price') || bought.has('item')) && (bought.has('date') || (bought.has('bill_number') && bought.has('account')))) {
+    return { value: 'purchases', reason: 'a purchases ledger: a supplier, what was bought and its amount on every line', sure: false }
+  }
   // R5a: a spend file (accounts, payroll by department, a fixed-asset list), read only.
   const spend = spendKind(t)
   if (spend) return spend
@@ -296,7 +324,9 @@ export function unitWords(unit: string | null | undefined): string | null {
 
 export function serviceOf(text: string): { service_kind: string; charge: 'energy' | 'demand' | 'fee'; said: string } | null {
   const w = ` ${low(text).replace(/[^a-z0-9#.]+/g, ' ')} `
-  const charge = / demand /.test(w) ? 'demand' : / (fees?|taxes|tax|fixed|customer charge|service charge) /.test(w) ? 'fee' : 'energy'
+  // A charge that does not grow with use is a fee: a customer, service or meter charge, a utility's basic facilities
+  // or base charge, a rider (Fayetteville PWC's utility line relocation rider), fees and taxes.
+  const charge = / demand /.test(w) ? 'demand' : / (fees?|taxes|tax|fixed|customer charge|service charge|meter charge|basic facilit(y|ies)( charge)?|base charge|availability charge|minimum charge|rider) /.test(w) ? 'fee' : 'energy'
   const kinds: Array<[RegExp, string, string]> = [
     [/ (electricity|electric|power|kwh) /, 'electricity', 'electricity'],
     [/ (natural gas|natrual gas|gas) /, 'naturalGas', 'natural gas'],
@@ -322,6 +352,7 @@ export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): R
   if (kind === 'spend_by_account') return isOdooJournal(t) ? Object.fromEntries(Object.entries(spendRoles(t.headers)).map(([h, p]) => [h, { ...p, reason: `Odoo export field "${h}"`, sure: true }])) : spendRoles(t.headers)
   if (kind === 'payroll_summary') return payrollRoles(t.headers)
   if (kind === 'asset_list') return assetRoles(t.headers)
+  if (kind === 'purchases') return purchaseRoles(t.headers)
   const out: Record<string, Proposal<string>> = {}
   // An Odoo export of these kinds: every header one of Odoo's labels, or Odoo's own field paths ("Work Center/Work Center")
   // beside an extra column. R5: one plain word Odoo also uses ("Operation") no longer makes a plant's own routing sheet

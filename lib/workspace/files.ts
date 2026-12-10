@@ -117,6 +117,8 @@ export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: s
   if (kind === 'workbook') return { stage: 'in the numbers', said: 'read as its tabs, each its own record' }
   // R5: Plan offers a confirmed list of cuts (plan.ts, waitingFiles); before, Records said nothing used it.
   if (kind === 'recommendations') return { stage: 'ready', said: 'its cuts wait on Plan: put them in the plan there' }
+  // Doc 14 item 3: a purchases ledger is read only (D-8): the profit and loss counts the same dollars, so nothing posts.
+  if (kind === 'purchases') return { stage: 'ready', said: "read only: the year's purchases by account and item; the profit and loss counts these dollars, so nothing is posted from it" }
   return { stage: 'ready', said: 'read; nothing uses it yet' }
 }
 

@@ -7,7 +7,8 @@ import type { Expected, Reading } from './types'
 
 export function toReading(r: IntakeResult, reader = 'intake-b'): Reading {
   const questions: Record<string, number> = {}
-  for (const q of [...r.asked, ...r.remembered.map((x) => x.question)]) questions[q.code] = (questions[q.code] ?? 0) + q.covers.length
+  // A question asked once per thing it is about (density:UN1268, one per waste) counts as its kind of question (density).
+  for (const q of [...r.asked, ...r.remembered.map((x) => x.question)]) { const c = q.code.split(':')[0]; questions[c] = (questions[c] ?? 0) + q.covers.length }
   // A manifest or order question covers a whole file: count the rows it settles as the lines it names.
   for (const q of [...r.asked, ...r.remembered.map((x) => x.question)]) if (q.code === 'per_order') questions.per_order = 1
   const anything = r.read.lines.length > 0 || Object.keys(r.read.values).length > 0
