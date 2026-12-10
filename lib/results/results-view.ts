@@ -234,10 +234,8 @@ export function exportFileName(
  * when the server refuses, so the caller can say why.
  */
 export async function downloadRunExport(runId: number, format: 'pdf' | 'pptx' | 'csv', caseName: string | undefined): Promise<void> {
-  const token = typeof localStorage === 'undefined' ? null : localStorage.getItem('auth_token')
-  const res = await fetch(`/api/assessments/${runId}/export?format=${format}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  })
+  // Signed by the session cookie (R6.10).
+  const res = await fetch(`/api/assessments/${runId}/export?format=${format}`)
   if (!res.ok) throw new Error(`the export answered ${res.status}`)
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)

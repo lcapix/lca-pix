@@ -69,11 +69,11 @@ export async function revokeSession(raw: string, reason: string): Promise<number
 }
 
 /** Ends every session except the one identified by raw, which a password change keeps; the number ended. */
-export async function revokeOtherSessions(userId: number, raw: string): Promise<number> {
+export async function revokeOtherSessions(userId: number, raw: string, reason: string = 'password-change'): Promise<number> {
   return execute(
-    `UPDATE auth_sessions SET revoked_at = now(), revoked_reason = 'password-change'
+    `UPDATE auth_sessions SET revoked_at = now(), revoked_reason = ?
       WHERE user_id = ? AND token_hash <> ? AND revoked_at IS NULL`,
-    [userId, hashSessionId(raw)],
+    [reason, userId, hashSessionId(raw)],
   )
 }
 

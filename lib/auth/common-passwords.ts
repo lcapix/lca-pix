@@ -14,6 +14,6 @@ export function isCommonPassword(password: string): boolean {
 }
 
 /** The whole rule, list included. */
-export function serverPasswordProblem(password: string, email?: string | null): string | null {
-  return passwordProblem(password, { email, isCommon: isCommonPassword })
+export function serverPasswordProblem(password: string, email?: string | null, minimum?: number): string | null {
+  return passwordProblem(password, { email, isCommon: isCommonPassword, minimum })
 }

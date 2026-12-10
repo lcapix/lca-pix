@@ -51,7 +51,7 @@ const go = async (p) => { await page.goto(BASE + p); await page.waitForLoadState
 const words = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim()
 /** A call to the app's own API as the signed-in person (the token the screens use). */
 const api = (method, p, body) => page.evaluate(async ([method, p, body]) => {
-  const res = await fetch(`/api/w${p}`, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('auth_token')}` }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  const res = await fetch(`/api/w${p}`, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
   const json = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(`${method} ${p}: ${json?.error || res.status}`)
   return json
@@ -147,7 +147,7 @@ try {
   }
   // The pack's HTML file and each product's report as the person downloads them from Reports, opened as a page.
   const text = (p) => page.evaluate(async (p) => {
-    const res = await fetch(`/api/w${p}`, { headers: { Authorization: `Bearer ${localStorage.getItem('auth_token')}` } })
+    const res = await fetch(`/api/w${p}`, {})
     return { status: res.status, body: await res.text() }
   }, p)
   const opened = async (name, html) => {

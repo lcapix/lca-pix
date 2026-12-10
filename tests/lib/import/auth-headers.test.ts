@@ -12,11 +12,12 @@ describe('authHeaders', () => {
     expect(authHeaders(false)).toEqual({})
   })
 
-  it('adds the stored token as a Bearer header', () => {
+  // R6.10: the session cookie signs the import page's requests; a token an older build stored is never sent.
+  it('never adds a stored token as a Bearer header', () => {
     vi.stubGlobal('window', {})
     vi.stubGlobal('localStorage', { getItem: (k: string) => (k === 'auth_token' ? 'tok' : null) })
-    expect(authHeaders()).toEqual({ 'Content-Type': 'application/json', Authorization: 'Bearer tok' })
-    expect(authHeaders(false)).toEqual({ Authorization: 'Bearer tok' })
+    expect(authHeaders()).toEqual({ 'Content-Type': 'application/json' })
+    expect(authHeaders(false)).toEqual({})
   })
 
   it('adds no Authorization without a token', () => {

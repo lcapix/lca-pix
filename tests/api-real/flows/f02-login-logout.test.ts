@@ -10,12 +10,13 @@ import { api } from '../support/api';
 import { sql, sqlOne } from '../support/db';
 import { call, freshIp, setCookies } from '../support/http';
 import { loadHandler } from '../support/routes';
-import { changePasswordHash, createUser, deactivate, type TestUser } from '../support/users';
+import { changePasswordHash, createUser, deactivate, passwordSignIn, type TestUser } from '../support/users';
 
 // GET /api/w, the /w screens' own route (a catch-all, so loaded by its file as the matrix's R249 loads it).
 const w = async (token: string) => call(await loadHandler('/api/w/[[...path]]', 'GET'), 'GET', '/api/w', { token });
 
-const login = (email: unknown, password: unknown) => api.post('/api/auth/login', { json: { email, password }, ip: freshIp() });
+// R6.11: the fixture's accounts have a second factor, so a sign-in is the password and then the second step.
+const login = (email: unknown, password: unknown) => passwordSignIn(email, password);
 
 let u: TestUser;
 beforeAll(async () => {
@@ -40,7 +41,8 @@ describe('F2 log in and log out', () => {
     expect(out.status).toBe(200);
     expect(out.headers.get('cache-control')).toBe('no-store');
     const c = setCookies(out.headers);
-    expect(Object.keys(c).sort()).toEqual(['auth_token', 'user_data']);
+    // The session cookie (R6.10) with the hand-off and legacy ones: all three expired.
+    expect(Object.keys(c).sort()).toEqual(['auth_token', 'lcapix_session', 'user_data']);
     for (const cookie of Object.values(c)) {
       expect(cookie.value).toBe('');
       expect(cookie.attrs).toContain('max-age=0');

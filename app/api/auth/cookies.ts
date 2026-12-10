@@ -26,6 +26,20 @@ export function setAuthHandoffCookie(res: NextResponse, token: string): void {
   });
 }
 
+/**
+ * R6.11: when the account has a second factor, Google's hand-off carries a sign-in ticket instead of a token, in its
+ * own httpOnly 2-minute cookie, read once by POST /api/auth/google/session (which returns it to the page for the code).
+ */
+export const AUTH_STEP_COOKIE = 'auth_step';
+
+export function setAuthStepCookie(res: NextResponse, ticket: string): void {
+  res.cookies.set(AUTH_STEP_COOKIE, ticket, { httpOnly: true, secure: secure(), sameSite: 'lax', path: '/', maxAge: AUTH_HANDOFF_MAX_AGE });
+}
+
+export function clearAuthStepCookie(res: NextResponse): void {
+  res.cookies.set(AUTH_STEP_COOKIE, '', { httpOnly: true, secure: secure(), sameSite: 'lax', path: '/', maxAge: 0 });
+}
+
 /** Expire every auth cookie (current and legacy) on path "/". */
 export function clearAuthCookies(res: NextResponse): void {
   for (const name of [AUTH_TOKEN_COOKIE, USER_DATA_COOKIE]) {

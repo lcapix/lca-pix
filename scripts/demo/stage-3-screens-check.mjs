@@ -479,7 +479,7 @@ async function history() {
   const id = decodeURIComponent(new URL(page.url()).pathname.split('/').pop())
   const saved = await page.evaluate(async (pid) => {
     const call = async (method, p, body) => {
-      const res = await fetch(`/api/w${p}`, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('auth_token')}` }, ...(body ? { body: JSON.stringify(body) } : {}) })
+      const res = await fetch(`/api/w${p}`, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(json?.error || String(res.status))
       return json

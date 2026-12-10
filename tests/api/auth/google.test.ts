@@ -18,6 +18,13 @@ import {
 
 vi.mock('@/lib/db-helpers');
 
+// R6.11: these accounts have no second factor; the database reads are stubbed with one account row, so the module that
+// looks factors up is told so (the second step itself: tests/api-real/security/second-factor.test.ts).
+vi.mock('@/lib/auth/second-factor', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/second-factor')>()),
+  signInNeedsSecondStep: vi.fn(async () => false),
+}));
+
 const APP = 'http://localhost:3102';
 const STATE_COOKIE = 'google_oauth';
 

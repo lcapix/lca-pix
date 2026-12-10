@@ -48,8 +48,9 @@ export function saveText(name: string, text: string, type = 'application/json'):
 }
 
 /** Fetch a file from a books route with the signed-in token, and save it under the name the route gives. */
-export async function downloadFromBooks(url: string, fallbackName: string): Promise<void> {
-  const res = await apiRequest(url)
+export async function downloadFromBooks(url: string, fallbackName: string, body?: unknown): Promise<void> {
+  // With a body it is a POST (the organisation export sends the password typed to confirm it, R6.10).
+  const res = await apiRequest(url, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) })
   if (!res.ok) {
     const json = await res.json().catch(() => ({}))
     throw new Error(String(json?.error ?? `The download did not start (${res.status}).`))

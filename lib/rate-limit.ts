@@ -96,6 +96,11 @@ export const RATE_LIMITS = {
   emailTo: { id: 'email-to', limit: 5, windowMs: HOUR, failClosed: true },
   /** Per address, asking for a reset link and using one (R6.5). */
   passwordLinks: { id: 'password-links', limit: 10, windowMs: HOUR, failClosed: true },
+  /**
+   * Per account, wrong answers at a sign-in's second step (R6.11): 10 in 15 minutes, then it waits. Well before the
+   * 100 wrong codes in a row that turn an authenticator app off (NIST SP 800-63B §5.2.2).
+   */
+  secondStep: { id: 'second-step', limit: 10, windowMs: 15 * MINUTE, failClosed: true },
   /** Per address, Google sign-in: its start and its return from Google each count. */
   google: { id: 'google', limit: 20, windowMs: 10 * MINUTE, failClosed: true },
   /** Per user: each call streams from the paid Hugging Face router. */

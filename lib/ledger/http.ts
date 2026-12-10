@@ -15,6 +15,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/auth'
 import { internalError } from '@/lib/http'
 import { ensureOrg, type OrgMembership } from '@/lib/org'
+import { secondFactorRefusal } from '@/lib/auth/second-factor'
 import { isAuthError } from '@/lib/route-guard'
 import { BooksError, withBooks } from './books'
 import { booksSettings } from './settings'
@@ -35,6 +36,9 @@ export async function booksCaller(request: NextRequest, roles: readonly BooksRol
     const books = (BOOKS_ROLES as readonly string[]).includes(org.org_role)
     return { response: NextResponse.json({ error: books ? ONLY_OWNER_OR_ADMIN : ONLY_BOOKS_ROLES }, { status: 403 }) }
   }
+  // R6.11 (S-D3): an owner, admin or accountant of a company whose rule is on sets up a second factor before the books open.
+  const needed = await secondFactorRefusal(userId, org)
+  if (needed) return { response: needed }
   const locked = await erpLocked(request, userId, org.org_id)
   if (locked) return { response: NextResponse.json({ error: locked }, { status: 409 }) }
   return { userId, org }

@@ -10,6 +10,13 @@ import { OAUTH_ONLY_PASSWORD_HASH, passwordFingerprint, verifyToken } from '@/li
 
 vi.mock('@/lib/db-helpers');
 
+// R6.11: these accounts have no second factor; the database reads are stubbed with one account row, so the module that
+// looks factors up is told so (the second step itself: tests/api-real/security/second-factor.test.ts).
+vi.mock('@/lib/auth/second-factor', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/second-factor')>()),
+  signInNeedsSecondStep: vi.fn(async () => false),
+}));
+
 let HASH: string;
 beforeAll(async () => {
   HASH = await bcrypt.hash('Sup3r-secret', 4);

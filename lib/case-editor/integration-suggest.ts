@@ -54,11 +54,10 @@ export async function fetchIntegrationSuggestion(
 ): Promise<{ sources: string[]; payload: IntegrationSuggestion }> {
   const sources: string[] = []
   const payload: IntegrationSuggestion = {}
-  const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null
+  // Signed by the session cookie (R6.10).
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   }
-  if (token) headers.Authorization = 'Bearer ' + token
   const q = Math.max(1, Number(quantity) || 1)
 
   if (wants.labor) {

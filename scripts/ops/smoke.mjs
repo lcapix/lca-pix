@@ -26,6 +26,7 @@ import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { confirmationToken, outboxReady } from './outbox.mjs'
+import { totpNow } from './totp.mjs'
 
 const BASE = (process.argv[2] ?? '').replace(/\/$/, '')
 if (!/^https?:\/\//.test(BASE)) {
@@ -80,12 +81,15 @@ async function account(n) {
   // R6.5: the account opens from its emailed link, with its password.
   const confirmed = expectStatus(await call('POST', '/api/auth/verify-email', { json: { token: await confirmationToken(email), password } }), 200, `confirm ${n}`)
   const token = confirmed.body.token
+  // R6.11: the company asks its owner for a second factor before the books open: an authenticator app, by its key.
+  const app = expectStatus(await call('POST', '/api/auth/second-factor/app', { token, json: {} }), 200, `start app ${n}`).body
+  expectStatus(await call('POST', '/api/auth/second-factor/app/confirm', { token, json: { code: totpNow(app.key) } }), 200, `confirm app ${n}`)
   expectStatus(await call('PUT', '/api/auth/profile', { token, json: { fullName: `Smoke ${n}`, company: `Smoke ${tag} ${n}`, useCase: 'product' } }), 200, `profile ${n}`)
   // R6.1 (doc 15): POST /api/books is on branch v2-parked; a company's first /w visit sets its books up, as V2 does.
   expectStatus(await call('GET', '/api/w', { token }), 200, `set up books ${n} (first /w visit)`)
   expectStatus(await call('POST', '/api/books/periods', { token, json: { year: 2024 } }), 200, `open 2024 ${n}`)
   const org = expectStatus(await call('GET', '/api/orgs', { token }), 200, `organisation ${n}`).body.current
-  return { token, org }
+  return { token, org, password }
 }
 const a = await account('a')
 const b = await account('b')
@@ -124,14 +128,15 @@ step('each entered the example bill ($68.27) and read it in its profit and loss'
 // 4. Neither sees the other's.
 const theirs = await call('GET', `/api/books/bills`, { token: b.token })
 if ((theirs.body?.bills ?? []).some((x) => x.bill_id === billA.bill_id)) fail("b's bills list holds a's bill")
-const exportA = expectStatus(await call('GET', '/api/orgs/current/export', { token: a.token }), 200, 'export a')
-const exportB = expectStatus(await call('GET', '/api/orgs/current/export', { token: b.token }), 200, 'export b')
+// R6.10: exporting and deleting the organisation ask for the password again.
+const exportA = expectStatus(await call('POST', '/api/orgs/current/export', { token: a.token, json: { password: a.password } }), 200, 'export a')
+const exportB = expectStatus(await call('POST', '/api/orgs/current/export', { token: b.token, json: { password: b.password } }), 200, 'export b')
 if (exportB.text.includes(a.org.org_name) || exportA.text.includes(b.org.org_name)) fail("an export holds the other organisation's name")
 step('each organisation sees only its own bill and export')
 
 // 5. Delete both organisations.
 for (const [who, n] of [[a, 'a'], [b, 'b']]) {
-  expectStatus(await call('DELETE', '/api/orgs/current', { token: who.token, json: { confirm_name: who.org.org_name, acknowledge_retention: true } }), 200, `delete organisation ${n}`)
+  expectStatus(await call('DELETE', '/api/orgs/current', { token: who.token, json: { confirm_name: who.org.org_name, acknowledge_retention: true, password: who.password } }), 200, `delete organisation ${n}`)
 }
 step(`both organisations deleted (the accounts smoke-${tag}-a and -b stay)`)
 console.log('smoke: PASSED')

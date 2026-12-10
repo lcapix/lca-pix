@@ -17,6 +17,7 @@ import { consumeLink, peekLink } from '@/lib/auth/email-links';
 import { openSession } from '@/lib/auth/sessions';
 import { RATE_LIMITS, clientIp, enforceRateLimit, rateLimit, rateLimitResponse, rateLimitStatus, type RateLimitResult } from '@/lib/rate-limit';
 import { noteRefusal, recordSecurityEvent } from '@/lib/security-events';
+import { setSessionCookie } from '@/lib/auth/session-cookie';
 
 const LINK_DEAD = 'This link no longer works: it was used, it expired, or a newer one was sent. Log in, and we will email you a new one.';
 
@@ -59,11 +60,13 @@ export async function POST(request: NextRequest) {
     const sid = await openSession(user.id, request.headers.get('user-agent'));
     const session = createToken({ id: user.id, email: user.email, account_type: user.account_type, sid }, user.password_hash);
     await recordSecurityEvent('sign_in', { userId: user.id, request, details: { method: 'password' } });
-    return NextResponse.json({
+    const res = NextResponse.json({
       success: true,
       user: { id: user.id, username: user.username, email: user.email, account_type: user.account_type },
       token: session,
     });
+    setSessionCookie(res, session, request);
+    return res;
   } catch (error: any) {
     console.error('Verify email error:', error);
     return NextResponse.json({ error: 'Could not confirm the email' }, { status: 500 });

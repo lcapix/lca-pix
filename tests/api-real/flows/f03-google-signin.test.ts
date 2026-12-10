@@ -92,7 +92,8 @@ describe('F3 Google sign-in', () => {
     expect(r.cookies.auth_token).toBeUndefined();
     expect(await sqlOne('SELECT password_hash FROM account WHERE id = ?', [inactive.id])).toEqual(before);
 
-    const pwUser = await createUser('f3pw');
+    // A password with no second factor (with one, the switch waits for the second step: security/second-factor.test.ts).
+    const pwUser = await createUser('f3pw', { secondFactor: false });
     const taken = await googleCallback({ email: pwUser.email });
     expect(errorOf(taken.res)).toBeNull();
     expect(new URL(taken.res.headers.get('location')!).pathname).toBe('/auth/callback');

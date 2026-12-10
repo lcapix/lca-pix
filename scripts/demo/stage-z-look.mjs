@@ -72,7 +72,7 @@ const still = async (name) => { await page.screenshot({ path: path.join(STILLS, 
 const say = async (top, bottom = '', dwell = 6500, card = false, shot = null) => { const p = rec.say(top, bottom, dwell, card); if (shot) { await page.waitForTimeout(900); await still(shot) } await p }
 const step = (name, data = {}) => { log.steps.push({ t: Number(((Date.now() - t0) / 1000).toFixed(1)), name, ...data }); console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${name}`) }
 const api = (p, init) => page.evaluate(async ([p, init]) => {
-  const r = await fetch('/api/w' + p, { ...(init ?? {}), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('auth_token') } })
+  const r = await fetch('/api/w' + p, { ...(init ?? {}), headers: { 'Content-Type': 'application/json' } })
   return r.json()
 }, [p, init])
 const settle = async (ms = 1200) => { await page.waitForLoadState('domcontentloaded', { timeout: 60000 }).catch(() => {}); await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(ms) }

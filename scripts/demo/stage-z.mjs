@@ -83,7 +83,7 @@ async function say(top, bottom = '', dwell = 6500, card = false) {
 }
 const step = (name, data = {}) => { log.steps.push({ t: (Date.now() - t0) / 1000, name, ...data }); console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${name}`) }
 const api = (p, init) => page.evaluate(async ([p, init]) => {
-  const r = await fetch('/api/w' + p, { ...(init ?? {}), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('auth_token') } })
+  const r = await fetch('/api/w' + p, { ...(init ?? {}), headers: { 'Content-Type': 'application/json' } })
   return r.json()
 }, [p, init])
 const go = async (p) => { await page.evaluate(() => { sessionStorage.removeItem('__cap'); document.getElementById('__cap')?.remove() }).catch(() => {}); await page.goto(BASE + p); await page.waitForLoadState('networkidle').catch(() => {}); await page.waitForTimeout(1200) }

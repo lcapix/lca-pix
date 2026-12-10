@@ -15,6 +15,7 @@ import { PixelMark, ShellIcon } from '@/components/lcapix/shell/shell-icons'
 import { PlaceTabs, placeLabel, screenOf } from './places'
 import { PeriodBar, PeriodContext, type Period } from './period'
 import { SiteFirst, type SiteFacility } from './site-first'
+import { FactorFirst, useFactorStatus } from './second-factor'
 import { HeadParts, HeadSlotsContext } from './head-slots'
 
 // Calls go through the app's client: it sends the sign-in and, on a 401, ends the session and goes to the sign-in page.
@@ -195,6 +196,12 @@ export function WsShell({ children }: { children: ReactNode }) {
   // UI-8: while the site has no grid region, the site step stands in for every screen (nothing asks for a bill first).
   // Your account's own pages (/w/account) are yours, not the company's: the site step never stands in for them.
   const siteFirst = !path.startsWith('/w/account') && data?.facility && data.facility.region == null ? data.facility : null
+  // R6.11 (S-D3): while the company asks you (an owner, admin or accountant) for a second factor and you have none, its
+  // set-up stands in for every screen but Your account; the server refuses the books meanwhile (second_factor_needed).
+  const factor = useFactorStatus()
+  const factorFirst = !path.startsWith('/w/account') && factor.status?.company?.asks_you && !factor.status.has ? factor.status : null
+  // Until that is known, the screen waits (one request, once per load) rather than showing the site step or a page first.
+  const factorUnknown = !path.startsWith('/w/account') && !factor.status && !factor.error
   const saveSite = async (o: { name: string; region: string }) => { await ws.post('/site/facility', { facility_name: o.name, region_code: o.region }); window.location.reload() }
   // The page head (head-slots.tsx): a screen sends its question and actions up; its own title where it has one.
   const [title, setTitle] = useState<string | null>(null)
@@ -244,7 +251,7 @@ export function WsShell({ children }: { children: ReactNode }) {
           </nav>
           {menu ? <div className="ds-side-scrim" onClick={() => setMenu(false)} /> : null}
           <main id="main" className="ds-main" tabIndex={-1}>
-            {siteFirst ? <SiteFirst facility={siteFirst} onSave={saveSite} /> : (<>
+            {factorUnknown ? <div className="ds-content ds-pad" aria-busy="true" /> : factorFirst ? <FactorFirst status={factorFirst} onDone={() => window.location.reload()} /> : siteFirst ? <SiteFirst facility={siteFirst} onSave={saveSite} /> : (<>
               <BooksContext.Provider value={data?.books ?? null}>
                 <HeadSlotsContext.Provider value={slots}>
                   <header className="rn-head">

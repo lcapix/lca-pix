@@ -9,6 +9,9 @@ import { Callout, Card, ErrorCard } from '@/components/lcapix/ds'
 import { BooksTable } from '@/components/lcapix/books/books-table'
 import { HeadParts } from './head-slots'
 
+/** Sent when something on the Security page changed your account (a second factor added or removed, new recovery codes), so the log reads again. */
+export const SECURITY_CHANGED = 'lcapix:security-changed'
+
 type Shown = {
   event_id: number
   occurred_at: string
@@ -26,7 +29,11 @@ const REASON: Record<string, string> = {
   wrong_password: 'the password was wrong',
   inactive: 'the account is switched off',
   unverified: 'the email was not confirmed yet',
+  factor_locked: 'the second factor is turned off and no recovery code is left',
 }
+// The second step of a sign-in (R6.11), by what was used.
+const SECOND: Record<string, string> = { app: 'a code from your authenticator app', recovery: 'a recovery code', passkey: 'a passkey' }
+const FACTOR: Record<string, string> = { app: 'An authenticator app', passkey: 'A passkey' }
 // By policy id, as the log stores them (lib/rate-limit.ts RATE_LIMITS[...].id).
 const LIMIT: Record<string, string> = {
   login: 'sign-in attempts from one place',
@@ -36,6 +43,7 @@ const LIMIT: Record<string, string> = {
   google: 'Google sign-ins from one address',
   'email-to': 'emails to one address in an hour',
   'password-links': 'password links asked for from one address',
+  'second-step': 'wrong codes at a sign-in',
   insights: 'insight write-ups asked for in an hour',
   'ingest-preview': 'files read for a preview in an hour',
   assessments: 'assessments run in an hour',
@@ -57,11 +65,19 @@ const person = (e: Shown) => e.other_person ?? 'someone whose account is gone'
 export function eventWords(e: Shown): string {
   const d = e.details ?? {}
   switch (e.kind) {
-    case 'sign_in': return `Signed in ${METHOD[d.method] ?? ''}`.trim()
+    case 'sign_in': return `Signed in ${METHOD[d.method] ?? ''}${d.second ? ` and ${SECOND[d.second] ?? 'a second factor'}` : ''}`.trim()
     case 'sign_in.failed':
       return d.during === 'password_change'
         ? 'A password change was refused: the current password was wrong'
-        : `A sign-in failed: ${REASON[d.reason] ?? 'it was refused'}`
+        : d.during === 'delete_company'
+          ? 'Deleting the company was refused: the password typed to confirm was wrong'
+          : d.during === 'export_company'
+            ? "Exporting the company's data was refused: the password typed to confirm was wrong"
+            : d.during
+              ? `A change to your second factor was refused: the password typed to confirm was wrong`
+              : d.reason === 'wrong_code'
+                ? `A sign-in failed at its second step: ${d.second === 'recovery' ? 'the recovery code was wrong' : d.second === 'passkey' ? 'the passkey was not accepted' : 'the code was wrong'}`
+                : `A sign-in failed: ${REASON[d.reason] ?? 'it was refused'}`
     case 'sign_in.method_changed': return 'Your account now signs in with Google only; the password stopped working'
     case 'sign_up': return `Account created ${METHOD[d.method] ?? ''}`.trim()
     case 'sign_out': return 'Signed out'
@@ -70,6 +86,16 @@ export function eventWords(e: Shown): string {
         ? `Signed out everywhere else (${d.sessions} session${d.sessions === 1 ? '' : 's'})`
         : `Every session ended: the account was switched off`
     case 'email.verified': return 'Email confirmed from its link'
+    case 'factor.added':
+      return `${FACTOR[d.kind] ?? 'A second factor'} was added${d.label && d.kind === 'passkey' ? ` (${d.label})` : ''}${d.sessions_ended ? `; signed out everywhere else (${d.sessions_ended} session${d.sessions_ended === 1 ? '' : 's'})` : ''}`
+    case 'factor.removed': return `${FACTOR[d.kind] ?? 'A second factor'} was removed${d.label && d.kind === 'passkey' ? ` (${d.label})` : ''}`
+    case 'factor.disabled': return 'Your authenticator app was turned off after 100 wrong codes in a row'
+    case 'recovery_codes.made': return 'Ten new recovery codes were made; the old ones stopped working'
+    case 'recovery_code.used': return `Signed in with a recovery code; ${d.left ?? 'some'} left`
+    case 'org.factor_rule':
+      return d.required
+        ? `You turned on ${org(e)}'s rule: owners, admins and accountants need a second factor`
+        : `You turned off ${org(e)}'s rule: owners, admins and accountants no longer need a second factor`
     case 'password.changed':
       return d.sessions_ended ? `Password changed; signed out everywhere else (${d.sessions_ended} session${d.sessions_ended === 1 ? '' : 's'})` : 'Password changed'
     case 'password.reset_requested':
@@ -121,11 +147,15 @@ export function SecurityLog() {
       .catch((e) => setError(e.message))
   }
   useEffect(load, [])
+  useEffect(() => {
+    window.addEventListener(SECURITY_CHANGED, load)
+    return () => window.removeEventListener(SECURITY_CHANGED, load)
+  }, [])
   return (
     <>
       <HeadParts title="Security" />
       <Callout tone="info">
-        Your last 50 events: sign-ins (and failed ones), sign-outs, password changes and resets, a pause for going too fast, invitations, and changes to which companies you belong to.
+        Your last 50 events: sign-ins (and failed ones), sign-outs, password changes and resets, second factors and recovery codes, a pause for going too fast, invitations, and changes to which companies you belong to.
         If you see one you do not recognise, tell the company&apos;s owner.
       </Callout>
       {error ? (

@@ -31,6 +31,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { confirmationToken, invitationToken } from './outbox.mjs'
+import { totpNow } from './totp.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const BASE = process.env.LOAD_BASE ?? 'http://localhost:3130'
@@ -65,11 +66,19 @@ const stream = (code) => itac.streams.find((s) => s.code === code)
 const dollars = (c) => (Number(c) / 100).toFixed(2)
 const cents = (code) => stream(code).costCents
 
+// R6.11: the company asks its owner, admins and accountants for a second factor before the books open: an
+// authenticator app, set up from its key (scripts/ops/totp.mjs makes the code the app would show).
+async function addApp(token) {
+  const { key } = await call('/api/auth/second-factor/app', { method: 'POST', token, json: {} })
+  await call('/api/auth/second-factor/app/confirm', { method: 'POST', token, json: { code: totpNow(key) } })
+}
+
 async function buildPlant() {
   const email = `load-${Date.now().toString(36)}@example.test`
   const password = `Load-${Math.random().toString(36).slice(2)}-Aa1!`
   await call('/api/auth/signup', { method: 'POST', json: { email, password, full_name: 'Load Test' } })
   const { token } = await call('/api/auth/verify-email', { method: 'POST', json: { token: await confirmationToken(email), password } })
+  await addApp(token)
   const as = (p, o = {}) => call(p, { token, ...o })
   await as('/api/w') // a company's first /w visit sets its books up, as V2 does (POST /api/books is on v2-parked)
   await as('/api/books/periods', { method: 'POST', json: { year: 2024 } })
@@ -107,6 +116,7 @@ async function buildPlant() {
     const who = { email: `load-${Date.now().toString(36)}-p${i}@example.test`, password: `Load-${Math.random().toString(36).slice(2)}-Aa1!` }
     await call('/api/auth/signup', { method: 'POST', json: { ...who, full_name: `Load Test person ${i + 1}` } })
     const signed = await call('/api/auth/verify-email', { method: 'POST', json: { token: await confirmationToken(who.email), password: who.password } })
+    await addApp(signed.token) // an accountant needs one too (R6.11)
     await as('/api/orgs/members', { method: 'POST', json: { email: who.email, org_role: 'accountant' } })
     await call('/api/invitations/accept', { method: 'POST', token: signed.token, json: { token: await invitationToken(who.email) } })
     await call('/api/orgs/current', { method: 'POST', token: signed.token, json: { org_id: orgId } })

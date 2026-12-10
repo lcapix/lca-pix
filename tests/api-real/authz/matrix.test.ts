@@ -129,9 +129,11 @@ describe('permissions matrix (docs/flows/flows.yaml)', () => {
   // and added R252 and R253, the plant map's GET and POST.
   // R6.4: one more, GET /api/auth/security-events.
   // R6.6: five more, the invitations (list, cancel, and the link's peek, accept and decline); R222 now invites.
-  it('has 208 rows covering 205 route x method pairs', () => {
-    expect(rows).toHaveLength(208);
-    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(205);
+  // R6.10: the organisation export is a POST with the password typed again (R225); its GET answers 405 (R264).
+  // R6.11: ten more, the second factor (R265 to R274: the second step, your factors, and the company's rule's GET and PUT).
+  it('has 219 rows covering 216 route x method pairs', () => {
+    expect(rows).toHaveLength(219);
+    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(216);
   });
 
   let booksSetUp = false;

@@ -68,6 +68,15 @@ function endSessionAndRedirect(lostChange = false): void {
   window.location.href = LOGIN_REDIRECT
 }
 
+/** Before R6.10 the page kept the token in localStorage; any still there is removed. */
+function forgetStoredToken() {
+  try {
+    if (typeof window !== 'undefined') localStorage.removeItem("auth_token")
+  } catch {
+    /* storage blocked: nothing to remove */
+  }
+}
+
 /**
  * Make an authenticated API request
  *
@@ -81,8 +90,9 @@ export async function apiRequest(
 ): Promise<Response> {
   const { requireAuth = true, ...fetchOptions } = options
 
-  // Get token from localStorage
-  const token = typeof window !== 'undefined' ? localStorage.getItem("auth_token") : null
+  // The session is the httpOnly cookie every same-origin fetch carries (R6.10): no token is kept or sent from the page.
+  // A token an older build left in this browser's storage is dropped, so nothing can read it.
+  forgetStoredToken()
 
   // Build headers. A FormData body must set its own Content-Type: the browser
   // adds the multipart boundary, and forcing application/json here makes the
@@ -92,11 +102,6 @@ export async function apiRequest(
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(fetchOptions.headers as Record<string, string> | undefined),
-  }
-
-  // Add Authorization header if token exists and auth is required
-  if (requireAuth && token) {
-    headers['Authorization'] = `Bearer ${token}`
   }
 
   // If a redirect is already in flight, do not start another fetch.

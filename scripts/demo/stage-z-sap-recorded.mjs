@@ -73,7 +73,7 @@ const check = (what, app, hand, dp) => {
   log.checks.push({ what, app: String(app), hand: hand ?? null, same })
   return hand == null ? '' : same ? `Worked by hand before the run: ${hand}. Same.` : `Worked by hand before the run: ${hand}. DIFFERENT.`
 }
-const api = (p) => page.evaluate(async (p) => { const r = await fetch(p.startsWith('/api/') ? p : '/api/w' + p, { headers: { Authorization: 'Bearer ' + localStorage.getItem('auth_token') } }); return r.json() }, p)
+const api = (p) => page.evaluate(async (p) => { const r = await fetch(p.startsWith('/api/') ? p : '/api/w' + p, {}); return r.json() }, p)
 const go = async (p) => { await rec.clear(); await page.goto(BASE + p, { timeout: LONG }); await page.waitForLoadState('networkidle', { timeout: 120000 }).catch(() => {}); await page.waitForTimeout(800) }
 const ALERT = '.ds-callout[role=alert]'
 const settle = (done) => page.waitForFunction(([src, sel]) => new RegExp(src).test(document.body.innerText) || !!document.querySelector(sel), [done.source, ALERT], { timeout: LONG })

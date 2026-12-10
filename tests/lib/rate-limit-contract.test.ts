@@ -28,7 +28,8 @@ describe('every API route is rate limited', () => {
   const files = routeFiles(path.join(ROOT, 'app', 'api'));
 
   it('middleware runs on every /api path, on Node (so the counter can be the database)', () => {
-    expect(config.matcher).toBe('/api/:path*');
+    // Its first pattern; the second (R6.10) covers the pages, for their CSP nonce (tests/api-real/security/headers.test.ts).
+    expect((config.matcher as string[])[0]).toBe('/api/:path*');
     expect(config.runtime).toBe('nodejs');
     expect(files.length).toBeGreaterThan(50);
     for (const f of files) expect(urlOf(f).startsWith('/api/'), f).toBe(true);
@@ -54,13 +55,15 @@ describe('every API route is rate limited', () => {
     // R6.6: an invitation is an email, so the per-recipient limit applies too.
     ['app/api/orgs/members/route.ts', ['memberLookups', 'emailTo']],
     ['app/api/projects/[projectId]/members/route.ts', ['memberLookups']],
+    // R6.11: the second step counts wrong codes against the account.
+    ['app/api/auth/second-step/route.ts', ['secondStep']],
   ])('%s applies its own class', (file, keys) => {
     const src = readFileSync(path.join(ROOT, file), 'utf8');
     for (const k of keys) expect(src, `${file} ${k}`).toMatch(new RegExp(`RATE_LIMITS\\.${k}\\b`));
   });
 
-  it('sign-in, sign-up, Google and the emailed links fail closed; nothing else does', () => {
+  it('sign-in, sign-up, Google, the emailed links and the second step (R6.11) fail closed; nothing else does', () => {
     const closed = Object.entries(RATE_LIMITS).filter(([, p]) => (p as { failClosed?: boolean }).failClosed).map(([k]) => k).sort();
-    expect(closed).toEqual(['emailTo', 'google', 'login', 'loginAccount', 'loginAddress', 'passwordLinks', 'signup']);
+    expect(closed).toEqual(['emailTo', 'google', 'login', 'loginAccount', 'loginAddress', 'passwordLinks', 'secondStep', 'signup']);
   });
 });

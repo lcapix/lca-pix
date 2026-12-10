@@ -108,20 +108,9 @@ export default function ApiReferencePage() {
           }}
         >
           POST /api/auth/login
-        </code>{' '}
-        and stored in localStorage under{' '}
-        <code
-          className="mono"
-          style={{
-            padding: '1px 6px',
-            background: 'var(--surface-overlay)',
-            borderRadius: 3,
-            fontSize: 12,
-          }}
-        >
-          auth_token
         </code>
-        .
+        , which answers with the token for an API client. The app&apos;s own pages never see it: the browser keeps its session
+        in an httpOnly cookie that page scripts cannot read.
       </p>
 
       <div

@@ -83,7 +83,8 @@ describe('Login form', () => {
     vi.unstubAllGlobals();
   });
 
-  it('a good password goes home with the session stored', async () => {
+  // R6.10: the session is the httpOnly cookie the answer sets; the page records who signed in, never the token.
+  it('a good password goes home signed in, with no token kept in the page', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -95,7 +96,8 @@ describe('Login form', () => {
     );
     submit('jo@corp.com', 'right-password');
     await waitFor(() => expect(push).toHaveBeenCalledWith('/home'));
-    expect(localStorage.getItem('auth_token')).toBe('t');
+    expect(localStorage.getItem('auth_token')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('user')!)).toMatchObject({ id: 5, username: 'jo' });
     vi.unstubAllGlobals();
   });
 

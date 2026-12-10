@@ -4,6 +4,7 @@
 // always did, so one gate runs against either.
 import { go, ownAddress, settle } from '/Users/shreyamendi/lca/lca-v2-look/scripts/uat/lib.mjs'
 import { confirmIfAsked } from './confirm.mjs'
+import { totpNow } from '../ops/totp.mjs'
 
 export * from '/Users/shreyamendi/lca/lca-v2-look/scripts/uat/lib.mjs'
 export { confirmIfAsked, outboxEmail } from './confirm.mjs'
@@ -22,5 +23,31 @@ export async function signUp(page, { name, company }, c) {
   await page.getByRole('textbox', { name: /^Company/ }).fill(company)
   await page.getByRole('button', { name: /^Continue/ }).click()
   await page.waitForURL(/\/w(\/|$)/, { timeout: 60000 })
+  await settle(page, 1000)
+  await setUpSecondFactor(page, c)
+}
+
+/**
+ * R6.11: a new company asks its owner (and its admins and accountants) for a second factor before the books open. The
+ * person sets up an authenticator app from the key the screen shows, types its code, keeps the recovery codes, and
+ * lands where they were. The key (c.appKey) and the recovery codes (c.recoveryCodes) stay on `c` for a later sign-in. A tree from before R6.11 has no such
+ * screen, and nothing happens.
+ */
+export async function setUpSecondFactor(page, c) {
+  const asks = await page.evaluate(() => fetch('/api/auth/second-factor').then((r) => (r.ok ? r.json() : null)).catch(() => null))
+  if (!asks?.company?.asks_you || asks.has) return
+  const heading = page.getByRole('heading', { name: 'Set up a second factor' })
+  await heading.waitFor({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Show the QR code' }).click()
+  const key = ((await page.getByLabel('Key for your authenticator app').textContent()) ?? '').trim()
+  c.appKey = key
+  await page.getByRole('textbox', { name: 'Code from the app' }).fill(totpNow(key))
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  const codes = page.getByRole('list', { name: 'Recovery codes' })
+  await codes.waitFor({ timeout: 30000 })
+  c.recoveryCodes = (await codes.locator('li').allInnerTexts()).map((t) => t.trim())
+  await page.getByRole('checkbox', { name: /kept these codes/ }).check()
+  await page.getByRole('button', { name: 'Done' }).click()
+  await heading.waitFor({ state: 'detached', timeout: 30000 })
   await settle(page, 1000)
 }

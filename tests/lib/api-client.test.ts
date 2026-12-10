@@ -65,6 +65,7 @@ beforeEach(() => {
   vi.stubGlobal('window', { location, localStorage: storage })
   fetchMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
+  // A token an older build left in this browser (before R6.10): never sent, and removed on the first request.
   storage.setItem('auth_token', 'token-abc')
 })
 
@@ -81,7 +82,9 @@ describe('apiGet / apiPost / apiPut / apiDelete', () => {
       projects: [{ id: 1 }],
     })
     const [, init] = fetchMock.mock.calls[0]
-    expect(init.headers.Authorization).toBe('Bearer token-abc')
+    // R6.10: the session is the httpOnly cookie the browser sends; the page sends no token, and drops a stored one.
+    expect(init.headers.Authorization).toBeUndefined()
+    expect(storage.getItem('auth_token')).toBeNull()
   })
 
   it('throw an ApiError with the status, the server error and its details on a 500', async () => {
@@ -205,7 +208,7 @@ describe('a 401 ends the session on this browser', () => {
     const res = await api.apiRequest('/api/public', { requireAuth: false })
     expect(res.status).toBe(401)
     expect(redirects).toEqual([])
-    expect(storage.getItem('auth_token')).toBe('token-abc')
     expect(store.useAuthStore.getState().isAuthenticated).toBe(true)
+    expect(store.useProjectStore.getState().projects).toHaveLength(1)
   })
 })

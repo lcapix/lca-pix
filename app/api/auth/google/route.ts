@@ -34,8 +34,8 @@ import {
   isPasswordLogin,
   OAUTH_ONLY_PASSWORD_HASH,
 } from '@/lib/auth';
-import { execute, insert, queryOne } from '@/lib/db-helpers';
-import { setAuthHandoffCookie } from '../cookies';
+import { insert, queryOne } from '@/lib/db-helpers';
+import { setAuthHandoffCookie, setAuthStepCookie } from '../cookies';
 import { needsOnboarding } from '@/lib/onboarding';
 import { RATE_LIMITS, clientIp, rateLimit } from '@/lib/rate-limit';
 import { noteRefusal, recordSecurityEvent } from '@/lib/security-events';
@@ -110,15 +110,12 @@ async function resolveAccount(
   if (existing) {
     if (!existing.is_active) return { error: 'account_inactive', userId: Number(existing.id) };
     if (isPasswordLogin(existing.password_hash)) {
-      // Take over: the verified Google identity owns this address. Replacing
-      // the hash kills the password and, through pv, every existing session.
-      // Google has confirmed the email, so a sign-up still waiting on its
-      // emailed link is confirmed too (and whoever typed that password at
-      // sign-up never gets in with it).
-      await execute('UPDATE account SET password_hash = ?, email_verified_at = COALESCE(email_verified_at, now()) WHERE id = ?', [
-        OAUTH_ONLY_PASSWORD_HASH,
-        existing.id,
-      ]);
+      // Take over: the verified Google identity owns this address (lib/auth/google-switch.ts). With a second factor the
+      // switch waits for the second step (R6.11): the ticket below, then POST /api/auth/second-step.
+      const { signInNeedsSecondStep } = await import('@/lib/auth/second-factor');
+      if (await signInNeedsSecondStep(Number(existing.id))) return { user: existing, how: 'existing' };
+      const { switchToGoogle } = await import('@/lib/auth/google-switch');
+      await switchToGoogle(Number(existing.id));
       console.info('[google-oauth] account %d switched to Google sign-in; earlier sessions revoked', existing.id);
       return { user: { ...existing, password_hash: OAUTH_ONLY_PASSWORD_HASH }, how: 'switched' };
     }
@@ -228,6 +225,21 @@ export async function GET(request: NextRequest) {
     // everyone else to /home. /auth/callback does the actual redirect.
     const nextPath = needsOnboarding(user) ? '/auth/onboarding' : '/home';
 
+    if (resolved.how === 'created') await recordSecurityEvent('sign_up', { userId: user.id, request, details: { method: 'google' } });
+    if (resolved.how === 'switched') await recordSecurityEvent('sign_in.method_changed', { userId: user.id, request, details: { from: 'password', to: 'google' } });
+
+    // R6.11: with a second factor, Google's yes earns a 5-minute ticket in the hand-off cookie, not a session; the
+    // callback page asks for the code (POST /api/auth/google/session hands the ticket over, /api/auth/second-step ends it).
+    const { issueTicket, signInNeedsSecondStep } = await import('@/lib/auth/second-factor')
+    if (await signInNeedsSecondStep(user.id)) {
+      const stepUrl = new URL('/auth/callback', request.url);
+      stepUrl.searchParams.set('next', nextPath);
+      const stepResponse = NextResponse.redirect(stepUrl);
+      clearStateCookie(stepResponse);
+      setAuthStepCookie(stepResponse, await issueTicket(user.id, 'google'));
+      return stepResponse;
+    }
+
     const { openSession } = await import('@/lib/auth/sessions')
     const sid = await openSession(user.id, request.headers.get('user-agent'))
     const token = createToken(
@@ -235,8 +247,6 @@ export async function GET(request: NextRequest) {
       user.password_hash
     );
 
-    if (resolved.how === 'created') await recordSecurityEvent('sign_up', { userId: user.id, request, details: { method: 'google' } });
-    if (resolved.how === 'switched') await recordSecurityEvent('sign_in.method_changed', { userId: user.id, request, details: { from: 'password', to: 'google' } });
     await recordSecurityEvent('sign_in', { userId: user.id, request, details: { method: 'google' } });
 
     const callbackUrl = new URL('/auth/callback', request.url);

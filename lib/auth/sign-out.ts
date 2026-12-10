@@ -6,7 +6,7 @@ import { useAuthStore, useProjectStore } from '@/lib/store'
 import { useNotificationsStore } from '@/lib/notifications-store'
 import { useShellStore } from '@/lib/shell/use-shell'
 
-/** Keys this browser keeps for the signed-in person; none may outlive them. */
+/** Keys this browser keeps for the signed-in person; none may outlive them ('auth_token': kept before R6.10). */
 export const SIGNED_IN_KEYS = [
   'auth_token',
   'user',
@@ -16,21 +16,15 @@ export const SIGNED_IN_KEYS = [
 ]
 
 export function signOut(navigate: (path: string) => void) {
-  // End this session on the server and expire the auth cookies (httpOnly ones
-  // cannot be touched from JS). The logout route ends only the session named
-  // by the Bearer token, so the token goes with it (doc 15 gap 3, R6.2): read
-  // before the keys below are removed. Fire-and-forget: local logout must not
-  // wait on the network; keepalive lets it finish after the page changes.
-  let token: string | null = null
-  try {
-    token = localStorage.getItem('auth_token')
-  } catch {}
+  // End this session on the server and expire its cookie (httpOnly: only the
+  // server can). The session cookie names the session to end (R6.10; doc 15
+  // gap 3, R6.2). Fire-and-forget: local logout must not wait on the network;
+  // keepalive lets it finish after the page changes.
   try {
     fetch('/api/auth/logout', {
       method: 'POST',
       credentials: 'same-origin',
       keepalive: true,
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     }).catch(() => {})
   } catch {}
   // Drop the previous person's cached projects so the next person on this

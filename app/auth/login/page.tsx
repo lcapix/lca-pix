@@ -16,6 +16,7 @@ import { useAuthStore } from "@/lib/store"
 import { EduAuthShell, EyeIcon, FieldError, GoogleMark } from "@/components/lcapix/auth/edu-auth-shell"
 import { ErrorCard } from "@/components/lcapix/ds"
 import { LOST_KEY, RETURN_KEY } from "@/lib/api-client"
+import { SecondStep, type SecondStepAsk, type SignedIn } from "@/components/lcapix/auth/second-step"
 
 type LoginError = { title: string; description: string }
 
@@ -89,6 +90,8 @@ export default function LoginPage() {
   const [errors, setErrors] = useState<{ email?: string; password?: string; general?: string }>({})
   const [isLoading, setIsLoading] = useState(false)
   const [linkError, setLinkError] = useState<LoginError | null>(null)
+  // R6.11: an account with a second factor answers the password with a ticket; the code, passkey or recovery code next.
+  const [ask, setAsk] = useState<SecondStepAsk | null>(null)
   const router = useRouter()
   const login = useAuthStore((state) => state.login)
 
@@ -119,6 +122,20 @@ export default function LoginPage() {
     return Object.keys(next).length === 0
   }
 
+  /** Signed in: the session is the httpOnly cookie the answer set (R6.10); the page keeps no token of its own. */
+  const finish = (data: SignedIn) => {
+    localStorage.setItem("user", JSON.stringify(data.user))
+    login({ id: data.user.id.toString(), name: data.user.username ?? data.user.email, email: data.user.email, createdAt: new Date() })
+    // Back to the page the sign-out came from (this tab's own record, an in-app path only), else Home.
+    let back = "/home"
+    try {
+      const kept = sessionStorage.getItem(RETURN_KEY)
+      sessionStorage.removeItem(RETURN_KEY)
+      if (kept && kept.startsWith("/") && !kept.startsWith("//") && !kept.startsWith("/auth") && !kept.includes("\\")) back = kept
+    } catch { /* no storage: Home */ }
+    router.push(back)
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!validate()) return
@@ -144,17 +161,12 @@ export default function LoginPage() {
         return
       }
       if (!response.ok) throw new Error(data.error || "You were not logged in.")
-      localStorage.setItem("auth_token", data.token)
-      localStorage.setItem("user", JSON.stringify(data.user))
-      login({ id: data.user.id.toString(), name: data.user.username, email: data.user.email, createdAt: new Date() })
-      // Back to the page the sign-out came from (this tab's own record, an in-app path only), else Home.
-      let back = "/home"
-      try {
-        const kept = sessionStorage.getItem(RETURN_KEY)
-        sessionStorage.removeItem(RETURN_KEY)
-        if (kept && kept.startsWith("/") && !kept.startsWith("//") && !kept.startsWith("/auth") && !kept.includes("\\")) back = kept
-      } catch { /* no storage: Home */ }
-      router.push(back)
+      if (data.second_step) {
+        setPassword("")
+        setAsk(data as SecondStepAsk)
+        return
+      }
+      finish(data as SignedIn)
     } catch (error) {
       setErrors({ general: error instanceof Error ? error.message : "You were not logged in. Try again." })
     } finally {
@@ -233,5 +245,6 @@ export default function LoginPage() {
     </>
   )
 
+  if (ask) return <EduAuthShell pane="account"><SecondStep ask={ask} onDone={finish} onRestart={() => setAsk(null)} /></EduAuthShell>
   return <EduAuthShell pane="account">{form}</EduAuthShell>
 }

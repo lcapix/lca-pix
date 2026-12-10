@@ -79,16 +79,10 @@ export default function InvitePage() {
       }
       if (!r.ok) throw new Error(data.error || "We could not read the invitation.")
       setInvitation(data.invitation)
-      // Who is signed in here, if anyone (a stale token counts as nobody).
-      let bearer: string | null = null
-      try {
-        bearer = localStorage.getItem("auth_token")
-      } catch {}
-      if (bearer) {
-        const p = await fetch("/api/auth/profile", { headers: { Authorization: `Bearer ${bearer}` }, cache: "no-store" }).catch(() => null)
-        const pd = p && p.ok ? await p.json().catch(() => null) : null
-        setMe(pd?.profile?.email ? { email: String(pd.profile.email) } : null)
-      } else setMe(null)
+      // Who is signed in here, if anyone: the session cookie answers (R6.10); none, or a dead one, is nobody.
+      const p = await fetch("/api/auth/profile", { cache: "no-store" }).catch(() => null)
+      const pd = p && p.ok ? await p.json().catch(() => null) : null
+      setMe(pd?.profile?.email ? { email: String(pd.profile.email) } : null)
     } catch (e) {
       setError(e instanceof Error ? e.message : "We could not reach LCAPIX. Check your connection and try again.")
     }
@@ -105,10 +99,9 @@ export default function InvitePage() {
     setBusy("accept")
     setError(null)
     try {
-      const bearer = localStorage.getItem("auth_token")
       const r = await fetch("/api/invitations/accept", {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token }),
       })
       const data = await r.json().catch(() => ({}))

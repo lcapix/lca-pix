@@ -44,8 +44,9 @@ afterEach(() => {
 })
 
 describe('authHeaders', () => {
-  it('sends JSON with the stored bearer token', () => {
-    expect(authHeaders()).toEqual({ 'Content-Type': 'application/json', Authorization: 'Bearer tok' })
+  // R6.10: the session cookie signs the editor's requests; the stored token (an older build's) is never sent.
+  it('sends JSON, and never a stored token', () => {
+    expect(authHeaders()).toEqual({ 'Content-Type': 'application/json' })
     localStorage.clear()
     expect(authHeaders()).toEqual({ 'Content-Type': 'application/json' })
   })

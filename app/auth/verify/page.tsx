@@ -58,7 +58,7 @@ export default function VerifyEmailPage() {
         return
       }
       if (!response.ok) throw new Error(data.error || "The email was not confirmed.")
-      localStorage.setItem("auth_token", data.token)
+      // The session is the httpOnly cookie this answer set (R6.10): the page keeps no token of its own.
       localStorage.setItem("user", JSON.stringify(data.user))
       login({ id: data.user.id.toString(), name: data.user.username, email: data.user.email, createdAt: new Date() })
       router.push("/auth/onboarding")

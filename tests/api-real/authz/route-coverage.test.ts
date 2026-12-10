@@ -16,8 +16,10 @@ describe('route coverage', () => {
 
   // R6.1 (doc 15): the 42 books routes no screen calls and the Electricity Maps sync are on branch v2-parked.
   // R6.4 adds one: GET /api/auth/security-events, a person's own security log.
-  it('finds the 138 route files', () => {
-    expect(routes).toHaveLength(138);
+  // R6.11 adds nine: the second step, your second factors (app, its confirm, recovery codes, one factor, passkey options,
+  // passkey) and the company's rule.
+  it('finds the 147 route files', () => {
+    expect(routes).toHaveLength(147);
   });
 
   it('every route x method in the code has a permissions row', () => {

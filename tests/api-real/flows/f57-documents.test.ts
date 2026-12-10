@@ -151,10 +151,10 @@ describe('F57 originals', () => {
   })
 
   it('the export holds the file byte for byte, and deleting the organisation removes it', async () => {
-    const zip = expectStatus(await api.get('/api/orgs/current/export', { token: owner.token }), 200, 'export')
+    const zip = expectStatus(await api.post('/api/orgs/current/export', { token: owner.token, json: { password: owner.password } }), 200, 'export')
     expect(zipEntry(Buffer.from(zip.bytes), `originals/${textId}`).toString()).toBe(TEXT)
     const org = expectStatus(await api.get('/api/orgs', { token: owner.token }), 200, 'org').json.current
-    expectStatus(await api.delete('/api/orgs/current', { token: owner.token, json: { confirm_name: org.org_name, acknowledge_retention: true } }), 200, 'delete')
+    expectStatus(await api.delete('/api/orgs/current', { token: owner.token, json: { confirm_name: org.org_name, acknowledge_retention: true, password: owner.password } }), 200, 'delete')
     expect(await sql('SELECT document_id FROM document_files WHERE org_id = ?', [orgId])).toEqual([])
     expect(await sql('SELECT document_id FROM documents WHERE org_id = ?', [orgId])).toEqual([])
   })

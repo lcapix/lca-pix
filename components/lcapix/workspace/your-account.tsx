@@ -253,8 +253,7 @@ function ChangePassword({ email }: { email: string }) {
       if (res.status === 400 && body.field === 'current_password') return setErrors({ current: body.error })
       if (res.status === 400 && body.field === 'new_password') return setErrors({ next: body.error })
       if (!res.ok) throw new Error(body?.error ?? 'The password was not changed.')
-      // This session carries on with the new token; the old one stopped working with the old password.
-      localStorage.setItem('auth_token', body.token)
+      // This session carries on: the answer set its cookie to the new token (the old one named the old password).
       setCurrent('')
       setNext('')
       const n = Number(body.sessions_ended ?? 0)

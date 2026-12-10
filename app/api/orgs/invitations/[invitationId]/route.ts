@@ -9,6 +9,7 @@ import { parseId } from '@/lib/ids';
 import { ensureOrg } from '@/lib/org';
 import { MemberError } from '@/lib/org-members';
 import { cancelInvitation } from '@/lib/org-invitations';
+import { secondFactorRefusal } from '@/lib/auth/second-factor';
 
 type Ctx = { params: Promise<{ invitationId: string }> };
 
@@ -19,6 +20,8 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
     if (org.org_role !== 'owner' && org.org_role !== 'admin') {
       return NextResponse.json({ error: "Only the organisation's owner or an admin manages its people" }, { status: 403 });
     }
+    const needed = await secondFactorRefusal(userId, org); // R6.11, S-D3
+    if (needed) return needed;
     const id = parseId((await params).invitationId);
     if (!id) return NextResponse.json({ error: 'No open invitation with that id' }, { status: 404 });
     await cancelInvitation(org.org_id, { userId, role: org.org_role }, id, request);

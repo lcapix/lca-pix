@@ -27,10 +27,14 @@ const login = (email: string, password: string, ip = freshIp()) => api.post('/ap
 
 afterEach(() => setErrorSink(null));
 
+// These lines are a password-only sign-in's (R6.4). The fixture's accounts have a second factor since R6.11, which adds
+// its own lines (factor.added, recovery_codes.made, the second step): tests/api-real/security/second-factor.test.ts.
+const PASSWORD_ONLY = { secondFactor: false } as const;
+
 describe('the security log: signing in and out', () => {
   it('sign-up, a failed sign-in, a sign-in and a sign-out each go in the person\'s own log once, with where from, and never the password', async () => {
     const ip = freshIp();
-    const u = await createUser('seclog');
+    const u = await createUser('seclog', PASSWORD_ONLY);
     expect((await login(u.email, 'Wrong-password-1', ip)).status).toBe(401);
     const signedIn = expectStatus(await login(u.email, u.password, ip), 200, 'login');
     expect((await api.post('/api/auth/logout', { token: signedIn.json.token })).status).toBe(200);
@@ -64,7 +68,7 @@ describe('the security log: signing in and out', () => {
   });
 
   it('signing out everywhere else is one line with the count; signing out a session already ended writes nothing', async () => {
-    const u = await createUser('secothers');
+    const u = await createUser('secothers', PASSWORD_ONLY);
     const second = expectStatus(await login(u.email, u.password), 200, 'login 2').json.token;
     expectStatus(await login(u.email, u.password), 200, 'login 3');
     expect((await api.post('/api/auth/logout', { token: u.token, json: { scope: 'others' } })).status).toBe(200);
@@ -77,7 +81,7 @@ describe('the security log: signing in and out', () => {
   });
 
   it('an account switched off: the first request after ends its sessions, once, in its log', async () => {
-    const u = await createUser('secoff');
+    const u = await createUser('secoff', PASSWORD_ONLY);
     expectStatus(await login(u.email, u.password), 200, 'second session');
     await deactivate(u);
     expect((await api.get('/api/auth/me', { token: u.token })).status).toBe(401);
@@ -100,7 +104,7 @@ describe('the security log: Google', () => {
   });
 
   it('a password account taken over by Google: the switch is in its log, then the sign-in', async () => {
-    const u = await createUser('secgswitch');
+    const u = await createUser('secgswitch', PASSWORD_ONLY);
     await googleCallback({ email: u.email, name: 'Real Owner' });
     expect((await kindsOf(u.id)).slice(-2)).toEqual(['sign_in.method_changed', 'sign_in']);
     expect(await sqlOne(`SELECT details FROM security_events WHERE user_id = ? AND kind = 'sign_in.method_changed'`, [u.id])).toEqual({ details: { from: 'password', to: 'google' } });
@@ -145,8 +149,8 @@ describe('the security log: who belongs to an organisation', () => {
   });
 
   it('the log is only ever your own: another person\'s sign-ins never show', async () => {
-    const a = await createUser('secmineA');
-    const b = await createUser('secmineB');
+    const a = await createUser('secmineA', PASSWORD_ONLY);
+    const b = await createUser('secmineB', PASSWORD_ONLY);
     expect((await login(b.email, 'Wrong-password-1')).status).toBe(401);
     const seen = await log(a);
     expect(seen.every((e) => !JSON.stringify(e).includes(b.email))).toBe(true);

@@ -10,12 +10,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { FlowRow, Substance } from './flow-types'
 
-/** JSON headers with the stored bearer token, as the flows editor sends them. */
+/** JSON headers, as the flows editor sends them (the session cookie signs the request, R6.10). */
 export function authHeaders(): Record<string, string> {
-  const h: Record<string, string> = { 'Content-Type': 'application/json' }
-  const t = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null
-  if (t) h.Authorization = 'Bearer ' + t
-  return h
+  return { 'Content-Type': 'application/json' }
 }
 
 /** Tell the canvas/sidebar to refresh flow counts. */

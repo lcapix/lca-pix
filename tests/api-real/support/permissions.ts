@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import yaml from 'js-yaml';
 import { call, freshIp, type CallOptions } from './http';
-import { newPassword } from './users';
+import { newPassword, secondStepBody, type TestUser } from './users';
 import { ROOT, loadHandler, pathParams } from './routes';
 import type { Caller, World } from './world';
 
@@ -233,10 +233,15 @@ export async function freshSessionToken(row: PermissionRow, ctx: BuildContext): 
   const user = ctx.w.user(ctx.caller);
   if (!user) return null;
   const handler = await loadHandler('/api/auth/login', 'POST');
-  const res = await call(handler, 'POST', '/api/auth/login', {
+  let res = await call(handler, 'POST', '/api/auth/login', {
     json: { email: user.email, password: user.password },
     ip: freshIp(),
   });
+  // R6.11: the world's people have a second factor, so a right password asks for it; the second step opens the session.
+  if (res.status === 200 && res.json?.second_step) {
+    const step = await loadHandler('/api/auth/second-step', 'POST');
+    res = await call(step, 'POST', '/api/auth/second-step', { json: await secondStepBody(user as TestUser, res.json), ip: freshIp() });
+  }
   if (res.status !== 200 || typeof res.json?.token !== 'string') {
     throw new Error(`${row.id}: fresh sign-in for ${ctx.caller} answered ${res.status}`);
   }

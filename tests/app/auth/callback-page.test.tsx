@@ -27,7 +27,8 @@ describe('/auth/callback (Google hand-off)', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('gets the token from the hand-off endpoint, not from a readable cookie', async () => {
+  // R6.10: the hand-off answer sets the httpOnly session cookie; the page keeps no token, even one the answer carries.
+  it('completes the hand-off at the endpoint, keeps no token, and expires the readable legacy cookies', async () => {
     document.cookie = 'auth_token=legacy-readable-token; path=/';
     document.cookie = 'user_data=%7B%22id%22%3A1%7D; path=/';
     const fetchMock = vi.fn(async () =>
@@ -44,7 +45,9 @@ describe('/auth/callback (Google hand-off)', () => {
     const [url, init] = fetchMock.mock.calls[0] as any[];
     expect(url).toBe('/api/auth/google/session');
     expect(init.method).toBe('POST');
-    expect(localStorage.getItem('auth_token')).toBe('jwt-from-server');
+    expect(init.credentials).toBe('same-origin');
+    expect(localStorage.getItem('auth_token')).toBeNull();
+    expect(JSON.stringify({ ...localStorage })).not.toContain('jwt-from-server');
     expect(JSON.parse(localStorage.getItem('user')!)).toMatchObject({ id: 3, username: 'jo' });
     expect(useAuthStore.getState().isAuthenticated).toBe(true);
     // Legacy JS-readable cookies are gone after the sync.

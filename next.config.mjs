@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs'
 
-const isDev = process.env.NODE_ENV === 'development'
 
 // V2's screens open in the new screens (plan 08 P4): each V2 address a place carries (lib/workspace/places.json)
 // opens that place, so a link inside a V2 screen keeps the person in the /w frame. A dynamic address (a study's
@@ -23,34 +22,34 @@ const parkedRedirects = (PLACES.parked ?? []).flatMap((p) => [
 // answers 200 and moves only once its script runs.
 const movedRedirects = [{ source: '/profile', destination: '/w/account', permanent: false }]
 
-// Content Security Policy, enforced. The browser talks only to this origin
-// and Google Fonts (every third-party API is called from the server). A later step is per-request nonces via middleware so
-// 'unsafe-inline' can go from script-src; it is needed while scripts carry no
-// nonce, because the App Router injects inline bootstrap scripts.
-// 'unsafe-eval' is only needed by the dev server (React Refresh / eval source
-// maps). Vercel's preview toolbar (vercel.live) is not allowed, so preview
-// deployments show no toolbar; production has none anyway.
-const contentSecurityPolicy = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
-  "style-src 'self' 'unsafe-inline' fonts.googleapis.com",
-  "font-src 'self' fonts.gstatic.com data:",
-  "img-src 'self' data: blob: https:",
-  "connect-src 'self'",
-  "frame-ancestors 'none'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self' accounts.google.com",
-].join('; ')
-
+// The Content Security Policy is set by middleware.ts with a fresh script nonce per request (lib/csp.ts, doc 15
+// R6.10), so it is not among these fixed headers.
 const securityHeaders = [
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
   { key: 'X-Frame-Options', value: 'DENY' },
-  { key: 'Content-Security-Policy', value: contentSecurityPolicy },
 ]
+
+// Exactly the paths middleware.ts's matcher leaves out (tests/api-real/security/headers.test.ts holds the two together).
+const STATIC_FILES = [
+  '/_next/static/:path*',
+  '/_next/image',
+  '/favicon.ico',
+  '/robots.txt',
+  '/:file(.*\\.(?:png|jpg|jpeg|svg|ico|webp|woff2?|css|js|map))',
+]
+const STATIC_CSP = [
+  "default-src 'self'",
+  "script-src 'none'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ')
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -58,7 +57,12 @@ const nextConfig = {
   poweredByHeader: false,
 
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }]
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      // The files the middleware does not run on (its matcher) get a fixed policy instead: they are never pages, so
+      // nothing in them may run a script. It matters for an SVG opened on its own, which a browser treats as a document.
+      ...STATIC_FILES.map((source) => ({ source, headers: [{ key: 'Content-Security-Policy', value: STATIC_CSP }] })),
+    ]
   },
 
   async redirects() {

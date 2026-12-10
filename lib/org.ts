@@ -53,7 +53,13 @@ export async function currentOrg(userId: number): Promise<OrgMembership | null> 
 export async function ensureOrg(userId: number): Promise<OrgMembership> {
   const current = await currentOrg(userId)
   if (current) return current
-  await query(`SELECT lcapix_own_org(a) FROM account a WHERE a.id = ?`, [userId])
+  // A page asks several things at once, so two requests can both find no organisation (right after deleting one, say).
+  // The account row is the lock: the second waits, then finds the first one's organisation instead of making another.
+  await transaction(async (conn) => {
+    await conn.query(`SELECT id FROM account WHERE id = ? FOR UPDATE`, [userId])
+    const [[member]]: any = await conn.query(`SELECT 1 AS ok FROM org_members WHERE user_id = ? LIMIT 1`, [userId])
+    if (!member) await conn.query(`SELECT lcapix_own_org(a) FROM account a WHERE a.id = ?`, [userId])
+  })
   const created = await currentOrg(userId)
   if (!created) throw new Error(`account ${userId} has no organisation and none could be made`)
   return created

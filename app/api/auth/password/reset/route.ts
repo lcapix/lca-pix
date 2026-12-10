@@ -13,6 +13,7 @@ import { readJson } from '@/lib/http';
 import { execute, queryOne } from '@/lib/db-helpers';
 import { hashPassword } from '@/lib/auth';
 import { serverPasswordProblem } from '@/lib/auth/common-passwords';
+import { passwordMinimum } from '@/lib/auth/second-factor';
 import { consumeLink, passwordChangedEmail, peekLink, retireLinks } from '@/lib/auth/email-links';
 import { revokeAllSessions } from '@/lib/auth/sessions';
 import { appUrl, deliver, getMailer } from '@/lib/email';
@@ -40,7 +41,8 @@ export async function POST(request: NextRequest) {
     const user = userId ? await queryOne<any>('SELECT id, email, is_active FROM account WHERE id = ?', [userId]) : null;
     if (!user || !user.is_active) return NextResponse.json({ error: LINK_DEAD, code: 'link_dead' }, { status: 400 });
 
-    const problem = serverPasswordProblem(password, user.email);
+    // S-D3 (R6.11): 15 characters when the password is all that guards the account.
+    const problem = serverPasswordProblem(password, user.email, await passwordMinimum(Number(user.id)));
     if (problem) return NextResponse.json({ error: problem, field: 'password' }, { status: 400 });
 
     if ((await consumeLink(token, 'reset_password')) !== Number(user.id)) {

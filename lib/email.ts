@@ -23,7 +23,7 @@ import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { reportError } from '@/lib/observability/report'
 
-export type EmailPurpose = 'verify_email' | 'account_exists' | 'reset_password' | 'reset_google' | 'password_changed' | 'org_invitation'
+export type EmailPurpose = 'verify_email' | 'account_exists' | 'reset_password' | 'reset_google' | 'password_changed' | 'org_invitation' | 'second_factor'
 
 export interface OutgoingEmail {
   to: string

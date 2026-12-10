@@ -1,5 +1,6 @@
 import type React from "react"
 import type { Metadata } from "next"
+import { headers } from "next/headers"
 import { Inter_Tight, IBM_Plex_Mono } from "next/font/google"
 import "./globals.css"
 import "./lcapix.css"
@@ -34,9 +35,13 @@ export const metadata: Metadata = {
   generator: "LCAPIX v3",
 }
 
-export default function RootLayout({
+// R6.10 (doc 15, SECURITY_PLAN S9): every page is rendered for its request, with that request's script nonce (set by
+// middleware.ts). Reading the headers here is what makes each page render per request; the theme's own inline script
+// carries the nonce, and Next.js puts it on its scripts itself.
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined
   return (
     <html
       lang="en"
@@ -44,7 +49,7 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body className="font-sans antialiased bg-background text-on-surface" suppressHydrationWarning>
-        <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} themes={["light", "dark", "high-contrast"]}>
+        <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} themes={["light", "dark", "high-contrast"]} nonce={nonce}>
           <RouteProgress />
           <ScrollProgress />
           {children}

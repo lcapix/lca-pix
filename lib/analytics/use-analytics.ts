@@ -81,15 +81,8 @@ export function useAnalytics(
     setErrorMessage('')
 
     try {
-      const token =
-        typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null
-      if (!token) {
-        setAuthError(true)
-        setErrorMessage('No authentication token found. Please log in.')
-        setIsLoading(false)
-        return
-      }
-
+      // Signed out shows as a 401 from the first request, which apiRequest turns into the sign-in page (R6.10: the
+      // session is an httpOnly cookie, with no token here to look for).
       const casesResponse = await apiRequest(`/api/projects/${projectId}/cases`)
       const casesData = await casesResponse.json()
 

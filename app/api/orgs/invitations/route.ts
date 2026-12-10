@@ -7,6 +7,7 @@ import { internalError } from '@/lib/http';
 import { isAuthError } from '@/lib/route-guard';
 import { ensureOrg } from '@/lib/org';
 import { listInvitations } from '@/lib/org-invitations';
+import { secondFactorRefusal } from '@/lib/auth/second-factor';
 
 export async function GET(request: NextRequest) {
   try {
@@ -15,6 +16,8 @@ export async function GET(request: NextRequest) {
     if (org.org_role !== 'owner' && org.org_role !== 'admin') {
       return NextResponse.json({ error: "Only the organisation's owner or an admin manages its people" }, { status: 403 });
     }
+    const needed = await secondFactorRefusal(userId, org); // R6.11, S-D3
+    if (needed) return needed;
     return NextResponse.json({ success: true, invitations: await listInvitations(org.org_id) });
   } catch (error: any) {
     if (isAuthError(error)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

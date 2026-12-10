@@ -67,12 +67,12 @@ async function signedIn(token) {
   const ctx = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     storageState: {
-      cookies: [],
+      // The session is the httpOnly cookie (R6.10), not a stored token.
+      cookies: [{ name: 'lcapix_session', value: token, domain: new URL(BASE).hostname, path: '/', httpOnly: true, secure: new URL(BASE).protocol === 'https:', sameSite: 'Lax', expires: -1 }],
       origins: [
         {
           origin: new URL(BASE).origin,
           localStorage: [
-            { name: 'auth_token', value: token },
             { name: 'user', value: JSON.stringify({ id: c.id, email: c.email, account_type: 'user' }) },
             { name: 'lcapix-auth', value: JSON.stringify({ state: { user: { id: String(c.id), name: c.email, email: c.email, createdAt: '2026-01-01T00:00:00.000Z' }, isAuthenticated: true }, version: 0 }) },
           ],

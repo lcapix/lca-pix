@@ -99,7 +99,8 @@ describe('Google OAuth: linking rules', () => {
 
   it('takeover: a verified Google email ends a pre-registered password and every earlier session', async () => {
     // The "attacker" registered the victim's address with a password first.
-    const squatter = await createUser('gsquat');
+    // A password with no second factor (with one, the switch waits for the second step: second-factor.test.ts).
+    const squatter = await createUser('gsquat', { secondFactor: false });
     const squatterToken = squatter.token;
     expect((await api.get('/api/projects', { token: squatterToken })).status).toBe(200);
 

@@ -12,6 +12,7 @@
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Button, Callout, Card, ConfirmDialog, ErrorCard, SavedLine } from '@/components/lcapix/ds'
+import { ConfirmYou } from '@/components/lcapix/auth/confirm-you'
 import { BooksFrame } from './books-frame'
 import { BooksSection, Field, FormRow } from './books-shared'
 import { ActionForm } from './action-form'
@@ -42,6 +43,21 @@ export function PeoplePage() {
   const manages = me?.org_role === 'owner' || me?.org_role === 'admin'
   const members = useBooksApi<{ members: Member[] }>(manages ? '/api/orgs/members' : null)
   const invitations = useBooksApi<{ invitations: Invitation[] }>(manages ? '/api/orgs/invitations' : null)
+  // Exporting or deleting the company asks for the password again (R6.10); an account with Google only has none.
+  const profile = useBooksApi<{ profile?: { signsInWith?: 'password' | 'google' } }>(me?.org_role === 'owner' ? '/api/auth/profile' : null)
+  const google = profile.data?.profile?.signsInWith === 'google'
+  // R6.11 (S-D3): the company's rule that owners, admins and accountants have a second factor. The owner sets it.
+  const rule = useBooksApi<{ required: boolean }>(me?.org_role === 'owner' ? '/api/orgs/current/second-factor' : null)
+  const [ruleOff, setRuleOff] = useState(false)
+  const [rulePassword, setRulePassword] = useState('')
+  const setRule = async (required: boolean) => {
+    const done = await write.run('/api/orgs/current/second-factor', 'PUT', required ? { required } : { required, ...(google ? {} : { password: rulePassword }) })
+    if (!done.ok) return
+    setRuleOff(false)
+    setRulePassword('')
+    setSaved(required ? 'Owners, admins and accountants now need a second factor.' : 'The second-factor rule is off.')
+    await rule.reload()
+  }
   const settings = useBooksApi<{ settings: Settings }>('/api/books/settings')
   const orgSettings = useBooksApi<{ settings: { retained_earnings_account_id: number | null } }>('/api/orgs/current/settings')
   const chart = useBooksApi<{ accounts: Array<{ account_id: number; account_number: string; account_name: string; account_type: string }> }>('/api/books/accounts')
@@ -107,24 +123,34 @@ export function PeoplePage() {
     }
   }
 
+  const [exportOpen, setExportOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
+  const [exportPassword, setExportPassword] = useState('')
   const exportAll = async () => {
     setExporting(true)
     setExportError(null)
     try {
-      await downloadFromBooks('/api/orgs/current/export', 'organisation-export.zip')
+      await downloadFromBooks('/api/orgs/current/export', 'organisation-export.zip', google ? {} : { password: exportPassword })
+      setExportOpen(false)
     } catch (e: any) {
       setExportError(String(e?.message ?? e))
     } finally {
       setExporting(false)
+      setExportPassword('')
     }
   }
   const [deleting, setDeleting] = useState(false)
   const [typed, setTyped] = useState('')
   const [acknowledged, setAcknowledged] = useState(false)
+  const [deletePassword, setDeletePassword] = useState('')
   const del = async () => {
-    const r = await write.run('/api/orgs/current', 'DELETE', { confirm_name: typed, acknowledge_retention: acknowledged })
+    const r = await write.run('/api/orgs/current', 'DELETE', {
+      confirm_name: typed,
+      acknowledge_retention: acknowledged,
+      ...(google ? {} : { password: deletePassword }),
+    })
+    setDeletePassword('')
     if (r.ok) router.push('/home')
   }
 
@@ -371,6 +397,35 @@ export function PeoplePage() {
         </>
       )}
 
+      {me?.org_role === 'owner' && rule.data && (
+        <BooksSection title="Second factor">
+          <Card>
+            <p style={{ margin: '0 0 12px', maxWidth: 680 }}>
+              {rule.data.required
+                ? 'On: owners, admins and accountants sign in with a password and an authenticator app or a passkey, and set one up before the books open. Members are not asked.'
+                : 'Off: anyone here may sign in with a password alone. A password without a second factor then needs 15 characters.'}
+            </p>
+            {rule.data.required ? (
+              <Button
+                variant="danger-quiet"
+                onClick={() => {
+                  write.clearError()
+                  setRulePassword('')
+                  setRuleOff(true)
+                }}
+              >
+                Turn off
+              </Button>
+            ) : (
+              <Button variant="primary" busy={write.busy} onClick={() => setRule(true)}>
+                Turn on
+              </Button>
+            )}
+            {!ruleOff && write.error && !deleting && !exportOpen && <p role="alert" style={{ color: 'var(--ds-danger, #b42318)', margin: '8px 0 0' }}>{write.error}</p>}
+          </Card>
+        </BooksSection>
+      )}
+
       {me?.org_role === 'owner' && (
         <BooksSection title="The organisation's data">
           <Card>
@@ -379,7 +434,13 @@ export function PeoplePage() {
               left out. Deleting removes it all and cannot be undone: export first, and keep the records the law asks you to keep.
             </p>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <Button onClick={exportAll} busy={exporting}>
+              <Button
+                onClick={() => {
+                  setExportError(null)
+                  setExportPassword('')
+                  setExportOpen(true)
+                }}
+              >
                 Export everything
               </Button>
               <Button
@@ -388,6 +449,7 @@ export function PeoplePage() {
                   write.clearError()
                   setTyped('')
                   setAcknowledged(false)
+                  setDeletePassword('')
                   setDeleting(true)
                 }}
               >
@@ -433,6 +495,31 @@ export function PeoplePage() {
           <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
           The records the law asks me to keep are kept elsewhere.
         </label>
+        <ConfirmYou google={google} id="org-delete-password" value={deletePassword} onChange={setDeletePassword} />
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={exportOpen}
+        title={me ? `Export everything ${me.org_name} holds` : 'Export everything'}
+        consequence={exportError ?? 'One ZIP with every table the organisation holds, its wages and everyone’s work included. Passwords and tokens are left out.'}
+        confirmLabel="Export"
+        danger={false}
+        role="dialog"
+        busy={exporting}
+        onConfirm={exportAll}
+        onCancel={() => setExportOpen(false)}
+      >
+        <ConfirmYou google={google} id="org-export-password" value={exportPassword} onChange={setExportPassword} />
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={ruleOff}
+        title="Turn off the second-factor rule"
+        consequence={write.error ?? 'Owners, admins and accountants could then open the books with a password alone. Their own second factors stay until they remove them.'}
+        confirmLabel="Turn off"
+        busy={write.busy}
+        onConfirm={() => setRule(false)}
+        onCancel={() => setRuleOff(false)}
+      >
+        <ConfirmYou google={google} id="org-rule-password" value={rulePassword} onChange={setRulePassword} />
       </ConfirmDialog>
       {!manages && me && (
         <Callout tone="info">Ask the owner, or an admin, to change who is in the organisation.</Callout>
@@ -440,3 +527,4 @@ export function PeoplePage() {
     </BooksFrame>
   )
 }
+

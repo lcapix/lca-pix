@@ -64,12 +64,13 @@ describe('AppTopBar: the Integrations entry is for platform admins only', () => 
     expect(navButton()).toBeNull();
   });
 
-  it('stays hidden, without asking, when there is no session token', async () => {
-    localStorage.removeItem('auth_token');
+  // R6.10: the session is an httpOnly cookie the page cannot see, so the bar asks; the cookie answers, never a token.
+  it('asks with the session cookie alone: no token from the page goes with it', async () => {
     const fetchMock = meResponds('admin');
     render(<AppTopBar />);
-    await act(async () => {});
-    expect(navButton()).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(navButton()).not.toBeNull());
+    const call = fetchMock.mock.calls.find(([u]) => String(u).startsWith('/api/auth/me')) as unknown as [string, RequestInit?];
+    const init = call[1];
+    expect(new Headers(init?.headers).get('authorization')).toBeNull();
   });
 });

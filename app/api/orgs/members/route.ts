@@ -22,6 +22,7 @@ import { EMAIL_NOT_SET_UP, appUrl, deliver, getMailer } from '@/lib/email';
 import { queryOne } from '@/lib/db-helpers';
 import { noteRefusal } from '@/lib/security-events';
 import { parseBody } from '@/lib/ledger/requests';
+import { secondFactorRefusal } from '@/lib/auth/second-factor';
 
 const Body = z.object({ email: z.string().trim().min(3).max(100), org_role: z.enum(['admin', 'accountant', 'member']) }).strict();
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
@@ -32,6 +33,8 @@ export async function GET(request: NextRequest) {
     const userId = await requireAuth(request);
     const org = await ensureOrg(userId);
     if (org.org_role !== 'owner' && org.org_role !== 'admin') return NextResponse.json({ error: ONLY }, { status: 403 });
+    const needed = await secondFactorRefusal(userId, org); // R6.11, S-D3
+    if (needed) return needed;
     return NextResponse.json({ success: true, members: await listMembers(org.org_id) });
   } catch (error: any) {
     if (isAuthError(error)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -44,6 +47,8 @@ export async function POST(request: NextRequest) {
     const userId = await requireAuth(request);
     const org = await ensureOrg(userId);
     if (org.org_role !== 'owner' && org.org_role !== 'admin') return NextResponse.json({ error: ONLY }, { status: 403 });
+    const needed = await secondFactorRefusal(userId, org); // R6.11, S-D3
+    if (needed) return needed;
     // Each address invited counts (doc 15 gap 8, R6.3): 200 an hour per person, as on a project's people.
     const limited = await enforceRateLimit(RATE_LIMITS.memberLookups, [userId]);
     if (limited) return limited;

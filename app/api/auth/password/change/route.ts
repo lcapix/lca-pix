@@ -14,11 +14,13 @@ import { execute, queryOne } from '@/lib/db-helpers';
 import { createToken, extractToken, hashPassword, isPasswordLogin, requireAuth, verifyPassword, verifyToken } from '@/lib/auth';
 import { isAuthError } from '@/lib/route-guard';
 import { serverPasswordProblem } from '@/lib/auth/common-passwords';
+import { passwordMinimum } from '@/lib/auth/second-factor';
 import { passwordChangedEmail } from '@/lib/auth/email-links';
 import { revokeOtherSessions } from '@/lib/auth/sessions';
 import { appUrl, deliver, getMailer } from '@/lib/email';
 import { RATE_LIMITS, rateLimit, rateLimitResponse, rateLimitStatus } from '@/lib/rate-limit';
 import { recordSecurityEvent } from '@/lib/security-events';
+import { setSessionCookie } from '@/lib/auth/session-cookie';
 
 export async function POST(request: NextRequest) {
   try {
@@ -45,7 +47,8 @@ export async function POST(request: NextRequest) {
       await recordSecurityEvent('sign_in.failed', { userId, request, details: { method: 'password', reason: 'wrong_password', during: 'password_change' } });
       return NextResponse.json({ error: 'Your current password is not right.', field: 'current_password' }, { status: 400 });
     }
-    const problem = serverPasswordProblem(next, user.email);
+    // S-D3 (R6.11): 15 characters when the password is all that guards the account.
+    const problem = serverPasswordProblem(next, user.email, await passwordMinimum(userId));
     if (problem) return NextResponse.json({ error: problem, field: 'new_password' }, { status: 400 });
     if (next === current) return NextResponse.json({ error: 'The new password is the same as the current one.', field: 'new_password' }, { status: 400 });
 
@@ -58,7 +61,10 @@ export async function POST(request: NextRequest) {
     const mailer = getMailer();
     const base = appUrl(request);
     if (mailer && base) deliver(mailer, passwordChangedEmail(user.email, base, 'changed'));
-    return NextResponse.json({ success: true, token, sessions_ended: ended });
+    // The new token replaces the old one in the browser's cookie too: the old one names the old password (R6.10).
+    const res = NextResponse.json({ success: true, token, sessions_ended: ended });
+    setSessionCookie(res, token, request);
+    return res;
   } catch (error: any) {
     if (isAuthError(error)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     console.error('Change password error:', error);

@@ -6,10 +6,11 @@
  * Cookies are always expired. No authentication is required to clear them.
  */
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyToken } from '@/lib/auth';
+import { extractToken, verifyToken } from '@/lib/auth';
 import { revokeOtherSessions, revokeSession } from '@/lib/auth/sessions';
 import { recordSecurityEvent } from '@/lib/security-events';
 import { clearAuthCookies } from '../cookies';
+import { clearSessionCookie } from '@/lib/auth/session-cookie';
 
 export async function POST(request: NextRequest) {
   let others = false
@@ -21,8 +22,8 @@ export async function POST(request: NextRequest) {
       others = false
     }
   }
-  const header = request.headers.get('authorization') ?? ''
-  const token = header.startsWith('Bearer ') ? header.slice(7) : ''
+  // The Bearer header (API clients), else the browser's session cookie (R6.10).
+  const token = extractToken(request) ?? ''
   const payload = token ? verifyToken(token) : null
   if (payload?.sid && payload.id) {
     // Each in the security log (R6.4), when it ended something: a second sign-out of the same session is not news.
@@ -35,5 +36,7 @@ export async function POST(request: NextRequest) {
   }
   const res = NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
   clearAuthCookies(res);
+  // Ending the other sessions keeps this one, so its cookie stays.
+  if (!others) clearSessionCookie(res, request);
   return res;
 }

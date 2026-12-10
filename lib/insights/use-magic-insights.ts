@@ -202,17 +202,14 @@ export function useMagicInsights({
       submittedPrompt,
       impacts,
     })
-    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null
     setAiText('')
     setAiStatus('streaming')
     ;(async () => {
       try {
         const res = await fetch('/api/insights', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: 'Bearer ' + token } : {}),
-          },
+          // Signed by the session cookie (R6.10).
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...facts, run_id: runId ?? null }),
           signal: controller.signal,
         })

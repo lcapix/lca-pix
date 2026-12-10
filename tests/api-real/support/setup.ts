@@ -12,6 +12,7 @@
  * - The app's pool and the suite's own connection are closed after the file.
  */
 import { mkdtempSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, vi } from 'vitest';
@@ -29,6 +30,8 @@ process.env.NEXT_PUBLIC_APP_URL = 'http://localhost:3002';
 process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = 'test-client';
 process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
 process.env.RATE_LIMIT_STORE = 'memory';
+// R6.11: authenticator-app secrets are sealed with the deployment's key; the suite makes its own for the run.
+process.env.LCAPIX_SECRET_KEYS = `api-run:${randomBytes(32).toString('base64')}`;
 // Email (R6.5): no Resend; every email goes to this run's own outbox folder, where support/mail.ts reads it.
 delete process.env.RESEND_API_KEY;
 delete process.env.MAIL_FROM;

@@ -45,6 +45,7 @@ beforeEach(() => {
   putStatus = 200
   signsInWith = 'password'
   change = () => json(200, { success: true, token: 'token-new', sessions_ended: 2 })
+  // A token an older build left in this browser (before R6.10): the page removes it and never sends it.
   localStorage.setItem('auth_token', 'token-abc')
   fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
@@ -121,23 +122,27 @@ describe('Your account', () => {
     expect(puts()).toHaveLength(0)
   })
 
-  it('changes the password: keeps this session with the new token and says how many others signed out', async () => {
+  // R6.10: the answer sets the session cookie to the new token; the page keeps none (and drops one an older build left).
+  it('changes the password: says how many others signed out, and keeps no token in the page', async () => {
     render(<YourAccount />)
     fireEvent.change(await screen.findByLabelText('Current password'), { target: { value: 'the-old-one-1' } })
     fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'a fresh long phrase' } })
     fireEvent.click(screen.getByRole('button', { name: 'Change password' }))
     expect(await screen.findByText('Password changed. 2 other sessions were signed out.')).toBeInTheDocument()
-    expect(localStorage.getItem('auth_token')).toBe('token-new')
+    expect(localStorage.getItem('auth_token')).toBeNull()
+    expect(JSON.stringify({ ...localStorage })).not.toContain('token-new')
   })
 
-  it("shows the server's refusal of the current password on its field, and keeps the old token", async () => {
+  it("shows the server's refusal of the current password on its field, and stays signed in", async () => {
     change = () => json(400, { error: 'Your current password is not right.', field: 'current_password' })
     render(<YourAccount />)
     fireEvent.change(await screen.findByLabelText('Current password'), { target: { value: 'wrong-guess-9' } })
     fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'a fresh long phrase' } })
     fireEvent.click(screen.getByRole('button', { name: 'Change password' }))
     expect(await screen.findByText('Your current password is not right.')).toBeInTheDocument()
-    expect(localStorage.getItem('auth_token')).toBe('token-abc')
+    // Still on the page (a 400 is not a sign-out), and no request carried a token from the page.
+    expect(screen.getByLabelText('Current password')).toBeInTheDocument()
+    for (const [, init] of fetchMock.mock.calls) expect(new Headers((init as RequestInit | undefined)?.headers).get('authorization')).toBeNull()
   })
 
   it('checks the new password with the one rule before sending (no "add a number")', async () => {

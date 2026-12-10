@@ -13,12 +13,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { readJson } from '@/lib/http';
 import { queryOne } from '@/lib/db-helpers';
-import { verifyPassword, dummyPasswordCheck, createToken } from '@/lib/auth';
-import { openSession } from '@/lib/auth/sessions';
+import { verifyPassword, dummyPasswordCheck } from '@/lib/auth';
 import { RATE_LIMITS, clientIp, enforceRateLimit, rateLimit, rateLimitResponse, rateLimitStatus, type RateLimitPolicy, type RateLimitResult } from '@/lib/rate-limit';
 import { noteRefusal, recordSecurityEvent, type FailureReason } from '@/lib/security-events';
 import { issueLink, sentWithin, verifyEmail } from '@/lib/auth/email-links';
 import { appUrl, deliver, getMailer } from '@/lib/email';
+import { finishSignIn } from '@/lib/auth/finish-sign-in';
+import { issueTicket, secondStepAnswer, SECOND_FACTOR_LOCKED, signInNeedsSecondStep } from '@/lib/auth/second-factor';
 
 const INVALID = 'Invalid email or password';
 const UNVERIFIED = 'Confirm your email first: open the link we emailed you. If the last one is more than ten minutes old, we just sent a new one.';
@@ -103,24 +104,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: UNVERIFIED, code: 'email_unverified' }, { status: 403 });
     }
 
-    // Create JWT token (bound to this password hash: a change revokes it)
-    const sid = await openSession(user.id, request.headers.get('user-agent'))
-    const token = createToken(
-      { id: user.id, email: user.email, account_type: user.account_type, sid },
-      user.password_hash
-    );
-    await recordSecurityEvent('sign_in', { userId: user.id, request, details: { method: 'password' } });
+    // R6.11: with a second factor, the right password earns a 5-minute ticket, not a session. The ticket and a code
+    // (or a recovery code, or a passkey) open it at POST /api/auth/second-step.
+    if (await signInNeedsSecondStep(user.id)) {
+      const ticket = await issueTicket(user.id, 'password');
+      const step = await secondStepAnswer(user.id, ticket, appUrl(request));
+      if (step.methods.length === 0) {
+        await recordSecurityEvent('sign_in.failed', { userId: user.id, request, details: { method: 'password', reason: 'factor_locked' } });
+        return NextResponse.json({ error: SECOND_FACTOR_LOCKED, code: 'second_factor_locked' }, { status: 403 });
+      }
+      return NextResponse.json(step, { headers: { 'Cache-Control': 'no-store' } });
+    }
 
-    return NextResponse.json({
-      success: true,
-      user: {
-        id: user.id,
-        username: user.username,
-        email: user.email,
-        account_type: user.account_type,
-      },
-      token,
-    });
+    // The session, its token (bound to this password hash: a change revokes it) and the browser's cookie.
+    return finishSignIn(user, request, { first: 'password' });
 
   } catch (error: any) {
     console.error('Login error:', error);

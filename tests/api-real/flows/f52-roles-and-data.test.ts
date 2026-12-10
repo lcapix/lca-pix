@@ -87,8 +87,8 @@ describe('F52 people and roles', () => {
     const refusals: Array<[string, Promise<any>, number]> = [
       ['settings', acc.put('/api/books/settings', { allow_negative_stock: false }), 403],
       ['members', acc.get('/api/orgs/members'), 403],
-      ['export', acc.get('/api/orgs/current/export'), 403],
-      ['delete', acc.delete('/api/orgs/current', { confirm_name: orgName, acknowledge_retention: true }), 403],
+      ['export', acc.post('/api/orgs/current/export', { password: accountant.password }), 403],
+      ['delete', acc.delete('/api/orgs/current', { confirm_name: orgName, acknowledge_retention: true, password: accountant.password }), 403],
     ];
     for (const [what, p, status] of refusals) expect([what, (await p).status]).toEqual([what, status]);
     expect((await acc.put('/api/books/settings', { allow_negative_stock: false })).json.error).toBe("Only the organisation's owner or an admin can do this");
@@ -164,17 +164,36 @@ describe('F52 people and roles', () => {
 });
 
 describe("F52 an organisation's data", () => {
+  // R6.10 (doc 15 gap 4): both ask for the owner's password again; a session alone carries nothing away.
   it('the owner exports everything; deleting takes the name typed back, then the organisation is gone', async () => {
-    const zip = await as(owner).get('/api/orgs/current/export');
+    expect((await as(owner).get('/api/orgs/current/export')).status).toBe(405);
+    const unasked = await as(owner).post('/api/orgs/current/export', {});
+    expect([unasked.status, unasked.json.code, unasked.json.field]).toEqual([400, 'password_needed', 'password']);
+    const wrong = await as(owner).post('/api/orgs/current/export', { password: 'not-the-password-9' });
+    expect([wrong.status, wrong.json.code]).toEqual([403, 'password_wrong']);
+    const zip = await as(owner).post('/api/orgs/current/export', { password: owner.password });
     expect([zip.status, zip.headers.get('content-type')]).toEqual([200, 'application/zip']);
     expect(Buffer.from(zip.bytes).includes(Buffer.from('manifest.json'))).toBe(true);
-    expect((await as(owner).delete('/api/orgs/current', { confirm_name: 'Not this one', acknowledge_retention: true })).status).toBe(400);
-    expect((await as(owner).delete('/api/orgs/current', { confirm_name: orgName })).status).toBe(400);
-    const gone = expectStatus(await as(owner).delete('/api/orgs/current', { confirm_name: orgName, acknowledge_retention: true }), 200, 'delete').json.deleted;
+    expect((await as(owner).delete('/api/orgs/current', { confirm_name: 'Not this one', acknowledge_retention: true, password: owner.password })).status).toBe(400);
+    expect((await as(owner).delete('/api/orgs/current', { confirm_name: orgName, password: owner.password })).status).toBe(400);
+    const noPassword = await as(owner).delete('/api/orgs/current', { confirm_name: orgName, acknowledge_retention: true });
+    expect([noPassword.status, noPassword.json.code]).toEqual([400, 'password_needed']);
+    const wrongPassword = await as(owner).delete('/api/orgs/current', { confirm_name: orgName, acknowledge_retention: true, password: 'not-the-password-9' });
+    expect([wrongPassword.status, wrongPassword.json.code]).toEqual([403, 'password_wrong']);
+    // Each wrong password is in the owner's security log, as what it was refused for.
+    const log = expectStatus(await as(owner).get('/api/auth/security-events'), 200, 'log').json.events;
+    expect(log.filter((e: any) => e.kind === 'sign_in.failed').map((e: any) => e.details.during)).toEqual(expect.arrayContaining(['export_company', 'delete_company']));
+    const gone = expectStatus(await as(owner).delete('/api/orgs/current', { confirm_name: orgName, acknowledge_retention: true, password: owner.password }), 200, 'delete').json.deleted;
     expect(gone).toMatchObject({ org_id: orgId, org_name: orgName });
     expect(gone.rows_deleted.gl_accounts).toBeGreaterThan(0);
-    // The admin is left with an organisation of their own; the owner too, made afresh.
+    // The admin is left with an organisation of their own; the owner too, made afresh: one, however many of the page's
+    // requests arrive at once to find none (ensureOrg locks the account row; before, each could make one).
     expect(expectStatus(await as(admin).get('/api/orgs'), 200, 'orgs').json.orgs.map((o: any) => o.org_id)).not.toContain(orgId);
-    expect(expectStatus(await as(owner).get('/api/orgs'), 200, 'orgs').json.current.org_id).not.toBe(orgId);
+    const atOnce = await Promise.all(Array.from({ length: 6 }, () => as(owner).get('/api/orgs')));
+    expect(atOnce.map((r) => r.status)).toEqual(Array(6).fill(200));
+    const fresh = expectStatus(await as(owner).get('/api/orgs'), 200, 'orgs').json;
+    expect(fresh.current.org_id).not.toBe(orgId);
+    expect(fresh.orgs.map((o: any) => o.org_id)).toEqual([fresh.current.org_id]);
+    expect(new Set(atOnce.map((r) => r.json.current.org_id))).toEqual(new Set([fresh.current.org_id]));
   });
 });

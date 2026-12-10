@@ -73,7 +73,7 @@ const step = async (name, data = {}, full) => {
   log.steps.push({ t: (Date.now() - t0) / 1000, name, screenshot: `${n}-${slug}.png`, ...(full !== undefined ? { answers: `${n}-${slug}.json` } : {}), ...data })
   console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${name} ${JSON.stringify(data).slice(0, 300)}`)
 }
-const api = (p) => page.evaluate(async (p) => { const r = await fetch('/api/w' + p, { headers: { Authorization: 'Bearer ' + localStorage.getItem('auth_token') } }); return r.json() }, p)
+const api = (p) => page.evaluate(async (p) => { const r = await fetch('/api/w' + p, {}); return r.json() }, p)
 const go = async (p) => { await page.goto(BASE + p, { timeout: LONG }); await page.waitForLoadState('networkidle', { timeout: 120000 }).catch(() => {}); await page.waitForTimeout(800) }
 const summary = (products) => ({
   products: products.length,

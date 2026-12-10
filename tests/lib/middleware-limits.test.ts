@@ -13,10 +13,16 @@ import { MemoryRateLimitStore, RATE_LIMITS, setRateLimitStore } from '@/lib/rate
 
 const T0 = Date.UTC(2026, 11, 9, 12, 0, 5);
 const tokenFor = (id: number, secret = process.env.JWT_SECRET!) => jwt.sign({ id, sid: 's', email: `p${id}@example.com` }, secret, { algorithm: 'HS256', expiresIn: '1h' });
-const req = (path: string, opts: { method?: string; token?: string; ip?: string } = {}) =>
+const req = (path: string, opts: { method?: string; token?: string; ip?: string; cookie?: string; origin?: string; site?: string } = {}) =>
   new NextRequest(`http://localhost${path}`, {
     method: opts.method ?? 'GET',
-    headers: { 'x-forwarded-for': opts.ip ?? '198.51.100.7', ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}) },
+    headers: {
+      'x-forwarded-for': opts.ip ?? '198.51.100.7',
+      ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}),
+      ...(opts.cookie ? { cookie: `theme=light; lcapix_session=${opts.cookie}` } : {}),
+      ...(opts.origin ? { origin: opts.origin } : {}),
+      ...(opts.site ? { 'sec-fetch-site': opts.site } : {}),
+    },
   });
 /** Sends n requests and returns the statuses (200 = passed on to the route). */
 async function send(n: number, make: () => NextRequest): Promise<number[]> {
@@ -36,7 +42,9 @@ afterEach(() => {
 
 describe('middleware: the default limits', () => {
   it('covers every /api route on Node, with health as the one written exemption', () => {
-    expect(config).toEqual({ matcher: '/api/:path*', runtime: 'nodejs' });
+    // The second pattern (R6.10) is every page, for its CSP nonce; pages are not counted (below).
+    expect(config.runtime).toBe('nodejs');
+    expect((config.matcher as string[])[0]).toBe('/api/:path*');
     expect(Object.keys(EXEMPT)).toEqual(['/api/health']);
     expect(EXEMPT['/api/health'].length).toBeGreaterThan(20);
   });
@@ -91,5 +99,55 @@ describe('middleware: the default limits', () => {
     expect((await middleware(req('/api/auth/me'))).status).toBe(200);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+// R6.10 (doc 15; SECURITY_PLAN S3b, S9): the browser's session cookie, the same-site rule for its writes, and the CSP.
+describe('middleware: the session cookie and the page policy', () => {
+  it("a request signed by the session cookie counts as that person's, as a Bearer token does", () => {
+    expect(callerKey(req('/api/w', { cookie: tokenFor(7) }))).toEqual({ kind: 'person', id: 7 });
+    // The header wins when both are there.
+    expect(callerKey(req('/api/w', { cookie: tokenFor(7), token: tokenFor(8) }))).toEqual({ kind: 'person', id: 8 });
+    expect(callerKey(req('/api/w', { cookie: 'not-a-token' }))).toEqual({ kind: 'address', ip: '198.51.100.7' });
+  });
+
+  it('a write signed by the cookie must come from this site: its Origin, or same-origin Fetch Metadata', async () => {
+    const me = tokenFor(7);
+    const write = (o: Parameters<typeof req>[1]) => middleware(req('/api/w/places', { method: 'POST', cookie: me, ...o }));
+    expect((await write({ origin: 'http://localhost' })).status).toBe(200);
+    expect((await write({ site: 'same-origin' })).status).toBe(200);
+    const none = await write({});
+    expect(none.status).toBe(403);
+    expect((await none.json()).code).toBe('cross_site');
+    expect((await write({ origin: 'https://evil.example' })).status).toBe(403);
+    expect((await write({ site: 'cross-site' })).status).toBe(403);
+    expect((await write({ origin: 'null' })).status).toBe(403);
+    // Reads go on: a cross-site page cannot read the answer, and SameSite=Lax keeps the cookie off its subrequests.
+    expect((await middleware(req('/api/w', { cookie: me }))).status).toBe(200);
+  });
+
+  it('an API client with a Bearer token needs no Origin; any write naming another site is refused', async () => {
+    const write = (o: Parameters<typeof req>[1]) => middleware(req('/api/w/places', { method: 'POST', ...o }));
+    expect((await write({ token: tokenFor(7) })).status).toBe(200);
+    expect((await write({})).status).toBe(200); // signed out: the route answers 401
+    expect((await write({ token: tokenFor(7), origin: 'https://evil.example' })).status).toBe(403);
+    expect((await write({ origin: 'https://evil.example' })).status).toBe(403);
+  });
+
+  it('a page gets the CSP with a fresh nonce, on the answer and on the request Next.js renders from, and is not counted', async () => {
+    const a = await middleware(req('/w'));
+    const b = await middleware(req('/w'));
+    const csp = a.headers.get('content-security-policy')!;
+    const nonce = /'nonce-([^']+)'/.exec(csp)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(b.headers.get('content-security-policy')).not.toBe(csp);
+    expect(csp).toContain("'strict-dynamic'");
+    expect(csp.split(';').find((d) => d.trim().startsWith('script-src'))).not.toContain("'unsafe-inline'");
+    // Next.js reads the request's own header to put the nonce on its scripts (x-middleware-request-*).
+    expect(a.headers.get('x-middleware-request-content-security-policy')).toBe(csp);
+    expect(a.headers.get('x-middleware-request-x-nonce')).toBe(nonce);
+    expect(a.headers.get('x-ratelimit-limit')).toBeNull();
+    // An API answer carries a policy too.
+    expect((await middleware(req('/api/w', { token: tokenFor(7) }))).headers.get('content-security-policy')).toContain("default-src 'self'");
   });
 });

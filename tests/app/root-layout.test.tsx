@@ -10,9 +10,12 @@ vi.mock('@/components/global/command-palette', () => ({ GlobalCommandPalette: ()
 vi.mock('@/components/global/shortcut-help', () => ({ ShortcutHelp: () => null }))
 vi.mock('@/components/global/route-progress', () => ({ RouteProgress: () => null }))
 vi.mock('@/components/global/scroll-progress', () => ({ ScrollProgress: () => null }))
+// R6.10: the layout reads this request's script nonce (set by middleware.ts).
+vi.mock('next/headers', () => ({ headers: async () => new Headers({ 'x-nonce': 'nonce-for-this-request' }) }))
 
 import RootLayout from '@/app/layout'
 import { Toaster } from '@/components/ui/sonner'
+import { ThemeProvider } from '@/components/theme-provider'
 
 function findAll(node: unknown, match: (el: React.ReactElement) => boolean): React.ReactElement[] {
   const out: React.ReactElement[] = []
@@ -29,11 +32,19 @@ function findAll(node: unknown, match: (el: React.ReactElement) => boolean): Rea
 
 describe('RootLayout', () => {
   // X-UI-1: 30 files call toast(); without a mounted container none of them render.
-  it('mounts exactly one sonner Toaster, bottom-right with a close button', () => {
-    const tree = RootLayout({ children: <div /> })
+  it('mounts exactly one sonner Toaster, bottom-right with a close button', async () => {
+    const tree = await RootLayout({ children: <div /> })
     const toasters = findAll(tree, (el) => el.type === Toaster)
     expect(toasters).toHaveLength(1)
     expect((toasters[0].props as any).position).toBe('bottom-right')
     expect((toasters[0].props as any).closeButton).toBe(true)
+  })
+
+  // R6.10 (SECURITY_PLAN S9): the theme's inline script carries this request's nonce, or the CSP would block it.
+  it("gives the theme's inline script this request's nonce", async () => {
+    const tree = await RootLayout({ children: <div /> })
+    const themes = findAll(tree, (el) => el.type === ThemeProvider)
+    expect(themes).toHaveLength(1)
+    expect((themes[0].props as any).nonce).toBe('nonce-for-this-request')
   })
 })

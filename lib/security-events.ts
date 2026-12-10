@@ -34,11 +34,17 @@ export const SECURITY_EVENT_KINDS = [
   'invitation.accepted',
   'invitation.declined',
   'invitation.cancelled',
+  'factor.added',
+  'factor.removed',
+  'factor.disabled',
+  'recovery_codes.made',
+  'recovery_code.used',
+  'org.factor_rule',
 ] as const
 export type SecurityEventKind = (typeof SECURITY_EVENT_KINDS)[number]
 
 /** Why a sign-in failed, as a class: never the password, never the email typed. */
-export type FailureReason = 'wrong_password' | 'no_account' | 'inactive' | 'unverified'
+export type FailureReason = 'wrong_password' | 'no_account' | 'inactive' | 'unverified' | 'wrong_code' | 'factor_locked'
 
 type Req = { headers: { get(name: string): string | null } }
 

@@ -10,10 +10,9 @@ import { useEffect, useState } from 'react'
 export function usePlatformAdmin(): boolean {
   const [isAdmin, setIsAdmin] = useState(false)
   useEffect(() => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null
-    if (!token) return
     let cancelled = false
-    fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
+    // The session cookie answers (R6.10); signed out is a 401, read as not an admin.
+    fetch('/api/auth/me', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!cancelled) setIsAdmin(d?.user?.account_type === 'admin')

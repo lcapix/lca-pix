@@ -9,6 +9,7 @@ import jwt from 'jsonwebtoken';
 import { exists, queryOne } from './db-helpers';
 import { revokeAllSessions, sessionIsLive } from './auth/sessions';
 import { isOrgMember } from './org';
+import { sessionTokenFromCookie } from './auth/session-cookie';
 
 // A guessable signing secret turns every account into a forgeable token; the
 // app refuses to start without a real one (tests may inject their own).
@@ -186,14 +187,15 @@ export function isDuplicateKeyError(err: any, key?: string): boolean {
 }
 
 /**
- * Extract JWT token from Authorization header
+ * The request's token: the Authorization header's Bearer token (API clients), else the browser's httpOnly session
+ * cookie (doc 15 R6.10). The header wins when both are present.
  */
 export function extractToken(request: Request): string | null {
   const authHeader = request.headers.get('Authorization');
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return null;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    return authHeader.substring(7);
   }
-  return authHeader.substring(7);
+  return sessionTokenFromCookie(request);
 }
 
 /**

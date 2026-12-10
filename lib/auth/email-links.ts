@@ -9,10 +9,19 @@ import { createHash, randomBytes } from 'node:crypto'
 import { execute, query, queryOne } from '@/lib/db-helpers'
 import { composeEmail, type OutgoingEmail } from '@/lib/email'
 
-export type LinkPurpose = 'verify_email' | 'reset_password'
+// R6.11 keeps two more kinds of one-use token here, never emailed: the ticket between a sign-in's first step and its
+// second (by password or by Google), and the challenge a new passkey signs (lib/auth/second-factor.ts).
+export type LinkPurpose = 'verify_email' | 'reset_password' | 'step_password' | 'step_google' | 'passkey_new'
 
-const HOUR = 60 * 60 * 1000
-export const LINK_LIFETIME_MS: Record<LinkPurpose, number> = { verify_email: 24 * HOUR, reset_password: HOUR }
+const MINUTE = 60 * 1000
+const HOUR = 60 * MINUTE
+export const LINK_LIFETIME_MS: Record<LinkPurpose, number> = {
+  verify_email: 24 * HOUR,
+  reset_password: HOUR,
+  step_password: 5 * MINUTE,
+  step_google: 5 * MINUTE,
+  passkey_new: 5 * MINUTE,
+}
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/
 const hashOf = (raw: string) => createHash('sha256').update(raw).digest('hex')
@@ -109,6 +118,22 @@ export function passwordChangedEmail(to: string, base: string, how: 'changed' | 
     how === 'reset'
       ? 'The password for your LCAPIX account was just reset from an emailed link, and every session was signed out.'
       : 'The password for your LCAPIX account was just changed, and every other session was signed out.',
+    `If this was not you, set a new password now at ${base}/auth/forgot and tell your company's owner.`,
+  ])
+}
+
+/** A notice when the account's second factor changes (R6.11; NIST SP 800-63B §6.1.2.2: tell the person). */
+export function secondFactorEmail(to: string, base: string, what: 'added_app' | 'added_passkey' | 'removed' | 'recovery_codes' | 'disabled'): OutgoingEmail {
+  const said: Record<typeof what, [string, string]> = {
+    added_app: ['An authenticator app was added to your LCAPIX account', 'An authenticator app was just added to your LCAPIX account, and every other session was signed out.'],
+    added_passkey: ['A passkey was added to your LCAPIX account', 'A passkey was just added to your LCAPIX account.'],
+    removed: ['A second factor was removed from your LCAPIX account', 'A second factor (an authenticator app or a passkey) was just removed from your LCAPIX account.'],
+    recovery_codes: ['New recovery codes for your LCAPIX account', 'Ten new recovery codes were just made for your LCAPIX account; the old ones stopped working.'],
+    disabled: ['Your LCAPIX authenticator app was turned off', 'Your authenticator app was turned off for your LCAPIX account after 100 wrong codes in a row. Sign in with a passkey or a recovery code, then set the app up again.'],
+  }
+  const [subject, first] = said[what]
+  return composeEmail(to, 'second_factor', subject, [
+    first,
     `If this was not you, set a new password now at ${base}/auth/forgot and tell your company's owner.`,
   ])
 }
