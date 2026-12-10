@@ -1812,7 +1812,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
           }
         })
         if (!lines.length) throw new WorkspaceError(`${file!.name} lists no wastes`)
-        const id = await addManifest(conn as any, orgId, userId, {
+        const { manifest_id: id } = await addManifest(conn as any, orgId, userId, {
           facility_id: await firstFacility(conn, orgId), tracking_number: tracking, generator_epa_id: doc?.generator?.epaSiteId ? String(doc.generator.epaSiteId).slice(0, 12) : null,
           shipped_on: shipped, transporter: doc?.transporters?.[0]?.name ? String(doc.transporters[0].name).slice(0, 200) : null, document_id: known.documentId, lines: lines.slice(0, 4),
         })

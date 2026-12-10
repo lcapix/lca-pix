@@ -17,7 +17,7 @@ const KIND: Record<string, string> = {
   production_orders: 'production orders', work_center_time: 'work-centre time log', energy_assessment: 'DOE ITAC energy assessment', utility_bill: 'utility bill',
   invoice: 'supplier invoice', credit_note: 'credit note', bank_statement: 'bank statement', waste_manifest: 'waste manifest', epd: 'EPD',
   supplier_pcf: 'supplier footprint (PACT)', sds: 'safety data sheet', spec_sheet: 'spec sheet', workbook: 'workbook', unknown: 'not known yet',
-  spend_by_account: 'spend by account', payroll_summary: 'payroll by department', asset_list: 'fixed-asset list',
+  spend_by_account: 'spend by account', payroll_summary: 'payroll by department', asset_list: 'fixed-asset list', purchases: 'purchases ledger',
 }
 const kindWords = (k: string | null | undefined) => (k ? KIND[k] ?? k.replace(/_/g, ' ') : 'not known yet')
 
@@ -28,6 +28,9 @@ const VALUE_WORDS: Record<string, string> = {
   levels: 'levels', done: 'done', issue_date: 'the issue date', sap_entity: "SAP's name for the records", tabs: 'tabs',
   productive_minutes: 'productive minutes', lost_minutes: 'minutes lost', weight_g: 'the weight, in g', material: 'the material',
   spend: 'spend by account', accounts: 'accounts', payroll: 'payroll by department', departments: 'departments', assets: 'assets',
+  purchases: 'a purchases ledger', vendors: 'suppliers', simulated: 'simulated (doc 14 D1), not a record', year: 'the year',
+  tracking_number: 'the manifest tracking number', shipped_date: 'the date it shipped', received_date: 'the date it was received',
+  account_number: 'the account number', period_start: 'the first day of the service period', period_end: 'the end of the service period',
 }
 const keyWords = (k: string): string => {
   const of = /^([a-z0-9_]+):(.+)$/i.exec(k)
@@ -234,7 +237,7 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
       </div>
       <div className="insp-body">
       <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>
-        <Stage stage={data.file.stage ?? data.file.state} /> Read as {log ? 'a log of bills' : kindWords(r.kind.value)}{data.file.stageSaid ? `: ${data.file.stageSaid}` : ''}. {r.message}
+        <Stage stage={data.file.stage ?? data.file.state} /> Read as {log ? (/\.pdf$/i.test(String(data.file.name)) ? 'a utility bill' : 'a log of bills') : kindWords(r.kind.value)}{data.file.stageSaid ? `: ${data.file.stageSaid}` : ''}. {r.message}
       </p>
       {log && <Steps at={step} />}
       <Problem error={error} onClose={() => setError(null)} />
@@ -248,8 +251,6 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
           {q.code === 'confirm_reading' ? (
             <>
               <ReadingTable r={r} />
-              {(r.read.flags ?? []).length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }}>Flags: {r.read.flags.map((f: any) => f.text).join('; ')}</p>}
-              {(r.read.notes ?? []).length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }}>Notes: {r.read.notes.join('; ')}</p>}
               <ConfirmReading q={q} busy={saving} onAnswer={(v) => send({ confirm_reading: v })} />
             </>
           ) : (
@@ -470,18 +471,38 @@ function ConfirmReading({ q, busy, onAnswer }: { q: any; busy: boolean; onAnswer
   )
 }
 
+/** A reader's own key for a total, in words: "account:5000" is the account 5000's total, "kg:Corrugated box" its kg. */
+const TOTAL_WORDS: Record<string, string> = {
+  amount: 'the total', payable: 'the amount due', subtotal: 'the subtotal', charges: "the bill's charges", kg: 'kg', gallons: 'gallons', litres: 'litres',
+  cubic_yards: 'cubic yards', cubic_metres: 'cubic metres', quantity: 'the quantity', gal: 'gallons', account: 'account',
+}
+const totalWords = (k: string): string => {
+  const of = /^([a-z0-9_]+):(.+)$/i.exec(k)
+  return of ? `${TOTAL_WORDS[of[1]] ?? keyWords(of[1])}, ${of[2]}` : TOTAL_WORDS[k] ?? keyWords(k)
+}
+
 function ReadingTable({ r }: { r: any }) {
   const vals = Object.entries(r.read.values ?? {})
+  const totals = Object.entries(r.read.totals ?? {})
   // The lines' columns in words, as the reading step names them (a production log's quantity is how much was made).
   const kind = r.read.values?.production_log ? 'production_log' : r.kind?.value
-  const cols = r.read.lines.length ? Object.keys(r.read.lines[0].fields).slice(0, 6) : []
+  // Doc 14 item 3: every column any line has (a bill's fee lines have no quantity, its usage lines do), less those the
+  // same on every line (the bill's date and number: they are values above), and always the amount.
+  const lines: any[] = r.read.lines ?? []
+  const keys = [...new Set(lines.flatMap((l) => Object.keys(l.fields)))]
+  const varies = lines.length > 1 ? keys.filter((k) => new Set(lines.map((l) => String(l.fields[k] ?? ''))).size > 1) : keys
+  const cols = varies.slice(0, 6)
+  if (keys.includes('amount') && !cols.includes('amount')) cols.splice(Math.min(cols.length, 5), 1, 'amount')
   return (
     <>
       {vals.length > 0 && <Table head={['Value', 'Read', 'Where']} rows={vals.map(([k, v]) => [keyWords(k), shown(k, v), r.read.refs?.[k] ?? ''])} />}
-      {r.read.lines.length > 0 && (
-        <Table head={['Line', ...cols.map((k) => roleWords(k, kind))]} rows={r.read.lines.slice(0, 50).map((l: any) => [l.ref, ...cols.map((k) => shown(k, l.fields[k] ?? ''))])} />
+      {totals.length > 0 && <Table head={['Total', 'Read', 'Where']} rows={totals.map(([k, v]) => [totalWords(k), shown('total', v), r.read.refs?.[`total:${k}`] ?? 'the lines added up'])} />}
+      {(r.read.flags ?? []).length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-flags">Flags: {r.read.flags.map((f: any) => f.text).join('; ')}</p>}
+      {(r.read.notes ?? []).length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-notes">Notes: {r.read.notes.join('; ')}</p>}
+      {lines.length > 0 && (
+        <Table head={['Line', ...cols.map((k) => roleWords(k, kind))]} rows={lines.slice(0, 50).map((l: any) => [l.ref, ...cols.map((k) => shown(k, l.fields[k] ?? ''))])} />
       )}
-      {r.read.lines.length > 50 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{r.read.lines.length - 50} more lines.</p>}
+      {lines.length > 50 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{lines.length - 50} more lines.</p>}
     </>
   )
 }

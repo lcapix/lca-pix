@@ -7,7 +7,7 @@
  * people on a page are never read into a value.
  */
 import Decimal from 'decimal.js'
-import type { Kind, Proposal } from './rules'
+import { serviceOf, type Kind, type Proposal } from './rules'
 import type { Flag, Line, OpenValue, Question, Read } from './read'
 import { allRows, joinFrags, toRows, type Frag, type PdfPage, type PdfText, type Row } from './pdf'
 
@@ -43,6 +43,10 @@ export function classifyDocument(doc: PdfText): Proposal<Kind> {
   }
   if (/\binvoice\b/i.test(early) && /amount\s+due|balance\s+due|total\s+due|invoice\s+total/i.test(all)) {
     return { value: 'invoice', reason: 'calls itself an invoice and states an amount due', sure: true }
+  }
+  // Doc 14 item 3: a utility's bill names what it supplies, a service period or a meter, and an amount due.
+  if (/\b(water|wastewater|sewer|electric(ity)?|natural\s+gas)\b/i.test(early) && /(service|billing)\s+period|meter\s+(number|no\b)/i.test(all) && /amount\s+due|total\s+due|total\s+current\s+charges/i.test(all)) {
+    return { value: 'utility_bill', reason: "a utility's bill: what it supplies, a service period or meter, and an amount due", sure: true }
   }
   return { value: 'unknown', reason: 'no rule recognised this document', sure: false }
 }
@@ -1029,8 +1033,138 @@ export function readInvoiceText(doc: PdfText, file: string): Read {
   if (out.totals.payable === undefined) missing.push('the amount due')
   if (!out.values.number) missing.push('the invoice number')
   if (!out.values.issue_date && !out.questions.some((q) => q.code === 'date_order')) missing.push('the invoice date')
+  simulatedTag(doc, out)
   layoutUnknown(out, file, 'invoice', missing)
   return out
+}
+
+// ── Utility bill (a water, wastewater, electricity or gas bill as a PDF) ─────
+
+/** The unit a charges table's quantity column names in its header ("Gallons", "Usage (kWh)"). */
+const BILL_UNITS: Array<[RegExp, string]> = [
+  [/\bkwh\b/i, 'kWh'], [/\btherms?\b/i, 'therm'], [/\bccf\b/i, 'ccf'], [/\bmcf\b/i, 'Mcf'], [/\bmmbtu\b/i, 'MMBtu'], [/\bgallons?\b|\bgal\b/i, 'gal'], [/\bm3\b|cubic\s+met/i, 'm3'],
+]
+
+/**
+ * Doc 14 item 3: a utility's bill as a PDF. Who it is from, its number and date, the service period, the account and
+ * meter, and its charges table: each line's own words, its quantity (in the unit its column names), its rate and its
+ * amount. Each line says what it is for in its own words (serviceOf: water, wastewater, electricity, ...; a basic
+ * facilities charge or a rider is a fee), so the bill posts as a log of bills does (books.post): one bill per service,
+ * each on that service's meter at the site. The lines are checked against the bill's total and amount due; a line no
+ * rule knows is listed as not posted, never dropped.
+ */
+export function readUtilityBillText(doc: PdfText, file: string): Read {
+  const out = blank()
+  const rows = allRows(doc)
+  const text = rows.map((r) => r.text).join(' ')
+  const put = (k: string, v: string | number, where: string) => { out.values[k] = v; out.refs![k] = where }
+  const order = dateOrder(text)
+  const first = (label: RegExp) => valuesAfter(doc, label)[0]
+  const word = (f: Found | undefined) => f?.text.split(/\s+/)[0]
+
+  const vendor = first(/\b(utility|provider|supplier)\s*:/i)
+  if (vendor) put('vendor', vendor.text, ref(vendor))
+  for (const [key, label] of [['bill_number', /bill\s*(?:number|no\.?|#)/i], ['account_number', /account\s*(?:number|no\.?|#)/i], ['meter_number', /meter\s*(?:number|no\.?|#)/i]] as const) {
+    // The first place the label is followed by a number-like word (prose that says "bill numbers" is not the field).
+    const f = valuesAfter(doc, label).find((x) => /\d/.test(word(x)!))
+    if (f) put(key, word(f)!, ref(f, word(f)))
+  }
+  const dated = first(/(?:bill|statement)\s*date/i)
+  const billDate = dated ? parseDate(dated.text, order) : null
+  if (dated && billDate === 'ambiguous') out.questions.push({ code: 'date_order', text: `Is "${dated.text}" month/day or day/month?`, covers: [`${file} bill date`], proposed: '', reason: 'both parts are 12 or less and no other date on the bill settles the order' })
+  else if (billDate) put('bill_date', billDate, ref(dated!))
+  const period = first(/(?:service|billing)\s*period/i)
+  const ends = period ? period.text.split(/\s+(?:to|through|thru)\s+|\s+[-–]\s+/i).map((s) => parseDate(s, order)) : []
+  if (period && ends.length === 2 && ends.every((d) => d && d !== 'ambiguous')) {
+    put('period_start', ends[0]!, ref(period, String(ends[0])))
+    put('period_end', ends[1]!, ref(period, String(ends[1])))
+  }
+
+  const amounts = (label: RegExp, what: string) => valuesAfter(doc, label).map((f) => {
+    const m = parseMoney(f.text)
+    if (!m && /^\S*\d/.test(f.text)) out.flags.push({ code: 'unreadable_value', text: `${what} on page ${f.page}: "${f.text}" is not an amount` })
+    return { f, m }
+  }).filter((x): x is { f: Found; m: NonNullable<ReturnType<typeof parseMoney>> } => !!x.m)
+  const due = amounts(/amount\s+due|total\s+amount\s+due|total\s+due/i, 'amount due')[0]
+  if (due) { out.totals.amount = due.m.value.toNumber(); out.refs!['total:amount'] = ref(due.f) }
+  const current = amounts(/total\s+current\s+charges|total\s+charges/i, 'total charges')[0]
+
+  // The charges table: under a header naming the description and the amount, until its total or the amount due.
+  const unread: string[] = [], unknown: string[] = [], offRate: string[] = []
+  const services = new Set<string>()
+  const byService = new Map<string, number>(), used = new Map<string, number>()
+  for (const page of doc.pages) {
+    const prow = toRows(page)
+    const hi = prow.findIndex((r) => /description|charge/i.test(r.text) && /amount/i.test(r.text))
+    if (hi < 0) continue
+    const h = prow[hi]
+    const head = (re: RegExp) => h.frags.find((f) => re.test(f.s))
+    const amt = [...h.frags].reverse().find((f) => /amount/i.test(f.s))!
+    const qty = head(/gallons?|\bgal\b|usage|quantity|consumption|kwh|therms?|ccf|mcf|units?/i)
+    const rate = head(/\brate\b|price/i)
+    const cols = [{ k: 'amount', c: centre(amt) }, ...(qty ? [{ k: 'quantity', c: centre(qty) }] : []), ...(rate ? [{ k: 'rate', c: centre(rate) }] : [])]
+    const left = Math.min(...[amt, qty, rate].filter((f): f is Frag => !!f).map((f) => f.x)) - 4
+    const unit = qty ? BILL_UNITS.find(([re]) => re.test(qty.s))?.[1] ?? null : null
+    for (const r of prow.slice(hi + 1)) {
+      if (/total|amount\s+due/i.test(r.text)) break
+      const desc = joinFrags(r.frags.filter((f) => f.x < left)).trim()
+      const cells: Record<string, Frag[]> = {}
+      for (const f of r.frags.filter((x) => x.x >= left)) (cells[cols.reduce((b, c) => (Math.abs(c.c - centre(f)) < Math.abs(b.c - centre(f)) ? c : b)).k] ??= []).push(f)
+      const amount = cells.amount ? parseMoney(joinFrags(cells.amount)) : null
+      const where = `${file} page ${page.page}, line "${desc.slice(0, 60)}"`
+      if (!amount) { if (desc) unread.push(where); continue }
+      const q = cells.quantity ? Number(joinFrags(cells.quantity).replace(/,/g, '')) : NaN
+      const p = cells.rate ? Number(joinFrags(cells.rate).replace(/[$,]/g, '')) : NaN
+      const svc = serviceOf(desc)
+      if (!svc) unknown.push(`${where}: "${desc}"`)
+      else {
+        services.add(svc.said)
+        byService.set(svc.said, (byService.get(svc.said) ?? 0) + amount.value.toNumber())
+        if (Number.isFinite(q) && unit) used.set(`${unit}:${svc.said}`, (used.get(`${unit}:${svc.said}`) ?? 0) + q)
+      }
+      if (Number.isFinite(q) && Number.isFinite(p) && !new Decimal(q).times(p).toDecimalPlaces(2).eq(amount.value)) offRate.push(`${where}: ${q} x ${p} is not ${amount.value}`)
+      out.lines.push({ ref: where, fields: {
+        ...(typeof out.values.bill_date === 'string' ? { bill_date: out.values.bill_date } : {}),
+        ...(typeof out.values.period_start === 'string' ? { period_start: out.values.period_start, period_end: out.values.period_end } : {}),
+        ...(out.values.bill_number ? { bill_number: out.values.bill_number } : {}), ...(out.values.vendor ? { vendor: out.values.vendor } : {}),
+        ...(out.values.meter_number ? { meter_number: out.values.meter_number } : {}),
+        ...(svc ? { service_kind: svc.service_kind, charge: svc.charge, service_said: desc } : { description: desc }),
+        ...(Number.isFinite(q) ? { quantity: q, ...(unit ? { unit } : {}) } : {}), ...(Number.isFinite(p) ? { unit_price: p } : {}),
+        amount: amount.value.toNumber(),
+      } })
+    }
+  }
+  const sum = out.lines.reduce((s, l) => s.plus(l.fields.amount as number), new Decimal(0))
+  if (current?.m) {
+    out.totals.charges = current.m.value.toNumber()
+    out.refs!['total:charges'] = ref(current.f)
+    if (out.lines.length && !sum.eq(current.m.value)) out.flags.push({ code: 'totals_do_not_tie', text: `the charges add to ${sum}, the bill's total says ${current.m.value}` })
+  }
+  if (due && out.lines.length && !current && !sum.eq(due.m.value)) out.flags.push({ code: 'totals_do_not_tie', text: `the charges add to ${sum}, the amount due is ${due.m.value}` })
+  if (due && current?.m && !current.m.value.eq(due.m.value)) out.notes!.push(`the amount due (${due.m.value}) is not this bill's charges (${current.m.value}): a balance carried or a payment, not counted here`)
+  for (const [s, v] of byService) { out.totals[`amount:${s}`] = new Decimal(v).toDecimalPlaces(2).toNumber(); out.refs![`total:amount:${s}`] = `the ${s} lines of the charges added up` }
+  for (const [k, v] of used) { out.totals[k] = v; out.refs![`total:${k}`] = `the ${k.split(':')[1]} usage on the charges table` }
+  if (offRate.length) out.flags.push({ code: 'totals_do_not_tie', text: `${offRate.length} line(s) whose quantity x rate is not the amount: ${offRate.slice(0, 3).join('; ')}` })
+  if (unknown.length) out.flags.push({ code: 'service_unknown', text: `${unknown.length} line(s) whose service no rule knows, not posted: ${unknown.slice(0, 5).join('; ')}` })
+  if (unread.length) out.flags.push({ code: 'unreadable_value', text: `${unread.length} line(s) under the charges with no amount read: ${unread.slice(0, 5).join('; ')}` })
+  if (services.size) put('services', [...services].join(', '), "each charge's own words on the charges table")
+  put('bill_log', 'yes', 'a bill whose charges each say what they are for: posted as a log of bills is')
+  put('bills', services.size, 'one bill per service on the charges table')
+  if (services.size > 1) out.notes!.push(`one bill per service when posted (${[...services].join(', ')}), each on its own meter at the site`)
+  simulatedTag(doc, out)
+  const missing: string[] = []
+  if (!due) missing.push('the amount due')
+  if (!out.values.bill_date && !out.questions.some((q) => q.code === 'date_order')) missing.push('the bill date')
+  if (!out.values.period_start) missing.push('the service period')
+  if (!out.lines.length) missing.push('the charges (a table with a description and an amount)')
+  layoutUnknown(out, file, 'utility bill', missing)
+  return out
+}
+
+/** Doc 14 D1: a document whose own first line says SIMULATED is read as simulated, never as a record. */
+function simulatedTag(doc: PdfText, out: Read): void {
+  const top = allRows(doc).find((r) => r.page === 1)
+  if (top && /^SIMULATED\b/.test(top.text.trim())) { out.values.simulated = 'yes'; out.refs!.simulated = `page 1, first line: "${top.text.trim().slice(0, 40)}..."` }
 }
 
 /** The reader for a document kind. */
@@ -1038,6 +1172,7 @@ export function readDocument(kind: Kind, doc: PdfText, file: string): Read {
   if (kind === 'epd') return readEpd(doc, file)
   if (kind === 'sds') return readSds(doc, file)
   if (kind === 'invoice') return readInvoiceText(doc, file)
+  if (kind === 'utility_bill') return readUtilityBillText(doc, file)
   return blank()
 }
 

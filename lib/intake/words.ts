@@ -41,6 +41,8 @@ const ROLE_WORDS: Record<string, string> = {
   hours: 'the hours', wages: 'the gross wages', benefits: "the employer's costs on wages (benefits, payroll taxes)", placed: 'when it was placed in service',
   basis: 'its basis for depreciation', recovery: 'its recovery period', method: 'the depreciation method', convention: 'the convention',
   depreciation: "this year's depreciation",
+  item: 'what was bought', service_said: 'the charge, as the bill says it', service_kind: 'what it is for', charge: 'the kind of charge',
+  waste_code: 'the federal waste code', litres: 'litres', waste: 'the waste',
 }
 /**
  * Words a role takes in one kind of table, where the same role means something else there: a production log's quantity
@@ -53,6 +55,13 @@ const KIND_WORDS: Record<string, Record<string, string>> = {
   spend_by_account: { amount: 'the amount (debit less credit)', type: 'what kind of account (income, cost of goods sold, expense)' },
   payroll_summary: { hours: 'the hours paid' },
   asset_list: { description: 'the asset' },
+  // Doc 14 item 3: a purchases ledger, one row a supplier bill line.
+  purchases: {
+    vendor: 'the supplier', date: 'the bill date', bill_number: "the supplier's bill number", item: 'what was bought', quantity: 'how much was bought',
+    unit: 'the unit bought in', unit_price: 'the price of one unit', amount: "the line's amount", description: 'what the line says',
+  },
+  // A utility bill read from a PDF: its lines are its charges.
+  utility_bill: { service_said: 'the charge, as the bill says it', service_kind: 'what it is for', charge: 'the kind of charge', unit_price: 'the rate' },
   production_log: {
     quantity: 'how much was made', unit: 'the unit it was counted in', start: 'when it was made (or the first day)', end: 'the last day',
     hours: 'the production hours', place: 'where it was made',
