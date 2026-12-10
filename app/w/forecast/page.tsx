@@ -129,6 +129,25 @@ function Production({ data, wp, reload }: { data: any; wp: any; reload: () => vo
           </p>
         )}
       </Section>
+      {p.machines && (
+        <Section title="The machines, by their plan" flush>
+          <p style={{ fontSize: 13 }} data-testid="forecast-machines">{p.machines.said}</p>
+          <Table
+            tight
+            head={['Year', 'Where', 'Depreciation', 'Maintenance', 'Capacity rate, an hour']}
+            rows={[
+              ...p.machines.places.map((m: any) => [`${p.reportingYear}, actual`, m.place, <Num key="d" v={m.actual.depreciation} unit="$" dp={2} />, <Num key="m" v={m.actual.repairs} unit="$" dp={2} />, m.rate ? <Num key="r" v={m.rate} unit="$" dp={4} /> : 'the overhead']),
+              ...p.years.flatMap((y: any) => p.machines.places.map((m: any) => {
+                const x = m.years.find((v: any) => v.year === y.year)
+                return [y.year, m.place, <Num key="d" v={x?.depreciation} unit="$" dp={2} />, <Num key="m" v={x?.maintenance} unit="$" dp={2} />, x?.rate ? <Num key="r" v={x.rate} unit="$" dp={4} /> : x?.overhead ? <span key="o">overhead <Num v={x.overhead} unit="$" dp={2} /></span> : 'held']
+              })),
+            ]}
+          />
+          {p.machines.places.some((m: any) => m.years.some((y: any) => y.held.length)) && (
+            <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{[...new Set(p.machines.places.flatMap((m: any) => m.years.flatMap((y: any) => y.held)))].join('. ')}.</p>
+          )}
+        </Section>
+      )}
     </>
   )
 }

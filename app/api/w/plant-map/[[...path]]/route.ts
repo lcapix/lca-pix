@@ -12,6 +12,8 @@ import { MapError } from '@/lib/agent/store'
 import { addPlace, endDriver, placeHistory, PlaceError, restorePlace, retirePlace, setDriver, updatePlace } from '@/lib/plant/edit'
 import { TIERS } from '@/lib/agent/payload'
 import { confirmProposals, placeSpendLine, poolsState, setPlaceCapacity, setPlaceRestKey } from '@/lib/plant/pools-state'
+import { setMachinePower } from '@/lib/plant/machines'
+import { loadWorkspace } from '@/lib/workspace/sql'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -38,7 +40,7 @@ type Ctx = { params: Promise<{ path?: string[] }> }
  * accounting on it: where spend lines go (pools), the places' capacities and the rest's keys.
  */
 const OWNER_OR_ADMIN = ['owner', 'admin']
-const SETUP_EDITS = new Set(['add', 'update', 'retire', 'restore', 'driver', 'end'])
+const SETUP_EDITS = new Set(['add', 'update', 'retire', 'restore', 'driver', 'end', 'machine-power'])
 const mayShape = (role: string) => OWNER_OR_ADMIN.includes(role)
 /** The map loads the company's view, whose first load sets the books up: the accountant waits for them (R6.8). */
 const waits = async (caller: { userId: number; org: { org_id: number; org_role: string } }) =>
@@ -111,6 +113,8 @@ export async function POST(request: NextRequest, c: Ctx) {
         else if (edit.kind === 'confirm') made = await confirmProposals(conn, orgId, caller.userId, edit.id)
         else if (edit.kind === 'capacity') await setPlaceCapacity(conn, orgId, caller.userId, edit.id, body.hours, body.source)
         else if (edit.kind === 'rest-key') await setPlaceRestKey(conn, orgId, edit.id, body.basis, body.key)
+        // Plan item 2: a place's machine power from its machines on the asset list.
+        else if (edit.kind === 'machine-power') { const { ws } = await loadWorkspace(conn, orgId); await setMachinePower(conn, orgId, caller.userId, edit.id, ws, ws.library) }
         await afterPlantEdit(conn, orgId, caller.userId)
         return { made, state: await mapState(conn, orgId) }
       })
@@ -123,7 +127,7 @@ export async function POST(request: NextRequest, c: Ctx) {
   }
 }
 
-type Edit = { kind: 'add' } | { kind: 'update' | 'retire' | 'restore' | 'driver' | 'end' | 'line' | 'confirm' | 'capacity' | 'rest-key'; id: number }
+type Edit = { kind: 'add' } | { kind: 'update' | 'retire' | 'restore' | 'driver' | 'end' | 'line' | 'confirm' | 'capacity' | 'rest-key' | 'machine-power'; id: number }
 /** The map's edit paths: places, places/:id, places/:id/retire|restore|drivers, drivers/:id/end. */
 async function plantEdit(path: string[]): Promise<Edit | null> {
   const id = /^\d+$/.test(path[1] ?? '') ? Number(path[1]) : null
@@ -134,6 +138,6 @@ async function plantEdit(path: string[]): Promise<Edit | null> {
   if (path[0] === 'drivers' && id != null && path.length === 3 && path[2] === 'end') return { kind: 'end', id }
   // R5a: pools/:document/lines (place a line), pools/:document/confirm (its proposals), places/:id/capacity|rest-key.
   if (path[0] === 'pools' && id != null && path.length === 3 && (path[2] === 'lines' || path[2] === 'confirm')) return { kind: path[2] === 'lines' ? 'line' : 'confirm', id }
-  if (path[0] === 'places' && id != null && path.length === 3 && (path[2] === 'capacity' || path[2] === 'rest-key')) return { kind: path[2], id }
+  if (path[0] === 'places' && id != null && path.length === 3 && (path[2] === 'capacity' || path[2] === 'rest-key' || path[2] === 'machine-power')) return { kind: path[2], id }
   return null
 }

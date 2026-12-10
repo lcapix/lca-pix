@@ -12,6 +12,7 @@ import {
   type PlaceForPool, type SpendFile,
 } from './pools'
 import { PlaceError } from './edit'
+import { addAssetColumns, machinesState } from './machines'
 import { restKeys, setRestKey, DEFAULT_KEYS } from '@/lib/workspace/shares'
 
 type Conn = PoolConnection
@@ -32,6 +33,7 @@ export interface CapacityProposal { placeId: string; place: string; hours: strin
 export async function poolsState(conn: Conn, orgId: number) {
   const { ws } = await loadWorkspace(conn, orgId, { lines: { kinds: [...SPEND_KINDS] } })
   const places = await placesForPools(conn, orgId, ws)
+  await addAssetColumns(conn, orgId, ws)
   const files = spendFiles(ws, await poolRows(conn, orgId), places)
   const caps = await capacities(conn, orgId)
   const proposals: CapacityProposal[] = []
@@ -48,6 +50,8 @@ export async function poolsState(conn: Conn, orgId: number) {
   const keys = await restKeys(conn, orgId)
   return {
     files, places,
+    // Plan item 2: the machines on the asset lists by place, the depreciation tie and the repairs line.
+    machines: await machinesState(conn, orgId, ws, places),
     capacities: [...caps.entries()].map(([placeId, c]) => ({ placeId, place: places.find((p) => p.id === placeId)?.name ?? placeId, ...c })),
     proposals,
     keys: Object.fromEntries(places.filter((p) => p.kind === 'site' || keys.has(Number(p.id))).map((p) => [p.id, keys.get(Number(p.id)) ?? DEFAULT_KEYS])),
@@ -75,7 +79,11 @@ export async function confirmProposals(conn: Conn, orgId: number, userId: number
   let n = 0
   for (const l of f.lines) {
     if (l.rows.length || D(l.amount).isZero()) continue
-    const ids = await placeLine(conn, orgId, userId, f, l.ref, [{ amount: l.amount, placed: l.proposal.placed, placeId: l.proposal.placeId, note: `as proposed: ${l.proposal.reason}` }])
+    const note = `as proposed: ${l.proposal.reason}`.slice(0, 500)
+    const parts = l.proposal.parts?.length
+      ? l.proposal.parts.map((p) => ({ amount: p.amount, placed: p.placed, placeId: p.placeId, note }))
+      : [{ amount: l.amount, placed: l.proposal.placed, placeId: l.proposal.placeId, note }]
+    const ids = await placeLine(conn, orgId, userId, f, l.ref, parts)
     ids.forEach((x) => changed.add(x))
     n++
   }

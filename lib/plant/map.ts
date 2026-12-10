@@ -6,6 +6,7 @@
  */
 import Decimal from 'decimal.js'
 import { capacities, capacityFigure, poolsByPlace, type CapacityFigure } from './pools'
+import { machinesState, type MachinesState, type PlaceMachines } from './machines'
 import { POOL_RATE } from './edit'
 import type { RestKey } from '@/lib/workspace/shares'
 import type { PoolConnection } from '@/lib/db'
@@ -50,6 +51,8 @@ export interface MapPlace {
   figures: MapFigure[]
   /** R5a: its pool of spend, practical capacity, rate, and the capacity its steps use and leave unused (never charged). */
   capacity?: CapacityFigure
+  /** Plan item 2: the machines inside it (an asset list's lines), the year's actuals placed here, their plan and power. */
+  machines?: PlaceMachines
 }
 export interface BillRow {
   service: string; word: string; unit: string | null; mixedUnits: boolean
@@ -80,6 +83,8 @@ export interface PlantModel {
   /** Products the map does not place: no place said for where they are made, and no step at a place. */
   unplaced: Array<{ product: string; productId: string; units: string | null; unit: string | null; why: string }>
   bills: BillCheck[]
+  /** Plan item 2: the asset lists' machines not inside a place (the site's rest, not placed yet), the tie and the repairs. */
+  machines?: { files: MachinesState['files']; tie: MachinesState['tie']; repairs: MachinesState['repairs']; others: PlaceMachines[] } | null
 }
 
 /** Quantities of one carrier in a unit, or null when they cannot be added up in the bills' unit. */
@@ -230,6 +235,9 @@ export async function plantModel(conn: Conn, orgId: number, ws: Workspace, meta:
     const typed = !fromPool && place.drivers.some((d) => d.basis === 'hour' && d.amount != null)
     place.capacity = capacityFigure(pool ?? { amount: D(0), lines: 0, files: [], simulated: false }, cap, usedAt.get(place.id) ?? null, fromPool?.amount ?? null, typed)
   }
+  // Plan item 2: each place's machines (the asset list's lines placed there, or named there by its Location).
+  const machines = await machinesState(conn, orgId, ws)
+  for (const pm of machines?.places ?? []) if (pm.placeId && out.has(pm.placeId)) out.get(pm.placeId)!.machines = pm
 
   return {
     site: { name: siteName, region: ws.facility?.region ?? null, grid: grid ? { region: grid.region!, kgPerKwh: grid.value, source: grid.source.label } : null },
@@ -242,5 +250,6 @@ export async function plantModel(conn: Conn, orgId: number, ws: Workspace, meta:
     library: Object.values(ws.library).map((i) => ({ id: i.id, name: i.name, category: i.category, unit: i.prices[0]?.perUnit ?? i.factors[0]?.perUnit ?? null })).sort((a, b) => a.name.localeCompare(b.name)),
     unplaced,
     bills,
+    ...(machines ? { machines: { files: machines.files, tie: machines.tie, repairs: machines.repairs, others: machines.places.filter((p) => !p.placeId || !out.has(p.placeId)) } } : {}),
   }
 }

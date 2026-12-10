@@ -15,6 +15,7 @@ import type { PoolConnection } from '@/lib/db'
 import type { Workspace, WsFile } from '@/lib/workspace/types'
 import { fileState } from '@/lib/workspace/files'
 import { POOL_RATE, PlaceError, setDriver } from './edit'
+import { isMachineRepairs, locationPlace, machinesOf, repairsSplit } from './machines'
 
 type Conn = PoolConnection
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -35,7 +36,11 @@ export const PRACTICAL_SHARE = '0.8'
 export const PRACTICAL_SOURCE = 'Kaplan and Anderson, Time-Driven Activity-Based Costing, Harvard Business Review, November 2004: practical capacity about 80% of the time paid'
 
 export interface PoolRow { id: number; amount: string; placed: Placement; placeId: string | null; place: string | null; note: string | null; at: string }
-export interface Proposal { placed: Placement; placeId: string | null; reason: string }
+/**
+ * Where a line most likely goes. `parts`: the line split between places (the accounts' machinery repairs by the machines'
+ * maintenance plans), adding up to the line; `placed` and `placeId` then name the largest part.
+ */
+export interface Proposal { placed: Placement; placeId: string | null; reason: string; parts?: Array<{ amount: string; placed: Placement; placeId: string | null }> }
 export interface SpendLine {
   /** The line as the file gives it: the account (number) or department or asset, and its name. */
   ref: string
@@ -74,6 +79,13 @@ export function propose(kind: string, f: Record<string, string | number>, places
   const name = lineName(f), type = String(f.type ?? ''), w = words(`${name} ${type}`)
   const named = places.find((p) => p.kind !== 'site' && p.name.trim().toLowerCase() === name.toLowerCase())
   const machines = places.filter((p) => p.machine)
+  // Plan item 2: an asset list's Location says where the machine sits.
+  if (kind === 'asset_list') {
+    const loc = f.place == null ? null : String(f.place).trim() || null
+    const at = locationPlace(loc, places)
+    if (at?.placed === 'place') return { placed: 'place', placeId: at.placeId, reason: `the asset list's Location puts it at ${places.find((p) => p.id === at.placeId)!.name}` }
+    if (at?.placed === 'rest') return { placed: 'rest', placeId: null, reason: `the asset list's Location is ${loc}, the site as a whole: the site's rest` }
+  }
   if (kind === 'payroll_summary') {
     if (named) return { placed: 'place', placeId: named.id, reason: `the department is named as the place ${named.name}` }
     return { placed: 'rest', placeId: null, reason: 'a department no place on the map is named for: shared as the site\'s rest' }
@@ -91,6 +103,23 @@ export function propose(kind: string, f: Record<string, string | number>, places
   }
   if (named) return { placed: 'place', placeId: named.id, reason: `named as the place ${named.name}` }
   return { placed: 'rest', placeId: null, reason: "the plant's overhead: shared as the site's rest" }
+}
+
+/**
+ * Plan item 2: the accounts' machinery repairs, split between the places the machines sit at by their maintenance plans
+ * (the year's actual, never the plan, is what is split). Null when no machine has a planned cost a year.
+ */
+function repairsProposal(amount: Decimal, machines: ReturnType<typeof machinesOf>, places: PlaceForPool[], assetFile: string | null): Proposal | null {
+  const split = repairsSplit(amount, machines)
+  if (!split || !assetFile) return null
+  const big = split.reduce((a, p) => (D(p.amount).gt(a.amount) ? p : a), split[0])
+  const name = (p: { placed: Placement; placeId: string | null }) => (p.placed === 'place' ? places.find((x) => x.id === p.placeId)?.name ?? 'a place' : "the site's rest")
+  const said = split.map((p) => `${name(p)} $${D(p.amount).toFixed(2)} (plans $${D(p.plan).toFixed(2)} a year)`).join(', ')
+  return {
+    placed: big.placed, placeId: big.placeId,
+    reason: `split by the machines' maintenance plans in ${assetFile}: ${said}`,
+    parts: split.map(({ amount: a, placed, placeId }) => ({ amount: a, placed, placeId })),
+  }
 }
 
 /** Every pool row now in force, with its file and line. */
@@ -114,6 +143,9 @@ export function spendFiles(ws: Workspace, rows: Awaited<ReturnType<typeof poolRo
   const files = ws.files.filter((f) => (SPEND_KINDS as readonly string[]).includes(String(f.result.kind.value)) && fileState(f) === 'stated')
   const payroll = files.find((f) => f.result.kind.value === 'payroll_summary')?.name ?? null
   const assets = files.find((f) => f.result.kind.value === 'asset_list')?.name ?? null
+  // Plan item 2: the machines on the asset lists, where they sit (placed, or as their Location names), and their plans.
+  const assetFiles = files.filter((f) => f.result.kind.value === 'asset_list').map((f) => ({ documentId: Number(f.id.replace(/^d/, '')), name: f.name, simulated: f.result.read.values.simulated === 'yes', lines: f.result.read.lines as Array<{ ref: string; fields: Record<string, any> }> }))
+  const machines = assetFiles.length ? machinesOf(assetFiles, rows, places, null) : []
   return files.map((f) => {
     const documentId = Number(f.id.replace(/^d/, ''))
     const kind = String(f.result.kind.value)
@@ -125,7 +157,8 @@ export function spendFiles(ws: Workspace, rows: Awaited<ReturnType<typeof poolRo
         ref, name: lineName(fl), type: fl.type == null ? null : String(fl.type), amount: D(fl.amount ?? 0).toFixed(2),
         hours: fl.hours == null ? null : String(fl.hours), periodStart: fl.period_start == null ? null : String(fl.period_start), periodEnd: fl.period_end == null ? null : String(fl.period_end),
         rows: mine.filter((r) => r.ref === ref).map(({ id, amount, placed, placeId, place, note, at }) => ({ id, amount, placed, placeId, place, note, at })),
-        proposal: propose(kind, fl, places, kind === 'payroll_summary' ? null : payroll, kind === 'spend_by_account' ? assets : null),
+        proposal: (kind === 'spend_by_account' && isMachineRepairs(lineName(fl)) && repairsProposal(D(fl.amount ?? 0), machines, places, assets))
+          || propose(kind, fl, places, kind === 'payroll_summary' ? null : payroll, kind === 'spend_by_account' ? assets : null),
       }
     })
     const total = lines.reduce((a, l) => a.plus(l.amount), D(0))

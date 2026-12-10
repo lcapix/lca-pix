@@ -433,11 +433,41 @@ function Capacity({ place, plant, busy, act }: { place: MapPlace; plant: PlantMo
           {' '}unused <Num v={c.unusedHours} unit="h" />{c.unusedCost != null ? <> (<Num v={c.unusedCost} unit="$" dp={2} />)</> : null}, shown apart and never charged to a product.
         </p>
       )}
+      {place.machines && <Machines m={place.machines} place={place} plant={plant} busy={busy} act={act} />}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <Field label="Practical capacity, h a year" value={hours} onChange={setHours} width={150} placeholder="45700" />
         <Field label="Where it comes from" value={source} onChange={setSource} width={260} placeholder="hours paid x 80%, a time study" />
         <Button size="small" busy={busy} disabled={!hours.trim() || !source.trim()} onClick={() => act(`/places/${place.id}/capacity`, { hours: hours.trim(), source: source.trim() }, `${place.name}'s practical capacity is ${hours.trim()} h a year.`)}>Save capacity</Button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Plan item 2: the machines inside a place (an asset list's lines placed here): each one's depreciation for the year, its
+ * maintenance plan and its power. Their depreciation and the repairs placed here are in the pool above; their power is
+ * the place's Machine power when a person takes it (energy is counted once, as kWh an hour, never as dollars in the pool).
+ */
+function Machines({ m, place, plant, busy, act }: { m: NonNullable<MapPlace['machines']>; place: MapPlace; plant: PlantModel; busy: boolean; act: (path: string, body: Record<string, unknown>, said: string) => Promise<any> }) {
+  const differs = m.power && (m.powerNow == null || Number(m.powerNow) !== Number(m.power.kwhPerHour))
+  return (
+    <div style={{ margin: '8px 0' }} data-testid="place-machines">
+      <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Machines here <span style={{ fontWeight: 400, color: 'var(--ds-text-2)' }}>({[...new Set(m.machines.map((x) => x.file))].join(', ')}{m.machines.some((x) => x.simulated) ? ', simulated' : ''})</span></div>
+      <Table tight head={['Machine', `Depreciation${plant.year ? `, ${plant.year}` : ''}`, 'Maintenance plan', 'Power']} rows={m.machines.map((x) => [
+        <span key="n">{x.name}{x.where === 'proposed' ? <span style={{ fontSize: 11, color: 'var(--ds-text-2)' }}> (proposed here, not placed yet)</span> : null}</span>,
+        x.depreciation ? <span key="d"><Num v={x.depreciation} unit="$" dp={2} />{x.table ? <span style={{ fontSize: 11, color: 'var(--ds-text-2)' }}> {x.matchesTable === false ? '(not as its table gives it)' : `(${x.recovery} ${x.method})`}</span> : null}</span> : 'none given',
+        x.planPerYear ? <span key="m"><Num v={x.planPerYear} unit="$" dp={2} /> a year{x.plan ? <span style={{ fontSize: 11, color: 'var(--ds-text-2)' }}> ({x.plan})</span> : null}</span> : 'no plan',
+        x.kwhPerHour ? <span key="p">{x.kw} kW x {x.loadFactor} x {x.share} = <Num v={x.kwhPerHour} unit="kWh" /> an hour</span> : 'not given',
+      ])} />
+      <p style={{ fontSize: 13, margin: '6px 0' }} data-testid="machines-pool">
+        In the pool above: their depreciation <Num v={m.depreciation} unit="$" dp={2} />{Number(m.repairs) > 0 ? <> and the repairs placed here <Num v={m.repairs} unit="$" dp={2} /> (their plans <Num v={m.planPerYear} unit="$" dp={2} /> a year)</> : null}. Forecast years use their plan in place of these.
+      </p>
+      {m.power && (
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, flexWrap: 'wrap' }} data-testid="machines-power">
+          <span>Their power: <Num v={m.power.kwhPerHour} unit="kWh" /> an hour of its work{m.powerNow != null ? <>; its machine power now <Num v={m.powerNow} unit="kWh" /> an hour</> : '; it has no machine power yet'}.</span>
+          {differs && <Button size="small" busy={busy} onClick={() => act(`/places/${place.id}/machine-power`, {}, `${place.name}'s machine power is ${m.power!.kwhPerHour} kWh an hour, from its machines.`)}>Use their power</Button>}
+        </div>
+      )}
     </div>
   )
 }
@@ -462,6 +492,16 @@ function PoolsPanel({ plant, busy, act }: { plant: PlantModel; busy: boolean; ac
         Each line of a spend file (a profit and loss, a payroll summary, an asset list) goes to a place's pool, to the site's rest, or is said to be in the
         bills, in the parts, outside the plant's cost, or split in another file. A place's rate is its pool over its practical capacity. Nothing is placed until you save it.
       </p>
+      {state.machines?.tie?.accounts != null && (
+        <p style={{ fontSize: 13, margin: '0 0 8px' }} data-testid="machines-tie">
+          The asset list&apos;s depreciation <Num v={state.machines.tie.list} unit="$" dp={2} /> {Number(state.machines.tie.gap) === 0 ? 'equals' : 'is not'} the accounts&apos; {state.machines.tie.lines.join(', ')} <Num v={state.machines.tie.accounts} unit="$" dp={2} />{Number(state.machines.tie.gap) === 0 ? ', to the cent.' : <>: they differ by <Num v={state.machines.tie.gap} unit="$" dp={2} />.</>}
+        </p>
+      )}
+      {(plant.machines?.others ?? []).filter((o) => o.machines.length).map((o) => (
+        <p key={o.place} style={{ fontSize: 13, margin: '0 0 8px' }} data-testid="machines-other">
+          {o.place === 'not placed yet' ? 'Machines not placed yet' : `Machines at ${o.place}`}: {o.machines.map((x) => x.name).join(', ')}{o.placeId == null && o.place !== 'not placed yet' ? <> (depreciation <Num v={o.depreciation} unit="$" dp={2} />{Number(o.repairs) > 0 ? <>, repairs <Num v={o.repairs} unit="$" dp={2} /></> : null}, shared with the rest)</> : null}.
+        </p>
+      ))}
       {!state.files.length && <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>No spend file is read yet: drop a profit and loss, a payroll summary or an asset list on Records and confirm what it is.</p>}
       {state.proposals.length > 0 && (
         <div style={{ margin: '0 0 10px' }} data-testid="capacity-proposals">
