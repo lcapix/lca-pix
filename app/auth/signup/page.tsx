@@ -3,13 +3,15 @@
 // Sign-up (F1.2): Continue with Google first, then name, email and password,
 // and the Terms line. Errors sit on
 // the line they belong to, never in a toast; the server's wording is neutral
-// (it never says whether an email has an account). Then About you.
+// (it never says whether an email has an account). Then (R6.5) "check your
+// email": the account opens from the emailed link (/auth/verify), then About you.
+// The password rule is the one the server applies (lib/password-rule.ts); the
+// common-password list is the server's, shown on the field when it refuses.
 
 import type React from "react"
 import { useState } from "react"
-import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { useAuthStore } from "@/lib/store"
+import { PASSWORD_HINT, passwordProblem } from "@/lib/password-rule"
 import { EduAuthShell, EyeIcon, FieldError, GoogleMark } from "@/components/lcapix/auth/edu-auth-shell"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -19,24 +21,24 @@ export default function SignupPage() {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
-  const [errors, setErrors] = useState<{ email?: string; password?: string; general?: string; duplicate?: string }>({})
+  const [errors, setErrors] = useState<{ email?: string; password?: string; general?: string }>({})
   const [isLoading, setIsLoading] = useState(false)
-  const router = useRouter()
-  const login = useAuthStore((state) => state.login)
+  // Set once the server has taken the sign-up: the page then says to check the email.
+  const [sentTo, setSentTo] = useState<string | null>(null)
+  const [sentAgain, setSentAgain] = useState(false)
 
   const validate = () => {
     const next: typeof errors = {}
     if (!email) next.email = "Enter your email."
     else if (!EMAIL_RE.test(email)) next.email = "Enter an email like you@company.com."
-    if (!password) next.password = "Enter a password."
-    else if (password.length < 8) next.password = "Use at least 8 characters."
-    else if (!/\d/.test(password)) next.password = "Add at least one number."
+    const problem = passwordProblem(password, { email })
+    if (problem) next.password = problem
     setErrors(next)
     return Object.keys(next).length === 0
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault()
     if (!validate()) return
     setIsLoading(true)
     setErrors({})
@@ -53,21 +55,14 @@ export default function SignupPage() {
         throw new Error("We could not reach LCAPIX. Check your connection and try again.")
       })
       const data = await response.json().catch(() => ({}))
-      if (response.status === 409) {
-        setErrors({ duplicate: data.error || "We could not create an account with those details." })
+      if (response.status === 400 && (data.field === "password" || data.field === "email")) {
+        setErrors({ [data.field]: data.error })
         return
       }
       if (!response.ok) throw new Error(data.error || "The account was not created.")
-      localStorage.setItem("auth_token", data.token)
-      localStorage.setItem("user", JSON.stringify(data.user))
-      login({
-        id: data.user.id.toString(),
-        name: fullName.trim() || data.user.username,
-        email: data.user.email,
-        createdAt: new Date(),
-      })
-      // Every new account goes through About you, as Google sign-ups do.
-      router.push("/auth/onboarding")
+      // The same answer whether or not the email has an account: check the email.
+      setSentAgain(sentTo !== null)
+      setSentTo(email.trim())
     } catch (error) {
       setErrors({ general: error instanceof Error ? error.message : "The account was not created. Try again." })
     } finally {
@@ -102,19 +97,11 @@ export default function SignupPage() {
             autoComplete="email"
             placeholder="you@company.com"
             value={email}
-            aria-invalid={!!(errors.email || errors.duplicate) || undefined}
-            aria-describedby={errors.email ? "email-error" : errors.duplicate ? "duplicate-error" : undefined}
+            aria-invalid={!!errors.email || undefined}
+            aria-describedby={errors.email ? "email-error" : undefined}
             onChange={(e) => setEmail(e.target.value)}
           />
           {errors.email && <FieldError id="email-error">{errors.email}</FieldError>}
-          {errors.duplicate && (
-            <FieldError id="duplicate-error">
-              {errors.duplicate}{" "}
-              <Link href="/auth/login" className="ds-link">
-                Log in instead.
-              </Link>
-            </FieldError>
-          )}
         </div>
         <div className="edu-field">
           <label htmlFor="password">Password</label>
@@ -137,7 +124,7 @@ export default function SignupPage() {
             <FieldError id="password-error">{errors.password}</FieldError>
           ) : (
             <span id="password-hint" className="edu-hint">
-              At least 8 characters with one number.
+              {PASSWORD_HINT}
             </span>
           )}
         </div>
@@ -167,5 +154,34 @@ export default function SignupPage() {
     </>
   )
 
-  return <EduAuthShell pane="account">{form}</EduAuthShell>
+  const sent = sentTo && (
+    <>
+      <p className="edu-eyebrow">Almost there</p>
+      <h1 className="edu-h1">Check your email</h1>
+      <p className="edu-sub" role="status">
+        We sent a link to <strong>{sentTo}</strong>. Open it and type the password you just chose to finish creating your
+        account. The link works once, for 24 hours. If this email already has an account, we sent the way to log in instead.
+      </p>
+      {sentAgain && <p className="edu-hint" role="status">Sent again. Use the newest email: it replaces the earlier link.</p>}
+      {errors.general && <FieldError id="general-error">{errors.general}</FieldError>}
+      <button type="button" className="edu-submit" disabled={isLoading} aria-busy={isLoading || undefined} style={{ marginTop: 8 }} onClick={() => handleSubmit()}>
+        {isLoading && <span className="ds-spinner" aria-hidden />}
+        {isLoading ? "Sending…" : "Send the link again"}
+      </button>
+      <p className="edu-foot">
+        Wrong email?{" "}
+        <button type="button" className="ds-link" style={{ fontWeight: 600 }} onClick={() => { setSentTo(null); setSentAgain(false); setErrors({}) }}>
+          Start again
+        </button>
+      </p>
+      <p className="edu-foot">
+        Already confirmed?{" "}
+        <Link href="/auth/login" className="ds-link" style={{ fontWeight: 600 }}>
+          Log in
+        </Link>
+      </p>
+    </>
+  )
+
+  return <EduAuthShell pane="account">{sent || form}</EduAuthShell>
 }

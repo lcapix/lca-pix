@@ -131,7 +131,7 @@ flows:
         api: []
         no_api_reason: form entry
         expects:
-          ui: 'button "Create account" disabled until email and password are filled; client messages: "Email is required", "Please enter a valid email address", "Password must be at least 8 characters long", "Password must contain at least one number"'
+          ui: 'button "Create account" disabled until email and password are filled; client messages: "Enter your email.", "Enter an email like you@company.com.", and the one password rule (lib/password-rule.ts, R6.5): "Use at least 8 characters.", "Use at most 72 bytes", "Do not use your email as your password." (no digit rule; the common list is the server''s)'
       - id: F1.2
         route: /auth/signup
         action: 'click button "Create account"'
@@ -142,17 +142,35 @@ flows:
             matrix: R01
             roles_allowed: [anon, nonmem, viewer, editor, adminm, owner, padmin]
             roles_denied: []
-        db: {read: [account], write: [account]}
+        db: {read: [account], write: [account, auth_tokens, security_events]}
         expects:
-          status: 201
+          status: 202
+          body: {success: true, check_email: true}
+          ui: 'the form gives way to "Check your email" with the address, "Send the link again" and "Start again"; no session yet (R6.5)'
+        failures:
+          - {when: 'email already registered', status: 202, ui: 'the same "Check your email"; the owner is emailed the way to log in or reset (R6.5; was L2, then a generic 409)', fixed_by: R6.5}
+          - {when: 'another account used the same typed full name', status: 400, ui: '[role=alert] "Username already taken"', bug: AUTH-4}
+          - {when: 'password the one rule refuses (under 8, over 72 bytes, the email itself, the common list)', status: 400, ui: 'the reason under the password'}
+          - {when: 'more than 3 signups per hour from one IP, or a sixth email to one recipient in an hour', status: 429, bug: H5, fixed_by: fix/platform}
+        known_bugs: [AUTH-4, AUTH-8, H5]
+      - id: F1.2b
+        route: /auth/verify?token=...
+        action: 'open the emailed link; type the sign-up password; click button "Confirm and continue"'
+        api:
+          - method: POST
+            path: /api/auth/verify-email
+            body: {token: '<from the email>', password: '$user.password'}
+            matrix: R255
+            roles_allowed: [anon]
+            roles_denied: []
+        db: {read: [account, auth_tokens], write: [account, auth_tokens, auth_sessions, security_events]}
+        expects:
+          status: 200
           body: {success: true, user: {account_type: user}, token: '<jwt>'}
           ui: 'localStorage.auth_token and user set; lcapix-auth.isAuthenticated true; URL /auth/onboarding'
         failures:
-          - {when: 'email already registered', status: 400, ui: '[role=alert] "Email already registered"', bug: L2}
-          - {when: 'another account used the same typed full name', status: 400, ui: '[role=alert] "Username already taken"', bug: AUTH-4}
-          - {when: 'password shorter than 8', status: 400}
-          - {when: 'more than 3 signups per hour from one IP (target)', status: 429, bug: H5, fixed_by: fix/platform}
-        known_bugs: [AUTH-4, AUTH-8, L2, H5]
+          - {when: 'wrong password', status: 400, ui: 'the reason under the password; the link keeps working'}
+          - {when: 'link used, expired (24 hours) or replaced by a newer one', status: 400, ui: '"This link no longer works" card with a Log in link'}
       - id: F1.3
         route: /auth/onboarding
         action: page load
@@ -212,6 +230,7 @@ flows:
           - {when: 'wrong password or unknown email', status: 401, ui: '[role=alert] "Invalid email or password"'}
           - {when: 'inactive account, wrong password', status: 401, ui: 'generic "Invalid email or password"', bug: AUTH-6, fixed_by: fix/auth}
           - {when: 'inactive account, correct password', status: 403, ui: '"Account is inactive. Please contact support."', now: '401 returned before the password check', bug: AUTH-6, fixed_by: fix/auth}
+          - {when: 'email not confirmed yet, correct password (R6.5)', status: 403, ui: '"Confirm your email first: open the link we emailed you. ..." (a new link at most once in ten minutes)', fixed_by: R6.5}
           - {when: '6th attempt within a minute for one IP+email (target)', status: 429, bug: H5, fixed_by: fix/platform}
           - {when: 'URL /auth/login?error=%25', ui: 'page must not crash', bug: AUTH-8}
         known_bugs: [AUTH-6, AUTH-8, L2, L8, H5]
@@ -240,6 +259,24 @@ flows:
         api: []
         no_api_reason: client-side AuthGuard
         expects: {ui: 'redirect to /auth/login (no next param)'}
+      - id: F2.6
+        route: /auth/login -> /auth/forgot
+        action: 'click "Forgot password?"; fill Email; click "Send the link"'
+        api:
+          - {method: POST, path: /api/auth/password/forgot, body: {email: '$user.email'}, matrix: R256}
+        db: {read: [account], write: [auth_tokens, security_events]}
+        expects: {status: 202, ui: 'the same "If an account uses that email, we sent it a link to choose a new password. ..." whether or not it has one; a Google account is emailed that it signs in with Google (R6.5)'}
+      - id: F2.7
+        route: /auth/reset?token=...
+        action: 'open the emailed link; fill "New password"; click "Save the new password"'
+        api:
+          - {method: POST, path: /api/auth/password/reset, body: {token: '<from the email>', password: '$password'}, matrix: R257}
+        db: {read: [auth_tokens, account], write: [account, auth_tokens, auth_sessions, security_events]}
+        expects: {status: 200, ui: 'a "Log in" link; every session ended; no session opened (a reset never skips a second factor); a notice is emailed'}
+        failures:
+          - {when: 'link used, expired (1 hour) or replaced by a newer one', status: 400, ui: '"This link no longer works" with "Ask for a new link"'}
+          - {when: 'new password refused by the one rule', status: 400, ui: 'the reason under New password; the link keeps working'}
+
 
   - id: F3
     title: Google sign-in (target behaviour)
@@ -1157,28 +1194,39 @@ flows:
         known_bugs: [INT-2]
 
   - id: F18
-    title: Profile
+    title: Your account (was Profile; /profile redirects here, R6.5)
     actor: owner
     e2e: false
     steps:
       - id: F18.1
-        route: /profile
-        action: 'Account menu -> "Profile"'
+        route: /w/account
+        action: 'Account menu -> "Your account"'
         api:
           - {method: GET, path: /api/auth/profile, matrix: R05}
-        expects: {status: 200, ui: 'eyebrow "ACCOUNT"; cards PERSONAL, PROFESSIONAL, ACCOUNT'}
+        expects: {status: 200, ui: 'heading "Your account"; cards "About you", "Your work", "How you sign in" (email, username, member since, signs in with)'}
         failures:
-          - {when: 'GET fails', expect: 'error state', now: 'empty form, no message', bug: PROF-1}
+          - {when: 'GET fails', expect: 'error card with "Try again"', fixed_by: R6.5, bug: PROF-1}
       - id: F18.3
-        route: /profile
-        action: 'edit Company; click "Save changes" in the sticky bar'
+        route: /w/account
+        action: 'edit Company; click "Save" (Enter never saves)'
         api:
           - {method: PUT, path: /api/auth/profile, body: {fullName: '$user.fullName', company: 'New Co', role: null, useCase: null, country: null}, matrix: R06}
         db: {write: [account]}
-        expects: {status: 200, ui: 'sticky bar "You have unsaved changes." disappears'}
+        expects: {status: 200, ui: '"Saved."; Save disabled until the next change'}
         failures:
-          - {when: 'company > column length', status: 400, now: 500, bug: PROF-1}
-        known_bugs: [PROF-1, AUTH-8]
+          - {when: 'company > column length', status: 400, ui: 'the reason under the form'}
+        known_bugs: [AUTH-8]
+      - id: F18.4
+        route: /w/account
+        action: 'fill "Current password" and "New password"; click "Change password"'
+        api:
+          - {method: POST, path: /api/auth/password/change, body: {current_password: '$user.password', new_password: '$password'}, matrix: R258}
+        db: {read: [account], write: [account, auth_sessions, security_events]}
+        expects: {status: 200, ui: '"Password changed. N other sessions were signed out."; this tab stays signed in (a new token, same session)'}
+        failures:
+          - {when: 'current password wrong', status: 400, ui: 'the reason under Current password; counts as a failed sign-in'}
+          - {when: 'new password refused by the one rule', status: 400, ui: 'the reason under New password'}
+          - {when: 'account signs in with Google', ui: 'no form; a note that Google holds the password'}
 
   - id: F19
     title: Guided tour
@@ -1236,9 +1284,12 @@ flows:
 x_expect:
   public_200: &PUB200 {anon: 200, nonmem: 200, viewer: 200, editor: 200, adminm: 200, owner: 200, padmin: 200}
   public_201: &PUB201 {anon: 201, nonmem: 201, viewer: 201, editor: 201, adminm: 201, owner: 201, padmin: 201}
+  public_202: &PUB202 {anon: 202, nonmem: 202, viewer: 202, editor: 202, adminm: 202, owner: 202, padmin: 202}
+  public_400: &PUB400 {anon: 400, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 400, padmin: 400}
   public_307: &PUB307 {anon: 307, nonmem: 307, viewer: 307, editor: 307, adminm: 307, owner: 307, padmin: 307}
   handoff_401: &H401 {anon: 401, nonmem: 401, viewer: 401, editor: 401, adminm: 401, owner: 401, padmin: 401}
   auth_200: &A200 {anon: 401, nonmem: 200, viewer: 200, editor: 200, adminm: 200, owner: 200, padmin: 200}
+  auth_400: &A400 {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 400, padmin: 400}
   auth_201: &A201 {anon: 401, nonmem: 201, viewer: 201, editor: 201, adminm: 201, owner: 201, padmin: 201}
   member_200: &M200 {anon: 401, nonmem: 404, viewer: 200, editor: 200, adminm: 200, owner: 200, padmin: 404}
   editor_200: &E200 {anon: 401, nonmem: 404, viewer: 403, editor: 200, adminm: 200, owner: 200, padmin: 404}
@@ -1258,7 +1309,7 @@ permissions:
   # R6.1 (doc 15, 2026-12-09): the 42 books routes no screen calls and POST /api/integrations/electricity/sync are on
   # branch v2-parked, and their 56 rows with them (ids listed in research/v2/redesign/answer-sets/r6-retire/README.md).
   # --- auth & account ---
-  - {id: R01, method: POST, path: /api/auth/signup, rule: public, body: {email: 'signup-{role}-{run}@lcapix.test', password: '$password', full_name: 'Signup {role}'}, expect: *PUB201, note: '409 (generic text) for a taken email; 400 for a bad email or a password under 8 characters or over 72 bytes; client username ignored (server derives it); 429 on the 4th signup per IP per hour'}
+  - {id: R01, method: POST, path: /api/auth/signup, rule: public, body: {email: 'signup-{role}-{run}@lcapix.test', password: '$password', full_name: 'Signup {role}'}, expect: *PUB202, note: 'R6.5: 202 "check your email" for every caller, the same whether or not the email has an account (no session until the emailed link is opened with the password, R255); 400 for a bad email or a password the one rule refuses (under 8 characters, over 72 bytes, the email itself, the common list); client username ignored (server derives it); 429 on the 4th signup per IP per hour or the 6th email to one recipient; 503 in production with no way to send email'}
   - {id: R02, method: POST, path: /api/auth/login, rule: public, body: {email: '$caller.email', password: '$caller.password'}, expect: {anon: 401, nonmem: 200, viewer: 200, editor: 200, adminm: 200, owner: 200, padmin: 200}, callers: {deactivated: 403}, note: 'anon sends a wrong password; roles their own credentials. The same 401 body for an unknown email and a wrong password; 403 inactive only after a correct password; 429 on the 6th attempt per IP+email per minute'}
   - {id: R03, method: GET, path: /api/auth/google, rule: public, expect: *PUB307, assert: 'NextResponse.redirect answers 307 (the older docs said 302). Location carries state and an S256 code_challenge; state cookie httpOnly, SameSite=Lax, Path=/api/auth/google, Max-Age=600'}
   - {id: R03b, method: GET, path: '/api/auth/google?code=test-code&state=forged-state', rule: public, mode: callback, expect: *PUB307, assert: 'no state cookie -> /auth/login?error=oauth_state_mismatch and no auth_token cookie'}
@@ -1266,6 +1317,10 @@ permissions:
   - {id: R05, method: GET, path: /api/auth/profile, rule: authenticated, expect: *A200}
   - {id: R06, method: PUT, path: /api/auth/profile, rule: authenticated, body: {fullName: 'Test User {role}', company: 'LCAPIX Test'}, expect: *A200}
   - {id: R254, method: GET, path: /api/auth/security-events, rule: authenticated, expect: *A200, assert: 'your own events only (R6.4): tests/api-real/security/security-events.test.ts'}
+  - {id: R255, method: POST, path: /api/auth/verify-email, rule: public, body: {token: 'not-a-real-link-token', password: '$password'}, expect: *PUB400, assert: 'a link that does not work answers 400 link_dead for every caller; the real path (link + the sign-up password, then a session) in tests/api-real/security/email-links.test.ts (R6.5)'}
+  - {id: R256, method: POST, path: /api/auth/password/forgot, rule: public, body: {email: 'forgot-{role}-{run}@lcapix.test'}, expect: *PUB202, assert: 'the same 202 whether or not the email has an account; the email goes after the reply (R6.5)'}
+  - {id: R257, method: POST, path: /api/auth/password/reset, rule: public, body: {token: 'not-a-real-link-token', password: '$password'}, expect: *PUB400, assert: 'a link that does not work answers 400 link_dead for every caller; no session ever opens here (R6.5)'}
+  - {id: R258, method: POST, path: /api/auth/password/change, rule: authenticated, body: {current_password: 'not-the-password-1', new_password: '$password'}, expect: *A400, assert: 'a wrong current password is 400 on its field, never 401 (R6.5); the change itself, the sessions ending and the new token in tests/api-real/security/email-links.test.ts'}
   - {id: R63, method: POST, path: /api/auth/logout, rule: public, session: fresh, expect: *PUB200, assert: 'Set-Cookie expires auth_token and user_data (Max-Age=0, httpOnly, SameSite=Lax, Path=/). The token this row signed in with is then refused by GET /api/auth/me (401). Anon sends no token.'}
   - {id: R64, method: POST, path: /api/auth/google/session, rule: 'hand-off cookie', expect: *H401, note: '200 {token, user} once with a valid hand-off cookie; 401 on the second call; 403 for Sec-Fetch-Site: cross-site'}
 

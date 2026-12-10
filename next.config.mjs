@@ -19,6 +19,9 @@ const parkedRedirects = (PLACES.parked ?? []).flatMap((p) => [
 ]).concat([
   { source: '/project/:rest*', destination: '/w/products', permanent: false },
 ])
+// R6.5 (doc 15): the old profile page is Your account now. A server redirect, since a prerendered page's own redirect()
+// answers 200 and moves only once its script runs.
+const movedRedirects = [{ source: '/profile', destination: '/w/account', permanent: false }]
 
 // Content Security Policy, enforced. The browser talks only to this origin
 // and Google Fonts (every third-party API is called from the server). A later step is per-request nonces via middleware so
@@ -59,7 +62,7 @@ const nextConfig = {
   },
 
   async redirects() {
-    return [...placeRedirects, ...parkedRedirects]
+    return [...placeRedirects, ...parkedRedirects, ...movedRedirects]
   },
 
   // Type and lint errors don't block `next build`; CI runs a tsc ratchet

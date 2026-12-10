@@ -1,6 +1,6 @@
 /**
- * Test accounts, made through the real signup and login routes so their
- * tokens carry `pv` exactly as production tokens do. Passwords are generated
+ * Test accounts, made through the real signup, confirm-email and login routes
+ * so their tokens carry `pv` exactly as production tokens do. Passwords are generated
  * per run and never printed.
  *
  * What no API does is done in SQL on the throwaway database: making a
@@ -12,6 +12,7 @@ import bcrypt from 'bcrypt';
 import { api, expectStatus } from './api';
 import { freshIp } from './http';
 import { sql } from './db';
+import { lastEmail, linkToken } from './mail';
 
 export interface TestUser {
   label: string;
@@ -40,10 +41,17 @@ export async function createUser(
 ): Promise<TestUser> {
   const email = opts.email ?? uniqueEmail(label);
   const password = newPassword();
-  const res = expectStatus(
+  // Sign up, then open the emailed link with the password, as a person does (R6.5).
+  expectStatus(
     await api.post('/api/auth/signup', { json: { email, password, full_name: opts.fullName ?? label }, ip: freshIp() }),
-    201,
+    202,
     `signup ${label}`,
+  );
+  const token = linkToken(await lastEmail(email, 'verify_email'));
+  const res = expectStatus(
+    await api.post('/api/auth/verify-email', { json: { token, password }, ip: freshIp() }),
+    200,
+    `confirm email ${label}`,
   );
   const user: TestUser = {
     label,

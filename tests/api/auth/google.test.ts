@@ -194,8 +194,10 @@ describe('GET /api/auth/google', () => {
         return null;
       });
       vi.mocked(db.execute).mockImplementation(async (sql: string, p?: any[]) => {
-        if (p && /UPDATE account SET password_hash = \? WHERE id = \?/.test(sql) && p[1] === row.id) {
+        // The takeover also confirms the email (R6.5): Google has verified it.
+        if (p && /UPDATE account SET password_hash = \?, email_verified_at = COALESCE\(email_verified_at, now\(\)\) WHERE id = \?/.test(sql) && p[1] === row.id) {
           row.password_hash = p[0];
+          (row as any).email_verified_at ??= new Date();
           return 1;
         }
         if (p && /INSERT INTO auth_sessions/.test(sql)) {

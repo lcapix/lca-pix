@@ -12,9 +12,12 @@
  * never a real one:
  *   PERF_BASE=http://localhost:3130 node scripts/perf/seed-perf.mjs > perf-world.json
  * Every request goes from its own forwarded address, as different people would.
+ * Each account confirms from its emailed link (R6.5): start the server with
+ * MAIL_OUTBOX_DIR and run this with the same MAIL_OUTBOX_DIR.
  * Prints the world's ids and each phase's timings (with the run burst's latency
  * percentiles) as JSON on stdout.
  */
+import { confirmationToken } from '../ops/outbox.mjs'
 
 const BASE = process.env.PERF_BASE ?? 'http://localhost:3130'
 if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE)) throw new Error(`PERF_BASE must be a local server, not ${BASE}`)
@@ -67,8 +70,13 @@ const timed = async (fn) => {
 }
 
 const tag = Date.now().toString(36)
-const signup = async (name, i) =>
-  (await call('/api/auth/signup', { method: 'POST', json: { email: `perf.${tag}.${i}@example.test`, password: `Perf${tag}${i}x9`, full_name: name } })).token
+// R6.5: sign-up answers "check your email"; the account opens from its emailed link (the local outbox), with its password.
+const signup = async (name, i) => {
+  const email = `perf.${tag}.${i}@example.test`
+  const password = `Perf${tag}${i}x9`
+  await call('/api/auth/signup', { method: 'POST', json: { email, password, full_name: name } })
+  return (await call('/api/auth/verify-email', { method: 'POST', json: { token: await confirmationToken(email), password } })).token
+}
 
 const phases = {}
 const t0 = performance.now()

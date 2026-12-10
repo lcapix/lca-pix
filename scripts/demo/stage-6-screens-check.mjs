@@ -12,6 +12,7 @@ import { chromium } from 'playwright'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { confirmIfAsked } from '../uat/confirm.mjs'
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d }
 const BASE = arg('base', 'http://localhost:3286')
 const OUT = path.resolve(arg('out', 'stage-6-screens-out'))
@@ -61,8 +62,10 @@ async function makePlant() {
   await page.getByLabel('Your name').fill('Stage six check')
   await page.getByLabel('Email').fill(env[`${PREFIX}_EMAIL`])
   await page.getByLabel('Password', { exact: true }).fill(env[`${PREFIX}_PASSWORD`])
+  const asked = Date.now() - 1000
   await page.getByRole('button', { name: 'Create account' }).click()
-  await page.waitForURL(/onboarding/, { timeout: 60000 })
+  // R6.5: the account opens from its emailed link (the local outbox), with its password.
+  await confirmIfAsked(page, env[`${PREFIX}_EMAIL`], env[`${PREFIX}_PASSWORD`], { asked })
   const company = page.getByLabel(/company/i)
   if (await company.count()) await company.first().fill(`Stage 6 check ${PLANT}`)
   await page.locator('button.edu-submit').click()

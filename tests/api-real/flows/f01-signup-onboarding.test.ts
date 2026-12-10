@@ -1,12 +1,14 @@
 /**
- * F1. Sign up -> onboarding -> home (USER_FLOWS.md F1), at the API level:
- * POST /api/auth/signup, GET/PUT /api/auth/profile, then what /home loads.
+ * F1. Sign up -> confirm the email -> onboarding -> home (USER_FLOWS.md F1; email confirmation from doc 15 R6.5), at
+ * the API level: POST /api/auth/signup (202, check your email), the emailed link opened with the password
+ * (POST /api/auth/verify-email), GET/PUT /api/auth/profile, then what /home loads.
  */
 import { describe, expect, it } from 'vitest';
 import { api } from '../support/api';
 import { freshIp } from '../support/http';
 import { sqlOne } from '../support/db';
 import { newPassword, uniqueEmail } from '../support/users';
+import { emailsTo, lastEmail, linkToken } from '../support/mail';
 
 const signup = (json: unknown) => api.post('/api/auth/signup', { json, ip: freshIp() });
 
@@ -15,9 +17,23 @@ describe('F1 sign up -> onboarding -> home', () => {
     const email = uniqueEmail('f1');
     const password = newPassword();
 
-    // F1.2 signup: the username is derived on the server from the email.
-    const res = await signup({ email, password, full_name: 'Fay First', username: 'ignored-client-name' });
-    expect(res.status).toBe(201);
+    // F1.2 signup: "check your email", no session yet; the account waits on its link.
+    const started = await signup({ email, password, full_name: 'Fay First', username: 'ignored-client-name' });
+    expect(started.status).toBe(202);
+    expect(started.json).toMatchObject({ success: true, check_email: true });
+    expect(started.json.token).toBeUndefined();
+    const waiting = await sqlOne('SELECT email_verified_at FROM account WHERE email = ?', [email]);
+    expect(waiting.email_verified_at).toBeNull();
+    // Until then the password alone does not sign in.
+    const early = await api.post('/api/auth/login', { json: { email, password }, ip: freshIp() });
+    expect(early.status).toBe(403);
+    expect(early.json.code).toBe('email_unverified');
+
+    // F1.2b the emailed link, opened with the password: the username is derived on the server from the email.
+    const mail = await lastEmail(email, 'verify_email');
+    expect(mail.links[0]).toMatch(/^http:\/\/localhost:3002\/auth\/verify\?token=/);
+    const res = await api.post('/api/auth/verify-email', { json: { token: linkToken(mail), password }, ip: freshIp() });
+    expect(res.status).toBe(200);
     expect(res.json.success).toBe(true);
     expect(res.json.token).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
     expect(res.json.user).toMatchObject({ email, account_type: 'user' });
@@ -60,15 +76,19 @@ describe('F1 sign up -> onboarding -> home', () => {
     expect(again.full_name).toBe('Fay F.');
   });
 
-  it('refuses bad input with 400 and a taken email with a generic 409', async () => {
+  it('refuses bad input with 400, and answers a taken email exactly as a new one', async () => {
     const email = uniqueEmail('f1dup');
-    expect((await signup({ email, password: newPassword() })).status).toBe(201);
+    const first = await signup({ email, password: newPassword() });
+    expect(first.status).toBe(202);
 
     const cases: Array<[unknown, number, RegExp]> = [
       [{ password: newPassword() }, 400, /Email and password are required/],
       [{ email: uniqueEmail('x') }, 400, /Email and password are required/],
       [{ email: 'not-an-email', password: newPassword() }, 400, /valid email/],
       [{ email: uniqueEmail('x'), password: 'short1' }, 400, /at least 8/],
+      // The one rule (R6.5): no "add a number", but the common list and the email itself are refused.
+      [{ email: uniqueEmail('x'), password: 'Password1' }, 400, /seen most often in breaches/],
+      [{ email: 'samesame@lcapix.test', password: 'samesame' }, 400, /email as your password/],
       [{ email: uniqueEmail('x'), password: 'x'.repeat(73) }, 400, /at most 72 bytes/],
       [{ email: uniqueEmail('x'), password: newPassword(), full_name: { a: 1 } }, 400, /Name must be text/],
       [{ email: { $gt: '' }, password: newPassword() }, 400, /Email and password are required/],
@@ -79,20 +99,29 @@ describe('F1 sign up -> onboarding -> home', () => {
       expect(r.json.error).toMatch(message);
     }
 
+    // A taken email (here still waiting on its link) gets the same answer as a new one; the email does the telling.
     const dup = await signup({ email, password: newPassword() });
-    expect(dup.status).toBe(409);
-    // Generic: it does not confirm the address is registered.
-    expect(dup.json.error).toBe(
-      'We could not create an account with those details. If you already have an account, log in instead.',
-    );
+    expect(dup.status).toBe(202);
+    expect(dup.json).toEqual(first.json);
+    expect((await emailsTo(email)).filter((m) => m.purpose === 'verify_email')).toHaveLength(2);
+    expect(await sqlOne('SELECT count(*)::int AS n FROM account WHERE email = ?', [email])).toMatchObject({ n: 1 });
+
+    // A long password with no digit passes (the browser's old "one number" rule is gone).
+    const plain = await signup({ email: uniqueEmail('f1plain'), password: 'kiln fires at dawn' });
+    expect(plain.status).toBe(202);
   });
 
   it('two people with the same email local part get different usernames', async () => {
     const tag = uniqueEmail('twin').split('+')[1].split('@')[0];
     const a = await signup({ email: `jsmith.${tag}@one.test`, password: newPassword() });
     const b = await signup({ email: `jsmith.${tag}@two.test`, password: newPassword() });
-    expect(a.status).toBe(201);
-    expect(b.status).toBe(201);
-    expect(a.json.user.username).not.toBe(b.json.user.username);
+    expect(a.status).toBe(202);
+    expect(b.status).toBe(202);
+    const names = await sqlOne(
+      `SELECT array_agg(username ORDER BY email) AS u FROM account WHERE email IN (?, ?)`,
+      [`jsmith.${tag}@one.test`, `jsmith.${tag}@two.test`],
+    );
+    expect(names.u).toHaveLength(2);
+    expect(names.u[0]).not.toBe(names.u[1]);
   });
 });

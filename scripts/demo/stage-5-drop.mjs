@@ -14,6 +14,7 @@ import { chromium } from 'playwright'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { confirmIfAsked } from '../uat/confirm.mjs'
 
 const args = process.argv.slice(2)
 const arg = (k, d) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : d }
@@ -44,8 +45,10 @@ try {
     await page.getByLabel('Your name').fill(SIGNUP)
     await page.getByLabel('Email').fill(email)
     await page.getByLabel('Password', { exact: true }).fill(password)
+    const asked = Date.now() - 1000
     await page.getByRole('button', { name: 'Create account' }).click()
-    await page.waitForURL(/onboarding/, { timeout: 60000 })
+    // R6.5: the account opens from its emailed link (the local outbox), with its password.
+    await confirmIfAsked(page, email, password, { asked })
     const company = page.getByLabel(/company/i)
     if (await company.count()) await company.first().fill(COMPANY)
     await page.getByRole('button', { name: 'Continue' }).click()

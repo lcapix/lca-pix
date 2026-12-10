@@ -7,6 +7,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api } from '../support/api';
+import { lastEmail } from '../support/mail';
 import { freshIp } from '../support/http';
 import { deactivate, createUser, uniqueEmail, type TestUser } from '../support/users';
 import { googleCallback } from '../support/google';
@@ -48,10 +49,23 @@ describe('login enumeration', () => {
     expect(r.json.token).toBeUndefined();
   });
 
-  it('signup does not confirm a registered address either', async () => {
+  it('signup does not confirm a registered address either: a taken one answers exactly as a new one (R6.5)', async () => {
+    const fresh = await api.post('/api/auth/signup', { json: { email: uniqueEmail('enumnew'), password: 'Another-pass-9' }, ip: freshIp() });
     const taken = await api.post('/api/auth/signup', { json: { email: active.email, password: 'Another-pass-9' }, ip: freshIp() });
     const takenGoogle = await api.post('/api/auth/signup', { json: { email: googleEmail, password: 'Another-pass-9' }, ip: freshIp() });
-    expect(taken.status).toBe(409);
-    expect(takenGoogle.text).toBe(taken.text);
+    expect(fresh.status).toBe(202);
+    expect(taken.status).toBe(202);
+    expect(taken.text).toBe(fresh.text);
+    expect(takenGoogle.text).toBe(fresh.text);
+    // The owner learns of it by email; nothing about their account changed.
+    expect((await lastEmail(active.email, 'account_exists')).text).toMatch(/already has one/);
+    expect((await lastEmail(googleEmail, 'account_exists')).text).toMatch(/already has one/);
+  });
+
+  it('forgot password answers the same for a password account, a Google one, a switched-off one and no account', async () => {
+    const forgot = (email: string) => api.post('/api/auth/password/forgot', { json: { email }, ip: freshIp() });
+    const answers = await Promise.all([active.email, googleEmail, inactive.email, uniqueEmail('nobody')].map(forgot));
+    for (const r of answers) expect(r.status).toBe(202);
+    expect(new Set(answers.map((r) => r.text)).size).toBe(1);
   });
 });

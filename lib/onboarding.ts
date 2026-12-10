@@ -9,7 +9,7 @@
  *   - "Skip for now" finishes onboarding with nothing saved.
  */
 
-/** The profile page's choices (app/profile). */
+/** Your account's choices (components/lcapix/workspace/your-account.tsx; /profile held them until R6.5). */
 export const PROFILE_USE_CASES = ['product', 'facility', 'comparative', 'research', 'other'] as const
 
 /** Saved by the education version's onboarding; accepted, never offered. */

@@ -44,7 +44,12 @@ describe('every API route is rate limited', () => {
 
   it.each([
     ['app/api/auth/login/route.ts', ['login', 'loginAddress', 'loginAccount']],
-    ['app/api/auth/signup/route.ts', ['signup']],
+    ['app/api/auth/signup/route.ts', ['signup', 'emailTo']],
+    // R6.5: the emailed links and the password change.
+    ['app/api/auth/verify-email/route.ts', ['loginAddress', 'loginAccount']],
+    ['app/api/auth/password/forgot/route.ts', ['passwordLinks', 'emailTo']],
+    ['app/api/auth/password/reset/route.ts', ['passwordLinks']],
+    ['app/api/auth/password/change/route.ts', ['loginAccount']],
     ['app/api/auth/google/route.ts', ['google']],
     ['app/api/orgs/members/route.ts', ['memberLookups']],
     ['app/api/projects/[projectId]/members/route.ts', ['memberLookups']],
@@ -53,8 +58,8 @@ describe('every API route is rate limited', () => {
     for (const k of keys) expect(src, `${file} ${k}`).toMatch(new RegExp(`RATE_LIMITS\\.${k}\\b`));
   });
 
-  it('sign-in, sign-up and Google fail closed; nothing else does', () => {
+  it('sign-in, sign-up, Google and the emailed links fail closed; nothing else does', () => {
     const closed = Object.entries(RATE_LIMITS).filter(([, p]) => (p as { failClosed?: boolean }).failClosed).map(([k]) => k).sort();
-    expect(closed).toEqual(['google', 'login', 'loginAccount', 'loginAddress', 'signup']);
+    expect(closed).toEqual(['emailTo', 'google', 'login', 'loginAccount', 'loginAddress', 'passwordLinks', 'signup']);
   });
 });

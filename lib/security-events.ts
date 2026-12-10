@@ -26,11 +26,15 @@ export const SECURITY_EVENT_KINDS = [
   'member.added',
   'member.removed',
   'member.role_changed',
+  'email.verified',
+  'password.changed',
+  'password.reset_requested',
+  'password.reset',
 ] as const
 export type SecurityEventKind = (typeof SECURITY_EVENT_KINDS)[number]
 
 /** Why a sign-in failed, as a class: never the password, never the email typed. */
-export type FailureReason = 'wrong_password' | 'no_account' | 'inactive'
+export type FailureReason = 'wrong_password' | 'no_account' | 'inactive' | 'unverified'
 
 type Req = { headers: { get(name: string): string | null } }
 

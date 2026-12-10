@@ -17,8 +17,11 @@ import { verifyPassword, dummyPasswordCheck, createToken } from '@/lib/auth';
 import { openSession } from '@/lib/auth/sessions';
 import { RATE_LIMITS, clientIp, enforceRateLimit, rateLimit, rateLimitResponse, rateLimitStatus, type RateLimitPolicy, type RateLimitResult } from '@/lib/rate-limit';
 import { noteRefusal, recordSecurityEvent, type FailureReason } from '@/lib/security-events';
+import { issueLink, sentWithin, verifyEmail } from '@/lib/auth/email-links';
+import { appUrl, deliver, getMailer } from '@/lib/email';
 
 const INVALID = 'Invalid email or password';
+const UNVERIFIED = 'Confirm your email first: open the link we emailed you. If the last one is more than ten minutes old, we just sent a new one.';
 
 export async function POST(request: NextRequest) {
   try {
@@ -63,7 +66,7 @@ export async function POST(request: NextRequest) {
 
     // Find user by email
     const user = await queryOne<any>(
-      `SELECT id, username, email, password_hash, account_type, is_active
+      `SELECT id, username, email, password_hash, account_type, is_active, email_verified_at
        FROM account WHERE email = ?`,
       [normalizedEmail]
     );
@@ -85,6 +88,19 @@ export async function POST(request: NextRequest) {
         { error: 'Account is inactive. Please contact support.' },
         { status: 403 }
       );
+    }
+
+    // A password sign-up opens from its emailed link (R6.5). Its owner (who knows the password) is told so, and sent a
+    // fresh link unless one went in the last ten minutes.
+    if (user.email_verified_at == null) {
+      await recordSecurityEvent('sign_in.failed', { userId: user.id, request, details: { method: 'password', reason: 'unverified' } });
+      const mailer = getMailer();
+      const base = appUrl(request);
+      if (mailer && base && !(await sentWithin(user.id, 'verify_email', 10 * 60 * 1000))) {
+        const room = await rateLimit(RATE_LIMITS.emailTo, [String(user.email).toLowerCase()]);
+        if (room.allowed) deliver(mailer, verifyEmail(user.email, base, await issueLink(user.id, 'verify_email')));
+      }
+      return NextResponse.json({ error: UNVERIFIED, code: 'email_unverified' }, { status: 403 });
     }
 
     // Create JWT token (bound to this password hash: a change revokes it)

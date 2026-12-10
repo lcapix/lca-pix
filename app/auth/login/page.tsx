@@ -2,9 +2,10 @@
 
 // Log in (F1.2b): Continue with Google first, then email and password. The
 // error sits under the password, in the server's neutral words (it never says
-// whether the email has an account). "Forgot password?" is Coming soon: there
-// is no reset route yet. A ?error= code from the Google route shows as a card
-// above the form, known codes only.
+// whether the email has an account). "Forgot password?" opens /auth/forgot
+// (R6.5). An account whose email is not confirmed yet is told so (only after
+// the right password) and the server sends a fresh link. A ?error= code from
+// the Google route shows as a card above the form, known codes only.
 
 import type React from "react"
 
@@ -13,7 +14,7 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { useAuthStore } from "@/lib/store"
 import { EduAuthShell, EyeIcon, FieldError, GoogleMark } from "@/components/lcapix/auth/edu-auth-shell"
-import { ComingSoon, ErrorCard } from "@/components/lcapix/ds"
+import { ErrorCard } from "@/components/lcapix/ds"
 import { LOST_KEY, RETURN_KEY } from "@/lib/api-client"
 
 type LoginError = { title: string; description: string }
@@ -88,7 +89,6 @@ export default function LoginPage() {
   const [errors, setErrors] = useState<{ email?: string; password?: string; general?: string }>({})
   const [isLoading, setIsLoading] = useState(false)
   const [linkError, setLinkError] = useState<LoginError | null>(null)
-  const [resetAsked, setResetAsked] = useState(false)
   const router = useRouter()
   const login = useAuthStore((state) => state.login)
 
@@ -137,6 +137,10 @@ export default function LoginPage() {
       const data = await response.json().catch(() => ({}))
       if (response.status === 401) {
         setErrors({ password: `${data.error || "Invalid email or password"}. Try again.` })
+        return
+      }
+      if (response.status === 403 && data.code === "email_unverified") {
+        setErrors({ general: data.error })
         return
       }
       if (!response.ok) throw new Error(data.error || "You were not logged in.")
@@ -193,9 +197,9 @@ export default function LoginPage() {
         <div className="edu-field">
           <span className="edu-field-label" style={{ justifyContent: "space-between" }}>
             <label htmlFor="password">Password</label>
-            <button type="button" className="ds-link" aria-expanded={resetAsked} onClick={() => setResetAsked((v) => !v)} style={{ fontWeight: 600 }}>
+            <Link href="/auth/forgot" className="ds-link" style={{ fontWeight: 600 }}>
               Forgot password?
-            </button>
+            </Link>
           </span>
           <div className="edu-pass">
             <input
@@ -213,7 +217,6 @@ export default function LoginPage() {
             </button>
           </div>
           {errors.password && <FieldError id="password-error">{errors.password}</FieldError>}
-          {resetAsked && <ComingSoon>Resetting a password by email is coming soon.</ComingSoon>}
         </div>
         {errors.general && <FieldError id="general-error">{errors.general}</FieldError>}
         <button type="submit" className="edu-submit" disabled={isLoading} aria-busy={isLoading || undefined} style={{ marginTop: 8 }}>

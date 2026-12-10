@@ -70,3 +70,6 @@ __pycache__/
 # LCAPIX.zip is a byte-for-byte copy of design/legacy/LCAPIX/ (untracked
 # 2026-10; the folder is the tracked copy)
 /LCAPIX.zip
+
+# R6.5: the local email outbox (lib/email.ts); its files hold working sign-in links
+/.data/

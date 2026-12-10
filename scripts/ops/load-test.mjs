@@ -30,6 +30,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { confirmationToken } from './outbox.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const BASE = process.env.LOAD_BASE ?? 'http://localhost:3130'
@@ -67,7 +68,8 @@ const cents = (code) => stream(code).costCents
 async function buildPlant() {
   const email = `load-${Date.now().toString(36)}@example.test`
   const password = `Load-${Math.random().toString(36).slice(2)}-Aa1!`
-  const { token } = await call('/api/auth/signup', { method: 'POST', json: { email, password, full_name: 'Load Test' } })
+  await call('/api/auth/signup', { method: 'POST', json: { email, password, full_name: 'Load Test' } })
+  const { token } = await call('/api/auth/verify-email', { method: 'POST', json: { token: await confirmationToken(email), password } })
   const as = (p, o = {}) => call(p, { token, ...o })
   await as('/api/w') // a company's first /w visit sets its books up, as V2 does (POST /api/books is on v2-parked)
   await as('/api/books/periods', { method: 'POST', json: { year: 2024 } })
@@ -102,7 +104,8 @@ async function buildPlant() {
   const people = []
   for (let i = 0; i < USERS; i++) {
     const who = { email: `load-${Date.now().toString(36)}-p${i}@example.test`, password: `Load-${Math.random().toString(36).slice(2)}-Aa1!` }
-    const signed = await call('/api/auth/signup', { method: 'POST', json: { ...who, full_name: `Load Test person ${i + 1}` } })
+    await call('/api/auth/signup', { method: 'POST', json: { ...who, full_name: `Load Test person ${i + 1}` } })
+    const signed = await call('/api/auth/verify-email', { method: 'POST', json: { token: await confirmationToken(who.email), password: who.password } })
     await as('/api/orgs/members', { method: 'POST', json: { email: who.email, org_role: 'accountant' } })
     await call('/api/orgs/current', { method: 'POST', token: signed.token, json: { org_id: orgId } })
     people.push(signed.token)

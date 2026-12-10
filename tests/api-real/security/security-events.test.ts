@@ -34,9 +34,10 @@ describe('the security log: signing in and out', () => {
     const signedIn = expectStatus(await login(u.email, u.password, ip), 200, 'login');
     expect((await api.post('/api/auth/logout', { token: signedIn.json.token })).status).toBe(200);
 
-    expect(await kindsOf(u.id)).toEqual(['sign_up', 'sign_in.failed', 'sign_in', 'sign_out']);
+    // createUser signs up and opens the emailed link (R6.5): email.verified, and that link's own sign-in.
+    expect(await kindsOf(u.id)).toEqual(['sign_up', 'email.verified', 'sign_in', 'sign_in.failed', 'sign_in', 'sign_out']);
     const events = await log(u);
-    expect(events.map((e) => e.kind)).toEqual(['sign_out', 'sign_in', 'sign_in.failed', 'sign_up']);
+    expect(events.map((e) => e.kind)).toEqual(['sign_out', 'sign_in', 'sign_in.failed', 'sign_in', 'email.verified', 'sign_up']);
     expect(events.find((e) => e.kind === 'sign_in.failed').details).toEqual({ method: 'password', reason: 'wrong_password' });
     expect(events.find((e) => e.kind === 'sign_in').details).toEqual({ method: 'password' });
     expect(events.find((e) => e.kind === 'sign_in').address).toBe(ip);
@@ -144,7 +145,7 @@ describe('the security log: who belongs to an organisation', () => {
     expect((await login(b.email, 'Wrong-password-1')).status).toBe(401);
     const seen = await log(a);
     expect(seen.every((e) => !JSON.stringify(e).includes(b.email))).toBe(true);
-    expect(seen.map((e) => e.kind)).toEqual(['sign_up']);
+    expect(seen.map((e) => e.kind)).toEqual(['sign_in', 'email.verified', 'sign_up']);
     expect((await api.get('/api/auth/security-events')).status).toBe(401);
   });
 });

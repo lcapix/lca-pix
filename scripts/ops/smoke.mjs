@@ -5,7 +5,9 @@
  *
  *   1. /api/health answers, and the security headers are there
  *      (scripts/security/check-headers.mjs);
- *   2. two throwaway accounts sign up and each sets up its books;
+ *   2. two throwaway accounts sign up, confirm from the emailed link (read
+ *      from the local outbox, MAIL_OUTBOX_DIR; scripts/ops/outbox.mjs), and
+ *      each sets up its books;
  *   3. each enters the Green Button Alliance's published example bill
  *      ($68.27, four charges, the bill-mapping guide's own figures) and reads
  *      its profit and loss for the bill's year;
@@ -23,10 +25,15 @@ import { randomBytes } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { confirmationToken, outboxReady } from './outbox.mjs'
 
 const BASE = (process.argv[2] ?? '').replace(/\/$/, '')
 if (!/^https?:\/\//.test(BASE)) {
   console.error('Usage: node scripts/ops/smoke.mjs https://<domain>')
+  process.exit(2)
+}
+if (!outboxReady()) {
+  console.error('smoke: sign-up confirms by email (R6.5); set MAIL_OUTBOX_DIR to the outbox the server writes to')
   process.exit(2)
 }
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -69,8 +76,10 @@ const tag = `${Date.now().toString(36)}${randomBytes(2).toString('hex')}`
 async function account(n) {
   const email = `smoke-${tag}-${n}@example.invalid`
   const password = randomBytes(18).toString('base64url')
-  const signup = expectStatus(await call('POST', '/api/auth/signup', { json: { email, password, full_name: `Smoke ${n}` } }), 201, `sign-up ${n}`)
-  const token = signup.body.token
+  expectStatus(await call('POST', '/api/auth/signup', { json: { email, password, full_name: `Smoke ${n}` } }), 202, `sign-up ${n}`)
+  // R6.5: the account opens from its emailed link, with its password.
+  const confirmed = expectStatus(await call('POST', '/api/auth/verify-email', { json: { token: await confirmationToken(email), password } }), 200, `confirm ${n}`)
+  const token = confirmed.body.token
   expectStatus(await call('PUT', '/api/auth/profile', { token, json: { fullName: `Smoke ${n}`, company: `Smoke ${tag} ${n}`, useCase: 'product' } }), 200, `profile ${n}`)
   // R6.1 (doc 15): POST /api/books is on branch v2-parked; a company's first /w visit sets its books up, as V2 does.
   expectStatus(await call('GET', '/api/w', { token }), 200, `set up books ${n} (first /w visit)`)

@@ -499,11 +499,11 @@ export function AppTopBar({ current, onNav, userInitials }: AppTopBarProps) {
               role="menuitem"
               onClick={() => {
                 setMenuOpen(false)
-                router.push('/profile')
+                router.push('/w/account')
               }}
               style={menuItemStyle}
             >
-              <Icon name="shield" size={14} /> Profile
+              <Icon name="shield" size={14} /> Your account
             </button>
             <button
               type="button"

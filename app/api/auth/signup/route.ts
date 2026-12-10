@@ -1,33 +1,38 @@
 /**
  * POST /api/auth/signup
- * Create a new user account
+ * Start a new account (doc 15 R6.5): the account opens only from the link emailed to it.
  *
- * Body: { email, password, full_name? }. The username is derived here from the
- * email (unique, suffixed on collision); a client-sent `username` is ignored,
- * since the user never sees that field. A taken email gets a generic message.
- * Limited to RATE_LIMITS.signup per IP.
+ * Body: { email, password, full_name? }. The username is derived here from the email (unique, suffixed on collision);
+ * a client-sent `username` is ignored. The password follows the one rule (lib/password-rule.ts, the common list
+ * included); a refusal says which rule, never anything about the email.
+ *
+ * The answer is the same 202, "check your email", whether or not the email has an account, and the work is the same
+ * (one password hash, one email after the reply):
+ * - no account: one is made, not yet confirmed (email_verified_at NULL), and the email carries its link;
+ * - an account still waiting on its link: a fresh link (its password stays the one first chosen; a forgotten one is
+ *   reset by email);
+ * - a confirmed account: an email saying it already exists, with the way to log in or reset.
+ * Limited to RATE_LIMITS.signup per address and RATE_LIMITS.emailTo per recipient, both failing closed. With no way
+ * to send email (production without Resend), 503: nobody could ever open the account.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { readJson } from '@/lib/http';
-import { insert, exists } from '@/lib/db-helpers';
-import {
-  hashPassword,
-  createToken,
-  generateUniqueUsername,
-  isDuplicateKeyError,
-} from '@/lib/auth';
-import { openSession } from '@/lib/auth/sessions';
-import { RATE_LIMITS, clientIp, enforceRateLimit, type RateLimitResult } from '@/lib/rate-limit';
+import { insert, queryOne } from '@/lib/db-helpers';
+import { hashPassword, generateUniqueUsername, isDuplicateKeyError, isPasswordLogin } from '@/lib/auth';
+import { serverPasswordProblem } from '@/lib/auth/common-passwords';
+import { accountExistsEmail, issueLink, verifyEmail } from '@/lib/auth/email-links';
+import { EMAIL_NOT_SET_UP, appUrl, deliver, getMailer } from '@/lib/email';
+import { RATE_LIMITS, clientIp, enforceRateLimit, type RateLimitPolicy, type RateLimitResult } from '@/lib/rate-limit';
 import { noteRefusal, recordSecurityEvent } from '@/lib/security-events';
 
 // Same shape the account table's chk_email_format constraint enforces.
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
-const DUPLICATE =
-  'We could not create an account with those details. If you already have an account, log in instead.';
+const CHECK_EMAIL =
+  'Check your email. We sent a link to finish creating your account; it works for 24 hours. If the email already has an account, we sent the way to log in instead.';
 
-function bad(error: string) {
-  return NextResponse.json({ error }, { status: 400 });
+function bad(error: string, field?: 'email' | 'password') {
+  return NextResponse.json(field ? { error, field } : { error }, { status: 400 });
 }
 
 export async function POST(request: NextRequest) {
@@ -47,44 +52,50 @@ export async function POST(request: NextRequest) {
     }
     const normalizedEmail = email.trim();
     if (normalizedEmail.length > 100 || !EMAIL_RE.test(normalizedEmail)) {
-      return bad('Please enter a valid email address');
+      return bad('Please enter a valid email address', 'email');
     }
-    if (password.length < 8) {
-      return bad('Password must be at least 8 characters long');
-    }
-    // bcrypt only reads the first 72 bytes; a longer password would be
-    // silently truncated, so refuse it instead.
-    if (Buffer.byteLength(password, 'utf8') > 72) {
-      return bad('Password must be at most 72 bytes long');
-    }
+    const problem = serverPasswordProblem(password, normalizedEmail);
+    if (problem) return bad(problem, 'password');
     const fullName = typeof fullNameRaw === 'string' ? fullNameRaw.trim().slice(0, 120) || null : null;
 
-    let seen: RateLimitResult | null = null;
-    const limited = await enforceRateLimit(RATE_LIMITS.signup, [clientIp(request)], undefined, (r) => { seen = r; });
-    if (seen) await noteRefusal(RATE_LIMITS.signup, seen, { request });
+    let refusal: Promise<void> = Promise.resolve();
+    const note = (policy: RateLimitPolicy) => (r: RateLimitResult) => { refusal = noteRefusal(policy, r, { request }); };
+    const limited = (await enforceRateLimit(RATE_LIMITS.signup, [clientIp(request)], undefined, note(RATE_LIMITS.signup)))
+      ?? (await enforceRateLimit(RATE_LIMITS.emailTo, [normalizedEmail.toLowerCase()], undefined, note(RATE_LIMITS.emailTo)));
+    await refusal;
     if (limited) return limited;
 
-    if (await exists('SELECT 1 FROM account WHERE email = ?', [normalizedEmail])) {
-      return NextResponse.json({ error: DUPLICATE }, { status: 409 });
-    }
+    const mailer = getMailer();
+    const base = appUrl(request);
+    if (!mailer || !base) return NextResponse.json({ error: EMAIL_NOT_SET_UP }, { status: 503 });
 
-    // Hash password
+    // The same work whichever way it goes: one hash, then one email after the reply.
     const password_hash = await hashPassword(password);
+    const existing = await queryOne<any>(
+      'SELECT id, password_hash, is_active, email_verified_at FROM account WHERE email = ?',
+      [normalizedEmail],
+    );
+    if (existing) {
+      await toExisting(existing, normalizedEmail, base, mailer);
+      return checkEmail();
+    }
 
     // Insert, retrying the username if another signup takes it first.
     let userId = 0;
-    let username = '';
     for (let attempt = 0; attempt < 3 && !userId; attempt++) {
-      username = await generateUniqueUsername(normalizedEmail);
+      const username = await generateUniqueUsername(normalizedEmail);
       try {
         userId = await insert(
-          `INSERT INTO account (username, full_name, email, password_hash, account_type, is_active)
-           VALUES (?, ?, ?, ?, 'user', 1)`,
+          `INSERT INTO account (username, full_name, email, password_hash, account_type, is_active, email_verified_at)
+           VALUES (?, ?, ?, ?, 'user', 1, NULL)`,
           [username, fullName, normalizedEmail, password_hash]
         );
       } catch (err: any) {
         if (isDuplicateKeyError(err, 'email')) {
-          return NextResponse.json({ error: DUPLICATE }, { status: 409 });
+          // Another sign-up for this email won the race: answer as for an existing account.
+          const raced = await queryOne<any>('SELECT id, password_hash, is_active, email_verified_at FROM account WHERE email = ?', [normalizedEmail]);
+          if (raced) await toExisting(raced, normalizedEmail, base, mailer);
+          return checkEmail();
         }
         if (isDuplicateKeyError(err, 'username')) continue;
         throw err;
@@ -92,24 +103,32 @@ export async function POST(request: NextRequest) {
     }
     if (!userId) throw new Error('could not allocate a unique username');
 
-    // Create JWT token (bound to this password hash: a change revokes it)
-    const sid = await openSession(userId, request.headers.get('user-agent'))
-    const token = createToken({ id: userId, email: normalizedEmail, account_type: 'user', sid }, password_hash);
+    const raw = await issueLink(userId, 'verify_email');
+    deliver(mailer, verifyEmail(normalizedEmail, base, raw));
     await recordSecurityEvent('sign_up', { userId, request, details: { method: 'password' } });
-
-    return NextResponse.json({
-      success: true,
-      user: {
-        id: userId,
-        username,
-        email: normalizedEmail,
-        account_type: 'user',
-      },
-      token,
-    }, { status: 201 });
-
+    return checkEmail();
   } catch (error: any) {
     console.error('Signup error:', error);
     return NextResponse.json({ error: 'Failed to create account' }, { status: 500 });
   }
+}
+
+/** An email that already has an account: a fresh link while it waits on one, else "you already have an account". */
+async function toExisting(
+  existing: { id: number; password_hash: string; is_active: number; email_verified_at: unknown },
+  email: string,
+  base: string,
+  mailer: NonNullable<ReturnType<typeof getMailer>>,
+) {
+  if (!existing.is_active) return;
+  if (existing.email_verified_at == null && isPasswordLogin(existing.password_hash)) {
+    const raw = await issueLink(Number(existing.id), 'verify_email');
+    deliver(mailer, verifyEmail(email, base, raw));
+    return;
+  }
+  deliver(mailer, accountExistsEmail(email, base));
+}
+
+function checkEmail() {
+  return NextResponse.json({ success: true, check_email: true, message: CHECK_EMAIL }, { status: 202 });
 }

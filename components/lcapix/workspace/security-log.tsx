@@ -25,12 +25,26 @@ const METHOD: Record<string, string> = { password: 'with your password', google:
 const REASON: Record<string, string> = {
   wrong_password: 'the password was wrong',
   inactive: 'the account is switched off',
+  unverified: 'the email was not confirmed yet',
 }
+// By policy id, as the log stores them (lib/rate-limit.ts RATE_LIMITS[...].id).
 const LIMIT: Record<string, string> = {
   login: 'sign-in attempts from one place',
-  loginAddress: 'sign-in attempts from one address',
+  'login-address': 'sign-in attempts from one address',
+  'login-account': 'failed sign-ins on your account',
   signup: 'sign-ups from one address',
   google: 'Google sign-ins from one address',
+  'email-to': 'emails to one address in an hour',
+  'password-links': 'password links asked for from one address',
+  insights: 'insight write-ups asked for in an hour',
+  'ingest-preview': 'files read for a preview in an hour',
+  assessments: 'assessments run in an hour',
+  changes: 'what-if changes tried in an hour',
+  'pubchem-enrich': 'substance look-ups at PubChem in an hour',
+  'cost-rates': 'wage, energy and metal price look-ups in an hour',
+  'member-lookups': 'people looked up in an hour',
+  uploads: 'files uploaded in an hour',
+  exports: 'files built for download in an hour',
   reads: 'pages and data read in a minute',
   writes: 'changes saved in a minute',
   anonymous: 'requests while signed out',
@@ -44,7 +58,10 @@ export function eventWords(e: Shown): string {
   const d = e.details ?? {}
   switch (e.kind) {
     case 'sign_in': return `Signed in ${METHOD[d.method] ?? ''}`.trim()
-    case 'sign_in.failed': return `A sign-in failed: ${REASON[d.reason] ?? 'it was refused'}`
+    case 'sign_in.failed':
+      return d.during === 'password_change'
+        ? 'A password change was refused: the current password was wrong'
+        : `A sign-in failed: ${REASON[d.reason] ?? 'it was refused'}`
     case 'sign_in.method_changed': return 'Your account now signs in with Google only; the password stopped working'
     case 'sign_up': return `Account created ${METHOD[d.method] ?? ''}`.trim()
     case 'sign_out': return 'Signed out'
@@ -52,6 +69,12 @@ export function eventWords(e: Shown): string {
       return d.reason === 'others'
         ? `Signed out everywhere else (${d.sessions} session${d.sessions === 1 ? '' : 's'})`
         : `Every session ended: the account was switched off`
+    case 'email.verified': return 'Email confirmed from its link'
+    case 'password.changed':
+      return d.sessions_ended ? `Password changed; signed out everywhere else (${d.sessions_ended} session${d.sessions_ended === 1 ? '' : 's'})` : 'Password changed'
+    case 'password.reset_requested':
+      return d.method === 'google' ? 'A password reset was asked for; your account signs in with Google, so none was sent' : 'A link to reset your password was emailed'
+    case 'password.reset': return 'Password reset from an emailed link; every session was signed out'
     case 'rate_limit.hit': return `Paused for going too fast: ${LIMIT[d.policy] ?? 'too many requests'}`
     case 'member.added':
       return e.about_you ? `${person(e)} added you to ${org(e)} as ${ROLE[d.role] ?? d.role}` : `You added ${person(e)} to ${org(e)} as ${ROLE[d.role] ?? d.role}`
@@ -95,7 +118,7 @@ export function SecurityLog() {
     <>
       <HeadParts title="Security" />
       <Callout tone="info">
-        Your last 50 events: sign-ins (and failed ones), sign-outs, a pause for going too fast, and changes to which companies you belong to.
+        Your last 50 events: sign-ins (and failed ones), sign-outs, password changes and resets, a pause for going too fast, and changes to which companies you belong to.
         If you see one you do not recognise, tell the company&apos;s owner.
       </Callout>
       {error ? (

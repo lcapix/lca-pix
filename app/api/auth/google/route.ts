@@ -112,7 +112,10 @@ async function resolveAccount(
     if (isPasswordLogin(existing.password_hash)) {
       // Take over: the verified Google identity owns this address. Replacing
       // the hash kills the password and, through pv, every existing session.
-      await execute('UPDATE account SET password_hash = ? WHERE id = ?', [
+      // Google has confirmed the email, so a sign-up still waiting on its
+      // emailed link is confirmed too (and whoever typed that password at
+      // sign-up never gets in with it).
+      await execute('UPDATE account SET password_hash = ?, email_verified_at = COALESCE(email_verified_at, now()) WHERE id = ?', [
         OAUTH_ONLY_PASSWORD_HASH,
         existing.id,
       ]);

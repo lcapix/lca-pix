@@ -24,6 +24,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { startRecording } from './recorder.mjs'
+import { confirmIfAsked } from '../uat/confirm.mjs'
 
 const all = (k) => process.argv.flatMap((a, i) => (a === `--${k}` ? [process.argv[i + 1]] : []))
 const arg = (k, d) => all(k)[0] ?? d
@@ -89,8 +90,10 @@ try {
   await page.getByLabel('Your name').fill('Stage Z')
   await page.getByLabel('Email').fill(env.STAGE_Z_SAP_EMAIL)
   await page.getByLabel('Password', { exact: true }).fill(env.STAGE_Z_SAP_PASSWORD)
+  const asked = Date.now() - 1000
   await page.getByRole('button', { name: 'Create account' }).click()
-  await page.waitForURL(/\/auth\/onboarding/, { timeout: 60000 })
+  // R6.5: the account opens from its emailed link (the local outbox), with its password.
+  await confirmIfAsked(page, env.STAGE_Z_SAP_EMAIL, env.STAGE_Z_SAP_PASSWORD, { asked })
   const fullName = page.getByLabel('Full name')
   if (!(await fullName.inputValue())) await fullName.fill('Stage Z')
   await page.getByLabel(/^Company/).fill(SIGNUP)

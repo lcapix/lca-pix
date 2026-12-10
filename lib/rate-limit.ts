@@ -89,6 +89,13 @@ export const RATE_LIMITS = {
   loginAddress: { id: 'login-address', limit: 60, windowMs: HOUR, failClosed: true },
   /** Per IP. */
   signup: { id: 'signup', limit: 3, windowMs: HOUR, failClosed: true },
+  /**
+   * Per recipient, every email a sign-up or "forgot password" would send (R6.5): 5 an hour, counted for any
+   * well-formed email whether or not it has an account, so a wait tells nothing and an inbox cannot be flooded.
+   */
+  emailTo: { id: 'email-to', limit: 5, windowMs: HOUR, failClosed: true },
+  /** Per address, asking for a reset link and using one (R6.5). */
+  passwordLinks: { id: 'password-links', limit: 10, windowMs: HOUR, failClosed: true },
   /** Per address, Google sign-in: its start and its return from Google each count. */
   google: { id: 'google', limit: 20, windowMs: 10 * MINUTE, failClosed: true },
   /** Per user: each call streams from the paid Hugging Face router. */

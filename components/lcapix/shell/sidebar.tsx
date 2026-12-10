@@ -242,8 +242,8 @@ export function Sidebar({ open, onNavigate }: { open?: boolean; onNavigate?: () 
             className="ds-popover"
             style={{ position: 'absolute', bottom: '100%', left: 0, width: 228, marginBottom: 6, padding: 6 }}
           >
-            <MenuItem onClick={() => router.push('/profile')} icon="report">
-              Profile
+            <MenuItem onClick={() => router.push('/w/account')} icon="report">
+              Your account
             </MenuItem>
             {isPlatformAdmin && (
               <MenuItem onClick={() => router.push('/admin/integrations')} icon="analytics">

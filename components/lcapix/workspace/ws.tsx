@@ -26,6 +26,8 @@ async function read(res: Response) {
 // INT-1: a change saved anywhere is announced, so what sums the workspace up (the sidebar's count of files that wait
 // on the person, Records' month-by-month view) loads again instead of showing the state from before the change.
 const CHANGED = 'lcapix-ws-changed'
+/** Sent by Your account after a save, with the saved full name. */
+export const PROFILE_CHANGED = 'lcapix-profile-changed'
 export const changed = <T,>(body: T) => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(CHANGED)); return body }
 export function useWsChanged(reload: () => void) {
   useEffect(() => { window.addEventListener(CHANGED, reload); return () => window.removeEventListener(CHANGED, reload) }, [reload])
@@ -162,7 +164,7 @@ function AccountMenu({ fullName }: { fullName: string | null }) {
       </button>
       {open && at ? (
         <div role="menu" className="ds-popover" style={{ position: 'fixed', left: at.left, bottom: at.bottom, width: 228, padding: 6 }}>
-          {item('Profile', 'report', () => router.push('/profile'))}
+          {item('Your account', 'report', () => router.push('/w/account'))}
           {item('Security', 'user', () => router.push('/w/account/security'))}
           {isPlatformAdmin ? item('Integrations', 'analytics', () => router.push('/admin/integrations')) : null}
           {item('Sign out', 'out', () => signOut((p) => router.push(p)))}
@@ -180,6 +182,10 @@ export function WsShell({ children }: { children: ReactNode }) {
   const [fullName, setFullName] = useState<string | null>(null)
   useEffect(() => {
     apiRequest('/api/auth/profile').then((r) => (r.ok ? r.json() : null)).then((b) => setFullName(b?.profile?.fullName ?? null)).catch(() => {})
+    // Your account says when the name was saved, so the chip changes at once (R6.5).
+    const saved = (e: Event) => setFullName((e as CustomEvent<{ fullName: string | null }>).detail?.fullName ?? null)
+    window.addEventListener(PROFILE_CHANGED, saved)
+    return () => window.removeEventListener(PROFILE_CHANGED, saved)
   }, [])
   // On a phone the sidebar opens over the screen from the tab bar's Menu, and closes when a place is picked.
   const [menu, setMenu] = useState(false)

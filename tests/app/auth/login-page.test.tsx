@@ -111,10 +111,10 @@ describe('Login form', () => {
     },
   );
 
-  it('Forgot password? says Coming soon: there is no reset yet', () => {
+  it('Forgot password? opens the reset page (R6.5; it said Coming soon before)', () => {
     render(<LoginPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }));
-    expect(screen.getByText('Resetting a password by email is coming soon.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Forgot password?' }).getAttribute('href')).toBe('/auth/forgot');
+    expect(screen.queryByText('Resetting a password by email is coming soon.')).toBeNull();
   });
 
   it('the first Tab stop is Continue with Google (acceptance check 10)', () => {

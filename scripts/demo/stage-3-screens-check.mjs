@@ -18,6 +18,7 @@ import { chromium } from 'playwright'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { confirmIfAsked } from '../uat/confirm.mjs'
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d }
 const BASE = arg('base', 'http://localhost:3281')
 const OUT = path.resolve(arg('out', 'stage-3-screens-out'))
@@ -62,8 +63,10 @@ async function signIn() {
     await page.getByLabel('Your name').fill('Stage three check')
     await page.getByLabel('Email').fill(env.STAGE_3_EMAIL)
     await page.getByLabel('Password', { exact: true }).fill(env.STAGE_3_PASSWORD)
+    const asked = Date.now() - 1000
     await page.getByRole('button', { name: 'Create account' }).click()
-    await page.waitForURL(/onboarding/, { timeout: 60000 })
+    // R6.5: the account opens from its emailed link (the local outbox), with its password.
+    await confirmIfAsked(page, env.STAGE_3_EMAIL, env.STAGE_3_PASSWORD, { asked })
     const company = page.getByLabel(/company/i)
     if (await company.count()) await company.first().fill(COMPANY)
     await page.locator('button.edu-submit').click()

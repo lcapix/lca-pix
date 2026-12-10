@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import bcrypt from 'bcrypt';
 import { POST } from '@/app/api/auth/login/route';
 import * as db from '@/lib/db-helpers';
@@ -10,6 +13,7 @@ vi.mock('@/lib/db-helpers');
 let HASH: string;
 beforeAll(async () => {
   HASH = await bcrypt.hash('Sup3r-secret', 4);
+  process.env.MAIL_OUTBOX_DIR = mkdtempSync(path.join(tmpdir(), 'lcapix-unit-outbox-'));
 });
 
 function req(body: unknown, ip = '203.0.113.5') {
@@ -27,6 +31,8 @@ const user = (over: Record<string, unknown> = {}) => ({
   password_hash: HASH,
   account_type: 'user',
   is_active: 1,
+  // Confirmed (R6.5): a password sign-up opens only once its emailed link is used.
+  email_verified_at: new Date('2026-12-01T00:00:00Z'),
   ...over,
 });
 
@@ -59,6 +65,18 @@ describe('POST /api/auth/login', () => {
     expect((await res.json()).error).toBe('Invalid email or password');
     expect(spy).toHaveBeenCalledTimes(1);
     spy.mockRestore();
+  });
+
+  it('an unconfirmed account: only the right password learns it must confirm its email (403), and no session opens', async () => {
+    vi.mocked(db.queryOne).mockResolvedValue(user({ email_verified_at: null }) as any);
+    vi.mocked(db.query).mockResolvedValue([] as any);
+    const wrong = await POST(req({ email: 'jo@corp.com', password: 'nope-nope1' }) as any);
+    expect(wrong.status).toBe(401);
+    const right = await POST(req({ email: 'jo@corp.com', password: 'Sup3r-secret' }) as any);
+    expect(right.status).toBe(403);
+    const body = await right.json();
+    expect(body.code).toBe('email_unverified');
+    expect(body.token).toBeUndefined();
   });
 
   it('inactive account with a wrong password looks like any wrong password', async () => {

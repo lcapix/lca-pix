@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { readJson } from "@/lib/http"
 import { COLUMN_LIMITS, firstLengthError } from "@/lib/field-limits"
-import { requireAuth } from "@/lib/auth"
+import { requireAuth, isPasswordLogin } from "@/lib/auth"
 import { isAuthError } from "@/lib/route-guard"
 import { query, execute } from "@/lib/db-helpers"
 import { isAcceptedUseCase, needsOnboarding } from "@/lib/onboarding"
@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
     const userId = await requireAuth(request)
     const rows = await query<any>(
       `SELECT id, username, email, full_name, company, role, use_case,
-              country, onboarded_at, account_type
+              country, onboarded_at, account_type, created_at, password_hash
          FROM account WHERE id = ? LIMIT 1`,
       [userId],
     )
@@ -56,6 +56,9 @@ export async function GET(request: NextRequest) {
         useCase: u.use_case,
         country: u.country,
         onboardedAt: u.onboarded_at,
+        createdAt: (u as any).created_at ?? null,
+        // How this account signs in (Your account shows the password form only for a password).
+        signsInWith: isPasswordLogin((u as any).password_hash) ? "password" : "google",
         needsOnboarding: needsOnboarding(u),
       },
     })

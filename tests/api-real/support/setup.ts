@@ -4,12 +4,16 @@
  * database). Runs before any test module imports lib/db.
  *
  * - Environment hygiene: the test JWT secret, localhost URLs, dummy Google
- *   client, no upstream API keys, and the in-memory rate-limit store.
+ *   client, no upstream API keys, the in-memory rate-limit store, and email
+ *   to a fresh outbox folder (no Resend).
  * - Outbound network: global fetch is the fixture mock in outbound.ts; a
  *   request to an unmocked host fails the test that made it.
  * - A fresh in-memory rate limiter before every test.
  * - The app's pool and the suite's own connection are closed after the file.
  */
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, vi } from 'vitest';
 import { mockedFetch, outbound, resetOutbound } from './outbound';
 
@@ -25,6 +29,10 @@ process.env.NEXT_PUBLIC_APP_URL = 'http://localhost:3002';
 process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = 'test-client';
 process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
 process.env.RATE_LIMIT_STORE = 'memory';
+// Email (R6.5): no Resend; every email goes to this run's own outbox folder, where support/mail.ts reads it.
+delete process.env.RESEND_API_KEY;
+delete process.env.MAIL_FROM;
+process.env.MAIL_OUTBOX_DIR = mkdtempSync(path.join(tmpdir(), 'lcapix-api-outbox-'));
 for (const key of [
   'HF_TOKEN',
   'HF_INSIGHTS_MODEL',
