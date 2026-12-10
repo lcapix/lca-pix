@@ -4,7 +4,7 @@
 // line, a stage, an operation, a task, a product made here, an energy stream), only the names go to it, and a person
 // accepts or rejects each proposal once, then saves. Nothing is kept until Save; Enter never saves.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ResponsiveContainer, Sankey, Tooltip } from 'recharts'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Pad, Problem, Question, Table, usd, useWs, ws } from '@/components/lcapix/workspace/ws'
@@ -61,6 +61,8 @@ export function PlantMapPage() {
   const [picked, setPicked] = useState<number | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [place, setPlace] = useState<string | null>(null)
+  // ?place=<id> (from a step's panel on a product): open that place once the map is read.
+  useEffect(() => { const want = new URLSearchParams(window.location.search).get('place'); if (want) setPlace(want) }, [])
 
   const proposals = data?.proposals ?? []
   const byId = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals])

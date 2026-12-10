@@ -45,7 +45,7 @@ export interface MapPlace {
   id: string; name: string; kind: string; parentId: string | null; depth: number; path: string[]; retired: boolean
   drivers: MapDriver[]
   /** The steps of products' current versions done here: product, step number and name, time per one made. */
-  steps: Array<{ product: string; productId: string; seq: number; name: string; time: string | null; timeUnit: string | null }>
+  steps: Array<{ product: string; productId: string; operationId: string; seq: number; name: string; time: string | null; timeUnit: string | null }>
   made: Array<{ product: string; productId: string }>
   /** What the steps here carry in the year, and the standing load, each resource figured once on its total. */
   figures: MapFigure[]
@@ -146,7 +146,7 @@ export async function plantModel(conn: Conn, orgId: number, ws: Workspace, meta:
         placed = true
         if (!at.includes(op.placeId)) at.push(op.placeId)
         const t = stepTimeInput(op, model.items)
-        out.get(op.placeId)!.steps.push({ product: p.name, productId: p.id, seq: op.seq, name: op.name, time: t?.quantity == null ? null : D(t.quantity).div(r.baseQuantity).toFixed(), timeUnit: t?.unit ?? null })
+        out.get(op.placeId)!.steps.push({ product: p.name, productId: p.id, operationId: op.id, seq: op.seq, name: op.name, time: t?.quantity == null ? null : D(t.quantity).div(r.baseQuantity).toFixed(), timeUnit: t?.unit ?? null })
       }
     }
     if (recipe?.madeAt && out.has(recipe.madeAt)) { placed = true; out.get(recipe.madeAt)!.made.push({ product: p.name, productId: p.id }) }

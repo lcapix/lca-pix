@@ -221,7 +221,8 @@ function PlaceEditor({ place, plant, busy, act, onClose, mayShape }: {
         <>
           <div style={{ fontSize: 12, fontWeight: 600, margin: '14px 0 4px' }}>Steps done here</div>
           <Table head={['Product', 'Step', 'Time per one made']} rows={place.steps.map((s) => [
-            <Link key="p" className="ds-link" href={`/w/products/${s.productId}`}>{s.product}</Link>, `${s.seq} ${s.name}`,
+            <Link key="p" className="ds-link" href={`/w/products/${s.productId}`}>{s.product}</Link>,
+            <Link key="s" className="ds-link" data-testid="place-step-link" href={`/w/products/${s.productId}?step=${encodeURIComponent(s.operationId)}`}>{`${s.seq} ${s.name}`}</Link>,
             s.time == null ? <span key="t" style={{ color: 'var(--ds-rust, #a0522d)' }}>not given: the step carries nothing until it has a time</span> : `${Number(s.time).toLocaleString('en-US', { maximumFractionDigits: 6 })} ${s.timeUnit}`,
           ])} />
         </>

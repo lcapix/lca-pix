@@ -131,7 +131,7 @@ export function ProductStepPanel({ entry, op, ops, places, library, per, busy, e
           <span style={{ width: 18, height: 18, borderRadius: 5, background: c.fill, border: `1.5px solid ${c.border}` }} />
         </span>
         <span style={{ flex: 1, minWidth: 0 }}>
-          <span style={{ fontSize: 12, color: 'var(--ds-text-3)' }}>{TIER_LABEL.operation}{entry?.part ? ` in ${entry.part}` : ''}{where ? ` · at ${where}` : ''}</span>
+          <span style={{ fontSize: 12, color: 'var(--ds-text-3)' }}>{TIER_LABEL.operation}{entry?.part ? ` in ${entry.part}` : ''}{where ? <> · at <a className="ds-link" data-testid="step-place-link" href={`/w/site/plant?place=${encodeURIComponent(r!.place!.id)}`}>{where}</a></> : ''}</span>
           <strong style={{ display: 'block', fontSize: 15 }}>{stepName(op)}</strong>
           {r && <span style={{ display: 'block', fontSize: 13 }} data-testid="step-figures">{usd(r.cost)} and {kgs(r.kg)} per {per}</span>}
         </span>

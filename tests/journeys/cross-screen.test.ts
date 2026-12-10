@@ -109,6 +109,22 @@ describe('cross-screen: one product, one cost and one carbon on every screen', (
     const site = ok(await call(ctx, 'GET', '/site'))
     const pack = ok(await call(ctx, 'GET', '/reports/pack'))
 
+    // The links both ways (R6.14): every step a place lists opens that step on its product (?step=<operationId>), and
+    // every step's place on a product is a place on the map (?place=<id>).
+    const byName: Record<string, string> = { [P1]: p1, [P2]: p2 }
+    let linked = 0
+    for (const pl of plant.places) for (const st of pl.steps) {
+      if (!byName[st.product]) continue
+      const hit = stepEntries(products[st.product]).find((e) => e.op.operationId === st.operationId)
+      expect(hit, `${pl.name} lists ${st.product} ${st.seq} ${st.name}; its link must open that step`).toBeTruthy()
+      expect(hit!.op.place?.id, `${st.product} ${st.name} is at ${pl.name}`).toBe(pl.id)
+      linked++
+    }
+    expect(linked).toBeGreaterThan(0)
+    for (const name of [P1, P2]) for (const e of stepEntries(products[name])) if (e.op.place) {
+      expect(plant.places.some((x: any) => x.id === e.op.place!.id), `${name} ${e.op.name}: its place is on the map`).toBe(true)
+    }
+
     // The table (kept beside the answer sets' outputs when CROSS_SCREEN_OUT is set, for the gate's record).
     const first = forecast.production.years[0]
     const cut = plan.options.find((o: any) => o.name === 'Cross-screen cut')
