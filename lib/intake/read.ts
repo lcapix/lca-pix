@@ -478,6 +478,81 @@ export function readBillLog(t: Table, roles: Roles, file: string): Read {
 }
 
 /**
+ * Doc 14 item 3: a purchases ledger, read only (D-8): one line a supplier bill line, with who it was bought from, the
+ * account and item, the quantity, unit and rate when the line gives them, and its amount. Totals by account and by
+ * item (an item's quantity in its unit, when its lines all give the same unit). A total row is checked against the
+ * lines, never a line; a line whose quantity x rate is not its amount is flagged, never changed. Nothing is posted from
+ * it: the profit and loss counts these dollars (Pools place them), so posting it would count them twice.
+ */
+export function readPurchases(t: Table, roles: Roles, file: string): Read {
+  const out = empty()
+  const col = (r: string) => column(roles, r)
+  const c = { date: col('date'), num: col('bill_number'), vendor: col('vendor'), acct: col('account'), acctName: col('account_name'), item: col('item'), desc: col('description'), qty: col('quantity'), unit: col('unit'), rate: col('unit_price'), amount: col('amount') }
+  const text = (h: string | undefined, r: Table['rows'][number]) => (h ? String(r.cells[h] ?? '').trim() : '')
+  const { day, ambiguous } = dayReader(c.date ? t.rows.map((r) => r.cells[c.date!]) : [])
+  if (ambiguous) out.flags.push({ code: 'dates_ambiguous', text: 'every slashed date reads both ways (month first or day first): give the dates as YYYY-MM-DD, or say which' })
+  let total = 0
+  const byAccount = new Map<string, number>()
+  const byItem = new Map<string, { qty: number; units: Set<string>; unstated: number }>()
+  const bills = new Set<string>(), vendors = new Set<string>()
+  const stated: Array<{ amount: number; row: number }> = []
+  const offRate: string[] = [], undated: string[] = [], bare: string[] = []
+  let from = '', to = ''
+  for (const r of t.rows) {
+    const amount = c.amount ? toNumber(r.cells[c.amount]) : null
+    if (amount === null) continue
+    const vendor = text(c.vendor, r), item = text(c.item, r), acct = text(c.acct, r), num = text(c.num, r)
+    // A total row says so in one of the naming columns (never the description: "Total station rental" is a line).
+    if ([vendor, item, acct, num, text(c.date, r)].some((v) => /^(grand )?total\b/i.test(v))) { stated.push({ amount, row: r.row }); continue }
+    const ref = `${file} row ${r.row}`
+    if (!vendor && !item && !acct) bare.push(ref)
+    const d = c.date ? day(text(c.date, r)) : null
+    if (c.date && !d) undated.push(ref)
+    if (d && (!from || d < from)) from = d
+    if (d && (!to || d > to)) to = d
+    const qty = c.qty ? toNumber(r.cells[c.qty]) : null, rate = c.rate ? toNumber(r.cells[c.rate]) : null
+    const unit = text(c.unit, r)
+    if (qty !== null && rate !== null && Math.abs(cents(qty * rate) - amount) > 0.005) offRate.push(`${ref}: ${qty} x ${rate} is ${cents(qty * rate).toFixed(2)}, the line says ${amount.toFixed(2)}`)
+    total += amount
+    if (acct) byAccount.set(acct, (byAccount.get(acct) ?? 0) + amount)
+    if (item) {
+      const it = byItem.get(item) ?? { qty: 0, units: new Set<string>(), unstated: 0 }
+      if (qty !== null) { it.qty += qty; if (unit) it.units.add(unit) } else it.unstated++
+      byItem.set(item, it)
+    }
+    if (vendor) vendors.add(vendor)
+    if (num) bills.add(`${vendor}|${num}`)
+    out.lines.push({ ref, fields: {
+      ...(d ? { date: d } : {}), ...(num ? { bill_number: num } : {}), ...(vendor ? { vendor } : {}), ...(acct ? { account: acct } : {}),
+      ...(text(c.acctName, r) ? { account_name: text(c.acctName, r) } : {}), ...(item ? { item } : {}), ...(text(c.desc, r) ? { description: text(c.desc, r) } : {}),
+      ...(qty !== null ? { quantity: qty } : {}), ...(unit ? { unit } : {}), ...(rate !== null ? { unit_price: rate } : {}), amount,
+    } })
+  }
+  out.totals.amount = cents(total)
+  for (const [a, v] of [...byAccount].sort()) out.totals[`account:${a}`] = cents(v)
+  const mixed: string[] = []
+  for (const [name, it] of byItem) {
+    if (it.units.size === 1 && !it.unstated) out.totals[`${[...it.units][0]}:${name}`] = Math.round(it.qty * 1000) / 1000
+    else if (it.units.size > 1) mixed.push(`${name} (${[...it.units].join(', ')})`)
+  }
+  for (const s of stated) if (Math.abs(s.amount - out.totals.amount) > 0.005) out.flags.push({ code: 'total_off', text: `The total row (row ${s.row}) says ${s.amount.toFixed(2)}; the lines come to ${out.totals.amount.toFixed(2)}.` })
+  if (offRate.length) out.flags.push({ code: 'totals_do_not_tie', text: `${offRate.length} line(s) whose quantity x rate is not the amount: ${offRate.slice(0, 5).join('; ')}` })
+  if (undated.length) out.flags.push({ code: 'undated', text: `${undated.length} line(s) with no date read: ${undated.slice(0, 5).join('; ')}` })
+  if (bare.length) out.flags.push({ code: 'not_named', text: `${bare.length} line(s) with an amount and no supplier, account or item: ${bare.slice(0, 5).join('; ')}` })
+  if (mixed.length) out.flags.push({ code: 'units_mixed', text: `bought in more than one unit, so no quantity is totalled: ${mixed.slice(0, 5).join('; ')}` })
+  out.values.purchases = 'yes'
+  if (t.preamble?.some((x) => /^SIMULATED\b/.test(x))) out.values.simulated = 'yes'
+  const year = t.preamble?.map((x) => /\b(?:fiscal year|FY|year)\s*(\d{4})\b/i.exec(x)?.[1]).find(Boolean)
+  if (year) out.values.year = Number(year)
+  if (from) Object.assign(out.values, { period_start: from, period_end: to })
+  if (bills.size) out.values.bills = bills.size
+  if (vendors.size) out.values.vendors = vendors.size
+  if (byAccount.size) out.values.accounts = byAccount.size
+  out.notes = [`Read only: ${out.lines.length} purchase lines${byAccount.size ? ` in ${byAccount.size} account${byAccount.size === 1 ? '' : 's'}` : ''}, ${out.totals.amount.toFixed(2)} in all. Nothing is posted from it: the profit and loss counts these dollars, so posting would count them twice.`]
+  return out
+}
+
+/**
  * Stage 5: an assessment's recommended cuts (DOE ITAC's RECC rows, lib/intake/rules.ts recommendationRoles). One line a
  * cut, every value as the row gives it: its id, ARC code, status, implementation cost (and its capital and other parts),
  * and each resource it saves (code, units conserved, $ saved a year). Nothing is decoded by guess: a resource code the
@@ -646,80 +721,5 @@ export function readAssets(t: Table, roles: Roles, file: string): Read {
   if (none.length) out.flags.push({ code: 'no_depreciation', text: `No depreciation stated for ${none.slice(0, 3).join(', ')}${none.length > 3 ? ` and ${none.length - 3} more` : ''}: not counted until it is.` })
   out.values.assets = out.lines.length
   simulatedTag(t, out)
-  return out
-}
-
-/**
- * Doc 14 item 3: a purchases ledger, read only (D-8): one line a supplier bill line, with who it was bought from, the
- * account and item, the quantity, unit and rate when the line gives them, and its amount. Totals by account and by
- * item (an item's quantity in its unit, when its lines all give the same unit). A total row is checked against the
- * lines, never a line; a line whose quantity x rate is not its amount is flagged, never changed. Nothing is posted from
- * it: the profit and loss counts these dollars (Pools place them), so posting it would count them twice.
- */
-export function readPurchases(t: Table, roles: Roles, file: string): Read {
-  const out = empty()
-  const col = (r: string) => column(roles, r)
-  const c = { date: col('date'), num: col('bill_number'), vendor: col('vendor'), acct: col('account'), acctName: col('account_name'), item: col('item'), desc: col('description'), qty: col('quantity'), unit: col('unit'), rate: col('unit_price'), amount: col('amount') }
-  const text = (h: string | undefined, r: Table['rows'][number]) => (h ? String(r.cells[h] ?? '').trim() : '')
-  const { day, ambiguous } = dayReader(c.date ? t.rows.map((r) => r.cells[c.date!]) : [])
-  if (ambiguous) out.flags.push({ code: 'dates_ambiguous', text: 'every slashed date reads both ways (month first or day first): give the dates as YYYY-MM-DD, or say which' })
-  let total = 0
-  const byAccount = new Map<string, number>()
-  const byItem = new Map<string, { qty: number; units: Set<string>; unstated: number }>()
-  const bills = new Set<string>(), vendors = new Set<string>()
-  const stated: Array<{ amount: number; row: number }> = []
-  const offRate: string[] = [], undated: string[] = [], bare: string[] = []
-  let from = '', to = ''
-  for (const r of t.rows) {
-    const amount = c.amount ? toNumber(r.cells[c.amount]) : null
-    if (amount === null) continue
-    const vendor = text(c.vendor, r), item = text(c.item, r), acct = text(c.acct, r), num = text(c.num, r)
-    // A total row says so in one of the naming columns (never the description: "Total station rental" is a line).
-    if ([vendor, item, acct, num, text(c.date, r)].some((v) => /^(grand )?total\b/i.test(v))) { stated.push({ amount, row: r.row }); continue }
-    const ref = `${file} row ${r.row}`
-    if (!vendor && !item && !acct) bare.push(ref)
-    const d = c.date ? day(text(c.date, r)) : null
-    if (c.date && !d) undated.push(ref)
-    if (d && (!from || d < from)) from = d
-    if (d && (!to || d > to)) to = d
-    const qty = c.qty ? toNumber(r.cells[c.qty]) : null, rate = c.rate ? toNumber(r.cells[c.rate]) : null
-    const unit = text(c.unit, r)
-    if (qty !== null && rate !== null && Math.abs(cents(qty * rate) - amount) > 0.005) offRate.push(`${ref}: ${qty} x ${rate} is ${cents(qty * rate).toFixed(2)}, the line says ${amount.toFixed(2)}`)
-    total += amount
-    if (acct) byAccount.set(acct, (byAccount.get(acct) ?? 0) + amount)
-    if (item) {
-      const it = byItem.get(item) ?? { qty: 0, units: new Set<string>(), unstated: 0 }
-      if (qty !== null) { it.qty += qty; if (unit) it.units.add(unit) } else it.unstated++
-      byItem.set(item, it)
-    }
-    if (vendor) vendors.add(vendor)
-    if (num) bills.add(`${vendor}|${num}`)
-    out.lines.push({ ref, fields: {
-      ...(d ? { date: d } : {}), ...(num ? { bill_number: num } : {}), ...(vendor ? { vendor } : {}), ...(acct ? { account: acct } : {}),
-      ...(text(c.acctName, r) ? { account_name: text(c.acctName, r) } : {}), ...(item ? { item } : {}), ...(text(c.desc, r) ? { description: text(c.desc, r) } : {}),
-      ...(qty !== null ? { quantity: qty } : {}), ...(unit ? { unit } : {}), ...(rate !== null ? { unit_price: rate } : {}), amount,
-    } })
-  }
-  out.totals.amount = cents(total)
-  for (const [a, v] of [...byAccount].sort()) out.totals[`account:${a}`] = cents(v)
-  const mixed: string[] = []
-  for (const [name, it] of byItem) {
-    if (it.units.size === 1 && !it.unstated) out.totals[`${[...it.units][0]}:${name}`] = Math.round(it.qty * 1000) / 1000
-    else if (it.units.size > 1) mixed.push(`${name} (${[...it.units].join(', ')})`)
-  }
-  for (const s of stated) if (Math.abs(s.amount - out.totals.amount) > 0.005) out.flags.push({ code: 'total_off', text: `The total row (row ${s.row}) says ${s.amount.toFixed(2)}; the lines come to ${out.totals.amount.toFixed(2)}.` })
-  if (offRate.length) out.flags.push({ code: 'totals_do_not_tie', text: `${offRate.length} line(s) whose quantity x rate is not the amount: ${offRate.slice(0, 5).join('; ')}` })
-  if (undated.length) out.flags.push({ code: 'undated', text: `${undated.length} line(s) with no date read: ${undated.slice(0, 5).join('; ')}` })
-  if (bare.length) out.flags.push({ code: 'not_named', text: `${bare.length} line(s) with an amount and no supplier, account or item: ${bare.slice(0, 5).join('; ')}` })
-  if (mixed.length) out.flags.push({ code: 'units_mixed', text: `bought in more than one unit, so no quantity is totalled: ${mixed.slice(0, 5).join('; ')}` })
-  out.values.purchases = 'yes'
-  if (t.preamble?.some((x) => /^SIMULATED\b/.test(x))) out.values.simulated = 'yes'
-  const year = t.preamble?.map((x) => /\b(?:fiscal year|FY|year)\s*(\d{4})\b/i.exec(x)?.[1]).find(Boolean)
-  if (year) out.values.year = Number(year)
-  if (from) Object.assign(out.values, { period_start: from, period_end: to })
-  if (bills.size) out.values.bills = bills.size
-  if (vendors.size) out.values.vendors = vendors.size
-  if (byAccount.size) out.values.accounts = byAccount.size
-  out.notes = [`Read only: ${out.lines.length} purchase lines${byAccount.size ? ` in ${byAccount.size} account${byAccount.size === 1 ? '' : 's'}` : ''}, ${out.totals.amount.toFixed(2)} in all. Nothing is posted from it: the profit and loss counts these dollars, so posting would count them twice.`]
   return out
 }
