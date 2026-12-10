@@ -4,7 +4,8 @@
  * the next is 429 with Retry-After and X-RateLimit-* headers, and another
  * caller (IP, email or user, as the key says) is unaffected.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { setRateLimitStore } from '@/lib/rate-limit';
 import { api } from '../support/api';
 import { freshIp, type ApiResponse } from '../support/http';
 import { createUser, makePlatformAdmin, newPassword, uniqueEmail, type TestUser } from '../support/users';
@@ -140,5 +141,81 @@ describe('rate limits', () => {
     }
     expect429(await api.get('/api/books/exports/facility-inventory', { token: u.token }), 60);
     expect((await api.get('/api/books/exports/facility-inventory', { token: other.token })).status).toBe(400);
+  });
+});
+
+// R6.3 (doc 15 gaps 5 and 8; SECURITY_PLAN S7): the classes added with the Postgres counters. Each: past its limit,
+// who else is not limited, and (with the clock moved past the window) that it lets the caller in again.
+describe('rate limits added at R6.3', () => {
+  afterEach(() => vi.useRealTimers());
+  const login = (email: string, password: string, ip = freshIp()) => api.post('/api/auth/login', { json: { email, password }, ip });
+
+  it('sign-in per account: 20 failed sign-ins in an hour from anywhere, then even the right password waits; an hour later it signs in', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const victim = await createUser('rlacct');
+    for (let i = 0; i < 20; i++) expect((await login(victim.email, 'Wrong-password-1')).status).toBe(401);
+    const locked = await login(victim.email, victim.password);
+    expect429(locked, 20);
+    expect(locked.json.token).toBeUndefined();
+    // Another account is not limited, and an email with no account answers the same way (nothing to tell them apart).
+    expect((await login(other.email, other.password)).status).toBe(200);
+    const nobody = uniqueEmail('rlnobody');
+    for (let i = 0; i < 20; i++) expect((await login(nobody, 'Wrong-password-1')).status).toBe(401);
+    expect429(await login(nobody, 'Wrong-password-1'), 20);
+    // A right password does not count: the account's own sign-ins never lock it.
+    for (let i = 0; i < 25; i++) expect((await login(other.email, other.password)).status).toBe(200);
+    vi.setSystemTime(Date.now() + 61 * 60_000);
+    expect((await login(victim.email, victim.password)).status).toBe(200);
+  });
+
+  it('sign-in per address: 60 attempts an hour across emails, then the 61st waits even for a right password; another address is not limited', async () => {
+    const ip = freshIp();
+    for (let i = 0; i < 60; i++) expect((await login(uniqueEmail(`rladdr${i}`), 'Wrong-password-1', ip)).status).toBe(401);
+    expect429(await login(other.email, other.password, ip), 60);
+    expect((await login(other.email, other.password)).status).toBe(200);
+  });
+
+  it('Google sign-in: 20 in 10 minutes per address, start and return each counting; the 21st goes back to the login page', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const ip = freshIp();
+    for (let i = 0; i < 20; i++) {
+      const r = await api.get('/api/auth/google', { ip });
+      expect(r.status).toBe(307);
+      expect(r.headers.get('location')).toMatch(/^https:\/\/accounts\.google\.com\//);
+    }
+    const over = await api.get('/api/auth/google?code=c&state=s', { ip });
+    expect(over.status).toBe(307);
+    expect(new URL(over.headers.get('location')!).pathname).toBe('/auth/login');
+    expect(new URL(over.headers.get('location')!).searchParams.get('error')).toBe('too_many_attempts');
+    expect((await api.get('/api/auth/google', { ip: freshIp() })).headers.get('location')).toMatch(/accounts\.google\.com/);
+    vi.setSystemTime(Date.now() + 10 * 60_000 + 1000);
+    expect((await api.get('/api/auth/google', { ip })).headers.get('location')).toMatch(/accounts\.google\.com/);
+  });
+
+  it('adding people: 200 emails looked up an hour per person, an email with no account counting the same; the 201st is 429', async () => {
+    const owner = await createUser('rlowner', { company: 'Rate Limit Members' });
+    for (let i = 0; i < 200; i++) {
+      const r = await api.post('/api/orgs/members', { token: owner.token, json: { email: uniqueEmail(`rlm${i}`), org_role: 'member' } });
+      expect(r.status, r.text).toBe(404);
+    }
+    expect429(await api.post('/api/orgs/members', { token: owner.token, json: { email: other.email, org_role: 'member' } }), 200);
+    expect(await sqlOne('SELECT 1 AS x FROM org_members WHERE user_id = ? AND org_id = (SELECT org_id FROM org_members WHERE user_id = ? LIMIT 1)', [other.id, owner.id])).toBeUndefined();
+  });
+
+  it('a counter that fails: sign-in and sign-up refuse (503, Retry-After) and keep nothing; Google goes back to the login page', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    setRateLimitStore({ hit: async () => { throw new Error('database is down') }, peek: async () => { throw new Error('database is down') } });
+    const before = await sqlOne('SELECT count(*) AS n FROM auth_sessions WHERE user_id = ?', [u.id]);
+    const refused = await login(u.email, u.password);
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get('retry-after')).toBe('60');
+    expect(refused.json.token).toBeUndefined();
+    expect(await sqlOne('SELECT count(*) AS n FROM auth_sessions WHERE user_id = ?', [u.id])).toEqual(before);
+    const email = uniqueEmail('rldown');
+    expect((await api.post('/api/auth/signup', { json: { email, password: newPassword() }, ip: freshIp() })).status).toBe(503);
+    expect(await sqlOne('SELECT id FROM account WHERE email = ?', [email])).toBeUndefined();
+    const g = await api.get('/api/auth/google', { ip: freshIp() });
+    expect(new URL(g.headers.get('location')!).searchParams.get('error')).toBe('sign_in_paused');
+    quiet.mockRestore();
   });
 });

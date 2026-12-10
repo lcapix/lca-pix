@@ -119,7 +119,8 @@ function grouped<T>(items: T[], key: (x: T) => string, ok: (x: T) => boolean) {
     if (ok(x)) g.usable++
     by.set(k, g)
   }
-  return [...by.values()].sort((a, b) => a.group.localeCompare(b.group))
+  // Numbers in order (meter 9 before meter 10), not as text.
+  return [...by.values()].sort((a, b) => a.group.localeCompare(b.group, 'en', { numeric: true }))
 }
 
 const NOT_ACROSS = 'Not assessed here: one organisation never reads another\'s records; whether this holds across plants is our study, not this report.'

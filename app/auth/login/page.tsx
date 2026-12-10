@@ -62,6 +62,14 @@ const LOGIN_ERRORS: Record<string, LoginError> = {
     title: "Couldn't finish Google sign-in",
     description: "Session sync failed after the redirect. Try again.",
   },
+  too_many_attempts: {
+    title: "Too many sign-in attempts",
+    description: "Google sign-in was tried too many times from here in the last few minutes. Wait about 10 minutes, then try again.",
+  },
+  sign_in_paused: {
+    title: "Sign-in paused for a moment",
+    description: "The check on repeated sign-in attempts is not answering, so sign-in waits. Try again in about a minute.",
+  },
   session_expired: {
     title: "Session expired",
     description: "LCAPIX signs you out after an hour with no activity. Log in again to go back to the page you were on.",

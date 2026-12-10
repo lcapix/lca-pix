@@ -8,24 +8,29 @@
  *   const limited = await enforceRateLimit(RATE_LIMITS.insights, [userId]);
  *   if (limited) return limited;
  *
- * Storage is pluggable. The default in-memory store is a sliding-window log in
- * a Map with TTL cleanup. It is per process: on Vercel each warm instance has
- * its own counts, so the effective limit is "N per window per instance". That
- * still stops a single client hammering one instance, and it costs nothing.
- * For a limit shared across instances, set either
- *   UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN, or
- *   KV_REST_API_URL + KV_REST_API_TOKEN (Vercel KV, which is Upstash)
- * and the REST store below is used instead (fixed window, plain fetch, no SDK).
- * RATE_LIMIT_STORE=memory forces the in-memory store. Anything else can be
- * plugged in at startup with `setRateLimitStore()`.
+ * Two layers (doc 15 R6.3, SECURITY_PLAN S7). middleware.ts counts every
+ * /api request against a default per person (reads, writes) or, signed out,
+ * per address (anonymous). The routes add their own class on top: sign-in,
+ * sign-up, Google, uploads, exports, AI runs, adding people.
  *
- * If the store fails (network, quota) the request is allowed and a warning is
- * logged: a broken limiter must not lock every user out of login.
+ * Where the counts live (S-D4): in production (NODE_ENV=production) the
+ * Postgres table rate_counters (migrate-288), shared by every server
+ * process; one atomic upsert per check. Elsewhere (dev, tests) an in-memory
+ * sliding-window log, per process. RATE_LIMIT_STORE=postgres or =memory
+ * chooses either; UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN (or
+ * KV_REST_API_URL + KV_REST_API_TOKEN) choose the Upstash REST store. Anything
+ * else can be plugged in at startup with `setRateLimitStore()`.
  *
- * Client IP: the first `x-forwarded-for` hop, then `x-real-ip`. Vercel sets
- * these itself; behind no proxy (a bare Docker deploy) the header is client
- * controlled, so per-IP limits there need a proxy that overwrites it.
+ * If the store fails, a policy marked failClosed (sign-in, sign-up, Google)
+ * refuses with 503 and Retry-After: an attacker must not get unlimited tries
+ * while the counter is down. Every other policy allows the request and logs a
+ * warning: a broken counter must not stop people working.
+ *
+ * Client IP: the first `x-forwarded-for` hop, then `x-real-ip`. Behind no
+ * proxy the header is client controlled, so the host's proxy must overwrite
+ * it for per-address limits to hold (R6.12 picks the host).
  */
+import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 
 export interface RateLimitPolicy {
@@ -35,6 +40,8 @@ export interface RateLimitPolicy {
   limit: number;
   /** Window length in milliseconds. */
   windowMs: number;
+  /** Refuse (503) when the store cannot count, instead of allowing: sign-in, sign-up, Google. */
+  failClosed?: boolean;
 }
 
 export interface RateLimitResult {
@@ -43,6 +50,8 @@ export interface RateLimitResult {
   remaining: number;
   /** Milliseconds until another request would be allowed (0 when allowed). */
   retryAfterMs: number;
+  /** The store could not count and the policy fails closed: refused with 503, not 429. */
+  unavailable?: boolean;
 }
 
 /** A backing store: record one hit for `key` under `policy` at time `now`. */
@@ -57,17 +66,29 @@ const HOUR = 60 * MINUTE;
 
 /**
  * The limits the app applies, each enforced by one route (or the helper it
- * calls): login and signup (app/api/auth), insights, ingest preview,
- * assessment runs (POST /api/cases/:id/assessments), PubChem enrichment, the
- * BLS / EIA / Metals cost lookups (lib/integrations/rate-lookup.ts), and the
- * emails looked up when adding people.
+ * calls), or by middleware.ts for the defaults: sign-in, sign-up and Google
+ * (app/api/auth), insights, ingest preview, assessment runs, PubChem
+ * enrichment, the BLS / EIA / Metals cost lookups
+ * (lib/integrations/rate-lookup.ts), the emails looked up when adding people,
+ * uploads, exports, and the per-person defaults for reads and writes.
  * tests/lib/rate-limit-wiring.test.ts fails if a policy here is not enforced.
  */
 export const RATE_LIMITS = {
-  /** Per IP + email. */
-  login: { id: 'login', limit: 5, windowMs: MINUTE },
+  /** Per IP + email, every attempt. */
+  login: { id: 'login', limit: 5, windowMs: MINUTE, failClosed: true },
+  /**
+   * Per account (the email typed), failed sign-ins only, from any address: past
+   * 20 in an hour the account's sign-in waits, even with the right password.
+   * An email with no account counts the same, so the wait says nothing about
+   * whether one exists.
+   */
+  loginAccount: { id: 'login-account', limit: 20, windowMs: HOUR, failClosed: true },
+  /** Per address, every sign-in attempt across emails (an office signs in from one address). */
+  loginAddress: { id: 'login-address', limit: 60, windowMs: HOUR, failClosed: true },
   /** Per IP. */
-  signup: { id: 'signup', limit: 3, windowMs: HOUR },
+  signup: { id: 'signup', limit: 3, windowMs: HOUR, failClosed: true },
+  /** Per address, Google sign-in: its start and its return from Google each count. */
+  google: { id: 'google', limit: 20, windowMs: 10 * MINUTE, failClosed: true },
   /** Per user: each call streams from the paid Hugging Face router. */
   insights: { id: 'insights', limit: 20, windowMs: HOUR },
   /** Per user: each upload can fan out to several LLM calls. */
@@ -91,6 +112,16 @@ export const RATE_LIMITS = {
   uploads: { id: 'uploads', limit: 300, windowMs: HOUR },
   /** Per user, every file built for download: reports, the year-end set, the inventory and footprint exports, the organisation's export. */
   exports: { id: 'exports', limit: 60, windowMs: HOUR },
+  /**
+   * The defaults, in middleware.ts, on every /api request. Per person: reads
+   * (GET, HEAD) 600 a minute, above a person clicking through every screen,
+   * each of which asks a few times (doc 15 gap 13: each /api/w read loads the
+   * whole company); writes 120 a minute. Signed out (or a token that does not
+   * verify), per address.
+   */
+  reads: { id: 'reads', limit: 600, windowMs: MINUTE },
+  writes: { id: 'writes', limit: 120, windowMs: MINUTE },
+  anonymous: { id: 'anonymous', limit: 120, windowMs: MINUTE },
 } satisfies Record<string, RateLimitPolicy>;
 
 // ── In-memory store ──────────────────────────────────────────────────────────
@@ -241,16 +272,94 @@ export class UpstashRestRateLimitStore implements RateLimitStore {
   }
 }
 
+// ── Postgres store (S-D4) ───────────────────────────────────────────────────
+
+/** Runs one statement and gives back its rows (a SELECT, or a WITH ... SELECT around a write). */
+export type RowsRunner = (sql: string, params: unknown[]) => Promise<any[]>;
+
+const appRows: RowsRunner = async (sql, params) => (await import('./db-helpers')).query(sql, params as any[]);
+
+/** The key as stored: its SHA-256, so no address, email or user id sits in the table as text. */
+export function hashRateKey(key: string): string {
+  return createHash('sha256').update(key).digest('hex');
+}
+
+/**
+ * Fixed-window counters in rate_counters (migrate-288): one atomic upsert per
+ * check, shared by every server process. Every attempt in the window counts,
+ * refused ones too, so a client that keeps trying while refused waits for the
+ * window to end. Rows past their window are deleted at most once per sweep
+ * interval per process, after a hit, without holding the request.
+ */
+export class PostgresRateLimitStore implements RateLimitStore {
+  private lastSweep = 0;
+
+  constructor(
+    private readonly rows: RowsRunner = appRows,
+    private readonly sweepEveryMs = 5 * MINUTE,
+  ) {}
+
+  private window(policy: RateLimitPolicy, now: number) {
+    const start = Math.floor(now / policy.windowMs) * policy.windowMs;
+    return { start: new Date(start).toISOString(), end: start + policy.windowMs };
+  }
+
+  async hit(key: string, policy: RateLimitPolicy, now: number): Promise<RateLimitResult> {
+    const { start, end } = this.window(policy, now);
+    const [row] = await this.rows(
+      `WITH counted AS (
+         INSERT INTO rate_counters (policy, key_hash, window_start, hits, expires_at)
+         VALUES (?, ?, ?::timestamptz, 1, ?::timestamptz)
+         ON CONFLICT (policy, key_hash, window_start) DO UPDATE SET hits = rate_counters.hits + 1
+         RETURNING hits
+       ) SELECT hits FROM counted`,
+      [policy.id, hashRateKey(key), start, new Date(end).toISOString()],
+    );
+    const count = Number(row?.hits);
+    if (!Number.isFinite(count) || count < 1) throw new Error('rate-limit store returned no count');
+    this.sweep(now);
+    const allowed = count <= policy.limit;
+    return { allowed, limit: policy.limit, remaining: Math.max(0, policy.limit - count), retryAfterMs: allowed ? 0 : Math.max(1, end - now) };
+  }
+
+  async peek(key: string, policy: RateLimitPolicy, now: number): Promise<RateLimitResult> {
+    const { start, end } = this.window(policy, now);
+    const [row] = await this.rows(
+      `SELECT hits FROM rate_counters WHERE policy = ? AND key_hash = ? AND window_start = ?::timestamptz`,
+      [policy.id, hashRateKey(key), start],
+    );
+    const count = row ? Number(row.hits) : 0;
+    if (!Number.isFinite(count)) throw new Error('rate-limit store returned no count');
+    const remaining = Math.max(0, policy.limit - count);
+    return { allowed: remaining > 0, limit: policy.limit, remaining, retryAfterMs: remaining > 0 ? 0 : Math.max(1, end - now) };
+  }
+
+  /** Deletes the rows whose window has passed (not awaited by the request). */
+  private sweep(now: number): void {
+    if (now - this.lastSweep < this.sweepEveryMs) return;
+    this.lastSweep = now;
+    this.rows(`WITH gone AS (DELETE FROM rate_counters WHERE expires_at < ?::timestamptz RETURNING 1) SELECT count(*) AS n FROM gone`, [
+      new Date(now).toISOString(),
+    ]).catch((err) => console.warn('[rate-limit] could not delete old counters:', err?.message ?? err));
+  }
+}
+
 // ── Store selection ──────────────────────────────────────────────────────────
 
 export function createRateLimitStoreFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): RateLimitStore {
-  if (env.RATE_LIMIT_STORE === 'memory') return new MemoryRateLimitStore();
+  if (env.RATE_LIMIT_STORE === 'memory') {
+    // Each process would count on its own, the limit multiplied by the processes (doc 15 gap 5): said, not refused.
+    if (env.NODE_ENV === 'production') console.warn('[rate-limit] RATE_LIMIT_STORE=memory in production: each server process counts on its own; set postgres');
+    return new MemoryRateLimitStore();
+  }
+  if (env.RATE_LIMIT_STORE === 'postgres') return new PostgresRateLimitStore();
   const url = env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL;
   const token = env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN;
   if (url && token) return new UpstashRestRateLimitStore(url, token);
-  return new MemoryRateLimitStore();
+  // Production counts in the database every process shares (S-D4); dev and tests in memory.
+  return env.NODE_ENV === 'production' ? new PostgresRateLimitStore() : new MemoryRateLimitStore();
 }
 
 let store: RateLimitStore | null = null;
@@ -288,15 +397,24 @@ export async function rateLimit(
   try {
     return await getStore().hit(keyFor(policy, parts), policy, Date.now());
   } catch (err: any) {
-    console.warn(`[rate-limit] store error, allowing request (${policy.id}):`, err?.message ?? err);
-    return { allowed: true, limit: policy.limit, remaining: policy.limit, retryAfterMs: 0 };
+    return storeFailed(policy, err, 'counting');
   }
+}
+
+/** A store error: a failClosed policy refuses for a minute (503), any other allows and warns. */
+function storeFailed(policy: RateLimitPolicy, err: any, doing: string): RateLimitResult {
+  if (policy.failClosed) {
+    console.error(`[rate-limit] store error ${doing}, refusing (${policy.id} fails closed):`, err?.message ?? err);
+    return { allowed: false, limit: policy.limit, remaining: 0, retryAfterMs: MINUTE, unavailable: true };
+  }
+  console.warn(`[rate-limit] store error ${doing}, allowing request (${policy.id}):`, err?.message ?? err);
+  return { allowed: true, limit: policy.limit, remaining: policy.limit, retryAfterMs: 0 };
 }
 
 /**
  * What is left for the caller under `policy`, without using any of it. A
- * store that cannot say (or fails) answers "the full allowance", the same
- * fail-open rule as rateLimit.
+ * store that cannot peek answers "the full allowance"; a store that fails
+ * follows the policy's rule, as rateLimit does (failClosed refuses).
  */
 export async function rateLimitStatus(
   policy: RateLimitPolicy,
@@ -307,8 +425,7 @@ export async function rateLimitStatus(
     const s = getStore();
     return s.peek ? await s.peek(keyFor(policy, parts), policy, Date.now()) : full;
   } catch (err: any) {
-    console.warn(`[rate-limit] store error reading status (${policy.id}):`, err?.message ?? err);
-    return full;
+    return storeFailed(policy, err, 'reading status');
   }
 }
 
@@ -327,6 +444,12 @@ export function rateLimitResponse(
   extra: Record<string, unknown> = {},
 ): NextResponse {
   const retryAfter = Math.max(1, Math.ceil(result.retryAfterMs / 1000));
+  if (result.unavailable) {
+    return NextResponse.json(
+      { error: `This is paused for a moment: the check on repeated attempts is not answering. Try again in ${waitWords(retryAfter)}.`, retry_after: retryAfter, ...extra },
+      { status: 503, headers: { 'Retry-After': String(retryAfter) } },
+    );
+  }
   return NextResponse.json(
     {
       error: `Too many requests. Try again in ${waitWords(retryAfter)}.`,

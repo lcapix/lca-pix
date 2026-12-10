@@ -37,6 +37,7 @@ import {
 import { execute, insert, queryOne } from '@/lib/db-helpers';
 import { setAuthHandoffCookie } from '../cookies';
 import { needsOnboarding } from '@/lib/onboarding';
+import { RATE_LIMITS, clientIp, rateLimit } from '@/lib/rate-limit';
 
 const STATE_COOKIE = 'google_oauth';
 const STATE_PATH = '/api/auth/google';
@@ -145,6 +146,10 @@ async function resolveAccount(
 
 export async function GET(request: NextRequest) {
   try {
+    // 20 in 10 minutes per address, the start and the return from Google each counting; refused if the counter is
+    // down (R6.3). A browser redirect, so it comes back to the login page with a code, not a 429 page.
+    const limit = await rateLimit(RATE_LIMITS.google, [clientIp(request)]);
+    if (!limit.allowed) return toLogin(request, limit.unavailable ? 'sign_in_paused' : 'too_many_attempts');
     const searchParams = request.nextUrl.searchParams;
     const code = searchParams.get('code');
     const error = searchParams.get('error');

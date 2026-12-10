@@ -6,7 +6,8 @@
  * password", same bcrypt cost), so the response never says whether an email
  * is registered, uses Google sign-in, or is deactivated. Only a caller who
  * knows the password learns that the account is inactive. Attempts are
- * limited per IP + email (RATE_LIMITS.login).
+ * limited per IP + email (RATE_LIMITS.login), per IP across emails
+ * (loginAddress), and failed ones per account from anywhere (loginAccount).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -14,7 +15,7 @@ import { readJson } from '@/lib/http';
 import { queryOne } from '@/lib/db-helpers';
 import { verifyPassword, dummyPasswordCheck, createToken } from '@/lib/auth';
 import { openSession } from '@/lib/auth/sessions';
-import { RATE_LIMITS, clientIp, enforceRateLimit } from '@/lib/rate-limit';
+import { RATE_LIMITS, clientIp, enforceRateLimit, rateLimit, rateLimitResponse, rateLimitStatus } from '@/lib/rate-limit';
 
 const INVALID = 'Invalid email or password';
 
@@ -39,8 +40,19 @@ export async function POST(request: NextRequest) {
     }
     const normalizedEmail = email.trim();
 
-    const limited = await enforceRateLimit(RATE_LIMITS.login, [clientIp(request), normalizedEmail]);
+    // Three limits, each refusing (503) if the counter is down (R6.3): 5 a minute for this address and email, 60 an
+    // hour for this address across emails, and 20 failed sign-ins an hour for the account from anywhere.
+    const ip = clientIp(request);
+    const limited = (await enforceRateLimit(RATE_LIMITS.login, [ip, normalizedEmail]))
+      ?? (await enforceRateLimit(RATE_LIMITS.loginAddress, [ip]));
     if (limited) return limited;
+    const account = await rateLimitStatus(RATE_LIMITS.loginAccount, [normalizedEmail]);
+    if (!account.allowed) return rateLimitResponse(account);
+    // A failed sign-in counts against the account, an email with no account the same (the wait tells nothing).
+    const failed = async () => {
+      await rateLimit(RATE_LIMITS.loginAccount, [normalizedEmail]);
+      return NextResponse.json({ error: INVALID }, { status: 401 });
+    };
 
     // Find user by email
     const user = await queryOne<any>(
@@ -51,13 +63,13 @@ export async function POST(request: NextRequest) {
 
     if (!user) {
       await dummyPasswordCheck(password);
-      return NextResponse.json({ error: INVALID }, { status: 401 });
+      return failed();
     }
 
     // Password first: account state is only disclosed to its owner.
     const validPassword = await verifyPassword(password, user.password_hash);
     if (!validPassword) {
-      return NextResponse.json({ error: INVALID }, { status: 401 });
+      return failed();
     }
 
     if (!user.is_active) {

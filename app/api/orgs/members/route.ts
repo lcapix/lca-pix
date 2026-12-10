@@ -5,6 +5,7 @@
 // person signs up first.
 
 import { NextRequest, NextResponse } from 'next/server';
+import { RATE_LIMITS, enforceRateLimit } from '@/lib/rate-limit';
 import { z } from 'zod';
 import { requireAuth } from '@/lib/auth';
 import { internalError, readJson } from '@/lib/http';
@@ -33,6 +34,9 @@ export async function POST(request: NextRequest) {
     const userId = await requireAuth(request);
     const org = await ensureOrg(userId);
     if (org.org_role !== 'owner' && org.org_role !== 'admin') return NextResponse.json({ error: ONLY }, { status: 403 });
+    // Each email looked up counts (doc 15 gap 8, R6.3): 200 an hour per person, as on a project's people.
+    const limited = await enforceRateLimit(RATE_LIMITS.memberLookups, [userId]);
+    if (limited) return limited;
     const json = await readJson(request);
     if (!json.ok) return json.response;
     const parsed = parseBody(Body, json.body);

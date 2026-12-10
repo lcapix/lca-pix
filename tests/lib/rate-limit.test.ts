@@ -11,6 +11,10 @@ import {
   declaredContentLength,
   PayloadTooLargeError,
   RATE_LIMITS,
+  PostgresRateLimitStore,
+  rateLimitStatus,
+  rateLimitResponse,
+  hashRateKey,
   type RateLimitPolicy,
 } from '@/lib/rate-limit';
 
@@ -146,6 +150,14 @@ describe('store selection from env', () => {
     const s = createRateLimitStoreFromEnv({ KV_REST_API_URL: 'https://kv.example', KV_REST_API_TOKEN: 't' });
     expect(s).toBeInstanceOf(UpstashRestRateLimitStore);
   });
+  it('uses Postgres in production (S-D4), and RATE_LIMIT_STORE=postgres chooses it anywhere', () => {
+    expect(createRateLimitStoreFromEnv({ NODE_ENV: 'production' })).toBeInstanceOf(PostgresRateLimitStore);
+    expect(createRateLimitStoreFromEnv({ RATE_LIMIT_STORE: 'postgres' })).toBeInstanceOf(PostgresRateLimitStore);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(createRateLimitStoreFromEnv({ NODE_ENV: 'production', RATE_LIMIT_STORE: 'memory' })).toBeInstanceOf(MemoryRateLimitStore);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/RATE_LIMIT_STORE=memory in production/));
+    warn.mockRestore();
+  });
   it('RATE_LIMIT_STORE=memory forces memory', () => {
     const s = createRateLimitStoreFromEnv({
       RATE_LIMIT_STORE: 'memory',
@@ -240,3 +252,66 @@ describe('reads left without using one (education 2.11)', () => {
     expect(calls[0]).toMatch(/^https:\/\/kv\.example\/get\/rl%3Aingest-preview%3Au2%3A0$/)
   })
 })
+
+describe('a counter that fails (R6.3, S7)', () => {
+  const broken = { hit: async () => { throw new Error('database is down') }, peek: async () => { throw new Error('database is down') } };
+  beforeEach(() => setRateLimitStore(broken as any));
+
+  it('a failClosed policy refuses for a minute and says the check is not answering (503)', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await rateLimit(RATE_LIMITS.login, ['198.51.100.1', 'a@example.com']);
+    expect(r).toMatchObject({ allowed: false, unavailable: true, retryAfterMs: 60_000 });
+    expect((await rateLimitStatus(RATE_LIMITS.loginAccount, ['a@example.com'])).allowed).toBe(false);
+    const res = (await enforceRateLimit(RATE_LIMITS.signup, ['198.51.100.1']))!;
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('60');
+    expect((await res.json()).error).toMatch(/not answering/);
+    err.mockRestore();
+  });
+
+  it('any other policy allows the request and warns', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect((await rateLimit(RATE_LIMITS.reads, [7])).allowed).toBe(true);
+    expect(await enforceRateLimit(RATE_LIMITS.uploads, [7])).toBeNull();
+    expect((await rateLimitStatus(RATE_LIMITS.insights, [7])).allowed).toBe(true);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('a refused request past the limit is 429, not 503', async () => {
+    const res = rateLimitResponse({ allowed: false, limit: 5, remaining: 0, retryAfterMs: 30_000 });
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('30');
+  });
+});
+
+describe('PostgresRateLimitStore (its statements, the database is tests/db/rate-counters)', () => {
+  it('one upsert per check, the key hashed, the window fixed; peek reads without counting', async () => {
+    const calls: Array<{ sql: string; params: unknown[] }> = [];
+    let hits = 0;
+    const store = new PostgresRateLimitStore(async (sql, params) => {
+      calls.push({ sql, params });
+      if (/INSERT INTO rate_counters/.test(sql)) return [{ hits: ++hits }];
+      return [{ hits }];
+    }, 60 * 60_000);
+    const t = Date.UTC(2026, 11, 9, 12, 0, 30);
+    expect((await store.hit('login:1.2.3.4:a@example.com', POLICY, t)).remaining).toBe(2);
+    // The process's first check also sweeps rows past their window, after the count.
+    expect(calls).toHaveLength(2);
+    expect(calls[1].sql).toMatch(/DELETE FROM rate_counters WHERE expires_at < /);
+    expect(calls[0].sql).toMatch(/ON CONFLICT \(policy, key_hash, window_start\) DO UPDATE SET hits = rate_counters\.hits \+ 1/);
+    expect(calls[0].params).toEqual(['test', hashRateKey('login:1.2.3.4:a@example.com'), '2026-12-09T12:00:00.000Z', '2026-12-09T12:01:00.000Z']);
+    expect(JSON.stringify(calls[0].params)).not.toContain('example.com');
+    hits = 3;
+    const peeked = await store.peek('login:1.2.3.4:a@example.com', POLICY, t);
+    expect(peeked).toMatchObject({ allowed: false, remaining: 0, retryAfterMs: 30_000 });
+    expect(calls[2].sql).toMatch(/^SELECT hits FROM rate_counters/);
+    await store.hit('login:1.2.3.4:a@example.com', POLICY, t + 1000);
+    expect(calls).toHaveLength(4); // no second sweep within the interval
+  });
+
+  it('a store answer with no count is an error, so the policy rule applies', async () => {
+    const store = new PostgresRateLimitStore(async () => [], 60 * 60_000);
+    await expect(store.hit('k', POLICY, Date.now())).rejects.toThrow(/no count/);
+  });
+});
