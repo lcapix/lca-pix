@@ -1,7 +1,8 @@
 'use client'
 
 // People (V2 Phase 8, D8): who is in the organisation and in which role,
-// added by their account's email; the owner's two wage choices (which roles
+// joined by an emailed invitation they accept (doc 15 R6.6), with the
+// invitations still waiting and a Cancel on each; the owner's two wage choices (which roles
 // see wages, and whether payroll is kept line by line or as totals); and the
 // organisation's data: everything as an export, or deleted with its name
 // typed back. Phase 10a (interim, redesigned under D7): a person in more than
@@ -11,7 +12,6 @@
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Button, Callout, Card, ConfirmDialog, ErrorCard, SavedLine } from '@/components/lcapix/ds'
-import { booksDate } from '@/lib/books/format'
 import { BooksFrame } from './books-frame'
 import { BooksSection, Field, FormRow } from './books-shared'
 import { ActionForm } from './action-form'
@@ -21,8 +21,13 @@ import { useBooksApi } from './use-books-api'
 
 type Role = 'owner' | 'admin' | 'accountant' | 'member'
 type Member = { user_id: number; name: string | null; email: string; org_role: Role; added_at: string }
+type Invitation = { invitation_id: number; email: string; org_role: Exclude<Role, 'owner'>; invited_by: string | null; created_at: string; expires_at: string }
 type Settings = { wage_roles: string[]; payroll_detail: 'lines' | 'totals'; budget_checks: { po: string; actual: string; cumulative: string } }
 type Orgs = { current: { org_id: number; org_name: string; org_role: Role }; orgs: Array<{ org_id: number; org_name: string; org_role: Role }> }
+
+// When someone was added and when an invitation's link stops working are moments, read in the reader's own day
+// (booksDate prints a ledger date as written, which for a moment late in the evening is the next day in UTC).
+const localDay = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 
 const ROLES: Array<{ id: Exclude<Role, 'owner'>; label: string; what: string }> = [
   { id: 'admin', label: 'Admin', what: 'runs the books and manages people' },
@@ -36,6 +41,7 @@ export function PeoplePage() {
   const me = orgs.data?.current
   const manages = me?.org_role === 'owner' || me?.org_role === 'admin'
   const members = useBooksApi<{ members: Member[] }>(manages ? '/api/orgs/members' : null)
+  const invitations = useBooksApi<{ invitations: Invitation[] }>(manages ? '/api/orgs/invitations' : null)
   const settings = useBooksApi<{ settings: Settings }>('/api/books/settings')
   const orgSettings = useBooksApi<{ settings: { retained_earnings_account_id: number | null } }>('/api/orgs/current/settings')
   const chart = useBooksApi<{ accounts: Array<{ account_id: number; account_number: string; account_name: string; account_type: string }> }>('/api/books/accounts')
@@ -46,13 +52,24 @@ export function PeoplePage() {
 
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<Exclude<Role, 'owner'>>('accountant')
-  const add = async () => {
+  // Inviting answers the same whatever the address: nothing here says whether they have an account.
+  const invite = async () => {
     setSaved(null)
     const r = await write.run('/api/orgs/members', 'POST', { email, org_role: role })
     if (r.ok) {
-      setSaved(`${email} added as ${role}.`)
+      setSaved(String((r.body as any)?.message ?? `Invitation sent to ${email}.`))
       setEmail('')
-      await members.reload()
+      await invitations.reload()
+    }
+  }
+  const [cancelling, setCancelling] = useState<Invitation | null>(null)
+  const cancel = async () => {
+    if (!cancelling) return
+    const r = await write.run(`/api/orgs/invitations/${cancelling.invitation_id}`, 'DELETE')
+    if (r.ok) {
+      setSaved(`The invitation for ${cancelling.email} is cancelled; its link no longer works.`)
+      setCancelling(null)
+      await invitations.reload()
     }
   }
   const change = async (m: Member, to: Exclude<Role, 'owner'>) => {
@@ -120,7 +137,7 @@ export function PeoplePage() {
       onRetry={settings.reload}
       loading={(orgs.loading && !orgs.data) || (settings.loading && !settings.data)}
     >
-      {write.error && !removing && !deleting && <ErrorCard title="That did not go through" cause={write.error} />}
+      {write.error && !removing && !deleting && !cancelling && <ErrorCard title="That did not go through" cause={write.error} />}
       {exportError && <ErrorCard title="The export did not download" cause={exportError} />}
       {saved && <SavedLine>{saved}</SavedLine>}
 
@@ -184,7 +201,7 @@ export function PeoplePage() {
                     ))}
                   </select>
                 ),
-                booksDate(m.added_at),
+                localDay(m.added_at),
                 m.org_role === 'owner' ? (
                   ''
                 ) : (
@@ -194,8 +211,22 @@ export function PeoplePage() {
                 ),
               ])}
             />
+            <h3 className="ds-label" style={{ marginTop: 16 }}>Waiting to accept</h3>
+            <BooksTable
+              empty="No invitations waiting."
+              head={['Email', 'Role', 'Invited by', 'Link works until', '']}
+              rows={(invitations.data?.invitations ?? []).map((i) => [
+                i.email,
+                ROLES.find((r) => r.id === i.org_role)?.label ?? i.org_role,
+                i.invited_by ?? '–',
+                localDay(i.expires_at),
+                <Button key="c" size="small" variant="danger-quiet" aria-label={`Cancel the invitation for ${i.email}`} onClick={() => setCancelling(i)}>
+                  Cancel
+                </Button>,
+              ])}
+            />
             <FormRow>
-              <Field label="Their account's email" hint="They sign up first; then they are added here.">
+              <Field label="Their email" hint="We email them an invitation. They join when they accept it, signing in or creating an account with this email. The link works for 7 days.">
                 {(id) => <input id={id} type="email" className="ds-input" value={email} onChange={(e) => setEmail(e.target.value)} />}
               </Field>
               <Field label="As">
@@ -209,8 +240,8 @@ export function PeoplePage() {
                   </select>
                 )}
               </Field>
-              <Button variant="primary" onClick={add} busy={write.busy} disabled={!email.trim()} disabledReason={!email.trim() ? 'Type their email first' : undefined}>
-                Add
+              <Button variant="primary" onClick={invite} busy={write.busy} disabled={!email.trim()} disabledReason={!email.trim() ? 'Type their email first' : undefined}>
+                Send invitation
               </Button>
             </FormRow>
           </>
@@ -375,6 +406,15 @@ export function PeoplePage() {
         busy={write.busy}
         onConfirm={remove}
         onCancel={() => setRemoving(null)}
+      />
+      <ConfirmDialog
+        open={!!cancelling}
+        title={cancelling ? `Cancel the invitation for ${cancelling.email}` : 'Cancel the invitation'}
+        consequence={write.error ?? 'The emailed link stops working. You can invite them again later.'}
+        confirmLabel="Cancel the invitation"
+        busy={write.busy}
+        onConfirm={cancel}
+        onCancel={() => setCancelling(null)}
       />
       <ConfirmDialog
         open={deleting}

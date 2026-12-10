@@ -18,6 +18,7 @@ import { freshIp } from '../support/http';
 import { sql, sqlOne } from '../support/db';
 import { googleCallback } from '../support/google';
 import { createUser, deactivate, newPassword, uniqueEmail, type TestUser } from '../support/users';
+import { inviteAndAccept } from '../support/orgs';
 
 const log = async (u: { token: string }) => expectStatus(await api.get('/api/auth/security-events', { token: u.token }), 200, 'security log').json.events as any[];
 const kindsOf = async (userId: number) =>
@@ -114,29 +115,33 @@ describe('the security log: Google', () => {
 });
 
 describe('the security log: who belongs to an organisation', () => {
-  it('added, a new role, removed: in both people\'s logs, each from their own side, and in nobody else\'s', async () => {
+  it('invited, joined, a new role, removed: in both people\'s logs, each from their own side, and in nobody else\'s', async () => {
     const owner = await createUser('secowner', { fullName: 'Owner Person', company: 'Security Log Plant' });
     const joiner = await createUser('secjoiner', { fullName: 'Joiner Person' });
     const stranger = await createUser('secstranger');
     const org = expectStatus(await api.get('/api/orgs', { token: owner.token }), 200, 'orgs').json.current;
-    expectStatus(await api.post('/api/orgs/members', { token: owner.token, json: { email: joiner.email, org_role: 'accountant' } }), 201, 'add');
+    await inviteAndAccept(owner, joiner, 'accountant'); // R6.6
     expectStatus(await api.patch(`/api/orgs/members/${joiner.id}`, { token: owner.token, json: { org_role: 'member' } }), 200, 'role');
     expectStatus(await api.delete(`/api/orgs/members/${joiner.id}`, { token: owner.token }), 200, 'remove');
 
-    const mine = (await log(owner)).filter((e) => e.kind.startsWith('member.'));
+    const people = (e: { kind: string }) => e.kind.startsWith('member.') || e.kind.startsWith('invitation.');
+    const mine = (await log(owner)).filter(people);
     expect(mine.map((e) => [e.kind, e.about_you, e.other_person, e.organisation])).toEqual([
       ['member.removed', false, 'Joiner Person', org.org_name],
       ['member.role_changed', false, 'Joiner Person', org.org_name],
-      ['member.added', false, 'Joiner Person', org.org_name],
+      ['invitation.accepted', true, 'Joiner Person', org.org_name],
+      ['member.invited', false, null, org.org_name],
     ]);
-    const theirs = (await log(joiner)).filter((e) => e.kind.startsWith('member.'));
+    // The inviter's own line names the address they typed, never whether it has an account.
+    expect(mine[3].details).toEqual({ org_id: org.org_id, role: 'accountant', email: joiner.email });
+    const theirs = (await log(joiner)).filter(people);
     expect(theirs.map((e) => [e.kind, e.about_you, e.other_person, e.organisation])).toEqual([
       ['member.removed', true, 'Owner Person', org.org_name],
       ['member.role_changed', true, 'Owner Person', org.org_name],
-      ['member.added', true, 'Owner Person', org.org_name],
+      ['invitation.accepted', false, 'Owner Person', org.org_name],
     ]);
     expect(theirs[1].details).toEqual({ org_id: org.org_id, from: 'accountant', to: 'member' });
-    expect((await log(stranger)).filter((e) => e.kind.startsWith('member.'))).toEqual([]);
+    expect((await log(stranger)).filter(people)).toEqual([]);
   });
 
   it('the log is only ever your own: another person\'s sign-ins never show', async () => {

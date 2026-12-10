@@ -30,7 +30,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { confirmationToken } from './outbox.mjs'
+import { confirmationToken, invitationToken } from './outbox.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const BASE = process.env.LOAD_BASE ?? 'http://localhost:3130'
@@ -99,7 +99,8 @@ async function buildPlant() {
     json: { vendor_id: vendor, meter_id: await meter('naturalGas', 'MMBtu'), bill_number: 'WV0661 gas', bill_date: '2024-12-31', lines: [{ charge_type: 'energy', amount: dollars(cents('E2')), quantity: stream('E2').usage, unit: 'MMBtu' }] },
   })
   await as('/api/books/depreciation-runs', { method: 'POST', json: { through: '2024-12-31' } })
-  // The plant's people: each signs up (from their own address), is added as its accountant, and opens the company.
+  // The plant's people: each signs up (from their own address), is invited as its accountant and accepts from the
+  // email (R6.6), which makes the company the one they act for.
   const orgId = (await as('/api/orgs')).current.org_id
   const people = []
   for (let i = 0; i < USERS; i++) {
@@ -107,6 +108,7 @@ async function buildPlant() {
     await call('/api/auth/signup', { method: 'POST', json: { ...who, full_name: `Load Test person ${i + 1}` } })
     const signed = await call('/api/auth/verify-email', { method: 'POST', json: { token: await confirmationToken(who.email), password: who.password } })
     await as('/api/orgs/members', { method: 'POST', json: { email: who.email, org_role: 'accountant' } })
+    await call('/api/invitations/accept', { method: 'POST', token: signed.token, json: { token: await invitationToken(who.email) } })
     await call('/api/orgs/current', { method: 'POST', token: signed.token, json: { org_id: orgId } })
     people.push(signed.token)
   }

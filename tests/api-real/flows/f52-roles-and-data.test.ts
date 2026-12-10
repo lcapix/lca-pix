@@ -1,7 +1,8 @@
 /**
  * F52. The accountant, wages, and an organisation's data (V2 Phase 8, D8),
  * through the routes against the real database:
- *  - the owner adds an accountant and an admin by their accounts' emails; the
+ *  - the owner invites an accountant and an admin by email and they join by
+ *    accepting (doc 15 R6.6); the
  *    accountant works in the books (the trial balance, the year-end set) but
  *    does not set them up, change their settings, manage people, export or
  *    delete the organisation;
@@ -15,7 +16,8 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, expectStatus } from '../support/api';
-import { createUser, type TestUser } from '../support/users';
+import { createUser, uniqueEmail, type TestUser } from '../support/users';
+import { inviteAndAccept, invitationTokenFor } from '../support/orgs';
 import { parkedPost } from '../support/parked';
 import { call } from '../support/http';
 import { loadHandler } from '../support/routes';
@@ -56,11 +58,19 @@ beforeAll(async () => {
 });
 
 describe('F52 people and roles', () => {
-  it('the owner adds an accountant and an admin by email; an unknown email is 404; twice is 409', async () => {
-    const a = expectStatus(await as(owner).post('/api/orgs/members', { email: accountant.email, org_role: 'accountant' }), 201, 'accountant').json.member;
-    expect(a).toMatchObject({ user_id: accountant.id, org_role: 'accountant' });
-    expectStatus(await as(owner).post('/api/orgs/members', { email: admin.email, org_role: 'admin' }), 201, 'admin');
-    expect((await as(owner).post('/api/orgs/members', { email: 'nobody-roles@example.test', org_role: 'member' })).status).toBe(404);
+  it('the owner invites an accountant and an admin; they join by accepting; any address gets the same answer; a member is 409', async () => {
+    const sent = expectStatus(await as(owner).post('/api/orgs/members', { email: accountant.email, org_role: 'accountant' }), 202, 'invite accountant').json;
+    expect(sent.invitation).toMatchObject({ email: accountant.email, org_role: 'accountant' });
+    // Invited is not joined (R6.6, gap 8): nobody is in until they accept.
+    expect((await as(owner).get('/api/orgs/members')).json.members.map((m: any) => m.org_role)).toEqual(['owner']);
+    const joined = expectStatus(await as(accountant).post('/api/invitations/accept', { token: await invitationTokenFor(accountant.email) }), 200, 'accept').json.org;
+    expect(joined).toMatchObject({ org_id: orgId, org_role: 'accountant' });
+    await inviteAndAccept(owner, admin, 'admin');
+    // An address with no account gets the same answer as one with an account: nothing says who has one.
+    const unknown = await as(owner).post('/api/orgs/members', { email: uniqueEmail('nobody-roles'), org_role: 'member' });
+    expect(unknown.status).toBe(202);
+    expect(Object.keys(unknown.json).sort()).toEqual(Object.keys(sent).sort());
+    expect(Object.keys(unknown.json.invitation).sort()).toEqual(Object.keys(sent.invitation).sort());
     expect((await as(owner).post('/api/orgs/members', { email: accountant.email, org_role: 'member' })).status).toBe(409);
     const list = expectStatus(await as(owner).get('/api/orgs/members'), 200, 'members').json.members;
     expect(list.map((m: any) => m.org_role)).toEqual(['owner', 'admin', 'accountant']);
@@ -116,7 +126,7 @@ describe('F52 people and roles', () => {
     const owner2 = await createUser('roles-owner-unopened', { company: 'Roles Flow Unopened' });
     const early = await createUser('roles-accountant-early');
     const org2 = expectStatus(await as(owner2).get('/api/orgs'), 200, 'orgs').json.current.org_id;
-    expectStatus(await as(owner2).post('/api/orgs/members', { email: early.email, org_role: 'accountant' }), 201, 'add');
+    await inviteAndAccept(owner2, early, 'accountant');
     expectStatus(await as(early).post('/api/orgs/current', { org_id: org2 }), 200, 'switch');
     const waits = await w(early, 'GET', []);
     expect(waits.status).toBe(403);

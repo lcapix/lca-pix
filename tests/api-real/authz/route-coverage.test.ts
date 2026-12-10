@@ -16,8 +16,8 @@ describe('route coverage', () => {
 
   // R6.1 (doc 15): the 42 books routes no screen calls and the Electricity Maps sync are on branch v2-parked.
   // R6.4 adds one: GET /api/auth/security-events, a person's own security log.
-  it('finds the 133 route files', () => {
-    expect(routes).toHaveLength(133);
+  it('finds the 138 route files', () => {
+    expect(routes).toHaveLength(138);
   });
 
   it('every route x method in the code has a permissions row', () => {

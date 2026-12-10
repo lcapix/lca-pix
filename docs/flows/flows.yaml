@@ -1291,6 +1291,8 @@ x_expect:
   auth_200: &A200 {anon: 401, nonmem: 200, viewer: 200, editor: 200, adminm: 200, owner: 200, padmin: 200}
   auth_400: &A400 {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 400, padmin: 400}
   auth_201: &A201 {anon: 401, nonmem: 201, viewer: 201, editor: 201, adminm: 201, owner: 201, padmin: 201}
+  auth_202: &A202 {anon: 401, nonmem: 202, viewer: 202, editor: 202, adminm: 202, owner: 202, padmin: 202}
+  auth_404: &A404 {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}
   member_200: &M200 {anon: 401, nonmem: 404, viewer: 200, editor: 200, adminm: 200, owner: 200, padmin: 404}
   editor_200: &E200 {anon: 401, nonmem: 404, viewer: 403, editor: 200, adminm: 200, owner: 200, padmin: 404}
   editor_201: &E201 {anon: 401, nonmem: 404, viewer: 403, editor: 201, adminm: 201, owner: 201, padmin: 404}
@@ -1552,7 +1554,12 @@ permissions:
   - {id: R219, method: GET, path: '/api/books/year-end?fiscal_year=2024&format=json', rule: authenticated, expect: *A200, note: 'the AICPA Audit Data Standard files and their control totals; without format=json, a ZIP'}
   - {id: R220, method: GET, path: /api/books/onboarding, rule: authenticated, expect: *A200}
   - {id: R221, method: GET, path: /api/orgs/members, rule: authenticated, expect: *A200, note: 'each caller owns their current organisation; an accountant or a member gets 403'}
-  - {id: R222, method: POST, path: /api/orgs/members, rule: authenticated, body: {email: 'nobody-matrix-{role}@example.test', org_role: accountant}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, note: 'no account has that email (V2 sends no invitation)'}
+  - {id: R222, method: POST, path: /api/orgs/members, rule: authenticated, body: {email: 'invite-{role}-{run}@lcapix.test', org_role: accountant}, expect: *A202, note: 'each caller owns their current organisation; an invitation is emailed and the same 202 comes back whether or not the address has an account (R6.6, gap 8); accept and decline in tests/api-real/security/invitations.test.ts'}
+  - {id: R259, method: GET, path: /api/orgs/invitations, rule: authenticated, expect: *A200, note: 'the invitations still waiting in the caller organisation (R6.6); an accountant or a member gets 403'}
+  - {id: R260, method: DELETE, path: '/api/orgs/invitations/{invitationId}', params: {invitationId: $missing}, rule: authenticated, expect: *A404, note: 'no open invitation of the caller organisation with that id (R6.6)'}
+  - {id: R261, method: POST, path: /api/invitations/peek, rule: public, body: {token: 'not-a-real-link-token'}, expect: *PUB400, assert: 'a link that does not work answers 400 link_dead for every caller (R6.6)'}
+  - {id: R262, method: POST, path: /api/invitations/accept, rule: authenticated, body: {token: 'not-a-real-link-token'}, expect: *A400, assert: 'a link that does not work answers 400 link_dead; accepting needs the link and a sign-in with the invited email (R6.6)'}
+  - {id: R263, method: POST, path: /api/invitations/decline, rule: public, body: {token: 'not-a-real-link-token'}, expect: *PUB400, assert: 'a link that does not work answers 400 link_dead for every caller (R6.6)'}
   - {id: R223, method: PATCH, path: '/api/orgs/members/{userId}', params: {userId: $missing}, rule: authenticated, body: {org_role: member}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, note: 'not a member of the caller organisation'}
   - {id: R224, method: DELETE, path: '/api/orgs/members/{userId}', params: {userId: $missing}, rule: authenticated, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, note: 'not a member of the caller organisation; the owner is never removed (403)'}
   - {id: R225, method: GET, path: /api/orgs/current/export, rule: authenticated, expect: *A200, note: 'the owner only (a ZIP of JSON Lines); every caller owns their current organisation'}

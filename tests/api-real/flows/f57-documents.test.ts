@@ -13,6 +13,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { api, expectStatus } from '../support/api'
 import { sql } from '../support/db'
 import { createUser, type TestUser } from '../support/users'
+import { inviteAndAccept } from '../support/orgs'
 import { parkedPost } from '../support/parked'
 import { DOCUMENT_MAX_BYTES, DOCUMENT_TOO_LARGE } from '@/lib/books/document-limits'
 
@@ -42,7 +43,7 @@ beforeAll(async () => {
   orgId = org.org_id
   await parkedPost(owner.token, '/api/books') // R6.1: POST /api/books is on v2-parked (support/parked.ts)
   for (const [u, role] of [[admin, 'admin'], [accountant, 'accountant'], [member, 'member']] as const) {
-    expectStatus(await api.post('/api/orgs/members', { token: owner.token, json: { email: u.email, org_role: role } }), 201, role)
+    await inviteAndAccept(owner, u, role) // R6.6: they join by accepting the emailed invitation
     expectStatus(await api.post('/api/orgs/current', { token: u.token, json: { org_id: orgId } }), 200, 'switch')
   }
 })

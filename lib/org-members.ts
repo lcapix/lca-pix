@@ -1,10 +1,10 @@
 // Who belongs to an organisation, and in which role (V2 Phase 8). Four
 // roles: the owner (one, never changed or removed here), admins, the
 // accountant (the books, not the organisation: lib/ledger/http.ts) and
-// members (projects only). A person joins by the email of the account they
-// already have; V2 sends no invitation email. Only the owner makes or
-// unmakes an admin; the owner or an admin adds and removes accountants and
-// members. Each change is in the audit log, and in the security log of both
+// members (projects only). A person joins by accepting an emailed invitation
+// (lib/org-invitations.ts, doc 15 R6.6): nobody is put in without saying yes.
+// Only the owner makes or unmakes an admin; the owner or an admin invites and
+// removes accountants and members. Each change is in the audit log, and in the security log of both
 // people (lib/security-events.ts, R6.4).
 
 import { query, queryOne } from '@/lib/db-helpers'
@@ -25,7 +25,7 @@ export class MemberError extends Error {
 export type GrantableRole = Exclude<OrgRole, 'owner'>
 
 /** May `actor` give or take away `role`? */
-function mayManage(actor: OrgRole, role: OrgRole): boolean {
+export function mayManage(actor: OrgRole, role: OrgRole): boolean {
   if (role === 'owner') return false
   if (actor === 'owner') return true
   return actor === 'admin' && (role === 'accountant' || role === 'member')
@@ -47,20 +47,6 @@ export async function listMembers(orgId: number) {
 }
 
 type Req = { headers: { get(name: string): string | null } }
-
-export async function addMember(orgId: number, actor: { userId: number; role: OrgRole }, b: { email: string; org_role: GrantableRole }, request?: Req) {
-  if (!mayManage(actor.role, b.org_role)) throw new MemberError(b.org_role === 'admin' ? 'Only the owner makes an admin' : 'Only the owner or an admin adds people', 403)
-  const person = await queryOne<any>(`SELECT id FROM account WHERE email = ?`, [b.email.trim()])
-  if (!person) throw new MemberError('No account has that email: ask them to sign up first, then add them', 404)
-  const userId = Number(person.id)
-  if (await queryOne<any>(`SELECT 1 AS ok FROM org_members WHERE org_id = ? AND user_id = ?`, [orgId, userId])) {
-    throw new MemberError('They belong to this organisation already: change their role instead', 409)
-  }
-  await query(`INSERT INTO org_members (org_id, user_id, org_role) VALUES (?, ?, ?)`, [orgId, userId, b.org_role])
-  await recordAudit({ userId: actor.userId, action: 'create', table: 'org_members', recordId: userId, after: { org_id: orgId, org_role: b.org_role }, request })
-  await recordSecurityEvent('member.added', { userId: actor.userId, subjectUserId: userId, request, details: { org_id: orgId, role: b.org_role } })
-  return (await listMembers(orgId)).find((m) => m.user_id === userId)!
-}
 
 async function roleOf(orgId: number, userId: number): Promise<OrgRole | null> {
   const r = await queryOne<any>(`SELECT org_role FROM org_members WHERE org_id = ? AND user_id = ?`, [orgId, userId])

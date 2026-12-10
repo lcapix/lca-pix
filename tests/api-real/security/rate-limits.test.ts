@@ -192,14 +192,15 @@ describe('rate limits added at R6.3', () => {
     expect((await api.get('/api/auth/google', { ip })).headers.get('location')).toMatch(/accounts\.google\.com/);
   });
 
-  it('adding people: 200 emails looked up an hour per person, an email with no account counting the same; the 201st is 429', async () => {
+  it('inviting people: 200 invitations an hour per person, an address with no account counting the same; the 201st is 429', async () => {
     const owner = await createUser('rlowner', { company: 'Rate Limit Members' });
     for (let i = 0; i < 200; i++) {
       const r = await api.post('/api/orgs/members', { token: owner.token, json: { email: uniqueEmail(`rlm${i}`), org_role: 'member' } });
-      expect(r.status, r.text).toBe(404);
+      expect(r.status, r.text).toBe(202);
     }
     expect429(await api.post('/api/orgs/members', { token: owner.token, json: { email: other.email, org_role: 'member' } }), 200);
     expect(await sqlOne('SELECT 1 AS x FROM org_members WHERE user_id = ? AND org_id = (SELECT org_id FROM org_members WHERE user_id = ? LIMIT 1)', [other.id, owner.id])).toBeUndefined();
+    expect(await sqlOne('SELECT 1 AS x FROM org_invitations WHERE email = ?', [other.email])).toBeUndefined();
   });
 
   it('a counter that fails: sign-in and sign-up refuse (503, Retry-After) and keep nothing; Google goes back to the login page', async () => {

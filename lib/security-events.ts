@@ -30,6 +30,10 @@ export const SECURITY_EVENT_KINDS = [
   'password.changed',
   'password.reset_requested',
   'password.reset',
+  'member.invited',
+  'invitation.accepted',
+  'invitation.declined',
+  'invitation.cancelled',
 ] as const
 export type SecurityEventKind = (typeof SECURITY_EVENT_KINDS)[number]
 

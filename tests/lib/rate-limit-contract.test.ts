@@ -51,7 +51,8 @@ describe('every API route is rate limited', () => {
     ['app/api/auth/password/reset/route.ts', ['passwordLinks']],
     ['app/api/auth/password/change/route.ts', ['loginAccount']],
     ['app/api/auth/google/route.ts', ['google']],
-    ['app/api/orgs/members/route.ts', ['memberLookups']],
+    // R6.6: an invitation is an email, so the per-recipient limit applies too.
+    ['app/api/orgs/members/route.ts', ['memberLookups', 'emailTo']],
     ['app/api/projects/[projectId]/members/route.ts', ['memberLookups']],
   ])('%s applies its own class', (file, keys) => {
     const src = readFileSync(path.join(ROOT, file), 'utf8');

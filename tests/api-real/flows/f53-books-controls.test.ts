@@ -18,6 +18,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { api, expectStatus } from '../support/api';
 import { sql } from '../support/db';
 import { createUser, type TestUser } from '../support/users';
+import { inviteAndAccept } from '../support/orgs';
 import { parkedPost, parkedReverse } from '../support/parked';
 
 let owner: TestUser;
@@ -44,8 +45,9 @@ beforeAll(async () => {
   // R6.1 (doc 15): POST /api/books and the reversal route are on v2-parked; both made as they made them (support/parked.ts).
   year = (await parkedPost(owner.token, '/api/books')).fiscal_year;
   for (const a of (await as(owner).get('/api/books/accounts')).json.accounts) acc[a.account_number] = a.account_id;
-  expectStatus(await as(owner).post('/api/orgs/members', { email: accountant.email, org_role: 'accountant' }), 201, 'accountant');
-  expectStatus(await as(owner).post('/api/orgs/members', { email: admin.email, org_role: 'admin' }), 201, 'admin');
+  // R6.6: people join by accepting an emailed invitation.
+  await inviteAndAccept(owner, accountant, 'accountant');
+  await inviteAndAccept(owner, admin, 'admin');
   for (const u of [accountant, admin]) expectStatus(await as(u).post('/api/orgs/current', { org_id: orgId }), 200, 'switch');
   await parkedPost(outsider.token, '/api/books');
   march = (await as(owner).get('/api/books/periods')).json.periods.find((p: any) => p.starts_on === `${year}-03-01`);

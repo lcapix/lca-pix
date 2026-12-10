@@ -128,9 +128,10 @@ describe('permissions matrix (docs/flows/flows.yaml)', () => {
   // R6.1 (doc 15) parked the 42 books routes no screen calls and the Electricity Maps sync: 56 rows, one per method;
   // and added R252 and R253, the plant map's GET and POST.
   // R6.4: one more, GET /api/auth/security-events.
-  it('has 203 rows covering 200 route x method pairs', () => {
-    expect(rows).toHaveLength(203);
-    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(200);
+  // R6.6: five more, the invitations (list, cancel, and the link's peek, accept and decline); R222 now invites.
+  it('has 208 rows covering 205 route x method pairs', () => {
+    expect(rows).toHaveLength(208);
+    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(205);
   });
 
   let booksSetUp = false;

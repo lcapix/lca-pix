@@ -16,6 +16,7 @@ import { money, toDb } from '@/lib/exact-money';
 import { api, expectStatus } from '../support/api';
 import { sql } from '../support/db';
 import { createUser, type TestUser } from '../support/users';
+import { inviteAndAccept } from '../support/orgs';
 import { parkedGet, parkedPost } from '../support/parked';
 import { BooksError } from '@/lib/ledger/books';
 
@@ -66,8 +67,9 @@ beforeAll(async () => {
   accountant = await createUser('yearclose-accountant');
   admin = await createUser('yearclose-admin');
   orgId = expectStatus(await as(owner).get('/api/orgs'), 200, 'orgs').json.current.org_id;
-  expectStatus(await as(owner).post('/api/orgs/members', { email: accountant.email, org_role: 'accountant' }), 201, 'accountant');
-  expectStatus(await as(owner).post('/api/orgs/members', { email: admin.email, org_role: 'admin' }), 201, 'admin');
+  // R6.6: people join by accepting an emailed invitation.
+  await inviteAndAccept(owner, accountant, 'accountant');
+  await inviteAndAccept(owner, admin, 'admin');
   for (const u of [accountant, admin]) expectStatus(await as(u).post('/api/orgs/current', { org_id: orgId }), 200, 'switch');
   await buildBooks({
     token: owner.token,

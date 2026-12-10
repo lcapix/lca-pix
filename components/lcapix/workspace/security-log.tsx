@@ -76,6 +76,13 @@ export function eventWords(e: Shown): string {
       return d.method === 'google' ? 'A password reset was asked for; your account signs in with Google, so none was sent' : 'A link to reset your password was emailed'
     case 'password.reset': return 'Password reset from an emailed link; every session was signed out'
     case 'rate_limit.hit': return `Paused for going too fast: ${LIMIT[d.policy] ?? 'too many requests'}`
+    case 'member.invited': return `You invited ${d.email ?? 'someone'} to ${org(e)} as ${ROLE[d.role] ?? d.role}`
+    case 'invitation.cancelled': return `You cancelled the invitation for ${d.email ?? 'someone'} to ${org(e)}`
+    case 'invitation.accepted':
+      return e.about_you
+        ? `${person(e)} accepted your invitation and joined ${org(e)} as ${ROLE[d.role] ?? d.role}`
+        : `You accepted ${e.other_person ? `${e.other_person}'s` : 'an'} invitation and joined ${org(e)} as ${ROLE[d.role] ?? d.role}`
+    case 'invitation.declined': return `${d.email ?? 'Someone'} declined your invitation to ${org(e)}`
     case 'member.added':
       return e.about_you ? `${person(e)} added you to ${org(e)} as ${ROLE[d.role] ?? d.role}` : `You added ${person(e)} to ${org(e)} as ${ROLE[d.role] ?? d.role}`
     case 'member.removed':
@@ -118,7 +125,7 @@ export function SecurityLog() {
     <>
       <HeadParts title="Security" />
       <Callout tone="info">
-        Your last 50 events: sign-ins (and failed ones), sign-outs, password changes and resets, a pause for going too fast, and changes to which companies you belong to.
+        Your last 50 events: sign-ins (and failed ones), sign-outs, password changes and resets, a pause for going too fast, invitations, and changes to which companies you belong to.
         If you see one you do not recognise, tell the company&apos;s owner.
       </Callout>
       {error ? (

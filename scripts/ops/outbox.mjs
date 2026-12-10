@@ -18,21 +18,31 @@ export function outboxReady() {
   return Boolean(process.env.MAIL_OUTBOX_DIR)
 }
 
-/** The token in the newest confirmation email to `email`, waiting up to `ms` (the send happens after the reply). */
-export async function confirmationToken(email, { ms = 20000 } = {}) {
+/** The token in the newest email of `purpose` to `email` whose link matches `link`, waiting up to `ms`. */
+async function tokenFrom(email, purpose, link, ms, what) {
   const dir = process.env.MAIL_OUTBOX_DIR
-  if (!dir) throw new Error('sign-up confirms by email: set MAIL_OUTBOX_DIR to the outbox the server under test writes to')
+  if (!dir) throw new Error('these emails are read from the outbox: set MAIL_OUTBOX_DIR to the outbox the server under test writes to')
   const want = String(email).toLowerCase()
   const end = Date.now() + ms
   while (Date.now() < end) {
     const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort().reverse() : []
     for (const n of names) {
       const mail = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'))
-      if (String(mail.to).toLowerCase() !== want || mail.purpose !== 'verify_email') continue
-      const link = (mail.links ?? []).find((l) => /\/auth\/verify\?token=/.test(l))
-      if (link) return new URL(link).searchParams.get('token')
+      if (String(mail.to).toLowerCase() !== want || mail.purpose !== purpose) continue
+      const found = (mail.links ?? []).find((l) => link.test(l))
+      if (found) return new URL(found).searchParams.get('token')
     }
     await sleep(200)
   }
-  throw new Error(`no confirmation email for a throwaway account arrived within ${ms / 1000} s`)
+  throw new Error(`no ${what} arrived within ${ms / 1000} s`)
+}
+
+/** The token in the newest confirmation email to `email`, waiting up to `ms` (the send happens after the reply). */
+export function confirmationToken(email, { ms = 20000 } = {}) {
+  return tokenFrom(email, 'verify_email', /\/auth\/verify\?token=/, ms, 'confirmation email for a throwaway account')
+}
+
+/** The token in the newest invitation email to `email` (doc 15 R6.6): accepting it joins the organisation. */
+export function invitationToken(email, { ms = 20000 } = {}) {
+  return tokenFrom(email, 'org_invitation', /\/invite\?token=/, ms, 'invitation email')
 }
