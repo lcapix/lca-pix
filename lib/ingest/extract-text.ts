@@ -28,13 +28,14 @@ export const UPLOAD_TOO_LARGE_MESSAGE =
 export const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
 
 /**
- * Parse a multipart upload without ever buffering more than the limit: the
+ * Parse a multipart upload without ever buffering more than the limit (12 MB, or the caller's: the company's files
+ * take lib/uploads/limits.ts's FILE_MAX_BYTES): the
  * declared Content-Length is checked first, then the body is read with a cap
  * (chunked uploads declare no length). Throws PayloadTooLargeError (from
  * lib/rate-limit) when the body is too big.
  */
-export async function readUploadForm(request: Request): Promise<FormData> {
-  const bytes = await readBodyCapped(request, MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES);
+export async function readUploadForm(request: Request, maxFileBytes: number = MAX_UPLOAD_BYTES): Promise<FormData> {
+  const bytes = await readBodyCapped(request, maxFileBytes + MULTIPART_OVERHEAD_BYTES);
   return new Response(bytes as unknown as BodyInit, {
     headers: { 'content-type': request.headers.get('content-type') ?? '' },
   }).formData();

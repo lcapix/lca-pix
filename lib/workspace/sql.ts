@@ -17,6 +17,7 @@
  *   settings   org_settings (forecast years and case, the ITAC plant); intake's layout answers
  * A product row carries a revision; a write made from an older one is refused (WorkspaceConflict, HTTP 409).
  */
+import { checkRoom, companyRoom } from '@/lib/uploads/room'
 import { createHash } from 'node:crypto'
 import { yearTrace } from '@/lib/reports/trace'
 import { clip } from '@/lib/text/clip'
@@ -1696,6 +1697,9 @@ export function sqlStore(conn: Conn, orgId: number, userId: number): WorkspaceSt
       const [r] = await q(conn, `SELECT f.bytes FROM document_files f JOIN documents d ON d.document_id = f.document_id AND d.org_id = f.org_id WHERE d.org_id = ? AND d.content_hash = ?`, [org, sha256])
       return r ? Buffer.from(r.bytes) : null
     },
+    // R6.7: the quick check before a file is read (keepOriginal checks again, locked, when it is kept).
+    checkRoom: (org: number, name: string, size: number) => checkRoom(conn as any, org, name, size),
+    room: (org: number) => companyRoom(conn as any, org),
   }
 }
 

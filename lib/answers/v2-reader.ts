@@ -23,7 +23,7 @@ import { structureItac } from '@/lib/ingest/itac'
 import type { ProcessModel } from '@/lib/ingest/schema'
 import { recognise } from '@/lib/books/recognise'
 import { draftFrom } from '@/lib/books/read-invoice'
-import { DOCUMENT_MAX_BYTES } from '@/lib/books/document-limits'
+import { FILE_MAX_BYTES, sizeWords } from '@/lib/uploads/limits'
 import type { Expected, Reading } from './types'
 
 export type V2Mode = 'default' | 'kind-picked'
@@ -163,7 +163,7 @@ async function productImport(reader: string, connector: string, buf: Buffer, nam
 }
 
 async function booksDocument(reader: string, buf: Buffer): Promise<Reading> {
-  if (buf.length > DOCUMENT_MAX_BYTES) return empty(reader, 'refused', 'Larger than 4.5 MB.', null)
+  if (buf.length > FILE_MAX_BYTES) return empty(reader, 'refused', `Larger than ${sizeWords(FILE_MAX_BYTES)}.`, null)
   const seen = await recognise(new Uint8Array(buf))
   const kind = BOOKS_KIND[seen.kind] ?? null
   let read

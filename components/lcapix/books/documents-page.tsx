@@ -11,7 +11,7 @@
 import { useEffect, useState } from 'react'
 import { Button, CountPill, SavedLine, SectionLabel, Tabs } from '@/components/lcapix/ds'
 import { apiRequest } from '@/lib/api-client'
-import { DOCUMENT_MAX_BYTES, DOCUMENT_TOO_LARGE } from '@/lib/books/document-limits'
+import { FILE_MAX_BYTES, fileTooLarge, sizeWords } from '@/lib/uploads/limits'
 import { booksDate, booksMoney, isZeroText } from '@/lib/books/format'
 import { BooksFrame } from './books-frame'
 import { BooksTable } from './books-table'
@@ -86,8 +86,8 @@ export function DocumentsPage() {
   const [uploadProblem, setUploadProblem] = useState<string | null>(null)
   async function keepFile(file: File) {
     setKept(null)
-    if (file.size > DOCUMENT_MAX_BYTES) {
-      setUploadProblem(DOCUMENT_TOO_LARGE)
+    if (file.size > FILE_MAX_BYTES) {
+      setUploadProblem(fileTooLarge(file.name, file.size))
       return
     }
     setUploadProblem(null)
@@ -133,7 +133,7 @@ export function DocumentsPage() {
         <SectionLabel>Keep a file</SectionLabel>
         <p style={{ margin: '0 0 8px', maxWidth: 720 }}>
           The original is kept as it arrived. A Peppol, UBL or Factur-X invoice and a Green Button bill are read into a draft that waits in the
-          Inbox; nothing is posted until someone approves it. A file over 4.5 MB is not sent.
+          Inbox; nothing is posted until someone approves it. A file over {sizeWords(FILE_MAX_BYTES)} is not sent.
         </p>
         <input name="original" type="file" aria-label="File to keep" onChange={(e) => { const file = e.target.files?.[0]; if (file) void keepFile(file) }} />
         {uploadProblem && <p role="alert">{uploadProblem}</p>}

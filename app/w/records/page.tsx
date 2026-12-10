@@ -9,6 +9,7 @@ import { apiRequest } from '@/lib/api-client'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { roleWords } from '@/lib/intake/words'
+import { planDrop, roomWords, type Room } from '@/lib/uploads/limits'
 
 /** What each kind of record is, in words (UI-3). */
 const KIND: Record<string, string> = {
@@ -60,12 +61,16 @@ export default function RecordsPage() {
   // INT-1: a drop the app refuses (the same file twice, one it cannot read) is not kept; it is listed here, with why,
   // from the drop's own answer, and every other file in the drop still goes in.
   const [refused, setRefused] = useState<Array<{ name: string; why: string }>>([])
+  // R6.7: the drop is checked here first (50 files a drop, 40 MB a file, the company's room); what would be refused is
+  // listed with why and not sent. The server checks again: these figures come from it (room) and may be a moment old.
   const drop = async (files: FileList | null) => {
     if (!files?.length) return
     setBusy(true)
-    const no: Array<{ name: string; why: string }> = []
+    const all = Array.from(files)
+    const { send, refused: early } = data?.room ? planDrop(all, data.room as Room) : { send: all, refused: [] }
+    const no: Array<{ name: string; why: string }> = [...early]
     try {
-      for (const f of Array.from(files)) {
+      for (const f of send) {
         try { const r = await ws.upload(f); setOpen(r.file.id) } catch (e: any) { no.push({ name: f.name, why: String(e.message).replace(`${f.name}: `, '') }) }
       }
       setRefused((was) => [...no, ...was.filter((x) => !no.some((y) => y.name === x.name))])
@@ -114,6 +119,7 @@ export default function RecordsPage() {
           <input type="file" multiple hidden onChange={(e) => drop(e.target.files)} data-testid="drop-input" />
           {busy ? 'Reading...' : 'Drop files here, or click to choose: parts lists, spec records, EPDs, supplier footprints (PACT), bills, Odoo exports, SAP extracts, the DOE ITAC workbook'}
         </label>
+        {data?.room ? <p data-testid="records-room" style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--ds-text-2)' }}>{roomWords(data.room as Room)}</p> : null}
         <Problem error={error} onClose={() => setError(null)} />
         {pulled ? <p role="status" style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{pulled}</p> : null}
         <section className="ds-card ds-sec rec-files" data-testid="records-files">

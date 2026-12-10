@@ -188,6 +188,8 @@ async function addWorkbook(ws: Workspace, store: WorkspaceStore, orgId: number, 
 export async function addFile(ws: Workspace, store: WorkspaceStore, orgId: number, buf: Buffer, name: string): Promise<WsFile> {
   const sha256 = createHash('sha256').update(buf).digest('hex')
   if (ws.files.some((f) => f.sha256 === sha256)) throw new WorkspaceError(`${name}: this exact file was kept before, and nothing is counted twice`)
+  // R6.7: a file the company has no room for is refused before it is read.
+  await store.checkRoom?.(orgId, name, buf.length)
   const tabs = workbookTabs(buf, name)
   if (tabs) return addWorkbook(ws, store, orgId, buf, name, sha256, tabs)
   const result = await intake(buf, name, contextOf(ws))

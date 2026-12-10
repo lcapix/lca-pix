@@ -1,6 +1,7 @@
 // Where an original is kept (V2 Phase 11.1). Postgres today; a private blob
 // store can replace this object without changing the routes.
 
+import { checkRoom } from '@/lib/uploads/room'
 import { createHash } from 'node:crypto'
 import type { Conn } from '@/lib/ledger/books'
 import { recognise, type RecognisedKind } from './recognise'
@@ -116,6 +117,8 @@ export async function keepOriginal(
   }
   const [existing] = await rowsOf(conn, `SELECT document_id FROM documents WHERE org_id = ? AND content_hash = ?`, [orgId, hash])
   if (existing) return { document: await load(Number(existing.document_id)), duplicate: true }
+  // R6.7: one file's limit and the company's, under the company's lock to commit (lib/uploads/room.ts).
+  await checkRoom(conn, orgId, name ?? 'The file', file.bytes.length, { lock: true })
   const [inserted] = await conn.query(
     `INSERT INTO documents (org_id, doc_kind, content_hash, file_name, uploaded_by) VALUES (?, 'other', ?, ?, ?)`,
     [orgId, hash, name, userId],

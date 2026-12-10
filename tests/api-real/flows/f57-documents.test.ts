@@ -1,7 +1,7 @@
 /**
  * F57. Originals kept, not posted (V2 Phase 11.1).
  * A file is sniffed from its bytes, kept, and returned. The same bytes again
- * are the document already there. Over 4.5 MB is refused. The owner, an admin
+ * are the document already there. Over 40 MB is refused (R6.7; it was 4.5 MB, a host's limit, before). The owner, an admin
  * and the accountant can read it; a member cannot. Another organisation's
  * file is the same answer as a missing id. The organisation export holds the
  * bytes, and deleting the organisation removes them.
@@ -15,7 +15,7 @@ import { sql } from '../support/db'
 import { createUser, type TestUser } from '../support/users'
 import { inviteAndAccept } from '../support/orgs'
 import { parkedPost } from '../support/parked'
-import { DOCUMENT_MAX_BYTES, DOCUMENT_TOO_LARGE } from '@/lib/books/document-limits'
+import { FILE_MAX_BYTES, fileTooLarge } from '@/lib/uploads/limits'
 
 let owner: TestUser
 let admin: TestUser
@@ -87,12 +87,12 @@ describe('F57 originals', () => {
     expect(Number(rows[0].n)).toBe(5)
   })
 
-  it('a file over 4.5 MB is refused, and the message says so', async () => {
-    const big = new Uint8Array(DOCUMENT_MAX_BYTES + 1)
+  it('a file over 40 MB is refused, and the message names it and says so', async () => {
+    const big = new Uint8Array(FILE_MAX_BYTES + 1)
     big.fill(0x61)
     const res = await api.post('/api/books/documents', { token: owner.token, form: file('big.txt', Buffer.from(big), 'text/plain') })
     expect(res.status).toBe(413)
-    expect(res.json.error).toBe(DOCUMENT_TOO_LARGE)
+    expect(res.json.error).toBe(fileTooLarge('big.txt', FILE_MAX_BYTES + 1))
   })
 
   it('the owner, an admin and the accountant read the bytes; a member cannot; another organisation gets the missing-id answer', async () => {

@@ -10,11 +10,13 @@ import type { ApiRequest, ApiResponse } from '@/lib/workspace/api'
 import { companyReady, serveWorkspace, WorkspaceConflict, WorkspaceRollback } from '@/lib/workspace/sql'
 import { filePulled, pulledSaid } from '@/lib/workspace/sap-pull'
 import { pullSap, sapConnectionFor, SapPullError } from '@/lib/connectors/sap/pull'
+import { readUploadForm } from '@/lib/ingest/extract-text'
+import { PayloadTooLargeError } from '@/lib/rate-limit'
+import { FILE_MAX_BYTES, fileTooLarge, UPLOAD_TOO_LARGE } from '@/lib/uploads/limits'
 
 export const runtime = 'nodejs'
-/** The DOE ITAC workbook is about 17 MB; a company's files are kept whole (local demo, finish plan). */
-const MAX_FILE_BYTES = 40 * 1024 * 1024
-const TOO_LARGE = `A file of up to ${MAX_FILE_BYTES / 1024 / 1024} MB`
+// One file is at most 40 MB, ours not a host's (R6.7, lib/uploads/limits.ts): the DOE ITAC workbook (about 16 MB) fits
+// whole. The company's own limit is checked where the file is kept (lib/uploads/room.ts).
 export const maxDuration = 120
 
 /**
@@ -46,13 +48,15 @@ async function serve(request: NextRequest, method: ApiRequest['method'], params:
       if ((request.headers.get('content-type') ?? '').startsWith('multipart/form-data')) {
         const limited = await enforceRateLimit(RATE_LIMITS.uploads, [caller.userId])
         if (limited) return limited
-        const declared = Number(request.headers.get('content-length') ?? NaN)
-        if (!(declared <= MAX_FILE_BYTES + 64 * 1024)) return bad(TOO_LARGE, 413)
+        // Read with a cap: the declared length first, then the body, never more than one file and its form (R6.7).
         let form: FormData
-        try { form = await request.formData() } catch { return bad('Could not read the upload') }
+        try { form = await readUploadForm(request, FILE_MAX_BYTES) } catch (e) {
+          if (e instanceof PayloadTooLargeError) return bad(UPLOAD_TOO_LARGE, 413)
+          return bad('Could not read the upload')
+        }
         const file = form.get('file')
         if (!(file instanceof File)) return bad('No file uploaded')
-        if (file.size > MAX_FILE_BYTES) return bad(TOO_LARGE, 413)
+        if (file.size > FILE_MAX_BYTES) return bad(fileTooLarge(file.name || 'The file', file.size), 413)
         req.file = { buf: Buffer.from(await file.arrayBuffer()), name: file.name || 'upload' }
       } else {
         const text = await request.text()

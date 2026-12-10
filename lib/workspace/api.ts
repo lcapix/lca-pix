@@ -3,6 +3,7 @@
  * company's workspace, calls this, and saves it when it changed. The journeys call it directly on a memory store,
  * so what they check is what the screens get.
  */
+import { UploadRefused } from '@/lib/uploads/room'
 import { createHash } from 'node:crypto'
 import { applyChanges, evaluate, ModelError } from '@/lib/model/engine'
 import { placesUsed } from '@/lib/plant/places'
@@ -223,7 +224,8 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
 
   // ── Records: files ──
   if (a === 'files') {
-    if (!b && GET) return ok({ question: 'What records do we have, and what do they need from you?', files: ws.files.map((f) => fileRow(f, productNames(ws), ws)) })
+    // R6.7: the limits and what the company keeps, so the browser checks a drop before it sends it.
+    if (!b && GET) return ok({ question: 'What records do we have, and what do they need from you?', files: ws.files.map((f) => fileRow(f, productNames(ws), ws)), room: (await store.room?.(orgId)) ?? null })
     if (!b && POST) {
       if (!req.file) return fail(400, 'drop a file')
       if (req.file.skipIfKept) {
@@ -542,6 +544,8 @@ export async function handle(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse>
   try {
     return await route(ctx, req)
   } catch (e) {
+    // R6.7: a file the company may not keep is a 413, with its sentence.
+    if (e instanceof UploadRefused) return fail(e.status, e.message)
     if (e instanceof WorkspaceError || e instanceof ModelError || e instanceof HeldReadingError || e instanceof BooksError) return fail(400, e.message)
     if ((e as Error)?.message?.startsWith('[DecimalError]')) return fail(400, 'a number was not a number')
     throw e

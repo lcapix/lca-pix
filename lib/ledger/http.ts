@@ -62,7 +62,8 @@ export const bad = (error: string, status = 400) => NextResponse.json({ error },
  */
 export function booksError(error: any, what: string): NextResponse {
   if (isAuthError(error)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (error instanceof BooksError) return bad(error.message)
+  // A refusal that carries its own status (UploadRefused, R6.7: 413) keeps it.
+  if (error instanceof BooksError) return bad(error.message, typeof (error as any).status === 'number' ? (error as any).status : 400)
   const state = error?.sqlState
   if (state === '23505') return bad('That is in the books already (the same document line, account number or file).', 409)
   if (state === '23503') return bad('An account, period or document in the request is not in these books.')
