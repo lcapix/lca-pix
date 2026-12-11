@@ -10,8 +10,8 @@
  *   reason: Records says in plain words what it could not read and asks the one question that settles it, keeps every
  *           row, and reads every number it does read as the parent does.
  *
- * The purchases ledger's no-price line is read by the purchases region (the purchase-prices session's): its outcome is
- * pinned here as the known gap it is, so the day that region asks it, this test says so.
+ * The purchases ledger's no-price line is kept and asked by the purchases region (lib/intake/read.ts readPurchases); the
+ * amount given back is the parent's own, and the item's price then follows from the lines as the hand work prices it.
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest'
 import { company, query, request, type Company } from './support'
 import { call, CORPUS, ok } from './cc0015'
 import { convertQuantity } from '@/lib/units'
+import { purchasedItems } from '@/lib/items/purchase-lines'
 
 const DIR = path.join(CORPUS, 'base-plant-cc0015-odd')
 const PARENTS = path.join(CORPUS, 'base-plant-cc0015')
@@ -203,13 +204,29 @@ describe('R6.14 item 5: odd files read to the same numbers, or say plainly what 
     expect([answered.asked, answered.read.totals.basis, answered.read.flags]).toEqual([[], 6702265.21, []])
   })
 
-  // KNOWN GAP, the purchases region (lib/intake/read.ts readPurchases, the purchase-prices session's): a line with a
-  // quantity and no amount is dropped without a word. Pinned so the day the region keeps and asks it, this flips.
-  it.fails('reason (purchases region, not fixed here): a part with no price is kept and asked', { timeout: 120_000 }, async () => {
+  it('reason: a part with no price is kept and asked; given, its line counts and its item is priced from it', { timeout: 120_000 }, async () => {
     const v = VARIANTS.find((x) => x.variant === 'part-no-price')!
     const ctx = await company('Odd part no price')
     const got = (await dropAndRead(ctx, v.file))['']
-    for (const w of v.reason!.words) expect(shown(got.result), w).toContain(w)
-    expect(got.result.read.lines.length).toBe(v.reading.lines)
+    const r = got.result
+    for (const w of v.reason!.words) expect(shown(r), w).toContain(w)
+    expect(r.read.lines.length).toBe(v.reading.lines)
+    // Kept, in no dollar total and no price until it is answered: the lines come to the file's own Total row.
+    expect(r.read.totals.amount).toBe(v.reading.totals.amount)
+    const kept = r.read.lines.find((l: any) => l.ref.endsWith(' row 118'))
+    expect([kept.fields.item, kept.fields.quantity, kept.fields.unit, 'amount' in kept.fields]).toEqual(['Corrugated box', 836, 'kg', false])
+    expect(r.asked.length).toBe(1)
+    const q = r.asked[0]
+    expect([q.text, q.covers, q.proposed]).toEqual(['Row 118, Corrugated box, 836 kg, has no amount. What did it cost, or was it free?', [`${v.file} row 118`], ''])
+    expect(purchasedItems(r.read.lines, 2023).find((i) => i.name === 'Corrugated box')!.rows).not.toContain(118)
+    // The parent's amount for the row, typed back (1999.8, as the sidecar says): the lines come to the parent's, and the
+    // box is priced from all twelve of its lines, as the hand work prices it from the parent.
+    const hand = JSON.parse(readFileSync(path.join(CORPUS, '..', 'research', 'v2', 'redesign', 'answer-sets', 'purchases', 'purchases-hand.out.json'), 'utf8'))
+    const answered = ok(await call(ctx, 'POST', `/files/${got.id}/answers`, { answers: { [q.code]: '1,999.80' } })).result
+    expect([answered.asked, answered.read.totals.amount, answered.read.flags]).toEqual([[], Number(hand.total), []])
+    const box = purchasedItems(answered.read.lines, 2023).find((i) => i.name === 'Corrugated box')!
+    const handBox = hand.priced.find((p: any) => p.item === 'Corrugated box')
+    expect([box.price, box.quantity, box.amount, box.given]).toEqual([handBox.price, String(handBox.quantity), handBox.amount, [118]])
+    expect(answered.read.notes.at(-1)).toBe('Row 118, Corrugated box, cost 1,999.80, as the person gave it (the file left its amount blank): the lines now come to 12,701,878.79')
   })
 })

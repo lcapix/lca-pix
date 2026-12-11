@@ -626,8 +626,10 @@ export function readBillLog(t: Table, roles: Roles, file: string): Read {
  * Doc 14 item 3: a purchases ledger, read only (D-8): one line a supplier bill line, with who it was bought from, the
  * account and item, the quantity, unit and rate when the line gives them, and its amount. Totals by account and by
  * item (an item's quantity in its unit, when its lines all give the same unit). A total row is checked against the
- * lines, never a line; a line whose quantity x rate is not its amount is flagged, never changed. Nothing is posted from
- * it: the profit and loss counts these dollars (Pools place them), so posting it would count them twice.
+ * lines, never a line; a line whose quantity x rate is not its amount is flagged, never changed. A line with a quantity
+ * and no amount is kept and asked once (what did it cost, or was it free): until it is answered it is in no dollar total
+ * and no price, and nothing is made up for it (a rate on its row is shown as the proposal, never taken). Nothing is
+ * posted from it: the profit and loss counts these dollars (Pools place them), so posting it would count them twice.
  */
 export function readPurchases(t: Table, roles: Roles, file: string): Read {
   const out = empty()
@@ -642,24 +644,29 @@ export function readPurchases(t: Table, roles: Roles, file: string): Read {
   const bills = new Set<string>(), vendors = new Set<string>()
   const stated: Array<{ amount: number; row: number }> = []
   const offRate: string[] = [], undated: string[] = [], bare: string[] = []
+  const unpriced: Array<{ ref: string; row: number; name: string; qty: number; unit: string; rate: number | null }> = []
   let from = '', to = ''
   for (const r of t.rows) {
     const amount = c.amount ? toNumber(r.cells[c.amount]) : null
-    if (amount === null) continue
+    const qty = c.qty ? toNumber(r.cells[c.qty]) : null, rate = c.rate ? toNumber(r.cells[c.rate]) : null
     const vendor = text(c.vendor, r), item = text(c.item, r), acct = text(c.acct, r), num = text(c.num, r)
+    // R6.14 item 5: a row with no amount is a line when it names what was bought and gives a quantity (kept and asked
+    // below); with neither it is a heading or a blank row.
+    const named = !!(vendor || item || acct || text(c.desc, r))
+    if (amount === null && (qty === null || !named)) continue
     // A total row says so in one of the naming columns (never the description: "Total station rental" is a line).
-    if ([vendor, item, acct, num, text(c.date, r)].some((v) => /^(grand )?total\b/i.test(v))) { stated.push({ amount, row: r.row }); continue }
+    if ([vendor, item, acct, num, text(c.date, r)].some((v) => /^(grand )?total\b/i.test(v))) { if (amount !== null) stated.push({ amount, row: r.row }); continue }
     const ref = `${file} row ${r.row}`
-    if (!vendor && !item && !acct) bare.push(ref)
+    if (!vendor && !item && !acct && amount !== null) bare.push(ref)
     const d = c.date ? day(text(c.date, r)) : null
     if (c.date && !d) undated.push(ref)
     if (d && (!from || d < from)) from = d
     if (d && (!to || d > to)) to = d
-    const qty = c.qty ? toNumber(r.cells[c.qty]) : null, rate = c.rate ? toNumber(r.cells[c.rate]) : null
     const unit = text(c.unit, r)
-    if (qty !== null && rate !== null && Math.abs(cents(qty * rate) - amount) > 0.005) offRate.push(`${ref}: ${qty} x ${rate} is ${cents(qty * rate).toFixed(2)}, the line says ${amount.toFixed(2)}`)
-    total += amount
-    if (acct) byAccount.set(acct, (byAccount.get(acct) ?? 0) + amount)
+    if (amount === null) unpriced.push({ ref, row: r.row, name: item || text(c.desc, r) || vendor || `account ${acct}`, qty: qty!, unit, rate })
+    if (amount !== null && qty !== null && rate !== null && Math.abs(cents(qty * rate) - amount) > 0.005) offRate.push(`${ref}: ${qty} x ${rate} is ${cents(qty * rate).toFixed(2)}, the line says ${amount.toFixed(2)}`)
+    if (amount !== null) total += amount
+    if (acct && amount !== null) byAccount.set(acct, (byAccount.get(acct) ?? 0) + amount)
     if (item) {
       const it = byItem.get(item) ?? { qty: 0, units: new Set<string>(), unstated: 0 }
       if (qty !== null) { it.qty += qty; if (unit) it.units.add(unit) } else it.unstated++
@@ -670,11 +677,23 @@ export function readPurchases(t: Table, roles: Roles, file: string): Read {
     out.lines.push({ ref, fields: {
       ...(d ? { date: d } : {}), ...(num ? { bill_number: num } : {}), ...(vendor ? { vendor } : {}), ...(acct ? { account: acct } : {}),
       ...(text(c.acctName, r) ? { account_name: text(c.acctName, r) } : {}), ...(item ? { item } : {}), ...(text(c.desc, r) ? { description: text(c.desc, r) } : {}),
-      ...(qty !== null ? { quantity: qty } : {}), ...(unit ? { unit } : {}), ...(rate !== null ? { unit_price: rate } : {}), amount,
+      ...(qty !== null ? { quantity: qty } : {}), ...(unit ? { unit } : {}), ...(rate !== null ? { unit_price: rate } : {}), ...(amount !== null ? { amount } : {}),
     } })
   }
   out.totals.amount = cents(total)
   for (const [a, v] of [...byAccount].sort()) out.totals[`account:${a}`] = cents(v)
+  // R6.14 item 5: each line with a quantity and no amount, asked once (its code names the row, item and quantity, so a
+  // later file of this layout is never answered from it). The rate on its row, when there is one, is the proposal.
+  for (const u of unpriced) {
+    const bought = `${u.qty.toLocaleString('en-US', { maximumFractionDigits: 6 })}${u.unit ? ` ${u.unit}` : ''}`
+    const byRate = u.rate !== null ? cents(u.qty * u.rate) : null
+    out.questions.push({
+      code: codeFor('amount', `row ${u.row} ${u.name} ${bought}`),
+      text: `Row ${u.row}, ${u.name}, ${bought}, has no amount. What did it cost, or was it free?${byRate !== null ? ` Its rate, ${u.rate}, gives ${said2(byRate)}.` : ''}`,
+      covers: [u.ref], proposed: byRate !== null ? byRate.toFixed(2) : '',
+      reason: `the amount cell on ${u.ref} is blank; the line is kept, and until it is answered it is in no dollar total and no price (a cost is never guessed)`,
+    })
+  }
   const mixed: string[] = []
   for (const [name, it] of byItem) {
     if (it.units.size === 1 && !it.unstated) out.totals[`${[...it.units][0]}:${name}`] = Math.round(it.qty * 1000) / 1000
@@ -693,7 +712,8 @@ export function readPurchases(t: Table, roles: Roles, file: string): Read {
   if (bills.size) out.values.bills = bills.size
   if (vendors.size) out.values.vendors = vendors.size
   if (byAccount.size) out.values.accounts = byAccount.size
-  out.notes = [`Read only: ${out.lines.length} purchase lines${byAccount.size ? ` in ${byAccount.size} account${byAccount.size === 1 ? '' : 's'}` : ''}, ${out.totals.amount.toFixed(2)} in all. Nothing is posted from it: the profit and loss counts these dollars, so posting would count them twice.`]
+  const noAmount = unpriced.length ? ` (${unpriced.length === 1 ? `row ${unpriced[0].row} gives no amount and is` : `${unpriced.length} lines give no amount and are`} in no total until ${unpriced.length === 1 ? 'it is' : 'each is'} given)` : ''
+  out.notes = [`Read only: ${out.lines.length} purchase lines${byAccount.size ? ` in ${byAccount.size} account${byAccount.size === 1 ? '' : 's'}` : ''}, ${out.totals.amount.toFixed(2)} in all${noAmount}. Nothing is posted from it: the profit and loss counts these dollars, so posting would count them twice.`]
   return out
 }
 
