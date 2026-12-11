@@ -22,6 +22,8 @@ export default defineConfig({
       'tests/journeys/**',
       ...legacy],
     testTimeout: 10000,
+    // @ts-expect-error Vitest 4's types no longer list this key (the file's other keys, read with the legacy list, now
+    // get the strict check); the key is kept exactly as it was before doc 17.
     environmentMatchGlobs: [
       ['tests/components/**', 'jsdom'],
       ['tests/app/**', 'jsdom'],
