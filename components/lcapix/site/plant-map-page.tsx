@@ -262,7 +262,7 @@ function WasteStreams({ mayShape, onState }: { mayShape: boolean; onState: (out:
         const o = other[s.key] ?? { placeId: s.proposal?.placeId ?? s.choices[0]?.placeId ?? '', basis: s.proposal?.basis ?? 'hour' }
         const set = (c: Partial<typeof o>) => setOther((all) => ({ ...all, [s.key]: { ...o, ...c } }))
         return [
-          <span key="n" title={s.description}>{s.key}: {s.name}</span>,
+          <span key="n" title={s.description}>{s.label}</span>,
           s.kg ? kg(s.kg) : s.shipped,
           s.placed.length
             ? s.placed.map((p) => `${p.place}, by the ${p.basis}`).join('; ')
