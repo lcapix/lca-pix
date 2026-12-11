@@ -35,6 +35,7 @@ import { transferAccounts } from '@/lib/costing/runs'
 import { versionOn } from '@/lib/costing/rate-cards'
 import { listPurchaseOrders } from '@/lib/projects/initiatives'
 import { listObligations, schedule } from '@/lib/projects/obligations'
+import { BOOKS_ONLY } from '@/lib/costing/list-rows'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -206,7 +207,8 @@ export async function forecast(conn: Conn, orgId: number, q: z.infer<typeof Fore
     conn,
     `SELECT a.asset_id, a.cost_center_id, c.facility_id, a.expense_account_id, a.cost, a.salvage, a.life_months, a.placed_in_service::text AS pis, a.disposed_on::text AS disposed_on
        FROM assets a JOIN cost_centers c ON c.cost_center_id = a.cost_center_id AND c.org_id = a.org_id
-      WHERE a.org_id = ? AND a.method = 'straight_line' AND a.status = 'in_service' AND (?::integer IS NULL OR c.facility_id = ?::integer)`,
+      WHERE a.org_id = ? AND a.method = 'straight_line' AND a.status = 'in_service' AND (?::integer IS NULL OR c.facility_id = ?::integer)
+        AND ${BOOKS_ONLY('a')}`,
     [orgId, fac, fac],
   )
   for (const a of assets) {

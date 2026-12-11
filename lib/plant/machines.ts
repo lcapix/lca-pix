@@ -1,8 +1,11 @@
 /**
  * Plan item 2 (2026-12-10): machines inside their places, from the plant's fixed-asset list (R5a's asset_list spend file).
- * No new table: a machine is one line of the list. Its depreciation for the year is the line's amount, placed at a place's
- * pool (pool_lines) as any spend line is; its place, maintenance plan and energy are read from the same line (Location,
- * rated kW, load factor, its share of the place's hours, the plan and the plan's cost a year).
+ * A machine is one row of `assets`, written when its list is confirmed (lib/plant/asset-rows.ts): its name, the place it
+ * sits at, its basis, the day placed in service and its MACRS class, and from them its Pub 946 schedule. Its depreciation
+ * for the year is what the list states for it (the line's amount, tied to the accounts), placed at a place's pool
+ * (pool_lines) as any spend line is. Rated kW, load factor, its share of the place's hours and the maintenance plan have no
+ * column yet and are read from the list's line. A line with no row (a class the register does not keep, or no place yet)
+ * is read from the file as before, and says why.
  *
  * The rules:
  *  - The reporting year uses the accounts: the list's depreciation (it ties to the accounts' depreciation line) and the
@@ -22,6 +25,7 @@ import type { Item } from '@/lib/model/types'
 import { PlaceError, setDriver } from './edit'
 import { serviceOfItem } from './loads'
 import { toTable } from '@/lib/intake/table'
+import { BOOK_LIFE, ensureListAssets, listRows, listTag, rowOfLine, rowSchedule, type ListRow } from './asset-rows'
 
 type Conn = PoolConnection
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -76,6 +80,13 @@ export function scheduleOf(basis: Decimal.Value, inServiceYear: number, rates: s
 // ── the machines, from the asset list's lines ────────────────────────────────────────────────────────────────────────
 
 export interface Machine {
+  /** Its row of `assets` when it has one (read from it), or why it is read from the list's file. */
+  from: 'row' | 'file'
+  assetId: number | null
+  tag: string | null
+  held: string | null
+  /** The book life the row says, an assumption the list does not state. */
+  bookLife: string | null
   documentId: number
   file: string
   simulated: boolean
@@ -136,9 +147,15 @@ export function locationPlace(location: string | null, places: PlaceForPool[]): 
 
 interface PoolRowLite { documentId: number; ref: string; placed: Placement; placeId: string | null; place: string | null; amount: string }
 
-/** Every machine on the company's asset lists, where it sits, its schedule, plan and energy. */
-export function machinesOf(files: Array<{ documentId: number; name: string; simulated: boolean; lines: Array<{ ref: string; fields: Record<string, any> }> }>, rows: PoolRowLite[], places: PlaceForPool[], year: number | null): Machine[] {
+/**
+ * Every machine on the company's asset lists, where it sits, its schedule, plan and energy. With `stored` (the rows of
+ * `assets` the lists made), a line that has a row is read from it: its name, place, basis, day placed in service, class and
+ * schedule; the line gives only what has no column (the year's stated depreciation, power, plan). A line with no row is
+ * read from the file and says why it has none.
+ */
+export function machinesOf(files: Array<{ documentId: number; name: string; simulated: boolean; lines: Array<{ ref: string; fields: Record<string, any> }> }>, rows: PoolRowLite[], places: PlaceForPool[], year: number | null, stored?: Map<string, ListRow>): Machine[] {
   const out: Machine[] = []
+  const siteId = places.find((p) => p.kind === 'site')?.id ?? null
   for (const f of files) {
     for (const l of f.lines) {
       const fl = l.fields
@@ -146,6 +163,33 @@ export function machinesOf(files: Array<{ documentId: number; name: string; simu
       const ref = name
       const mine = rows.filter((r) => r.documentId === f.documentId && r.ref === ref)
       const location = text(fl.place)
+      const tag = listTag(f.documentId, l.ref)
+      const row = tag ? stored?.get(tag) : undefined
+      const kw = num(fl.power_kw), lf = num(fl.load_factor), share = num(fl.hours_share)
+      const energy = {
+        plan: text(fl.maintenance_plan), planPerYear: num(fl.maintenance_year)?.toFixed(2) ?? null,
+        kw: kw?.toFixed() ?? null, loadFactor: lf?.toFixed() ?? null, share: share?.toFixed() ?? null,
+        kwhPerHour: kw && lf && share ? kw.times(lf).times(share).toDecimalPlaces(6, Decimal.ROUND_HALF_UP).toFixed() : null,
+      }
+      const stated = fl.depreciation == null ? null : D(fl.depreciation)
+      if (row) {
+        const years = Number(row.macrsClass.slice(0, 1))
+        const schedule = rowSchedule(row)
+        const tableYear = year != null ? D(schedule.find((s) => s.year === year)?.amount ?? 0) : null
+        out.push({
+          from: 'row', assetId: row.assetId, tag: row.tag, held: null, bookLife: BOOK_LIFE(years, text(fl.method), text(fl.convention)),
+          documentId: f.documentId, file: f.name, simulated: f.simulated, ref, name: row.name, location,
+          where: mine.length ? 'placed' : 'proposed', placed: row.placeId ? 'place' : 'rest', placeId: row.placeId,
+          place: row.placeId ? places.find((p) => p.id === row.placeId)?.name ?? null : null,
+          basis: row.basis, inService: row.placedInService, recovery: String(years), method: '200DB', convention: 'HY',
+          depreciation: stated ? stated.toFixed(2) : null,
+          schedule, table: `Table A-1, ${years}-year`, scheduleWhy: null,
+          matchesTable: stated && tableYear ? stated.minus(tableYear).abs().lte('0.01') : null,
+          ...energy,
+        })
+        continue
+      }
+      const why = stored ? rowOfLine(f.documentId, l, rows, places, siteId) : null
       const named = locationPlace(location, places)
       const where: Machine['where'] = mine.length ? 'placed' : named ? 'proposed' : 'none'
       const at = mine.find((r) => r.placed === 'place') ?? mine[0]
@@ -155,10 +199,10 @@ export function machinesOf(files: Array<{ documentId: number; name: string; simu
       const inServiceYear = yearOf(fl.placed)
       const t = tableOf(text(fl.recovery), text(fl.method), text(fl.convention))
       const schedule = 'rates' in t && inServiceYear != null ? scheduleOf(basis, inServiceYear, t.rates) : null
-      const dep = fl.depreciation == null ? null : D(fl.depreciation)
+      const dep = stated
       const tableYear = schedule && year != null ? D(schedule.find((s) => s.year === year)?.amount ?? 0) : null
-      const kw = num(fl.power_kw), lf = num(fl.load_factor), share = num(fl.hours_share)
       out.push({
+        from: 'file', assetId: null, tag, held: why ? ('why' in why ? why.why : 'no row yet: confirm the list on Records again') : null, bookLife: null,
         documentId: f.documentId, file: f.name, simulated: f.simulated, ref, name, location, where, placed, placeId,
         place: placeId ? places.find((p) => p.id === placeId)?.name ?? null : null,
         basis: basis.toFixed(2), inService: text(fl.placed), recovery: text(fl.recovery), method: text(fl.method), convention: text(fl.convention),
@@ -166,9 +210,7 @@ export function machinesOf(files: Array<{ documentId: number; name: string; simu
         schedule, table: 'rates' in t ? t.table : null,
         scheduleWhy: 'why' in t ? t.why : inServiceYear == null ? `no year placed in service read (${fl.placed ?? 'none given'})` : null,
         matchesTable: dep && tableYear ? dep.minus(tableYear).abs().lte('0.01') : null,
-        plan: text(fl.maintenance_plan), planPerYear: num(fl.maintenance_year)?.toFixed(2) ?? null,
-        kw: kw?.toFixed() ?? null, loadFactor: lf?.toFixed() ?? null, share: share?.toFixed() ?? null,
-        kwhPerHour: kw && lf && share ? kw.times(lf).times(share).toDecimalPlaces(6, Decimal.ROUND_HALF_UP).toFixed() : null,
+        ...energy,
       })
     }
   }
@@ -267,7 +309,7 @@ export function extraColumns(buf: Buffer, name: string): Map<string, Record<stri
   }
   return out
 }
-async function withExtras(conn: Conn, orgId: number, f: { documentId: number; name: string; lines: Array<{ ref: string; fields: Record<string, any> }> }) {
+export async function withExtras(conn: Conn, orgId: number, f: { documentId: number; name: string; lines: Array<{ ref: string; fields: Record<string, any> }> }) {
   const want = f.lines.some((l) => EXTRA.some(([k]) => l.fields[k] == null))
   if (!want) return f.lines
   const key = `${orgId}:${f.documentId}`
@@ -288,7 +330,7 @@ export async function addAssetColumns(conn: Conn, orgId: number, ws: Workspace):
   }
 }
 
-async function poolRowsLite(conn: Conn, orgId: number): Promise<Array<PoolRowLite & { name: string }>> {
+export async function poolRowsLite(conn: Conn, orgId: number): Promise<Array<PoolRowLite & { name: string }>> {
   return (await q(
     conn,
     `SELECT l.document_id, l.line_ref, l.line_name, l.amount::text AS amount, l.placed, l.cost_center_id, c.center_name
@@ -298,7 +340,7 @@ async function poolRowsLite(conn: Conn, orgId: number): Promise<Array<PoolRowLit
   )).map((r) => ({ documentId: Number(r.document_id), ref: String(r.line_ref), name: String(r.line_name), amount: String(r.amount), placed: r.placed as Placement, placeId: r.cost_center_id == null ? null : String(r.cost_center_id), place: r.center_name ?? null }))
 }
 
-async function placesLite(conn: Conn, orgId: number): Promise<PlaceForPool[]> {
+export async function placesLite(conn: Conn, orgId: number): Promise<PlaceForPool[]> {
   return (await q(conn, `SELECT cost_center_id, center_name, place_kind FROM cost_centers WHERE org_id = ? AND is_active ORDER BY cost_center_id`, [orgId]))
     .map((r) => ({ id: String(r.cost_center_id), name: String(r.center_name), kind: String(r.place_kind), machine: false }))
 }
@@ -332,10 +374,13 @@ export async function machinesState(conn: Conn, orgId: number, ws: Workspace, pl
   const { assets: read, accounts } = await spendLinesOf(conn, orgId, ws)
   if (!read.length) return null
   const assets = await Promise.all(read.map(async (f) => ({ ...f, lines: await withExtras(conn, orgId, f) })))
+  // Lists confirmed before rows were kept get theirs on first read (asset-rows.ts); then every machine reads its row.
+  await ensureListAssets(conn, orgId, ws)
+  const stored = await listRows(conn, orgId)
   const all = places ?? await placesLite(conn, orgId)
   const rows = await poolRowsLite(conn, orgId)
   const year = ws.period?.year ?? null
-  const machines = machinesOf(assets, rows, all, year)
+  const machines = machinesOf(assets, rows, all, year, stored)
   const listTotal = assets.reduce((a, f) => a.plus(f.lines.reduce((b, l) => b.plus(l.fields.depreciation ?? 0), D(0))), D(0))
   // The accounts' depreciation lines the list splits: placed as split in another file, or proposed so (not placed yet).
   const depLines = accounts.flatMap((f) => f.lines.filter((l) => isDepreciation(String(l.fields.name ?? ''))).map((l) => ({ f, l })))

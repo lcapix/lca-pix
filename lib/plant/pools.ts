@@ -16,6 +16,7 @@ import type { Workspace, WsFile } from '@/lib/workspace/types'
 import { fileState } from '@/lib/workspace/files'
 import { POOL_RATE, PlaceError, setDriver } from './edit'
 import { isMachineRepairs, locationPlace, machinesOf, repairsSplit } from './machines'
+import { listTag, type ListRow } from './asset-rows'
 
 type Conn = PoolConnection
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -138,14 +139,25 @@ export async function poolRows(conn: Conn, orgId: number) {
   }))
 }
 
-/** The spend files read into the workspace (their lines loaded), each line with what is placed and what is proposed. */
-export function spendFiles(ws: Workspace, rows: Awaited<ReturnType<typeof poolRows>>, places: PlaceForPool[]): SpendFile[] {
+/**
+ * The spend files read into the workspace (their lines loaded), each line with what is placed and what is proposed. With
+ * `stored` (the asset lists' rows of `assets`), a machine's line is proposed at the place its row says.
+ */
+export function spendFiles(ws: Workspace, rows: Awaited<ReturnType<typeof poolRows>>, places: PlaceForPool[], stored?: Map<string, ListRow>): SpendFile[] {
   const files = ws.files.filter((f) => (SPEND_KINDS as readonly string[]).includes(String(f.result.kind.value)) && fileState(f) === 'stated')
   const payroll = files.find((f) => f.result.kind.value === 'payroll_summary')?.name ?? null
   const assets = files.find((f) => f.result.kind.value === 'asset_list')?.name ?? null
   // Plan item 2: the machines on the asset lists, where they sit (placed, or as their Location names), and their plans.
   const assetFiles = files.filter((f) => f.result.kind.value === 'asset_list').map((f) => ({ documentId: Number(f.id.replace(/^d/, '')), name: f.name, simulated: f.result.read.values.simulated === 'yes', lines: f.result.read.lines as Array<{ ref: string; fields: Record<string, any> }> }))
-  const machines = assetFiles.length ? machinesOf(assetFiles, rows, places, null) : []
+  const machines = assetFiles.length ? machinesOf(assetFiles, rows, places, null, stored) : []
+  // Plan item 2: a machine's line goes where its row of `assets` says it sits.
+  const rowProposal = (documentId: number, ref: string): Proposal | null => {
+    const r = stored?.get(listTag(documentId, ref) ?? '')
+    if (!r) return null
+    const at = r.placeId ? places.find((p) => p.id === r.placeId)?.name : null
+    return r.placeId ? { placed: 'place', placeId: r.placeId, reason: `its row in the asset register puts it at ${at ?? 'its place'}` }
+      : { placed: 'rest', placeId: null, reason: "its row in the asset register puts it at the site as a whole: the site's rest" }
+  }
   return files.map((f) => {
     const documentId = Number(f.id.replace(/^d/, ''))
     const kind = String(f.result.kind.value)
@@ -158,6 +170,7 @@ export function spendFiles(ws: Workspace, rows: Awaited<ReturnType<typeof poolRo
         hours: fl.hours == null ? null : String(fl.hours), periodStart: fl.period_start == null ? null : String(fl.period_start), periodEnd: fl.period_end == null ? null : String(fl.period_end),
         rows: mine.filter((r) => r.ref === ref).map(({ id, amount, placed, placeId, place, note, at }) => ({ id, amount, placed, placeId, place, note, at })),
         proposal: (kind === 'spend_by_account' && isMachineRepairs(lineName(fl)) && repairsProposal(D(fl.amount ?? 0), machines, places, assets))
+          || (kind === 'asset_list' && rowProposal(documentId, l.ref))
           || propose(kind, fl, places, kind === 'payroll_summary' ? null : payroll, kind === 'spend_by_account' ? assets : null),
       }
     })

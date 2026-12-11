@@ -13,6 +13,7 @@ import {
 } from './pools'
 import { PlaceError } from './edit'
 import { addAssetColumns, machinesState } from './machines'
+import { ensureListAssets, listRows, syncListAssets } from './asset-rows'
 import { restKeys, setRestKey, DEFAULT_KEYS } from '@/lib/workspace/shares'
 
 type Conn = PoolConnection
@@ -34,7 +35,9 @@ export async function poolsState(conn: Conn, orgId: number) {
   const { ws } = await loadWorkspace(conn, orgId, { lines: { kinds: [...SPEND_KINDS] } })
   const places = await placesForPools(conn, orgId, ws)
   await addAssetColumns(conn, orgId, ws)
-  const files = spendFiles(ws, await poolRows(conn, orgId), places)
+  // Plan item 2: the machines are read from their rows of `assets` (a list confirmed before rows were kept gets them now).
+  await ensureListAssets(conn, orgId, ws)
+  const files = spendFiles(ws, await poolRows(conn, orgId), places, await listRows(conn, orgId))
   const caps = await capacities(conn, orgId)
   const proposals: CapacityProposal[] = []
   for (const f of files.filter((x) => x.kind === 'payroll_summary')) {
@@ -68,8 +71,16 @@ async function fileOf(conn: Conn, orgId: number, documentId: number): Promise<Sp
 /** Place one line (whole, or split between places) and work the changed places' rates again. */
 export async function placeSpendLine(conn: Conn, orgId: number, userId: number, documentId: number, ref: unknown, parts: unknown): Promise<void> {
   if (!Array.isArray(parts)) throw new PlaceError('Say where the line goes')
-  const changed = await placeLine(conn, orgId, userId, await fileOf(conn, orgId, documentId), String(ref ?? ''), parts)
+  const f = await fileOf(conn, orgId, documentId)
+  const changed = await placeLine(conn, orgId, userId, f, String(ref ?? ''), parts)
   for (const id of changed) await refreshPoolRate(conn, orgId, userId, id)
+  if (f.kind === 'asset_list') await followPlaces(conn, orgId, userId)
+}
+
+/** Plan item 2: a machine's row of `assets` moves with its line on Pools (the row says where it sits). */
+async function followPlaces(conn: Conn, orgId: number, userId: number): Promise<void> {
+  const { ws } = await loadWorkspace(conn, orgId, { lines: { kinds: ['asset_list'] } })
+  await syncListAssets(conn, orgId, userId, ws)
 }
 
 /** Every line of a file not placed yet goes where its proposal says (a person's one click for the file). */
@@ -88,6 +99,7 @@ export async function confirmProposals(conn: Conn, orgId: number, userId: number
     n++
   }
   for (const id of changed) await refreshPoolRate(conn, orgId, userId, id)
+  if (f.kind === 'asset_list' && n) await followPlaces(conn, orgId, userId)
   return n
 }
 

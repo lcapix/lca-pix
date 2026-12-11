@@ -7,6 +7,10 @@
  * its Location names; the P&L's depreciation split in the asset list; its machinery repairs split by the machines'
  * maintenance plans) and the practical capacities, and takes Machining's power from its machines. Every figure is read
  * back through the functions the map's route calls, the products' API and the forecast's.
+ *
+ * Since 2026-12-10 (Shreya: "yes store machines in assets") each machine is a row of `assets`, written by the list's
+ * confirm; the map, Pools, the rates and the forecast read it from there, and the books leave it out (they are kept
+ * elsewhere: the P&L holds the year's depreciation).
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -15,8 +19,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { company, query, request } from './support'
 import { withBooks } from '@/lib/ledger/books'
 import { mapState } from '@/lib/agent/plant-map'
-import { confirmProposals, poolsState, setPlaceCapacity } from '@/lib/plant/pools-state'
+import { confirmProposals, placeSpendLine, poolsState, setPlaceCapacity } from '@/lib/plant/pools-state'
 import { setMachinePower } from '@/lib/plant/machines'
+import { BOOKS_ONLY, listRows, rowSchedule, syncListAssets } from '@/lib/plant/asset-rows'
+import { forecast as booksForecast } from '@/lib/forecast/project'
+import { runDepreciation } from '@/lib/costing/assets'
 import { loadWorkspace } from '@/lib/workspace/sql'
 import { buildCC0015, call, CORPUS, ok, onMap, P1, P2 } from './cc0015'
 
@@ -42,10 +49,12 @@ const HAND = {
   // UMC-1: placed 1 July 2023, basis $242,075.11 (FA527022F0055's $221,404.04 moved from 2022 to 2023 by WPU1141),
   // 14.29% in 2023, 12.49% in 2026; one HFO PM inspection a year $2,795; 22.4 kW x 0.66 x 1/22 = 0.672 kWh an hour of Machining's work.
   umc1: { name: 'UMC-1 Haas UMC-750 5-axis machining centre', dep: '34592.53', plan: '2795.00', kwh: '0.672', in2026: '30235.18' },
+  // Since 2026-12-10 each machine's schedule is its row's (macrs(): the last year takes what rounding left), so a machine
+  // in its last year moves by a cent or two from the per-year rounding before (2019's machines in 2026, 2020's in 2027).
   forecast: {
-    2026: { dep: '221551.50', maint: '42290.00', rate: '51.81794910', asm: '45.29238415', rates: '2322047.87', overhead: '6352711.27' },
-    2027: { dep: '166518.39', maint: '42290.00', rate: '50.61364444', asm: '45.25814852', rates: '2299040.59', overhead: '6351428.71' },
-    2030: { dep: '28349.25', maint: '42290.00', rate: '47.59005121', asm: '45.15619626', rates: '2240790.90', overhead: '6034091.66' },
+    2026: { dep: '221551.50', maint: '42290.00', rate: '51.81794910', asm: '45.29238389', rates: '2322047.86', overhead: '6352711.29' },
+    2027: { dep: '166518.37', maint: '42290.00', rate: '50.61364400', asm: '45.25814827', rates: '2299040.57', overhead: '6351428.71' },
+    2030: { dep: '28349.25', maint: '42290.00', rate: '47.59005121', asm: '45.15619626', rates: '2240790.90', overhead: '6034091.67' },
   } as Record<number, { dep: string; maint: string; rate: string; asm: string; rates: string; overhead: string }>,
 }
 
@@ -66,9 +75,37 @@ describe('Plan item 2 gate: machines inside their places on CC0015', () => {
       expect([read.kind.value, read.read.values.simulated], `${name} ${JSON.stringify(read.read.values)}`).toEqual([name === PL ? 'spend_by_account' : name === PAY ? 'payroll_summary' : 'asset_list', 'yes'])
     }
 
+    // 1b. The confirm wrote the list's 44 lines to `assets` (nothing has read the map yet): each at the place its Location
+    //     names, its 2023 deduction by Pub 946 tying to the P&L's 6200 to the cent, and nothing posted.
+    const assetDoc = Number(files.find((x) => x.name.startsWith(ASSETS)).id.replace(/^d/, ''))
+    const ROWS = `SELECT a.asset_id, a.tag, a.asset_name, c.center_name, c.place_kind, a.cost::text AS cost, a.salvage::text AS salvage, a.method, a.life_months,
+                         a.macrs_class, a.placed_in_service::text AS pis, a.acquired_on::text AS acq
+                    FROM assets a JOIN cost_centers c ON c.cost_center_id = a.cost_center_id AND c.org_id = a.org_id WHERE a.org_id = ? ORDER BY a.asset_id`
+    const listed = await query(ctx, ROWS, [ctx.orgId])
+    expect(listed).toHaveLength(44)
+    expect(listed.every((r) => r.tag.startsWith(`list:d${assetDoc}:r`))).toBe(true)
+    const at0 = (w: string) => listed.filter((r) => (r.place_kind === 'site' ? 'rest' : r.center_name) === w).length
+    expect([at0('Machining'), at0('Assembly and test'), at0('rest')]).toEqual([25, 16, 3])
+    const u = listed.find((r) => r.asset_name === HAND.umc1.name)
+    expect([u.tag, u.cost, u.salvage, u.method, u.life_months, u.macrs_class, u.pis, u.acq])
+      .toEqual([`list:d${assetDoc}:r4`, '242075.11', '0.00', 'straight_line', 84, '7-year', '2023-07-01', '2023-07-01'])
+    const tie = async () => [...(await withBooks(ctx.userId, ctx.orgId, (conn) => listRows(conn, ctx.orgId))).values()]
+      .reduce((a, r) => a.plus(rowSchedule(r).find((x) => x.year === 2023)?.amount ?? 0), new Decimal(0)).toFixed(2)
+    expect(await tie()).toBe(HAND.tie)
+    const nothingPosted = async () => (await query(ctx, `SELECT (SELECT count(*)::int FROM asset_depreciation WHERE org_id = ?) AS dep, (SELECT count(*)::int FROM journal_entries WHERE org_id = ?) AS entries`, [ctx.orgId, ctx.orgId]))[0]
+    const posted0 = await nothingPosted()
+    expect(posted0.dep).toBe(0)
+    // Confirmed again (twice): the same 44 rows, updated in place, never added twice.
+    for (let i = 0; i < 2; i++) await withBooks(ctx.userId, ctx.orgId, async (conn) => { const { ws } = await loadWorkspace(conn, ctx.orgId, { lines: { kinds: ['asset_list'] } }); return syncListAssets(conn, ctx.orgId, ctx.userId, ws) })
+    expect((await query(ctx, ROWS, [ctx.orgId])).map((r) => r.asset_id)).toEqual(listed.map((r) => r.asset_id))
+    // A list confirmed before rows were kept: its rows come on the first read (here, the Pools panel).
+    await query(ctx, `DELETE FROM assets WHERE org_id = ?`, [ctx.orgId])
+
     // 2. Pools: each machine proposed to the place its Location names; the P&L's depreciation to the asset list; its
     //    machinery repairs split by the machines' plans (only Machining's machines have a priced plan: all of it there).
     const before = await withBooks(ctx.userId, ctx.orgId, (conn) => poolsState(conn, ctx.orgId))
+    expect((await query(ctx, ROWS, [ctx.orgId])).map((r) => [r.tag, r.cost, r.center_name])).toEqual(listed.map((r) => [r.tag, r.cost, r.center_name]))
+    expect(await tie()).toBe(HAND.tie)
     const pl = before.files.find((f) => f.name.startsWith(PL))!
     const pay = before.files.find((f) => f.name.startsWith(PAY))!
     const assets = before.files.find((f) => f.name.startsWith(ASSETS))!
@@ -77,6 +114,7 @@ describe('Plan item 2 gate: machines inside their places on CC0015', () => {
     const proposedAt = (l: any) => (l.proposal.placed === 'place' ? placeName(l.proposal.placeId) : l.proposal.placed)
     const byWhere = (w: string) => assets.lines.filter((l) => proposedAt(l) === w).length
     expect([byWhere('Machining'), byWhere('Assembly and test'), byWhere('rest')]).toEqual([25, 16, 3])
+    expect(assets.lines.find((l) => l.name === HAND.umc1.name)!.proposal.reason).toBe('its row in the asset register puts it at Machining')
     const dep = pl.lines.find((l) => l.name === 'Depreciation')!
     expect([dep.proposal.placed, dep.proposal.reason]).toEqual(['file', expect.stringContaining(ASSETS)])
     const rep = pl.lines.find((l) => l.name === 'Repairs, machinery')!
@@ -92,6 +130,13 @@ describe('Plan item 2 gate: machines inside their places on CC0015', () => {
     const after = await withBooks(ctx.userId, ctx.orgId, (conn) => poolsState(conn, ctx.orgId))
     for (const f of after.files) expect([f.notPlaced, new Decimal(f.placed).plus(f.notPlaced).toFixed(2)], f.name).toEqual(['0.00', new Decimal(f.total).toFixed(2)])
 
+    // 3b. A machine's row moves with its line on Pools, and back.
+    const rowAt = async () => (await query(ctx, `SELECT c.center_name FROM assets a JOIN cost_centers c ON c.cost_center_id = a.cost_center_id AND c.org_id = a.org_id WHERE a.org_id = ? AND a.asset_name = ?`, [ctx.orgId, HAND.umc1.name])).map((r) => r.center_name)
+    for (const [to, name] of [[ids.asm, 'Assembly and test'], [ids.mach, 'Machining']] as const) {
+      await onMap(ctx, (conn) => placeSpendLine(conn, ctx.orgId, ctx.userId, assets.documentId, HAND.umc1.name, [{ amount: HAND.umc1.dep, placed: 'place', placeId: String(to) }]))
+      expect(await rowAt()).toEqual([name])
+    }
+
     // 4. A named machine: its depreciation is a line of its place's pool; its plan and its power are on the map.
     const umcLine = await query(ctx, `SELECT l.amount::text AS amount, l.placed, l.cost_center_id FROM pool_lines l WHERE l.org_id = ? AND l.line_ref = ? AND l.ended_at IS NULL`, [ctx.orgId, HAND.umc1.name])
     expect(umcLine.map((r) => [r.amount, r.placed, Number(r.cost_center_id)])).toEqual([[HAND.umc1.dep, 'place', ids.mach]])
@@ -100,6 +145,9 @@ describe('Plan item 2 gate: machines inside their places on CC0015', () => {
     const umc = mach.machines.machines.find((m: any) => m.name === HAND.umc1.name)
     expect([umc.where, umc.depreciation, umc.matchesTable, umc.table, umc.planPerYear, umc.kwhPerHour, umc.schedule.find((s: any) => s.year === 2026).amount])
       .toEqual(['placed', HAND.umc1.dep, true, 'Table A-1, 7-year', HAND.umc1.plan, HAND.umc1.kwh, HAND.umc1.in2026])
+    // Read from its row: the register's book life is the assumption the list does not state.
+    expect([umc.from, typeof umc.assetId, umc.bookLife]).toEqual(['row', 'number', 'Book life 7 years straight line, assumed: the list states only its tax method (MACRS 200DB HY, 7-year)'])
+    expect(plant.places.flatMap((x: any) => x.machines?.machines ?? []).filter((m: any) => m.from !== 'row')).toEqual([])
     expect([mach.machines.machines.length, mach.machines.depreciation, mach.machines.repairs, mach.machines.planPerYear, mach.machines.power.kwhPerHour, mach.machines.powerNow])
       .toEqual([25, HAND.machineDep.Machining, HAND.repairs, HAND.plans, HAND.power, '43.4'])
 
@@ -146,5 +194,14 @@ describe('Plan item 2 gate: machines inside their places on CC0015', () => {
     }
     const named = fc.production.products.find((x: any) => x.id === p1)
     expect(named.rates).toContain(`Machining, Capacity rate, from its pool: $${new Decimal(HAND.rates.Machining).times('0.2').toDecimalPlaces(6).toString()} a piece, after 2023 moved by its machines' plan`)
+
+    // 9. Depreciation lands once. The books are kept elsewhere (the P&L holds the year's), so the books' readers leave the
+    //    rows out: no schedule in the books forecast, nothing for a depreciation run to post, nothing posted at all.
+    expect((await query(ctx, `SELECT count(*)::int AS n FROM assets a WHERE a.org_id = ? AND ${BOOKS_ONLY('a')}`, [ctx.orgId]))[0].n).toBe(0)
+    const books = await withBooks(ctx.userId, ctx.orgId, (conn) => booksForecast(conn, ctx.orgId, { as_of: '2026-12-08' } as any))
+    expect(JSON.stringify(books)).not.toContain("the asset's depreciation schedule")
+    const run = await withBooks(ctx.userId, ctx.orgId, (conn) => runDepreciation(conn, ctx.orgId, { through: '2026-12-31' }))
+    expect([run.entries, run.waiting]).toEqual([[], []])
+    expect(await nothingPosted()).toEqual(posted0)
   })
 })
