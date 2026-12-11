@@ -37,6 +37,18 @@ try {
     await page.waitForTimeout(600)
     await flow.screenshot({ path: path.join(OUT, 'flow-carbon.png') })
   } else steps.push('no site flow on the Plant map')
+  // The tier map under the overview: open, then its first fold shut.
+  const tiers = page.locator('section.pm-work')
+  if (await tiers.count()) {
+    await tiers.scrollIntoViewIfNeeded()
+    await tiers.screenshot({ path: path.join(OUT, 'tier-map.png') })
+    const fold = tiers.locator('button.pm-fold[aria-label^="Fold "]').first()
+    if (await fold.count()) {
+      steps.push(`folded: ${await fold.getAttribute('aria-label')}`)
+      await fold.click(); await page.waitForTimeout(500)
+      await tiers.screenshot({ path: path.join(OUT, 'tier-map-folded.png') })
+    } else steps.push('no fold handle on the tier map')
+  } else steps.push('no tier map on the Plant map')
 } catch (e) {
   steps.push(`stopped: ${String(e?.stack ?? e).slice(0, 1500)}`)
   code = 1
