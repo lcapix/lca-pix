@@ -8,6 +8,7 @@ import { cc0015Hand } from '../lib/hand.mjs'
 import { sameAtShown } from '../lib/figures.mjs'
 import { cell, tableWith } from '../lib/screen.mjs'
 import { pickPlace } from '../setup/cc0015.mjs'
+import { ledgerChecks, purchasesHand, readLedger } from './p2-ledger.mjs'
 
 const D = (s) => new Decimal(String(s).replace(/[$,]/g, ''))
 const money = (t) => [...String(t ?? '').matchAll(/(−|-)?\$(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?/g)].map((m) => `${m[1] ? '-' : ''}${m[2].replace(/,/g, '')}${m[3] ? `.${m[3]}` : ''}`)
@@ -96,5 +97,11 @@ export default async function p2({ page, r }) {
   const partsCheck = words(await page.getByText(/^Parts check:/).first().innerText())
   r.check('Home: the parts check shows the gap and does not spread it', /it is shown, not spread/.test(partsCheck), { screen: partsCheck.slice(0, 200) })
 
-  r.waits('the Site ledger against the purchase records', 'item 1 (the site ledger)')
+  // The site ledger (item 1), before the purchases: R5a's dollars, every materials dollar in Materials. With the
+  // purchases it is P2's last journey (p2-ledger.mjs), once the other checks have read the plant.
+  const L = await readLedger(page)
+  await r.shot(page, 'p2-ledger')
+  ledgerChecks(r, L, purchasesHand(), 'before')
 }
+
+export { purchasesLast as last } from './p2-ledger.mjs'

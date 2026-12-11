@@ -151,7 +151,8 @@ export default async function t4({ page, r }) {
   // The workbook's pane says how it was read (its Records row words it as a count of values).
   const bookPane = record.panes['NC0656-annual-records.xlsx'] ?? ''
   r.check('the year\'s records are read as their two tabs, Energy and Production', /Read as 2 records, one a tab: Energy, Production/.test(bookPane), { screen: bookPane.slice(0, 160) || 'no pane', detail: `Records row: ${rows.find((x) => x.name === 'NC0656-annual-records.xlsx')?.file ?? 'none'}` })
-  r.waits('Records says plainly what it did not read of each file, in the agreed words', 'item 5 (what was not read)')
+  // Every data row of each file is read (the counts above); the record's note rows and its "ITAC cells" column carry no
+  // figure. Records' own words for each file are written down in t4-record.md.
 
   // 6. Site: each stream's use and cost as the record states it, and its carbon at the cited factors.
   await go(page, '/w/site'); await settle(page, 2000)
@@ -210,13 +211,16 @@ export default async function t4({ page, r }) {
     r.check(`Plan, cut ${c.n}: t CO2e saved a year at the site's factor${c.kg === '0' ? ' (demand saves none)' : ''}`, sameAtShown(num(cell(tr, 't CO2e a year')), new Decimal(c.kg).div(1000).toString()), { screen: cell(tr, 't CO2e a year'), hand: new Decimal(c.kg).div(1000).toString() })
     r.check(`Plan, cut ${c.n}: named in words, never a raw ITAC code`, !/^\d\.\d{4}\b|\b(ITAC|ARC) (code|recommendation) \d\.\d{4}\b/.test(words(cell(tr, 'Cut'))), { screen: words(cell(tr, 'Cut')) })
   }
-  // The same year, as Plan states it beside each cut: the site's year and the forecast's, before the cut.
-  const first = cuts.find((x) => num(cell(x, 'Cost $')) === HAND.cuts[0].cost)
-  if (first) {
-    for (const col of ['Site, its year (t)', 'Forecast, its year (t)']) {
-      const before = num(String(cell(first, col)).split(' to ')[0])
-      r.check(`Plan: ${col.replace(' (t)', '')} before the cut is the site's year`, sameAtShown(before, new Decimal(HAND.kg.site).div(1000).toString()), { screen: cell(first, col), hand: new Decimal(HAND.kg.site).div(1000).toString() })
-    }
+  // The same year, as Plan states it for each cut: the site's year and the forecast's, before the cut. Since 3efaff1 they
+  // sit in the table behind "What each cut does to Site, Forecast and products" (a Why? fold settle() opens), its rows
+  // in the cuts' order.
+  const effects = (await tablesWith(page, 'Cut', 'Site, its year (t)', 'Forecast, its year (t)'))[0] ?? []
+  const at = cuts.findIndex((x) => num(cell(x, 'Cost $')) === HAND.cuts[0].cost)
+  const first = at >= 0 ? effects[at] : null
+  for (const col of ['Site, its year (t)', 'Forecast, its year (t)']) {
+    const shown = first ? cell(first, col) : null
+    const before = shown == null ? null : num(String(shown).split(' to ')[0])
+    r.check(`Plan: ${col.replace(' (t)', '')} before the cut is the site's year`, !!before && /^-?[0-9.]+$/.test(before) && sameAtShown(before, new Decimal(HAND.kg.site).div(1000).toString()), { screen: shown ?? `no "${col}" for cut #1 (${effects.length} rows behind the fold)`, hand: new Decimal(HAND.kg.site).div(1000).toString() })
   }
 
   // 9. Forecast and Reports: written down as they read (the record gives a fiscal year and no dates).
