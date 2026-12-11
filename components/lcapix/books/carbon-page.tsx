@@ -10,6 +10,7 @@
 import { regionWords } from '@/lib/carbon/grid-regions'
 import { tidyNumbers } from '@/lib/text/clip'
 import { useMemo, useState } from 'react'
+import Decimal from 'decimal.js'
 import { BigValue, Button, Callout, ErrorCard, SavedLine } from '@/components/lcapix/ds'
 import { Why } from '@/components/lcapix/workspace/ws'
 import { booksDate, booksMoney, booksNumber, booksTonnes } from '@/lib/books/format'
@@ -40,6 +41,8 @@ type Inventory = {
   }
   by_activity: Array<{ facility_id: number; scope: number; activity: string; quantity: string; unit: string; kg_co2e: string }>
   uncounted: Array<{ what: string; quantity: string | null; unit: string | null; reason: string }>
+  /** Years counted at the nearest factor edition loaded, none being in force then (her rule, 2026-12-11). */
+  nearest_edition?: string[]
 }
 type Run = { run_id: number; period_from: string; period_to: string; posted: Array<{ kg_co2e: string }>; by_scope: Record<string, string>; uncounted: unknown[] }
 type Factor = { factor_id: number; activity: string; item_name?: string; scope: number; region_code: string | null; unit: string; valid_from: string; valid_to: string | null; source: string; basis: 'location' | 'market'; gwp_set: string; kg_co2e_per_unit: string }
@@ -115,6 +118,11 @@ export function CarbonPage() {
       {i && (
         <>
           <div className="ds-card ds-tiles">
+            {/* The year in all, as Site states it: scope 1 and location-based scope 2 (T4, 2026-12-11). */}
+            <div className="ds-tile">
+              <div className="ds-tile-label">Scopes 1 and 2, location-based</div>
+              <BigValue value={booksTonnes(new Decimal(i.scope_1.kg_co2e).plus(i.scope_2_location_based.kg_co2e).toString())} unit="t CO2e" />
+            </div>
             <div className="ds-tile">
               <div className="ds-tile-label">Scope 1</div>
               <BigValue value={booksTonnes(i.scope_1.kg_co2e)} unit="t CO2e" />
@@ -136,6 +144,7 @@ export function CarbonPage() {
               <BigValue value={booksTonnes(i.scope_3.category_5_waste.kg_co2e)} unit="t CO2e" />
             </div>
           </div>
+          {(i.nearest_edition?.length ?? 0) > 0 && <p className="stat-note" data-testid="carbon-nearest-edition">{i.nearest_edition!.join('; ')}.</p>}
           {i.scope_2_market_based.by_facility.length > 0 && <Why id="carbon-market-why" label="How market-based is counted">
           {i.scope_2_market_based.by_facility.map((f) => (
             <p key={f.facility_id} style={{ margin: '0 0 4px' }}>

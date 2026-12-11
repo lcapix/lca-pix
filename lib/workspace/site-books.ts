@@ -290,11 +290,14 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
   const inv = await facilityInventory(conn as any, orgId, { from, to })
   const loc = inv.scope_2_location_based as any, mkt = inv.scope_2_market_based as any
   const facLoc = (loc?.by_facility ?? [])[0], facMkt = (mkt?.by_facility ?? [])[0]
+  // Her rule (2026-12-11): a year counted at the nearest edition loaded says so beside its source.
+  const nearest: string[] = (inv as any).nearest_edition ?? []
+  const stoodIn = (elec: boolean) => nearest.filter((n) => n.startsWith('electricity') === elec).map((n) => `; ${n}`).join('')
   const emissions: SiteEmissions = {
     scope1Kg: String(inv.scope_1.kg_co2e), scope2LocationKg: String(loc.kg_co2e), scope2MarketKg: String(mkt.kg_co2e),
     sources: {
-      scope1: `the ${year} emissions from the bills: fuels at the factor library's factors`,
-      scope2Location: `the ${year} emissions from the bills: grid electricity at eGRID ${facLoc?.region ?? facility?.region_code ?? '(no grid subregion set)'}`,
+      scope1: `the ${year} emissions from the bills: fuels at the factor library's factors${stoodIn(false)}`,
+      scope2Location: `the ${year} emissions from the bills: grid electricity at eGRID ${facLoc?.region ?? facility?.region_code ?? '(no grid subregion set)'}${stoodIn(true)}`,
       scope2Market: `the ${year} emissions from the bills: ${facMkt?.rest?.basis ?? 'instruments and the residual mix'}${facMkt?.rest?.source ? ` (${tidyNumbers(String(facMkt.rest.source))})` : ''}`,
     },
     uncounted: ((inv as any).uncounted ?? []).map((u: any) => ({ what: String(u.what), quantity: u.quantity == null ? null : String(u.quantity), unit: u.unit ?? null, reason: String(u.reason) })),

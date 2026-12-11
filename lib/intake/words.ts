@@ -62,6 +62,11 @@ const KIND_WORDS: Record<string, Record<string, string>> = {
   },
   // A utility bill read from a PDF: its lines are its charges.
   utility_bill: { service_said: 'the charge, as the bill says it', service_kind: 'what it is for', charge: 'the kind of charge', unit_price: 'the rate' },
+  // A document's own number is its number, never a recommendation's; a manifest's quantity is the waste shipped (P5,
+  // 2026-12-11: a hauler's invoice number read "the recommendation number", a manifest's 495 gallons "energy used").
+  invoice: { number: 'the invoice number', quantity: 'how much was billed' },
+  credit_note: { number: 'the credit note number', quantity: 'how much was credited' },
+  waste_manifest: { quantity: 'how much waste was shipped', unit: 'the unit it was shipped in' },
   production_log: {
     quantity: 'how much was made', unit: 'the unit it was counted in', start: 'when it was made (or the first day)', end: 'the last day',
     hours: 'the production hours', place: 'where it was made',

@@ -114,7 +114,7 @@ export default function ProductsPage() {
           <Button onClick={() => setMode('parts-list')}>From a parts list</Button>
           <Button onClick={() => setMode('odoo')}>From BOMs and routings</Button>
           {sapFiles.length ? <Button busy={busy} onClick={() => make({ from: 'sap', files: sapFiles.map((f) => f.id) })}>From SAP ({sapFiles.length} files)</Button> : null}
-          {data?.site && <Button busy={busy} onClick={() => make({ from: 'site' })}>{data.site.made?.length ? <span title={data.site.made.join(', ')}>From the site&apos;s production</span> : 'From the site record'}</Button>}
+          {data?.site && <Button busy={busy} onClick={() => make({ from: 'site' })}>{data.site.made?.length ? <span title={data.site.made.join(', ')}>From the site&apos;s production{(() => { const left = data.site.made.filter((n: string) => !all.some((p: any) => p.name === n)); return left.length ? ` (${left.join(', ')})` : '' })()}</span> : 'From the site record'}</Button>}
         </div>
         {mode && (
           <div className="prod-way-form">

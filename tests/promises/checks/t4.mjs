@@ -211,7 +211,10 @@ export default async function t4({ page, r }) {
     r.check(`Plan, cut ${c.n}: named in words, never a raw ITAC code`, !/^\d\.\d{4}\b|\b(ITAC|ARC) (code|recommendation) \d\.\d{4}\b/.test(words(cell(tr, 'Cut'))), { screen: words(cell(tr, 'Cut')) })
   }
   // The same year, as Plan states it beside each cut: the site's year and the forecast's, before the cut.
-  const first = cuts.find((x) => num(cell(x, 'Cost $')) === HAND.cuts[0].cost)
+  // Since the 2026-12-11 writing cut the year columns sit in "What each cut does", one row a cut in the same order.
+  const effects = (await tablesWith(page, 'Site, its year (t)', 'Forecast, its year (t)'))[0] ?? []
+  const at = cuts.findIndex((x) => num(cell(x, 'Cost $')) === HAND.cuts[0].cost)
+  const first = at >= 0 ? effects[at] : undefined
   if (first) {
     for (const col of ['Site, its year (t)', 'Forecast, its year (t)']) {
       const before = num(String(cell(first, col)).split(' to ')[0])

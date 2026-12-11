@@ -220,18 +220,42 @@ export function inFactorUnit(qty: Money, unit: string, f: Factor): Money | null 
   return null
 }
 
-/** The factor for a line, or why there is none. */
-export function pick(all: Factor[], line: { activity: string; region: string | null; unit: string; day: string }): { factor: Factor; qtyFactor: (q: Money) => Money } | { reason: string } {
+/** A factor set's edition as a person names it: "EPA eGRID2023", "EPA GHG Emission Factors Hub 2025". */
+export const editionOf = (f: Pick<Factor, 'factor_set' | 'source'>) => (f.factor_set ?? f.source).split(' (')[0]
+
+/** Days from a day to a factor's time in force (0 when in force). */
+function daysOff(f: Pick<Factor, 'valid_from' | 'valid_to'>, day: string): number {
+  const d = Date.parse(day)
+  if (f.valid_from > day) return (Date.parse(f.valid_from) - d) / 86400000
+  if (f.valid_to !== null && f.valid_to < day) return (d - Date.parse(f.valid_to)) / 86400000
+  return 0
+}
+
+/**
+ * The factor for a line, or why there is none. With no edition in force on the line's day (a 2021 bill; the books load
+ * eGRID2023 and the 2025 hub, in force from 2023), the nearest edition loaded stands in, and says so in `nearest`
+ * (her rule, 2026-12-11: nearest edition, labelled, rather than loading each year's edition).
+ */
+export function pick(all: Factor[], line: { activity: string; region: string | null; unit: string; day: string }): { factor: Factor; qtyFactor: (q: Money) => Money; nearest?: string } | { reason: string } {
   const scoped = SERVICE_SCOPE[line.activity]
   if (!scoped) return { reason: `${line.activity} has no scope in these books` }
   // Location-based: a market rate (a residual mix, a utility's own rate) never stands in for the grid's average.
   const inForce = all.filter((f) => f.basis === 'location' && f.activity === line.activity && f.valid_from <= line.day && (f.valid_to === null || f.valid_to >= line.day))
   if (line.activity === 'electricity' && !line.region) return { reason: "the facility has no grid region (an eGRID subregion such as RFCW): set it to count its electricity" }
   const regional = inForce.filter((f) => f.region_code === line.region)
-  const candidates = regional.length ? regional : inForce.filter((f) => f.region_code === null)
+  let candidates = regional.length ? regional : inForce.filter((f) => f.region_code === null)
+  let nearest: string | undefined
+  if (!candidates.length) {
+    const loaded = all.filter((f) => f.basis === 'location' && f.activity === line.activity)
+    const own = loaded.filter((f) => f.region_code === line.region)
+    const pool = own.length ? own : loaded.filter((f) => f.region_code === null)
+    const gap = Math.min(...pool.map((f) => daysOff(f, line.day)))
+    candidates = pool.filter((f) => daysOff(f, line.day) === gap)
+    if (candidates.length) nearest = `${editionOf(candidates[0])}, the nearest edition loaded (none in force on ${line.day})`
+  }
   if (!candidates.length) return { reason: `no ${line.activity} factor in force on ${line.day}${line.region ? ` for ${line.region}` : ''}` }
   for (const f of candidates) {
-    if (inFactorUnit(money(1)!, line.unit, f) !== null) return { factor: f, qtyFactor: (q) => inFactorUnit(q, line.unit, f)! }
+    if (inFactorUnit(money(1)!, line.unit, f) !== null) return { factor: f, qtyFactor: (q) => inFactorUnit(q, line.unit, f)!, ...(nearest ? { nearest } : {}) }
   }
   return { reason: `the bill reads in ${line.unit}; the ${line.activity} factor is per ${candidates[0].unit}, and no published conversion links them` }
 }
@@ -793,6 +817,22 @@ export async function facilityInventory(conn: Conn, orgId: number, q: { from: st
     `SELECT COUNT(*)::int AS n FROM waste_manifests WHERE org_id = ? AND shipped_on BETWEEN ?::date AND ?::date AND (?::integer IS NULL OR facility_id = ?::integer)`,
     [orgId, q.from, q.to, fac, fac],
   )
+  // Her rule (2026-12-11): a month counted at the nearest edition, none being in force then, is named so screens label it.
+  const stoodIn = await rowsOf(
+    conn,
+    `SELECT p.activity, to_char(p.period_month, 'YYYY') AS year, coalesce(f.factor_set, f.source) AS edition
+       FROM emission_postings p
+       JOIN ghg_factors f ON f.factor_id = p.factor_id AND f.org_id = p.org_id
+       JOIN bill_lines bl ON bl.bill_line_id = p.bill_line_id AND bl.org_id = p.org_id
+       JOIN bills b ON b.bill_id = bl.bill_id AND b.org_id = bl.org_id
+       LEFT JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
+       LEFT JOIN cost_centers cc ON cc.cost_center_id = bl.cost_center_id AND cc.org_id = bl.org_id
+      WHERE p.org_id = ? AND p.reversed_by_run_id IS NULL AND p.period_month BETWEEN date_trunc('month', ?::date)::date AND ?::date
+        AND (?::integer IS NULL OR coalesce(m.facility_id, cc.facility_id) = ?::integer)
+        AND (f.valid_from > (p.period_month + interval '1 month' - interval '1 day')::date OR f.valid_to < p.period_month)
+      GROUP BY 1, 2, 3 ORDER BY 1, 2`,
+    [orgId, q.from, q.to, fac, fac],
+  )
   const sum = (xs: Money[]) => xs.reduce((t, x) => t.plus(x), money(0)!)
   const kg = (v: unknown) => money(String(v ?? '0'))!
   const scope1 = sum(posted.filter((p) => Number(p.scope) === 1).map((p) => kg(p.kg)))
@@ -841,6 +881,8 @@ export async function facilityInventory(conn: Conn, orgId: number, q: { from: st
       unit: String(p.unit),
       kg_co2e: toDb(kg(p.kg), 3)!,
     })),
+    // Months counted at the nearest edition loaded, none being in force then: "electricity in 2021: EPA eGRID2023, ...".
+    nearest_edition: stoodIn.map((r) => `${({ naturalGas: 'natural gas', fuelOil2: 'fuel oil No. 2', lpg: 'LPG' } as Record<string, string>)[String(r.activity)] ?? String(r.activity)} in ${r.year}: ${editionOf({ factor_set: String(r.edition), source: String(r.edition) })}, the nearest edition loaded`),
     // Never zero: what has no carbon behind it, and why.
     uncounted: [
       ...waiting.map((l) => {

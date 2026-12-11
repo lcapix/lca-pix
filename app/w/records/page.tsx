@@ -32,12 +32,12 @@ const VALUE_WORDS: Record<string, string> = {
   tracking_number: 'the manifest tracking number', shipped_date: 'the date it shipped', received_date: 'the date it was received',
   account_number: 'the account number', period_start: 'the first day of the service period', period_end: 'the end of the service period',
 }
-const keyWords = (k: string): string => {
+const keyWords = (k: string, kind?: string | null): string => {
   const of = /^([a-z0-9_]+):(.+)$/i.exec(k)
-  if (of) return `${keyWords(of[1])}, ${of[2]}`
+  if (of) return `${keyWords(of[1], kind)}, ${of[2]}`
   const line = /^line(\d+)_(.+)$/.exec(k)
-  if (line) return `line ${line[1]}, ${keyWords(line[2])}`
-  return VALUE_WORDS[k] ?? roleWords(k)
+  if (line) return `line ${line[1]}, ${keyWords(line[2], kind)}`
+  return VALUE_WORDS[k] ?? roleWords(k, kind)
 }
 /** Keys whose values name something (codes, numbers, years, dates, references): shown as the file prints them. */
 const NAMES = /(^|_)(code|number|year|date|id|ref|arc|sku|meter|account|invoice|zip|phone|order|period|start|end)s?($|_)/i
@@ -505,7 +505,7 @@ function ReadingTable({ r }: { r: any }) {
   if (keys.includes('amount') && !cols.includes('amount')) cols.splice(Math.min(cols.length, 5), 1, 'amount')
   return (
     <>
-      {vals.length > 0 && <Table head={['Value', 'Read', 'Where']} rows={vals.map(([k, v]) => [keyWords(k), shown(k, v), r.read.refs?.[k] ?? ''])} />}
+      {vals.length > 0 && <Table head={['Value', 'Read', 'Where']} rows={vals.map(([k, v]) => [keyWords(k, kind), shown(k, v), r.read.refs?.[k] ?? ''])} />}
       {totals.length > 0 && <Table head={['Total', 'Read', 'Where']} rows={totals.map(([k, v]) => [totalWords(k), shown('total', v), r.read.refs?.[`total:${k}`] ?? 'the lines added up'])} />}
       {(r.read.flags ?? []).length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-flags">Flags: {r.read.flags.map((f: any) => f.text).join('; ')}</p>}
       {(r.read.notes ?? []).length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-notes">Notes: {r.read.notes.join('; ')}</p>}
