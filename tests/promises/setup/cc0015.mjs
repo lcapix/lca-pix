@@ -114,7 +114,7 @@ async function byClicks(page, log) {
   for (const f of pools.files) {
     const card = page.getByTestId('pool-file').filter({ hasText: f.name }).first()
     await card.getByRole('button', { name: 'Confirm the proposals' }).click()
-    await said(page, `Every line of ${f.name} not placed yet went where it was proposed.`)
+    await said(page, `${f.name}: proposals confirmed.`)
     await settle(page, 1500)
   }
   for (const p of pools.proposals) {

@@ -80,7 +80,7 @@ export function PlantMapPage() {
       const retried = !again.length ? '' : out.asked!.retryFailed
         ? ` Its first answer left ${again.length === 1 ? '1 name' : `${again.length} names`} out; asking once more about ${again.length === 1 ? 'it' : 'them'} did not finish (${out.asked!.retryFailed}), so ${again.length === 1 ? 'it is' : 'they are'} asked below.`
         : ` Its first answer left ${again.length === 1 ? '1 name' : `${again.length} names`} out, so it was asked once more about ${again.length === 1 ? 'that name' : 'those'}${out.asked!.stillLeftOut.length ? `; ${out.asked!.stillLeftOut.length} still ${out.asked!.stillLeftOut.length === 1 ? 'is' : 'are'} not placed and asked below` : ''}.`
-      setNote(((out.dropped?.length ? '' : 'Every answer the agent gave rests on the rows it was given.') + retried).trim() || null)
+      setNote(((out.dropped?.length ? '' : '') + retried).trim() || null)
     } catch (e: any) { setError(e.message); reload() } finally { setBusy(null) }
   }
   const save = async () => {
@@ -94,7 +94,7 @@ export function PlantMapPage() {
       const out: MapState = await ws.post('/plant-map/save', { run: data.run.id, decisions })
       setData(out); setChoices({}); setError(null)
       const s = out.saved!
-      const placed = s.places ? `${s.places} ${s.places === 1 ? 'place is' : 'places are'} now on the site's map.` : 'No line or step was added: what you accepted is energy into the site or a product made there.'
+      const placed = s.places ? `${s.places} ${s.places === 1 ? 'place is' : 'places are'} now on the site's map.` : 'No places added.'
       setNote(`Saved: ${s.accepted} accepted, ${s.rejected} rejected. ${placed}`)
     } catch (e: any) { setError(e.message) } finally { setBusy(null) }
   }
@@ -161,8 +161,8 @@ export function PlantMapPage() {
   return (
     <>
       <Question q={data.question} sub={data.namesReady
-        ? `The files name ${namedWords(data.namesByKind)}. The agent proposes where each goes; you accept or reject each one, then save.`
-        : 'No settled file names a work centre, an operation, a product or an energy stream yet. Add the plant\'s files on Records and answer what they ask; then the agent can map them.'}
+        ? `The files name ${namedWords(data.namesByKind)}. Accept or reject each proposal, then save.`
+        : 'No file names a place yet. Add files on Records first.'}
       actions={
         <Button variant="primary" busy={busy === 'ask'} onClick={ask} disabled={data.may_shape === false || !data.configured || !data.namesReady || !data.canAsk || busy !== null}
           disabledReason={data.may_shape === false ? OWNER_SHAPES : !data.configured ? 'The agent is not set up on this server' : !data.namesReady ? 'No names in the files yet' : !data.canAsk ? 'This map has decisions saved' : undefined}>
@@ -184,7 +184,7 @@ export function PlantMapPage() {
             <span>The check set aside {data.dropped.length} of the agent's answers: {data.dropped.map((x) => `${x.name} (${x.why})`).join('; ')}. Those names are asked below instead.</span>
           </div>
         )}
-        {!run && <p className="pm-note">The lines and products appear once the agent has proposed them. The energy comes from the year's bills.</p>}
+        {!run && <p className="pm-note">Lines and products appear once proposed.</p>}
       </div>
       <section className="pm-work" aria-labelledby="plant-map-title">
         <PlantMap drawing={d} proposals={proposals} chosen={(id) => choices[id]?.accept ?? null} decision={decide} proposed={proposed}
@@ -242,10 +242,10 @@ function Boundary() {
   return (
     <div className="pm-boundary" data-testid="plant-boundary">
       <div className="ds-summary-line">
-        <span>What goes to the agent: only the names and the file rows they are printed at.</span>
+        <span>The agent sees only names and their file rows.</span>
         <button type="button" className="ds-opener" aria-expanded={shown} aria-controls="plant-boundary-rest" onClick={() => setShown((x) => !x)}>See what is sent</button>
       </div>
-      <p id="plant-boundary-rest" hidden={!shown}>No amounts, quantities, prices, dates, accounts, addresses or people; the bills and every reading stay here, and every figure below is worked out here.</p>
+      <p id="plant-boundary-rest" hidden={!shown}>No amounts, prices, dates or people. Every figure is worked out here.</p>
     </div>
   )
 }
@@ -254,7 +254,7 @@ function Boundary() {
 function EnergyFlow({ drawing: d, plant }: { drawing: Drawing; plant: PlantModel | null }) {
   const streams = d.streams.filter((s) => s.cost != null && Number(s.cost) > 0)
   if (!streams.length) {
-    return <div className="ds-card ds-card-pad" style={{ marginBottom: 16, fontSize: 13, color: 'var(--ds-text-2)' }}>No energy bill is in the year yet: the energy into the site shows once the bills are on Records.</div>
+    return <div className="ds-card ds-card-pad" style={{ marginBottom: 16, fontSize: 13, color: 'var(--ds-text-2)' }}>No energy bills yet: add them on Records.</div>
   }
   // The agent's products and those built in the app (R2), each once by name.
   const drawnNames = new Set(d.products.map((p) => p.name.trim().toLowerCase()))
