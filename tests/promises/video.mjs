@@ -150,7 +150,34 @@ try {
       sentence(box['Electricity'] && box['Natural gas'] && `In carbon, ${tonnes(box['Electricity'])} come in with the electricity and ${tonnes(box['Natural gas'])} with the gas.`,
         share != null && `${share} percent sits in the overheads, because no work centre measures it yet.`))
   }
-  await scrollDown(4, 600, 1800)
+  // Under the overview, the tier map: the same site place by place, on the same switch; a line folded and unfolded.
+  const tiers = page.getByTestId('plant-map')
+  if (await tiers.count()) {
+    await tiers.evaluate((e) => e.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+    await settle(page, 1200)
+    const siteText = await tiers.getByTestId('plant-site').first().innerText().catch(() => '')
+    const siteName = siteText.split('\n')[0].trim()
+    const siteKg = read(words(siteText), /([\d,.]+) kg/)
+    const shown = await tiers.getByRole('radiogroup', { name: 'Show' }).getByRole('radio', { checked: true }).innerText().catch(() => '')
+    await rec.say('Tier map: the same site, place by place', join(siteName && siteKg && `${siteName} ${siteKg} kg CO2e`, shown && `showing ${shown.trim().toLowerCase()}, from the one switch`), 5000, false,
+      sentence('Below it is the tier map: the same site, place by place.', 'One switch drives both views, so it shows carbon too.',
+        siteKg && `The site's energy comes to ${tonnes(String(num(siteKg) / 1000))}.`))
+    const folds = await tiers.locator('button.pm-fold').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))
+    const lineName = folds.find((l) => l.startsWith('Fold ') && l !== `Fold ${siteName}`)?.slice(5)
+    if (lineName) {
+      await tiers.getByRole('button', { name: `Fold ${lineName}`, exact: true }).click()
+      await settle(page, 900)
+      const count = (await tiers.getByRole('button', { name: `Unfold ${lineName}`, exact: true }).innerText().catch(() => '')).trim()
+      const n = Number(count.replace('+', ''))
+      await rec.say(`${lineName}, folded`, join(count && `${count} under it`), 4500, false,
+        `Fold ${lineName}, and the ${Number.isFinite(n) && n > 0 ? `${n} ` : ''}places under it close into one box. Unfold it, and they come back.`)
+      await tiers.getByRole('button', { name: `Unfold ${lineName}`, exact: true }).click()
+      await settle(page, 1200)
+    }
+  }
+  // A silent caption for the scroll, so the fold's caption does not sit over the places and pools.
+  await rec.say('Under the map: the places, the bills check and the pools', '', 0, false, null)
+  await scrollDown(3, 600, 1800)
 
   await visit('/w/site/carbon')
   t = await screen()
