@@ -830,7 +830,7 @@ export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
   const siteWarns = sv ? sv.findings.filter((f) => f.verdict === 'warns').map((f) => f.said) : []
   out.push({ id: 'site', title: 'Site: emissions, energy and cost', about: 'Scope 1 and 2 (location and market), energy by carrier, cost per unit, coverage', formats: ['json', 'csv'], ready: !!site && !fails.length, needs: site ? fails.map((f) => f.said) : ['the site\'s utility bills (drop them, or an energy assessment, on Records and post them)'], ...(sv ? { verdict: fails.length ? 'fails' : sv.verdict === 'fails' ? 'warns' : sv.verdict } : {}), ...(siteWarns.length ? { warnings: siteWarns } : {}) })
   const plan = safe(() => planAnswer(ws))
-  out.push({ id: 'plan', title: 'Plan: changes, cost and savings', about: 'Every option with its status, payback, carbon and the budget choice', formats: ['json', 'csv'], ready: !!plan && plan.options.length > 0, needs: plan && plan.options.length ? [] : ['a change to plan (add one under Plan, Projects, or drop an energy assessment on Records for its recommendations)'] })
+  out.push({ id: 'plan', title: 'Plan: changes, cost and savings', about: 'Every option with its status, payback, carbon and the budget choice', formats: ['json', 'csv'], ready: !!plan && plan.options.length > 0, needs: plan && plan.options.length ? [] : ['a change on Plan (add one there, or drop an energy assessment on Records)'] })
   const fc = safe(() => forecastAnswer(ws))
   // R3: a forecast from production with no units in any year (no bills, nothing planned) has nothing to report yet.
   const fcReady = !!fc && (fc.mode !== 'production' || fc.production.anyUnits)

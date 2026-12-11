@@ -142,7 +142,7 @@ export default function PlanPage() {
         <Table
           head={['#', 'Cut', 'Status', 'In service from', 'Cost $', 'Saves $ a year', 't CO2e a year', 'Payback (years)', 'NPV $', '$ per t CO2e', 'Site, its year (t)', 'Forecast, its year (t)', 'Product (kg per unit made)', 'Read from']}
           rows={data.options.map((o: any) => [
-            o.number ?? '', o.nameSource ? <span key="n"><a href={o.nameSource} target="_blank" rel="noreferrer">{o.name}</a><span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>ITAC code {o.arc}</span></span> : o.name,
+            o.number ?? '', o.nameSource ? <span key="n"><a href={o.nameSource} target="_blank" rel="noreferrer">{o.name}</a></span> : o.name,
             <StatusPick key={`s${o.id}${o.status}`} o={o} onSave={status} />,
             <InService key={`d${o.id}${o.inService}`} o={o} onSet={inService} />,
             o.cost == null ? <span key="c" style={{ color: 'var(--ds-text-2)' }} title="Its source gives no implementation cost: left out of the budget choice and NPV; its carbon is counted">not given</span> : <Num key="c" v={o.cost} dp={0} />,

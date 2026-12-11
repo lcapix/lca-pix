@@ -6,7 +6,7 @@
 // where it runs. Every amount can be changed here. A change goes into the product's draft and nothing is saved until
 // Save on the draft bar (Enter never saves).
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { Field } from '@/components/lcapix/workspace/ws'
 import { stepName } from '@/lib/ui/format'
@@ -53,6 +53,13 @@ function FlowRow({ f, line, stepOps, opId, per, busy, edit }: { f: InputResult; 
   const [moving, setMoving] = useState(false)
   const editable = line && !line.leg && !f.made
   const dirty = editable && value !== was
+  // A typed amount not yet put in the draft is lost when the page closes: the browser asks first (doc 17 P4).
+  useEffect(() => {
+    if (!dirty) return
+    const hold = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', hold)
+    return () => window.removeEventListener('beforeunload', hold)
+  }, [dirty])
   return (
     <div className="ws-flow" data-dirty={dirty || undefined} data-testid="step-flow">
       <div className="ws-flow-top">
