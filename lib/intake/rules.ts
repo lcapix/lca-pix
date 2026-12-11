@@ -197,7 +197,8 @@ export function payrollRoles(headers: string[]): Record<string, Proposal<string>
     ['employees', /^(employees|headcount|head count|staff|people|number of employees)$/, 'header names how many people'],
     ['hours', /^(hours|hours paid|paid hours|hours worked|total hours)$/, 'header names the hours paid'],
     ['wages', /^(gross wages|gross pay|wages|salaries( and wages)?|wages and salaries|gross)$/, 'header names the wages'],
-    ['benefits', /^(benefits.*|employer (taxes|contributions).*|payroll taxes.*|fringe.*)$/, "header names the employer's costs on wages"],
+    // R6.14 item 5: "Labor burden" is the employer's costs on wages as many payroll reports head it.
+    ['benefits', /^(benefits.*|employer (taxes|contributions).*|payroll taxes.*|fringe.*|(labou?r )?burden.*)$/, "header names the employer's costs on wages"],
   ])
 }
 
@@ -408,7 +409,11 @@ export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): R
   const unitCol = find((h, p) => /^(unit|units|uom|u\/m|unit of measure)$/.test(h) && text(p))
   const ext = find((h, p) => /extended|ext\b|line total|total/.test(h) && share(p, p.numeric) > 0.9)
   if (ext) take(ext, 'extended_price', 'header says extended or total and its values are amounts')
-  const mult = find((h, p) => /multiplier|assemblies|qty per (rover|product|unit)|per product/.test(h) && share(p, p.numeric) === 1)
+  // A multiplier only beside a quantity: a sheet whose one number column is "Qty per unit" gives each part's quantity
+  // (R6.14 item 5: renamed from "Quantity per piece", it was read as a multiplier with no quantity, so no kind at all).
+  const isMult = (h: string, p: ColumnProfile) => /multiplier|assemblies|qty per (rover|product|unit)|per product/.test(h) && share(p, p.numeric) === 1
+  const isQty = (h: string, p: ColumnProfile) => /qty|quantity|req|count|#|number of/.test(h) && share(p, p.numeric) === 1
+  const mult = [...free].find((h) => isMult(low(h), byHeader.get(h)!) && [...free].some((o) => o !== h && isQty(low(o), byHeader.get(o)!) && !isMult(low(o), byHeader.get(o)!)))
   if (mult) take(mult, 'group_multiplier', 'header says multiplier: how many of the group the product has')
   // A price column: the header says price (any precision, as distributors quote 0.16400), or cost/each/pp with money values.
   const price = find((h, p) => share(p, p.numeric) > 0.9 && (/price/.test(h) || (/cost|\bpp\b|each/.test(h) && share(p, p.money) > 0.5)))
