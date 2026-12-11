@@ -11,8 +11,11 @@ import { capacities, capacityFigure, poolsByPlace } from '@/lib/plant/pools'
 import { POOL_RATE } from '@/lib/plant/edit'
 import { carryOf, placesOf } from '@/lib/plant/carry'
 import { placeRows } from '@/lib/plant/places'
+import { purchaseStatus, type PurchaseLine } from '@/lib/items/purchase-prices'
+import { purchasedItems } from '@/lib/items/purchase-lines'
 import { inYear, placedLines, readSpendFiles } from './books-year'
-import type { LedgerFlows, LedgerOtherFile, LedgerOtherLine, LedgerPlace } from './ledger'
+import { fileState } from './files'
+import type { LedgerFlows, LedgerOtherFile, LedgerOtherLine, LedgerPlace, LedgerPurchases } from './ledger'
 import { workShares } from './shares'
 import type { Meta } from './sql'
 import type { Workspace } from './types'
@@ -85,5 +88,32 @@ export async function ledgerFlows(conn: PoolConnection, orgId: number, ws: Works
       byProduct: [...(hoursBy.get(id) ?? new Map<string, Decimal>())].map(([product, hours]) => ({ product, hours: hours.toFixed() })),
     })
   }
-  return { year, others, places, carried, typedRates: typedRates.toFixed(2) }
+  return { year, others, places, carried, typedRates: typedRates.toFixed(2), purchases: year == null ? [] : await purchasesOf(conn, orgId, ws, meta, year) }
+}
+
+/**
+ * The year's purchases files, stated (doc 14 item 1): each item bought in the year, its dollars and quantity, and where
+ * it stands now (lib/items/purchase-prices.ts purchaseStatus): priced from these lines, matched to an item that keeps
+ * another price, matched to no item or to several, or bought by the dollar.
+ */
+async function purchasesOf(conn: PoolConnection, orgId: number, ws: Workspace, meta: Meta, year: number): Promise<LedgerPurchases[]> {
+  const out: LedgerPurchases[] = []
+  for (const f of ws.files.filter((x) => x.result.kind.value === 'purchases' && fileState(x) === 'stated')) {
+    const draftId = meta.files.get(f.id)?.draftId
+    if (draftId == null) continue
+    const [r] = (await conn.query(`SELECT COALESCE(reading #> '{result,read,lines}', '[]'::jsonb) AS lines, COALESCE(reading #> '{result,read,values}', '{}'::jsonb) AS vals FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, draftId]))[0] as any[]
+    if (!r) continue
+    const parse = (v: unknown) => (typeof v === 'string' ? JSON.parse(v) : v)
+    const lines = (parse(r.lines) ?? []) as PurchaseLine[]
+    const status = await purchaseStatus(conn, orgId, { documentId: Number(f.id.replace(/^d/, '')), name: f.name, lines, values: parse(r.vals) ?? {} })
+    const standing = new Map<string, LedgerPurchases['items'][number]['standing']>()
+    for (const x of status.priced) standing.set(x.item.name, { kind: 'priced', item: x.itemName })
+    for (const x of status.kept) standing.set(x.item.name, { kind: 'kept', item: x.itemName, kept: x.kept })
+    for (const x of status.unmatched) standing.set(x.item.name, { kind: x.several ? 'several' : 'unmatched' })
+    out.push({
+      file: f.name, simulated: f.result.read.values?.simulated === 'yes',
+      items: purchasedItems(lines, year).map((it) => ({ ...it, standing: it.price == null ? { kind: 'dollars' } : standing.get(it.name) ?? { kind: 'unmatched' } })),
+    })
+  }
+  return out
 }

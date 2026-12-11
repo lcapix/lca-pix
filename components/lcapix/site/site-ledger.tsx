@@ -4,7 +4,8 @@
  * The Site ledger (doc 14, item 1): where every dollar of the year's cost of making lands (lib/workspace/ledger.ts).
  * One headline and four bars (the products, unused capacity, materials, not placed yet), the unused capacity's insight,
  * then every line behind a click: each line of the accounts and where it goes, the places and pools it passes through,
- * the products one by one, the materials and what is not placed, with why.
+ * the products one by one (with their parts at the purchases' prices), the materials (what the products used of each
+ * part bought, and what is left, with why) and what is not placed, with why.
  */
 import { useState } from 'react'
 import { Num, Section, Table } from '@/components/lcapix/workspace/ws'
@@ -17,6 +18,7 @@ export function SiteLedger({ l }: { l: Ledger | null | undefined }) {
   const [open, setOpen] = useState(false)
   if (!l) return null
   const pl = l.lines.filter((x) => x.file === l.base.files.join(', '))
+  const withParts = l.materials.parts.length > 0
   const others = [...new Set<string>(l.lines.filter((x) => x.file !== l.base.files.join(', ')).map((x) => x.file))]
   const lineRows = (xs: Ledger["lines"]) => xs.map((x) => [
     <span key="n" style={x.inMaking || others.includes(x.file) ? undefined : { color: 'var(--ds-text-2)' }}>{x.ref && x.ref !== x.name ? `${x.ref} ` : ''}{x.name}</span>,
@@ -55,19 +57,31 @@ export function SiteLedger({ l }: { l: Ledger | null | undefined }) {
         <h3 className="ds-sec-title" style={{ fontSize: 14, margin: '12px 0 6px' }}>Through the places and pools</h3>
         <Table head={['', 'In', 'To the products', 'Unused', 'Not placed', 'How']} rows={l.pots.map((p) => [p.pot, usd(p.in), usd(p.products), usd(p.unused), usd(p.notPlaced), p.how])} />
         <h3 className="ds-sec-title" style={{ fontSize: 14, margin: '12px 0 6px' }}>In the products, one by one</h3>
-        <Table head={['Product', 'Made', 'Through the places', 'Bills its steps carry', "Share of the site's rest", 'In all', 'A unit']} rows={[
+        <Table head={['Product', 'Made', 'Through the places', 'Bills its steps carry', "Share of the site's rest", ...(withParts ? ["Parts at the purchases' prices"] : []), 'In all', 'A unit']} rows={[
           ...l.products.rows.map((r) => [
             `${r.product}${r.part ? ' (a made part)' : ''}`,
             r.units == null ? 'not in the records' : `${Number(r.units).toLocaleString('en-US')}${r.unit ? ` ${r.unit}` : ''}`,
             r.places.length ? <span key="p">{r.places.map((x, i) => <span key={x.place}>{i ? '; ' : ''}{x.place} {hrs(x.hours)} {usd(x.amount)}</span>)}</span> : '',
-            usd(r.carried), usd(r.share), usd(r.total), r.perUnit == null ? '' : <Num key="u" v={r.perUnit} unit="$" dp={6} />,
+            usd(r.carried), usd(r.share), ...(withParts ? [usd(r.parts)] : []), usd(r.total), r.perUnit == null ? '' : <Num key="u" v={r.perUnit} unit="$" dp={6} />,
           ]),
-          [<strong key="t">In the products</strong>, '', '', '', '', usd(l.products.amount), ''],
+          [<strong key="t">In the products</strong>, '', '', '', '', ...(withParts ? [usd(l.materials.inProducts)] : []), usd(l.products.amount), ''],
         ]} />
         {l.products.typedRates ? <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>The products also carry {usd(l.products.typedRates)} at hourly rates typed on the Plant map. No line of the accounts holds it, so it is not in this ledger.</p> : null}
         <h3 className="ds-sec-title" style={{ fontSize: 14, margin: '12px 0 6px' }}>Materials</h3>
         <p style={{ fontSize: 13, margin: '0 0 6px' }}>{l.materials.said}</p>
-        <Table head={['Line', '$']} rows={l.materials.lines.map((x) => [x.name, usd(x.amount)])} empty="No line is placed in the parts." />
+        <Table head={['Line', '$']} rows={[...l.materials.lines.map((x) => [x.name, usd(x.amount)]), ...(withParts ? [[<strong key="t">Placed in the parts</strong>, usd(l.materials.total)]] : [])]} empty="No line is placed in the parts." />
+        {withParts ? (<>
+          <h3 className="ds-sec-title" style={{ fontSize: 14, margin: '12px 0 6px' }}>Each part priced from the purchases</h3>
+          <Table head={['Part', 'Bought', 'Price', 'Used in the products', 'Left']} rows={[
+            ...l.materials.parts.map((x) => [
+              x.item, <span key="b">{Number(x.quantity).toLocaleString('en-US')} {x.unit} for {usd(x.bought)}</span>, <span key="p">${x.price}/{x.unit}</span>,
+              <span key="u">{usd(x.used)}{x.byProduct.length > 1 ? <span style={{ color: 'var(--ds-text-2)' }}> ({x.byProduct.map((b) => b.product).join(', ')})</span> : null}</span>, usd(x.left),
+            ]),
+            [<strong key="t">Into the products</strong>, '', '', usd(l.materials.inProducts), ''],
+          ]} />
+          <h3 className="ds-sec-title" style={{ fontSize: 14, margin: '12px 0 6px' }}>Left in materials</h3>
+          <Table head={['What', '$', 'Why']} rows={[...l.materials.left.map((x) => [x.what, usd(x.amount), x.why]), [<strong key="t">Materials not in a product</strong>, usd(l.materials.amount), '']]} empty="Nothing: every dollar of the parts is in a product." />
+        </>) : null}
         <h3 className="ds-sec-title" style={{ fontSize: 14, margin: '12px 0 6px' }}>Not placed yet</h3>
         <Table head={['What', '$', 'Why']} rows={l.notPlaced.lines.map((x) => [x.what, usd(x.amount), x.why])} empty="Nothing: every dollar is placed." />
       </div>

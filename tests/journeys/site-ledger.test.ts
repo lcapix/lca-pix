@@ -23,37 +23,12 @@ import { mapState } from '@/lib/agent/plant-map'
 import { setDriver } from '@/lib/plant/edit'
 import { confirmProposals, poolsState, setPlaceCapacity } from '@/lib/plant/pools-state'
 import { buildCC0015, call, CORPUS, ok, onMap, P1, P2 } from './cc0015'
+import { landing, ties } from './ledger-ties'
 
 const D = (x: Decimal.Value) => new Decimal(x)
-const sum = (xs: Decimal.Value[]) => xs.reduce<Decimal>((a, x) => a.plus(x), D(0))
 const DIR = path.join(CORPUS, 'base-plant-cc0015')
 const PL = 'CC0015-profit-and-loss-simulated.xlsx'
 const PAY = 'CC0015-payroll-simulated.xlsx'
-const landing = (l: any, k: string) => l.landings.find((x: any) => x.key === k).amount as string
-
-/** The tie, whatever the state: the four landings are the base to the cent, each part adds up, nothing has no line. */
-function ties(l: any) {
-  expect(sum(l.landings.map((x: any) => x.amount)).toFixed(2), 'the four landings are the base').toBe(l.base.amount)
-  expect(landing(l, 'products')).toBe(l.products.amount)
-  expect(sum(l.products.rows.map((r: any) => r.total)).toFixed(2), 'the products one by one add up').toBe(l.products.amount)
-  for (const r of l.products.rows) expect(sum([...r.places.map((x: any) => x.amount), r.carried, r.share]).toFixed(2), r.product).toBe(r.total)
-  expect(landing(l, 'unused')).toBe(l.unused.amount)
-  expect(sum(l.unused.places.map((p: any) => p.amount)).toFixed(2)).toBe(l.unused.amount)
-  expect(landing(l, 'materials')).toBe(l.materials.amount)
-  expect(sum(l.materials.lines.map((x: any) => x.amount)).toFixed(2)).toBe(l.materials.amount)
-  expect(sum(l.notPlaced.lines.map((x: any) => x.amount)).toFixed(2), 'not placed is its named lines').toBe(l.notPlaced.amount)
-  // Every dollar has a line: none is left that the ledger cannot name.
-  expect(l.notPlaced.lines.filter((x: any) => !x.named), JSON.stringify(l.notPlaced.lines)).toEqual([])
-  expect(l.tied).toBe(true)
-  // The places and pools pass on what they take in: to the products, unused, or not placed.
-  for (const p of l.pots) expect(sum([p.products, p.unused, p.notPlaced]).toFixed(2), p.pot).toBe(D(p.in).toFixed(2))
-  if (l.base.from === 'accounts') {
-    // Every line of the profit and loss is listed with where it goes, and those in making are the base.
-    expect(sum(l.lines.filter((x: any) => x.inMaking).map((x: any) => x.amount)).toFixed(2), 'the lines in making are the base').toBe(l.base.amount)
-    for (const x of l.lines) expect([x.goesTo, x.landsIn].every((w: string) => w.length > 0), JSON.stringify(x)).toBe(true)
-  }
-}
-
 describe('Site ledger: where every dollar lands, CC0015 from its bills, profit and loss and payroll', () => {
   it('ties to the cent with the bills only, with the accounts read and not placed, and placed as the hand work', { timeout: 300_000 }, async () => {
     const ctx = await company('Site ledger CC0015')
