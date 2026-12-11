@@ -22,6 +22,7 @@ import { money, toDb, type Money } from '@/lib/exact-money'
 import { BooksError, postEntry, type Conn, type LineInput } from '@/lib/ledger/books'
 import { booksSettings } from '@/lib/ledger/settings'
 import { byUsage, machineHourRate, MACRS_SOURCE, macrs, midQuarterApplies, straightLine, type Month } from './depreciation'
+import { BOOKS_ONLY, LIST_TAG } from './list-rows'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -56,7 +57,7 @@ const accountByNumber = async (conn: Conn, orgId: number, number: string) => {
 export const AssetBody = z
   .object({
     asset_name: z.string().trim().min(1).max(200),
-    tag: z.string().trim().min(1).max(60).nullable().optional(),
+    tag: z.string().trim().min(1).max(60).refine((t) => !t.toLowerCase().startsWith(LIST_TAG), `A tag starting "${LIST_TAG}" is kept for machines from an asset list`).nullable().optional(),
     cost_center_id: id.optional(),
     cost_account_id: id.optional(),
     accumulated_account_id: id.optional(),
@@ -394,7 +395,7 @@ export async function assetDetail(conn: Conn, orgId: number, assetId: number) {
     const yearEnd = new Date(Date.UTC(firstYear + 1, startMonth - 1, 0)).toISOString().slice(0, 10)
     const sameYear = await rowsOf(
       conn,
-      `SELECT placed_in_service::text AS placed_in_service, cost FROM assets WHERE org_id = ? AND macrs_class IS NOT NULL AND placed_in_service BETWEEN ?::date AND ?::date`,
+      `SELECT placed_in_service::text AS placed_in_service, cost FROM assets a WHERE org_id = ? AND macrs_class IS NOT NULL AND placed_in_service BETWEEN ?::date AND ?::date AND ${BOOKS_ONLY('a')}`,
       [orgId, yearStart, yearEnd],
     )
     const midQuarter = midQuarterApplies(sameYear.map((r) => ({ placed_in_service: String(r.placed_in_service), basis: String(r.cost) })), yearEnd)
@@ -443,7 +444,9 @@ interface Due {
 
 /** What is due for each asset in service up to `through` and not yet posted; and what waits for usage. */
 async function dueThrough(conn: Conn, orgId: number, through: string, only?: AssetRow[]) {
-  const assets = only ?? (await assetRows(conn, orgId, undefined, true)).filter((a) => a.status === 'in_service' && a.placed_in_service <= through)
+  // Plan item 2: a row an asset list made is run only where the books are kept in LCAPIX (its depreciation is in their P&L).
+  const posted0 = new Set((await rowsOf(conn, `SELECT a.asset_id FROM assets a WHERE a.org_id = ? AND NOT ${BOOKS_ONLY('a')}`, [orgId])).map((r) => Number(r.asset_id)))
+  const assets = only ?? (await assetRows(conn, orgId, undefined, true)).filter((a) => a.status === 'in_service' && a.placed_in_service <= through && !posted0.has(a.asset_id))
   const posted = await postedOf(conn, orgId, assets.map((a) => a.asset_id))
   const due: Due[] = []
   const waiting: Array<{ asset_id: number; asset_name: string; reason: string }> = []

@@ -29,6 +29,7 @@ import { keepsLedger } from '@/lib/ledger/settings'
 import { billYears } from '@/lib/activity/bills'
 import { draftFrom } from '@/lib/books/read-invoice'
 import { setUpBooks } from '@/lib/ledger/setup'
+import { syncListAssets } from '@/lib/plant/asset-rows'
 import { FacilityPatch } from '@/lib/ledger/sites'
 import { addHours, addJob, PRODUCTION_HOURS } from '@/lib/costing/jobs'
 import { latestShares, runShares, withExact, workShares } from './shares'
@@ -1417,6 +1418,13 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
       )
     }
   }
+
+  // Plan item 2: a fixed-asset list confirmed, confirmed again, changed or taken off Records keeps its machines' rows of
+  // `assets` in step (one row a line, updated by its tag, never added twice): lib/plant/asset-rows.ts.
+  const listKey = (f: Workspace['files'][number]) => `${fileState(f)}|${JSON.stringify(f.answers)}`
+  const lists = (w: Workspace) => new Map(w.files.filter((f) => f.result.kind.value === 'asset_list').map((f) => [f.id, listKey(f)]))
+  const listsBefore = lists(before), listsAfter = lists(after)
+  if (listsBefore.size !== listsAfter.size || [...listsAfter].some(([id, k]) => listsBefore.get(id) !== k)) await syncListAssets(conn, orgId, userId, after)
 
   // ITAC is one importer (P2): the first time a confirmed record is in the view, it goes into Books once (facility,
   // meters, the year's utility bills, the recommendations as initiatives); its reading's draft records what it posted.
