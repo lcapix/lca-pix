@@ -42,15 +42,16 @@ function filledBom(outDir) {
   return f
 }
 
-/** Records' row for a file: { kind, n, unit, used, state } as shown. */
+/** Records' row for a file: { kind, n, unit, used, state } as shown. A workbook's row has no count (2026-12-11): its tabs
+ * are rows of their own. */
 export async function recordsRows(page) {
   await go(page, '/w/records')
   await page.getByText(/^\d+ files?;/).first().waitFor({ timeout: 120000 })
   await settle(page, 800)
   return (await tableWith(page, 'File', 'State')).map((x) => {
     const f = words(cell(x, 'File'))
-    const m = f.match(/^(.*?) (?:(?<kind>[a-zA-Z() -]+?) · (?<n>[\d,]+) (?<unit>lines?|values?)|(?<kind2>[a-zA-Z() -]+?) · (?<none>nothing read|read as its tabs, below)) · used by (?<used>.*)$/)
-    return { file: f, name: m?.[1] ?? f, kind: m?.groups?.kind ?? m?.groups?.kind2 ?? null, n: m?.groups?.n ? Number(m.groups.n.replace(/,/g, '')) : 0, none: m?.groups?.none ?? null, used: m?.groups?.used ?? null, state: words(cell(x, 'State')) }
+    const m = f.match(/^(.*?) (?:(?<kind>[a-zA-Z() -]+?) · (?<n>[\d,]+) (?<unit>lines?|values?)|(?<kind2>[a-zA-Z() -]+?) · (?<none>nothing read|read as its tabs, below)|(?<kind3>workbook)) · used by (?<used>.*)$/)
+    return { file: f, name: m?.[1] ?? f, kind: m?.groups?.kind ?? m?.groups?.kind2 ?? m?.groups?.kind3 ?? null, n: m?.groups?.n ? Number(m.groups.n.replace(/,/g, '')) : 0, none: m?.groups?.none ?? null, used: m?.groups?.used ?? null, state: words(cell(x, 'State')) }
   })
 }
 
