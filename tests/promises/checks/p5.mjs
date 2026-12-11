@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CORPUS, ROOT, dropFiles, go, newCred, openFile, pick, saveSite, settle, signUp, words } from '../lib/browser.mjs'
 import { cell, figure, productHeader, tableWith } from '../lib/screen.mjs'
+import { oddFiles } from './p5-odd.mjs'
 
 const SERVICES = process.env.LCAPIX_SERVICES_URL || 'http://127.0.0.1:8765'
 const EXPECTED = path.join(ROOT, 'tests', 'answers', 'expected')
@@ -202,7 +203,8 @@ export default async function p5({ page, r }) {
   const figures = sixProducts.filter((x) => figure(x[1]) != null || figure(x[2]) != null).length
   r.check('six files and one workbook give the same products and figures', sixProducts.length > 0 && a === b, { screen: b.slice(0, 300), hand: a.slice(0, 300), detail: `${figures} of ${sixProducts.length} products show a figure; the rest say what the cell says` })
 
-  r.waits('Records says plainly what it did not read, in the agreed words', 'item 5 (what was not read)')
+  // Item 5: the base plant's own files made messy, each read as its parent or said plainly what was not read.
+  await oddFiles({ page, r })
 }
 
 /** Products made from the Odoo BOM and operations by the screen's own button; the Products list as shown. */

@@ -7,10 +7,10 @@ The API's JSON is never the thing compared. Plan: `research/v2/redesign/17-test-
 |---|---|---|---|
 | floor | Every screen a person can reach opens | Every page under `app/w`, every `/w` link a screen shows, every product tab | No error page, no console error, no "NaN", "undefined", "cannot be", "could not" (allow list in `checks/floor.mjs`, each with its reason) |
 | P1 | A stranger's files lead to cost and kg CO2e per product | Records, Products, the product page, Home, Forecast's first year, the customer pack, History, Recipe, Inventory's sources; and a product built by clicks from the Library (New product, one step, one Library input, Save), its Recipe | The hand script `answer-sets/r5a-abc/r5a-hand.py`; the plant's own parts sheet; the item and amount typed |
-| P2 | The ties hold to the cent | Pools, each place's pool and rate, the bills check, Site's tie, Home's split | The files' own totals and the hand script, added up here from the shown figures |
+| P2 | The ties hold to the cent | Pools, each place's pool and rate, the bills check, Site's tie, Home's split; Site's ledger of where the making cost went, before and after the plant's purchases ledger is dropped and confirmed (its last journey), and the product pages after | The files' own totals and the hand scripts (`r5a-abc`, `purchases/purchases-hand.py`), added up here from the shown figures |
 | P3 | One edit moves the same number everywhere | Products, the product page, the map's card, Forecast, Plan, the pack; after each edit and after putting it back | The hand script with the edit (`hand/edit-hand.py`) |
-| P4 | The step panel and Inventory edit the model | Step boxes, the panel's rows, Enter, Save, History, Inventory | The rows' own arithmetic and the hand script |
-| P5 | Odd files read the same, or say what was not read | Records for each file (and the Review queue it points to), Products for the Odoo companies | `tests/answers/expected/<id>.json`; the same content in two forms |
+| P4 | The step panel and Inventory edit the model | Step boxes, the panel's rows, Enter, Save, History, Inventory; its last journey drops the plant's four waste manifests and four hauler invoices, answers the density, reads Home's waste line, places the waste and reads Machining's waste row and Home again | The rows' own arithmetic, the hand scripts (`waste/waste-hand.py`) and the P&L file's own line 6130 |
+| P5 | Odd files read the same, or say what was not read | Records for each file (and the Review queue it points to), Products for the Odoo companies; the base plant's 31 odd files (`corpus/base-plant-cc0015-odd`) on a company of their own: each file's or tab's kind, lines and totals, and for the 5 that cannot be read as their parent, the agreed words and a question | `tests/answers/expected/<id>.json`; the same content in two forms; each odd file's `<file>.expected.json` |
 | P6 | The five tiers and the bottom-up flow stay clear | The As made drawing (boxes by their place on the page), the Plant map, the words on every screen | The patent's five names; the routing's order; the words scan's rules |
 | T4 | A fresh plant no gate has used works by clicks (before a release) | ITAC NC0656 (saw blades, NC, FY2021, Shreya's pick 2026-12-10) from an empty company: Records, Site, Carbon, Products, the product page, Plan; Forecast and Reports written down | The record's own cells (ASSESS row 11836, RECC rows 87617 to 87620) and the cited factors, worked in the check's head comment with none of the app's code; `t4-record.md` writes down what it read and what it said |
 
@@ -49,9 +49,10 @@ Against another checkout (a sibling session's branch, or a scratch copy with a f
 node tests/promises/stack.mjs --env .env.tests.local --app ../some-tree -- --checks floor
 ```
 
-Order: the checks on the base plant run first in the order given, then P1's last journey (it adds a product, so it
-waits until the others have read the plant as the hand work has it), then P5 and T4, which sign up their own companies and
-leave the page signed in as the last of them.
+Order: the checks on the base plant run first in the order given, then the last journeys, P1's (it adds a product),
+P2's (the purchases ledger) and P4's (the waste), since each adds to the plant and so waits until the others have read
+it as the hand work has it; P4's compares the product before and after the waste, so the purchases before it do not
+matter. Then P5 and T4, which sign up their own companies and leave the page signed in as the last of them.
 
 With a server already up: `node tests/promises/run.mjs --checks P2` (it reads `PROMISES_BASE`, default
 `http://localhost:3310`). `--headed` shows the browser.

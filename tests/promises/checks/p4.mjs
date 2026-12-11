@@ -156,5 +156,8 @@ export default async function p4({ page, w, r, base }) {
   const head3 = await productHeader(page, id)
   r.check('the product is back at the first hand figure', sameAtShown(head3.kg, hand0.products[P1].kg) && sameAtShown(head3.cost, hand0.products[P1].costExact), { screen: `${head3.cost}, ${head3.kg}`, hand: `${hand0.products[P1].costExact}, ${hand0.products[P1].kg}` })
 
-  r.waits('waste shows in the panel as a row like any other', 'item 3 (waste as a step driver)')
+  // Waste as a step driver (item 3) is P4's last journey (p4-waste.mjs): it drops the plant's manifests, so it runs once
+  // the other checks have read the plant as their hand work has it.
 }
+
+export { wasteLast as last } from './p4-waste.mjs'
