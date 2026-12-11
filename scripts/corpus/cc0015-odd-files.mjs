@@ -181,7 +181,8 @@ function billsExpected(rows, h, c) {
     const what = `the electricity bill for June 2023 (parent row ${at + 1}: ${shown(gone[C.quantity])} kWh, $${shown(gone[C.amount])}) taken out`
     tagTitle(rows, P, what)
     add(`${stem}--missing-month.xlsx`, xlsxBuf([{ name: 'Bills', rows }], P, what), meta('missing-month', what, ['a missing month'], 'reason', {
-      reading: { kind: 'utility_bill', lines: same.lines - 1 },
+      // The 23 bills left, read as the parent reads them: their amount and energy are the parent's less June's electricity.
+      reading: billsExpected(rows, h, C),
       reason: { words: ['June 2023', 'electricity'], asked: true, notSaid: 'nothing is read wrong: the eleven other electricity bills and twelve gas bills read as the parent does' },
     }))
   }
@@ -482,7 +483,7 @@ function billsExpected(rows, h, c) {
     const what = `UMC-3's cost or other basis left blank (the parent gives ${was}), and the Total row's basis summed without it`
     tagTitle(rows, P, what)
     add(`${stem}--no-cost.xlsx`, xlsxBuf([{ name: S, rows }], P, what), meta('no-cost', what, ['a machine with no price'], 'reason', {
-      reading: { kind: 'asset_list', lines: same.lines, totals: { depreciation: same.totals.depreciation } },
+      reading: { kind: 'asset_list', lines: same.lines, totals: { depreciation: same.totals.depreciation, basis: cents(D(same.totals.basis).minus(was.replace(/,/g, ''))) } },
       reason: { words: ['UMC-3', 'cost'], asked: true, notSaid: 'UMC-3 stays a line with its depreciation as stated; its schedule cannot be checked without its cost' },
     }))
   }
@@ -531,7 +532,7 @@ function billsExpected(rows, h, c) {
     const what = `the June 2023 Corrugated box line (row ${at + 1}) left with its quantity and no rate or amount (the parent gives ${was.rate} a kg, ${was.amount}), and the Total row summed without it`
     tagTitle(rows, P, what)
     add(`${stem}--part-no-price.xlsx`, xlsxBuf([{ name: S, rows }], P, what), meta('part-no-price', what, ['a part with no price'], 'reason', {
-      reading: { kind: 'purchases', lines: same.lines },
+      reading: { kind: 'purchases', lines: same.lines, totals: { amount: cents(total.minus(was.amount)) } },
       reason: { words: [`row ${at + 1}`, 'Corrugated box', 'no amount'], asked: true, notSaid: 'the line is kept and named, never dropped; the other lines read as the parent does' },
     }))
   }

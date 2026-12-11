@@ -54,6 +54,30 @@ export interface Read {
   refs?: Record<string, string>
   /** What the reader did that needs no answer but should be seen (a scan's split amount joined, say). */
   notes?: string[]
+  /**
+   * R6.14 item 5: the products a BOM's or routing's lines name, each with its first line's ref. Kept beside the lines
+   * (which a request may not load) so the check across a workbook's tabs (lib/intake/across.ts) runs without them.
+   */
+  products?: Record<string, string>
+}
+
+/**
+ * A question's code for one named thing (an asset, a product, a stretch of months): the prefix and the name, kept under
+ * the 60 characters the company's answers are stored by. A longer name keeps its start and a hash of the whole, so two
+ * names never share a code and the same name always gives the same one.
+ */
+export function codeFor(prefix: string, name: string): string {
+  const full = `${prefix}:${name}`
+  if (full.length <= 60) return full
+  let h = 0x811c9dc5
+  for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 0x01000193) >>> 0
+  return `${prefix}:${name.slice(0, 60 - prefix.length - 10).trimEnd()}~${h.toString(16).padStart(8, '0')}`
+}
+/** The products lines name, each with its first line's ref. */
+const productsOf = (lines: Line[]): Record<string, string> => {
+  const out: Record<string, string> = {}
+  for (const l of lines) { const p = String(l.fields.product ?? '').trim(); if (p && !(p in out)) out[p] = l.ref }
+  return out
 }
 
 type Roles = Record<string, Proposal<string>>
@@ -204,6 +228,7 @@ export function readOdooBoms(t: Table, roles: Roles, file: string): Read {
     out.lines.push({ ref, fields: { product: bom.product, bom: bom.ref, component: r.cells[comp], ...(q !== null ? { quantity: q } : {}), base: bom.base, ...(bom.baseUnit ? { base_unit: bom.baseUnit } : {}), operation: op ? r.cells[op] : '', ...(unit && r.cells[unit] ? { unit: r.cells[unit] } : {}), ...(bom.type ? { bom_type: bom.type } : {}) } })
   }
   if (noQuantity.length) out.flags.push({ code: 'no_quantity', text: `no quantity stated, so not counted: ${noQuantity.join('; ')}` })
+  out.products = productsOf(out.lines)
   out.values.boms = boms.length
   // Two BOMs for one product: only one can be in force on a date.
   const twice = [...new Set(boms.map((b) => b.product))].filter((p) => boms.filter((b) => b.product === p).length > 1)
@@ -255,7 +280,7 @@ export function readOperations(t: Table, roles: Roles, file: string): Read {
     } })
   }
   out.totals.minutes = minutes
-  if (prod) out.values.items = items.size
+  if (prod) { out.values.items = items.size; out.products = productsOf(out.lines) }
   return out
 }
 
@@ -320,10 +345,13 @@ export function readProduction(t: Table, roles: Roles, file: string): Read {
   const { day } = dayReader([start, end].filter(Boolean).flatMap((c) => t.rows.map((r) => r.cells[c!])))
   const yearOnly = new Set<string>(), coded: string[] = [], decoded: string[] = [], missing: string[] = []
   let units = 0
+  const totalRows: Array<{ row: number; units: number }> = []
   for (const r of t.rows) {
     const q = qty ? toNumber(r.cells[qty]) : null
     const name = prod ? String(r.cells[prod] ?? '').trim() : ''
     if (q === null || !name) continue
+    // R6.14 item 5: a total row is checked against the products' rows, never counted as a product.
+    if (isTotalRow([name, t.headers[0] ? r.cells[t.headers[0]] : undefined])) { totalRows.push({ row: r.row, units: q }); continue }
     const ref = `${file} row ${r.row}`
     let from = start ? day(r.cells[start]) : null, to = end ? day(r.cells[end]) : null
     const y = year ? /^(19|20)\d{2}$/.exec(String(r.cells[year] ?? '').trim())?.[0] ?? null : null
@@ -352,6 +380,10 @@ export function readProduction(t: Table, roles: Roles, file: string): Read {
   out.values.production_log = 'yes'
   out.values.products = new Set(out.lines.map((l) => String(l.fields.product))).size
   out.totals.units = units
+  for (const tr of totalRows) {
+    if (Math.abs(tr.units - units) > 1e-9) out.flags.push({ code: 'total_off', text: `The total row (row ${tr.row}) says ${tr.units.toLocaleString('en-US')}; the products' rows come to ${units.toLocaleString('en-US')}. The rows are counted, not the total row.` })
+    else (out.notes ??= []).push(`Row ${tr.row} is a total row, ${tr.units.toLocaleString('en-US')}, the products' sum: checked against them and not counted as a product.`)
+  }
   return out
 }
 
@@ -376,30 +408,122 @@ export function readTimeLogs(t: Table, roles: Roles, file: string): Read {
   return out
 }
 
-/** A day as YYYY-MM-DD from ISO text (2024-01-23T00:00:00.000) or a slashed date whose order the column settles. */
-function dayReader(values: string[]): { day: (v: string) => string | null; ambiguous: boolean } {
-  const slashed = values.map((v) => /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/.exec(v.trim())).filter(Boolean) as RegExpExecArray[]
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+/** A month's number (1 to 12) from its name or its first three letters ("Jan", "January", "Sept"), else null. */
+const monthOf = (w: string) => { const i = MONTHS.indexOf(w.toLowerCase().slice(0, 3)); return i >= 0 && /^[a-z]+\.?$/i.test(w) ? i + 1 : null }
+/** YYYY-MM-DD for a real day (31 February is not one), else null. */
+const isoDay = (y: number, mo: number, d: number): string | null => {
+  if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(Date.UTC(y, mo, 0)).getUTCDate())) return null
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
+const fullYear = (y: string) => (y.length === 2 ? 2000 + Number(y) : Number(y))
+/** "June 2023" for 2023-06. */
+export const monthWords = (ym: string) => `${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`
+/** "31 May 2023" for 2023-05-31. */
+const dayWords = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTH_NAMES[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`
+
+/**
+ * A day as YYYY-MM-DD from ISO text (2024-01-23T00:00:00.000), a slashed date whose order the column settles, a day
+ * written with its year first (2023/01/31), or a date written in words (R6.14 item 5: "Jan 31, 2023", "31 January 2023",
+ * "31-Jan-23"). A date that is not a real day is not read.
+ */
+export function dayReader(values: string[]): { day: (v: string) => string | null; ambiguous: boolean } {
+  const slashed = values.map((v) => /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/.exec(String(v ?? '').trim())).filter(Boolean) as RegExpExecArray[]
   // A column of slashed dates is month first or day first: the one whose first or second part goes past 12 says which.
   const dayFirst = slashed.some((m) => Number(m[1]) > 12), monthFirst = slashed.some((m) => Number(m[2]) > 12)
   const ambiguous = slashed.length > 0 && dayFirst === monthFirst
   const day = (v: string): string | null => {
-    const t = v.trim()
+    const t = String(v ?? '').trim()
     const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(t)
     if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`
+    const ymd = /^(\d{4})[/.](\d{1,2})[/.](\d{1,2})$/.exec(t)
+    if (ymd) return isoDay(Number(ymd[1]), Number(ymd[2]), Number(ymd[3]))
+    const mdy = /^([A-Za-z]{3,9}\.?)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/.exec(t)
+    if (mdy && monthOf(mdy[1])) return isoDay(Number(mdy[3]), monthOf(mdy[1])!, Number(mdy[2]))
+    const dmy = /^(\d{1,2})[\s-]+([A-Za-z]{3,9}\.?)[\s,-]+(\d{2}|\d{4})$/.exec(t)
+    if (dmy && monthOf(dmy[2])) return isoDay(fullYear(dmy[3]), monthOf(dmy[2])!, Number(dmy[1]))
     const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/.exec(t)
     if (!m || ambiguous) return null
     const [d, mo] = dayFirst ? [m[1], m[2]] : [m[2], m[1]]
-    const y = m[3].length === 2 ? `20${m[3]}` : m[3]
-    return `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`
+    return isoDay(fullYear(m[3]), Number(mo), Number(d))
   }
   return { day, ambiguous }
 }
 
+/**
+ * R6.14 item 5: a row that sums the others, said in a naming cell on its own ("Total", "Totals", "Grand total",
+ * "Total:"). A whole-cell match, so ITAC's streams ("Total yearly electricity consumption (kWh)") stay lines.
+ */
+export const TOTAL_ROW = /^((grand|sub|year|annual|yearly)[\s-]*)?totals?\s*:?$/i
+const isTotalRow = (cells: Array<string | undefined>) => cells.some((c) => TOTAL_ROW.test(String(c ?? '').trim()))
+const said2 = (x: number) => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/**
+ * R6.14 item 5: months no bill covers. Within one service (and meter), a gap of more than three days between one
+ * bill's period and the next; a log that gives bill dates only, and a bill a month, a month with none between two
+ * that have one. Never a month before the first bill or after the last: the file says where it starts and ends.
+ */
+export function missingMonths(lines: Line[]): Array<{ service: string; meter: string; months: string[]; from: string; to: string; refs: string[] }> {
+  const out: Array<{ service: string; meter: string; months: string[]; from: string; to: string; refs: string[] }> = []
+  const groups = new Map<string, Line[]>()
+  for (const l of lines) {
+    if (l.fields.year) continue
+    const k = `${l.fields.service_said ?? ''}|${l.fields.meter_number ?? ''}`
+    groups.set(k, [...(groups.get(k) ?? []), l])
+  }
+  const days = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
+  const shift = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
+  for (const [k, ls] of groups) {
+    const [service, meter] = [k.split('|')[0].toLowerCase(), k.split('|')[1]]
+    const periods = ls.filter((l) => l.fields.period_start && l.fields.period_end).sort((a, b) => String(a.fields.period_start).localeCompare(String(b.fields.period_start)))
+    if (periods.length >= 2) {
+      // The day the bills so far cover to: a long period beside short ones (a quarter's bill) covers its months.
+      let a = periods[0]
+      for (let i = 1; i < periods.length; i++) {
+        const b = periods[i]
+        const from = shift(String(a.fields.period_end), 1), to = shift(String(b.fields.period_start), -1)
+        if (String(b.fields.period_end) > String(a.fields.period_end)) a = b
+        if (days(from, to) + 1 <= 3) continue
+        // A month is named when the gap holds at least half of it.
+        const months: string[] = []
+        for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = shift(`${m}-28`, 7).slice(0, 7)) {
+          const first = `${m}-01`, last = shift(shift(`${m}-28`, 7).slice(0, 7) + '-01', -1)
+          const lo = from > first ? from : first, hi = to < last ? to : last
+          if (days(lo, hi) + 1 >= (days(first, last) + 1) / 2) months.push(m)
+        }
+        out.push({ service, meter, months, from, to, refs: [periods[i - 1].ref, b.ref] })
+      }
+      continue
+    }
+    const dated = ls.filter((l) => l.fields.bill_date).sort((a, b) => String(a.fields.bill_date).localeCompare(String(b.fields.bill_date)))
+    if (dated.length < 3) continue
+    const gaps = dated.slice(1).map((l, i) => days(String(dated[i].fields.bill_date), String(l.fields.bill_date))).sort((a, b) => a - b)
+    const median = gaps[Math.floor(gaps.length / 2)]
+    if (median < 25 || median > 35) continue
+    for (let i = 1; i < dated.length; i++) {
+      const a = String(dated[i - 1].fields.bill_date).slice(0, 7), b = String(dated[i].fields.bill_date).slice(0, 7)
+      const months: string[] = []
+      for (let m = shift(`${a}-28`, 7).slice(0, 7); m < b; m = shift(`${m}-28`, 7).slice(0, 7)) months.push(m)
+      if (months.length) out.push({ service, meter, months, from: `${months[0]}-01`, to: shift(shift(`${months[months.length - 1]}-28`, 7).slice(0, 7) + '-01', -1), refs: [dated[i - 1].ref, dated[i].ref] })
+    }
+  }
+  return out
+}
+/** The question code for a missing stretch of bills: its service and months, so an answer settles that stretch only. */
+export const missingCode = (g: { service: string; meter: string; months: string[]; from: string; to: string }) => codeFor('missing_months', `${g.service || 'bills'}${g.meter ? ` ${g.meter}` : ''}:${g.months.length ? g.months.join(',') : `${g.from}..${g.to}`}`)
+/** "June 2023", "June 2023 and July 2023", or "1 June 2023 to 20 June 2023" when the gap holds no month's half. */
+export const missingWords = (g: { months: string[]; from: string; to: string }) =>
+  !g.months.length ? `${dayWords(g.from)} to ${dayWords(g.to)}` : g.months.map(monthWords).join(', ').replace(/, ([^,]*)$/, ' and $1')
+
 /** A quantity's unit from its column header when no column states it (consumption_kwh, Usage (therms)). */
 function unitFromHeader(h: string | undefined): string | null {
   const w = String(h ?? '').toLowerCase()
+  if (/mwh/.test(w)) return 'MWh'
   if (/kwh/.test(w)) return 'kWh'
   if (/mmbtu/.test(w)) return 'MMBtu'
+  if (/kbtu/.test(w)) return 'kBtu'
+  if (/\bdth\b|dekatherm/.test(w)) return 'Dth'
   if (/therm/.test(w)) return 'therm'
   if (/\bccf\b/.test(w)) return 'ccf'
   if (/\bmcf\b/.test(w)) return 'Mcf'
@@ -427,6 +551,7 @@ export function readBillLog(t: Table, roles: Roles, file: string): Read {
   let quantity = 0, amount = 0
   const unpaired: string[] = [], undated: string[] = [], unknown: string[] = [], yearOnly = new Set<string>()
   const services = new Set<string>()
+  const totalRows: Array<{ row: number; amount: number | null }> = []
   for (const r of t.rows) {
     const q = qty ? toNumber(r.cells[qty]) : null
     const parts = { energy: eAmt ? toNumber(r.cells[eAmt]) : null, demand: dAmt ? toNumber(r.cells[dAmt]) : null, other: oAmt ? toNumber(r.cells[oAmt]) : null }
@@ -434,6 +559,8 @@ export function readBillLog(t: Table, roles: Roles, file: string): Read {
     const sum = [parts.energy, parts.demand, parts.other].some((x) => x !== null) ? Math.round(((parts.energy ?? 0) + (parts.demand ?? 0) + (parts.other ?? 0)) * 100) / 100 : null
     const a = stated ?? sum
     if (q === null && a === null) continue
+    // R6.14 item 5: a total row is checked against the bills, never counted as one.
+    if (isTotalRow([service, vendor, meter, num, start, end, date, t.headers[0]].map((c) => (c ? r.cells[c] : undefined)))) { totalRows.push({ row: r.row, amount: a }); continue }
     const ref = `${file} row ${r.row}`
     let periodStart = start ? day(r.cells[start]) : null, periodEnd = end ? day(r.cells[end]) : null
     let billDate = (date ? day(r.cells[date]) : null) ?? periodEnd
@@ -474,6 +601,24 @@ export function readBillLog(t: Table, roles: Roles, file: string): Read {
   if (headerUnit || unit) out.values.unit = headerUnit ?? 'per row'
   out.totals.quantity = Math.round(quantity * 1000) / 1000
   out.totals.amount = Math.round(amount * 100) / 100
+  for (const tr of totalRows) {
+    if (tr.amount !== null && Math.abs(tr.amount - out.totals.amount) > 0.005) out.flags.push({ code: 'total_off', text: `The total row (row ${tr.row}) says ${said2(tr.amount)}; the bills come to ${said2(out.totals.amount)}. The bills are counted, not the total row.` })
+    else (out.notes ??= []).push(`Row ${tr.row} is a total row${tr.amount !== null ? `, ${said2(tr.amount)}, the bills' sum` : ''}: checked against the bills and not counted as a bill.`)
+  }
+  // R6.14 item 5: a month no bill covers is said and asked, never made up; the year counts the bills the file gives.
+  for (const g of missingMonths(out.lines)) {
+    const when = missingWords(g)
+    const before = out.lines.find((l) => l.ref === g.refs[0])?.fields, after = out.lines.find((l) => l.ref === g.refs[1])?.fields
+    const around = before?.period_end && after?.period_start ? `the bills either side end on ${dayWords(String(before.period_end))} and start on ${dayWords(String(after.period_start))}` : `the bills either side are dated ${dayWords(String(before?.bill_date))} and ${dayWords(String(after?.bill_date))}`
+    const what = `${g.service ? `${g.service} ` : ''}bill${g.meter ? ` for meter ${g.meter}` : ''}`
+    out.questions.push({
+      code: missingCode(g),
+      text: `No ${what} covers ${when}: ${around}. Is there a bill for ${when} to add, or was nothing billed then?`,
+      covers: g.refs,
+      proposed: '',
+      reason: `the other ${what}s follow one another with no gap; until it is answered, nothing is counted for ${when}, and nothing is made up for it`,
+    })
+  }
   return out
 }
 
@@ -706,22 +851,64 @@ export function readAssets(t: Table, roles: Roles, file: string): Read {
   const extra = (['place', 'power_kw', 'load_factor', 'hours_share', 'maintenance_plan', 'maintenance_year'] as const).map((k) => [k, col(k)] as const).filter(([, c]) => c)
   let d = 0, bsum = 0
   const none: string[] = []
+  // R6.14 item 5: a date placed in service written in words ("Jul 1, 2023") is read as the day it names.
+  const { day } = dayReader(placed ? t.rows.map((r) => r.cells[placed]) : [])
+  const totalRows: Array<{ row: number; basis: number | null; depreciation: number | null }> = []
   for (const r of t.rows) {
     const name = desc ? String(r.cells[desc] ?? '').trim() : ''
     const bv = basis ? toNumber(r.cells[basis]) : null
-    if (!name || bv === null || /^total\b/i.test(name)) continue
     const dv = dep ? toNumber(r.cells[dep]) : null
+    // A row with a name and no number is a heading; a total row is checked against the assets, never one of them.
+    if (!name || (bv === null && dv === null)) continue
+    if (/^total\b/i.test(name)) { totalRows.push({ row: r.row, basis: bv, depreciation: dv }); continue }
     if (dv === null) none.push(name)
-    d += dv ?? 0; bsum += bv
+    d += dv ?? 0; bsum += bv ?? 0
+    const when = placed && r.cells[placed] ? String(r.cells[placed]).trim() : ''
     out.lines.push({ ref: `${file} row ${r.row}`, fields: {
-      description: name, basis: bv, ...(dv !== null ? { depreciation: dv, amount: dv } : {}),
-      ...(placed && r.cells[placed] ? { placed: String(r.cells[placed]).trim() } : {}), ...(rec && r.cells[rec] ? { recovery: String(r.cells[rec]).trim() } : {}),
+      description: name, ...(bv !== null ? { basis: bv } : {}), ...(dv !== null ? { depreciation: dv, amount: dv } : {}),
+      ...(when ? { placed: day(when) ?? when } : {}), ...(rec && r.cells[rec] ? { recovery: String(r.cells[rec]).trim() } : {}),
       ...(method && r.cells[method] ? { method: String(r.cells[method]).trim() } : {}), ...(conv && r.cells[conv] ? { convention: String(r.cells[conv]).trim() } : {}),
       ...Object.fromEntries(extra.map(([k, c]) => [k, String(r.cells[c!] ?? '').trim()]).filter(([, v]) => v)),
     } })
   }
   out.totals.depreciation = cents(d); out.totals.amount = cents(d); out.totals.basis = cents(bsum)
   if (none.length) out.flags.push({ code: 'no_depreciation', text: `No depreciation stated for ${none.slice(0, 3).join(', ')}${none.length > 3 ? ` and ${none.length - 3} more` : ''}: not counted until it is.` })
+  for (const tr of totalRows) {
+    const off = [['depreciation', tr.depreciation, out.totals.depreciation], ['basis', tr.basis, out.totals.basis]].filter(([, said, sum]) => said !== null && Math.abs(Number(said) - Number(sum)) > 0.005) as Array<[string, number, number]>
+    for (const [what, said, sum] of off) out.flags.push({ code: 'total_off', text: `The total row (row ${tr.row}) gives ${what} ${said2(said)}; the assets come to ${said2(sum)}. The assets are counted, not the total row.` })
+  }
+  // R6.14 item 5: an asset with no cost or other basis stays a line with its depreciation as stated; its cost is asked.
+  for (const l of out.lines.filter((x) => x.fields.basis === undefined)) {
+    const name = String(l.fields.description)
+    out.questions.push({
+      code: codeFor('basis', name),
+      text: `${name} has no cost or other basis (${l.ref}): what did it cost? Its depreciation${typeof l.fields.depreciation === 'number' ? `, ${said2(l.fields.depreciation)},` : ''} is counted as the list states it, but its schedule cannot be checked, and the list's total basis leaves it out until the cost is given.`,
+      covers: [l.ref], proposed: '',
+      reason: `the "${basis}" cell on its row is blank; a cost is never guessed`,
+    })
+  }
+  // R6.14 item 5: a machine that gives two of its rated power, load factor and share of its place's hours is asked the
+  // third (its energy an hour needs all three). One that gives only its power (a welder) is not a running machine here.
+  const said = (k: string) => (k === 'power_kw' ? 'rated power' : k === 'load_factor' ? 'load factor' : "share of its place's hours")
+  const energy = ['power_kw', 'load_factor', 'hours_share'] as const
+  const has = (l: Line, k: string) => String(l.fields[k] ?? '').trim() !== ''
+  if (energy.every((k) => col(k))) {
+    for (const l of out.lines) {
+      const given = energy.filter((k) => has(l, k))
+      if (given.length !== 2) continue
+      const lacking = energy.find((k) => !has(l, k))!
+      const name = String(l.fields.description), place = String(l.fields.place ?? '').trim()
+      // Shown, never taken: the one value every other machine at the same place gives for it, if they agree.
+      const peers = out.lines.filter((x) => x !== l && has(x, lacking) && (!place || String(x.fields.place ?? '').trim() === place)).map((x) => String(x.fields[lacking]).trim())
+      const common = peers.length && peers.every((v) => v === peers[0]) ? peers[0] : ''
+      out.questions.push({
+        code: codeFor(lacking, name),
+        text: `${name} gives its ${given.map(said).join(' and ')} and no ${said(lacking)} (${l.ref}): what is it? Without it, its energy an hour is not worked out; its depreciation is read as stated.`,
+        covers: [l.ref], proposed: common,
+        reason: common ? `the other ${peers.length} machine${peers.length === 1 ? '' : 's'}${place ? ` at ${place}` : ''} give ${common}; shown, not taken` : `the "${col(lacking)}" cell on its row is blank`,
+      })
+    }
+  }
   out.values.assets = out.lines.length
   simulatedTag(t, out)
   return out

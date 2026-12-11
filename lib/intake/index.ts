@@ -351,6 +351,43 @@ function readItac(buf: Buffer, plantId: string | undefined, file: string): Read 
   return out
 }
 
+/**
+ * R6.14 item 5: what a person said to a question about a value the file left blank, applied to the reading and said in
+ * its notes. An asset's cost (`basis:<asset>`) is a number of dollars; a machine's rated power, load factor or share of
+ * its place's hours is kept as written when it reads as one (the machines read "1/22", "0.66", "66%"). An answer that
+ * does not read as the value counts nothing, and the reading says so plainly. A missing month's answer is noted: no
+ * bill is made up for it.
+ */
+function applyGiven(read: Read, given: Array<{ question: Question; answer: string }>): void {
+  const toNum = (v: string) => { const t = v.replace(/[$,\s]/g, ''); const f = /^(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/.exec(t); const n = f ? Number(f[1]) / Number(f[2]) : t.endsWith('%') ? Number(t.slice(0, -1)) / 100 : Number(t); return t && Number.isFinite(n) ? n : null }
+  for (const { question, answer } of given) {
+    const said = String(answer ?? '').trim()
+    const m = /^(basis|power_kw|load_factor|hours_share):(.+)$/.exec(question.code)
+    if (m) {
+      const key = m[1]
+      const line = read.lines.find((l) => l.ref === question.covers[0])
+      const name = String(line?.fields.description ?? m[2])
+      const n = toNum(said)
+      const fits = n !== null && (key === 'basis' ? n > 0 : key === 'power_kw' ? n > 0 : n > 0 && n <= 1)
+      const what = key === 'basis' ? 'cost' : key === 'power_kw' ? 'rated power' : key === 'load_factor' ? 'load factor' : "share of its place's hours"
+      if (!line || !fits) {
+        read.flags.push({ code: 'answer_not_read', text: `the ${what} given for ${name} ("${said}") is not ${key === 'basis' || key === 'power_kw' ? 'a number above 0' : 'a share between 0 and 1 (1/22, 0.045, 4.5%)'}, so nothing is counted from it` })
+        continue
+      }
+      if (key === 'basis') {
+        line.fields.basis = Math.round(n! * 100) / 100
+        read.totals.basis = Math.round(((read.totals.basis ?? 0) + Number(line.fields.basis)) * 100) / 100
+      } else line.fields[key] = said
+      read.notes = [...(read.notes ?? []), `${name}'s ${what}, ${key === 'basis' ? Number(line.fields.basis).toLocaleString('en-US', { minimumFractionDigits: 2 }) : said}, as the person gave it (the file left it blank)`]
+      continue
+    }
+    if (question.code.startsWith('missing_months:')) {
+      const when = /covers (.+?):/.exec(question.text)?.[1] ?? question.code.split(':').slice(2).join(':')
+      read.notes = [...(read.notes ?? []), `No bill in the file for ${when}; asked, and the person said: "${said}". Nothing is counted for ${when} until a bill for it is added.`]
+    }
+  }
+}
+
 /** The one question for a table whose layout the rules are not sure of: its kind and each column's role, proposed. */
 function confirmColumns(t: Table, kind: Proposal<Kind>, roles: Record<string, Proposal<string>>, file: string): Question {
   const proposal = { kind: kind.value === 'unknown' ? null : kind.value, roles: Object.fromEntries(Object.entries(roles).map(([h, p]) => [h, p.value])) }
@@ -589,6 +626,8 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
   }
   // A waste manifest given by volume is counted in kg once its waste's density is given (and only then).
   if (kind.value === 'waste_manifest') applyDensities(read, remembered)
+  // R6.14 item 5: values a file left blank, given by the person (an asset's cost, a machine's share of hours).
+  applyGiven(read, remembered)
   return { ...base, duplicate: false, kind, roles, layout, read, asked, remembered, message, status: held || (heldUntilAnswered && asked.length) ? 'held' : 'stated', ...(signature ? { signature } : {}), ...(layoutId ? { layoutId } : {}) }
 }
 

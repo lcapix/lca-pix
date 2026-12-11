@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto'
 import { answer, confirmReading, intake, type AnswerMemory, type IntakeContext, type IntakeResult } from '@/lib/intake'
 import { workbookTabs } from '@/lib/intake/table'
+import { acrossTabs } from '@/lib/intake/across'
 import { readItacPeerRows, readItacRecord } from './itac'
 import { peersFrom } from './site'
 import type { WorkspaceStore } from './store'
@@ -81,7 +82,8 @@ export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: s
   const log = !!f.result.read.values.bill_log || (f.result.kind.value === 'utility_bill' && f.result.asked.some((q) => q.code === 'confirm_columns'))
   const state = fileState(f)
   if (state === 'needs you') {
-    if (log) return { stage: 'needs you', said: '1 of 3: check how we read your file' }
+    // A log's first step is its columns; a question after them (a month no bill covers) is counted like any other.
+    if (log && (f.result.status === 'held' || f.result.asked.some((q) => q.code === 'confirm_columns'))) return { stage: 'needs you', said: '1 of 3: check how we read your file' }
     if (f.result.status === 'held') return { stage: 'needs you', said: 'check how we read it, then confirm' }
     const n = f.result.asked.length
     return { stage: 'needs you', said: `${n} question${n === 1 ? '' : 's'} to answer` }
@@ -183,7 +185,18 @@ async function addWorkbook(ws: Workspace, store: WorkspaceStore, orgId: number, 
     read.push(t.sheet)
   }
   result.message = `Read as ${tabs.length} records, one a tab${read.length ? `: ${read.join(', ')}` : ''}.${same.length ? ` Unchanged since a file kept before, so not read again: ${same.join(', ')}.` : ''}`
+  acrossBook(ws, name)
   return book
+}
+
+/**
+ * R6.14 item 5: the checks no one tab can make (lib/intake/across.ts), run on a workbook's tabs when it is dropped and
+ * each time one of its tabs is read again (its columns confirmed, a question answered). What it asks is asked on a tab.
+ */
+function acrossBook(ws: Workspace, book: string): void {
+  const memory = memoryOf(ws)
+  const tabs = ws.files.filter((f) => f.name.startsWith(`${book} › `)).map((t) => ({ name: t.name, result: t.result }))
+  acrossTabs(tabs, (layout, code) => memory.get(COMPANY, layout, code))
 }
 
 /** Drop a file: read it, keep its bytes, and add it to the workspace (refused if the same bytes were kept before). */
@@ -221,6 +234,9 @@ export async function answerFile(ws: Workspace, store: WorkspaceStore, orgId: nu
     if (!buf) throw new WorkspaceError(`${f.name}: its bytes are missing, so it cannot be read again; drop it again`)
     f.result = await intake(buf, f.name, contextOf(ws))
     afterRead(ws, f, buf)
+    // R6.14 item 5: a workbook's tab read again runs the checks across its tabs again.
+    const at = f.name.lastIndexOf(' › ')
+    if (at > 0 && ws.files.some((b) => b.name === f.name.slice(0, at) && b.result.kind.value === 'workbook')) acrossBook(ws, f.name.slice(0, at))
   }
   if (confirm !== undefined) {
     if (f.result.status !== 'held') throw new WorkspaceError(`${f.name} has no reading waiting for confirmation`)
