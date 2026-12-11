@@ -104,7 +104,7 @@ export default async function p6({ page, r, base }) {
   const addPlace = page.getByTestId('add-place')
   await addPlace.waitFor({ timeout: 60000 })
   const kinds = (await addPlace.getByLabel('It is a').locator('option').allInnerTexts()).map(words)
-  const offTier = kinds.filter((k) => !FIVE.some((t) => norm(t).toLowerCase() === k.toLowerCase() || (t === 'Machine/line' && k.toLowerCase() === 'line')))
+  const offTier = kinds.filter((k) => !FIVE.some((t) => norm(t).toLowerCase() === norm(k).toLowerCase() || (t === 'Machine/line' && k.toLowerCase() === 'line')))
   r.check('the Plant map names a place by the five tiers', !offTier.length, { screen: kinds.join(', '), hand: 'Machine/line, Subprocess, Operation, Elemental task', detail: offTier.length ? `not a tier's name: ${offTier.join(', ')}` : undefined })
   await r.shot(page, 'p6-plant-map')
 

@@ -24,7 +24,7 @@ let tree = 'unknown'
 try { tree = execSync('git rev-parse --short HEAD', { cwd: ROOT, encoding: 'utf8' }).trim() } catch {}
 const r = makeReport(outDir, { label: checks.join(', '), started, base: BASE, setup, tree: arg('tree', tree) })
 
-const MODULES = { floor: './checks/floor.mjs', P1: './checks/p1.mjs', P2: './checks/p2.mjs', P3: './checks/p3.mjs', P4: './checks/p4.mjs', P5: './checks/p5.mjs', P6: './checks/p6.mjs', dump: './checks/dump.mjs' }
+const MODULES = { floor: './checks/floor.mjs', P1: './checks/p1.mjs', P2: './checks/p2.mjs', P3: './checks/p3.mjs', P4: './checks/p4.mjs', P5: './checks/p5.mjs', P6: './checks/p6.mjs', T4: './checks/t4.mjs', dump: './checks/dump.mjs' }
 for (const c of checks) if (!MODULES[c]) throw new Error(`no check named ${c} (known: ${Object.keys(MODULES).join(', ')})`)
 
 const browser = await launch()
@@ -32,9 +32,10 @@ const { page } = await newPage(browser)
 const w = watch(page)
 let failed = null
 try {
-  // P5 makes its own empty companies; every other check reads the base plant.
+  // P5 and T4 make their own empty companies; every other check reads the base plant.
+  const OWN = ['P5', 'T4']
   let base = null
-  if (checks.some((c) => c !== 'P5')) {
+  if (checks.some((c) => !OWN.includes(c))) {
     r.section('setup: the base plant CC0015')
     const t0 = Date.now()
     base = await buildCC0015(page, { mode: setup, tag: `PROMISE_${setup.toUpperCase()}`, r })
@@ -54,11 +55,11 @@ try {
   // A check's `last` journey adds to the company (P1's product built from the Library), so it runs after every other
   // check has read the plant as the hand work has it, and counts under its own check.
   const lasts = []
-  // P5 signs up its own companies, and the page stays signed in as the last of them, so it runs after every check (and
-  // every last journey) that reads the base plant.
-  const ordered = [...checks.filter((c) => c !== 'P5'), ...checks.filter((c) => c === 'P5')]
+  // P5 and T4 sign up their own companies, and the page stays signed in as the last of them, so they run after every
+  // check (and every last journey) that reads the base plant.
+  const ordered = [...checks.filter((c) => !OWN.includes(c)), ...checks.filter((c) => OWN.includes(c))]
   for (const c of ordered) {
-    if (c === 'P5') {
+    if (OWN.includes(c)) {
       for (const [lc, last] of lasts.splice(0)) await runLast(lc, last)
     }
     r.section(c)

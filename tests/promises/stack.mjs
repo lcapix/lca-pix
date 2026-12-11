@@ -50,9 +50,13 @@ const free = async (port) => {
   if ((await answers(port, '127.0.0.1')) || (await answers(port, '::1'))) return false
   return new Promise((ok) => { const s = net.createServer().once('error', () => ok(false)).once('listening', () => s.close(() => ok(true))).listen(port) })
 }
+// Picked after the build, right before the server starts: a build takes minutes, and another session may start a
+// server on a port that was free when this run began (2026-12-10, 3310).
+const pickPort = async () => {
+  for (let p = 3310; p <= 3319; p++) if (await free(p)) return p
+  throw new Error('no free port from 3310 to 3319')
+}
 let port = null
-for (let p = 3310; p <= 3319; p++) if (await free(p)) { port = p; break }
-if (!port) throw new Error('no free port from 3310 to 3319')
 
 const node = process.execPath
 const run = (args, o = {}) => spawnSync(node, args, { cwd: APP, env, encoding: 'utf8', ...o })
@@ -61,8 +65,7 @@ if (made.status !== 0) throw new Error(`no throwaway database: ${made.stderr.sli
 const db = made.stdout.trim()
 if (!/^lcapix_t_/.test(db)) throw new Error(`not a throwaway database: ${db}`)
 env.DATABASE_NAME = db
-env.NEXT_PUBLIC_APP_URL = `http://localhost:${port}`
-console.error(`database ${db}; port ${port}; app ${APP}`)
+console.error(`database ${db}; app ${APP}`)
 
 let server = null
 let code = 1
@@ -72,6 +75,9 @@ try {
     if (b.status !== 0) throw new Error('next build failed: a page that does not build is red before any check runs')
   }
   fs.mkdirSync(path.join(HERE, 'out'), { recursive: true })
+  port = await pickPort()
+  env.NEXT_PUBLIC_APP_URL = `http://localhost:${port}`
+  console.error(`port ${port}`)
   server = spawn(path.join(APP, 'node_modules', '.bin', 'next'), ['start', '-p', String(port)], { cwd: APP, env, stdio: ['ignore', fs.openSync(path.join(HERE, 'out', `server-${port}.log`), 'w'), 'inherit'] })
   const base = `http://localhost:${port}`
   for (let i = 0; i < 120; i++) {
