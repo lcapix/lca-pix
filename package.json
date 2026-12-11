@@ -23,7 +23,9 @@
     "test:heldout": "vitest run -c vitest.heldout.config.ts",
     "test:acceptance": "vitest run -c vitest.acceptance.config.ts",
     "deploy:v1": "node scripts/ops/deploy-v1-guard.mjs && URL=$(vercel --prod --yes | tail -1 | grep -oE 'https://[^ ]+vercel.app') && [ -n \"$URL\" ] && vercel alias set \"${URL#https://}\" lcapix.vercel.app && echo \"Live at https://lcapix.vercel.app\"",
-    "test:journeys": "vitest run -c vitest.journeys.config.ts"
+    "test:journeys": "vitest run -c vitest.journeys.config.ts",
+    "test:legacy": "vitest run -c vitest.legacy.config.ts",
+    "test:promises": "node tests/promises/stack.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",

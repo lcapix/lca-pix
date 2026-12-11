@@ -8,6 +8,9 @@ import path from 'path';
 
 export default defineConfig({
   test: {
+    // Doc 17: the API lane. These walk the routes and the data, no page; the promise checks (tests/promises) read the
+    // screens. The folder keeps its name, since other sessions edit it.
+    name: 'API lane (tests/journeys)',
     globals: true,
     environment: 'node',
     include: ['tests/journeys/**/*.test.ts'],

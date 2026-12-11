@@ -1,6 +1,10 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import { readFileSync } from 'fs';
+
+// Doc 17 T3: tests of code no V2 screen reaches are out of this run, kept and run on demand (pnpm test:legacy).
+const legacy: string[] = JSON.parse(readFileSync(path.resolve(__dirname, 'tests/legacy-not-on-v2.json'), 'utf8')).legacy.map((x: { test: string }) => x.test);
 
 export default defineConfig({
   plugins: [react()],
@@ -15,7 +19,8 @@ export default defineConfig({
     // pnpm test:answers and pnpm test:acceptance.
     exclude: ['node_modules', '.next', 'tests/db/**', 'tests/api-real/**', 'tests/answers/**', 'tests/acceptance/**', 'tests/bakeoff/**', 'tests/heldout/**',
       // On the database since plan 08's P1: pnpm test:journeys (vitest.journeys.config.ts) builds the database they need.
-      'tests/journeys/**'],
+      'tests/journeys/**',
+      ...legacy],
     testTimeout: 10000,
     environmentMatchGlobs: [
       ['tests/components/**', 'jsdom'],
