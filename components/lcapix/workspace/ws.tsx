@@ -330,6 +330,19 @@ export function Section({ title, aside, children, flush, id }: { title: ReactNod
   )
 }
 
+/**
+ * Doc 14 item 4 (the writing cut): a section's detail, its working and its sources, folded behind "Why?" under the one
+ * headline the section shows. Closed until asked for; `open` starts it open (a list that needs an answer now).
+ */
+export function Why({ children, label = 'Why?', id, open }: { children: ReactNode; label?: ReactNode; id?: string; open?: boolean }) {
+  return (
+    <details className="ds-why" data-testid={id} open={open}>
+      <summary className="ds-why-summary">{label}</summary>
+      <div className="ds-why-body">{children}</div>
+    </details>
+  )
+}
+
 /** A card with no title of its own (V1's list card): an optional bar of controls on top, then its table edge to edge. */
 export function Panel({ bar, children, id }: { bar?: ReactNode; children: ReactNode; id?: string }) {
   return (

@@ -13,7 +13,7 @@ import { AsMadeDrawing } from '@/components/lcapix/workspace/as-made-drawing'
 import { ProductStepPanel } from '@/components/lcapix/workspace/product-step-panel'
 import { ProductInventory } from '@/components/lcapix/workspace/product-inventory'
 import { stepEntries } from '@/lib/workspace/step-tree'
-import { Field, Num, Pad, Panel, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { Field, Num, Pad, Panel, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { oneUnit, stepName } from '@/lib/ui/format'
 import { CARBON_METHOD, IMPACTS } from '@/lib/model/impacts'
 
@@ -68,7 +68,7 @@ export default function ProductPage() {
             ? <span className="ds-stat" data-testid="no-number"><span className="ds-big-word">No number</span> <span className="ds-stat-label">for cost or carbon: its mass check fails (below)</span></span>
             : heldCost
               ? <span className="ds-stat" data-testid="no-number-cost"><span className="ds-big-word">No number</span> <span className="ds-stat-label">for cost: {heldCost.said}</span></span>
-              : <span className="ds-stat"><Num v={saved.cost} unit="$" dp={cents(saved.cost)} big /> <span className="ds-stat-label">per {per}{data.check?.covers?.cost ? `; ${data.check.covers.cost}` : ''}</span></span>}
+              : <span className="ds-stat"><Num v={saved.cost} unit="$" dp={cents(saved.cost)} big /> <span className="ds-stat-label" title={data.check?.covers?.cost ?? undefined}>per {per}{data.check?.covers?.cost ? `; ${data.check.covers.cost.split(',')[0]}` : ''}</span></span>}
           {/* Never a silent zero (TR-2): no carbon counted with inputs left out reads "not counted", not 0.000. */}
           {bothHeld ? null : heldCarbon
             ? <span className="ds-stat" data-testid="no-number-carbon"><span className="ds-big-word">No number</span> <span className="ds-stat-label">for carbon: {heldCarbon.said}</span></span>
@@ -78,12 +78,12 @@ export default function ProductPage() {
           <span className="ds-stat ds-stat-side">{data.notCounted.length ? `${data.notCounted.length} input${data.notCounted.length === 1 ? '' : 's'} not counted (Results says why)` : coverageWords(shown)}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}{(data.product.notes ?? []).some((n: string) => / is flagged: /.test(n)) ? '; its SAP BOM is flagged (Recipe says why)' : ''}</span>
         </div>
         {data.check && <Gate check={data.check} draftCheck={data.draftCheck} />}
-        <p className="ds-howsure" data-testid="how-sure">
+        <Why id="how-sure-why" label="How sure?"><p className="ds-howsure" data-testid="how-sure" style={{ margin: 0 }}>
           <strong>How sure: </strong>
           {data.howSure.sharesSaid}
           {data.howSure.notCounted.count ? `; ${data.howSure.notCounted.count} input${data.howSure.notCounted.count === 1 ? '' : 's'} not counted${Number(data.howSure.notCounted.massKg) > 0 ? ` (${data.howSure.notCounted.massKg} kg)` : ''}` : ''}.
           {data.howSure.improveFirst && <> <strong>Improve first:</strong> {data.howSure.improveFirst.input}{data.howSure.improveFirst.under ? ` (in ${data.howSure.improveFirst.under})` : ''}: {data.howSure.improveFirst.why}.</>}
-        </p>
+        </p></Why>
       </Question>
       <Pad>
         <Problem error={error} onClose={() => setError(null)} />
@@ -168,8 +168,8 @@ function AsMade({ data, shown, busy, edit, act, selected, setSelected }: { data:
           <ProductStepPanel key={`${op.id}:${data.product.revision ?? 0}`} entry={stepEntries(shown).find((e) => e.key === selected) ?? null} op={op} ops={ops} places={data.places ?? []} library={data.library} per={madeBy(data.model, op.id) ?? data.product.name} busy={busy} edit={edit} onClose={() => setSelected(null)} />
         ) : (
           <>
-            <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>Add an operation</h3>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <Why id="add-operation" label="Add an operation" open={!ops.length}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }} data-testid="add-operation-form">
               <Field label="Step" value={newOp.seq} onChange={(v) => setNewOp({ ...newOp, seq: v })} width={60} placeholder={nextSeq} />
               <Field label="Name" value={newOp.name} onChange={(v) => setNewOp({ ...newOp, name: v })} width={150} />
               {(data.places ?? []).length
@@ -181,8 +181,10 @@ function AsMade({ data, shown, busy, edit, act, selected, setSelected }: { data:
                 : <Field label="Line (optional)" value={newOp.group} onChange={(v) => setNewOp({ ...newOp, group: v })} width={120} />}
               <Button size="small" busy={busy} disabled={!newOp.name.trim()} onClick={() => { edit('addOperation', { name: newOp.name, seq: Number(newOp.seq || nextSeq), ...((data.places ?? []).length ? { workCentre: newOp.group || undefined } : { group: newOp.group }) }); setNewOp({ name: '', seq: '', group: '' }) }}>Add</Button>
             </div>
+            </Why>
             {(data.places ?? []).length > 0 && (
-              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', marginTop: 12 }} data-testid="made-at">
+              <Why id="made-at-why" label="Where it is made">
+              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', marginTop: 4 }} data-testid="made-at">
                 <label className="ds-field"><span className="ds-field-label">Made at (where it is finished)</span>
                   <select className="ds-input" style={{ width: 200 }} value={madeAt} onChange={(e) => setMadeAt(e.target.value)}>
                     <option value="">not said</option>
@@ -191,11 +193,10 @@ function AsMade({ data, shown, busy, edit, act, selected, setSelected }: { data:
                 {/* Saved at once as a new version (no draft may be open): the map draws the product at that place. */}
                 <Button size="small" busy={busy} disabled={madeAt === (data.madeAt?.id ?? '') || data.product.draft.length > 0} onClick={() => act('/made-at', { placeId: madeAt || null })}>Save where it is made</Button>
               </div>
+              </Why>
             )}
-            <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>Click a step to see what it uses and change it.</p>
             {ops.length > 1 && (
-              <>
-                <h3 style={{ margin: '16px 0 8px', fontSize: 15 }}>Group operations into a made part</h3>
+              <Why id="group-ops" label="Group operations into a made part">
                 {ops.map((o) => (
                   <label key={o.id} style={{ display: 'block', fontSize: 13 }}>
                     <input type="checkbox" checked={grouping.ids.includes(o.id)} onChange={(e) => setGrouping({ ...grouping, ids: e.target.checked ? [...grouping.ids, o.id] : grouping.ids.filter((x) => x !== o.id) })} /> {o.seq} {o.name}
@@ -205,7 +206,7 @@ function AsMade({ data, shown, busy, edit, act, selected, setSelected }: { data:
                   <Field label="Part name" value={grouping.name} onChange={(v) => setGrouping({ ...grouping, name: v })} width={180} />
                   <Button size="small" busy={busy} disabled={!grouping.ids.length || !grouping.name.trim()} onClick={() => { edit('groupIntoSubItem', { operationIds: grouping.ids, name: grouping.name }); setGrouping({ ids: [], name: '' }) }}>Group (saves a version)</Button>
                 </div>
-              </>
+              </Why>
             )}
           </>
         )}
@@ -443,10 +444,13 @@ function Gate({ check, draftCheck }: { check: any; draftCheck: any }) {
   return (
     <div style={{ margin: '8px 0 0', fontSize: 13 }} data-testid="mass-check">
       {check.figures && <p data-testid="figure-verdicts" style={{ margin: '0 0 4px' }}>Cost {check.figures.cost.verdict}; carbon {check.figures.carbon.verdict}.</p>}
-      <p role={massFails ? 'alert' : undefined} style={{ margin: 0, color: massFails ? 'var(--ds-danger, #b42318)' : undefined }}>{check.mass.said}</p>
-      {others.map((w) => <p key={w} style={{ margin: '4px 0 0', color: 'var(--ds-text-2)' }}>{w}</p>)}
-      {draftCheck && draftCheck.mass.said !== check.mass.said && <p style={{ margin: '4px 0 0', color: 'var(--ds-text-2)' }}>With the draft: {draftCheck.mass.said}</p>}
-      {passed.length ? <p data-testid="checks-passed" style={{ margin: '4px 0 0', color: 'var(--ds-text-2)' }}>Passes: {passed.join(' ')}</p> : null}
+      {massFails && <p role="alert" style={{ margin: 0, color: 'var(--ds-danger, #b42318)' }}>{check.mass.said}</p>}
+      <Why id="checks-why">
+      {!massFails && <p style={{ margin: 0 }}>{check.mass.said}</p>}
+      {others.map((w) => <p key={w} style={{ margin: '4px 0 0' }}>{w}</p>)}
+      {draftCheck && draftCheck.mass.said !== check.mass.said && <p style={{ margin: '4px 0 0' }}>With the draft: {draftCheck.mass.said}</p>}
+      {passed.length ? <p data-testid="checks-passed" style={{ margin: '4px 0 0' }}>Passes: {passed.join(' ')}</p> : null}
+      </Why>
     </div>
   )
 }

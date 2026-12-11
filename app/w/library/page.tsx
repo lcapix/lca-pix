@@ -9,7 +9,7 @@
 import type React from 'react'
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
-import { Pad, Panel, Problem, Question, Table, usd, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { Pad, Panel, Problem, Question, Table, usd, useWs, ws, Why } from '@/components/lcapix/workspace/ws'
 import { IMPACTS } from '@/lib/model/impacts'
 import { SOURCE_KINDS } from '@/lib/ui/format'
 
@@ -156,7 +156,7 @@ export default function LibraryPage() {
         </form>
         <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>Type a cited factor for an item</strong>
-          <span style={{ width: '100%', fontSize: 12, color: 'var(--ds-text-2)' }}>A figure from an EPD, a supplier&apos;s footprint, your own records or a database, with its year and where it holds. Primary: your own records or your supplier&apos;s own figure. Secondary: an industry or global average, a database.</span>
+          <div style={{ width: '100%' }}><Why id="library-form-why-1"><span>A figure from an EPD, a supplier&apos;s footprint, your own records or a database, with its year and where it holds. Primary: your own records or your supplier&apos;s own figure. Secondary: an industry or global average, a database.</span></Why></div>
           <select className="ds-input" aria-label="Item for the factor" value={cited.itemId} onChange={(e) => setCited({ ...cited, itemId: e.target.value })}><option value="">Item</option>{itemOptions}</select>
           <input className="ds-input" aria-label="Factor (kg CO2e)" placeholder="kg CO2e" inputMode="decimal" size={8} value={cited.value} onKeyDown={noEnter} onChange={(e) => setCited({ ...cited, value: e.target.value })} />
           <label style={{ fontSize: 12 }}>per <input className="ds-input" aria-label="Factor per unit" size={5} value={cited.perUnit} onKeyDown={noEnter} onChange={(e) => setCited({ ...cited, perUnit: e.target.value })} /></label>
@@ -169,7 +169,7 @@ export default function LibraryPage() {
         </form>
         <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>State an item&apos;s density</strong>
-          <span style={{ width: '100%', fontSize: 12, color: 'var(--ds-text-2)' }}>Needed when an item is bought or used by the litre and priced or counted by the kg. One value, as the company uses it: a safety data sheet often gives a range, so pick the value you use.</span>
+          <div style={{ width: '100%' }}><Why id="library-form-why-2"><span>Needed when an item is bought or used by the litre and priced or counted by the kg. One value, as the company uses it: a safety data sheet often gives a range, so pick the value you use.</span></Why></div>
           <select className="ds-input" aria-label="Item for the density" value={density.itemId} onChange={(e) => setDensityForm({ ...density, itemId: e.target.value })}><option value="">Item</option>{massOptions}</select>
           <input className="ds-input" aria-label="Density" placeholder="Density" inputMode="decimal" size={8} value={density.value} onKeyDown={noEnter} onChange={(e) => setDensityForm({ ...density, value: e.target.value })} />
           <select className="ds-input" aria-label="Density unit" value={density.unit} onChange={(e) => setDensityForm({ ...density, unit: e.target.value })}><option value="kg/L">kg/L (same as g/mL)</option><option value="lb/gal">lb/gal (US)</option></select>
@@ -179,7 +179,7 @@ export default function LibraryPage() {
         </form>
         <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>State what one piece weighs</strong>
-          <span style={{ width: '100%', fontSize: 12, color: 'var(--ds-text-2)' }}>The mass check weighs a product&apos;s parts against what one of it weighs. When a record gives a wrong weight (a placeholder, a pack weighed as a piece), state the right one here.</span>
+          <div style={{ width: '100%' }}><Why id="library-form-why-3"><span>The mass check weighs a product&apos;s parts against what one of it weighs. When a record gives a wrong weight (a placeholder, a pack weighed as a piece), state the right one here.</span></Why></div>
           <select className="ds-input" aria-label="Item for the weight" value={weight.itemId} onChange={(e) => setWeightForm({ ...weight, itemId: e.target.value })}><option value="">Item</option>{massOptions}</select>
           <input className="ds-input" aria-label="Weight" placeholder="Weight" inputMode="decimal" size={8} value={weight.value} onKeyDown={noEnter} onChange={(e) => setWeightForm({ ...weight, value: e.target.value })} />
           <select className="ds-input" aria-label="Weight unit" value={weight.unit} onChange={(e) => setWeightForm({ ...weight, unit: e.target.value })}><option value="kg">kg a piece</option><option value="g">g a piece</option><option value="lb">lb a piece</option></select>
@@ -192,7 +192,7 @@ export default function LibraryPage() {
         </form>
         <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>Choose an item&apos;s dataset from the catalogue</strong>
-          <span style={{ width: '100%', fontSize: 12, color: 'var(--ds-text-2)' }}>USLCI (Federal LCA Commons, 1,489 datasets), carbon at IPCC AR6 and every TRACI 2.1 category. Search by the words of its name: steel cold rolled, corrugated, polypropylene.</span>
+          <div style={{ width: '100%' }}><Why id="library-form-why-4"><span>USLCI (Federal LCA Commons, 1,489 datasets), carbon at IPCC AR6 and every TRACI 2.1 category. Search by the words of its name: steel cold rolled, corrugated, polypropylene.</span></Why></div>
           <select className="ds-input" aria-label="Item for the dataset" value={find.itemId} onChange={(e) => setFind({ ...find, itemId: e.target.value })}><option value="">Item</option>{itemOptions}</select>
           <input className="ds-input" aria-label="Words of the dataset's name" placeholder="Words of its name" size={28} value={find.words} onKeyDown={noEnter} onChange={(e) => setFind({ ...find, words: e.target.value })} />
           <Button disabled={find.words.trim().length < 2} onClick={search}>Search</Button>

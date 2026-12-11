@@ -43,6 +43,20 @@ export async function settle(page, ms = 350) {
   await page.waitForLoadState('domcontentloaded', { timeout: 60000 }).catch(() => {})
   await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {})
   await page.waitForTimeout(ms)
+  if (!FOLDED.has(page)) await openWhy(page)
+}
+/**
+ * Doc 14 item 4: a section's working sits behind "Why?". A check that reads the working opens it as a person does,
+ * by clicking each "Why?" on the screen; P6, which counts the words a person sees before asking, keeps them folded.
+ */
+const FOLDED = new WeakSet()
+export function keepFolded(page, on = true) { if (on) FOLDED.add(page); else FOLDED.delete(page) }
+export async function openWhy(page) {
+  for (let i = 0; i < 40; i++) {
+    const closed = page.locator('details.ds-why:not([open]) > summary.ds-why-summary')
+    if (!(await closed.count().catch(() => 0))) break
+    await closed.first().click({ timeout: 5000 }).catch(() => {})
+  }
 }
 export async function go(page, p) {
   const res = await page.goto(BASE + p, { timeout: 120000 }).catch((e) => ({ status: () => 0, err: e }))

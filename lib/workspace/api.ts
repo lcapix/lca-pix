@@ -125,7 +125,7 @@ export function productDetail(ws: Workspace, id: string, asOf = today()) {
   return {
     // What the SAP build said about this product's records (MOD-1: copies counted once, BOMs flagged), for the Recipe tab.
     product: { id: p.id, name: p.name, code: model.items[p.itemId]?.code ?? null, notes: Array.isArray(p.answers?.sap_notes) ? (p.answers.sap_notes as string[]) : [], itemId: p.itemId, files: p.files.map((f) => ({ id: f, name: fileById(ws, f).name })), unitsPerYear: p.unitsPerYear ?? null, positions: p.positions, draft: p.draft.map((c) => c.note), revision: p.revision ?? 0 },
-    question: `What does one ${p.name} cost and emit, and why?`,
+    question: `What does one ${p.name} cost and emit?`,
     // MOD-7: the gate on the saved version (the header's numbers), and on the draft while there is one, so an edit
     // that fixes a unit is seen to pass before it is saved.
     check: productCheck(ws, p, answer.saved),

@@ -22,7 +22,7 @@ export async function libraryProduct({ page, r }) {
   await settle(page, 1500)
 
   // One step, by the form under "Add an operation".
-  const form = page.getByRole('heading', { name: 'Add an operation' }).locator('xpath=following-sibling::div[1]')
+  const form = page.getByTestId('add-operation-form')
   await form.getByRole('textbox', { name: 'Name' }).fill(STEP)
   await form.getByRole('button', { name: 'Add', exact: true }).click()
   const box = page.getByTestId('as-made-step').filter({ hasText: STEP }).first()

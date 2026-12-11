@@ -6,7 +6,7 @@
 
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
-import { Num, Problem, Table, useWs, usd, ws } from '@/components/lcapix/workspace/ws'
+import { Num, Problem, Table, Why, useWs, usd, ws } from '@/components/lcapix/workspace/ws'
 import { tidyNumbers } from '@/lib/text/clip'
 
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
@@ -53,7 +53,8 @@ export function CarbonPack() {
         <Button size="small" disabled={!data.ready} onClick={() => get('html')}>HTML</Button>
         <Button size="small" disabled={!data.ready} onClick={() => get('csv')}>CSV</Button>
       </div>
-      <p style={{ ...muted, margin: '4px 0 0' }}>{data.question} {data.site}; {data.period.said}. Every figure names the bills and file rows it came from.</p>
+      <p style={{ ...muted, margin: '4px 0 0' }}>{data.site}, {data.year}.</p>
+      <Why id="pack-about-why"><span>{data.question} {data.site}; {data.period.said}. Every figure names the bills and file rows it came from.</span></Why>
       <Problem error={fileError} onClose={() => setFileError(null)} />
       {data.checks.length > 0 && (
         <ul style={{ fontSize: 13, margin: '8px 0 0', paddingLeft: 18 }}>
@@ -62,7 +63,6 @@ export function CarbonPack() {
       )}
 
       <h3 className="ds-sub-title">For a retailer's supplier programme</h3>
-      <p style={{ ...muted, margin: '0 0 6px' }}>{r.about}</p>
       <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
         <div><div style={muted}>Scope 1 and 2</div>{r.scope1And2.t == null ? <span style={{ color: 'var(--ds-text-2)' }}>not counted</span> : <Num v={r.scope1And2.t} unit="t CO2e" dp={3} big />}<div style={muted}>{cap(r.scope1And2.said)}</div></div>
         <div><div style={muted}>Projects, avoided a year</div>{r.avoidedTPerYear == null ? <span style={{ color: 'var(--ds-text-2)' }}>none yet</span> : <Num v={r.avoidedTPerYear} unit="t CO2e" dp={3} big />}<div style={muted}>{cap(r.avoidedSaid)}</div></div>
@@ -75,18 +75,22 @@ export function CarbonPack() {
       )}
 
       <h3 className="ds-sub-title">For a CDP supply-chain request</h3>
-      <p style={{ ...muted, margin: '0 0 6px' }}>{data.cdp.about}</p>
+      <Why id="pack-cdp-why" label="The CDP figures">
+      <p style={{ margin: '0 0 6px' }}>{r.about}</p>
+      <p style={{ margin: '0 0 6px' }}>{data.cdp.about}</p>
       <Table head={['Figure', 'Value']} rows={data.cdp.figures.map((f: any) => [f.name, <span key="v">{tidyNumbers(String(f.value ?? ''))}{f.why ? <span style={muted}> ({tidyNumbers(String(f.why))})</span> : null}</span>])} />
+      </Why>
       <p style={{ fontSize: 13, margin: '8px 0 0' }}>
         <b>Customer allocations: </b>
         {data.cdp.allocations.rows.length ? null : `not yet. Needs ${data.cdp.allocations.needs.join('; and ')}.`}
       </p>
-      {(data.cdp.allocations.basis ?? []).map((b: string) => <p key={b} style={{ ...muted, margin: '2px 0 0' }}>{cap(b)}.</p>)}
+      {(data.cdp.allocations.basis ?? []).length > 0 && <Why id="pack-allocations-why">{(data.cdp.allocations.basis ?? []).map((b: string) => <p key={b} style={{ margin: '2px 0 0' }}>{cap(b)}.</p>)}</Why>}
       {data.cdp.allocations.rows.length > 0 && <Table head={['Customer', 't CO2e', 'How']} rows={data.cdp.allocations.rows.map((a: any) => [a.customer, <Num key="t" v={a.t} dp={3} />, <span key="h" style={muted}>{a.how}</span>])} />}
 
       <h3 className="ds-sub-title">Energy, water and waste</h3>
       <Table head={['Carrier', 'Quantity', 'Unit', 'MWh']} rows={[...data.energy.rows.map((e: any) => [e.carrier, <Num key="q" v={e.quantity} dp={e.unit === 'kWh' ? 0 : 3} />, e.unit, <Num key="m" v={e.mwh} dp={1} />]), ['Total', '', '', <Num key="t" v={data.energy.totalMWh} dp={1} />]]} />
-      <p style={{ ...muted, margin: '6px 0 0' }}>Intensity: {data.intensity.kgPerUnit ? <><Num v={data.intensity.kgPerUnit} dp={3} /> kg CO2e per {data.intensity.unit === 'units' ? 'unit' : data.intensity.unit} made; {data.intensity.said}</> : data.intensity.said}. Water: {data.water}. Waste: {data.waste}.</p>
+      <p style={{ ...muted, margin: '6px 0 0' }}>Intensity: {data.intensity.kgPerUnit ? <><Num v={data.intensity.kgPerUnit} dp={3} /> kg CO2e per {data.intensity.unit === 'units' ? 'unit' : data.intensity.unit} made</> : 'not worked out'}.</p>
+      <Why id="pack-intensity-why"><span>{data.intensity.said}. Water: {data.water}. Waste: {data.waste}.</span></Why>
 
       <h3 className="ds-sub-title">Scope 1 and 2, line by line</h3>
       {data.scopes.map((s: any) => (
@@ -103,7 +107,9 @@ export function CarbonPack() {
 
       <h3 className="ds-sub-title">Scope 3, category by category</h3>
       <p style={{ ...muted, margin: '0 0 6px' }}>{cap(data.scope3Summary.said)}.</p>
+      <Why id="pack-scope3-why" label="The 15 categories">
       <Table head={['Category', 't CO2e', 'What it came from, or why it is left out']} rows={data.scope3.map((c: any) => [`${c.n}. ${c.name}`, c.t == null ? <span key="t" style={{ color: 'var(--ds-text-2)' }}>left out</span> : <Num key="t" v={c.t} dp={3} />, <span key="s" style={muted}>{cap(c.said)}</span>])} />
+      </Why>
     </div>
   )
 }

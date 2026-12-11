@@ -5,6 +5,8 @@
  * ARC wording: decoded by discovery 2026-12-03, each verified on https://itac.university/index/arc/<code> (answer set
  * research/v2/redesign/answer-sets/itac-tt0355-gt1003.md, "Decoded 2026-12-03"). ITAC prints them in capitals; the
  * words here are the answer set's sentence case, unchanged otherwise (2.9114 keeps ITAC's own spelling, "electricty").
+ * 2.6211 added 2026-12-11 from its page (ITAC: "CONSERVE ENERGY BY EFFICIENT USE OF VENDING MACHINES"), the code
+ * CC0015's recommendations file names in row 4.
  * A code not listed is shown as "ITAC recommendation <code>" with the same link.
  */
 export const ARC_SOURCE = (code: string) => `https://itac.university/index/arc/${code}`
@@ -28,6 +30,7 @@ export const ITAC_ARC: Readonly<Record<string, string>> = {
   '2.4323': 'Use optimum size and capacity equipment',
   '2.4324': 'Replace hydraulic / pneumatic equipment with electric equipment',
   '2.5122': 'Replace high resistance ducts, pipes, and fittings',
+  '2.6211': 'Conserve energy by efficient use of vending machines',
   '2.6212': 'Turn off equipment during breaks, reduce operating time',
   '2.6218': 'Turn off equipment when not in use',
   '2.6231': 'Utilize controls to operate equipment only when needed',

@@ -8,7 +8,7 @@
  * part bought, and what is left, with why) and what is not placed, with why.
  */
 import { useState } from 'react'
-import { Num, Section, Table } from '@/components/lcapix/workspace/ws'
+import { Num, Section, Table, Why } from '@/components/lcapix/workspace/ws'
 import type { Ledger } from '@/lib/workspace/ledger'
 
 const usd = (x: string) => <Num v={x} unit="$" dp={2} />
@@ -41,7 +41,11 @@ export function SiteLedger({ l }: { l: Ledger | null | undefined }) {
         <p style={{ margin: 0, fontSize: 13 }} role={l.tied ? undefined : 'alert'}>{l.said}</p>
         <button type="button" className="ds-opener" aria-expanded={open} aria-controls="site-ledger-lines" onClick={() => setOpen((x) => !x)}>See every line</button>
       </div>
-      {l.insight ? <p data-testid="site-ledger-insight" style={{ margin: '10px 0 0', fontSize: 13 }}>{l.insight}</p> : null}
+      {l.insight ? (() => {
+        // Doc 14 item 4: the finding's first sentence is the headline; how it is worked out sits behind "Why?".
+        const [head, ...rest] = l.insight.split(/(?<=\.) (?=[A-Z])/)
+        return <div data-testid="site-ledger-insight" style={{ margin: '10px 0 0', fontSize: 13 }}>{head}{rest.length ? <Why id="site-ledger-insight-why"><span>{rest.join(' ')}</span></Why> : null}</div>
+      })() : null}
       <div id="site-ledger-lines" data-testid="site-ledger-lines" hidden={!open} style={{ marginTop: 14 }}>
         <p style={{ fontSize: 13, margin: '0 0 6px' }}>{l.base.said}</p>
         {pl.length ? (<>

@@ -37,7 +37,9 @@ describe('SiteLedger', () => {
     const bars = within(screen.getByTestId('site-ledger-landings')).getAllByRole('listitem').map((li) => li.textContent)
     expect(bars).toEqual(['In the products$540.00 · 54.0%', 'Unused capacity$160.00 · 16.0%', 'Materials$300.00 · 30.0%', 'Not placed yet$0.00 · 0.0%'])
     expect(screen.getByText('Every dollar has a line, and the lines add up to the cent.')).toBeTruthy()
-    expect(screen.getByTestId('site-ledger-insight').textContent).toMatch(/^Unused capacity is \$160\.00, 16\.0% of what making cost in 2023\. M used 60 of its 100 practical hours \(60\.0%\)\./)
+    // The finding's first sentence is the headline; how it is worked out sits behind "Why?" (doc 14 item 4).
+    expect(screen.getByTestId('site-ledger-insight').textContent).toMatch(/^Unused capacity is \$160\.00, 16\.0% of what making cost in 2023\.Why\?/)
+    expect(screen.getByTestId('site-ledger-insight-why').textContent).toMatch(/M used 60 of its 100 practical hours \(60\.0%\)\./)
     // The lines are hidden until the person asks for them.
     const lines = screen.getByTestId('site-ledger-lines')
     expect(lines.hidden).toBe(true)

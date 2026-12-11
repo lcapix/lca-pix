@@ -4,7 +4,9 @@ import { cutIn, D, isOnce, resourceWords, type Cut } from '@/lib/forecast/change
 
 describe("ITAC's own words for its codes (answer set itac-tt0355-gt1003.md, Decoded 2026-12-03)", () => {
   it('names a cut by its ARC wording with the page it is from; a code with none is "ITAC recommendation <code>", linked', () => {
-    expect(Object.keys(ITAC_ARC)).toHaveLength(28)
+    // 28 decoded 2026-12-03, plus 2.6211 from its page 2026-12-11 (CC0015 row 4).
+    expect(Object.keys(ITAC_ARC)).toHaveLength(29)
+    expect(arcLabel('2.6211').words).toBe('Conserve energy by efficient use of vending machines')
     expect(arcLabel(2.4146)).toEqual({ words: 'Use adjustable frequency drive or multiple speed motors on existing system', source: 'https://itac.university/index/arc/2.4146', decoded: true })
     // The books keep ARC as a number: four places come back (2.711 is ITAC's 2.7110).
     expect(arcLabel('2.711')).toEqual({ words: 'ITAC recommendation 2.7110', source: 'https://itac.university/index/arc/2.7110', decoded: false })

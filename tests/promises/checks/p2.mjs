@@ -89,7 +89,7 @@ export default async function p2({ page, r }) {
   const lines = split.filter((x) => x !== all).map((x) => money(cell(x, 'Amount'))[0])
   r.check('Home: the year\'s making cost = its lines', !!all && D(money(cell(all, 'Amount'))[0]).eq(sum(lines)), { screen: `${money(cell(all, 'Amount'))[0]} vs ${lines.join(' + ')}` })
   const pl = D(hand.files.pl)
-  const head = words(await page.getByText(/^the accounts' energy lines/).first().innerText())
+  const head = words(await page.getByText(/^the accounts' energy lines/i).first().innerText())
   const outside = money(head)
   // The profit and loss less its sales and what it places outside the plant's cost is the year's making cost.
   r.check('Home: the making cost is the profit and loss less sales and what is placed outside', D(money(cell(all, 'Amount'))[0]).eq(pl.minus(D(outside[1])).minus(D(outside[2]))), { screen: `${money(cell(all, 'Amount'))[0]}; ${head}`, hand: `${hand.files.pl} less the two` })

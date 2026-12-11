@@ -7,7 +7,7 @@
 
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
-import { Field, Pad, Problem, Question, Section, Table, usd, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { Field, Pad, Problem, Question, Section, Table, Why, usd, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { CarbonPack } from '@/components/lcapix/workspace/carbon-pack'
 
 export default function ReportsPage() {
@@ -26,9 +26,9 @@ export default function ReportsPage() {
         <CarbonPack />
         <Section title="Every report" flush>
         <Table
-          head={['Report', 'What it holds', 'State', 'Make it']}
+          head={['Report', 'State', 'Make it']}
           rows={reports.map((r) => [
-            r.title, r.about, r.ready ? (r.warnings?.length ? `ready, with a warning: ${r.warnings.join('; ')}` : 'ready') : `not yet: ${r.needs.join('; ')}`,
+            <span key="t" title={r.about}>{r.title}</span>, r.ready ? (r.warnings?.length ? <span key="s" title={r.warnings.join('; ')}>ready, with a warning</span> : 'ready') : `not yet: ${r.needs.join('; ')}`,
             <span key="m" style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
               {r.id.startsWith('pact:') ? <Button size="small" disabled={!r.ready && !r.stateable} onClick={() => setPact(r.productId)}>Export</Button>
                 : r.id.startsWith('product:') ? (r.ready ? r.formats.map((f: string) => <Button key={f} size="small" onClick={() => get(`/reports/product/${r.productId}?format=${f}`, `${r.productId}.${f}`)}>{f.toUpperCase()}</Button>)
@@ -41,9 +41,9 @@ export default function ReportsPage() {
         {data.capacity?.length > 0 && (
           // R5a: unused capacity, shown apart and never charged to a product (the cost workbook's Capacity sheet holds the same).
           <Section title={`Capacity by place${data.capacity[0].year ? `, ${data.capacity[0].year}` : ''}`} flush>
-            <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 8px' }} data-testid="reports-capacity">
+            <Why id="reports-capacity-why"><p style={{ margin: 0 }} data-testid="reports-capacity">
               A place's rate is its pool of spend over its practical capacity. Its steps and setups are charged at it; what is left is unused capacity, shown here apart and never in a product's cost.
-            </p>
+            </p></Why>
             <Table head={['Place', 'Pool', 'Practical capacity', 'Rate an hour', 'Used (charged)', 'Unused (not charged)']} rows={data.capacity.map((c: any) => [
               `${c.place}${c.simulated ? ' (simulated)' : ''}`,
               usd(c.pool),

@@ -8,7 +8,7 @@
 
 import { useState } from 'react'
 import { Segmented } from '@/components/lcapix/ds'
-import { Field, Num, Pad, Panel, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { Field, Num, Pad, Panel, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { oneUnit } from '@/lib/ui/format'
 
 /** A figure as the screen shows it: grouped with commas, to a fixed number of places (traces read like the cells). */
@@ -27,8 +27,9 @@ function AddCut({ onDone, onError }: { onDone: (d: any) => void; onError: (e: st
   }).then((d) => { setF({ ...f, name: '', quantity: '', saved: '' }); onDone(d) }).catch((e) => onError(e.message))
   return (
     <div className="ds-card ds-sec" data-testid="plan-add-cut">
-      <div className="ds-sec-head"><strong className="ds-sec-title">Add a cut in plain units</strong></div>
-      <div className="ds-sec-body" style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+      <div className="ds-sec-body">
+      <Why id="plan-add-cut-why" label="Add a cut in plain units">
+      <div style={{ display: 'flex', flexDirection: 'row', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
         <Field label="What it changes" value={f.name} onChange={set('name')} width={200} />
         <Field label="Where its figures come from" value={f.source} onChange={set('source')} width={220} placeholder="a quote, an audit" />
         <Field label="Cost $" value={f.cost} onChange={set('cost')} width={90} />
@@ -44,6 +45,8 @@ function AddCut({ onDone, onError }: { onDone: (d: any) => void; onError: (e: st
         <Field label="$ it saves a year (blank: at your paid rate)" value={f.saved} onChange={set('saved')} width={120} />
         <Field label="In service from" value={f.inService} onChange={set('inService')} width={120} placeholder="YYYY-MM-DD" />
         <button type="button" className="ds-btn ds-btn--small" onClick={add}>Add the cut</button>
+      </div>
+      </Why>
       </div>
     </div>
   )
@@ -134,14 +137,15 @@ export default function PlanPage() {
               {choice.next && <span style={{ color: 'var(--ds-text-2)' }}> Next best: {choice.next.ids.map(label).join(' + ')} (<Num v={choice.next.savesPerYear} unit="$" dp={0} />, <Num v={choice.next.avoidsTPerYear} unit="t" dp={3} />). {choice.considered} sets considered.</span>}
             </p>
           ) : data.options.some((o: any) => !['completed', 'cancelled'].includes(o.status)) ? <p>No open cut fits the budget.</p> : null}
-          <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '6px 0 0' }}>{data.alone} {data.npvAssumption}. {data.money.note}.</p>
-          {data.carbonNote && <p style={{ fontSize: 12, margin: '6px 0 0' }}>{data.carbonNote}.</p>}
-          {data.unpricedNote && <p style={{ fontSize: 12, margin: '6px 0 0' }} data-testid="plan-unpriced">{data.unpricedNote}.</p>}
+          <Why id="plan-budget-why"><p style={{ margin: 0 }}>{data.alone} {data.npvAssumption}. {data.money.note}.</p>
+            {data.carbonNote && <p style={{ margin: '6px 0 0' }}>{data.carbonNote}.</p>}
+            {data.unpricedNote && <p style={{ margin: '6px 0 0' }} data-testid="plan-unpriced">{data.unpricedNote}.</p>}
+          </Why>
         </div>
         <Panel id="plan-cuts">
-        <Table
-          head={['#', 'Cut', 'Status', 'In service from', 'Cost $', 'Saves $ a year', 't CO2e a year', 'Payback (years)', 'NPV $', '$ per t CO2e', 'Site, its year (t)', 'Forecast, its year (t)', 'Product (kg per unit made)', 'Read from']}
-          rows={data.options.map((o: any) => [
+        {(() => {
+        // 2026-12-11 writing cut: the columns a person acts on stay; each cut's effect and source sit behind "Why?".
+        const full = data.options.map((o: any) => [
             o.number ?? '', o.nameSource ? <span key="n"><a href={o.nameSource} target="_blank" rel="noreferrer">{o.name}</a></span> : o.name,
             <StatusPick key={`s${o.id}${o.status}`} o={o} onSave={status} />,
             <InService key={`d${o.id}${o.inService}`} o={o} onSet={inService} />,
@@ -159,11 +163,18 @@ export default function PlanPage() {
               ? <span key={p.product} style={{ display: 'block' }}>{p.product}: <Num v={p.perUnit.before} dp={6} /> to <Num v={p.perUnit.after} dp={6} trace={`${p.year}: ${p.product} as Products gives it, less ${Number(p.kg).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg of this cut, over ${Number(p.units).toLocaleString('en-US')} ${p.unitWords}: ${grouped(p.perUnit.drop, 6)} kg less a ${oneUnit(p.unit)}`} /> kg per {oneUnit(p.unit)} (<Num v={p.perUnit.drop} dp={6} /> less)</span>
               : <span key={p.product} style={{ display: 'block' }}>{p.product}, its share whole (kg): <Num v={p.whole.before} dp={3} /> to <Num v={p.whole.after} dp={3} trace={p.why} /></span>)}</span> : (data.productNote ? 'none' : 'no product yet'),
             o.row ?? o.source,
-          ])}
-        />
+          ])
+        const nameOf = (o: any) => `${o.number != null ? `#${o.number} ` : ''}${o.name}`
+        return <>
+          <Table head={['#', 'Cut', 'Status', 'In service from', 'Cost $', 'Saves $ a year', 't CO2e a year', 'Payback (years)']} rows={full.map((r: any[]) => r.slice(0, 8))} />
+          <Why id="plan-effects-why" label="What each cut does to Site, Forecast and products">
+            <Table head={['Cut', 'NPV $', '$ per t CO2e', 'Site, its year (t)', 'Forecast, its year (t)', 'Product (kg per unit made)', 'Read from']} rows={full.map((r: any[], i: number) => [nameOf(data.options[i]), ...r.slice(8)])} />
+            {data.productNote && <p style={{ margin: '6px 0 0' }}>On products: {data.productNote}.</p>}
+            {data.notCounted && <p style={{ margin: '6px 0 0' }}>Not counted as carbon: {data.notCounted.join('; ')}.</p>}
+          </Why>
+        </>
+        })()}
         </Panel>
-        {data.productNote && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>On products: {data.productNote}.</p>}
-        {data.notCounted && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>Not counted as carbon: {data.notCounted.join('; ')}.</p>}
         <AddCut onDone={setData} onError={setError} />
       </Pad>
     </>

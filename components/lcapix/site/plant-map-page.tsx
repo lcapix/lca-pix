@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ResponsiveContainer, Sankey, Tooltip } from 'recharts'
 import { Button } from '@/components/lcapix/ds'
-import { Field, Pad, Problem, Question, Table, usd, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { Field, Pad, Problem, Question, Table, Why, usd, useWs, ws } from '@/components/lcapix/workspace/ws'
 import type { Drawing } from '@/lib/agent/drawing'
 import type { Tier } from '@/lib/agent/payload'
 import type { ProposalRow, RunRow } from '@/lib/agent/store'
@@ -298,8 +298,8 @@ function EnergyFlow({ drawing: d, plant }: { drawing: Drawing; plant: PlantModel
       <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 8px' }}>
         {usd(d.site.cost)} on the bills.{unshared ? " Each product's share of it is not worked out yet." : ''}
         {rest ? ` ${usd(rest.cost)} is not shared to a product: ${rest.reasons.join('; ')}.` : ''}
-        {overhead > 0.004 ? ` The overhead spend placed at the site's rest (${usd(String(overhead.toFixed(2)))}) is shared to the products too, by the same key; it is not energy, so it is not drawn here (Home shows the year's whole cost).` : ''}
       </p>
+        {overhead > 0.004 ? <Why id="energy-flow-why"><span>The overhead spend placed at the site's rest ({usd(String(overhead.toFixed(2)))}) is shared to the products too, by the same key; it is not energy, so it is not drawn here (Home shows the year's whole cost).</span></Why> : null}
       <div style={{ width: '100%', height: Math.max(160, streams.length * 44) }}>
         <ResponsiveContainer>
           <Sankey data={{ nodes, links }} nodePadding={18} nodeWidth={10} margin={{ top: 8, right: 160, bottom: 8, left: 8 }} link={{ stroke: 'var(--ds-warn)', strokeOpacity: 0.35 }}

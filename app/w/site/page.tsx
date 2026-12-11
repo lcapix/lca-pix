@@ -9,8 +9,9 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { Button, KeyValue } from '@/components/lcapix/ds'
-import { Field, Num, Pad, Problem, Question, Section, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { Field, Num, Pad, Problem, Question, Section, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { SiteLedger } from '@/components/lcapix/site/site-ledger'
+const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
 
 /** L3: a tariff, the volume or the electricity supplier changed, the site before and after (nothing is saved). */
 function WhatIf() {
@@ -24,7 +25,7 @@ function WhatIf() {
   }
   const row = (label: string, k: string, unit?: string, dp = 0) => [label, <Num key="b" v={out.before[k]} unit={unit} dp={dp} />, <Num key="a" v={out.after[k]} unit={unit} dp={dp} />, <Num key="d" v={out.after[k] == null || out.before[k] == null ? null : (Number(out.after[k]) - Number(out.before[k])).toFixed(dp)} unit={unit} dp={dp} />]
   return (
-    <Section id="site-what-if" title="What if we change a tariff, the volume or the electricity supplier?">
+    <Section id="site-what-if" title="What if prices or volume change?">
       <div className="wi-fields">
         <Field row label="Electricity $/kWh" value={c.electricityPerKwh} onChange={(v) => setC({ ...c, electricityPerKwh: v })} />
         <Field row label="Demand $/kW-month" value={c.demandPerKwMonth} onChange={(v) => setC({ ...c, demandPerKwMonth: v })} />
@@ -35,7 +36,7 @@ function WhatIf() {
       </div>
       <div className="wi-go">
         <Button variant="primary" onClick={run}>Show the change</Button>
-        <p>Empty fields keep the record's. Nothing is saved; a change to keep goes on the Plan.</p>
+        <p>Empty fields keep the record's. Nothing is saved.</p>
       </div>
       <Problem error={error} />
       {out && (
@@ -55,12 +56,12 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const monthName = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1] ?? ym} ${ym.slice(0, 4)}`
 // A per-unit figure on screen: rounded once, to 6 places, thousands grouped. The tie is worked on the unrounded figure.
 const six = (x: string | number) => Number(x).toLocaleString('en-US', { minimumFractionDigits: 6, maximumFractionDigits: 6 })
-const METRIC: Record<string, { label: string; unit?: string; pct?: boolean; dp: number }> = {
-  energy_cost_per_sales: { label: 'Energy cost as a share of sales', pct: true, dp: 2 },
-  non_kwh_share: { label: 'Demand and fees as a share of the electricity bill', pct: true, dp: 1 },
-  kwh_per_production_hour: { label: 'kWh per production hour', dp: 1 },
-  electricity_cost_per_kwh: { label: 'Electricity cost per kWh', unit: '$', dp: 4 },
-  gas_cost_per_mmbtu: { label: 'Natural gas cost per MMBtu', unit: '$', dp: 2 },
+const METRIC: Record<string, { label: string; short: string; unit?: string; pct?: boolean; dp: number }> = {
+  energy_cost_per_sales: { label: 'Energy cost as a share of sales', short: 'energy share of sales', pct: true, dp: 2 },
+  non_kwh_share: { label: 'Demand and fees as a share of the electricity bill', short: 'demand and fees', pct: true, dp: 1 },
+  kwh_per_production_hour: { label: 'kWh per production hour', short: 'kWh an hour', dp: 1 },
+  electricity_cost_per_kwh: { label: 'Electricity cost per kWh', short: 'electricity $/kWh', unit: '$', dp: 4 },
+  gas_cost_per_mmbtu: { label: 'Natural gas cost per MMBtu', short: 'gas $/MMBtu', unit: '$', dp: 2 },
 }
 
 /** A scope's figure, or "not counted" and why: never a silent 0.0 (TR-2). */
@@ -80,10 +81,18 @@ function Peers({ peers, share }: { peers: any; share: string | null }) {
       return [[METRIC[m.metric].label, fmt(m.value, m.from), fmt(g.median), `${g.plants.toLocaleString('en-US')} plants, ${g.group}`, g.where ?? '']]
     })
     if (!rows.length) return null
+    // The figures that sit outside the middle half of the peers, as one line each (doc 14 item 4: ranked findings).
+    const outliers = peers.metrics.filter((m: any) => m.value != null && METRIC[m.metric]).flatMap((m: any) => {
+      const g = m.beside.find((b: any) => b.plants > 0 && b.median != null)
+      return g && /above the 75th|below the 25th/.test(g.where ?? '') ? [`${cap(METRIC[m.metric].short)} ${/above/.test(g.where) ? 'above' : 'below'} most peers`] : []
+    })
     return (
       <Section title="Beside plants of the same industry">
-        <Table head={['', 'This site', 'Peers (median)', 'Peers', 'Where this site sits']} rows={rows} />
-        <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{peers.peers?.source}</p>
+        {outliers.length ? <p style={{ fontSize: 13, margin: 0 }} data-testid="site-peers-head">{outliers.join('. ')}.</p> : <p style={{ fontSize: 13, margin: 0 }}>In line with plants of its industry.</p>}
+        <Why id="site-peers-why">
+          <Table head={['', 'This site', 'Peers (median)', 'Peers', 'Where this site sits']} rows={rows} />
+          <p style={{ margin: '6px 0 0' }}>{peers.peers?.source}</p>
+        </Why>
       </Section>
     )
   }
@@ -187,17 +196,24 @@ export default function SitePage() {
         <SiteChecks check={data.check} />
         {held ? null : (<>
         <Builds b={data.builds} />
-        <Section title="Emissions" flush>
-        <Table head={['Scope', 'kg CO2e', 'How']} rows={[
-          ['Scope 1 (fuels burned on site)', <Scope key="1" kg={e.scope1Kg} status={st.scope1} trace={e.trace.scope1} />, st.scope1.counted ? [e.trace.scope1, st.scope1.note].filter(Boolean).join('. ') : st.scope1.note],
-          ['Scope 2, location', <Scope key="2" kg={e.scope2LocationKg} status={st.scope2Location} trace={e.trace.scope2Location} />, st.scope2Location.counted ? [e.trace.scope2Location, st.scope2Location.note].filter(Boolean).join('. ') : st.scope2Location.note],
-          ['Scope 2, market', <Scope key="3" kg={e.scope2MarketKg} status={st.scope2Market} trace={e.trace.scope2Market} />, st.scope2Market.counted ? [e.trace.scope2Market, st.scope2Market.note].filter(Boolean).join('. ') : st.scope2Market.note],
-          ['Scope 3', <Scope key="4" kg={e.scope3Kg} status={st.scope3} />, e.scope3],
-        ]} />
+        <Section title="Emissions">
+        {(() => {
+          const how: Array<[string, any, any]> = [
+            ['Scope 1 (fuels burned on site)', <Scope key="1" kg={e.scope1Kg} status={st.scope1} trace={e.trace.scope1} />, st.scope1.counted ? [e.trace.scope1, st.scope1.note].filter(Boolean).join('. ') : st.scope1.note],
+            ['Scope 2, location', <Scope key="2" kg={e.scope2LocationKg} status={st.scope2Location} trace={e.trace.scope2Location} />, st.scope2Location.counted ? [e.trace.scope2Location, st.scope2Location.note].filter(Boolean).join('. ') : st.scope2Location.note],
+            ['Scope 2, market', <Scope key="3" kg={e.scope2MarketKg} status={st.scope2Market} trace={e.trace.scope2Market} />, st.scope2Market.counted ? [e.trace.scope2Market, st.scope2Market.note].filter(Boolean).join('. ') : st.scope2Market.note],
+            ['Scope 3', <Scope key="4" kg={e.scope3Kg} status={st.scope3} />, e.scope3],
+          ]
+          return <>
+            <Table head={['Scope', 'kg CO2e']} rows={how.map(([w, k]) => [w, k])} />
+            <Why id="site-emissions-why">{how.map(([w, , h]) => <p key={w} style={{ margin: '0 0 4px' }}>{w}: {h}</p>)}</Why>
+          </>
+        })()}
         </Section>
         <Section title="Energy and cost">
         <KeyValue rows={[['Electricity', <Num key="e" v={data.energy.electricityMWh} unit="MWh" dp={1} />], ['Natural gas', data.energy.gasMWh == null ? 'no gas bills in the records' : <Num key="g" v={data.energy.gasMWh} unit="MWh" dp={1} />], ...(data.energy.fuels ?? []).map((x: any) => [x.name.charAt(0).toUpperCase() + x.name.slice(1), <Num key={x.name} v={x.mwh} unit="MWh" dp={1} />]), ['Total', <Num key="t" v={data.energy.totalMWh} unit="MWh" dp={1} />], ['Renewable', data.energy.renewable]]} />
-        <Table head={['Charge', 'Cost', 'Usage', 'Where it comes from']} rows={data.cost.byKind.map((k: any) => [k.label ?? k.code, <Num key="c" v={k.cost} unit="$" dp={2} />, k.usage != null ? <Num key="u" v={k.usage} unit={k.unit ?? undefined} dp={Number(k.usage) % 1 ? 1 : 0} /> : '', k.cell])} />
+        <Table head={['Charge', 'Cost', 'Usage']} rows={data.cost.byKind.map((k: any) => [k.label ?? k.code, <Num key="c" v={k.cost} unit="$" dp={2} />, k.usage != null ? <Num key="u" v={k.usage} unit={k.unit ?? undefined} dp={Number(k.usage) % 1 ? 1 : 0} /> : ''])} />
+        <Why id="site-charges-why">{data.cost.byKind.map((k: any) => <p key={k.label ?? k.code} style={{ margin: '0 0 4px' }}>{k.label ?? k.code}: {k.cell}</p>)}</Why>
         {d && d.unit === 'kW-months' && <p style={{ fontSize: 13 }}>Electricity demand: <Num v={d.kwMonths} unit="kW-months" dp={0} /> for the year, as the record states it (it gives no monthly peaks).</p>}
         </Section>
         {d && d.unit === 'kW' && d.months.length > 0 && (
@@ -216,16 +232,24 @@ export default function SitePage() {
           </Section>
         )}
         </>)}
-        <Section title="What we have, and what is missing" flush>
-        <Table head={['Records', 'Have', 'From', 'Missing blocks']} rows={data.coverage.map((c: any) => [c.what, c.status === 'yes' ? 'yes' : c.status === 'partial' ? 'in part' : 'missing', c.from ?? '', c.blocks ?? ''])} />
+        <Section title="What we have, and what is missing">
+        {(() => {
+          const gaps = data.coverage.filter((c: any) => c.status !== 'yes')
+          return <p style={{ fontSize: 13, margin: 0 }} data-testid="site-coverage-head">{data.coverage.length - gaps.length} of {data.coverage.length} in{gaps.length ? `; ${gaps.map((c: any) => `${c.what} ${c.status === 'partial' ? 'in part' : 'missing'}`).join(', ')}` : ''}.</p>
+        })()}
+        <Why id="site-coverage-why">
+        <Table head={['Records', 'Have']} rows={data.coverage.map((c: any) => [c.what, c.status === 'yes' ? 'yes' : c.status === 'partial' ? 'in part' : 'missing'])} />{data.coverage.map((c: any) => <p key={c.what} style={{ margin: '0 0 4px' }}>{c.what}: {[c.from, c.blocks ? `missing: ${c.blocks}` : null].filter(Boolean).join('; ') || (c.status === 'yes' ? 'in' : 'missing')}</p>)}</Why>
         </Section>
         {held ? null : (<>
         <Peers peers={data.peers} share={data.cost.shareOfSales} />
         <Section title="Records against the products">
         {data.reconciliation.by === 'units made' ? (<>
-          <p style={{ fontSize: 13, margin: '0 0 6px' }}>
-            The site&apos;s bills for {data.reconciliation.year} reach what it made{data.reconciliation.carried ? ': what the steps carry on the Plant map, then' : ','} by units made: each product&apos;s part of the bills per unit, times the units made, plus what is left, add up to the bills.
-            {' '}{data.reconciliation.tied ? 'They tie to the cent and the gram.' : 'They do not tie: see the lines below.'}
+          <p style={{ fontSize: 13, margin: 0 }}>
+            The site&apos;s bills for {data.reconciliation.year} {data.reconciliation.tied ? 'reach the products to the cent and the gram.' : 'do not tie to the products: see why.'}
+          </p>
+          <Why id="site-tie-why" open={!data.reconciliation.tied}>
+          <p style={{ margin: '0 0 6px' }}>
+            What the steps carry on the Plant map{data.reconciliation.carried ? ', then' : ''} each product&apos;s part of the bills per unit times the units made, plus what is left, add up to the bills.
           </p>
           <Table head={['', '$', 'kg CO2e']} rows={[
             [`The site's bills, ${data.reconciliation.year}`, <Num key="r" v={data.reconciliation.records} unit="$" dp={2} />, <Num key="rk" v={data.reconciliation.kg.records} unit="kg" dp={3} />],
@@ -241,10 +265,11 @@ export default function SitePage() {
             ...data.reconciliation.remainder.map((r: any, i: number) => [`Not shared to a product: ${r.reason}`, <Num key={`n${i}`} v={r.cost} unit="$" dp={2} />, <Num key={`nk${i}`} v={r.kg} unit="kg" dp={3} />]),
           ]} />
           {data.reconciliation.overhead && (
-            <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '6px 0 0' }} data-testid="site-overhead-apart">
+            <p style={{ margin: '6px 0 0' }} data-testid="site-overhead-apart">
               Not in this tie: <Num v={data.reconciliation.overhead} unit="$" dp={2} /> of overhead spend from the accounts, placed at the site&apos;s rest on the Plant map and shared to the products by the same key. It is not on the bills; each product&apos;s cost on Products carries its part, and Home shows the year&apos;s whole cost.
             </p>
           )}
+          </Why>
         </>) : (
         <Table head={['', '$']} rows={[
           ['Energy in the records', <Num key="r" v={data.reconciliation.records} unit="$" dp={2} />],

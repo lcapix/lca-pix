@@ -11,7 +11,7 @@ import { SOURCE_KINDS } from '@/lib/ui/format'
 import { TIER_LABEL } from '@/lib/workspace/tier-layout'
 import Link from 'next/link'
 import { Button } from '@/components/lcapix/ds'
-import { Field, Num, Problem, Table, usd, ws } from '@/components/lcapix/workspace/ws'
+import { Field, Num, Problem, Table, Why, usd, ws } from '@/components/lcapix/workspace/ws'
 import type { BillCheck, BillRow, MapDriver, MapPlace, PlantModel } from '@/lib/plant/map'
 
 const KINDS = ['line', 'stage', 'operation', 'task'] as const
@@ -79,7 +79,7 @@ export function PlantModelPanel({ plant, picked, onPick, onState, mayShape = tru
         </div>
         <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 12px' }} data-testid="plant-grid">
           {grid
-            ? `Grid electricity, ${grid.region}: ${Number(grid.kgPerKwh).toLocaleString('en-US', { maximumFractionDigits: 6 })} kg CO2e per kWh (${grid.source}).`
+            ? <>Grid electricity, {grid.region}: <span title={grid.source}>{Number(grid.kgPerKwh).toLocaleString('en-US', { maximumFractionDigits: 6 })} kg CO2e per kWh</span>.</>
             : "The site has no grid region yet, so electricity at its places takes the Library's own factor: set the region on Site."}
           {plant.year ? ` Figures are for ${plant.year}.` : ''}
         </p>
@@ -137,8 +137,8 @@ function AddPlace({ plant, busy, onAdd }: { plant: PlantModel; busy: boolean; on
   const parents = plant.places.filter((p) => p.kind !== 'site' && !p.retired && (RANK[p.kind] ?? 9) < (RANK[kind] ?? 0))
   useEffect(() => { if (under && !parents.some((p) => p.id === under)) setUnder('') }, [kind]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--ds-border-subtle)' }} data-testid="add-place">
-      <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Add a place</div>
+    <div style={{ marginTop: 12, paddingTop: 6, borderTop: '1px solid var(--ds-border-subtle)' }}>
+      <Why id="add-place" label="Add a place" open={!plant.places.some((p) => p.kind !== 'site' && !p.retired)}>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <Field label="Name" value={name} onChange={setName} width={150} placeholder="Machining" />
         <label className="ds-field"><span className="ds-field-label">It is a</span>
@@ -152,6 +152,7 @@ function AddPlace({ plant, busy, onAdd }: { plant: PlantModel; busy: boolean; on
           </select></label>
         <Button size="small" busy={busy} disabled={!name.trim()} onClick={() => { onAdd({ name: name.trim(), kind, parentId: under ? Number(under) : null }, name.trim()); setName('') }}>Save place</Button>
       </div>
+      </Why>
     </div>
   )
 }
@@ -347,27 +348,28 @@ function BillsCheck({ bills, year, busy, act }: { bills: BillCheck[]; year: numb
   return (
     <div className="ds-card ds-card-pad" data-testid="bills-check" id="bills-check">
       <h2 style={{ fontSize: 15, margin: '0 0 4px' }}>The bills check</h2>
-      <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 8px' }}>
-        What the bills meter, set against what the steps carry (units made in the year × each step's time × its place's drivers) and the standing load
-        (each place's per-year drivers). The gap is what neither explains; it is shown, never scaled into the drivers.
-        The standing load and the gap together, with any spend placed at the site's rest, are shared over the products: cost by machine hours and
-        carbon by kWh unless a person chooses units made (when no product has hours or kWh in the records, units made, and it says so).
-      </p>
       {!bills.length && <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>{year == null ? 'No bill is in the records yet.' : `No bills for ${year} yet.`}</p>}
       {bills.map((b) => (
-        <div key={`${b.placeId}-${b.year}`} style={{ marginTop: 10 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>{b.place}, {b.year}</div>
-          <Table head={['Carrier', 'Metered (the bills)', 'Carried by the steps', 'Standing load', 'Gap']} rows={b.rows.map((r) => [
-            <span key="w">{r.word}{r.notes.length ? <span style={{ display: 'block', fontSize: 11, color: 'var(--ds-text-2)', maxWidth: 260 }}>{r.notes.join('; ')}</span> : null}</span>,
-            <Cell key="m" x={r.metered} unit={r.unit} />, <Cell key="c" x={r.carried} unit={r.unit} />, <Cell key="s" x={r.standing} unit={r.unit} />, <Cell key="g" x={r.gap} unit={r.unit} />,
-          ])} />
-          <p style={{ fontSize: 12, margin: '4px 0 0' }}>
-            The steps carry <Num v={b.carriedCost} unit="$" dp={2} /> and <Num v={b.carriedKg} dp={3} /> kg; the rest, <Num v={b.sharedCost} unit="$" dp={2} /> and <Num v={b.sharedKg} dp={3} /> kg{b.spendCost ? <> (with <Num v={b.spendCost} unit="$" dp={2} /> of spend placed at the site's rest)</> : null}, is shared:
-            {' '}cost by {KEY_WORDS[b.keys?.cost.kind ?? 'made']}{b.keys?.cost.total != null ? <> (<Num v={b.keys.cost.total} unit={b.keys.cost.unit ?? undefined} /> in all)</> : null},
-            {' '}carbon by {KEY_WORDS[b.keys?.carbon.kind ?? 'made']}{b.keys?.carbon.total != null ? <> (<Num v={b.keys.carbon.total} unit={b.keys.carbon.unit ?? undefined} /> in all)</> : null}.
-            {b.notes.length ? ` ${b.notes.join(' ')}` : ''}
+        <div key={`${b.placeId}-${b.year}`} style={{ marginTop: 6 }}>
+          <p style={{ fontSize: 13, margin: 0 }}>
+            The steps carry <Num v={b.carriedCost} unit="$" dp={2} /> and <Num v={b.carriedKg} dp={3} /> kg; the rest, <Num v={b.sharedCost} unit="$" dp={2} /> and <Num v={b.sharedKg} dp={3} /> kg{b.spendCost ? <> (with <Num v={b.spendCost} unit="$" dp={2} /> of spend placed at the site's rest)</> : null}, is shared over the products.
           </p>
-          <RestKeys b={b} busy={busy} act={act} />
+          <Why id="bills-why">
+            <p style={{ margin: '0 0 6px' }}>
+              {b.place}, {b.year}: what the bills meter, against what the steps carry (units made × step time × the place's drivers) and the standing load
+              (per-year drivers). The gap is what neither explains: shown, never scaled into the drivers.
+            </p>
+            <Table head={['Carrier', 'Metered (the bills)', 'Carried by the steps', 'Standing load', 'Gap']} rows={b.rows.map((r) => [
+              <span key="w">{r.word}{r.notes.length ? <span style={{ display: 'block', fontSize: 11, color: 'var(--ds-text-2)', maxWidth: 260 }}>{r.notes.join('; ')}</span> : null}</span>,
+              <Cell key="m" x={r.metered} unit={r.unit} />, <Cell key="c" x={r.carried} unit={r.unit} />, <Cell key="s" x={r.standing} unit={r.unit} />, <Cell key="g" x={r.gap} unit={r.unit} />,
+            ])} />
+            <p style={{ margin: '6px 0 0' }}>
+              The rest is shared: cost by {KEY_WORDS[b.keys?.cost.kind ?? 'made']}{b.keys?.cost.total != null ? <> (<Num v={b.keys.cost.total} unit={b.keys.cost.unit ?? undefined} /> in all)</> : null},
+              {' '}carbon by {KEY_WORDS[b.keys?.carbon.kind ?? 'made']}{b.keys?.carbon.total != null ? <> (<Num v={b.keys.carbon.total} unit={b.keys.carbon.unit ?? undefined} /> in all)</> : null}.
+              {b.notes.length ? ` ${b.notes.join(' ')}` : ''}
+            </p>
+            <RestKeys b={b} busy={busy} act={act} />
+          </Why>
         </div>
       ))}
     </div>
@@ -491,10 +493,10 @@ function PoolsPanel({ plant, busy, act }: { plant: PlantModel; busy: boolean; ac
   return (
     <div className="ds-card ds-card-pad" data-testid="pools">
       <h2 style={{ fontSize: 15, margin: '0 0 4px' }}>Pools: the plant's spend, placed</h2>
-      <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 8px' }}>
+      <Why id="pools-why"><p style={{ margin: 0 }}>
         Each line of a spend file (a profit and loss, a payroll summary, an asset list) goes to a place's pool, to the site's rest, or is said to be in the
         bills, in the parts, outside the plant's cost, or split in another file. A place's rate is its pool over its practical capacity. Nothing is placed until you save it.
-      </p>
+      </p></Why>
       {state.machines?.tie?.accounts != null && (
         <p style={{ fontSize: 13, margin: '0 0 8px' }} data-testid="machines-tie">
           The asset list&apos;s depreciation <Num v={state.machines.tie.list} unit="$" dp={2} /> {Number(state.machines.tie.gap) === 0 ? 'equals' : 'is not'} the accounts&apos; {state.machines.tie.lines.join(', ')} <Num v={state.machines.tie.accounts} unit="$" dp={2} />{Number(state.machines.tie.gap) === 0 ? ', to the cent.' : <>: they differ by <Num v={state.machines.tie.gap} unit="$" dp={2} />.</>}
@@ -525,6 +527,7 @@ function PoolsPanel({ plant, busy, act }: { plant: PlantModel; busy: boolean; ac
               <Button size="small" busy={busy} onClick={() => after(`/pools/${f.documentId}/confirm`, {}, `${f.name}: proposals confirmed.`)}>Confirm the proposals</Button>
             )}
           </div>
+          <Why id="pool-lines" label={`The ${f.lines.length} lines`} open={f.lines.some((l: any) => !l.rows.length && Number(l.amount) !== 0)}>
           <Table head={['Line', 'Amount', 'Where it goes', '']} rows={f.lines.map((l: any) => [
             <span key="n">{l.ref !== l.name ? <span style={{ fontSize: 11, color: 'var(--ds-text-3)' }}>{l.ref} </span> : null}{l.name}</span>,
             <Num key="a" v={l.amount} unit="$" dp={2} />,
@@ -533,6 +536,7 @@ function PoolsPanel({ plant, busy, act }: { plant: PlantModel; busy: boolean; ac
               : <span key="w" style={{ color: 'var(--ds-text-2)' }}>proposed: {PLACED_WORDS[l.proposal.placed]}{l.proposal.placeId ? `: ${state.places.find((p: any) => p.id === l.proposal.placeId)?.name ?? ''}` : ''} <span style={{ fontSize: 11 }}>({l.proposal.reason})</span></span>,
             <PlaceLine key="p" f={f} l={l} places={state.places} busy={busy} after={after} />,
           ])} />
+          </Why>
         </div>
       ))}
     </div>

@@ -5,7 +5,7 @@
 // over every screen, a word count per screen (the baseline for item 4), and a screenshot of each for Shreya to look at.
 import fs from 'node:fs'
 import path from 'node:path'
-import { ROOT, go, screenText, settle, words } from '../lib/browser.mjs'
+import { ROOT, go, keepFolded, screenText, settle, words } from '../lib/browser.mjs'
 import { P1 } from '../lib/hand.mjs'
 import { SITE } from '../setup/cc0015.mjs'
 
@@ -115,11 +115,17 @@ export default async function p6({ page, r, base }) {
   const counts = {}
   const hits = {}
   for (const s of screens) {
+    // The words a person sees before asking "Why?" are counted; the rules then read everything, the working included.
+    keepFolded(page)
     await go(page, s)
     await settle(page, 1500)
+    let seen = await screenText(page)
+    keepFolded(page, false)
+    for (const x of typed) seen = seen.split(x).join(' ')
+    counts[s] = words(seen).split(' ').filter(Boolean).length
+    await settle(page, 300)
     let t = await screenText(page)
     for (const x of typed) t = t.split(x).join(' ')
-    counts[s] = words(t).split(' ').filter(Boolean).length
     const found = []
     for (const [name, re] of RULES) {
       for (const m of t.matchAll(re)) {
@@ -134,6 +140,8 @@ export default async function p6({ page, r, base }) {
   }
   fs.writeFileSync(path.join(r.outDir, 'words-per-screen.json'), JSON.stringify({ tree: r.meta.tree, counts, hits }, null, 2))
   r.log(`words per screen written to words-per-screen.json (${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')})`)
-  r.waits('every in-scope screen holds at most half the words it held at b9750a7', 'item 4 (plainer screens)')
+  // Doc 14 item 4's gate: half the words of b9750a7 on the six screens it names (counted there before the cut).
+  const BASE = { '/w': 325, '/w/site': 603, '/w/site/plant': 1382, [`/w/products/${encodeURIComponent(id)}`]: 488, '/w/plan': 345, '/w/forecast': 1367 }
+  for (const [s, was] of Object.entries(BASE)) r.check(`${s}: at most half the words it held at b9750a7`, counts[s] != null && counts[s] <= was / 2, { screen: `${counts[s]} words`, hand: `at most ${Math.floor(was / 2)} (was ${was})` })
   r.log('looking at the screenshots is part of this check: they are in screens/')
 }

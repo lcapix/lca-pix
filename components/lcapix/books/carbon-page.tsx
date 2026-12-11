@@ -11,6 +11,7 @@ import { regionWords } from '@/lib/carbon/grid-regions'
 import { tidyNumbers } from '@/lib/text/clip'
 import { useMemo, useState } from 'react'
 import { BigValue, Button, Callout, ErrorCard, SavedLine } from '@/components/lcapix/ds'
+import { Why } from '@/components/lcapix/workspace/ws'
 import { booksDate, booksMoney, booksNumber, booksTonnes } from '@/lib/books/format'
 import { ActionForm } from './action-form'
 import { BooksFrame } from './books-frame'
@@ -135,8 +136,9 @@ export function CarbonPage() {
               <BigValue value={booksTonnes(i.scope_3.category_5_waste.kg_co2e)} unit="t CO2e" />
             </div>
           </div>
+          {i.scope_2_market_based.by_facility.length > 0 && <Why id="carbon-market-why" label="How market-based is counted">
           {i.scope_2_market_based.by_facility.map((f) => (
-            <p key={f.facility_id} style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '8px 0 0' }}>
+            <p key={f.facility_id} style={{ margin: '0 0 4px' }}>
               Market-based, {withFacilityNames(`facility ${f.facility_id}`, facilities.data?.facilities)}: {booksNumber(f.kwh, 0)} kWh
               {f.instruments.filter((x) => !x.problems.length).length ? `, ${f.instruments.filter((x) => !x.problems.length).length} instrument(s) counted` : ''}
               {f.rest ? `; ${booksNumber(f.rest.kwh, 0)} kWh at the ${f.rest.basis} (${tidyNumbers(f.rest.source)})` : ''}
@@ -144,6 +146,7 @@ export function CarbonPage() {
               {f.flags.length ? `; ${f.flags.join('; ')}` : ''}.
             </p>
           ))}
+          </Why>}
           {i.uncounted.length > 0 && (
             <Callout lead="Left uncounted.">
               {i.uncounted
@@ -162,15 +165,19 @@ export function CarbonPage() {
               numeric={[2, 3]}
               rows={i.by_activity.map((a) => [a.scope, activity(a.activity), `${booksNumber(a.quantity, 0)} ${a.unit}`, booksNumber(a.kg_co2e, 3)])}
             />
-            <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '8px 0 0' }}>
-              {i.method.gwp}. Scope 2: {i.method.scope2}.
-            </p>
+            <Why id="carbon-method-why"><p style={{ margin: 0 }}>{i.method.gwp}. Scope 2: {i.method.scope2}.</p></Why>
           </BooksSection>
         </>
       )}
 
       <BooksSection title="Purchases counted from spend">
-        <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 8px', maxWidth: 760 }}>
+        {(() => {
+          const xs = (spend.data?.accounts ?? []).filter((a) => a.naics_code || Number(a.bill_spend) !== 0)
+          const counted = xs.filter((a) => a.naics_code && Number(a.bill_spend) !== 0)
+          return <p style={{ fontSize: 13, margin: 0 }}>{counted.length ? `${counted.length} of ${xs.length} accounts have bills counted in scope 3 in ${year ?? 'the year'}.` : `No account has bills in ${year ?? 'the year'} yet; ${xs.length} are ready to count.`}</p>
+        })()}
+        <Why id="carbon-spend-why" label="The accounts">
+        <p style={{ margin: '0 0 8px', maxWidth: 760 }}>
           Each expense account is counted at what it buys (a 2017 NAICS industry): its bill lines in US dollars go into scope 3, category 1, as secondary data, in 2022
           dollars by the CPI-U, at {spend.data?.source ?? "EPA's supply chain factors"}, as soon as a bill is confirmed. An account whose name is one industry starts
           at that industry (marked default); change it to what its bills buy. Energy bills are scope 1 and 2 and never counted twice; an account with no industry is
@@ -192,6 +199,7 @@ export function CarbonPage() {
               </Button>,
             ])}
         />
+        </Why>
         {mapping && (
           <SpendMapForm
             key={mapping.account_id}
@@ -206,10 +214,10 @@ export function CarbonPage() {
       </BooksSection>
 
       <BooksSection title="Certificates, contracts and the utility's rate (market-based scope 2)">
-        <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 8px', maxWidth: 760 }}>
+        <Why id="carbon-certs-rule-why"><p style={{ margin: 0, maxWidth: 760 }}>
           Counted in the Scope 2 Guidance's order: certificates and contracts retired for the plant, generated in the reporting year in the US or Canada; then the
           utility's own delivered rate; then the Green-e residual mix for the facility's subregion. A certificate is claimed once.
-        </p>
+        </p></Why>
         <BooksTable
           empty="None recorded: market-based scope 2 uses the residual mix."
           head={['Kind', 'Certificate', 'MWh', 'kg CO2e per MWh', 'Generated', 'Claims', 'Source']}
@@ -224,6 +232,7 @@ export function CarbonPage() {
             x.source,
           ])}
         />
+        <Why id="carbon-record-cert" label="Record a certificate, contract or rate">
         <ActionForm
           title="Record a certificate, contract or rate"
           note="A certificate names its registry and id, its MWh, the year and country it was generated in, and when it was retired for the plant. The utility's rate has no MWh: it covers what the instruments do not."
@@ -249,6 +258,7 @@ export function CarbonPage() {
             return 'Recorded.'
           }}
         />
+        </Why>
       </BooksSection>
 
       <BooksSection title="Run the emissions">
@@ -279,7 +289,12 @@ export function CarbonPage() {
 
       <BooksSection title="Each facility's industry and grid">
         {(facilities.data?.facilities ?? []).map((f) => (
-          <FacilityForm key={f.facility_id} facility={f} subregions={subregions} onSaved={() => Promise.all([facilities.reload(), inv.reload()])} />
+          <div key={f.facility_id}>
+            <p style={{ fontSize: 13, margin: 0 }}>{f.facility_name}: NAICS {f.naics_code ?? 'not set'}; grid {f.region_code ? regionWords(f.region_code) : 'not set'}.</p>
+            <Why id="carbon-facility-why" label="Change" open={!f.region_code}>
+              <FacilityForm facility={f} subregions={subregions} onSaved={() => Promise.all([facilities.reload(), inv.reload()])} />
+            </Why>
+          </div>
         ))}
       </BooksSection>
 
@@ -323,6 +338,7 @@ export function CarbonPage() {
             }}
           />
         )}
+        <Why id="carbon-add-factor" label="Add a factor">
         <ActionForm
           title="Add a factor"
           note="Gas by gas (kg CO2, CH4 and N2O per unit; CO2e then follows from the AR6 potentials) or one kg CO2e figure, never both; always with where it is published. A new factor applies from its date and does not overlap another for the same activity, region and unit."
@@ -356,6 +372,7 @@ export function CarbonPage() {
           ]}
           onDone={() => 'Factor added.'}
         />
+        </Why>
       </BooksSection>
     </BooksFrame>
   )

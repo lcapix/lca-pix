@@ -1298,3 +1298,12 @@
 .ws-inv-muted { color: var(--ds-text-3); }
 .ws-flow[data-dirty] { background: #fbfaf3; }
 .ws-step-panel details > summary { list-style: revert; }
+
+/* Doc 14 item 4: the detail behind a section's headline, folded behind "Why?". */
+.ds-why { margin: 6px 0 0; }
+.ds-why-summary { color: var(--ds-green); font-weight: 600; font-size: 13px; cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
+.ds-why-summary::-webkit-details-marker { display: none; }
+.ds-why-summary::after { content: '›'; transition: transform .15s; }
+.ds-why[open] > .ds-why-summary::after { transform: rotate(90deg); }
+.ds-why-body { font-size: 12px; color: var(--ds-text-2); padding: 6px 0 2px; }
+.ds-sec-body--flush > .ds-why { padding: 8px 20px 12px; margin: 0; }

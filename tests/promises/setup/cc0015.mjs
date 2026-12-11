@@ -97,7 +97,7 @@ async function byClicks(page, log) {
   await go(page, '/w/site/plant')
   await page.getByTestId('add-place').waitFor({ timeout: 60000 })
   await settle(page, 1000)
-  await addPlace(page, 'Filter line', 'line')
+  await addPlace(page, 'Filter line', 'Machine / line')
   for (const n of ['Machining', 'Assembly and test']) {
     await pickPlace(page, n)
     const edit = page.getByTestId('place-edit')
@@ -134,6 +134,7 @@ export async function pickPlace(page, name) {
 }
 async function addPlace(page, name, kind) {
   const box = page.getByTestId('add-place')
+  if ((await box.getAttribute('open')) === null) await box.locator('summary').first().click()
   await box.getByRole('textbox', { name: 'Name', exact: true }).fill(name)
   await box.getByLabel('It is a').selectOption({ label: kind })
   await box.getByRole('button', { name: 'Save place' }).click()

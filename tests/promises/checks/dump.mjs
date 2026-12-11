@@ -2,10 +2,11 @@
 // reads, not against the code. Writes dump/<screen>.txt beside the run's summary.
 import fs from 'node:fs'
 import path from 'node:path'
-import { go, screenText, settle } from '../lib/browser.mjs'
+import { go, keepFolded, screenText, settle } from '../lib/browser.mjs'
 import { P1 } from '../lib/hand.mjs'
 
 export default async function dump({ page, r, base }) {
+  keepFolded(page) // the words a person sees before asking "Why?"
   const dir = path.join(r.outDir, 'dump')
   fs.mkdirSync(dir, { recursive: true })
   const pid = encodeURIComponent(base.id[P1])

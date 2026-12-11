@@ -96,7 +96,7 @@ const latestItem = (p: Workspace['products'][number], itemId: string) => p.versi
 const usdText = (x: Decimal.Value) => `$${D(x).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`
 
 export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
-  const question = 'Your finances and your carbon in one place'
+  const question = 'Cost and carbon, one place'
   const waiting = ws.files.filter((f) => fileStage(ws, f).stage === 'needs you')
   const waitingLine: HomeMissing[] = waiting.length
     ? [{ what: `${plural(waiting.length, 'file')} wait${waiting.length === 1 ? 's' : ''} for you`, why: waiting.slice(0, 3).map((f) => f.name).join(', ') + (waiting.length > 3 ? ', ...' : ''), where: '/w/records', place: 'Records' }]
