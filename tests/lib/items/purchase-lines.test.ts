@@ -33,6 +33,17 @@ describe('purchasedItems', () => {
     expect(purchasedItems(two).map((x) => [x.quantity, x.price])).toEqual([['2', '3']])
   })
 
+  it('a line with no amount is in no price; given (or free, 0), it counts and the label names its row', () => {
+    const asked = [line(4, { item: 'Box', quantity: 10, unit: 'kg', amount: 20 }), line(5, { item: 'Box', quantity: 10, unit: 'kg' })]
+    expect(purchasedItems(asked).map((x) => [x.quantity, x.amount, x.rows, x.price, x.given])).toEqual([['10', '20.00', [4], '2', undefined]])
+    const given = [asked[0], line(5, { item: 'Box', quantity: 10, unit: 'kg', amount: 30, amount_given: 'yes' })]
+    const [box] = purchasedItems(given)
+    expect([box.quantity, box.amount, box.rows, box.price, box.given]).toEqual(['20', '50.00', [4, 5], '2.5', [5]])
+    expect(purchaseLabel('buy.xlsx', box, 2023)).toBe("buy.xlsx: Box, 20 kg for $50.00 in 2023, the year's spend / quantity (rows 4, 5; row 5 its amount as a person gave it)")
+    const free = [asked[0], line(5, { item: 'Box', quantity: 10, unit: 'kg', amount: 0, amount_given: 'yes' })]
+    expect(purchasedItems(free).map((x) => [x.quantity, x.amount, x.price])).toEqual([['20', '20.00', '1']])
+  })
+
   it('keys names as item_identities does', () => {
     for (const s of ['  Corrugated   box ', 'CORRUGATED BOX', 'Stainless 304\tmesh']) expect(normName(s)).toBe(identityName(s))
   })

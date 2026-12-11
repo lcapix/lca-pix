@@ -356,7 +356,8 @@ function readItac(buf: Buffer, plantId: string | undefined, file: string): Read 
  * its notes. An asset's cost (`basis:<asset>`) is a number of dollars; a machine's rated power, load factor or share of
  * its place's hours is kept as written when it reads as one (the machines read "1/22", "0.66", "66%"). An answer that
  * does not read as the value counts nothing, and the reading says so plainly. A missing month's answer is noted: no
- * bill is made up for it.
+ * bill is made up for it. A purchases line's amount (`amount:<row, item, quantity>`) is a number of dollars, or 0 when
+ * the person says it was free; its line then counts in the totals and its item's price.
  */
 function applyGiven(read: Read, given: Array<{ question: Question; answer: string }>): void {
   const toNum = (v: string) => { const t = v.replace(/[$,\s]/g, ''); const f = /^(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/.exec(t); const n = f ? Number(f[1]) / Number(f[2]) : t.endsWith('%') ? Number(t.slice(0, -1)) / 100 : Number(t); return t && Number.isFinite(n) ? n : null }
@@ -379,6 +380,27 @@ function applyGiven(read: Read, given: Array<{ question: Question; answer: strin
         read.totals.basis = Math.round(((read.totals.basis ?? 0) + Number(line.fields.basis)) * 100) / 100
       } else line.fields[key] = said
       read.notes = [...(read.notes ?? []), `${name}'s ${what}, ${key === 'basis' ? Number(line.fields.basis).toLocaleString('en-US', { minimumFractionDigits: 2 }) : said}, as the person gave it (the file left it blank)`]
+      continue
+    }
+    if (question.code.startsWith('amount:')) {
+      // A purchases line with a quantity and no amount: the amount the person gave (or 0 for "free") joins the line, the
+      // file's total and its account's, so its item's price follows from it. Anything else counts nothing, and says so.
+      const line = read.lines.find((l) => l.ref === question.covers[0])
+      const row = /row (\d+)$/.exec(question.covers[0] ?? '')?.[1] ?? '?'
+      const free = /^(it was )?(free|no charge|nothing|none)\.?$/i.test(said)
+      const n = free ? 0 : toNum(said)
+      if (!line || n === null || n < 0) {
+        read.flags.push({ code: 'answer_not_read', text: `the amount given for row ${row} ("${said}") is not a number of dollars or "free", so the line stays in no total and no price` })
+        continue
+      }
+      const amount = Math.round(n * 100) / 100
+      line.fields.amount = amount
+      line.fields.amount_given = 'yes'
+      read.totals.amount = Math.round(((read.totals.amount ?? 0) + amount) * 100) / 100
+      const acct = String(line.fields.account ?? '').trim()
+      if (acct) read.totals[`account:${acct}`] = Math.round(((read.totals[`account:${acct}`] ?? 0) + amount) * 100) / 100
+      const what = String(line.fields.item ?? line.fields.description ?? line.fields.vendor ?? '').trim()
+      read.notes = [...(read.notes ?? []), `Row ${row}${what ? `, ${what},` : ''} ${free ? 'was free, as the person said' : `cost ${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}, as the person gave it`} (the file left its amount blank): the lines now come to ${read.totals.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`]
       continue
     }
     if (question.code.startsWith('missing_months:')) {

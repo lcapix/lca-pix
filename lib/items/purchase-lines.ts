@@ -32,6 +32,8 @@ export interface PurchasedItem {
   lines: number
   /** The rows of the file its lines are on, as the reading names them ("row 5"). */
   rows: number[]
+  /** The rows whose amount a person gave (the file left it blank, and Records asked), when there are any. */
+  given?: number[]
   accounts: string[]
   /** The year's spend over the quantity, to 6 places; null when the lines give no price (why says so). */
   price: string | null
@@ -53,7 +55,7 @@ export function purchaseYear(values: Record<string, unknown>): number | null {
  * its price. inYear: only the lines dated in that year (an undated line counts), for the Site ledger's year.
  */
 export function purchasedItems(lines: PurchaseLine[], inYear?: number | null): PurchasedItem[] {
-  const by = new Map<string, { name: string; amount: Decimal; qty: Decimal; units: Set<string>; unstated: number; lines: number; rows: number[]; accounts: Set<string> }>()
+  const by = new Map<string, { name: string; amount: Decimal; qty: Decimal; units: Set<string>; unstated: number; lines: number; rows: number[]; given: number[]; accounts: Set<string> }>()
   for (const l of lines) {
     const f = l.fields ?? {}
     const amount = Number(f.amount)
@@ -62,13 +64,14 @@ export function purchasedItems(lines: PurchaseLine[], inYear?: number | null): P
     if (inYear != null && /^\d{4}-/.test(date) && Number(date.slice(0, 4)) !== inYear) continue
     const name = text(f.item) || text(f.description) || (text(f.account) ? `account ${text(f.account)}, no item named` : 'no item named')
     const k = normName(name)
-    const it = by.get(k) ?? by.set(k, { name, amount: D(0), qty: D(0), units: new Set(), unstated: 0, lines: 0, rows: [], accounts: new Set() }).get(k)!
+    const it = by.get(k) ?? by.set(k, { name, amount: D(0), qty: D(0), units: new Set(), unstated: 0, lines: 0, rows: [], given: [], accounts: new Set() }).get(k)!
     it.amount = it.amount.plus(D(String(f.amount)))
     it.lines++
     const q = f.quantity == null || text(f.quantity) === '' ? null : Number(f.quantity)
     if (q != null && Number.isFinite(q)) { it.qty = it.qty.plus(D(String(f.quantity))); if (text(f.unit)) it.units.add(text(f.unit)); else it.unstated++ } else it.unstated++
     const row = rowOf(l.ref)
     if (row != null) it.rows.push(row)
+    if (row != null && text(f.amount_given) === 'yes') it.given.push(row)
     if (text(f.account)) it.accounts.add(text(f.account))
   }
   return [...by.values()].map((it) => {
@@ -82,7 +85,7 @@ export function purchasedItems(lines: PurchaseLine[], inYear?: number | null): P
     const priced = oneUnit && why == null
     return {
       name: it.name, unit: oneUnit ? [...it.units][0] : null, quantity: oneUnit ? it.qty.toFixed() : null, amount: it.amount.toDecimalPlaces(2).toFixed(2), lines: it.lines,
-      rows: it.rows.sort((a, b) => a - b), accounts: [...it.accounts].sort(),
+      rows: it.rows.sort((a, b) => a - b), ...(it.given.length ? { given: it.given.sort((a, b) => a - b) } : {}), accounts: [...it.accounts].sort(),
       price: priced ? it.amount.div(it.qty).toDecimalPlaces(PRICE_PLACES, Decimal.ROUND_HALF_UP).toFixed() : null, why,
     }
   }).sort((a, b) => a.name.localeCompare(b.name))
@@ -101,7 +104,9 @@ export const purchaseLabelPrefix = (file: string, item: string) => `${file}: ${i
 /** The price's source: the file, the item, what was bought for what, and the rows ("names the file and the rows"). */
 export function purchaseLabel(file: string, it: PurchasedItem, year: number | null): string {
   const head = `${purchaseLabelPrefix(file, it.name)}${grouped(it.quantity ?? 0)} ${it.unit} for ${usd(it.amount)}${year ? ` in ${year}` : ''}, the year's spend / quantity`
-  return clip(`${head} (${rowsWords(it.rows, Math.max(40, 250 - head.length))})`, 255)
+  // A row whose amount a person gave (the file left it blank) is named, so the price traces to the answer as well.
+  const given = it.given?.length ? `; ${rowsWords(it.given, 40)} ${it.given.length === 1 ? 'its amount' : 'their amounts'} as a person gave ${it.given.length === 1 ? 'it' : 'them'}` : ''
+  return clip(`${head} (${rowsWords(it.rows, Math.max(40, 250 - head.length - given.length))}${given})`, 255)
 }
 
 /** The price row a purchases item gives (record), in force from the start of the purchases' year. */
