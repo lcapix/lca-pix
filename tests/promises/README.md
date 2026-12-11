@@ -12,6 +12,7 @@ The API's JSON is never the thing compared. Plan: `research/v2/redesign/17-test-
 | P4 | The step panel and Inventory edit the model | Step boxes, the panel's rows, Enter, Save, History, Inventory | The rows' own arithmetic and the hand script |
 | P5 | Odd files read the same, or say what was not read | Records for each file (and the Review queue it points to), Products for the Odoo companies | `tests/answers/expected/<id>.json`; the same content in two forms |
 | P6 | The five tiers and the bottom-up flow stay clear | The As made drawing (boxes by their place on the page), the Plant map, the words on every screen | The patent's five names; the routing's order; the words scan's rules |
+| T4 | A fresh plant no gate has used works by clicks (before a release) | ITAC NC0656 (saw blades, NC, FY2021, Shreya's pick 2026-12-10) from an empty company: Records, Site, Carbon, Products, the product page, Plan; Forecast and Reports written down | The record's own cells (ASSESS row 11836, RECC rows 87617 to 87620) and the cited factors, worked in the check's head comment with none of the app's code; `t4-record.md` writes down what it read and what it said |
 
 A part of a check whose feature is not built yet is recorded as "waits on item N", never as a pass.
 
@@ -36,8 +37,11 @@ node tests/promises/stack.mjs --env .env.tests.local -- --checks floor,P1 --setu
 Before a release: every check, the base plant set up by clicks from an empty company, the Library included.
 
 ```bash
-node tests/promises/stack.mjs --env .env.tests.local -- --checks floor,P1,P2,P3,P4,P5,P6 --setup clicks
+node tests/promises/stack.mjs --env .env.tests.local -- --checks floor,P1,P2,P3,P4,P5,P6,T4 --setup clicks
 ```
+
+T4's two files are outside `corpus/itac` on purpose (so no build session is pointed at them), in
+`research/v2/redesign/t4-fresh-plant/files` (or `T4_FILES`); `corpus/SOURCES.md` says how they were assembled.
 
 Against another checkout (a sibling session's branch, or a scratch copy with a forced red), the checks run from here:
 
@@ -46,8 +50,8 @@ node tests/promises/stack.mjs --env .env.tests.local --app ../some-tree -- --che
 ```
 
 Order: the checks on the base plant run first in the order given, then P1's last journey (it adds a product, so it
-waits until the others have read the plant as the hand work has it), then P5, which signs up its own companies and
-leaves the page signed in as the last of them.
+waits until the others have read the plant as the hand work has it), then P5 and T4, which sign up their own companies and
+leave the page signed in as the last of them.
 
 With a server already up: `node tests/promises/run.mjs --checks P2` (it reads `PROMISES_BASE`, default
 `http://localhost:3310`). `--headed` shows the browser.

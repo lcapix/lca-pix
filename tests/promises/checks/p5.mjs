@@ -43,7 +43,7 @@ function filledBom(outDir) {
 }
 
 /** Records' row for a file: { kind, n, unit, used, state } as shown. */
-async function recordsRows(page) {
+export async function recordsRows(page) {
   await go(page, '/w/records')
   await page.getByText(/^\d+ files?;/).first().waitFor({ timeout: 120000 })
   await settle(page, 800)
@@ -62,7 +62,7 @@ async function company(page, r, tag, site) {
 
 /** What Records says of a file, as a person follows it: the pane (its reading confirmed by its own button when it asks
  * for that first), and, when the pane sends the person to the Review queue, that document's review too. */
-async function statement(page, name, answer) {
+export async function statement(page, name, answer) {
   let pane = await openFile(page, name)
   let said = words(await pane.innerText())
   const confirm = pane.getByRole('button', { name: 'Confirm the reading' })
