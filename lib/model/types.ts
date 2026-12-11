@@ -67,6 +67,8 @@ export interface Item {
   recipeId?: string | null
   prices: DatedValue[]
   factors: FactorValue[]
+  /** R6.14 item 3: a waste stream's (lib/plant/waste.ts), where its hauler's dollars sit, since a step carries its carbon only. */
+  wasteCost?: string
 }
 
 /**
@@ -238,7 +240,7 @@ export interface InputResult {
     /** R5a: a setup's time priced at this hourly rate: the setup driver and its hours per one made, unrounded. */
     setup?: { driverId: string; label: string; hoursPerOne: string }
   }
-  /** R6.14 item 3: a waste its place's steps make (a manifest's stream, lib/plant/waste.ts): its cost is waste, by the hauler. */
+  /** R6.14 item 3: a waste its place's steps make (a manifest's stream, lib/plant/waste.ts): its carbon, at $0 on the step. */
   waste?: true
   /** R4: where its quantity comes from: the recipe line's source, or, for a line a place gave, the place driver's. */
   quantitySource?: Source

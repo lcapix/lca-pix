@@ -269,7 +269,7 @@ function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissio
   // R6.14 item 3: waste is covered when every kg the manifests ship is carried by the steps that make it, and the check ties.
   const w = recs?.waste
   const shipped = recs ? `${plural(recs.wasteManifests, 'waste manifest')} shipped in ${year}` : ''
-  if (recs && recs.wasteManifests > 0 && w?.ties) out.push({ what: 'Waste', status: 'yes', from: `${shipped}: ${kgWords(w.kg)} kg and ${usdWords(w.cost)} from the hauler's invoices, carried by ${w.places.join(' and ')}'s steps; with what no step carries they add up to the manifests, to the kg and the cent` })
+  if (recs && recs.wasteManifests > 0 && w?.ties) out.push({ what: 'Waste', status: 'yes', from: `${shipped}: ${kgWords(w.kg)} kg, carried by ${w.places.join(' and ')}'s steps, with what no step carries adding up to the manifests to the kg; steps carry its carbon only, and ${w.heldBy.replace(/^a step carries a waste's carbon only, and /, '').replace("the hauler's dollars", `the hauler's ${usdWords(w.cost)}`)}` })
   else if (recs && recs.wasteManifests > 0 && w) out.push({ what: 'Waste', status: 'partial', from: `${shipped}, ${kgWords(w.kg)} kg`, ...(w.blocks ? { blocks: w.blocks } : {}), ...(w.where ? { where: w.where } : {}) })
   else if (recs && recs.wasteManifests > 0) out.push({ what: 'Waste', status: 'partial', from: shipped, blocks: 'no step carries it yet: confirm where it is made on the Plant map' , where: 'map' })
   else out.push({ what: 'Waste', status: 'missing', blocks: 'scope 3 waste' })

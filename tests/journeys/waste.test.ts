@@ -82,11 +82,14 @@ describe('R6.14 item 3: waste as a step driver, the manifests its check', () => 
     expect(s0.haulers.map((h) => [h.name, h.bills.length, h.total, h.streams])).toEqual([['Hazardous waste hauler (simulated)', 4, HAND.haul, ['UN1268']]])
     expect([w0.proposal?.place, w0.proposal?.basis, w0.proposal?.perBasis, w0.proposal?.work]).toEqual(['Machining', 'hour', HAND.perHour, '18,240 h of its steps\' time in 2023'])
     expect(w0.proposal?.why).toMatch(/^Machining, by its name: metal cutting and forming .* \(EPA Sector Notebook, .*Exhibit 15\); the manifests say "Spent degreasing solvent from parts cleaning"$/)
-    expect(s0.check).toMatchObject({ manifestsKg: HAND.kg, carriedKg: '0', notCarriedKg: HAND.kg, tiesKg: true, haulerCost: HAND.haul, carriedCost: '0', notCarriedCost: HAND.haul, tiesCost: true, unknownKg: [] })
+    // Shreya, 2026-12-10: steps carry waste carbon only. With no P&L in the books, the hauler's dollars split over the
+    // wastes by kg tie to the invoices to the cent, and no P&L line holds them.
+    expect(s0.check).toMatchObject({ manifestsKg: HAND.kg, carriedKg: '0', notCarriedKg: HAND.kg, tiesKg: true, haulerCost: HAND.haul, carriedCost: '0.00', splitCost: HAND.haul, tiesCost: true, overhead: [], unknownKg: [] })
+    expect(s0.check.heldBy).toBe("a step carries a waste's carbon only, and no P&L line in the books holds the hauler's dollars")
     expect(s0.check.notCarried.map((n) => [n.key, n.kg, n.cost])).toEqual([['UN1268', HAND.kg, HAND.haul]])
     // Home no longer says "Waste: missing": it says what no step carries and sends the person to the Plant map.
     const h0 = await homeWaste(ctx)
-    expect([h0?.why, h0?.where, h0?.place]).toEqual(['4 waste manifests shipped in 2023, 5,521.40 kg: 5,521.40 kg and $51,030.00 no step carries: confirm where UN1268 is made on the Plant map', '/w/site/plant', 'Plant map'])
+    expect([h0?.why, h0?.where, h0?.place]).toEqual(['4 waste manifests shipped in 2023, 5,521.40 kg: 5,521.40 kg no step carries: confirm where UN1268 is made on the Plant map', '/w/site/plant', 'Plant map'])
     expect((await siteWaste(ctx)).status).toBe('partial')
     const before: Record<string, any> = { [P1]: ok(await call(ctx, 'GET', `/products/${p1}`)).answer.saved, [P2]: ok(await call(ctx, 'GET', `/products/${p2}`)).answer.saved }
 
@@ -99,18 +102,19 @@ describe('R6.14 item 3: waste as a step driver, the manifests its check', () => 
     expect(w1.placed[0].source).toBe('4 manifests of 2023: 1,870 gal of UN1268 at 0.78 kg/L, the density given on Records, = 5,521.40 kg, over 18,240 h of Machining\'s steps (units made x routing time)')
     expect(w1.carried?.by.map((b) => [b.product, b.units, b.kg])).toEqual([[P1, '45600', HAND.carried[P1]], [P2, '30400', HAND.carried[P2]]])
     expect(D(w1.carried!.kg).toFixed()).toBe(HAND.carriedKg)
-    // The check: carried plus not carried is the manifests' total to the kg, and the invoices to the cent.
-    expect([s1.check.tiesKg, s1.check.tiesCost, s1.check.notCarriedKg, s1.check.notCarriedCost, s1.check.notCarried]).toEqual([true, true, '0', '0.00', []])
+    // The check: carried plus not carried is the manifests' total to the kg. The steps carry the carbon at $0; with no
+    // P&L, the hauler's dollars split over the wastes tie to the invoices to the cent.
+    expect([s1.check.tiesKg, s1.check.tiesCost, s1.check.notCarriedKg, s1.check.carriedCost, s1.check.splitCost, s1.check.notCarried]).toEqual([true, true, '0', '0.00', HAND.haul, []])
     expect(near(s1.check.carriedKg, HAND.kg, '0.00001'), `${s1.check.carriedKg} vs ${HAND.kg}`).toBe(true)
-    expect(D(s1.check.carriedCost).toDecimalPlaces(2).toFixed(2)).toBe(HAND.haul)
     expect(D(s1.check.carriedKgCo2e).toDecimalPlaces(3).toFixed(3)).toBe(HAND.carriedCo2e)
-    expect(s1.check.said).toMatch(/together the manifests' total, to the kg.*together the invoices, to the cent\.$/)
+    expect(s1.check.said).toMatch(/together the manifests' total, to the kg\. The hauler's invoices come to \$51,030\.00, split over the wastes by kg to the cent: steps carry the waste's carbon at \$0, and no P&L line in the books holds the hauler's dollars\.$/)
 
-    // The Library item: the hauler's dollars per kg (record, simulated), EPA's factor per kg (published), scope 3 cat 5.
+    // The Library item: no price (a step carries its carbon only), EPA's factor per kg (published) on the hauler's dollars
+    // per kg, scope 3 category 5.
     const lib = ok(await call(ctx, 'GET', '/library'))
     const item = lib.items.find((i: any) => i.id === 'waste-stream-un1268')
-    expect([item?.category, item?.prices?.[0]?.value, item?.prices?.[0]?.source?.kind, item?.factors?.[0]?.value, item?.factors?.[0]?.source?.kind, item?.factors?.[0]?.rule]).toEqual(['consumable', HAND.price, 'simulated', HAND.factor, 'published', 'industry'])
-    expect(item.factors[0].source.label).toMatch(/^EPA Supply Chain GHG Emission Factors v1\.3, NAICS 562211 Hazardous Waste Treatment and Disposal: 0\.988 kg CO2e per 2022 USD \(with margins\) x CPI-U 292\.655\/304\.702 x \$9\.24221845\/kg \(Hub 2025 Table 9 and WARM v16 have no row for it\)$/)
+    expect([item?.category, item?.prices?.length ?? 0, item?.factors?.[0]?.value, item?.factors?.[0]?.source?.kind, item?.factors?.[0]?.rule]).toEqual(['consumable', 0, HAND.factor, 'published', 'industry'])
+    expect(item.factors[0].source.label).toBe("EPA Supply Chain GHG Emission Factors v1.3, NAICS 562211 Hazardous Waste Treatment and Disposal: 0.988 kg CO2e per 2022 USD (with margins) x CPI-U 292.655/304.702 x the hauler's $9.24221845/kg (Hub 2025 Table 9 and WARM v16 have no row for it)")
     const [scope] = await query(ctx, `SELECT g.scope, g.scope3_category FROM item_factors f JOIN ghg_factors g ON g.factor_id = f.factor_id AND g.org_id = f.org_id JOIN stock_items s ON s.item_id = f.item_id AND s.org_id = f.org_id WHERE f.org_id = ? AND s.item_key = 'waste-stream-un1268'`, [ctx.orgId])
     expect([Number(scope.scope), Number(scope.scope3_category)]).toEqual([3, 5])
 
@@ -125,20 +129,19 @@ describe('R6.14 item 3: waste as a step driver, the manifests its check', () => 
       const at = (places: number) => D(HAND.perOne[n]).toDecimalPlaces(places).toFixed()
       expect([w.quantity, w.unit, w.waste, w.fromPlace?.place], n).toEqual([at(8), 'kg', true, 'Machining'])
       expect(w.math?.place, n).toBe(`Machining, ${HAND.perHour} kg per hour there x ${n === P1 ? '0.2' : '0.3'} h per one made`)
-      expect(w.math?.cost, n).toBe(`${at(6)} kg x $${HAND.price}/kg = $${D(HAND.perOne[n]).times(HAND.price).toDecimalPlaces(4).toFixed()}`)
+      expect([w.cost, w.math?.cost], n).toEqual(['0', "$0 on the step: a step carries a waste's carbon only, and no P&L line in the books holds the hauler's dollars"])
       expect(w.math?.kg, n).toBe(`${at(6)} kg x ${HAND.factor} kg/kg = ${D(HAND.perOne[n]).times(HAND.factor).toDecimalPlaces(4).toFixed()} kg`)
-      // The product's cost moves by its waste, counted as waste (never a part); nothing else moves.
-      const cost = D(w.cost!), kg = D(w.kg!)
-      expect(near(D(after[n].cost).minus(before[n].cost), cost, '0.00000001'), `${n} cost moved by ${D(after[n].cost).minus(before[n].cost)}, waste ${cost}`).toBe(true)
+      // The product's carbon moves by its waste and nothing else; its cost does not move (the hauler's dollars are the books').
+      const kg = D(w.kg!)
+      expect(after[n].cost, `${n} cost`).toBe(before[n].cost)
       expect(near(D(after[n].kg).minus(before[n].kg), kg, '0.00000001'), `${n} kg moved`).toBe(true)
-      expect(D(after[n].costByCategory.waste).toFixed(), n).toBe(cost.toFixed())
-      for (const k of ['material', 'part', 'packaging', 'consumable']) expect(after[n].costByCategory[k] ?? null, `${n} ${k}`).toBe(before[n].costByCategory[k] ?? null)
+      expect(after[n].costByCategory, n).toEqual(before[n].costByCategory)
       out[n] = { perOne: { kg: w.quantity, cost: w.cost, kgCo2e: w.kg, math: w.math }, product: { before: { cost: before[n].cost, kg: before[n].kg }, after: { cost: after[n].cost, kg: after[n].kg } } }
     }
     // Every kg has a place: Home no longer lists waste, and Site says how it is covered.
     expect(await homeWaste(ctx), 'Home lists nothing for waste').toBeNull()
     const sw = await siteWaste(ctx)
-    expect([sw.status, sw.from]).toEqual(['yes', "4 waste manifests shipped in 2023: 5,521.40 kg and $51,030.00 from the hauler's invoices, carried by Machining's steps; with what no step carries they add up to the manifests, to the kg and the cent"])
+    expect([sw.status, sw.from]).toEqual(['yes', "4 waste manifests shipped in 2023: 5,521.40 kg, carried by Machining's steps, with what no step carries adding up to the manifests to the kg; steps carry its carbon only, and no P&L line in the books holds the hauler's $51,030.00"])
     // The bills check is untouched: waste is no utility the bills meter.
     expect(ok(await call(ctx, 'GET', '/site')).reconciliation.tied).toBe(true)
 
@@ -161,8 +164,8 @@ describe('R6.14 item 3: waste as a step driver, the manifests its check', () => 
     // 6. A stream nobody places stays visible as waste no step carries.
     await onMap(ctx, (conn) => unplaceWaste(conn, ctx.orgId, ctx.userId, 'UN1268'))
     const s4 = (await stateOf(ctx))!
-    expect([s4.check.carriedKg, s4.check.notCarriedKg, s4.check.notCarriedCost, s4.check.tiesKg, s4.check.tiesCost]).toEqual(['0', HAND.kg, HAND.haul, true, true])
-    expect((await homeWaste(ctx))?.why).toMatch(/5,521\.40 kg and \$51,030\.00 no step carries/)
+    expect([s4.check.carriedKg, s4.check.notCarriedKg, s4.check.splitCost, s4.check.tiesKg, s4.check.tiesCost]).toEqual(['0', HAND.kg, HAND.haul, true, true])
+    expect((await homeWaste(ctx))?.why).toMatch(/: 5,521\.40 kg no step carries: confirm where UN1268/)
     const off = ok(await call(ctx, 'GET', `/products/${p2}`)).answer.saved
     expect(stepEntries(off).find((e) => e.op.name === 'Machining')!.flows.some((i) => i.label === LABEL), 'no step carries it once unplaced').toBe(false)
 

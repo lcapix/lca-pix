@@ -7,6 +7,8 @@
 import Decimal from 'decimal.js'
 import type { PoolConnection } from '@/lib/db'
 import type { Item, Model, Place, PlaceDriver, Source } from '@/lib/model/types'
+import { isWasteItem } from '@/lib/model/engine'
+import { wasteCostSaid, wasteOverhead } from './waste-overhead'
 
 type Conn = PoolConnection
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => { const [r] = await conn.query(sql, params); return r as any[] }
@@ -69,6 +71,12 @@ export async function loadPlaces(conn: Conn, orgId: number, itemOf: (itemId: num
     // A resource whose item cannot be read (it should always be): left off, never counted as nothing.
     if (d.item_id != null && !item) continue
     place.drivers.push(driver)
+  }
+  // R6.14 item 3: a waste's step carries its carbon at $0; its cost line says which P&L line holds the hauler's dollars.
+  const wastes = Object.values(out).flatMap((p) => p.drivers).filter((d) => isWasteItem(d.item))
+  if (wastes.length) {
+    const said = wasteCostSaid(await wasteOverhead(conn, orgId))
+    for (const d of wastes) d.item!.wasteCost = said
   }
   return out
 }

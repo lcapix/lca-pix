@@ -18,13 +18,14 @@
 import Decimal from 'decimal.js'
 import type { PoolConnection } from '@/lib/db'
 import { isWasteItem, WASTE_ITEM_PREFIX } from '@/lib/model/engine'
-import type { DatedValue, FactorValue, Item, Model, PlaceDriver } from '@/lib/model/types'
+import type { FactorValue, Item, Model, PlaceDriver } from '@/lib/model/types'
 import type { Product } from '@/lib/workspace/types'
 import { manifestLines, type ManifestLine } from '@/lib/ledger/manifests'
 import { apportion, countsAs } from '@/lib/workspace/shares'
 import { carryOf } from './carry'
 import { carriedOf, figuresOf, type StepLoad } from './loads'
 import { endDriver, PlaceError, setDriver } from './edit'
+import { wasteCostSaid, wasteOverhead, type WasteOverhead } from './waste-overhead'
 
 type Conn = PoolConnection
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -119,9 +120,15 @@ export interface WasteCheck {
   notCarriedKg: string
   tiesKg: boolean
   haulerCost: string
+  /** The steps' dollars: none, since a step carries a waste's carbon only (Shreya, 2026-12-10). */
   carriedCost: string
-  notCarriedCost: string
-  tiesCost: boolean
+  /** The hauler's dollars split over the streams by kg, to the cent (what a stream's carbon per kg rests on). */
+  splitCost: string
+  /** Where the hauler's dollars sit: the P&L line for waste removal, when the books hold one. */
+  heldBy: string
+  overhead: WasteOverhead[]
+  /** Null where a P&L line carries the dollars into the products (they are the P&L's); else the split ties to the cent. */
+  tiesCost: boolean | null
   carriedKgCo2e: string
   /** Streams whose kg is not known (a volume with no density): outside both sides, named. */
   unknownKg: string[]
@@ -377,21 +384,25 @@ export async function wasteState(conn: Conn, orgId: number, year: number, produc
   const notCarriedKg = sum(notCarried.filter((n) => n.kg != null).map((n) => D(n.kg!)))
   const haulerCost = sum([...haulers.values()].map((h) => D(h.total)))
   const carriedCost = sum(streams.map((s) => D(s.carried?.cost ?? 0)))
-  // A hauler's dollars not split to a stream (no kg yet) are carried by no step.
+  // The hauler's dollars over the streams by kg; a hauler's not split (a stream with no kg yet) counts whole, apart.
   const unsplit = sum([...haulers.values()].filter((h) => !streams.some((s) => s.cost != null && h.streams.includes(s.key))).map((h) => D(h.total)))
-  const notCarriedCost = sum(notCarried.filter((n) => n.cost != null).map((n) => D(n.cost!))).plus(unsplit)
+  const splitCost = sum(streams.filter((s) => s.cost != null).map((s) => D(s.cost!)))
   const carriedKgCo2e = sum(streams.map((s) => D(s.carried?.kgCo2e ?? 0)))
   const r2 = (x: Decimal) => x.toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
   const tiesKg = carriedKg.plus(notCarriedKg).minus(manifestsKg).abs().lt(0.5) && carriedKg.plus(notCarriedKg).round().eq(manifestsKg.round())
-  const tiesCost = r2(carriedCost).plus(r2(notCarriedCost)).eq(r2(haulerCost))
+  // Shreya, 2026-12-10: steps carry waste carbon only. Where a P&L line carries the hauler's dollars into the products, they
+  // are the P&L's; where none does, the split over the streams ties to the invoices, to the cent.
+  const overhead = await wasteOverhead(conn, orgId, year)
+  const heldBy = wasteCostSaid(overhead)
+  const tiesCost = overhead.some((o) => o.carried) ? null : r2(splitCost).plus(r2(unsplit)).eq(r2(haulerCost)) && carriedCost.isZero()
   const drift = streams.filter((s) => s.gapKg != null && D(s.gapKg).abs().gte(0.5))
   const products2 = [...byProduct].map(([product, x]) => ({ product, units: x.units.toFixed(), kg: x.kg.toFixed(), cost: x.cost?.toFixed() ?? null, kgCo2e: x.kgCo2e?.toFixed() ?? null }))
   const said = [
     `Waste in ${year}: ${plural(new Set(lines.map((l) => l.manifestId)).size, 'manifest')} ship ${kgs(manifestsKg)} kg${known.length < streams.length ? ` (and ${streams.filter((s) => s.kg == null).map((s) => s.key).join(', ')}, whose kg is not known)` : ''}.`,
     `The products' steps carry ${kgs(carriedKg)} kg${products2.length ? ` (${products2.map((p) => `${p.product} ${kgs(p.kg)} kg`).join('; ')})` : ''} and no step carries ${kgs(notCarriedKg)} kg: ${tiesKg ? 'together the manifests\' total, to the kg' : `${kgs(carriedKg.plus(notCarriedKg).minus(manifestsKg).abs())} kg ${carriedKg.plus(notCarriedKg).gt(manifestsKg) ? 'more' : 'less'} than the manifests`}.`,
     haulers.size
-      ? `The hauler's invoices come to ${usd(haulerCost)}; the steps carry ${usd(carriedCost)} and no step carries ${usd(notCarriedCost)}: ${tiesCost ? 'together the invoices, to the cent' : `${usd(r2(carriedCost).plus(r2(notCarriedCost)).minus(r2(haulerCost)).abs())} off the invoices`}.`
-      : `No hauler's invoice for these manifests is in the books for ${year}, so the waste's cost is not known.`,
+      ? `The hauler's invoices come to ${usd(haulerCost)}${tiesCost == null ? '' : `, split over the wastes by kg ${tiesCost ? 'to the cent' : `${usd(r2(splitCost).plus(r2(unsplit)).minus(r2(haulerCost)).abs())} off`}`}: steps carry the waste's carbon at $0, and ${heldBy.replace(/^a step carries a waste's carbon only, and /, '')}.`
+      : `No hauler's invoice for these manifests is in the books for ${year}, so the waste's carbon per kg is not known (it rests on the hauler's dollars per kg).`,
     ...drift.map((s) => `${s.key}: the steps carry ${kgs(s.carried?.kg ?? 0)} kg against the manifests' ${kgs(s.kg!)} kg, because the steps' hours or the units made changed since it was placed: place it again.`),
   ].join(' ')
   for (const s of streams) {
@@ -403,7 +414,7 @@ export async function wasteState(conn: Conn, orgId: number, year: number, produc
     year, streams, haulers: [...haulers.values()],
     check: {
       manifestsKg: manifestsKg.toFixed(), carriedKg: carriedKg.toFixed(), notCarriedKg: notCarriedKg.toFixed(), tiesKg: tiesKg && !drift.length,
-      haulerCost: haulerCost.toFixed(2), carriedCost: carriedCost.toFixed(), notCarriedCost: notCarriedCost.toFixed(2), tiesCost,
+      haulerCost: haulerCost.toFixed(2), carriedCost: carriedCost.toFixed(2), splitCost: r2(splitCost).plus(r2(unsplit)).toFixed(2), heldBy, overhead, tiesCost,
       carriedKgCo2e: carriedKgCo2e.toFixed(), unknownKg: streams.filter((s) => s.kg == null).map((s) => s.key), notCarried, byProduct: products2, said,
     },
   }
@@ -417,7 +428,8 @@ export interface WasteSummary {
   cost: string
   carriedKg: string
   notCarriedKg: string
-  notCarriedCost: string
+  /** Where the hauler's dollars sit (steps carry the waste's carbon only). */
+  heldBy: string
   places: string[]
   /** Every kg the manifests ship has a place, the steps carry what they ship, and the hauler's dollars are known and tie. */
   ties: boolean
@@ -435,14 +447,14 @@ export function wasteSummary(state: WasteState, manifests: number): WasteSummary
   const [blocks, where]: [string | null, 'records' | 'map' | null] = c.unknownKg.length
     ? [`the kg of ${c.unknownKg.join(', ')} is not known: give its density on Records (it is shipped by volume)`, 'records']
     : c.notCarried.length
-      ? [`${kgs(c.notCarriedKg)} kg and ${usd(c.notCarriedCost)} no step carries: confirm where ${keys(c.notCarried)} is made on the Plant map`, 'map']
+      ? [`${kgs(c.notCarriedKg)} kg no step carries: confirm where ${keys(c.notCarried)} is made on the Plant map`, 'map']
       : drift.length
         ? [`the steps carry ${kgs(c.carriedKg)} kg against the manifests' ${kgs(c.manifestsKg)} kg: place ${keys(drift)} again on the Plant map, since the steps' hours or the units made changed`, 'map']
         : unpriced.length
-          ? [`${unpriced[0].costWhy}: drop the hauler's invoices on Records, so its cost per kg comes from them`, 'records']
-          : !c.tiesKg || !c.tiesCost ? [c.said, 'map'] : [null, null]
+          ? [`${unpriced[0].costWhy}: drop the hauler's invoices on Records, since its carbon per kg rests on their dollars per kg`, 'records']
+          : !c.tiesKg || c.tiesCost === false ? [c.said, 'map'] : [null, null]
   return {
-    year: state.year, manifests, kg: c.manifestsKg, cost: c.haulerCost, carriedKg: c.carriedKg, notCarriedKg: c.notCarriedKg, notCarriedCost: c.notCarriedCost,
+    year: state.year, manifests, kg: c.manifestsKg, cost: c.haulerCost, carriedKg: c.carriedKg, notCarriedKg: c.notCarriedKg, heldBy: c.heldBy,
     places, ties: blocks == null, blocks, where, said: c.said,
   }
 }
@@ -478,19 +490,15 @@ export async function placeWaste(conn: Conn, orgId: number, userId: number, key:
   const perBasis = D(s.kg).div(over).toDecimalPlaces(9)
   if (perBasis.lte(0)) throw new PlaceError(`${s.key} weighs nothing by its manifests: nothing to place`)
 
-  // Its Library item: the hauler's dollars per kg, and EPA's factor per kg of it.
+  // Its Library item: EPA's factor per kg, on the hauler's dollars per kg. No price: a step carries a waste's carbon only, and
+  // the hauler's dollars stay where the books hold them (Shreya, 2026-12-10).
   const before = structuredClone(ws)
   const kind = s.simulated ? 'simulated' as const : 'record' as const
   const manifests = new Set(s.manifests.map((m) => m.tracking)).size
-  const hauler = state!.haulers.find((h) => h.streams.includes(s.key))
-  const price: DatedValue | null = s.perKg == null || !hauler ? null : {
-    value: s.perKg, perUnit: 'kg',
-    source: { label: `${hauler.name}'s ${plural(hauler.bills.length, 'invoice')} of ${year}, ${usd(s.cost!)} for ${s.key}, over the ${kgs(s.kg)} kg its ${plural(manifests, 'manifest')} ship`.slice(0, 255), kind, year },
-  }
   const factor = await wasteFactor(conn, s.perKg == null ? null : D(s.perKg), year)
   const prior = ws.library[s.itemId]
   if (!prior && Object.values(ws.library).some((i) => i.name.toLowerCase() === s.name.toLowerCase())) throw new PlaceError(`The Library has another item named ${s.name}: rename it first`)
-  ws.library[s.itemId] = { ...(prior ?? {}), id: s.itemId, name: prior?.name ?? s.name, category: 'consumable', prices: price ? [price] : [], factors: factor ? [factor] : [] }
+  ws.library[s.itemId] = { ...(prior ?? {}), id: s.itemId, name: prior?.name ?? s.name, category: 'consumable', prices: [], factors: factor ? [factor] : [] }
   await persistWorkspace(conn, orgId, userId, before, ws, meta)
 
   // One place makes it: its drivers elsewhere (or on another basis) end, kept in the place's history.
@@ -529,7 +537,7 @@ export async function wasteFactor(conn: Conn, perKg: Decimal | null, year: numbe
   return {
     value: value.toFixed(), perUnit: 'kg', rule: 'industry', region: 'US',
     source: {
-      label: `${SUPPLY_CHAIN_SET}, NAICS ${HAZARDOUS_WASTE_NAICS} ${sf.naics_title}: ${D(sf.kg).toFixed()} kg CO2e per 2022 USD (with margins) x CPI-U ${D(base.value).toFixed()}/${D(then.value).toFixed()} x $${perKg.toFixed()}/kg (Hub 2025 Table 9 and WARM v16 have no row for it)`.slice(0, 255),
+      label: `${SUPPLY_CHAIN_SET}, NAICS ${HAZARDOUS_WASTE_NAICS} ${sf.naics_title}: ${D(sf.kg).toFixed()} kg CO2e per 2022 USD (with margins) x CPI-U ${D(base.value).toFixed()}/${D(then.value).toFixed()} x the hauler's $${perKg.toFixed()}/kg (Hub 2025 Table 9 and WARM v16 have no row for it)`.slice(0, 255),
       kind: 'published', year: 2024, url: SUPPLY_CHAIN_URL,
     },
   }
