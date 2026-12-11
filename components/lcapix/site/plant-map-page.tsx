@@ -12,6 +12,7 @@ import type { Drawing } from '@/lib/agent/drawing'
 import type { Tier } from '@/lib/agent/payload'
 import type { ProposalRow, RunRow } from '@/lib/agent/store'
 import type { PlantModel } from '@/lib/plant/map'
+import type { WasteStream } from '@/lib/plant/waste'
 import { KIND_WORDS, PlantMap, printedAt } from './plant-map'
 import { PlantModelPanel } from './plant-model'
 
@@ -194,6 +195,7 @@ export function PlantMapPage() {
       <Pad>
         {data.plant && <PlantModelPanel plant={data.plant} picked={place} onPick={setPlace} mayShape={data.may_shape !== false} onState={(out: MapState) => { setData(out); setError(null) }} />}
         <EnergyFlow drawing={d} plant={data.plant ?? null} />
+        <WasteStreams mayShape={data.may_shape !== false} onState={(out) => { setData(out); setError(null) }} />
 
         {run && (
           <div className="ds-card ds-card-pad" style={{ marginBottom: 16 }}>
@@ -237,6 +239,57 @@ export function PlantMapPage() {
 }
 
 /** What goes to the agent, as one line; the rest of the same words behind "See what is sent" (Site's checks pattern). */
+/**
+ * The year's waste streams (R6.14 item 3), each placed at a step or proposed. Home sends a person here to place the kg no
+ * step carries (P4, 2026-12-11: before, only the route could place one). A placed waste is carbon only on its step's row.
+ */
+function WasteStreams({ mayShape, onState }: { mayShape: boolean; onState: (out: MapState) => void }) {
+  const { data, error, setError, reload } = useWs<{ year: number | null; waste: { streams: WasteStream[] } | null }>('/plant-map/waste')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [other, setOther] = useState<Record<string, { placeId: string; basis: 'hour' | 'piece' }>>({})
+  const streams = data?.waste?.streams ?? []
+  if (!streams.length) return null
+  const kg = (v: string) => `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })} kg`
+  const place = async (key: string, placeId: string, basis: string) => {
+    setBusy(key)
+    try { onState(await ws.post(`/plant-map/waste/${encodeURIComponent(key)}/place`, { placeId, basis })); reload(); setError(null) } catch (e: any) { setError(e.message) } finally { setBusy(null) }
+  }
+  return (
+    <div className="ds-card ds-card-pad" style={{ marginBottom: 16 }} data-testid="plant-waste">
+      <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>Waste, {data?.year}</h2>
+      <Problem error={error} onClose={() => setError(null)} />
+      <Table head={['Waste', 'Shipped', 'Where it is made', '']} rows={streams.map((s) => {
+        const o = other[s.key] ?? { placeId: s.proposal?.placeId ?? s.choices[0]?.placeId ?? '', basis: s.proposal?.basis ?? 'hour' }
+        const set = (c: Partial<typeof o>) => setOther((all) => ({ ...all, [s.key]: { ...o, ...c } }))
+        return [
+          <span key="n" title={s.description}>{s.key}: {s.name}</span>,
+          s.kg ? kg(s.kg) : s.shipped,
+          s.placed.length
+            ? s.placed.map((p) => `${p.place}, by the ${p.basis}`).join('; ')
+            : s.proposal ? <span key="p" title={`${s.proposal.why} ${s.proposal.basisWhy}`}>Proposed: {s.proposal.place}, by the {s.proposal.basis}</span> : 'Not placed',
+          mayShape ? (
+            <div key="a" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              {!s.placed.length && s.proposal && <Button size="small" variant="primary" busy={busy === s.key} onClick={() => place(s.key, s.proposal!.placeId, s.proposal!.basis)}>Place {s.key} at {s.proposal.place}</Button>}
+              {s.choices.length > 0 && (
+                <>
+                  <select className="ds-input" aria-label={`Where ${s.key} is made`} value={o.placeId} onChange={(e) => set({ placeId: e.target.value })}>
+                    {s.choices.map((c) => <option key={c.placeId} value={c.placeId}>{c.place}</option>)}
+                  </select>
+                  <select className="ds-input" aria-label={`What ${s.key} goes by`} value={o.basis} onChange={(e) => set({ basis: e.target.value as 'hour' | 'piece' })}>
+                    <option value="hour">by the hour</option>
+                    <option value="piece">by the piece</option>
+                  </select>
+                  <Button size="small" busy={busy === s.key} disabled={!o.placeId} onClick={() => place(s.key, o.placeId, o.basis)}>{s.placed.length ? 'Move it' : 'Place it there'}</Button>
+                </>
+              )}
+            </div>
+          ) : null,
+        ]
+      })} />
+    </div>
+  )
+}
+
 function Boundary() {
   const [shown, setShown] = useState(false)
   return (

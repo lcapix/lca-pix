@@ -279,6 +279,7 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
         <Button variant="primary" busy={saving} disabled={!Object.keys(answers).length} onClick={() => send(answers)}>Save answers</Button>
       )}
       {!r.asked.length && r.read.values?.bill_log && <PostBills id={id} r={r} posted={data.file.books} site={shell.data?.facility?.name ?? null} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
+      {!r.asked.length && r.kind?.value === 'waste_manifest' && <PostManifest id={id} posted={!!data.file.books && (data.file.books.status === 'approved' || data.file.books.postedId != null)} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
       {data.file.books?.waiting ? <WhichItem documentId={Number(String(id).replace(/^d/, ''))} onDone={() => { reload(); onDone() }} /> : null}
       {!r.asked.length && !log && <ReadingTable r={r} />}
       {!r.asked.length && log && <details style={{ marginTop: 8 }}><summary style={{ fontSize: 13, cursor: 'pointer' }}>The bills as read, row by row</summary><ReadingTable r={r} /></details>}
@@ -391,6 +392,26 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 /** "2024-01-23" (or a timestamp) as "23 Jan 2024". */
 const dayWords = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}` : iso)
 const serviceOf = (unit: string) => (['kWh', 'MWh'].includes(unit) ? 'electricity' : ['therm', 'ccf', 'Mcf', 'Dth'].includes(unit) ? 'naturalGas' : '')
+
+/**
+ * A waste manifest, its questions answered (its density, when it reads in volume), recorded in the books by its own
+ * button: Home and the Plant map count the books' manifests (P4, 2026-12-11: before, nothing let a person post one).
+ */
+function PostManifest({ id, posted, onDone }: { id: string; posted: boolean; onDone: (out: any) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (posted) return <p style={{ fontSize: 13, margin: '8px 0' }} role="status" data-testid="effect">In the books: its waste counts on Home and the Plant map. <Link className="ds-link" href="/w/site/plant">See the Plant map</Link></p>
+  const post = async () => {
+    setBusy(true)
+    try { onDone(await ws.post(`/files/${id}/post`, {})); setError(null) } catch (e: any) { setError(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <div data-testid="post-manifest" style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}>
+      <Problem error={error} onClose={() => setError(null)} />
+      <Button variant="primary" busy={busy} onClick={post}>Record the manifest</Button>
+    </div>
+  )
+}
 
 /**
  * A log of bills, steps 2 and 3 (UI-9): say what the bills are for (the site's meter: what it measures and the unit,

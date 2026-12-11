@@ -112,6 +112,7 @@ export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: s
     // S8, LNK-6: a purchase line no rule could match to an item waits for a person to say which item it is.
     const n = f.books.waiting ?? 0
     if (n) return { stage: 'needs you', said: `in the numbers by its spend; ${n} line${n === 1 ? '' : 's'} to match to an item: say which item ${n === 1 ? 'it is' : 'each is'}` }
+    if (String(f.result.kind.value) === 'waste_manifest') return { stage: 'in the numbers', said: 'in the books: its waste counts on Home and the Plant map' }
     return { stage: 'in the numbers', said: log ? 'posted: the bills are on Site' : elsewhere ? 'in the numbers: its lines are purchases' : 'posted to the books' }
   }
   if (log) return { stage: 'ready', said: '2 of 3: say what the bills are for, then post them' }
@@ -135,6 +136,7 @@ export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: s
   if (kind === 'recommendations') return { stage: 'ready', said: 'its cuts wait on Plan: put them in the plan there' }
   // Doc 14 item 3: a purchases ledger is read only (D-8): the profit and loss counts the same dollars, so nothing posts.
   if (kind === 'purchases') return { stage: 'ready', said: "read only: the year's purchases by account and item; the profit and loss counts these dollars, so nothing is posted from it" }
+  if (kind === 'waste_manifest') return { stage: 'ready', said: 'record it in the books (its button below): its waste then counts on Home and the Plant map' }
   return { stage: 'ready', said: 'read; nothing uses it yet' }
 }
 
