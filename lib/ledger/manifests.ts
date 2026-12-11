@@ -81,3 +81,61 @@ export async function addManifest(conn: Conn, orgId: number, userId: number, m: 
   }
   return (await listManifests(conn, orgId, id))[0]
 }
+
+/**
+ * R6.14 item 3 (doc 14): each waste line shipped in a period, with what its kept e-Manifest adds that the books' line
+ * does not keep (the waste's handling instructions and its management method, Item 19's code), and the waste it is:
+ * its DOT number, else its first federal waste code, else its line, the key Records asks a density by (lib/intake).
+ */
+export interface ManifestLine {
+  manifestId: number
+  tracking: string
+  shippedOn: string
+  transporter: string | null
+  billId: number | null
+  lineNo: number
+  description: string
+  quantity: number
+  unit: (typeof MANIFEST_UNITS)[number]
+  containers: number | null
+  containerType: string | null
+  codes: string[]
+  waste: string
+  handling: string | null
+  method: { code: string; description: string | null } | null
+  /** D1: the kept file says it is a simulation (its handling instructions start SIMULATED), not a record of the plant. */
+  simulated: boolean
+}
+
+export async function manifestLines(conn: Conn, orgId: number, from: string, to: string): Promise<ManifestLine[]> {
+  const [rows] = (await conn.query(
+    `SELECT m.manifest_id, m.tracking_number, m.shipped_on::text AS shipped_on, m.transporter, m.bill_id, m.document_id,
+            l.line_no, l.description, l.quantity, l.unit, l.containers, l.container_type, l.waste_codes
+       FROM waste_manifests m JOIN waste_manifest_lines l ON l.manifest_id = m.manifest_id AND l.org_id = m.org_id
+      WHERE m.org_id = ? AND m.shipped_on BETWEEN ?::date AND ?::date ORDER BY m.shipped_on, m.manifest_id, l.line_no`,
+    [orgId, from, to],
+  )) as any
+  const docs = new Map<number, any>()
+  const ids = [...new Set((rows as any[]).map((r) => r.document_id).filter((d) => d != null).map(Number))]
+  if (ids.length) {
+    const [kept] = (await conn.query(`SELECT document_id, bytes FROM document_files WHERE org_id = ? AND document_id = ANY(?::integer[])`, [orgId, ids])) as any
+    for (const k of kept as any[]) {
+      try { docs.set(Number(k.document_id), JSON.parse(Buffer.from(k.bytes).toString('utf8'))) } catch { /* not JSON: the line's own words stand */ }
+    }
+  }
+  return (rows as any[]).map((r) => {
+    const doc = r.document_id == null ? null : docs.get(Number(r.document_id))
+    const w = Array.isArray(doc?.wastes) ? doc.wastes.find((x: any) => Number(x?.lineNumber) === Number(r.line_no)) ?? doc.wastes[Number(r.line_no) - 1] : null
+    const codes = (Array.isArray(r.waste_codes) ? r.waste_codes : []).map(String)
+    const dot = String(w?.dotInformation?.idNumber?.code ?? (/^((UN|NA)\d{4})\b/.exec(String(r.description))?.[1] ?? '')).trim()
+    const handling = String(w?.additionalInfo?.handlingInstructions ?? '').trim()
+    const method = w?.managementMethod?.code ? { code: String(w.managementMethod.code), description: w.managementMethod.description ? String(w.managementMethod.description) : null } : null
+    return {
+      manifestId: Number(r.manifest_id), tracking: String(r.tracking_number), shippedOn: String(r.shipped_on), transporter: r.transporter ?? null,
+      billId: r.bill_id == null ? null : Number(r.bill_id), lineNo: Number(r.line_no), description: String(r.description), quantity: Number(r.quantity),
+      unit: r.unit, containers: r.containers == null ? null : Number(r.containers), containerType: r.container_type ?? null, codes,
+      waste: dot || codes[0] || `line ${r.line_no}`, handling: handling || null, method,
+      simulated: /^SIMULATED\b/.test(String(doc?.additionalInfo?.handlingInstructions ?? '')),
+    }
+  })
+}

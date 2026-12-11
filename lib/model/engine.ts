@@ -330,6 +330,13 @@ export function itemOf(model: Pick<Model, 'items' | 'places'>, id: string): Item
 }
 
 /**
+ * R6.14 item 3: a waste stream's Library item (lib/plant/waste.ts), what a place's waste driver carries. Its cost is the
+ * hauler's per kg, counted as waste: never as a part, a consumable bought or energy.
+ */
+export const WASTE_ITEM_PREFIX = 'waste-stream-'
+export const isWasteItem = (item: Pick<Item, 'id'> | null | undefined): boolean => !!item && item.id.startsWith(WASTE_ITEM_PREFIX)
+
+/**
  * R4: a step's known time is not an input. It is the basis its place's rates and drivers act on (the lines evaluated
  * along it), so its line carries no cost or carbon of its own and must never be read as "not priced" or "not counted".
  * A time not known yet is not counted: nothing along it can be. Every reader that walks a product's inputs uses this.
@@ -634,6 +641,7 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
           } else if (line.input) {
             const { res, c } = evalInput(line.input, op.id, line.driver.item)
             res.fromPlace = line.from
+            if (isWasteItem(line.driver.item)) { res.waste = true; if (c.cost) c.byCategory = { waste: c.cost } }
             res.trace = `${line.said}: ${res.trace}`
             res.math = { ...res.math, place: line.said }
             inputs.push(take(res, c))

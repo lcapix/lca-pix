@@ -14,6 +14,7 @@ import { TIERS } from '@/lib/agent/payload'
 import { confirmProposals, placeSpendLine, poolsState, setPlaceCapacity, setPlaceRestKey } from '@/lib/plant/pools-state'
 import { setMachinePower } from '@/lib/plant/machines'
 import { loadWorkspace } from '@/lib/workspace/sql'
+import { placeWaste, unplaceWaste, wasteState } from '@/lib/plant/waste'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -59,6 +60,15 @@ export async function GET(request: NextRequest, c: Ctx) {
     }
     // R5a: the spend files' lines, where each is placed or proposed, the places' capacities and the rest's keys.
     if (path.length === 1 && path[0] === 'pools') return NextResponse.json(await withBooks(caller.userId, orgId, (conn) => poolsState(conn, orgId)))
+    // R6.14 item 3: the year's waste streams, where each is placed or proposed, and the check against the manifests.
+    if (path.length === 1 && path[0] === 'waste') {
+      return NextResponse.json(await withBooks(caller.userId, orgId, async (conn) => {
+        const { ws, meta } = await loadWorkspace(conn, orgId)
+        const year = ws.period?.year ?? null
+        const state = year == null ? null : await wasteState(conn, orgId, year, ws.products, { rowOf: (p) => meta.products.get(p.id)?.itemId, partRowOf: (p, id) => meta.products.get(p.id)?.items.get(id)?.itemId })
+        return { year, waste: state }
+      }))
+    }
     if (path.length) return bad('Not found', 404)
     const state = await withBooks(caller.userId, orgId, (conn) => mapState(conn, orgId))
     return NextResponse.json({ ...state, may_shape: mayShape(caller.org.org_role) })
@@ -75,8 +85,24 @@ export async function POST(request: NextRequest, c: Ctx) {
     if (await waits(caller)) return bad(BOOKS_NOT_OPEN, 403)
     const { path = [] } = await c.params
     const orgId = caller.org.org_id
-    const shaping = (path.length === 1 && (path[0] === 'propose' || path[0] === 'save')) || SETUP_EDITS.has((await plantEdit(path))?.kind ?? '')
+    const waste = path.length === 3 && path[0] === 'waste' && (path[2] === 'place' || path[2] === 'end') ? { key: decodeURIComponent(path[1]), action: path[2] } : null
+    const shaping = (path.length === 1 && (path[0] === 'propose' || path[0] === 'save')) || SETUP_EDITS.has((await plantEdit(path))?.kind ?? '') || !!waste
     if (shaping && !mayShape(caller.org.org_role)) return bad(ONLY_OWNER_OR_ADMIN, 403)
+    // R6.14 item 3: a person confirms where a waste is made (waste/:key/place {placeId, basis}), or ends it (waste/:key/end).
+    if (waste) {
+      let body: any
+      try { body = JSON.parse((await request.text()) || '{}') } catch { return bad('Invalid JSON body') }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return bad('Invalid JSON body')
+      const note = typeof body.note === 'string' ? body.note : undefined
+      const done = await withBooks(caller.userId, orgId, async (conn) => {
+        const out = waste.action === 'place'
+          ? await placeWaste(conn, orgId, caller.userId, waste.key, { placeId: body.placeId, basis: body.basis, note })
+          : { ended: await unplaceWaste(conn, orgId, caller.userId, waste.key, note) }
+        await afterPlantEdit(conn, orgId, caller.userId)
+        return { out, state: await mapState(conn, orgId) }
+      })
+      return NextResponse.json({ ...done.state, waste: done.out })
+    }
     if (path.length === 1 && path[0] === 'propose') {
       const limited = await enforceRateLimit(AGENT_RUNS, [caller.userId])
       if (limited) return limited

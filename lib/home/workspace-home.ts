@@ -168,7 +168,10 @@ export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
   // What is missing: the site's coverage gaps and the checks that warn or fail, then the files that wait.
   const missing: HomeMissing[] = [
     ...site.check.findings.filter((f) => f.verdict !== 'passes').map((f) => ({ what: f.short, why: f.said, where: '/w/site', place: 'Site' })),
-    ...site.coverage.filter((c) => c.status !== 'yes' && !/day by day/.test(c.what)).map((c) => gap(c.what, [c.from, c.blocks].filter(Boolean).join(': '))).map(([what, why]) => ({ what, why, where: /Carbon of/.test(what) ? '/w/site' : '/w/records', place: /Carbon of/.test(what) ? 'Site' : 'Records' })),
+    ...site.coverage.filter((c) => c.status !== 'yes' && !/day by day/.test(c.what)).map((c) => ({ c, g: gap(c.what, [c.from, c.blocks].filter(Boolean).join(': ')) })).map(({ c, g: [what, why] }) => ({ what, why, ...((c as { where?: string }).where === 'map'
+      // R6.14 item 3: waste the manifests ship that no step carries waits on the Plant map, where a person places it.
+      ? { where: '/w/site/plant', place: 'Plant map' }
+      : { where: /Carbon of/.test(what) ? '/w/site' : '/w/records', place: /Carbon of/.test(what) ? 'Site' : 'Records' }) })),
     ...(s3 && s3.leftOut ? [{ what: `Scope 3: ${s3.leftOut} of 15 categories left out`, why: 'each with its reason in the retailer and CDP pack', where: '/w/reports', place: 'Reports' }] : []),
     ...waitingLine,
   ]

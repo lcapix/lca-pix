@@ -19,6 +19,8 @@ import PURCHASES from '@/lib/integrations/purchase-prices-2023.json'
 import { drawingAddsUp } from './as-made'
 import { setDriver } from '@/lib/plant/edit'
 import { stepEntries } from '@/lib/workspace/step-tree'
+import { loadWorkspace } from '@/lib/workspace/sql'
+import { placeWaste, wasteState } from '@/lib/plant/waste'
 
 const DIR = path.join(CORPUS, 'base-plant-cc0015')
 const PL = 'CC0015-profit-and-loss-simulated.xlsx'
@@ -210,5 +212,36 @@ describe('cross-screen: one product, one cost and one carbon on every screen', (
     agree(mapped, 'after the map edit')
     expect(stepOf(mapped.products[P1], 'Machining').flows.find((i) => i.label === 'Machine power')!.quantity, 'product 1: 50 kWh x 0.25 h').toBe('12.5')
     expect(stepOf(mapped.products[P2], 'Machining').flows.find((i) => i.label === 'Machine power')!.math?.place, 'product 2 reads the new driver').toMatch(/^Machining, 50 kWh/)
+
+    // Edit 3 (R6.14 item 3): the plant's waste. The four e-Manifests and the hauler's four invoices (SIMULATED, D1) through
+    // Records, the density answered (NIOSH, Stoddard solvent, 0.78 kg/L), and the waste placed at Machining as proposed.
+    // Both products' Machining steps carry it per hour, every screen agrees, and the bills still tie (waste is no utility).
+    for (const q of [1, 2, 3, 4]) {
+      for (const name of [`CC0015-waste-manifest-2023-Q${q}-simulated.json`, `CC0015-waste-invoice-2023-Q${q}-simulated.pdf`]) {
+        ok(await request(ctx, { method: 'POST', path: ['files'], file: { buf: readFileSync(path.join(DIR, name)), name } }))
+        const f = (ok(await call(ctx, 'GET', '/files')).files as any[]).find((x) => x.name.startsWith(name))
+        const asked = ok(await call(ctx, 'GET', `/files/${f.id}`)).result.asked.map((x: any) => x.code) as string[]
+        if (asked.length) ok(await call(ctx, 'POST', `/files/${f.id}/answers`, { answers: Object.fromEntries(asked.map((c) => [c, c === 'confirm_reading' ? 'confirm' : '0.78'])) }))
+        ok(await call(ctx, 'POST', `/files/${f.id}/post`, name.endsWith('.pdf') ? { vendor: 'Hazardous waste hauler (simulated)', account: '5500' } : {}))
+      }
+    }
+    const waste = () => withBooks(ctx.userId, ctx.orgId, async (conn) => {
+      const { ws, meta } = await loadWorkspace(conn, ctx.orgId)
+      return (await wasteState(conn, ctx.orgId, 2023, ws.products, { rowOf: (p) => meta.products.get(p.id)?.itemId, partRowOf: (p, id) => meta.products.get(p.id)?.items.get(id)?.itemId }))!
+    })
+    const w0 = (await waste()).streams[0]
+    // Product 1's Machining is 15 minutes by edit 1: 45,600 x 0.25 h + 30,400 x 0.3 h = 20,520 h (waste-hand.out.txt).
+    expect([w0.key, w0.kg, w0.cost, w0.proposal?.place, w0.proposal?.perBasis]).toEqual(['UN1268', '5521.4016281424', '51030.00', 'Machining', '0.269074153'])
+    await onMap(ctx, (conn) => placeWaste(conn, ctx.orgId, ctx.userId, 'UN1268', { placeId: w0.proposal!.placeId }))
+    const checked = (await waste()).check
+    expect([checked.tiesKg, checked.tiesCost, new Decimal(checked.carriedCost).toFixed(2)], checked.said).toEqual([true, true, '51030.00'])
+    const wasted = await screens(ctx, p1, p2)
+    agree(wasted, 'with the waste placed')
+    for (const n of [P1, P2]) {
+      const line = stepOf(wasted.products[n], 'Machining').flows.find((i) => i.label === 'Waste UN1268, Spent degreasing solvent from parts cleaning')
+      expect(line?.math?.place, n).toBe(`Machining, 0.269074153 kg per hour there x ${n === P1 ? '0.25' : '0.3'} h per one made`)
+      // Each product's cost moved by its waste and nothing else.
+      expect(new Decimal(wasted.products[n].cost).minus(mapped.products[n].cost).minus(line!.cost!).abs().toNumber(), n).toBeLessThanOrEqual(0.00000001)
+    }
   })
 })

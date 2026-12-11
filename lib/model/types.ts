@@ -238,6 +238,8 @@ export interface InputResult {
     /** R5a: a setup's time priced at this hourly rate: the setup driver and its hours per one made, unrounded. */
     setup?: { driverId: string; label: string; hoursPerOne: string }
   }
+  /** R6.14 item 3: a waste its place's steps make (a manifest's stream, lib/plant/waste.ts): its cost is waste, by the hauler. */
+  waste?: true
   /** R4: where its quantity comes from: the recipe line's source, or, for a line a place gave, the place driver's. */
   quantitySource?: Source
   /** R4: what one piece weighs, when its pieces were turned into kg (for its factor, price or mass), and the weight's source. */
