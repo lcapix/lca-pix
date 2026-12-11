@@ -352,7 +352,9 @@ export function siteLedger(
     const unitSet = [...new Set(mine.map((m) => m.unit ?? ''))]
     const unit = unitSet.length === 1 && unitSet[0] !== '' ? unitSet[0] : null
     const placesOut = [...r.places.entries()].map(([place, x]) => ({ place, hours: x.hours.toFixed(), amount: x.amount.toFixed(2) }))
-    const total = sum(placesOut.map((x) => D(x.amount))).plus(r.carried).plus(r.share).plus(r.parts)
+    // Add the exact figures, round once (P2, 2026-12-11: the cent-rounded places gave product 2 $153.974818 a unit, the
+    // hand $153.974819).
+    const total = sum([...r.places.values()].map((x) => x.amount)).plus(r.carried).plus(r.share).plus(r.parts)
     const name = names.get(k) ?? k
     return {
       product: name, part: !productNames.has(k) && !/not split by product/.test(name), units: units?.toFixed() ?? null, unit, places: placesOut,

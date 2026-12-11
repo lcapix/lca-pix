@@ -147,7 +147,7 @@ export async function saveSite(page, site) {
 /** Files dropped as a person drops them: the drop zone clicked, the files picked in its own chooser. */
 export async function dropFiles(page, files) {
   if (!/\/w\/records$/.test(new URL(page.url()).pathname)) await go(page, '/w/records')
-  const zone = page.getByText(/^Drop files here, or click to choose/)
+  const zone = page.getByText(/^Drop files here, or click/)
   for (const f of files) {
     let chooser = null
     for (let attempt = 0; attempt < 2 && !chooser; attempt++) {
@@ -160,7 +160,7 @@ export async function dropFiles(page, files) {
     if (!chooser) throw new Error(`the drop zone opened no file chooser for ${path.basename(f)}`)
     await chooser.setFiles(f)
     await page.getByRole('cell', { name: path.basename(f), exact: false }).first().waitFor({ timeout: 180000 })
-    await page.getByText(/^Drop files here, or click to choose/).waitFor({ timeout: 180000 })
+    await page.getByText(/^Drop files here, or click/).waitFor({ timeout: 180000 })
     await settle(page, 800)
   }
 }

@@ -34,11 +34,13 @@ export default async function p1({ page, r, base }) {
   const recs = await tableWith(page, 'File', 'State')
   for (const f of FILES) {
     const row = recs.find((x) => cell(x, 'File').startsWith(f))
-    const n = Number(cell(row, 'File')?.match(/(\d+) (?:lines?|values?)/)?.[1] ?? 0)
+    // A workbook is read as its tabs (2026-12-11: its row no longer counts "1 value"): read when a tab of it is listed.
+    const tabs = recs.filter((x) => cell(x, 'File').startsWith(`${f} ›`)).length
+    const n = Number(cell(row, 'File')?.match(/(\d+) (?:lines?|values?)/)?.[1] ?? 0) || (/\bworkbook\b/.test(cell(row, 'File') ?? '') ? tabs : 0)
     r.check(`Records lists ${f}, read`, !!row && n > 0 && /in the numbers|ready/.test(cell(row, 'State')), { screen: row ? words(`${cell(row, 'File')} | ${cell(row, 'State')}`) : 'not listed' })
   }
   const queue = words(await page.getByText(/^\d+ files?;/).first().innerText())
-  r.check('Records: nothing waits on the person', /nothing waiting on you/.test(queue), { screen: queue })
+  r.check('Records: nothing waits on the person', /nothing waiting on you|none waiting/.test(queue), { screen: queue })
 
   // Products list.
   await go(page, '/w/products')

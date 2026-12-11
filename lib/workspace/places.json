@@ -84,7 +84,7 @@
         },
         {
           "slug": "readiness",
-          "label": "Checks and readiness",
+          "label": "Checks",
           "v2": "/books/readiness",
           "component": "ReadinessPage",
           "from": "@/components/lcapix/books/readiness-page"

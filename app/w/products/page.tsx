@@ -84,15 +84,15 @@ export default function ProductsPage() {
         </div> : null}
         <div className="ds-sec-body ds-sec-body--flush">
         <Table
-          head={[by('code', 'Code'), by('name', 'Product'), 'Per', 'Version', by('cost', 'Cost'), by('kg', 'kg CO2e'), 'Primary', 'Checks', 'Not counted', '']}
+          head={[by('code', 'Code'), by('name', 'Product'), 'Per', by('cost', 'Cost'), by('kg', 'kg CO2e'), 'Primary', 'Checks', 'Not counted', '']}
           rows={products.map((p) => [
             p.code ?? <span key="x" style={{ color: 'var(--ds-text-3)' }} title={NO_CODE} aria-label={NO_CODE}>–</span>,
             // MOD-2: each product's own unit (per L, per kg, per piece); every figure on the row is per one of it.
-            <Link key="n" className="ds-link" href={`/w/products/${p.id}`}>{p.name}</Link>, p.unit ?? '', `v${p.version}${p.draft ? ' (draft open)' : ''}`,
+            <Link key="n" className="ds-link" href={`/w/products/${p.id}`} title={`v${p.version}${p.draft ? ', a draft open' : ''}`}>{p.name}</Link>, p.unit ?? '',
             // Money in cents, four places only for a per-piece amount under a dollar (LANG-4).
             // CHK-1: a product whose verdict holds its numbers back (the mass check fails) shows no number until its rows
             // are fixed; a figure that covers part of the product says how much, beside it.
-            p.cost == null && p.check ? <span key="c" style={{ color: 'var(--ds-text-2)' }}>no number<Covers what={p.check.figures?.cost.verdict === 'fails' ? p.check.figures.cost.said : null} /></span> : <span key="c"><Num v={p.cost} unit="$" dp={p.cost != null && Math.abs(Number(p.cost)) < 1 ? 4 : 2} /><Covers what={p.check?.coversShort?.cost} /></span>,
+            p.cost == null && p.check ? <span key="c" style={{ color: 'var(--ds-text-2)' }}>no number<Covers what={p.check.figures?.cost.verdict === 'fails' ? p.check.figures.cost.said : null} /></span> : <span key="c"><Num v={p.cost} unit="$" dp={p.cost != null && Math.abs(Number(p.cost)) < 1 ? 4 : 2} /><Covers what={p.check?.coversShort?.cost} quiet={!!p.notCounted} /></span>,
             // Never a silent zero (TR-2): carbon with inputs left out says so instead of a 0.000 that reads as none.
             p.kg == null && p.check ? <span key="k" style={{ color: 'var(--ds-text-2)' }}>no number<Covers what={p.check.figures?.carbon.verdict === 'fails' ? p.check.figures.carbon.said : null} /></span>
               : p.notCounted && (p.kg == null || Number(p.kg) === 0) ? <span key="k" style={{ color: 'var(--ds-text-2)' }}>not counted</span> : <span key="k"><Num v={p.kg} dp={3} /><Covers what={p.check?.coversShort?.carbon} /></span>,
@@ -135,8 +135,10 @@ export default function ProductsPage() {
 }
 
 /** CHK-1 beside a figure: the share of the product it covers, when it does not cover every input. */
-function Covers({ what }: { what?: string | null }) {
-  // 2026-12-11 writing cut: its first clause beside the figure ("4 of 6 inputs"), the whole of it on hover.
+function Covers({ what, quiet }: { what?: string | null; quiet?: boolean }) {
+  // 2026-12-11 writing cut: its first clause beside the figure ("4 of 6 inputs"), the whole of it on hover; quiet when
+  // the row's Not counted already says how many inputs are left out (only the hover then).
+  if (what && quiet) return <span title={what} aria-label={what} style={{ fontSize: 11, color: 'var(--ds-text-2)' }}> ·</span>
   return what ? <span style={{ display: 'block', fontSize: 11, color: 'var(--ds-text-2)' }} title={what}>{what.split(/[,;:]/)[0]}</span> : null
 }
 

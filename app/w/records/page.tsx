@@ -105,7 +105,7 @@ export default function RecordsPage() {
   }
   const files: any[] = data?.files ?? []
   const waiting = files.filter((f) => (f.stage ?? f.state) === 'needs you').length
-  const count = `${files.length} file${files.length === 1 ? '' : 's'}; ${waiting ? `${waiting} need${waiting === 1 ? 's' : ''} you` : 'nothing waiting on you'}`
+  const count = `${files.length} file${files.length === 1 ? '' : 's'}; ${waiting ? `${waiting} need${waiting === 1 ? 's' : ''} you` : 'none waiting'}`
   return (
     <>
       <Question q="What do the records need from you?" actions={sap ? <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -121,7 +121,7 @@ export default function RecordsPage() {
           title="Parts lists, spec records, EPDs, supplier footprints (PACT), bills, Odoo exports, SAP extracts, the DOE ITAC workbook"
         >
           <input type="file" multiple hidden onChange={(e) => drop(e.target.files)} data-testid="drop-input" />
-          {busy ? 'Reading...' : 'Drop files here, or click to choose.'}
+          {busy ? 'Reading...' : 'Drop files here, or click.'}
         </label>
         {data?.room ? <Why id="records-room-why" label="Limits"><p data-testid="records-room" style={{ margin: 0 }}>Parts lists, spec records, EPDs, supplier footprints (PACT), bills, Odoo exports, SAP extracts, the DOE ITAC workbook. {roomWords(data.room as Room)}</p></Why> : null}
         <Problem error={error} onClose={() => setError(null)} />
@@ -138,9 +138,10 @@ export default function RecordsPage() {
             ...files.map((f) => [
               <FileName key="n" name={f.name} under={[
                 kindWords(f.kind),
-                f.lines ? `${Number(f.lines).toLocaleString('en-US')} line${f.lines === 1 ? '' : 's'}` : f.values ? `${Number(f.values).toLocaleString('en-US')} value${f.values === 1 ? '' : 's'}` : f.kind === 'workbook' ? 'read as its tabs, below' : 'nothing read',
+                // A workbook is read as its tabs (their rows below): its own count of values says nothing.
+                f.kind === 'workbook' ? null : f.lines ? `${Number(f.lines).toLocaleString('en-US')} line${f.lines === 1 ? '' : 's'}` : f.values ? `${Number(f.values).toLocaleString('en-US')} value${f.values === 1 ? '' : 's'}` : f.kind === 'workbook' ? 'read as its tabs, below' : 'nothing read',
                 `used by ${usedWords(f.usedBy) || (f.stage === 'in the numbers' && f.books ? 'Site' : 'nothing yet')}`,
-              ].join(' · ')} />,
+              ].filter(Boolean).join(' · ')} />,
               <Stage key="s" stage={f.stage ?? f.state} said={f.stageSaid} />,
               <Button key="o" size="small" onClick={() => setOpen(open === f.id ? null : f.id)}>{open === f.id ? 'Close' : (f.stage ?? f.state) === 'needs you' ? 'Answer' : f.stage === 'ready' ? 'Go on' : 'Open'}</Button>,
             ]),
