@@ -211,9 +211,9 @@ export function tierMap(ledger: Ledger | null, plant: PlantModel | null, drawing
     key: 'site', kind: 'site', name: siteName, placeId: site?.id,
     cost: cv ? fig({
       value: cv.total, lines: groups.sort(byValue),
-      sub: materialsLeft.gt(0) ? `${dollars(materialsLeft)} of materials not in a product yet` : null,
       facts: [
         `What making cost in ${cv.year ?? 'the year'}: the people, machines and buildings here, the energy and the materials bought.`,
+        ...(materialsLeft.gt(0) ? [`${dollars(materialsLeft)} of it is materials not in a product yet.`] : []),
         ...(cv.aside.length ? [`Outside making, not drawn: ${cv.aside.map((a) => `${a.name} ${dollars(D(a.value))}`).join(', ')}.`] : []),
       ],
     }) : fig({ words: 'no books in yet' }),
@@ -277,7 +277,7 @@ export function tierMap(ledger: Ledger | null, plant: PlantModel | null, drawing
   // A waste stream: where its steps send it from; its carbon is in the products, its hauler's dollars in the books' line.
   const hauler = (ledger?.lines ?? []).filter((l) => l.inMaking && WASTE_LINE.test(l.name) && l.group !== 'materials')
   const haulerSum = sum(hauler.map((l) => D(l.amount)))
-  const haulerWhere = hauler.some((l) => l.placed === 'rest') ? 'in Overheads, shared to the products' : hauler.some((l) => l.placed === 'place') ? 'at the place it is placed' : 'in the books'
+  const haulerWhere = hauler.some((l) => l.placed === 'rest') ? 'in Overheads' : hauler.some((l) => l.placed === 'place') ? 'at the place it is placed' : 'in the books'
   const wastes = new Map<string, { label: string; unit: string; kg: Decimal; quantity: Decimal; from: string }>()
   for (const p of plant.places) for (const f of p.figures) {
     if (!isLoad(f) || energy.has(key(f.item))) continue
@@ -288,7 +288,7 @@ export function tierMap(ledger: Ledger | null, plant: PlantModel | null, drawing
   for (const [k, w] of wastes) {
     boxes.push({
       key: `waste:${k}`, kind: 'waste', name: w.label, from: w.from,
-      cost: hauler.length ? fig({ value: money(haulerSum), sub: haulerWhere, lines: hauler.map((l) => ({ name: `${l.ref} ${l.name}`, value: D(l.amount).toFixed(2) })), facts: [`The hauler's dollars sit ${haulerWhere}; this box adds nothing to them.`] })
+      cost: hauler.length ? fig({ value: money(haulerSum), sub: haulerWhere, lines: hauler.map((l) => ({ name: `${l.ref} ${l.name}`, value: D(l.amount).toFixed(2) })), facts: [`The hauler's dollars sit ${haulerWhere}${haulerWhere === 'in Overheads' ? ', which is shared to the products' : ''}; this box adds nothing to them.`] })
         : fig({ words: "no hauler's cost in the books", facts: ["No line of the books holds the hauler's dollars."] }),
       carbon: fig({ value: grams(w.kg), sub: 'counted in the products', facts: [`${whole(w.quantity.toFixed(2))} ${w.unit} sent out in the year.`, "Its treatment's carbon is carried by the steps that make it, so it is already in the products' figures; this box adds nothing to them."] }),
     })

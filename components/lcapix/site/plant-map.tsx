@@ -8,6 +8,11 @@
 // Wired to V2's own functions only: the decisions are the page's (accept, reject with a reason, and for a question its
 // tier and what it sits under), kept only on Save. The figures are the engine's (lib/agent/drawing.ts): the site's
 // year, each stream's cost and kg, each product's share. Lines, stages, operations and tasks carry no figure.
+//
+// 2026-12-11 (her redesign): with the tier map's figures (lib/plant/tier-map.ts) it is one map for cost and carbon.
+// What comes in on top (the bills' services, the materials bought), the plant in the middle (the site, its lines and
+// work centres, its overheads beside them), what goes out underneath (the products, their waste). The same boxes in
+// both views; only the figures and the lines' thickness change, and a box with no figure in a view says why in words.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { Button, Segmented } from '@/components/lcapix/ds'
@@ -15,25 +20,30 @@ import { usd } from '@/components/lcapix/workspace/ws'
 import type { Drawing, Look } from '@/lib/agent/drawing'
 import type { ProposalRow } from '@/lib/agent/store'
 import type { PlantModel } from '@/lib/plant/map'
+import type { TierFig, TierMap } from '@/lib/plant/tier-map'
 import Link from 'next/link'
 import { placeTotal } from './plant-model'
 
-type Band = 'energy' | 'site' | 'line' | 'stage' | 'operation' | 'task' | 'product' | 'question'
+type Band = 'energy' | 'site' | 'line' | 'stage' | 'operation' | 'task' | 'product' | 'question' | 'rest' | 'waste'
+/** The rows, top to bottom. Overheads sit in the row of the site's first places; a waste stream beside the products. */
 const BANDS: Band[] = ['energy', 'site', 'line', 'stage', 'operation', 'task', 'product', 'question']
+/** The kinds of box, in the legend's order. */
+const KINDS: Band[] = ['energy', 'line', 'stage', 'operation', 'task', 'rest', 'product', 'waste', 'question']
 const PLACES: Band[] = ['line', 'stage', 'operation', 'task']
-/** The bands, in the old drawing's own words: its three headings, and its legend for the tiers. */
-const BAND_WORDS: Record<Band, string> = {
-  energy: "Energy into the site (the year's bills)", site: 'The site, its lines and what runs on them', line: 'line', stage: 'stage', operation: 'operation',
-  task: 'task', product: 'Products made here', question: 'a question is open',
-}
+/** The map's sections, left to right: what comes in, the plant, what goes out, and any open question. */
+const SECTION_WORDS = (tiered: boolean) => ({
+  in: tiered ? 'Comes in' : 'Energy into the site', plant: 'The plant', out: tiered ? 'Goes out' : 'Products made here', question: 'Open questions',
+})
 /** The legend's words for one node of the band (the site's own node carries only its name and figure). */
 const NODE_WORDS: Record<Band, string> = {
-  energy: 'energy stream', site: '', line: 'line', stage: 'stage', operation: 'operation', task: 'task', product: 'product', question: 'a question is open',
+  energy: 'comes in', site: '', line: 'line', stage: 'stage', operation: 'operation', task: 'task', product: 'product', question: 'a question is open',
+  rest: 'overheads', waste: 'waste',
 }
 /** V2's tier colours (the drawing's): line rust, stage amber, operation blue, task purple, product green, energy warn. */
 const COLOUR: Record<Band, string> = {
   energy: 'var(--ds-warn)', site: 'var(--ds-text-3)', line: 'var(--ds-tier-machine)', stage: 'var(--ds-tier-subprocess)',
   operation: 'var(--ds-tier-operation)', task: 'var(--ds-tier-task)', product: 'var(--ds-tier-product)', question: 'var(--ds-text-3)',
+  rest: 'var(--ds-text-2)', waste: '#a0522d',
 }
 const QUESTION_RULE = 'Change a proposal by rejecting it; only a question takes an answer.'
 /** What kind of name the files print (the proposals table's words). */
@@ -66,18 +76,27 @@ interface MapNode {
   /** R2: the place on the plant's own map behind a place node, and the product behind a product node, when known. */
   placeId?: string
   productId?: string
+  /** The tier map's box behind it (lib/plant/tier-map.ts): its key, and its figure, words and line in each view. */
+  tierKey?: string
+  fig?: Record<Mode, TierFig>
+  /** An input: the boxes its lines reach in the plant (lit when it is picked). */
+  reaches?: string[]
 }
 
-// V1's node: about 158 by 70 px on screen at the 90% the map opens at.
-const NODE_W = 176, NODE_H = 78, GAP_X = 18, BAND_H = 118, LEFT = 32, TOP_PAD = 8, RIGHT_PAD = 40
+// V1's node: about 158 by 70 px on screen at the 90% the map opens at; a line taller for the tier map's line under it.
+// 2026-12-11 (her words): left to right, so the plant never reads like a product's bottom-up drawing. Each kind a
+// column; the sections' headings above them.
+const NODE_W = 176, NODE_H = 92, COL_GAP = 76, OUT_GAP = 128, ROW_GAP = 18, LEFT = 28, HEAD_H = 44, RIGHT_PAD = 40, BOTTOM_PAD = 20
 const OPEN_AT = 0.9
-/** The room above the map for the toolbar (look.css .pm-stage margin-top). */
-const STAGE_TOP = 64
 
 const kgWords = (kg: string) => `${Number(kg).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kg`
-const figureOf = (n: MapNode, mode: Mode) => (mode === 'carbon' ? (n.noEnergy ? 'no energy measured' : n.carbon != null ? kgWords(n.carbon) : null) : n.cost != null ? usd(n.cost) : null)
-/** With no figure to show, the old drawing's words for why: a stream with no bill, a product with no share yet. */
-const noFigure = (n: MapNode, d: Drawing) => {
+const figureOf = (n: MapNode, mode: Mode) => {
+  if (n.fig) { const v = n.fig[mode].value; return v == null ? null : mode === 'carbon' ? kgWords(v) : usd(v) }
+  return mode === 'carbon' ? (n.noEnergy ? 'no energy measured' : n.carbon != null ? kgWords(n.carbon) : null) : n.cost != null ? usd(n.cost) : null
+}
+/** With no figure to show, the words for why: the tier map's, or the old drawing's (a stream with no bill, a product with no share yet). */
+const noFigure = (n: MapNode, d: Drawing, mode: Mode) => {
+  if (n.fig) return n.fig[mode].words
   if (n.band === 'energy' && n.cost == null) return 'no bill in the year'
   if (n.band !== 'product') return null
   const p = d.products.find((x) => `p:${x.id}` === n.key)
@@ -85,12 +104,20 @@ const noFigure = (n: MapNode, d: Drawing) => {
 }
 
 /** The nodes, from the drawing and the proposals: the tree of places under the site, the streams, products, questions. */
-function nodesOf(d: Drawing, proposals: ProposalRow[], plant?: PlantModel | null): Map<string, MapNode> {
+function nodesOf(d: Drawing, proposals: ProposalRow[], plant?: PlantModel | null, tier?: TierMap | null): Map<string, MapNode> {
   const out = new Map<string, MapNode>()
   const add = (n: Omit<MapNode, 'children' | 'through' | 'printed'> & { through?: string[]; cites?: ProposalRow['cites'] }) =>
     out.set(n.key, { children: [], through: [], ...n, printed: PLACES.includes(n.band) && n.cites?.length ? printedAt(n.cites[0]) : null })
   add({ key: 'site', id: null, name: d.site.name, band: 'site', look: 'accepted', carbon: d.site.totalKg, cost: d.site.cost, parent: null })
-  d.streams.forEach((s, i) => add({ key: `s:${i}`, id: s.id, name: s.name, band: 'energy', look: s.look, carbon: s.kg, cost: s.cost, parent: null }))
+  // What comes in: the tier map's inputs (a stream the agent proposed keeps its proposal); else the drawing's streams.
+  const same = (x: string) => x.trim().toLowerCase()
+  const taken = new Set<number>()
+  for (const b of tier?.boxes.filter((x) => x.kind === 'input') ?? []) {
+    const i = d.streams.findIndex((s) => same(s.name) === same(b.name))
+    if (i >= 0) taken.add(i)
+    add({ key: b.key, id: i >= 0 ? d.streams[i].id : null, name: b.name, band: 'energy', look: i >= 0 ? d.streams[i].look : 'accepted', carbon: null, cost: null, parent: null })
+  }
+  d.streams.forEach((s, i) => { if (!taken.has(i)) add({ key: `s:${i}`, id: s.id, name: s.name, band: 'energy', look: s.look, carbon: s.kg, cost: s.cost, parent: null }) })
   for (const lane of d.lanes) {
     const top = `p:${lane.line.id}`
     add({ key: top, id: lane.line.id, name: lane.line.name, band: lane.line.tier as Band, look: lane.line.look, carbon: null, cost: null, parent: 'site', cites: lane.line.cites })
@@ -113,7 +140,36 @@ function nodesOf(d: Drawing, proposals: ProposalRow[], plant?: PlantModel | null
     add({ key: `q:${q.id}`, id: q.id, name: q.name, band: 'question', look: 'open', carbon: null, cost: null, parent: null })
   }
   if (plant) withPlantModel(out, plant)
+  if (tier) withTier(out, tier)
   return out
+}
+
+/** The tier map's figures on the nodes: each box by its place, its product's name, or its own key; Overheads under the site, each waste stream out beside the products. */
+function withTier(out: Map<string, MapNode>, tier: TierMap) {
+  const same = (x: string) => x.trim().toLowerCase()
+  const byPlace = new Map<string, MapNode>()
+  for (const n of out.values()) if (n.placeId && n.band !== 'site') byPlace.set(n.placeId, n)
+  const fig = (b: TierMap['boxes'][number]) => ({ cost: b.cost, carbon: b.carbon })
+  const keyOfPlace = (k: string | undefined) => (!k || k === 'site' ? 'site' : k === 'rest' ? 'rest' : byPlace.get(k.replace(/^place:/, ''))?.key ?? 'site')
+  for (const b of tier.boxes) {
+    if (b.kind === 'input') {
+      const n = out.get(b.key)
+      if (n) Object.assign(n, { tierKey: b.key, fig: fig(b), reaches: (b.reaches ?? []).map(keyOfPlace) })
+    } else if (b.kind === 'site') {
+      Object.assign(out.get('site')!, { tierKey: b.key, fig: fig(b), placeId: b.placeId })
+    } else if (b.kind === 'place') {
+      const n = byPlace.get(b.placeId!)
+      if (n) Object.assign(n, { tierKey: b.key, fig: fig(b) })
+    } else if (b.kind === 'product') {
+      const n = [...out.values()].find((x) => x.band === 'product' && same(x.name) === same(b.name))
+      if (n) Object.assign(n, { tierKey: b.key, fig: fig(b) })
+    } else if (b.kind === 'rest') {
+      out.set('rest', { key: 'rest', id: null, name: b.name, band: 'rest', look: 'accepted', carbon: null, cost: null, parent: 'site', children: [], through: [], printed: null, tierKey: b.key, fig: fig(b) })
+      out.get('site')!.children.push('rest')
+    } else if (b.kind === 'waste') {
+      out.set(b.key, { key: b.key, id: null, name: b.name, band: 'waste', look: 'accepted', carbon: null, cost: null, parent: null, children: [], through: [keyOfPlace(b.from)], printed: null, tierKey: b.key, fig: fig(b) })
+    }
+  }
 }
 
 /**
@@ -158,10 +214,17 @@ function withPlantModel(out: Map<string, MapNode>, plant: PlantModel) {
 
 interface Laid { x: number; y: number }
 
-/** Auto layout: each band a row; the places as a tidy tree under the site; the streams centred over it; products under. */
+/** Auto layout, left to right: each kind a column; the places as a tidy tree out of the site; what comes in beside the
+ *  site; the products beside the places that serve them; Overheads in the column of the site's last places. */
 function layout(nodes: Map<string, MapNode>, hidden: Set<string>, folded: Set<string>) {
-  const bands = BANDS.filter((b) => [...nodes.values()].some((n) => n.band === b && !hidden.has(n.key)))
-  const rowOf = new Map(bands.map((b, i) => [b, i]))
+  const deepest = PLACES.filter((b) => [...nodes.values()].some((n) => n.band === b && !hidden.has(n.key))).pop()
+  const restCol: Band = deepest ?? 'line'
+  const colBand = (n: MapNode): Band => (n.band === 'waste' ? 'product' : n.band === 'rest' ? restCol : n.band)
+  const bands = BANDS.filter((b) => [...nodes.values()].some((n) => colBand(n) === b && !hidden.has(n.key)))
+  const colOf = new Map(bands.map((b, i) => [b, i]))
+  // Each column's left edge; the gap before what goes out is wider, for the lines that fan out to the products.
+  const lefts = new Map<Band, number>()
+  bands.reduce((x, b, i) => { const at = i === 0 ? x : x + (b === 'product' ? OUT_GAP : COL_GAP); lefts.set(b, at); return at + NODE_W }, LEFT)
   const slot = new Map<string, number>()
   let next = 0
   const place = (key: string): number => {
@@ -179,9 +242,9 @@ function layout(nodes: Map<string, MapNode>, hidden: Set<string>, folded: Set<st
   const siteX = slot.get('site')!
   const streams = [...nodes.values()].filter((n) => n.band === 'energy')
   streams.forEach((s, i) => slot.set(s.key, siteX + i - (streams.length - 1) / 2))
-  // Products under the places that serve them (the nearest one shown), in order, never on top of each other.
+  // Products beside the places that serve them (the nearest one shown), in order, never on top of each other.
   const shownAbove = (key: string): string => { let k: string | null = key; while (k && hidden.has(k)) k = nodes.get(k)?.parent ?? null; return k ?? 'site' }
-  const products = [...nodes.values()].filter((n) => n.band === 'product').map((p) => {
+  const products = [...nodes.values()].filter((n) => n.band === 'product' || n.band === 'waste').map((p) => {
     const from = [...new Set(p.through.map(shownAbove))].filter((k) => slot.has(k))
     const want = from.length ? from.reduce((a, k) => a + slot.get(k)!, 0) / from.length : siteX
     return { p, want }
@@ -194,12 +257,21 @@ function layout(nodes: Map<string, MapNode>, hidden: Set<string>, folded: Set<st
   const at = new Map<string, Laid>()
   for (const [key, s] of slot) {
     const n = nodes.get(key)!
-    if (hidden.has(key) || !rowOf.has(n.band)) continue
-    at.set(key, { x: LEFT + (s - min) * (NODE_W + GAP_X), y: TOP_PAD + rowOf.get(n.band)! * BAND_H + (BAND_H - NODE_H) / 2 })
+    if (hidden.has(key) || !colOf.has(colBand(n))) continue
+    at.set(key, { x: lefts.get(colBand(n))!, y: HEAD_H + (s - min) * (NODE_H + ROW_GAP) })
   }
-  const width = Math.max(...[...at.values()].map((p) => p.x + NODE_W), LEFT + NODE_W) + RIGHT_PAD
-  const height = TOP_PAD + bands.length * BAND_H + 8
-  return { at, bands, width, height, shownAbove }
+  const width = Math.max(LEFT, ...[...lefts.values()]) + NODE_W + RIGHT_PAD
+  const height = Math.max(...[...at.values()].map((p) => p.y + NODE_H), HEAD_H + NODE_H) + BOTTOM_PAD
+  // The sections over the columns: what comes in, the plant (the site and its places), what goes out, open questions.
+  const colX = (b: Band) => lefts.get(b)!
+  const plantCols = bands.filter((b) => b === 'site' || PLACES.includes(b))
+  const sections: Array<{ kind: 'in' | 'plant' | 'out' | 'question'; left: number; width: number }> = []
+  if (colOf.has('energy')) sections.push({ kind: 'in', left: colX('energy'), width: NODE_W })
+  if (plantCols.length) sections.push({ kind: 'plant', left: colX(plantCols[0]), width: colX(plantCols[plantCols.length - 1]) + NODE_W - colX(plantCols[0]) })
+  if (colOf.has('product')) sections.push({ kind: 'out', left: colX('product'), width: NODE_W })
+  if (colOf.has('question')) sections.push({ kind: 'question', left: colX('question'), width: NODE_W })
+  const colIndex = (k: string) => colOf.get(colBand(nodes.get(k)!)) ?? 0
+  return { at, bands, width, height, shownAbove, colBand, colIndex, sections }
 }
 
 /** Every place under a node in the tree (not the products). */
@@ -226,14 +298,16 @@ export interface PlantMapProps {
   plant?: PlantModel | null
   /** R2: open a place in the editor under the drawing. */
   onPlace?: (placeId: string) => void
-  /** Cost or carbon, when the page holds one switch for the site overview and this map; else the map keeps its own. */
+  /** Cost or carbon, when the page holds the switch; else the map keeps its own. */
   mode?: Mode
   onMode?: (m: Mode) => void
+  /** The tier map's figures (lib/plant/tier-map.ts): one map for both views, what comes in, the plant, what goes out. */
+  tier?: TierMap | null
 }
 
-export function PlantMap({ drawing, proposals, chosen, decision, proposed, accept, reject, onPick, plant, onPlace, mode: given, onMode }: PlantMapProps) {
+export function PlantMap({ drawing, proposals, chosen, decision, proposed, accept, reject, onPick, plant, onPlace, mode: given, onMode, tier }: PlantMapProps) {
   const byId = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals])
-  const nodes = useMemo(() => nodesOf(drawing, proposals, plant), [drawing, proposals, plant])
+  const nodes = useMemo(() => nodesOf(drawing, proposals, plant, tier), [drawing, proposals, plant, tier])
   const [own, setOwn] = useState<Mode>('carbon')
   const mode = given ?? own
   const setMode = (m: Mode) => (onMode ? onMode(m) : setOwn(m))
@@ -256,7 +330,7 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
     for (const k of folded) for (const c of under(nodes, k)) h.add(c)
     return h
   }, [folded, nodes])
-  const { at, bands, width, height, shownAbove } = useMemo(() => layout(nodes, hidden, folded), [nodes, hidden, folded])
+  const { at, bands, width, height, shownAbove, colBand, colIndex, sections } = useMemo(() => layout(nodes, hidden, folded), [nodes, hidden, folded])
 
   // The branch a picked node lights: the places above it up to the site, the places under it, and the products they serve.
   const branch = useMemo(() => {
@@ -265,9 +339,12 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
     if (!n) return null
     const lit = new Set<string>([picked])
     if (n.band === 'site') return null
-    if (n.band === 'energy') { lit.add('site'); return lit }
-    if (n.band === 'question') return lit
     const up = (k: string | null) => { while (k) { lit.add(k); k = nodes.get(k)?.parent ?? null } }
+    // An input lights the boxes its lines reach in the plant; Overheads, the products it is shared to; a waste, where it comes from.
+    if (n.band === 'energy') { lit.add('site'); for (const r of n.reaches ?? []) up(r); return lit }
+    if (n.band === 'question') return lit
+    if (n.band === 'rest') { up('rest'); for (const p of nodes.values()) if (p.band === 'product') lit.add(p.key); return lit }
+    if (n.band === 'waste') { for (const t of n.through) up(t); lit.add('site'); return lit }
     if (n.band === 'product') { for (const t of n.through) up(t); lit.add('site'); return lit }
     up(n.parent)
     const below = under(nodes, picked)
@@ -320,20 +397,19 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
   const toggleFold = (key: string) => setFolded((f) => { const n = new Set(f); if (n.has(key)) n.delete(key); else n.add(key); return n })
   const focusNode = (key: string) => { setActive(key); requestAnimationFrame(() => refs.current.get(key)?.focus()) }
 
-  /** The node in the next band up or down nearest by x, or the next one left or right in its band. */
+  /** The node in the next column left or right nearest by height, or the next one up or down in its column. */
   const neighbour = (key: string, dir: 'left' | 'right' | 'up' | 'down'): string | null => {
     const me = nodes.get(key)!, p = at.get(key)!
-    if (dir === 'left' || dir === 'right') {
-      const row = [...at.entries()].filter(([k]) => nodes.get(k)!.band === me.band).sort((a, b) => a[1].x - b[1].x).map(([k]) => k)
-      const i = row.indexOf(key)
-      return row[i + (dir === 'right' ? 1 : -1)] ?? null
+    if (dir === 'up' || dir === 'down') {
+      const col = [...at.entries()].filter(([k]) => colBand(nodes.get(k)!) === colBand(me)).sort((a, b) => a[1].y - b[1].y).map(([k]) => k)
+      const i = col.indexOf(key)
+      return col[i + (dir === 'down' ? 1 : -1)] ?? null
     }
-    const bi = bands.indexOf(me.band) + (dir === 'down' ? 1 : -1)
-    const band = bands[bi]
+    const band = bands[bands.indexOf(colBand(me)) + (dir === 'right' ? 1 : -1)]
     if (!band) return null
-    const row = [...at.entries()].filter(([k]) => nodes.get(k)!.band === band)
-    row.sort((a, b) => Math.abs(a[1].x - p.x) - Math.abs(b[1].x - p.x))
-    return row[0]?.[0] ?? null
+    const col = [...at.entries()].filter(([k]) => colBand(nodes.get(k)!) === band)
+    col.sort((a, b) => Math.abs(a[1].y - p.y) - Math.abs(b[1].y - p.y))
+    return col[0]?.[0] ?? null
   }
   const onNodeKey = (e: KeyboardEvent, key: string) => {
     const dirs: Record<string, 'left' | 'right' | 'up' | 'down'> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
@@ -348,39 +424,88 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
   /** A draft proposal has a menu; the site, a stream from the bills alone and a decided proposal do not. */
   const menuFor = (key: string) => { const n = nodes.get(key); const p = n?.id != null ? byId.get(n.id) : undefined; return p && p.status === 'draft' ? p : null }
 
-  const edges: Array<{ d: string; draft: boolean; lit: boolean }> = []
-  const elbow = (a: Laid, b: Laid) => {
-    const x1 = a.x + NODE_W / 2, y1 = a.y + NODE_H, x2 = b.x + NODE_W / 2, y2 = b.y
-    const mid = y2 - 16
-    return `M ${x1} ${y1} V ${mid} H ${x2} V ${y2}`
-  }
+  // The lines: collected first, then drawn so that lines into one box enter it at their own points along its top (and
+  // leave a box at their own points along its bottom), in the order of their other ends, each crossing the gap above
+  // its row at its own height. Lines into one box never lie on top of each other.
+  const pending: Array<{ from: string; to: string; draft: boolean; width?: number; dotted?: boolean }> = []
   const litEdge = (a: string, b: string) => !branch || (branch.has(a) && branch.has(b))
-  for (const n of nodes.values()) {
-    const me = at.get(n.key)
-    if (!me) continue
-    if (n.band === 'energy') { const s = at.get('site')!; edges.push({ d: elbow(me, s), draft: n.look === 'draft', lit: litEdge(n.key, 'site') }) }
-    if (n.parent && at.get(n.parent)) edges.push({ d: elbow(at.get(n.parent)!, me), draft: n.look === 'draft', lit: litEdge(n.parent, n.key) })
-    if (n.band === 'product') {
-      const from = [...new Set(n.through.map(shownAbove))]
-      for (const k of from.length ? from : ['site']) {
-        const a = at.get(k)
-        if (a) edges.push({ d: elbow(a, me), draft: n.look === 'draft' || nodes.get(k)?.look === 'draft', lit: litEdge(k, n.key) })
-      }
+  // With the tier map's figures: its lines, each as thick as what it carries in this view (a folded place's into the box it folds into).
+  const drawn = new Set<string>()
+  if (tier) {
+    const byTier = new Map([...nodes.values()].filter((n) => n.tierKey).map((n) => [n.tierKey!, n.key]))
+    const agg = new Map<string, { from: string; to: string; v: number | null; dotted: boolean }>()
+    for (const l of tier.lines) {
+      const a0 = byTier.get(l.from), b = byTier.get(l.to)
+      if (!a0 || !b || !at.get(b)) continue
+      const a = shownAbove(a0)
+      if (!at.get(a) || a === b) continue
+      const k = `${a}|${b}`
+      const x = agg.get(k) ?? { from: a, to: b, v: null, dotted: !!l.dotted }
+      if (l[mode] != null) x.v = (x.v ?? 0) + Number(l[mode])
+      agg.set(k, x)
+    }
+    const max = Math.max(1, ...[...agg.values()].map((x) => x.v ?? 0))
+    for (const [k, x] of agg) {
+      drawn.add(k)
+      // An input with no figure in this view (materials in carbon) still goes in: dotted, as a waste stream is.
+      const dotted = x.dotted || (x.v == null && nodes.get(x.from)?.band === 'energy')
+      pending.push({ from: x.from, to: x.to, draft: nodes.get(x.to)?.look === 'draft', dotted, width: dotted ? 1.6 : x.v == null ? 1.2 : 1.4 + 8 * Math.sqrt(x.v / max) })
     }
   }
+  for (const n of nodes.values()) {
+    if (!at.get(n.key)) continue
+    if (n.band === 'energy' && !drawn.has(`${n.key}|site`) && at.get('site')) pending.push({ from: n.key, to: 'site', draft: n.look === 'draft' })
+    if (n.parent && at.get(n.parent) && !drawn.has(`${n.parent}|${n.key}`)) pending.push({ from: n.parent, to: n.key, draft: n.look === 'draft' })
+    if (n.band === 'product' && ![...drawn].some((k) => k.endsWith(`|${n.key}`))) {
+      const from = [...new Set(n.through.map(shownAbove))]
+      for (const k of from.length ? from : ['site']) if (at.get(k)) pending.push({ from: k, to: n.key, draft: n.look === 'draft' || nodes.get(k)?.look === 'draft' })
+    }
+  }
+  // Left to right: a line leaves its box's right side and enters the next box's left side, each at its own height in
+  // the order of its other end; it turns in the gap before the box it enters, each source at its own distance, or, when
+  // it skips a column (the site to Overheads), just after the box it leaves, so it never crosses a box.
+  const cy = (k: string) => at.get(k)!.y + NODE_H / 2
+  const spread = (list: string[], self: string, mine: string) => {
+    const i = list.indexOf(mine), n = list.length
+    if (n < 2) return cy(self)
+    const step = Math.min(14, (NODE_H - 36) / (n - 1))
+    return cy(self) + (i - (n - 1) / 2) * step
+  }
+  const outsOf = new Map<string, string[]>(), insOf = new Map<string, string[]>()
+  for (const e of pending) {
+    outsOf.set(e.from, [...(outsOf.get(e.from) ?? []), e.to])
+    insOf.set(e.to, [...(insOf.get(e.to) ?? []), e.from])
+  }
+  for (const l of outsOf.values()) l.sort((a, b) => cy(a) - cy(b))
+  for (const l of insOf.values()) l.sort((a, b) => cy(a) - cy(b))
+  const feeders = new Map<number, string[]>()
+  for (const e of pending) { const x = at.get(e.to)!.x; const l = feeders.get(x) ?? []; if (!l.includes(e.from)) l.push(e.from); feeders.set(x, l) }
+  for (const l of feeders.values()) l.sort((a, b) => cy(a) - cy(b))
+  const edges = pending.map((e) => {
+    const a = at.get(e.from)!, b = at.get(e.to)!
+    const x1 = a.x + NODE_W, y1 = spread(outsOf.get(e.from)!, e.from, e.to)
+    const x2 = b.x, y2 = spread(insOf.get(e.to)!, e.to, e.from)
+    const skips = colIndex(e.to) - colIndex(e.from) > 1
+    const r = Math.min(6, skips ? outsOf.get(e.from)!.indexOf(e.to) : feeders.get(x2)!.indexOf(e.from))
+    const mid = skips ? x1 + 14 + r * 8 : Math.max(x1 + 8, x2 - 16 - r * (x2 - x1 > COL_GAP + 1 ? 14 : 8))
+    return { d: `M ${x1} ${y1} H ${mid} V ${y2} H ${x2}`, draft: e.draft, lit: litEdge(e.from, e.to), width: e.width, dotted: e.dotted }
+  })
 
-  // The bands span the whole canvas; the tree sits in its middle when it is narrower than the view.
+  // The map sits in the middle of the canvas when it is narrower than the view.
   const fullW = Math.max(width, view.w / scale)
   const dx = Math.max(0, (fullW - width) / 2)
   // The one name Tab lands on: the last one moved to, or the site when that one is folded away.
   const tabStop = at.has(active) ? active : 'site'
-  // It opens at V1's size with the site in the middle of the view; Fit shows the whole map.
+  // It opens at V1's size, or smaller so the whole width shows (what comes in to what goes out), from the left.
   useLayoutEffect(() => {
-    const v = viewport.current, s = at.get('site')
-    if (centred.current || !v || !s || !view.w) return
+    const v = viewport.current
+    if (centred.current || !v || !view.w) return
     centred.current = true
-    v.scrollLeft = Math.max(0, (dx + s.x + NODE_W / 2) * scale - v.clientWidth / 2)
+    const s = Math.min(OPEN_AT, (v.clientWidth - 24) / width)
+    if (s < scale) setScale(Math.max(0.6, Math.floor(s * 100) / 100))
+    v.scrollLeft = 0
   })
+  const kinds = KINDS.filter((b) => [...nodes.values()].some((n) => n.band === b))
   const pickedNode = picked ? nodes.get(picked) ?? null : null
   const pickedProposal = pickedNode?.id != null ? byId.get(pickedNode.id) ?? null : null
   const zoom = (by: number) => setScale((s) => Math.min(1.5, Math.max(0.3, Math.round((s + by) * 10) / 10)))
@@ -405,12 +530,15 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
           onClick={(e) => { const t = e.target as HTMLElement; if (!t.closest('.pm-slot')) pick(null) }}>
           <div className="pm-stage" style={{ width: fullW * scale, height: height * scale }}>
             <div className="pm-content" style={{ width: fullW, height, transform: `scale(${scale})` }}>
-              {bands.map((b, i) => (
-                <div key={b} className="pm-band" style={{ top: TOP_PAD + i * BAND_H, height: BAND_H }} data-alt={i % 2 ? 'true' : undefined} />
-              ))}
               <div className="pm-tree" style={{ left: dx, width, height }}>
+              {sections.map((sec) => (
+                <div key={sec.kind} className="pm-section" data-kind={sec.kind} style={{ left: sec.left - 14, width: sec.width + 28, top: 6, height: height - 6 }}>
+                  <span className="pm-section-head">{SECTION_WORDS(!!tier)[sec.kind]}</span>
+                </div>
+              ))}
               <svg className="pm-edges" width={width} height={height} aria-hidden focusable="false">
-                {edges.map((e, i) => <path key={i} d={e.d} fill="none" stroke={branch && e.lit ? 'var(--ds-green-ink)' : 'var(--ds-line-strong)'} strokeWidth={branch && e.lit ? 2 : 1.4} strokeDasharray={e.draft ? '5 4' : undefined} opacity={e.lit ? 1 : 0.35} />)}
+                {edges.map((e, i) => <path key={i} d={e.d} fill="none" stroke={branch && e.lit ? 'var(--ds-green-ink)' : e.dotted ? 'var(--ds-text-3)' : e.width ? 'color-mix(in srgb, var(--ds-green-ink) 55%, var(--ds-line-strong))' : 'var(--ds-line-strong)'}
+                  strokeWidth={e.width ?? (branch && e.lit ? 2 : 1.4)} strokeLinejoin="round" strokeDasharray={e.dotted ? '2 4' : e.draft ? '5 4' : undefined} strokeLinecap={e.dotted ? 'round' : undefined} opacity={e.lit ? (e.width ? 0.75 : 1) : 0.25} />)}
               </svg>
               {![...nodes.values()].some((n) => PLACES.includes(n.band)) && at.get('site') && (
                 <p className="pm-empty" style={{ left: at.get('site')!.x + NODE_W + 20, top: at.get('site')!.y + 24 }}>
@@ -433,7 +561,7 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
                       data-picked={picked === key ? 'true' : undefined}
                       data-dim={branch && !branch.has(key) ? 'true' : undefined}
                       data-choice={choice === true ? 'accept' : choice === false ? 'reject' : undefined}
-                      data-testid={n.band === 'energy' ? 'plant-stream' : n.band === 'product' ? 'plant-product' : n.band === 'line' ? 'plant-line' : n.band === 'site' ? 'plant-site' : 'plant-place'}
+                      data-testid={n.band === 'energy' ? 'plant-stream' : n.band === 'product' ? 'plant-product' : n.band === 'line' ? 'plant-line' : n.band === 'site' ? 'plant-site' : n.band === 'rest' ? 'plant-rest' : n.band === 'waste' ? 'plant-waste' : 'plant-place'}
                       style={{ '--c': COLOUR[n.band] } as CSSProperties}
                       tabIndex={tabStop === key ? 0 : -1}
                       aria-label={[n.name, NODE_WORDS[n.band], n.look === 'draft' ? 'draft' : ''].filter(Boolean).join(', ')}
@@ -444,7 +572,8 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
                       onContextMenu={(e) => { if (menuFor(key)) { e.preventDefault(); setActive(key); setMenu(key) } }}
                     >
                       <span className="pm-node-head"><i className="pm-dot" style={{ background: COLOUR[n.band] }} /><span className="pm-node-name">{n.name}</span></span>
-                      <span className="pm-node-foot"><span>{n.look === 'draft' ? `${NODE_WORDS[n.band]}, draft` : fig || !noFigure(n, drawing) ? NODE_WORDS[n.band] : noFigure(n, drawing)}</span>{fig ? <span className="pm-fig">{fig}</span> : n.printed ? <span className="pm-printed" title={n.printed}>{n.printed}</span> : null}</span>
+                      <span className="pm-node-foot"><span>{n.look === 'draft' ? `${NODE_WORDS[n.band]}, draft` : fig || !noFigure(n, drawing, mode) ? NODE_WORDS[n.band] : noFigure(n, drawing, mode)}</span>{fig ? <span className="pm-fig">{fig}</span> : n.printed ? <span className="pm-printed" title={n.printed}>{n.printed}</span> : null}</span>
+                      {n.fig?.[mode].sub ? <span className="pm-node-sub" title={n.fig[mode].sub!}>{n.fig[mode].sub}</span> : null}
                     </button>
                     {count > 0 && (
                       <button type="button" tabIndex={-1} className="pm-fold" aria-label={folded.has(key) ? `Unfold ${n.name}` : `Fold ${n.name}`} aria-expanded={!folded.has(key)} onClick={() => toggleFold(key)}>
@@ -462,22 +591,15 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
           </div>
         </div>
 
-        {/* The band labels stay at the left edge as the map scrolls sideways (V1), following it up and down and the zoom. */}
-        <div className="pm-bandlabels">
-          {bands.map((b, i) => (
-            <span key={b} className="pm-band-label" style={{ top: STAGE_TOP + (TOP_PAD + i * BAND_H) * scale + 4 - view.top }}>
-              <i className="pm-dot" style={{ background: COLOUR[b] }} />{BAND_WORDS[b]}
-            </span>
-          ))}
-        </div>
         <div className="pm-corner pm-corner--left">
           <button type="button" className="pm-tiers" aria-expanded={legend} aria-controls="pm-legend" onClick={() => setLegend((x) => !x)}>
-            <span aria-hidden className="pm-tiers-dots">{bands.filter((b) => b !== 'site').map((b) => <i key={b} style={{ background: COLOUR[b] }} />)}</span>Tiers
+            <span aria-hidden className="pm-tiers-dots">{kinds.map((b) => <i key={b} style={{ background: COLOUR[b] }} />)}</span>Key
           </button>
           {legend && (
             <div id="pm-legend" className="pm-legend">
-              {bands.filter((b) => b !== 'site').map((b) => <span key={b}><i className="pm-swatch" style={{ borderColor: COLOUR[b] }} />{NODE_WORDS[b]}</span>)}
+              {kinds.map((b) => <span key={b}><i className="pm-swatch" style={{ borderColor: COLOUR[b] }} />{NODE_WORDS[b]}</span>)}
               <span><i className="pm-swatch pm-swatch--draft" />dashed: a draft, not yet accepted</span>
+              {tier && <span>A line is as thick as what it carries in this view; dotted: it goes there, with no figure of its own.</span>}
             </div>
           )}
         </div>
@@ -509,7 +631,7 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
               {menuFor(pickedNode.key) && <button type="button" className="pm-icon" aria-label={`Menu for ${pickedNode.name}`} aria-haspopup="menu" onClick={() => setMenu(pickedNode.key)}>⋯</button>}
               <button type="button" className="pm-icon" aria-label="Close" onClick={() => { const k = pickedNode.key; pick(null); focusNode(k) }}>×</button>
             </div>
-            <Facts n={pickedNode} p={pickedProposal} proposed={proposed} />
+            <Facts n={pickedNode} p={pickedProposal} proposed={proposed} mode={mode} />
             {(pickedNode.placeId || (pickedNode.band === 'site' && plant)) && onPlace && (
               <div className="pm-panel-sec">
                 <Button size="small" onClick={() => onPlace(pickedNode.placeId ?? plant!.places.find((x) => x.kind === 'site')?.id ?? '')}>Change what it carries</Button>
@@ -534,7 +656,32 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
 }
 
 /** The panel's facts: the figure the engine gives, what the agent proposed and why, where the files print it. */
-function Facts({ n, p, proposed }: { n: MapNode; p: ProposalRow | null; proposed: (p: ProposalRow) => ReactNode }) {
+function Facts({ n, p, proposed, mode }: { n: MapNode; p: ProposalRow | null; proposed: (p: ProposalRow) => ReactNode; mode: Mode }) {
+  const proposal = p && (
+    <dl className="pm-facts">
+      <dt>Proposed</dt><dd>{proposed(p)}</dd>
+      {p.why ? <><dt>Why</dt><dd>{p.why}</dd></> : null}
+      <dt>Printed at</dt><dd>{p.cites.map((c, i) => <span key={i} title={`${c.file} ${c.row}`} style={{ display: 'block' }}>{printedAt(c)}</span>)}</dd>
+    </dl>
+  )
+  if (n.fig) {
+    // The tier map's box: its figure in this view (or why there is none), what makes it up or where it goes, its facts.
+    const f = n.fig[mode]
+    const fmt = (v: string) => (v === '' ? '' : mode === 'carbon' ? `${kgWords(v)} CO2e` : usd(v))
+    return (
+      <>
+        <div className="pm-panel-summary">{f.value != null ? fmt(f.value) : f.words}{f.sub ? `, ${f.sub}` : ''}.</div>
+        {f.lines.length > 0 && (
+          <div className="pm-panel-sec">
+            <div className="pm-panel-label">{n.band === 'energy' ? 'Where it goes' : n.band === 'product' || n.band === 'waste' ? 'Where it comes from' : 'What makes it up'}</div>
+            <table className="pm-lines"><tbody>{f.lines.map((l, i) => <tr key={i}><td>{l.name}</td><td>{fmt(l.value)}</td></tr>)}</tbody></table>
+          </div>
+        )}
+        {f.facts.length > 0 && <div className="pm-panel-sec">{f.facts.map((x, i) => <p key={i} className="pm-panel-fact">{x}</p>)}</div>}
+        {proposal}
+      </>
+    )
+  }
   // The old drawing's words: a stream's "$ this year", a product's "$ and kg CO2e" "of the site's energy", the bills' "$ on the bills".
   const said = n.band === 'product'
     ? (n.whole?.yearKg != null
@@ -547,13 +694,7 @@ function Facts({ n, p, proposed }: { n: MapNode; p: ProposalRow | null; proposed
   return (
     <>
       {said ? <div className="pm-panel-summary">{said}{said.endsWith('.') ? '' : '.'}</div> : null}
-      {p && (
-        <dl className="pm-facts">
-          <dt>Proposed</dt><dd>{proposed(p)}</dd>
-          {p.why ? <><dt>Why</dt><dd>{p.why}</dd></> : null}
-          <dt>Printed at</dt><dd>{p.cites.map((c, i) => <span key={i} title={`${c.file} ${c.row}`} style={{ display: 'block' }}>{printedAt(c)}</span>)}</dd>
-        </dl>
-      )}
+      {proposal}
     </>
   )
 }
@@ -611,7 +752,7 @@ function Outline({ nodes, mode }: { nodes: Map<string, MapNode>; mode: Mode }) {
       <ul className="pm-out">
         {all.filter((n) => n.band === 'energy').map((n) => row(n, 0))}
         {row(nodes.get('site')!, 0)}
-        {all.filter((n) => n.band === 'product' || n.band === 'question').map((n) => row(n, 0))}
+        {all.filter((n) => n.band === 'product' || n.band === 'waste' || n.band === 'question').map((n) => row(n, 0))}
       </ul>
       <p className="pm-out-note">The full map opens on a computer.</p>
     </div>

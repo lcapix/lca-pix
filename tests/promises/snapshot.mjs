@@ -30,18 +30,29 @@ try {
   }
   await page.goto(BASE + '/w/site/plant'); await settle(page, 2500)
   await page.screenshot({ path: path.join(OUT, 'plant-map.png'), fullPage: true })
-  const flow = page.getByTestId('site-flow')
-  if (await flow.count()) {
-    await flow.screenshot({ path: path.join(OUT, 'flow-cost.png') })
-    await flow.getByRole('radio', { name: 'Carbon' }).or(flow.getByRole('button', { name: 'Carbon' })).first().click()
-    await page.waitForTimeout(600)
-    await flow.screenshot({ path: path.join(OUT, 'flow-carbon.png') })
-  } else steps.push('no site flow on the Plant map')
-  // The tier map under the overview: open, then its first fold shut.
+  // The tier map (her redesign 2026-12-11): one map, cost then carbon, the whole of it in view; then a work centre and
+  // an input picked (its panel, its branch lit); then its first fold shut.
   const tiers = page.locator('section.pm-work')
   if (await tiers.count()) {
     await tiers.scrollIntoViewIfNeeded()
-    await tiers.screenshot({ path: path.join(OUT, 'tier-map.png') })
+    const map = page.getByTestId('plant-map')
+    await map.getByRole('button', { name: 'Fit' }).click(); await page.waitForTimeout(400)
+    for (const mode of ['Cost', 'Carbon']) {
+      await map.getByRole('radiogroup', { name: 'Show' }).getByRole('radio', { name: mode, exact: true }).click()
+      await page.waitForTimeout(600)
+      await tiers.screenshot({ path: path.join(OUT, `tier-map-${mode.toLowerCase()}.png`) })
+      steps.push(`${mode}: ${(await map.locator('.pm-node').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')).join(' | ')}`)
+    }
+    for (const [mode, name] of [['Cost', 'Machining'], ['Carbon', 'Electricity']]) {
+      await map.getByRole('radiogroup', { name: 'Show' }).getByRole('radio', { name: mode, exact: true }).click()
+      const box = map.locator('.pm-node').filter({ hasText: name }).first()
+      if (await box.count()) {
+        await box.click(); await page.waitForTimeout(500)
+        await tiers.screenshot({ path: path.join(OUT, `tier-map-${mode.toLowerCase()}-${name.toLowerCase()}.png`) })
+        steps.push(`${mode}, ${name} picked: ${(await map.locator('.pm-panel').innerText().catch(() => '')).replace(/\s+/g, ' ')}`)
+        await map.locator('.pm-panel').getByRole('button', { name: 'Close' }).click(); await page.waitForTimeout(300)
+      } else steps.push(`no ${name} box`)
+    }
     const fold = tiers.locator('button.pm-fold[aria-label^="Fold "]').first()
     if (await fold.count()) {
       steps.push(`folded: ${await fold.getAttribute('aria-label')}`)

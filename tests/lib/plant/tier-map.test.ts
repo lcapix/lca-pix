@@ -42,6 +42,7 @@ describe('the tier map (CC0015, 2023)', () => {
     expect(box(m, 'in:materials').cost.value).toBe('12701878.79')
     expect(box(m, 'in:materials').cost.sub).toBe('none priced into a product yet')
     expect(box(m, 'site').cost.value).toBe('26135881.93')
+    expect(box(m, 'site').cost.facts).toContain('$12,701,878.79 of it is materials not in a product yet.')
     expect(named(m, 'Filter line').cost.value).toBe('7213090.14') // 3,706,284.61 + 3,506,805.53
     expect(named(m, 'Machining').cost.value).toBe('3706284.61')
     expect(named(m, 'Assembly and test').cost.value).toBe('3506805.53')
@@ -77,7 +78,7 @@ describe('the tier map (CC0015, 2023)', () => {
   it("cost: the waste's hauler dollars are the books' refuse line, in Overheads, adding nothing", () => {
     const w = box(m, 'waste:waste un1268: un1268, waste petroleum distillates, n.o.s., 3, iii')
     expect(w.cost.value).toBe('109370.14')
-    expect(w.cost.sub).toBe('in Overheads, shared to the products')
+    expect(w.cost.sub).toBe('in Overheads')
     expect(w.from).toBe('place:3')
   })
 

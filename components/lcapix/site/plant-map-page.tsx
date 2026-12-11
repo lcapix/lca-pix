@@ -15,8 +15,7 @@ import type { PlantModel } from '@/lib/plant/map'
 import type { WasteStream } from '@/lib/plant/waste'
 import { KIND_WORDS, PlantMap, printedAt } from './plant-map'
 import { PlantModelPanel } from './plant-model'
-import { SiteFlow } from './site-flow'
-import { siteFlow } from '@/lib/plant/flow'
+import { tierMap } from '@/lib/plant/tier-map'
 import type { Ledger } from '@/lib/workspace/ledger'
 
 interface MapState {
@@ -60,9 +59,9 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US'
 
 export function PlantMapPage() {
   const { data, setData, error, setError, reload } = useWs<MapState>('/plant-map')
-  // The overview reads the Site ledger (every dollar's line) beside the map's own model; it reloads when the map changes.
+  // The tier map's figures read the Site ledger (every dollar's line) beside the map's own model; it reloads when the map changes.
   const site = useWs<{ ledger?: Ledger | null }>('/site')
-  const flow = useMemo(() => siteFlow(site.data?.ledger ?? null, data?.plant ?? null, data?.drawing ?? null), [site.data, data])
+  const tier = useMemo(() => tierMap(site.data?.ledger ?? null, data?.plant ?? null, data?.drawing ?? null), [site.data, data])
   const reloadSite = site.reload
   useEffect(() => { reloadSite() }, [data?.plant, reloadSite])
   const [busy, setBusy] = useState<'ask' | 'save' | null>(null)
@@ -70,9 +69,9 @@ export function PlantMapPage() {
   const [picked, setPicked] = useState<number | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [place, setPlace] = useState<string | null>(null)
-  // One Cost/Carbon switch for the overview and the tier map: the overview opens on cost, the map alone on carbon.
+  // One Cost/Carbon switch: the map opens on cost when the books are in, else on carbon.
   const [chosenMode, setMode] = useState<'cost' | 'carbon' | null>(null)
-  const mode = chosenMode ?? (flow.cost ? 'cost' : 'carbon')
+  const mode = chosenMode ?? (tier?.has.cost ? 'cost' : 'carbon')
   // ?place=<id> (from a step's panel on a product): open that place once the map is read.
   useEffect(() => { const want = new URLSearchParams(window.location.search).get('place'); if (want) setPlace(want) }, [])
 
@@ -173,7 +172,7 @@ export function PlantMapPage() {
   return (
     <>
       <Question q={data.question} sub={data.namesReady
-        ? `The files name ${namedWords(data.namesByKind)}. Accept or reject each proposal, then save.`
+        ? `The map is drawn from your files and the places you add below. The files name ${namedWords(data.namesByKind)}; the agent is optional and can propose where each belongs, for you to accept or reject, then save.`
         : 'No file names a place yet. Add files on Records first.'}
       actions={
         <Button variant="primary" busy={busy === 'ask'} onClick={ask} disabled={data.may_shape === false || !data.configured || !data.namesReady || !data.canAsk || busy !== null}
@@ -196,17 +195,20 @@ export function PlantMapPage() {
             <span>The check set aside {data.dropped.length} of the agent's answers: {data.dropped.map((x) => `${x.name} (${x.why})`).join('; ')}. Those names are asked below instead.</span>
           </div>
         )}
-        {!run && <p className="pm-note">Lines and products appear once proposed.</p>}
+        {tier && tier.off.length > 0 && (
+          <div className="ds-callout" role="status">
+            <span>The map does not add up yet: {tier.off.join('; ')}.</span>
+          </div>
+        )}
       </div>
-      {(flow.cost || flow.carbon) && <Pad><SiteFlow cost={flow.cost} carbon={flow.carbon} onPlace={setPlace} mode={mode} onMode={setMode} /></Pad>}
       <section className="pm-work" aria-labelledby="plant-map-title">
         <PlantMap drawing={d} proposals={proposals} chosen={(id) => choices[id]?.accept ?? null} decision={decide} proposed={proposed}
           accept={(id) => choose(id, { accept: true })} reject={(id) => choose(id, { accept: false, tier: '' })} onPick={setPicked}
-          plant={data.plant ?? null} onPlace={setPlace} mode={mode} onMode={setMode} />
+          plant={data.plant ?? null} onPlace={setPlace} mode={mode} onMode={setMode} tier={tier} />
       </section>
       <Pad>
         {data.plant && <PlantModelPanel plant={data.plant} picked={place} onPick={setPlace} mayShape={data.may_shape !== false} onState={(out: MapState) => { setData(out); setError(null) }} />}
-        {!flow.cost && !flow.carbon && <EnergyFlow drawing={d} plant={data.plant ?? null} />}
+        {!tier && <EnergyFlow drawing={d} plant={data.plant ?? null} />}
         <WasteStreams mayShape={data.may_shape !== false} onState={(out) => { setData(out); setError(null) }} />
 
         {run && (
