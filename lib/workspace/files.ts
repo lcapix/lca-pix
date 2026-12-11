@@ -50,6 +50,20 @@ export function withoutLines(f: WsFile, count: number): WsFile {
 /** Whether a file came without its lines (see withoutLines). */
 export const linesLoaded = (f: WsFile): boolean => !LINES_NOT_LOADED.has(f.result.read)
 
+/**
+ * A copy of the workspace that keeps which files came without their lines. structuredClone copies only a reading's
+ * enumerable fields, so a file loaded without its lines would come back with none and no count (the copy's fileState
+ * then failed on an asset list: R6.14 merge of odd files with machines, 2026-12-11).
+ */
+export function cloneWorkspace(ws: Workspace): Workspace {
+  const copy = structuredClone(ws)
+  ws.files.forEach((f, i) => {
+    const not = LINES_NOT_LOADED.get(f.result.read)
+    if (not && copy.files[i]) withoutLines(copy.files[i], not.count)
+  })
+  return copy
+}
+
 /** How many lines a file's reading has, loaded or not. */
 export const lineCount = (f: WsFile): number => LINES_NOT_LOADED.get(f.result.read)?.count ?? f.result.read.lines.length
 

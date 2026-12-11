@@ -45,7 +45,7 @@ import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, Re
 import { IMPACT_CODES, IMPACT_METHOD, impactOf, isImpactCode, type ImpactCode } from '@/lib/model/impacts'
 import { handle, versionFigures, type ApiRequest, type ApiResponse, type BooksHooks } from './api'
 import { recordedCosts, recordedFor } from './records'
-import { fileState, lineCount, linesLoaded, WorkspaceError, withoutLines } from './files'
+import { cloneWorkspace, fileState, lineCount, linesLoaded, WorkspaceError, withoutLines } from './files'
 import { importItac, superIdOf } from './itac-import'
 import { listInitiatives } from '@/lib/projects/initiatives'
 import { forecastBase } from '@/lib/forecast/base'
@@ -1790,7 +1790,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
   if (['forecast', 'reports'].includes(req.path[0])) {
     ws.forecast.production = await loadProduction(conn, orgId, ws, (x) => meta.products.get(x.id)?.itemId, String(req.query?.asOf || today()), (x, id) => meta.products.get(x.id)?.items.get(id)?.itemId)
   }
-  const before = structuredClone(ws)
+  const before = cloneWorkspace(ws)
   const books: BooksHooks = {
     async capacity() {
       // The map's own figures (lib/plant/map.ts), loaded late: the map module reads the workspace this file loads.

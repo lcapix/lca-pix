@@ -26,6 +26,7 @@ import { carryOf } from './carry'
 import { carriedOf, figuresOf, type StepLoad } from './loads'
 import { endDriver, PlaceError, setDriver } from './edit'
 import { wasteCostSaid, wasteOverhead, type WasteOverhead } from './waste-overhead'
+import { cloneWorkspace } from '@/lib/workspace/files'
 
 type Conn = PoolConnection
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -492,7 +493,7 @@ export async function placeWaste(conn: Conn, orgId: number, userId: number, key:
 
   // Its Library item: EPA's factor per kg, on the hauler's dollars per kg. No price: a step carries a waste's carbon only, and
   // the hauler's dollars stay where the books hold them (Shreya, 2026-12-10).
-  const before = structuredClone(ws)
+  const before = cloneWorkspace(ws)
   const kind = s.simulated ? 'simulated' as const : 'record' as const
   const manifests = new Set(s.manifests.map((m) => m.tracking)).size
   const factor = await wasteFactor(conn, s.perKg == null ? null : D(s.perKg), year)

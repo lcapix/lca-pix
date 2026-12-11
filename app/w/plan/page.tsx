@@ -118,7 +118,7 @@ export default function PlanPage() {
   return (
     <>
       <Question q={data.question}>
-        <span style={{ fontSize: 18, fontWeight: 600 }}><Num v={data.open.avoidsTPerYear} unit="t CO2e" dp={3} /> a year in {data.open.count} open cuts; {data.done.count} done save <Num v={data.done.savesPerYear} unit="$" dp={0} /> and avoid <Num v={data.done.avoidsTPerYear} unit="t" dp={3} /> a year</span>
+        <span style={{ fontSize: 18, fontWeight: 600 }}><Num v={data.open.avoidsTPerYear} unit="t CO2e" dp={3} /> a year in {data.open.count} open cuts{data.done.count ? <>; {data.done.count} done save <Num v={data.done.savesPerYear} unit="$" dp={0} /> and avoid <Num v={data.done.avoidsTPerYear} unit="t" dp={3} /> a year</> : null}</span>
       </Question>
       <Pad>
         <Problem error={error} onClose={() => setError(null)} />
@@ -134,10 +134,9 @@ export default function PlanPage() {
           {choice.best ? (
             <p style={{ margin: '12px 0 0' }} data-testid="plan-choice">
               Within <Num v={data.budget} unit="$" dp={0} />: {choice.best.ids.map(label).join(' + ')}, costing <Num v={choice.best.cost} unit="$" dp={0} />, saving <Num v={choice.best.savesPerYear} unit="$" dp={0} /> and avoiding <Num v={choice.best.avoidsTPerYear} unit="t" dp={3} /> a year.
-              {choice.next && <span style={{ color: 'var(--ds-text-2)' }}> Next best: {choice.next.ids.map(label).join(' + ')} (<Num v={choice.next.savesPerYear} unit="$" dp={0} />, <Num v={choice.next.avoidsTPerYear} unit="t" dp={3} />). {choice.considered} sets considered.</span>}
             </p>
           ) : data.options.some((o: any) => !['completed', 'cancelled'].includes(o.status)) ? <p>No open cut fits the budget.</p> : null}
-          <Why id="plan-budget-why"><p style={{ margin: 0 }}>{data.alone} {data.npvAssumption}. {data.money.note}.</p>
+          <Why id="plan-budget-why">{choice.best && choice.next && <p style={{ margin: '0 0 6px' }}>Next best: {choice.next.ids.map(label).join(' + ')} (<Num v={choice.next.savesPerYear} unit="$" dp={0} />, <Num v={choice.next.avoidsTPerYear} unit="t" dp={3} />). {choice.considered} sets considered.</p>}<p style={{ margin: 0 }}>{data.alone} {data.npvAssumption}. {data.money.note}.</p>
             {data.carbonNote && <p style={{ margin: '6px 0 0' }}>{data.carbonNote}.</p>}
             {data.unpricedNote && <p style={{ margin: '6px 0 0' }} data-testid="plan-unpriced">{data.unpricedNote}.</p>}
           </Why>
