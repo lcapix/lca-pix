@@ -74,12 +74,12 @@ export function PlantModelPanel({ plant, picked, onPick, onState, mayShape = tru
     <div ref={root} style={{ display: 'grid', gap: 16, marginBottom: 16 }}>
       <div className="ds-card ds-card-pad" data-testid="plant-places">
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap', marginBottom: 4 }}>
-          <h2 style={{ fontSize: 15, margin: 0 }}>The plant's places, what they carry, and their figures</h2>
+          <h2 style={{ fontSize: 15, margin: 0 }}>Places and what they carry</h2>
           {retiredCount > 0 && <button type="button" className="ds-link" onClick={() => setRetired((x) => !x)}>{retired ? 'Hide' : 'Show'} the {retiredCount} retired</button>}
         </div>
         <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 12px' }} data-testid="plant-grid">
           {grid
-            ? `Electricity at every place takes the site's grid, ${grid.region}: ${Number(grid.kgPerKwh).toLocaleString('en-US', { maximumFractionDigits: 6 })} kg CO2e per kWh (${grid.source}).`
+            ? `Grid electricity, ${grid.region}: ${Number(grid.kgPerKwh).toLocaleString('en-US', { maximumFractionDigits: 6 })} kg CO2e per kWh (${grid.source}).`
             : "The site has no grid region yet, so electricity at its places takes the Library's own factor: set the region on Site."}
           {plant.year ? ` Figures are for ${plant.year}.` : ''}
         </p>
@@ -111,13 +111,13 @@ export function PlantModelPanel({ plant, picked, onPick, onState, mayShape = tru
                 )
               })}
             </ul>
-            {!tree.length && <p style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{mayShape ? 'No line, stage or step on the map yet. Add the first one below.' : "No line, stage or step on the map yet. The company's owner or an admin adds them."}</p>}
+            {!tree.length && <p style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{mayShape ? 'No places yet. Add one below.' : 'No places yet. An owner or admin adds them.'}</p>}
             {mayShape && <AddPlace plant={plant} busy={busy} onAdd={async (body, name) => { const out = await act('/places', body, `${name} is on the map.`); if (out?.made) onPick(String(out.made)) }} />}
           </div>
           <div data-testid="place-editor">
             {place
               ? <PlaceEditor key={place.id} place={place} plant={plant} busy={busy} act={act} mayShape={mayShape} onClose={() => onPick(null)} />
-              : <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>Pick a place to see and change what it carries: the power its machines draw and the people's rates per hour of a step there, what each piece through it uses, and what it draws all year with no step (lighting, heating). The steps done there and what they carry in the year show with it.</p>}
+              : <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>Pick a place to see and change what it carries.</p>}
           </div>
         </div>
       </div>
@@ -190,7 +190,7 @@ function PlaceEditor({ place, plant, busy, act, onClose, mayShape }: {
         <h3 style={{ fontSize: 15, margin: 0, flex: 1 }}>{place.name} <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--ds-text-2)' }}>{isSite ? 'the site' : `${KIND_WORDS[place.kind]}${place.path.length > 1 ? `, in ${[...place.path].reverse().slice(1).join(' › ') || place.path[0]}` : ''}`}{place.retired ? ', retired' : ''}</span></h3>
         <Button size="small" onClick={onClose}>Close</Button>
       </div>
-      {t.cost != null && <p style={{ fontSize: 13, margin: '0 0 8px' }}>In {plant.year}: <Num v={t.cost} unit="$" dp={2} /> and <Num v={t.kg} dp={3} /> kg CO2e carried here{rateCost != null ? <>, <Num v={rateCost} unit="$" dp={2} /> of it in rates (people's time, which no bill meters)</> : null}.</p>}
+      {t.cost != null && <p style={{ fontSize: 13, margin: '0 0 8px' }}>In {plant.year}: <Num v={t.cost} unit="$" dp={2} /> and <Num v={t.kg} dp={3} /> kg CO2e carried here{rateCost != null ? <>, <Num v={rateCost} unit="$" dp={2} /> of it in rates</> : null}.</p>}
 
       {mayShape && !isSite && !place.retired && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12 }} data-testid="place-edit">
@@ -225,7 +225,7 @@ function PlaceEditor({ place, plant, busy, act, onClose, mayShape }: {
           <Table head={['Product', 'Step', 'Time per one made']} rows={place.steps.map((s) => [
             <Link key="p" className="ds-link" href={`/w/products/${s.productId}`}>{s.product}</Link>,
             <Link key="s" className="ds-link" data-testid="place-step-link" href={`/w/products/${s.productId}?step=${encodeURIComponent(s.operationId)}`}>{`${s.seq} ${s.name}`}</Link>,
-            s.time == null ? <span key="t" style={{ color: 'var(--ds-rust, #a0522d)' }}>not given: the step carries nothing until it has a time</span> : `${Number(s.time).toLocaleString('en-US', { maximumFractionDigits: 6 })} ${s.timeUnit}`,
+            s.time == null ? <span key="t" style={{ color: 'var(--ds-rust, #a0522d)' }}>no time given</span> : `${Number(s.time).toLocaleString('en-US', { maximumFractionDigits: 6 })} ${s.timeUnit}`,
           ])} />
         </>
       )}
@@ -235,7 +235,7 @@ function PlaceEditor({ place, plant, busy, act, onClose, mayShape }: {
         <>
           <div style={{ fontSize: 12, fontWeight: 600, margin: '14px 0 4px' }}>What it carries in {plant.year}</div>
           <Table head={['Driver', 'Quantity', 'Cost', 'kg CO2e', 'From']} rows={place.figures.map((f) => [
-            <span key="l">{f.label}{f.standing ? <span style={{ fontSize: 11, color: 'var(--ds-text-2)' }}> (standing, no step)</span> : null}{f.rate ? <span style={{ fontSize: 11, color: 'var(--ds-text-2)' }}> (a rate: money, no impact, not on a bill)</span> : null}{f.notCounted.length ? <span style={{ display: 'block', fontSize: 11, color: 'var(--ds-rust, #a0522d)' }}>{f.notCounted.join('; ')}</span> : null}</span>,
+            <span key="l">{f.label}{f.standing ? <span style={{ fontSize: 11, color: 'var(--ds-text-2)' }}> (all year)</span> : null}{f.rate ? <span style={{ fontSize: 11, color: 'var(--ds-text-2)' }}> (a rate)</span> : null}{f.notCounted.length ? <span style={{ display: 'block', fontSize: 11, color: 'var(--ds-rust, #a0522d)' }}>{f.notCounted.join('; ')}</span> : null}</span>,
             <Num key="q" v={f.quantity} unit={f.unit} />, <Num key="c" v={f.cost} unit="$" dp={2} />, <Num key="k" v={f.kg} dp={3} />,
             <span key="b" style={{ fontSize: 12 }}>{f.standing ? 'the year' : f.by.map((b) => `${b.product}: ${Number(b.units).toLocaleString('en-US')} made × ${Number(b.perOne).toLocaleString('en-US', { maximumFractionDigits: 6 })} ${f.unit}`).join('; ')}</span>,
           ])} />
@@ -267,7 +267,7 @@ function SetDriver({ place, plant, busy, act }: { place: MapPlace; plant: PlantM
   }
   return (
     <div style={{ marginTop: 8, padding: 10, border: '1px solid var(--ds-border-subtle)', borderRadius: 6 }} data-testid="set-driver">
-      <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Set a driver <span style={{ fontWeight: 400, color: 'var(--ds-text-2)' }}>(the same name and basis replaces the current one; the old one stays in the history)</span></div>
+      <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Set a driver <span style={{ fontWeight: 400, color: 'var(--ds-text-2)' }}>(replaces one with the same name; history kept)</span></div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <Field label="Name" value={d.label} onChange={(v) => set({ label: v })} width={140} placeholder="Machine power" />
         <label className="ds-field"><span className="ds-field-label">Basis</span>
@@ -309,7 +309,7 @@ function SetDriver({ place, plant, busy, act }: { place: MapPlace; plant: PlantM
           </select></label>
         <Field label="Year" value={d.sourceYear} onChange={(v) => set({ sourceYear: v })} width={60} />
         <Field label="Link (optional)" value={d.sourceUrl} onChange={(v) => set({ sourceUrl: v })} width={160} />
-        <Button size="small" variant="primary" busy={busy} disabled={!ready} disabledReason={d.basis === 'year' && d.is === 'rate' ? 'A rate per year reaches no product: set it per hour or per piece' : !ready ? 'Give its name, how much and where it comes from' : undefined} onClick={save}>Save driver</Button>
+        <Button size="small" variant="primary" busy={busy} disabled={!ready} disabledReason={d.basis === 'year' && d.is === 'rate' ? 'Set a rate per hour or per piece' : !ready ? 'Give its name, how much and where it comes from' : undefined} onClick={save}>Save driver</Button>
       </div>
     </div>
   )
@@ -353,7 +353,7 @@ function BillsCheck({ bills, year, busy, act }: { bills: BillCheck[]; year: numb
         The standing load and the gap together, with any spend placed at the site's rest, are shared over the products: cost by machine hours and
         carbon by kWh unless a person chooses units made (when no product has hours or kWh in the records, units made, and it says so).
       </p>
-      {!bills.length && <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>{year == null ? 'No bill is in the records yet.' : `No bill is in ${year} yet, or no place carries anything to set against it.`}</p>}
+      {!bills.length && <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>{year == null ? 'No bill is in the records yet.' : `No bills for ${year} yet.`}</p>}
       {bills.map((b) => (
         <div key={`${b.placeId}-${b.year}`} style={{ marginTop: 10 }}>
           <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>{b.place}, {b.year}</div>
@@ -377,12 +377,12 @@ function BillsCheck({ bills, year, busy, act }: { bills: BillCheck[]; year: numb
 /** Fault 16: the products the map does not place, with what the records say was made of them. */
 function Unplaced({ plant }: { plant: PlantModel }) {
   if (!plant.unplaced.length) {
-    return plant.products.length ? <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }} data-testid="unplaced-products">Every product is on the map: its steps are at places, or it says where it is made.</p> : null
+    return plant.products.length ? <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }} data-testid="unplaced-products">Every product is on the map.</p> : null
   }
   return (
     <div className="ds-card ds-card-pad" data-testid="unplaced-products">
       <h2 style={{ fontSize: 15, margin: '0 0 4px' }}>Products not on the map</h2>
-      <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 8px' }}>No step of these is at a place and none says where it is made, so they take only their share of the bills by units made. On a product's page, put its steps at places or say where it is made.</p>
+      <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 8px' }}>Not on the map yet, so they share the bills by units made. Place their steps on each product's page.</p>
       <Table head={['Product', 'Made in the year', 'Why']} rows={plant.unplaced.map((u) => [
         <Link key="p" className="ds-link" href={`/w/products/${u.productId}`}>{u.product}</Link>,
         u.units != null ? `${Number(u.units).toLocaleString('en-US')} ${u.unit ?? '(no unit given)'}` : 'not in the records',
@@ -423,13 +423,13 @@ function Capacity({ place, plant, busy, act }: { place: MapPlace; plant: PlantMo
   const [source, setSource] = useState(c?.hoursSource ?? '')
   return (
     <div style={{ marginTop: 12, padding: 10, border: '1px solid var(--ds-border-subtle)', borderRadius: 6 }} data-testid="place-capacity">
-      <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Its pool and capacity <span style={{ fontWeight: 400, color: 'var(--ds-text-2)' }}>(activity-based costing: the rate is the pool over the practical capacity)</span></div>
+      <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Its pool and capacity <span style={{ fontWeight: 400, color: 'var(--ds-text-2)' }}>(rate = pool ÷ practical capacity)</span></div>
       {c && c.lines > 0
         ? <p style={{ fontSize: 13, margin: '0 0 6px' }} data-testid="capacity-pool">Pool <Num v={c.pool} unit="$" dp={2} /> from {c.lines} spend line{c.lines === 1 ? '' : 's'} of {c.files.join(', ')}{c.simulated ? ' (simulated)' : ''}.</p>
-        : <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 6px' }}>No spend is placed here yet: place spend lines on it in Pools below.</p>}
+        : <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '0 0 6px' }}>No spend placed here yet: use Pools below.</p>}
       {c?.hours != null && <p style={{ fontSize: 13, margin: '0 0 6px' }}>Practical capacity <Num v={c.hours} unit="h" /> a year ({c.hoursSource}).</p>}
       {c?.rate != null && <p style={{ fontSize: 13, margin: '0 0 6px' }} data-testid="capacity-rate">Its rate: <Num v={c.pool} unit="$" dp={2} /> ÷ <Num v={c.hours} unit="h" /> = <Num v={c.rate} unit="$" dp={4} /> an hour, set as {"“"}Capacity rate, from its pool{"”"} above.</p>}
-      {c?.typed && <p style={{ fontSize: 13, margin: '0 0 6px' }}>A typed hourly rate is in force here, so the pool's rate is not used; saving the capacity puts the pool's rate in its place (the typed one stays in the history).</p>}
+      {c?.typed && <p style={{ fontSize: 13, margin: '0 0 6px' }}>A typed hourly rate is in force. Saving the capacity switches to the pool's rate.</p>}
       {c?.usedHours != null && c.hours != null && (
         <p style={{ fontSize: 13, margin: '0 0 6px' }} data-testid="capacity-used">
           In {plant.year}, its steps and setups use <Num v={c.usedHours} unit="h" />{c.usedCost != null ? <> (<Num v={c.usedCost} unit="$" dp={2} />, charged to the products)</> : null};
@@ -505,7 +505,7 @@ function PoolsPanel({ plant, busy, act }: { plant: PlantModel; busy: boolean; ac
           {o.place === 'not placed yet' ? 'Machines not placed yet' : `Machines at ${o.place}`}: {o.machines.map((x) => x.name).join(', ')}{o.placeId == null && o.place !== 'not placed yet' ? <> (depreciation <Num v={o.depreciation} unit="$" dp={2} />{Number(o.repairs) > 0 ? <>, repairs <Num v={o.repairs} unit="$" dp={2} /></> : null}, shared with the rest)</> : null}.
         </p>
       ))}
-      {!state.files.length && <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>No spend file is read yet: drop a profit and loss, a payroll summary or an asset list on Records and confirm what it is.</p>}
+      {!state.files.length && <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>No spend file yet: drop a P&L, payroll or asset list on Records.</p>}
       {state.proposals.length > 0 && (
         <div style={{ margin: '0 0 10px' }} data-testid="capacity-proposals">
           {state.proposals.map((p: any) => (
@@ -522,7 +522,7 @@ function PoolsPanel({ plant, busy, act }: { plant: PlantModel; busy: boolean; ac
             <div style={{ fontSize: 13, fontWeight: 600 }}>{f.name}{f.simulated ? <span style={{ fontWeight: 400, color: 'var(--ds-rust, #a0522d)' }}> (simulated)</span> : null}</div>
             <span style={{ fontSize: 12, color: 'var(--ds-text-2)' }} data-testid="pool-tie">placed <Num v={f.placed} unit="$" dp={2} /> + not placed <Num v={f.notPlaced} unit="$" dp={2} /> = the file <Num v={f.total} unit="$" dp={2} /></span>
             {f.lines.some((l: any) => !l.rows.length && Number(l.amount) !== 0) && (
-              <Button size="small" busy={busy} onClick={() => after(`/pools/${f.documentId}/confirm`, {}, `Every line of ${f.name} not placed yet went where it was proposed.`)}>Confirm the proposals</Button>
+              <Button size="small" busy={busy} onClick={() => after(`/pools/${f.documentId}/confirm`, {}, `${f.name}: proposals confirmed.`)}>Confirm the proposals</Button>
             )}
           </div>
           <Table head={['Line', 'Amount', 'Where it goes', '']} rows={f.lines.map((l: any) => [

@@ -406,7 +406,7 @@ export function PlantMap({ drawing, proposals, chosen, decision, proposed, accep
               </svg>
               {![...nodes.values()].some((n) => PLACES.includes(n.band)) && at.get('site') && (
                 <p className="pm-empty" style={{ left: at.get('site')!.x + NODE_W + 20, top: at.get('site')!.y + 24 }}>
-                  {[...nodes.values()].some((n) => n.band === 'product') ? 'No line, stage or step on the map: the products are made at the site as a whole. Add places below.' : 'Nothing on the map yet. Add places below, or ask the agent to map the names in the files.'}
+                  {[...nodes.values()].some((n) => n.band === 'product') ? 'No places yet: products are made at the site as a whole.' : 'Nothing on the map yet. Add places, or ask the agent.'}
                 </p>
               )}
               {[...at.entries()].map(([key, p]) => {
@@ -534,7 +534,7 @@ function Facts({ n, p, proposed }: { n: MapNode; p: ProposalRow | null; proposed
         + (n.share ? ` Of that, its share of the site's bills no step carries${Number(n.share.overhead ?? 0) > 0 ? ' and the overhead spend' : ''} is ${kgWords(n.share.kg)} CO2e and ${usd(n.share.cost)}; the rest is its steps, its parts and their transport.` : '')
       : n.cost != null && n.carbon != null ? `${usd(n.cost)} and ${kgWords(n.carbon)} CO2e of the site's energy.` : null)
     : PLACES.includes(n.band) && n.placeId
-      ? (n.cost != null || n.carbon != null ? `Its steps and standing load carry ${[n.cost != null ? usd(n.cost) : null, n.carbon != null ? `${kgWords(n.carbon)} CO2e` : null].filter(Boolean).join(' and ')} in the year.` : 'It carries nothing yet: give it drivers, and steps a time here.')
+      ? (n.cost != null || n.carbon != null ? `Carries ${[n.cost != null ? usd(n.cost) : null, n.carbon != null ? `${kgWords(n.carbon)} CO2e` : null].filter(Boolean).join(' and ')} in the year.` : 'Carries nothing yet.')
     : [n.cost != null ? (n.band === 'site' ? `${usd(n.cost)} on the bills` : `${usd(n.cost)} this year`) : null, n.carbon != null ? `${kgWords(n.carbon)} CO2e` : null].filter(Boolean).join('; ')
   return (
     <>
