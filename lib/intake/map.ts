@@ -10,7 +10,14 @@ import type { Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/
 import type { IntakeResult } from './index'
 import { isPiece } from '@/lib/model/engine'
 
-const rec = (ref: string): Source => ({ label: ref, kind: 'record' })
+/** A row's source, with a link that opens its file on Records and names the row (doc 17 P1: an amount read from a
+ *  file opens that file). The ref is "<file> › <sheet> row <n>", "<file> row <n>" or "<file>: <what>", and may end
+ *  in ", <column>". */
+const rec = (ref: string): Source => {
+  const file = ref.split(' › ')[0].split(' row ')[0].split(': ')[0].split(', ')[0].trim()
+  const row = ref.replace(/, [^,›]*$/, '')
+  return { label: ref, kind: 'record', ...(file ? { url: `/w/records?file=${encodeURIComponent(file)}&record=${encodeURIComponent(row)}` } : {}) }
+}
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
 /**

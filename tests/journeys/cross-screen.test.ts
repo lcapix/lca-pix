@@ -95,13 +95,24 @@ describe('cross-screen: one product, one cost and one carbon on every screen', (
     ok(await call(ctx, 'POST', `/products/${p1}/save`, { note: 'cross-screen: a transport leg, SIMULATED distance (D1)' }))
     const lib = ok(await call(ctx, 'GET', '/library'))
     const priced = new Map<string, Decimal>()
+    const published = new Map<string, Decimal>()
     for (const [name, id] of [['Aluminium frame stock', 'aluminium-extrusions-2023'], ['Stainless 304 mesh stock', 'stainless-woven-cloth-2023'], ['Corrugated box', 'corrugated-boxes-2023'], ['Combination truck, diesel', 'truck-freight-2022']]) {
       const target = [...lib.items, ...lib.bought].find((x: any) => x.name === name)
       const p = PURCHASES.prices.find((x) => x.id === id)!
       expect(target, name).toBeTruthy()
       ok(await call(ctx, 'POST', '/library/price', { itemId: target.id, value: p.value, perUnit: p.perUnit, source: p.source, sourceKind: 'published', year: p.year, url: p.url }))
       priced.set(target.id, new Decimal(p.value))
+      published.set(name, new Decimal(p.value))
     }
+    const homePublished = ok(await call(ctx, 'GET', '/home')).spend.books.partsCheck
+    // R6.14 item 1: then the plant's own purchases (CC0015-purchases-2023-simulated.xlsx, SIMULATED, D1) dropped on
+    // Records and confirmed. The three parts it buys by the kg take its prices in place of the published ones (a
+    // published price stays only where no purchase matches): the truck keeps its published price.
+    const BUY = 'CC0015-purchases-2023-simulated.xlsx'
+    ok(await request(ctx, { method: 'POST', path: ['files'], file: { buf: readFileSync(path.join(DIR, BUY)), name: BUY } }))
+    const buyFile = (ok(await call(ctx, 'GET', '/files')).files as any[]).find((x) => x.name.startsWith(BUY))
+    const buyOne = ok(await call(ctx, 'GET', `/files/${buyFile.id}`))
+    if (buyOne.result.asked.length) ok(await call(ctx, 'POST', `/files/${buyFile.id}/answers`, { answers: Object.fromEntries(buyOne.result.asked.map((q: any) => [q.code, q.proposed])) }))
 
     const products: Record<string, any> = { [P1]: ok(await call(ctx, 'GET', `/products/${p1}`)).answer.saved, [P2]: ok(await call(ctx, 'GET', `/products/${p2}`)).answer.saved }
     const plant = ((await withBooks(ctx.userId, ctx.orgId, (conn) => mapState(conn, ctx.orgId))) as any).plant
@@ -110,6 +121,22 @@ describe('cross-screen: one product, one cost and one carbon on every screen', (
     const home = ok(await call(ctx, 'GET', '/home'))
     const site = ok(await call(ctx, 'GET', '/site'))
     const pack = ok(await call(ctx, 'GET', '/reports/pack'))
+
+    // The links both ways (R6.14): every step a place lists opens that step on its product (?step=<operationId>), and
+    // every step's place on a product is a place on the map (?place=<id>).
+    const byName: Record<string, string> = { [P1]: p1, [P2]: p2 }
+    let linked = 0
+    for (const pl of plant.places) for (const st of pl.steps) {
+      if (!byName[st.product]) continue
+      const hit = stepEntries(products[st.product]).find((e) => e.op.operationId === st.operationId)
+      expect(hit, `${pl.name} lists ${st.product} ${st.seq} ${st.name}; its link must open that step`).toBeTruthy()
+      expect(hit!.op.place?.id, `${st.product} ${st.name} is at ${pl.name}`).toBe(pl.id)
+      linked++
+    }
+    expect(linked).toBeGreaterThan(0)
+    for (const name of [P1, P2]) for (const e of stepEntries(products[name])) if (e.op.place) {
+      expect(plant.places.some((x: any) => x.id === e.op.place!.id), `${name} ${e.op.name}: its place is on the map`).toBe(true)
+    }
 
     // The table (kept beside the answer sets' outputs when CROSS_SCREEN_OUT is set, for the gate's record).
     const first = forecast.production.years[0]
@@ -126,7 +153,7 @@ describe('cross-screen: one product, one cost and one carbon on every screen', (
         plan: { perUnitBefore: pe?.perUnit?.before ?? null, wholeBefore: pe?.whole?.before ?? null, why: pe?.why ?? null },
       }
     })
-    const record = { table, home: { total: home.spend.total, making: home.spend.books?.making, groups: home.spend.books?.groups, partsCheck: home.spend.books?.partsCheck }, forecastOverhead: forecast.production.overhead, basis: pack.cdp?.allocations?.basis ?? null, coverage: site.coverage ?? null }
+    const record = { table, home: { total: home.spend.total, making: home.spend.books?.making, groups: home.spend.books?.groups, partsCheck: home.spend.books?.partsCheck, partsCheckPublished: homePublished }, forecastOverhead: forecast.production.overhead, basis: pack.cdp?.allocations?.basis ?? null, coverage: site.coverage ?? null }
     if (process.env.CROSS_SCREEN_OUT) writeFileSync(process.env.CROSS_SCREEN_OUT, JSON.stringify(record, null, 2))
 
     for (const row of table) {
@@ -148,18 +175,26 @@ describe('cross-screen: one product, one cost and one carbon on every screen', (
     // Home: the accounts' cost of making, by group, adds to the profit and loss; the tile reads it.
     expect([home.spend.books.making, home.spend.total]).toEqual([MAKING, MAKING])
     expect(home.spend.books.groups.reduce((a: Decimal, g: any) => a.plus(g.amount), new Decimal(0)).toFixed(2)).toBe(MAKING)
-    // F7, the parts check: what the published prices give the parts in the year (each input's quantity a piece x its price
-    // x units made, worked here from the inputs), against the accounts' materials; the gap is shown, never spread.
+    // F7, the parts check: what the parts' prices give them in the year (each input's quantity a piece x its price x units
+    // made, worked here from the inputs), against the accounts' materials; the gap is shown, never spread. The three
+    // parts are priced from the purchases (record, 2023), the truck from its published price (2022).
     let partsYear = new Decimal(0)
     for (const n of [P1, P2]) {
       const ins = [...products[n].operations.flatMap((o: any) => o.inputs), ...products[n].unallocated].filter((i: any) => priced.has(i.itemId))
-      for (const i of ins) expect([i.price?.source?.kind, i.price?.source?.year], `${n} ${i.label}`).toEqual(['published', i.unit === 'tkm' ? 2022 : 2023])
-      partsYear = partsYear.plus(ins.reduce((a: Decimal, i: any) => a.plus(new Decimal(i.quantity).times(priced.get(i.itemId)!)), new Decimal(0)).times(UNITS[n]))
+      for (const i of ins) expect([i.price?.source?.kind, i.price?.source?.year, i.unit === 'tkm' || i.price?.source?.label.startsWith(`${BUY}: ${i.label}, `)], `${n} ${i.label}`).toEqual(i.unit === 'tkm' ? ['published', 2022, true] : ['record', 2023, true])
+      partsYear = partsYear.plus(ins.reduce((a: Decimal, i: any) => a.plus(new Decimal(i.quantity).times(i.price.value)), new Decimal(0)).times(UNITS[n]))
     }
     const pc = home.spend.books.partsCheck
     expect(new Decimal(pc.products).minus(partsYear).abs().toNumber(), `${pc.products} vs ${partsYear.toFixed(2)}`).toBeLessThanOrEqual(0.01)
     expect([pc.books, pc.gap, pc.unpriced]).toEqual(['12701878.79', new Decimal('12701878.79').minus(pc.products).toFixed(2), []])
     expect(pc.said).toMatch(/it is shown, not spread/)
+    // From the published prices to the purchases' own: the parts check moves by each part's price change x its quantity a
+    // piece x units made, and by nothing else (the truck keeps its published price).
+    let moved = new Decimal(0)
+    for (const n of [P1, P2]) for (const i of [...products[n].operations.flatMap((o: any) => o.inputs), ...products[n].unallocated].filter((x: any) => x.price?.source?.kind === 'record' && published.has(x.label))) {
+      moved = moved.plus(new Decimal(i.quantity).times(new Decimal(i.price.value).minus(published.get(i.label)!)).times(UNITS[n]))
+    }
+    expect(new Decimal(pc.products).minus(homePublished.products).minus(moved).abs().toNumber(), `${homePublished.products} -> ${pc.products}, moved ${moved.toFixed(2)}`).toBeLessThanOrEqual(0.01)
     // F9: each product's "As made" drawing adds up (bottom up: chips to steps, running totals to the steps, plus the share).
     for (const n of [P1, P2]) expect(drawingAddsUp(products[n], n), n).toBe(2)
     // The Recipe tab: a product built by clicks explodes (its parts are Library or bought items), legs left to Drivers.

@@ -30,6 +30,7 @@ import { cashFlow } from '@/lib/ledger/cash-flow'
 import { fiscalYearMonths, type Conn } from '@/lib/ledger/books'
 import { booksSettings, seesWages, WAGE_DETAIL_HIDDEN } from '@/lib/ledger/settings'
 import { assetDetail } from '@/lib/costing/assets'
+import { BOOKS_ONLY } from '@/lib/costing/list-rows'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -213,7 +214,7 @@ export async function yearEnd(conn: Conn, orgId: number, role: string, fiscalYea
   }
 
   // Outside the standard: the fixed-asset schedule (both books) and the vendors' year.
-  const assetIds = await rowsOf(conn, `SELECT asset_id FROM assets WHERE org_id = ? AND placed_in_service <= ?::date AND (disposed_on IS NULL OR disposed_on >= ?::date) ORDER BY asset_id`, [orgId, to, from])
+  const assetIds = await rowsOf(conn, `SELECT asset_id FROM assets a WHERE org_id = ? AND placed_in_service <= ?::date AND (disposed_on IS NULL OR disposed_on >= ?::date) AND ${BOOKS_ONLY('a')} ORDER BY asset_id`, [orgId, to, from])
   const assetRows: unknown[][] = []
   for (const { asset_id } of assetIds) {
     const d = (await assetDetail(conn, orgId, Number(asset_id)))!

@@ -28,9 +28,11 @@ export default function ProductPage() {
   // The open step, shared by As made and Inventory (a step name in Inventory opens its panel on As made).
   const [selected, setSelected] = useState<string | null>(null)
   // Every change says which revision it was made from; one made from an older revision is refused (another tab saved first).
-  const act = async (path: string, body: Record<string, unknown>) => {
-    setBusy(true)
-    try { setData(await ws.post(`/products/${id}${path}`, { ...body, rev: data?.product?.revision })); setError(null) } catch (e: any) { setError(e.message) } finally { setBusy(false) }
+  // What the last Save or Discard did, said in a status line (doc 17 P4: Save answers "Saved"); any other change clears it.
+  const [said, setSaid] = useState<string | null>(null)
+  const act = async (path: string, body: Record<string, unknown>): Promise<any> => {
+    setBusy(true); setSaid(null)
+    try { const out = await ws.post(`/products/${id}${path}`, { ...body, rev: data?.product?.revision }); setData(out); setError(null); return out } catch (e: any) { setError(e.message); return null } finally { setBusy(false) }
   }
   const edit = (action: string, args: Record<string, unknown>) => act('/edit', { action, args })
   // The browser tab names the product (UI-2).
@@ -85,6 +87,7 @@ export default function ProductPage() {
       </Question>
       <Pad>
         <Problem error={error} onClose={() => setError(null)} />
+        {said && !draft && <div role="status" className="ds-callout ds-callout--success" style={{ marginBottom: 12 }} data-testid="saved-note">{said}</div>}
         {draft && (
           <div className="ds-callout ds-callout--info" style={{ marginBottom: 12, alignItems: 'center' }} data-testid="draft-bar">
             <span style={{ flex: 1 }}>
@@ -99,8 +102,8 @@ export default function ProductPage() {
               )}
             </span>
             <Field value={note} onChange={setNote} placeholder="What changed (optional)" width={220} />
-            <Button variant="primary" busy={busy} onClick={() => { act('/save', { note }); setNote('') }}>{replacesToday ? `Save (replaces today's v${last.version})` : `Save version ${(last?.version ?? 0) + 1}`}</Button>
-            <Button busy={busy} onClick={() => act('/discard', {})}>Discard</Button>
+            <Button variant="primary" busy={busy} onClick={async () => { const out = await act('/save', { note }); if (out) { setNote(''); const v = out.versions?.[out.versions.length - 1]; setSaid(`Saved${v ? ` as version ${v.version}` : ''}.`) } }}>{replacesToday ? `Save (replaces today's v${last.version})` : `Save version ${(last?.version ?? 0) + 1}`}</Button>
+            <Button busy={busy} onClick={async () => { if (await act('/discard', {})) setSaid('Draft discarded; the saved version stands.') }}>Discard</Button>
           </div>
         )}
         <Tabs<Tab> label="Product views" selected={tab} onSelect={setTab} tabs={[
@@ -111,13 +114,23 @@ export default function ProductPage() {
           {tab === 'inventory' && <ProductInventory result={shown} lines={new Map(operationsOf(data.model, data.recipeId).flatMap((o) => o.inputs).map((i: any) => [i.id, i]))} per={data.product.name} busy={busy} edit={edit} onOpenStep={(key) => { setSelected(key); setTab('made') }} />}
           {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} reload={reload} setError={setError} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} /></>}
           {tab === 'recipe' && <Recipe ex={data.explosion} name={data.product.name} notes={data.product.notes ?? []} />}
-          {tab === 'history' && <Panel><Table head={['Version', 'Saved', `Cost per ${per}`, `kg CO2e per ${per}`, 'What changed']} rows={[...data.versions].reverse().map((v: any) => [
+          {tab === 'history' && <Panel><Table head={['Version', 'Saved', `Cost per ${per}`, `kg CO2e per ${per}`, 'What changed']} rows={[...data.versions].reverse().map((v: any, i: number) => {
+            // The version in force shows today's figure, as the header does (the plant's places, pools and bills as they
+            // stand now); the figure kept when it was saved shows under it when the two differ (doc 17 P1).
+            const now = i === 0 ? { cost: saved.cost, kg: saved.kg } : null
+            const fig = (k: 'cost' | 'kg', unit?: string, dp?: number) => {
+              const v0 = now ? now[k] : v[k]
+              if (v0 == null) return <span key={k} data-testid={k === 'cost' ? 'version-no-cost' : 'version-no-carbon'}>no number</span>
+              const then = now && v[k] != null && Number(v[k]).toFixed(dp ?? 3) !== Number(now[k]).toFixed(dp ?? 3) ? v[k] : null
+              return <span key={k}><Num v={v0} unit={unit} dp={dp ?? 3} />{then != null ? <span style={{ display: 'block', fontSize: 11, color: 'var(--ds-text-2)' }}>at save <Num v={then} unit={unit} dp={dp ?? 3} /></span> : null}</span>
+            }
+            return [
             `v${v.version}`, when(v.savedAt),
             // A figure the version cannot show (saved again later that day, or held back by its checks) is "no number", never 0.
-            v.cost == null ? <span key="c" data-testid="version-no-cost">no number</span> : <Num key="c" v={v.cost} unit="$" dp={4} />,
-            v.kg == null ? <span key="k" data-testid="version-no-carbon">no number</span> : <Num key="k" v={v.kg} dp={3} />,
+            fig('cost', '$', 4),
+            fig('kg'),
             v.said ? <span key="n">{v.note}<br /><span style={{ color: 'var(--ds-text-2)' }}>{v.said}</span></span> : v.note,
-          ])} /></Panel>}
+          ]})} /></Panel>}
         </div>
       </Pad>
     </>

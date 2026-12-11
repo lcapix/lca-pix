@@ -29,6 +29,7 @@ import { keepsLedger } from '@/lib/ledger/settings'
 import { billYears } from '@/lib/activity/bills'
 import { draftFrom } from '@/lib/books/read-invoice'
 import { setUpBooks } from '@/lib/ledger/setup'
+import { syncListAssets } from '@/lib/plant/asset-rows'
 import { FacilityPatch } from '@/lib/ledger/sites'
 import { addHours, addJob, PRODUCTION_HOURS } from '@/lib/costing/jobs'
 import { latestShares, runShares, withExact, workShares } from './shares'
@@ -55,6 +56,7 @@ import { LIBRARY_ITEMS } from './library'
 import type { WorkspaceStore } from './store'
 import type { PlanStatus, Product, ProductVersion, Workspace, WsFile } from './types'
 import { keepOwnName, keepSpelling, waitingNames, confirmName } from '@/lib/items/identities'
+import { pricePurchases, purchaseStatus, withPriceNotes } from '@/lib/items/purchase-prices'
 import { catalogueDataset, decideSuggestion, holdSuggestions, searchCatalogue, suggestionStates } from '@/lib/factors/catalogue'
 import { money } from '@/lib/exact-money'
 import { batchesOf, loadPlaces, withPlant } from '@/lib/plant/places'
@@ -815,6 +817,29 @@ async function insertPrice(conn: Conn, orgId: number, itemId: number, p: DatedVa
     [orgId, itemId, p.value, p.perUnit.slice(0, 20), from, p.validTo ?? null, ...sourceCols(p.source)],
   )
 }
+/**
+ * Doc 14 item 1: a price from the plant's purchases (lib/items/purchase-prices.ts) on the company's one row of the item,
+ * so every product using it takes it. Every price per that unit in force on or after its start is retired as any
+ * replaced price is (ended the day before, or removed when it starts on or after it or was written today): a published
+ * price stays only where no purchase matches. A record from another document (an invoice) that starts later stands, and
+ * this one ends the day before it. The same price already in force is left as it is.
+ */
+export async function putPurchasePrice(conn: Conn, orgId: number, itemId: number, p: DatedValue, file: string): Promise<{ status: 'set' | 'same' | 'kept'; kept?: string }> {
+  const day = today(), from = p.validFrom ?? day
+  const rows = (await q(conn, `SELECT ${PRICE_COLS} FROM item_prices p WHERE p.org_id = ? AND p.item_id = ? AND p.per_unit = ? ORDER BY p.price_id`, [orgId, itemId, p.perUnit]))
+    .filter((r) => !r.vt || r.vt >= from)
+  if (rows.some((r) => valueKey(priceOf(r)) === valueKey(p))) return { status: 'same' }
+  const ours = (r: any) => r.source_kind === 'record' && String(r.source).startsWith(`${file}: `)
+  const later = rows.filter((r) => r.source_kind === 'record' && !ours(r) && r.vf && r.vf > from).sort((a, b) => String(a.vf).localeCompare(String(b.vf)))
+  for (const r of rows.filter((x) => !later.includes(x))) {
+    await retire(conn, { id: Number(r.price_id), key: valueKey(priceOf(r)), createdOn: r.created_on, from: r.vf, to: r.vt }, day,
+      (to) => conn.query(`UPDATE item_prices SET valid_to = ? WHERE org_id = ? AND price_id = ?`, [to, orgId, Number(r.price_id)]),
+      () => conn.query(`DELETE FROM item_prices WHERE org_id = ? AND price_id = ?`, [orgId, Number(r.price_id)]),
+      from)
+  }
+  await insertPrice(conn, orgId, itemId, { ...p, ...(later.length ? { validTo: dayBefore(String(later[0].vf)) } : {}) }, from)
+  return later.length ? { status: 'kept', kept: `${later[0].source_kind} price from ${later[0].source}` } : { status: 'set' }
+}
 async function insertFactor(conn: Conn, orgId: number, itemId: number, item: Item, f: FactorValue, from: string | null, n: number) {
   const [{ c }] = await q(conn, `SELECT count(*) AS c FROM item_factors WHERE org_id = ? AND item_id = ?`, [orgId, itemId])
   const [scope, cat] = scopeOf(item, f)
@@ -1403,6 +1428,13 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
     }
   }
 
+  // Plan item 2: a fixed-asset list confirmed, confirmed again, changed or taken off Records keeps its machines' rows of
+  // `assets` in step (one row a line, updated by its tag, never added twice): lib/plant/asset-rows.ts.
+  const listKey = (f: Workspace['files'][number]) => `${fileState(f)}|${JSON.stringify(f.answers)}`
+  const lists = (w: Workspace) => new Map(w.files.filter((f) => f.result.kind.value === 'asset_list').map((f) => [f.id, listKey(f)]))
+  const listsBefore = lists(before), listsAfter = lists(after)
+  if (listsBefore.size !== listsAfter.size || [...listsAfter].some(([id, k]) => listsBefore.get(id) !== k)) await syncListAssets(conn, orgId, userId, after)
+
   // ITAC is one importer (P2): the first time a confirmed record is in the view, it goes into Books once (facility,
   // meters, the year's utility bills, the recommendations as initiatives); its reading's draft records what it posted.
   if (after.site.itac && after.site.itacFile) {
@@ -1528,6 +1560,32 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
 
   // S6: each shared row changed by this request, written once.
   await flushShared(conn, orgId, meta, day)
+
+  // Doc 14 item 1: a purchases ledger stated (or read again) prices the items it names; items added since (a Library
+  // item, a product's parts) settle the names that waited. Its notes on Records say what was priced and what was not.
+  const grew = Object.keys(after.library).length > Object.keys(before.library).length
+    || after.products.length > before.products.length
+    || after.products.some((p) => p.versions.length !== (before.products.find((x) => x.id === p.id)?.versions.length ?? 0))
+  // Stated as fileState says it, read from what a copy keeps: before is a clone, and a clone of a file whose lines were
+  // not loaded for this request has no lines to count (lib/workspace/files.ts withoutLines). A purchases reading always
+  // has values (purchases: 'yes').
+  const statedBuy = (x: WsFile) => String(x.result.kind.value) === 'purchases' && !x.result.asked.length && x.result.status !== 'held' && Object.keys(x.result.read.values ?? {}).length > 0
+  for (const f of after.files) {
+    if (!statedBuy(f)) continue
+    const was = before.files.find((x) => x.id === f.id)
+    const fresh = !was || !statedBuy(was) || JSON.stringify(was.result) !== JSON.stringify(f.result)
+    if (!fresh && !grew) continue
+    const known = meta.files.get(f.id)
+    if (!known) continue
+    const [d] = await q(conn, `SELECT COALESCE(reading #> '{result,read,lines}', '[]'::jsonb) AS lines, reading #> '{result,read,values}' AS vals, COALESCE(reading #> '{result,read,notes}', '[]'::jsonb) AS notes FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
+    const js = (v: unknown) => (typeof v === 'string' ? JSON.parse(v) : v)
+    const file = { documentId: known.documentId, name: f.name, lines: js(d?.lines) ?? [], values: js(d?.vals) ?? {} }
+    const matched = await pricePurchases(conn as any, orgId, file, (itemId, price, name) => putPurchasePrice(conn, orgId, itemId, price, name), { onlyWaiting: !fresh })
+    if (!fresh && !matched) continue // no name that waited has an item yet: the notes stand
+    const status = await purchaseStatus(conn as any, orgId, file)
+    const notes = withPriceNotes(js(d?.notes) ?? [], status.notes)
+    await conn.query(`UPDATE document_drafts SET reading = jsonb_set(reading, '{result,read,notes}', ?::jsonb) WHERE org_id = ? AND draft_id = ?`, [JSON.stringify(notes), orgId, known.draftId])
+  }
 
   // A file's figure on products that were not built from it (an EPD's factor): kept as where the factor came from.
   for (const f of after.files) {

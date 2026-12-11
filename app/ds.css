@@ -277,6 +277,7 @@
 }
 .ds-callout strong { font-weight: 700; }
 .ds-callout--info { background: var(--ds-info-bg); border-color: var(--ds-info-line); }
+.ds-callout--success { background: var(--ds-success-bg); border-color: var(--ds-green-wash); color: var(--ds-green-ink); }
 .ds-error-card {
   background: var(--ds-error-bg); border: 1px solid var(--ds-error-line); border-radius: 12px;
   padding: 14px 16px; display: flex; gap: 12px; align-items: flex-start; color: var(--ds-text);

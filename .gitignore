@@ -9,6 +9,7 @@
 # testing
 /coverage
 /tests/answers/out/
+/tests/promises/out/
 
 # next.js (any nested checkout's build output too)
 /.next/

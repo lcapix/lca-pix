@@ -130,6 +130,47 @@ describe('siteLedger', () => {
     expect(l.base.said).toMatch(/ Sales of \$2,000\.00 are not a cost\.$/)
   })
 
+  // Doc 14 item 1: the purchases (read only) price part X at $2.50 a kg; A uses 1 kg a piece (10 made), B 0.4 kg (5 made),
+  // so the products use $25.00 + $5.00 = $30.00 of the $40.00 of X bought; Y ($200.00) was bought by the dollar; Materials
+  // holds $300.00, $60.00 of it beyond the purchases.
+  const X = 'buy.csv: X, '
+  const answers: Record<string, any> = {
+    A: { operations: [{ inputs: [{ label: 'X', cost: '2.5', price: { value: '2.5', perUnit: 'kg', source: { kind: 'record', label: `${X}16 kg for $40.00 in 2023, the year's spend / quantity (rows 2, 3)` } } }] }], unallocated: [] },
+    B: { operations: [{ inputs: [{ label: 'X', cost: '1', price: { value: '2.5', perUnit: 'kg', source: { kind: 'record', label: `${X}16 kg for $40.00 in 2023` } } }, { label: 'Z', cost: '7', price: { value: '7', perUnit: 'kg', source: { kind: 'published', label: 'a public price' } } }] }], unallocated: [] },
+  }
+  const item = (name: string, o: Record<string, unknown>) => ({ name, unit: 'kg', quantity: '16', amount: '40.00', lines: 2, rows: [2, 3], accounts: ['5000'], price: '2.5', why: null, standing: { kind: 'priced' as const, item: name }, ...o })
+  const buys = (items: any[]) => [{ file: 'buy.csv', simulated: false, items }]
+  const both = [item('X', {}), item('Y', { unit: null, quantity: null, amount: '200.00', price: null, why: 'its lines give no quantity (bought by the dollar)', standing: { kind: 'dollars' } })]
+
+  it('the parts priced from the purchases leave Materials and land in the products; what is left is named', () => {
+    const l = siteLedger(ws(), books(), bills, flows({ purchases: buys(both) }), (p: any) => answers[p.name])!
+    expect(l.landings.map((x) => [x.label, x.amount])).toEqual([['In the products', '570.00'], ['Unused capacity', '160.00'], ['Materials not in a product', '270.00'], ['Not placed yet', '0.00']])
+    expect([l.tied, l.materials.total, l.materials.inProducts, l.materials.amount]).toEqual([true, '300.00', '30.00', '270.00'])
+    expect(l.materials.parts).toEqual([{ file: 'buy.csv', item: 'X', unit: 'kg', quantity: '16', price: '2.5', bought: '40.00', used: '30.00', left: '10.00', byProduct: [{ product: 'A', used: '25' }, { product: 'B', used: '5' }] }])
+    // B's Z is priced from a public price, not the purchases: no line of the accounts holds it, so it is not followed.
+    expect(l.products.rows.map((r) => [r.product, r.parts, r.total])).toEqual([['A', '25.00', '385.00'], ['B', '5.00', '185.00']])
+    expect(l.materials.left.map((x) => [x.what, x.amount])).toEqual([['X', '10.00'], ['Y', '200.00'], ['The lines placed in the parts beyond the purchases', '60.00']])
+    expect(l.materials.left.map((x) => x.why)).toEqual([
+      'bought $40.00, the products used $30.00 in 2023: the rest is in stock, scrap or a product not made from the records',
+      'bought by the dollar (its lines give no quantity (bought by the dollar)), so no part is priced from it',
+      "the profit and loss's lines placed in the parts come to $300.00 and the purchases for 2023 to $240.00: no purchase line names the rest",
+    ])
+    expect(l.lines.find((x) => x.name === 'Materials')!.landsIn).toBe("the products, as their parts at the purchases' prices; the rest stays in materials")
+  })
+
+  it('a part used beyond what was bought, matched to nothing, keeping another price: each named; no split without a profit and loss', () => {
+    const over = siteLedger(ws(), books(), bills, flows({ purchases: buys([item('X', { amount: '20.00', quantity: '8' })]) }), (p: any) => answers[p.name])!
+    expect([over.materials.parts[0].left, over.materials.left[0].why]).toEqual(['-10.00', 'the products used $30.00 of it in 2023, more than the $20.00 bought: the rest came from stock'])
+    expect([over.materials.amount, over.tied]).toEqual(['270.00', true])
+    for (const [standing, why] of [[{ kind: 'unmatched' }, /^matches no item/], [{ kind: 'several' }, /^matches more than one item/], [{ kind: 'kept', item: 'X', kept: 'typed price from a quote' }, /^X keeps another price \(typed price from a quote\)/]] as const) {
+      const l = siteLedger(ws(), books(), bills, flows({ purchases: buys([item('W', { standing })]) }), (p: any) => answers[p.name])!
+      expect([l.materials.inProducts, l.materials.left[0].what, l.materials.left[0].amount, l.tied]).toEqual(['0.00', 'W', '40.00', true])
+      expect(l.materials.left[0].why).toMatch(why)
+    }
+    const noBooks = siteLedger(ws(), null, bills, flows({ purchases: buys(both) }), (p: any) => answers[p.name])!
+    expect([noBooks.materials.inProducts, noBooks.materials.parts, noBooks.landings[2].label]).toEqual(['0.00', [], 'Materials'])
+  })
+
   it('no figures from the map, or neither a profit and loss nor bills: no ledger', () => {
     expect(siteLedger(ws(), books(), bills, null)).toBeNull()
     expect(siteLedger(ws(), null, null, flows())).toBeNull()

@@ -17,6 +17,7 @@ import { validatePact } from '@/lib/workspace/reports'
 import aeo from '@/lib/workspace/aeo2026-industrial.json'
 import { pullSap } from '@/lib/connectors/sap/pull'
 import { company, query, request, type Company } from './support'
+import { drawingAddsUp } from './as-made'
 import { withBooks } from '@/lib/ledger/books'
 import { addInitiative } from '@/lib/projects/initiatives'
 import { listOriginals } from '@/lib/books/document-store'
@@ -104,6 +105,9 @@ describe('happy path 1: the rover from its parts list and spec records', () => {
     expect(ok(await call(ctx, 'GET', '/library')).suggestions.filter((x: any) => x.dataset && x.status === 'held')).toEqual([])
     const detail = ok(await call(ctx, 'GET', `/products/${id}?asOf=${AS_OF}`))
     const saved: ProductResult = detail.answer.saved
+    // The as-made drawing at its widest real product (R6.14): five made parts branching in, every card adding up.
+    expect(saved.operations.flatMap((o) => o.inputs).filter((i) => i.made).length).toBeGreaterThanOrEqual(5)
+    expect(drawingAddsUp(saved, 'rover')).toBeGreaterThan(5)
     // By hand (research/v2/redesign/answer-sets/r1-factors/rover-hand.py, from the raw files and the migration's AR6
     // rows): 15.352152 kg direct, 15.960772 with the three stand-ins, 5.22844 kg uncounted (motors 3.130, the wheel's
     // unnamed plastic 2.088, nylon 0.0101, a plastic part 0.0004).
@@ -598,6 +602,11 @@ describe('happy path 12 (plan 08 P3): a company on SAP, from its OData entities'
     const built = ok(await call(ctx, 'POST', '/products', { from: 'sap', files: ids })).products
     // Finished materials (made, used in no other BOM) are the products.
     expect(built.map((p: any) => p.name).sort()).toEqual(['Desk Combination', 'Drawer', 'Plastic Laminate', 'Table', 'Table Kit'])
+    // The as-made drawing at its deepest real product (R6.14): made parts inside made parts, every card adding up.
+    const levels = (x: ProductResult): number => 1 + Math.max(0, ...x.operations.flatMap((o) => o.inputs).filter((i) => i.made).map((i) => levels(i.made!)))
+    const deep: Record<string, [number, number]> = {}
+    for (const p of built) { const a = ok(await call(ctx, 'GET', `/products/${p.id}`)).answer.saved as ProductResult; deep[p.name] = [levels(a), drawingAddsUp(a, p.name)] }
+    expect(Math.max(...Object.values(deep).map(([l]) => l)), JSON.stringify(deep)).toBeGreaterThanOrEqual(3)
     // Fault 22 (doc 14, R1): Odoo's demo gives every product a weight of 0.01 kg (a placeholder, carried into SAP's
     // NetWeight), 39 of SAP's 41 materials at 0 or 0.01 kg. No weight is taken from it: the mass check is not done (it
     // no longer fails on a made-up weight), the product says why, and its cost shows: materials only before any rate.

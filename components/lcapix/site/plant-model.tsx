@@ -8,6 +8,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SOURCE_KINDS } from '@/lib/ui/format'
+import { TIER_LABEL } from '@/lib/workspace/tier-layout'
 import Link from 'next/link'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Num, Problem, Table, usd, ws } from '@/components/lcapix/workspace/ws'
@@ -15,7 +16,8 @@ import type { BillCheck, BillRow, MapDriver, MapPlace, PlantModel } from '@/lib/
 
 const KINDS = ['line', 'stage', 'operation', 'task'] as const
 const RANK: Record<string, number> = { site: 0, line: 1, stage: 2, operation: 3, task: 4 }
-const KIND_WORDS: Record<string, string> = { site: 'the site', line: 'line', stage: 'stage', operation: 'operation', task: 'task' }
+// A place's kind is named by the five tiers (doc 17 P6); the stored kinds keep their short names.
+const KIND_WORDS: Record<string, string> = { site: 'the site', line: TIER_LABEL.machine_line, stage: TIER_LABEL.subprocess, operation: TIER_LABEL.operation, task: TIER_LABEL.elemental_task }
 const BASIS_WORDS: Record<string, string> = { hour: 'per hour of a step here', piece: 'per piece through it', batch: 'per run (one production order)', year: 'per year, standing (no step)' }
 const KEY_WORDS: Record<string, string> = { machine_h: 'machine hours', kWh: 'kWh', made: 'units made' }
 const SOURCE_WORDS = Object.fromEntries(SOURCE_KINDS)
@@ -221,7 +223,8 @@ function PlaceEditor({ place, plant, busy, act, onClose, mayShape }: {
         <>
           <div style={{ fontSize: 12, fontWeight: 600, margin: '14px 0 4px' }}>Steps done here</div>
           <Table head={['Product', 'Step', 'Time per one made']} rows={place.steps.map((s) => [
-            <Link key="p" className="ds-link" href={`/w/products/${s.productId}`}>{s.product}</Link>, `${s.seq} ${s.name}`,
+            <Link key="p" className="ds-link" href={`/w/products/${s.productId}`}>{s.product}</Link>,
+            <Link key="s" className="ds-link" data-testid="place-step-link" href={`/w/products/${s.productId}?step=${encodeURIComponent(s.operationId)}`}>{`${s.seq} ${s.name}`}</Link>,
             s.time == null ? <span key="t" style={{ color: 'var(--ds-rust, #a0522d)' }}>not given: the step carries nothing until it has a time</span> : `${Number(s.time).toLocaleString('en-US', { maximumFractionDigits: 6 })} ${s.timeUnit}`,
           ])} />
         </>

@@ -85,7 +85,15 @@ describe("doc 14 item 3: the base plant's own documents through Records", () => 
     // Read only, said on Records (the file's stage and the reading's note), and the books refuse to post it.
     f = await fileOf(ctx, PURCHASES)
     expect(f.stageSaid).toBe("read only: the year's purchases by account and item; the profit and loss counts these dollars, so nothing is posted from it")
-    expect(r.read.notes).toEqual([`Read only: ${HAND.lines} purchase lines in 3 accounts, 12701878.79 in all. Nothing is posted from it: the profit and loss counts these dollars, so posting would count them twice.`])
+    // R6.14 item 1 (pricing): the reading also says what it prices. In an empty company no item has the three parts'
+    // names, so they match nothing (listed, never guessed); the other 19 items were bought by the dollar
+    // (answer-sets/purchases, purchases-hand.out.json).
+    const buy = JSON.parse(readFileSync(path.join(CORPUS, '..', 'research', 'v2', 'redesign', 'answer-sets', 'purchases', 'purchases-hand.out.json'), 'utf8'))
+    expect(r.read.notes).toEqual([
+      `Read only: ${HAND.lines} purchase lines in 3 accounts, 12701878.79 in all. Nothing is posted from it: the profit and loss counts these dollars, so posting would count them twice.`,
+      `Matches no item, so not priced (no item in the Library or on a product has the name): ${buy.priced.map((p: any) => `${p.item} (${p.quantityWords} ${p.unit} for ${p.amountWords}, ${p.lines} lines)`).join('; ')}`,
+      `Bought by the dollar, so no price (no quantity in one unit on their lines): ${buy.dollarOnly.length} items, ${buy.dollarOnlyTotalWords}: ${buy.dollarOnly.map((x: any) => x.item).join('; ')}`,
+    ])
     const post = await call(ctx, 'POST', `/files/${f.id}/post`, {})
     expect(post.status).toBe(400)
     expect(await query(ctx, `SELECT bill_id FROM bills WHERE org_id = ?`, [ctx.orgId])).toEqual([])
