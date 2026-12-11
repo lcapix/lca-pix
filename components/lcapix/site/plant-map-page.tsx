@@ -70,6 +70,9 @@ export function PlantMapPage() {
   const [picked, setPicked] = useState<number | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [place, setPlace] = useState<string | null>(null)
+  // One Cost/Carbon switch for the overview and the tier map: the overview opens on cost, the map alone on carbon.
+  const [chosenMode, setMode] = useState<'cost' | 'carbon' | null>(null)
+  const mode = chosenMode ?? (flow.cost ? 'cost' : 'carbon')
   // ?place=<id> (from a step's panel on a product): open that place once the map is read.
   useEffect(() => { const want = new URLSearchParams(window.location.search).get('place'); if (want) setPlace(want) }, [])
 
@@ -195,11 +198,11 @@ export function PlantMapPage() {
         )}
         {!run && <p className="pm-note">Lines and products appear once proposed.</p>}
       </div>
-      {(flow.cost || flow.carbon) && <Pad><SiteFlow cost={flow.cost} carbon={flow.carbon} onPlace={setPlace} /></Pad>}
+      {(flow.cost || flow.carbon) && <Pad><SiteFlow cost={flow.cost} carbon={flow.carbon} onPlace={setPlace} mode={mode} onMode={setMode} /></Pad>}
       <section className="pm-work" aria-labelledby="plant-map-title">
         <PlantMap drawing={d} proposals={proposals} chosen={(id) => choices[id]?.accept ?? null} decision={decide} proposed={proposed}
           accept={(id) => choose(id, { accept: true })} reject={(id) => choose(id, { accept: false, tier: '' })} onPick={setPicked}
-          plant={data.plant ?? null} onPlace={setPlace} />
+          plant={data.plant ?? null} onPlace={setPlace} mode={mode} onMode={setMode} />
       </section>
       <Pad>
         {data.plant && <PlantModelPanel plant={data.plant} picked={place} onPick={setPlace} mayShape={data.may_shape !== false} onState={(out: MapState) => { setData(out); setError(null) }} />}

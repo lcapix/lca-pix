@@ -4,7 +4,7 @@
 // lines with their work centres, the site's rest of overheads, materials), what goes out on the right. Bands are as
 // wide as what they carry. Click a box for what makes it up; a work centre also opens its place below.
 
-import { useMemo, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { Button, Segmented } from '@/components/lcapix/ds'
 import { Table, usd } from '@/components/lcapix/workspace/ws'
 import type { FlowMode, FlowNode, FlowView } from '@/lib/plant/flow'
@@ -102,9 +102,16 @@ function layout(view: FlowView) {
   return { boxes: [...boxes.values()], frames, paths, H, siteBottom }
 }
 
-export function SiteFlow({ cost, carbon, onPlace }: { cost: FlowView | null; carbon: FlowView | null; onPlace: (placeId: string) => void }) {
-  const [mode, setMode] = useState<FlowMode>(cost ? 'cost' : 'carbon')
+export function SiteFlow({ cost, carbon, onPlace, mode: given, onMode }: {
+  cost: FlowView | null; carbon: FlowView | null; onPlace: (placeId: string) => void
+  /** Cost or carbon, when the page holds one switch for this overview and the tier map; else the overview keeps its own. */
+  mode?: FlowMode; onMode?: (m: FlowMode) => void
+}) {
+  const [own, setOwn] = useState<FlowMode>(cost ? 'cost' : 'carbon')
+  const mode = given ?? own
   const [picked, setPicked] = useState<string | null>(null)
+  // A switch from either view closes the box that was open.
+  useEffect(() => { setPicked(null) }, [mode])
   const view = mode === 'cost' ? cost ?? carbon : carbon ?? cost
   const drawn = useMemo(() => (view ? layout(view) : null), [view])
   if (!view || !drawn) return null
@@ -119,7 +126,7 @@ export function SiteFlow({ cost, carbon, onPlace }: { cost: FlowView | null; car
     <section className="ds-card ds-card-pad" style={{ marginBottom: 16 }} data-testid="site-flow" aria-labelledby="site-flow-title">
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 6 }}>
         <h2 id="site-flow-title" style={{ fontSize: 15, margin: 0 }}>{view.site} in {view.year ?? 'the year'}</h2>
-        {cost && carbon && <Segmented<FlowMode> label="Show" value={mode} onChange={(v) => { setMode(v); setPicked(null) }} options={[{ value: 'cost', label: 'Cost' }, { value: 'carbon', label: 'Carbon' }]} />}
+        {cost && carbon && <Segmented<FlowMode> label="Show" value={mode} onChange={(v) => (onMode ? onMode(v) : setOwn(v))} options={[{ value: 'cost', label: 'Cost' }, { value: 'carbon', label: 'Carbon' }]} />}
         <span style={{ fontSize: 12, color: view.tied ? 'var(--ds-text-2)' : 'var(--ds-warn-ink, #9a5b00)' }} data-testid="site-flow-said">
           {view.tied ? (m === 'cost' ? `${usd(view.total)} in, every dollar to where it went.` : `${tonnes(view.total)}: this site's energy and waste.`) : `Does not add up yet: ${view.off[0]}`}
         </span>

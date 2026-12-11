@@ -226,12 +226,17 @@ export interface PlantMapProps {
   plant?: PlantModel | null
   /** R2: open a place in the editor under the drawing. */
   onPlace?: (placeId: string) => void
+  /** Cost or carbon, when the page holds one switch for the site overview and this map; else the map keeps its own. */
+  mode?: Mode
+  onMode?: (m: Mode) => void
 }
 
-export function PlantMap({ drawing, proposals, chosen, decision, proposed, accept, reject, onPick, plant, onPlace }: PlantMapProps) {
+export function PlantMap({ drawing, proposals, chosen, decision, proposed, accept, reject, onPick, plant, onPlace, mode: given, onMode }: PlantMapProps) {
   const byId = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals])
   const nodes = useMemo(() => nodesOf(drawing, proposals, plant), [drawing, proposals, plant])
-  const [mode, setMode] = useState<Mode>('carbon')
+  const [own, setOwn] = useState<Mode>('carbon')
+  const mode = given ?? own
+  const setMode = (m: Mode) => (onMode ? onMode(m) : setOwn(m))
   const [folded, setFolded] = useState<Set<string>>(new Set())
   const [picked, setPicked] = useState<string | null>(null)
   const [active, setActive] = useState<string>('site')
