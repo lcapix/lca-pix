@@ -50,7 +50,11 @@ type Detail = {
 }
 
 const life = (a: Asset) =>
-  a.method === 'straight_line' ? `straight line, ${a.life_months} months` : `by usage, ${a.total_units ?? '–'} ${a.units_name ?? 'units'}`
+  a.method === 'straight_line'
+    ? `straight line, ${a.life_months} months`
+    : a.method === 'macrs'
+      ? 'tax book only, from its asset list'
+      : `by usage, ${a.total_units ?? '–'} ${a.units_name ?? 'units'}`
 
 export function AssetsPage() {
   const list = useBooksApi<{ assets: Asset[]; reconciliation: Recon[] }>('/api/books/assets')

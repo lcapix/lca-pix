@@ -9,7 +9,6 @@
 import { money, toDb, type Money } from '@/lib/exact-money'
 import { BooksError, fiscalYearMonths, openFiscalYear, postEntry, reverseEntry, type Conn } from './books'
 import { balanceSheet } from './reports'
-import { BOOKS_ONLY } from '@/lib/costing/list-rows'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -182,9 +181,9 @@ export async function previewYearClose(conn: Conn, orgId: number, fiscalYear: nu
   const [depr] = await rowsOf(
     conn,
     `SELECT COUNT(*)::int AS n FROM assets a
-      WHERE a.org_id = ? AND a.status = 'in_service' AND a.placed_in_service <= ?::date AND ${BOOKS_ONLY('a')}
+      WHERE a.org_id = ? AND a.status = 'in_service' AND a.placed_in_service <= ?::date AND a.method <> 'macrs'
         AND NOT EXISTS (
-          SELECT 1 FROM asset_depreciation d WHERE d.org_id = a.org_id AND d.asset_id = a.asset_id AND d.period_end >= ?::date
+          SELECT 1 FROM asset_depreciation d WHERE d.org_id = a.org_id AND d.asset_id = a.asset_id AND d.book = 'book' AND d.period_end >= ?::date
         )`,
     [orgId, ends_on, ends_on],
   )
