@@ -123,4 +123,26 @@ describe('doc 14 item 1: parts priced from the plant purchases, CC0015 from empt
     // The purchases post nothing: no line of the file is placed on Pools (the profit and loss counts these dollars).
     expect(await query(ctx, `SELECT count(*)::int AS n FROM pool_lines WHERE org_id = ? AND document_id = ?`, [ctx.orgId, buyId])).toEqual([{ n: 0 }])
   })
+  it('purchases dropped first, in an empty company: the names wait, and the parts are priced from them once the items are made', { timeout: 300_000 }, async () => {
+    const hand = JSON.parse(readFileSync(ANSWERS, 'utf8'))
+    const ctx = await company('Purchase prices first')
+    await drop(ctx, BUY)
+    const early = await confirm(ctx, BUY)
+    // No item has the parts' names yet: listed as matching nothing, never guessed.
+    expect(early.result.read.notes[1]).toBe(`Matches no item, so not priced (no item in the Library or on a product has the name): ${hand.priced.map((p: any) => `${p.item} (${p.quantityWords} ${p.unit} for ${p.amountWords}, ${p.lines} lines)`).join('; ')}`)
+    // The base plant built after, by clicks (its Library items, then its products): each waiting name is settled by the
+    // item that now has it, and priced from the purchases as if they had come last.
+    const { p1, p2 } = await buildCC0015(ctx)
+    const read = ok(await call(ctx, 'GET', `/files/${(await fileOf(ctx, BUY)).id}`))
+    expect(read.result.read.notes[1]).toMatch(/^Prices from these purchases/)
+    expect(read.result.read.notes.filter((n: string) => /^Matches no item/.test(n))).toEqual([])
+    for (const [pid, n] of [[p1, P1], [p2, P2]] as const) {
+      const saved = ok(await call(ctx, 'GET', `/products/${pid}`)).answer.saved
+      const hp = hand.products.find((x: any) => x.product === n)
+      for (const part of hp.parts) {
+        const i = inputsOf(saved).find((x: any) => x.label === part.item)
+        expect([i.price.value, i.price.source.kind, i.price.source.label, i.cost, i.math.cost], `${n} ${part.item}`).toEqual([part.price, 'record', hand.priced.find((p: any) => p.item === part.item).label, part.cost, part.math])
+      }
+    }
+  })
 })

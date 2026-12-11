@@ -19,6 +19,7 @@
 import Decimal from 'decimal.js'
 import { purchaseLabelPrefix, usd as usdWords, type PurchasedItem } from '@/lib/items/purchase-lines'
 import type { BooksYear } from './books-year'
+import type { ProductResult } from '@/lib/model/types'
 import { productAnswer } from './products'
 import { apportion, REST_KEY_WORDS, type SharesRun } from './shares'
 import type { Workspace } from './types'
@@ -133,9 +134,13 @@ const lineName = (ref: string | null | undefined, name: string) => (ref && key(r
 /**
  * The ledger for the site's year. books: the year's profit and loss as placed (null: the ledger follows the bills);
  * bills: the reconciliation's records and, with no share run, its lines (null: no bills are read, a company with its
- * profit and loss alone, as Odoo's journal); flows: the map's figures for the year.
+ * profit and loss alone, as Odoo's journal); flows: the map's figures for the year; answerOf: a product's saved answer
+ * (the product page's own), for the parts it uses at the purchases' prices.
  */
-export function siteLedger(ws: Workspace, books: BooksYear | null, bills: LedgerBills | null, flows: LedgerFlows | null): Ledger | null {
+export function siteLedger(
+  ws: Workspace, books: BooksYear | null, bills: LedgerBills | null, flows: LedgerFlows | null,
+  answerOf: (p: Workspace['products'][number]) => Pick<ProductResult, 'operations' | 'unallocated'> = (p) => productAnswer(p).saved,
+): Ledger | null {
   if (!flows || (!books && !bills)) return null
   const year = books?.year ?? ws.site.year ?? flows.year
   if (year == null) return null
@@ -261,7 +266,7 @@ export function siteLedger(ws: Workspace, books: BooksYear | null, bills: Ledger
     const units = sum(made.filter((m) => key(m.name) === key(p.name)).map((m) => D(m.quantity)))
     if (units.isZero()) continue
     let res
-    try { res = productAnswer(p).saved } catch { continue }
+    try { res = answerOf(p) } catch { continue }
     for (const i of [...res.operations.flatMap((o) => o.inputs), ...res.unallocated]) {
       if (i.cost == null || i.price?.source.kind !== 'record') continue
       const u = uses.find((x) => i.price!.source.label.startsWith(purchaseLabelPrefix(x.file, x.it.name)))

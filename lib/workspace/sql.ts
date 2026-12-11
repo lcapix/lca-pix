@@ -1549,17 +1549,22 @@ export async function persistWorkspace(conn: Conn, orgId: number, userId: number
   const grew = Object.keys(after.library).length > Object.keys(before.library).length
     || after.products.length > before.products.length
     || after.products.some((p) => p.versions.length !== (before.products.find((x) => x.id === p.id)?.versions.length ?? 0))
+  // Stated as fileState says it, read from what a copy keeps: before is a clone, and a clone of a file whose lines were
+  // not loaded for this request has no lines to count (lib/workspace/files.ts withoutLines). A purchases reading always
+  // has values (purchases: 'yes').
+  const statedBuy = (x: WsFile) => String(x.result.kind.value) === 'purchases' && !x.result.asked.length && x.result.status !== 'held' && Object.keys(x.result.read.values ?? {}).length > 0
   for (const f of after.files) {
-    if (String(f.result.kind.value) !== 'purchases' || fileState(f) !== 'stated') continue
+    if (!statedBuy(f)) continue
     const was = before.files.find((x) => x.id === f.id)
-    const fresh = !was || fileState(was) !== 'stated' || JSON.stringify(was.result) !== JSON.stringify(f.result)
+    const fresh = !was || !statedBuy(was) || JSON.stringify(was.result) !== JSON.stringify(f.result)
     if (!fresh && !grew) continue
     const known = meta.files.get(f.id)
     if (!known) continue
     const [d] = await q(conn, `SELECT COALESCE(reading #> '{result,read,lines}', '[]'::jsonb) AS lines, reading #> '{result,read,values}' AS vals, COALESCE(reading #> '{result,read,notes}', '[]'::jsonb) AS notes FROM document_drafts WHERE org_id = ? AND draft_id = ?`, [orgId, known.draftId])
     const js = (v: unknown) => (typeof v === 'string' ? JSON.parse(v) : v)
     const file = { documentId: known.documentId, name: f.name, lines: js(d?.lines) ?? [], values: js(d?.vals) ?? {} }
-    await pricePurchases(conn as any, orgId, file, (itemId, price, name) => putPurchasePrice(conn, orgId, itemId, price, name), { onlyWaiting: !fresh })
+    const matched = await pricePurchases(conn as any, orgId, file, (itemId, price, name) => putPurchasePrice(conn, orgId, itemId, price, name), { onlyWaiting: !fresh })
+    if (!fresh && !matched) continue // no name that waited has an item yet: the notes stand
     const status = await purchaseStatus(conn as any, orgId, file)
     const notes = withPriceNotes(js(d?.notes) ?? [], status.notes)
     await conn.query(`UPDATE document_drafts SET reading = jsonb_set(reading, '{result,read,notes}', ?::jsonb) WHERE org_id = ? AND draft_id = ?`, [JSON.stringify(notes), orgId, known.draftId])

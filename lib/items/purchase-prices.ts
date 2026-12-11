@@ -47,10 +47,12 @@ const nameOf = (file: PurchasesFile, it: PurchasedItem) =>
  * name is (an invoice line's text: the same name, once case and spaces are normalised, as a Library name, a formula's or
  * an invoice's; a name a person matched before stands); the match is kept as a name of the item, with this document and
  * its rows. A matched item takes the price (put). onlyWaiting: only the names no item matched before (items were added
- * since), so a price a person set after the purchases were confirmed stands until they are confirmed again.
+ * since), so a price a person set after the purchases were confirmed stands until they are confirmed again. Returns how
+ * many items it matched (and so priced or kept).
  */
-export async function pricePurchases(conn: Conn, orgId: number, file: PurchasesFile, put: PutPrice, opts: { onlyWaiting?: boolean } = {}): Promise<void> {
+export async function pricePurchases(conn: Conn, orgId: number, file: PurchasesFile, put: PutPrice, opts: { onlyWaiting?: boolean } = {}): Promise<number> {
   const year = purchaseYear(file.values)
+  let matched = 0
   for (const it of purchasedItems(file.lines)) {
     if (it.price == null) continue
     const name = nameOf(file, it)
@@ -59,8 +61,9 @@ export async function pricePurchases(conn: Conn, orgId: number, file: PurchasesF
       if (!w) continue
     }
     const itemId = await itemForName(conn, orgId, name)
-    if (itemId != null) await put(itemId, purchasePrice(file.name, it, year), file.name)
+    if (itemId != null) { matched++; await put(itemId, purchasePrice(file.name, it, year), file.name) }
   }
+  return matched
 }
 
 /**
