@@ -21,9 +21,15 @@
 
 import { money, toDb, type Money } from '@/lib/exact-money'
 
-export const MACRS_HALF_YEAR: Readonly<Record<'5-year' | '7-year', readonly string[]>> = {
+/** Table A-1's GDS classes (200% declining balance for 3 to 10 years, 150% for 15 and 20), half-year convention. */
+export type MacrsClass = '3-year' | '5-year' | '7-year' | '10-year' | '15-year' | '20-year'
+export const MACRS_HALF_YEAR: Readonly<Record<MacrsClass, readonly string[]>> = {
+  '3-year': ['33.33', '44.45', '14.81', '7.41'],
   '5-year': ['20.00', '32.00', '19.20', '11.52', '11.52', '5.76'],
   '7-year': ['14.29', '24.49', '17.49', '12.49', '8.93', '8.92', '8.93', '4.46'],
+  '10-year': ['10.00', '18.00', '14.40', '11.52', '9.22', '7.37', '6.55', '6.55', '6.56', '6.55', '3.28'],
+  '15-year': ['5.00', '9.50', '8.55', '7.70', '6.93', '6.23', '5.90', '5.90', '5.91', '5.90', '5.91', '5.90', '5.91', '5.90', '5.91', '2.95'],
+  '20-year': ['3.750', '7.219', '6.677', '6.177', '5.713', '5.285', '4.888', '4.522', '4.462', '4.461', '4.462', '4.461', '4.462', '4.461', '4.462', '4.461', '4.462', '4.461', '4.462', '4.461', '2.231'],
 }
 export const MACRS_SOURCE = 'IRS Publication 946 (2025), Table A-1 percentages as its worked examples give them'
 
@@ -94,7 +100,7 @@ export function byUsage(a: { cost: string; salvage: string; total_units: string 
 }
 
 /** The tax book by Table A-1: one row per tax year from the year placed in service; the last takes what rounding left. */
-export function macrs(basis: string, klass: '5-year' | '7-year', firstTaxYear: number): Array<{ tax_year: number; percent: string; amount: string }> {
+export function macrs(basis: string, klass: MacrsClass, firstTaxYear: number): Array<{ tax_year: number; percent: string; amount: string }> {
   const b = money(basis)!
   const rates = MACRS_HALF_YEAR[klass]
   let given = zero()

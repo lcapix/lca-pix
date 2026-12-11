@@ -21,8 +21,8 @@ import { z } from 'zod'
 import { money, toDb, type Money } from '@/lib/exact-money'
 import { BooksError, postEntry, type Conn, type LineInput } from '@/lib/ledger/books'
 import { booksSettings } from '@/lib/ledger/settings'
-import { byUsage, machineHourRate, MACRS_SOURCE, macrs, midQuarterApplies, straightLine, type Month } from './depreciation'
-import { BOOKS_ONLY, LIST_TAG } from './list-rows'
+import { byUsage, machineHourRate, MACRS_SOURCE, macrs, midQuarterApplies, straightLine, type MacrsClass, type Month } from './depreciation'
+import { LIST_TAG } from './list-rows'
 
 const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => {
   const [rows] = await conn.query(sql, params)
@@ -207,12 +207,13 @@ interface AssetRow {
   placed_in_service: string
   cost: string
   salvage: string
-  method: 'straight_line' | 'units'
+  /** 'macrs': a machine from an asset list, the tax book only (no book life, nothing posted; migrate-293). */
+  method: 'straight_line' | 'units' | 'macrs'
   life_months: number | null
   total_units: string | null
   units_name: string | null
   practical_hours_per_year: string | null
-  macrs_class: '5-year' | '7-year' | null
+  macrs_class: MacrsClass | null
   status: 'in_service' | 'disposed'
   disposed_on: string | null
   disposal_proceeds: string | null
@@ -293,7 +294,7 @@ async function postedOf(conn: Conn, orgId: number, assetIds: number[]) {
   const rows = await rowsOf(
     conn,
     `SELECT asset_id, period_start::text AS period_start, period_end::text AS period_end, amount, units, usage_id, entry_id FROM asset_depreciation
-      WHERE org_id = ? AND asset_id = ANY(?::integer[]) ORDER BY asset_id, period_start`,
+      WHERE org_id = ? AND asset_id = ANY(?::integer[]) AND book = 'book' ORDER BY asset_id, period_start`,
     [orgId, assetIds],
   )
   return rows.map((r) => ({ asset_id: Number(r.asset_id), period_start: String(r.period_start), period_end: String(r.period_end), amount: String(r.amount), units: s(r.units), usage_id: n(r.usage_id), entry_id: n(r.entry_id) }))
@@ -318,8 +319,9 @@ export async function listAssets(conn: Conn, orgId: number, asOf?: string | null
           : null,
     }
   })
-  // The ledger, account by account, at the day: assets in service then, and what was posted for them.
-  const held = list.filter((a) => a.placed_in_service <= day && (a.disposed_on === null || a.disposed_on > day))
+  // The ledger, account by account, at the day: assets in service then, and what was posted for them. A machine from an
+  // asset list keeps the tax book only and posts nothing, so it is not set against the ledger.
+  const held = list.filter((a) => a.method !== 'macrs' && a.placed_in_service <= day && (a.disposed_on === null || a.disposed_on > day))
   const accountIds = [...new Set(held.flatMap((a) => [a.cost_account_id, a.accumulated_account_id]))]
   const ledger = accountIds.length
     ? await rowsOf(
@@ -395,7 +397,7 @@ export async function assetDetail(conn: Conn, orgId: number, assetId: number) {
     const yearEnd = new Date(Date.UTC(firstYear + 1, startMonth - 1, 0)).toISOString().slice(0, 10)
     const sameYear = await rowsOf(
       conn,
-      `SELECT placed_in_service::text AS placed_in_service, cost FROM assets a WHERE org_id = ? AND macrs_class IS NOT NULL AND placed_in_service BETWEEN ?::date AND ?::date AND ${BOOKS_ONLY('a')}`,
+      `SELECT placed_in_service::text AS placed_in_service, cost FROM assets a WHERE org_id = ? AND macrs_class IS NOT NULL AND placed_in_service BETWEEN ?::date AND ?::date`,
       [orgId, yearStart, yearEnd],
     )
     const midQuarter = midQuarterApplies(sameYear.map((r) => ({ placed_in_service: String(r.placed_in_service), basis: String(r.cost) })), yearEnd)
@@ -420,6 +422,7 @@ export const UsageBody = z.object({ period_start: date, period_end: date, units:
 export async function addUsage(conn: Conn, orgId: number, assetId: number, b: z.infer<typeof UsageBody>): Promise<number | null> {
   const [a] = await assetRows(conn, orgId, assetId)
   if (!a) return null
+  if (a.method === 'macrs') throw new BooksError('This machine is kept from its asset list (the tax book only): it takes no usage.')
   if (a.method !== 'units') throw new BooksError('This asset is depreciated on a straight line: it takes no usage.')
   if (b.period_end < b.period_start) throw new BooksError('The span ends before it starts.')
   if (b.period_start < a.placed_in_service) throw new BooksError('Usage starts on or after the asset is placed in service.')
@@ -444,9 +447,8 @@ interface Due {
 
 /** What is due for each asset in service up to `through` and not yet posted; and what waits for usage. */
 async function dueThrough(conn: Conn, orgId: number, through: string, only?: AssetRow[]) {
-  // Plan item 2: a row an asset list made is run only where the books are kept in LCAPIX (its depreciation is in their P&L).
-  const posted0 = new Set((await rowsOf(conn, `SELECT a.asset_id FROM assets a WHERE a.org_id = ? AND NOT ${BOOKS_ONLY('a')}`, [orgId])).map((r) => Number(r.asset_id)))
-  const assets = only ?? (await assetRows(conn, orgId, undefined, true)).filter((a) => a.status === 'in_service' && a.placed_in_service <= through && !posted0.has(a.asset_id))
+  // A machine from an asset list keeps the tax book only (method 'macrs', migrate-293): nothing of it is posted.
+  const assets = only ?? (await assetRows(conn, orgId, undefined, true)).filter((a) => a.status === 'in_service' && a.placed_in_service <= through && a.method !== 'macrs')
   const posted = await postedOf(conn, orgId, assets.map((a) => a.asset_id))
   const due: Due[] = []
   const waiting: Array<{ asset_id: number; asset_name: string; reason: string }> = []
@@ -522,7 +524,7 @@ export async function listDepreciation(conn: Conn, orgId: number) {
   const rows = await rowsOf(
     conn,
     `SELECT d.period_end::text AS period_end, d.entry_id, COUNT(*)::int AS assets, SUM(d.amount) AS total FROM asset_depreciation d
-      WHERE d.org_id = ? GROUP BY d.period_end, d.entry_id ORDER BY d.period_end DESC LIMIT 500`,
+      WHERE d.org_id = ? AND d.book = 'book' GROUP BY d.period_end, d.entry_id ORDER BY d.period_end DESC LIMIT 500`,
     [orgId],
   )
   return rows.map((r) => ({ period_end: String(r.period_end), entry_id: n(r.entry_id), assets: Number(r.assets), total: toDb(money(String(r.total)), 2)! }))
@@ -544,6 +546,7 @@ export async function disposeAsset(conn: Conn, orgId: number, assetId: number, b
   const [a] = await assetRows(conn, orgId, assetId, true)
   if (!a) return null
   if (a.status === 'disposed') throw new BooksError('This asset is already disposed of.')
+  if (a.method === 'macrs') throw new BooksError('This machine is kept from its asset list (the tax book only): take it off the list and confirm the list again.')
   if (b.disposed_on < a.placed_in_service) throw new BooksError('An asset is disposed of on or after it is placed in service.')
   const proceeds = amount(b.proceeds, 'proceeds')
   if (proceeds.greaterThan(0) && b.proceeds_account_id == null) throw new BooksError('Name the account the proceeds went to (cash at bank, a receivable).')
