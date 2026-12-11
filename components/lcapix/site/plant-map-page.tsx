@@ -15,6 +15,9 @@ import type { PlantModel } from '@/lib/plant/map'
 import type { WasteStream } from '@/lib/plant/waste'
 import { KIND_WORDS, PlantMap, printedAt } from './plant-map'
 import { PlantModelPanel } from './plant-model'
+import { SiteFlow } from './site-flow'
+import { siteFlow } from '@/lib/plant/flow'
+import type { Ledger } from '@/lib/workspace/ledger'
 
 interface MapState {
   question: string
@@ -57,6 +60,11 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US'
 
 export function PlantMapPage() {
   const { data, setData, error, setError, reload } = useWs<MapState>('/plant-map')
+  // The overview reads the Site ledger (every dollar's line) beside the map's own model; it reloads when the map changes.
+  const site = useWs<{ ledger?: Ledger | null }>('/site')
+  const flow = useMemo(() => siteFlow(site.data?.ledger ?? null, data?.plant ?? null, data?.drawing ?? null), [site.data, data])
+  const reloadSite = site.reload
+  useEffect(() => { reloadSite() }, [data?.plant, reloadSite])
   const [busy, setBusy] = useState<'ask' | 'save' | null>(null)
   const [choices, setChoices] = useState<Record<number, Choice>>({})
   const [picked, setPicked] = useState<number | null>(null)
@@ -187,6 +195,7 @@ export function PlantMapPage() {
         )}
         {!run && <p className="pm-note">Lines and products appear once proposed.</p>}
       </div>
+      {(flow.cost || flow.carbon) && <Pad><SiteFlow cost={flow.cost} carbon={flow.carbon} onPlace={setPlace} /></Pad>}
       <section className="pm-work" aria-labelledby="plant-map-title">
         <PlantMap drawing={d} proposals={proposals} chosen={(id) => choices[id]?.accept ?? null} decision={decide} proposed={proposed}
           accept={(id) => choose(id, { accept: true })} reject={(id) => choose(id, { accept: false, tier: '' })} onPick={setPicked}
@@ -194,7 +203,7 @@ export function PlantMapPage() {
       </section>
       <Pad>
         {data.plant && <PlantModelPanel plant={data.plant} picked={place} onPick={setPlace} mayShape={data.may_shape !== false} onState={(out: MapState) => { setData(out); setError(null) }} />}
-        <EnergyFlow drawing={d} plant={data.plant ?? null} />
+        {!flow.cost && !flow.carbon && <EnergyFlow drawing={d} plant={data.plant ?? null} />}
         <WasteStreams mayShape={data.may_shape !== false} onState={(out) => { setData(out); setError(null) }} />
 
         {run && (

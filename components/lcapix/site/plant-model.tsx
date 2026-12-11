@@ -104,7 +104,7 @@ export function PlantModelPanel({ plant, picked, onPick, onState, mayShape = tru
                       <span style={{ fontSize: 11, color: 'var(--ds-text-3)' }}>{KIND_WORDS[p.kind]}{p.retired ? ', retired' : ''}</span>
                       <span style={{ display: 'block', fontSize: 11, color: 'var(--ds-text-2)' }}>
                         {[p.drivers.length ? `${p.drivers.length} ${p.drivers.length === 1 ? 'driver' : 'drivers'}` : 'no drivers', p.steps.length ? `${p.steps.length} ${p.steps.length === 1 ? 'step' : 'steps'}` : null, p.made.length ? `${p.made.length} made here` : null,
-                          t.cost != null ? `${usd(t.cost)}, ${Number(t.kg ?? 0).toLocaleString('en-US', { maximumFractionDigits: 1 })} kg in the year` : null].filter(Boolean).join(' · ')}
+                          t.cost != null ? `${usd(t.cost)}, ${p.figures.some((f) => !f.rate && Number(f.kg ?? 0) > 0) ? `${Number(t.kg ?? 0).toLocaleString('en-US', { maximumFractionDigits: 1 })} kg in the year` : 'no energy measured'}` : null].filter(Boolean).join(' · ')}
                       </span>
                     </button>
                   </li>

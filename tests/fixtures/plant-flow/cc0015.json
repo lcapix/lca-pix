@@ -1,0 +1,1044 @@
+{
+ "_note": "What GET /api/w/site (ledger) and GET /api/w/plant-map (plant, drawing) answered for the base plant CC0015 built by routes, its cuts in the plan and its waste placed (tests/promises/snapshot.mjs, 2026-12-11). Its files are SIMULATED (doc 14 D1, tagged).",
+ "ledger": {
+  "year": 2023,
+  "base": {
+   "from": "accounts",
+   "amount": "26135881.93",
+   "files": [
+    "CC0015-profit-and-loss-simulated.xlsx"
+   ],
+   "simulated": true,
+   "sales": "38000000.00",
+   "outside": "63430.70",
+   "said": "From CC0015-profit-and-loss-simulated.xlsx (simulated): every cost line of 2023 less $63,430.70 placed outside making (Advertising). Sales of $38,000,000.00 are not a cost."
+  },
+  "headline": "Where the $26,135,881.93 it cost to make things in 2023 went",
+  "landings": [
+   {
+    "key": "products",
+    "label": "In the products",
+    "amount": "9107173.71",
+    "share": "34.8"
+   },
+   {
+    "key": "unused",
+    "label": "Unused capacity",
+    "amount": "4326829.43",
+    "share": "16.6"
+   },
+   {
+    "key": "materials",
+    "label": "Materials",
+    "amount": "12701878.79",
+    "share": "48.6"
+   },
+   {
+    "key": "notPlaced",
+    "label": "Not placed yet",
+    "amount": "0.00",
+    "share": "0.0"
+   }
+  ],
+  "tied": true,
+  "said": "Every dollar has a line, and the lines add up to the cent.",
+  "products": {
+   "amount": "9107173.71",
+   "rows": [
+    {
+     "product": "Aerospace filtration, product 1",
+     "part": false,
+     "units": "45600",
+     "unit": "pieces",
+     "places": [
+      {
+       "place": "Machining",
+       "hours": "9120",
+       "amount": "728197.81"
+      },
+      {
+       "place": "Assembly and test",
+       "hours": "15200",
+       "amount": "686157.31"
+      }
+     ],
+     "carried": "28775.24",
+     "share": "3110456.50",
+     "parts": "0.00",
+     "total": "4553586.86",
+     "perUnit": "99.859361"
+    },
+    {
+     "product": "Aerospace filtration, product 2",
+     "part": false,
+     "units": "30400",
+     "unit": "pieces",
+     "places": [
+      {
+       "place": "Machining",
+       "hours": "9120",
+       "amount": "728197.81"
+      },
+      {
+       "place": "Assembly and test",
+       "hours": "15200",
+       "amount": "686157.30"
+      }
+     ],
+     "carried": "28775.24",
+     "share": "3110456.50",
+     "parts": "0.00",
+     "total": "4553586.85",
+     "perUnit": "149.789041"
+    }
+   ],
+   "typedRates": null
+  },
+  "unused": {
+   "amount": "4326829.43",
+   "places": [
+    {
+     "place": "Machining",
+     "pool": "3648734.13",
+     "hours": "45697",
+     "usedHours": "18240",
+     "usedShare": "39.9",
+     "amount": "2192338.51"
+    },
+    {
+     "place": "Assembly and test",
+     "pool": "3506805.53",
+     "hours": "77684",
+     "usedHours": "30400",
+     "usedShare": "39.1",
+     "amount": "2134490.92"
+    }
+   ]
+  },
+  "insight": "Unused capacity is $4,326,829.43, 16.6% of what making cost in 2023. Machining used 18,240 of its 45,697 practical hours (39.9%) and Assembly and test used 30,400 of its 77,684 practical hours (39.1%). No product is charged for the hours left over: more work through those places, or fewer hours paid for there, is where that money is.",
+  "materials": {
+   "amount": "12701878.79",
+   "total": "12701878.79",
+   "inProducts": "0.00",
+   "lines": [
+    {
+     "file": "CC0015-profit-and-loss-simulated.xlsx",
+     "name": "5000 Materials, parts, containers and supplies",
+     "amount": "10390014.11"
+    },
+    {
+     "file": "CC0015-profit-and-loss-simulated.xlsx",
+     "name": "5010 Goods bought for resale",
+     "amount": "781021.40"
+    },
+    {
+     "file": "CC0015-profit-and-loss-simulated.xlsx",
+     "name": "5020 Contract work done by others",
+     "amount": "1530843.28"
+    }
+   ],
+   "parts": [],
+   "left": [],
+   "said": "Placed in the parts on the Plant map. A product prices its parts from the Library, so these dollars are not in a product's cost. Drop the year's purchases on Records to price the parts from them."
+  },
+  "notPlaced": {
+   "amount": "0.00",
+   "lines": []
+  },
+  "lines": [
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "4000",
+    "name": "Sales",
+    "amount": "38000000.00",
+    "goesTo": "sales",
+    "landsIn": "not a cost",
+    "inMaking": false,
+    "group": "sales",
+    "placed": null,
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "5000",
+    "name": "Materials, parts, containers and supplies",
+    "amount": "10390014.11",
+    "goesTo": "the parts",
+    "landsIn": "materials",
+    "inMaking": true,
+    "group": "materials",
+    "placed": "parts",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "5010",
+    "name": "Goods bought for resale",
+    "amount": "781021.40",
+    "goesTo": "the parts",
+    "landsIn": "materials",
+    "inMaking": true,
+    "group": "materials",
+    "placed": "parts",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "5020",
+    "name": "Contract work done by others",
+    "amount": "1530843.28",
+    "goesTo": "the parts",
+    "landsIn": "materials",
+    "inMaking": true,
+    "group": "materials",
+    "placed": "parts",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "5100",
+    "name": "Electricity",
+    "amount": "142940.17",
+    "goesTo": "the bills",
+    "landsIn": "the products: what the steps carry, the rest shared with the site's rest",
+    "inMaking": true,
+    "group": "energy",
+    "placed": "bills",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "5110",
+    "name": "Natural gas",
+    "amount": "102130.00",
+    "goesTo": "the bills",
+    "landsIn": "the products: what the steps carry, the rest shared with the site's rest",
+    "inMaking": true,
+    "group": "energy",
+    "placed": "bills",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6000",
+    "name": "Wages, production workers",
+    "amount": "4656889.62",
+    "goesTo": "CC0015-payroll-simulated.xlsx",
+    "landsIn": "split by its lines there (listed below)",
+    "inMaking": true,
+    "group": "people",
+    "placed": "file",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6010",
+    "name": "Salaries, other staff",
+    "amount": "2309566.61",
+    "goesTo": "CC0015-payroll-simulated.xlsx",
+    "landsIn": "split by its lines there (listed below)",
+    "inMaking": true,
+    "group": "people",
+    "placed": "file",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6020",
+    "name": "Employee benefits and payroll taxes",
+    "amount": "1427131.51",
+    "goesTo": "CC0015-payroll-simulated.xlsx",
+    "landsIn": "split by its lines there (listed below)",
+    "inMaking": true,
+    "group": "people",
+    "placed": "file",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6030",
+    "name": "Temporary staff",
+    "amount": "224667.74",
+    "goesTo": "the site's rest",
+    "landsIn": "the products, shared by machine hours",
+    "inMaking": true,
+    "group": "overhead",
+    "placed": "rest",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6100",
+    "name": "Rent, buildings and equipment",
+    "amount": "683146.99",
+    "goesTo": "the site's rest",
+    "landsIn": "the products, shared by machine hours",
+    "inMaking": true,
+    "group": "overhead",
+    "placed": "rest",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6110",
+    "name": "Repairs, machinery",
+    "amount": "451780.93",
+    "goesTo": "Machining's pool",
+    "landsIn": "the products and unused capacity (39.9% of its hours used)",
+    "inMaking": true,
+    "group": "overhead",
+    "placed": "place",
+    "placeId": "3"
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6120",
+    "name": "Repairs, buildings",
+    "amount": "141225.72",
+    "goesTo": "the site's rest",
+    "landsIn": "the products, shared by machine hours",
+    "inMaking": true,
+    "group": "overhead",
+    "placed": "rest",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6130",
+    "name": "Refuse removal",
+    "amount": "109370.14",
+    "goesTo": "the site's rest",
+    "landsIn": "the products, shared by machine hours",
+    "inMaking": true,
+    "group": "overhead",
+    "placed": "rest",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6140",
+    "name": "Computer hardware and other equipment",
+    "amount": "41169.10",
+    "goesTo": "the site's rest",
+    "landsIn": "the products, shared by machine hours",
+    "inMaking": true,
+    "group": "overhead",
+    "placed": "rest",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6150",
+    "name": "Data processing and software",
+    "amount": "76388.61",
+    "goesTo": "the site's rest",
+    "landsIn": "the products, shared by machine hours",
+    "inMaking": true,
+    "group": "overhead",
+    "placed": "rest",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6160",
+    "name": "Advertising",
+    "amount": "63430.70",
+    "goesTo": "outside making",
+    "landsIn": "not a cost of making",
+    "inMaking": false,
+    "group": "outside",
+    "placed": "outside",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6170",
+    "name": "Professional and technical services",
+    "amount": "208525.50",
+    "goesTo": "the site's rest",
+    "landsIn": "the products, shared by machine hours",
+    "inMaking": true,
+    "group": "overhead",
+    "placed": "rest",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6180",
+    "name": "Taxes and licences",
+    "amount": "270180.75",
+    "goesTo": "the site's rest",
+    "landsIn": "the products, shared by machine hours",
+    "inMaking": true,
+    "group": "overhead",
+    "placed": "rest",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6190",
+    "name": "Other expenses",
+    "amount": "1496019.87",
+    "goesTo": "the site's rest",
+    "landsIn": "the products, shared by machine hours",
+    "inMaking": true,
+    "group": "overhead",
+    "placed": "rest",
+    "placeId": null
+   },
+   {
+    "file": "CC0015-profit-and-loss-simulated.xlsx",
+    "ref": "6200",
+    "name": "Depreciation",
+    "amount": "1092869.88",
+    "goesTo": "Machining's pool",
+    "landsIn": "the products and unused capacity (39.9% of its hours used)",
+    "inMaking": true,
+    "group": "overhead",
+    "placed": "place",
+    "placeId": "3"
+   },
+   {
+    "file": "CC0015-payroll-simulated.xlsx",
+    "ref": "Machining",
+    "name": "Machining",
+    "amount": "2104083.32",
+    "goesTo": "Machining's pool",
+    "landsIn": "the products and unused capacity (39.9% of its hours used)",
+    "inMaking": false,
+    "group": "people",
+    "placed": "place",
+    "placeId": "3"
+   },
+   {
+    "file": "CC0015-payroll-simulated.xlsx",
+    "ref": "Assembly and test",
+    "name": "Assembly and test",
+    "amount": "3506805.53",
+    "goesTo": "Assembly and test's pool",
+    "landsIn": "the products and unused capacity (39.1% of its hours used)",
+    "inMaking": false,
+    "group": "people",
+    "placed": "place",
+    "placeId": "4"
+   },
+   {
+    "file": "CC0015-payroll-simulated.xlsx",
+    "ref": "Salaried staff",
+    "name": "Salaried staff",
+    "amount": "2782698.89",
+    "goesTo": "the site's rest",
+    "landsIn": "the products, shared by machine hours",
+    "inMaking": false,
+    "group": "people",
+    "placed": "rest",
+    "placeId": null
+   }
+  ],
+  "pots": [
+   {
+    "pot": "Machining's pool",
+    "in": "3648734.13",
+    "products": "1456395.62",
+    "unused": "2192338.51",
+    "notPlaced": "0.00",
+    "how": "18,240 of 45,697 practical hours used, at $79.84625096/h (its pool over its practical hours)"
+   },
+   {
+    "pot": "Assembly and test's pool",
+    "in": "3506805.53",
+    "products": "1372314.61",
+    "unused": "2134490.92",
+    "notPlaced": "0.00",
+    "how": "30,400 of 77,684 practical hours used, at $45.14192794/h (its pool over its practical hours)"
+   },
+   {
+    "pot": "The bills: what the steps carry",
+    "in": "57550.48",
+    "products": "57550.48",
+    "unused": "0.00",
+    "notPlaced": "0.00",
+    "how": "each step's energy at its place on the Plant map, at the Library's price"
+   },
+   {
+    "pot": "The site's rest",
+    "in": "6220913.00",
+    "products": "6220913.00",
+    "unused": "0.00",
+    "notPlaced": "0.00",
+    "how": "the bills the steps do not carry ($187,519.69) and the spend placed there ($6,033,393.31), shared by machine hours"
+   }
+  ]
+ },
+ "plant": {
+  "site": {
+   "name": "ITAC CC0015",
+   "region": "SRVC",
+   "grid": {
+    "region": "SRVC",
+    "kgPerKwh": "0.26900431580561",
+    "source": "EPA eGRID2023 (January 2025), subregion total output emission rates, from EPA GHG Emission Factors Hub, last modified January 15, 2025, Table 6: SERC Virginia/Carolina (SRVC), AR6: the site's grid"
+   }
+  },
+  "year": 2023,
+  "places": [
+   {
+    "id": "1",
+    "name": "ITAC CC0015",
+    "kind": "site",
+    "parentId": null,
+    "depth": 0,
+    "path": [],
+    "retired": false,
+    "drivers": [
+     {
+      "id": "d4",
+      "basis": "year",
+      "label": "Lighting",
+      "item": {
+       "id": "electricity",
+       "name": "Electricity"
+      },
+      "quantity": "201887",
+      "unit": "kWh",
+      "amount": null,
+      "currency": null,
+      "source": {
+       "label": "SIMULATED: CC0015 FY2023 kWh x MECS 2018 NAICS 332 lighting 13/124",
+       "kind": "simulated"
+      }
+     },
+     {
+      "id": "d5",
+      "basis": "year",
+      "label": "Space heating",
+      "item": {
+       "id": "natural-gas",
+       "name": "Natural gas"
+      },
+      "quantity": "2081.75",
+      "unit": "MMBtu",
+      "amount": null,
+      "currency": null,
+      "source": {
+       "label": "SIMULATED: CC0015 FY2023 MMBtu x MECS 2018 NAICS 332 HVAC 31/124",
+       "kind": "simulated"
+      }
+     }
+    ],
+    "steps": [],
+    "made": [],
+    "figures": [
+     {
+      "label": "Lighting",
+      "item": "Electricity",
+      "unit": "kWh",
+      "quantity": "201887",
+      "cost": "14677.18",
+      "kg": "54308.474",
+      "standing": true,
+      "notCounted": [],
+      "by": []
+     },
+     {
+      "label": "Space heating",
+      "item": "Natural gas",
+      "unit": "MMBtu",
+      "quantity": "2081.75",
+      "cost": "25522.26",
+      "kg": "110570.694",
+      "standing": true,
+      "notCounted": [],
+      "by": []
+     }
+    ]
+   },
+   {
+    "id": "3",
+    "name": "Machining",
+    "kind": "operation",
+    "parentId": "5",
+    "depth": 2,
+    "path": [
+     "Filter line",
+     "Main site"
+    ],
+    "retired": false,
+    "drivers": [
+     {
+      "id": "d1",
+      "basis": "hour",
+      "label": "Machine power",
+      "item": {
+       "id": "electricity",
+       "name": "Electricity"
+      },
+      "quantity": "43.4",
+      "unit": "kWh",
+      "amount": null,
+      "currency": null,
+      "source": {
+       "label": "SIMULATED: CC0015 FY2023 kWh x MECS 2018 NAICS 332 machine drive 51/124, over 18,240 machining hours",
+       "kind": "simulated"
+      }
+     },
+     {
+      "id": "d6",
+      "basis": "hour",
+      "label": "Capacity rate, from its pool",
+      "item": null,
+      "quantity": null,
+      "unit": null,
+      "amount": "79.84625096",
+      "currency": "USD",
+      "source": {
+       "label": "Pool $3648734.13 (3 lines of CC0015-profit-and-loss-simulated.xlsx, CC0015-payroll-simulated.xlsx) over 45697 h practical capacity a year",
+       "kind": "simulated"
+      }
+     },
+     {
+      "id": "d8",
+      "basis": "hour",
+      "label": "Waste UN1268, Spent degreasing solvent from parts cleaning",
+      "item": {
+       "id": "waste-stream-un1268",
+       "name": "Waste UN1268: UN1268, Waste Petroleum distillates, n.o.s., 3, III"
+      },
+      "quantity": "0.302708423",
+      "unit": "kg",
+      "amount": null,
+      "currency": null,
+      "source": {
+       "label": "4 manifests of 2023: 1,870 gal of UN1268 at 0.78 kg/L, the density given on Records, = 5,521.40 kg, over 18,240 h of Machining's steps (units made x routing time)",
+       "kind": "simulated",
+       "year": 2023
+      }
+     }
+    ],
+    "steps": [
+     {
+      "product": "Aerospace filtration, product 1",
+      "productId": "aerospace-filtration-product-1",
+      "operationId": "aerospace-filtration-product-1-v1-machining",
+      "seq": 10,
+      "name": "Machining",
+      "time": "12",
+      "timeUnit": "min"
+     },
+     {
+      "product": "Aerospace filtration, product 2",
+      "productId": "aerospace-filtration-product-2",
+      "operationId": "aerospace-filtration-product-2-v1-machining",
+      "seq": 10,
+      "name": "Machining",
+      "time": "18",
+      "timeUnit": "min"
+     }
+    ],
+    "made": [],
+    "figures": [
+     {
+      "label": "Machine power",
+      "item": "Electricity",
+      "unit": "kWh",
+      "quantity": "791616",
+      "cost": "57550.48",
+      "kg": "212948.120",
+      "standing": false,
+      "notCounted": [],
+      "by": [
+       {
+        "product": "Aerospace filtration, product 1",
+        "units": "45600",
+        "perOne": "8.68"
+       },
+       {
+        "product": "Aerospace filtration, product 2",
+        "units": "30400",
+        "perOne": "13.02"
+       }
+      ]
+     },
+     {
+      "label": "Waste UN1268, Spent degreasing solvent from parts cleaning",
+      "item": "Waste UN1268: UN1268, Waste Petroleum distillates, n.o.s., 3, III",
+      "unit": "kg",
+      "quantity": "5521.401636",
+      "cost": "0.00",
+      "kg": "48424.278",
+      "standing": false,
+      "notCounted": [],
+      "by": [
+       {
+        "product": "Aerospace filtration, product 1",
+        "units": "45600",
+        "perOne": "0.060542"
+       },
+       {
+        "product": "Aerospace filtration, product 2",
+        "units": "30400",
+        "perOne": "0.090813"
+       }
+      ]
+     },
+     {
+      "label": "Capacity rate, from its pool",
+      "item": "a rate",
+      "unit": "h",
+      "quantity": "18240",
+      "cost": "1456395.62",
+      "kg": "0.000",
+      "standing": false,
+      "rate": true,
+      "notCounted": [],
+      "by": [
+       {
+        "product": "Aerospace filtration, product 1",
+        "units": "45600",
+        "perOne": "0.2"
+       },
+       {
+        "product": "Aerospace filtration, product 2",
+        "units": "30400",
+        "perOne": "0.3"
+       }
+      ]
+     }
+    ],
+    "capacity": {
+     "pool": "3648734.13",
+     "lines": 3,
+     "files": [
+      "CC0015-profit-and-loss-simulated.xlsx",
+      "CC0015-payroll-simulated.xlsx"
+     ],
+     "simulated": true,
+     "hours": "45697",
+     "hoursSource": "CC0015-payroll-simulated.xlsx: Machining 57121 h paid x 80% (Kaplan and Anderson, Time-Driven Activity-Based Costing, Harvard Business Review, November 2004: practical capacity about 80% of the time paid)",
+     "rate": "79.84625096",
+     "usedHours": "18240",
+     "usedCost": "1456395.62",
+     "unusedHours": "27457",
+     "unusedCost": "2192338.51",
+     "typed": false
+    }
+   },
+   {
+    "id": "4",
+    "name": "Assembly and test",
+    "kind": "operation",
+    "parentId": "5",
+    "depth": 2,
+    "path": [
+     "Filter line",
+     "Main site"
+    ],
+    "retired": false,
+    "drivers": [
+     {
+      "id": "d7",
+      "basis": "hour",
+      "label": "Capacity rate, from its pool",
+      "item": null,
+      "quantity": null,
+      "unit": null,
+      "amount": "45.14192794",
+      "currency": "USD",
+      "source": {
+       "label": "Pool $3506805.53 (1 line of CC0015-payroll-simulated.xlsx) over 77684 h practical capacity a year",
+       "kind": "simulated"
+      }
+     }
+    ],
+    "steps": [
+     {
+      "product": "Aerospace filtration, product 1",
+      "productId": "aerospace-filtration-product-1",
+      "operationId": "aerospace-filtration-product-1-v1-assembly-and-test",
+      "seq": 20,
+      "name": "Assembly and test",
+      "time": "20",
+      "timeUnit": "min"
+     },
+     {
+      "product": "Aerospace filtration, product 2",
+      "productId": "aerospace-filtration-product-2",
+      "operationId": "aerospace-filtration-product-2-v1-assembly-and-test",
+      "seq": 20,
+      "name": "Assembly and test",
+      "time": "30",
+      "timeUnit": "min"
+     }
+    ],
+    "made": [],
+    "figures": [
+     {
+      "label": "Capacity rate, from its pool",
+      "item": "a rate",
+      "unit": "h",
+      "quantity": "30400",
+      "cost": "1372314.61",
+      "kg": "0.000",
+      "standing": false,
+      "rate": true,
+      "notCounted": [],
+      "by": [
+       {
+        "product": "Aerospace filtration, product 1",
+        "units": "45600",
+        "perOne": "0.333333"
+       },
+       {
+        "product": "Aerospace filtration, product 2",
+        "units": "30400",
+        "perOne": "0.5"
+       }
+      ]
+     }
+    ],
+    "capacity": {
+     "pool": "3506805.53",
+     "lines": 1,
+     "files": [
+      "CC0015-payroll-simulated.xlsx"
+     ],
+     "simulated": true,
+     "hours": "77684",
+     "hoursSource": "CC0015-payroll-simulated.xlsx: Assembly and test 97105 h paid x 80% (Kaplan and Anderson, Time-Driven Activity-Based Costing, Harvard Business Review, November 2004: practical capacity about 80% of the time paid)",
+     "rate": "45.14192794",
+     "usedHours": "30400",
+     "usedCost": "1372314.61",
+     "unusedHours": "47284",
+     "unusedCost": "2134490.92",
+     "typed": false
+    }
+   },
+   {
+    "id": "5",
+    "name": "Filter line",
+    "kind": "line",
+    "parentId": "1",
+    "depth": 1,
+    "path": [
+     "ITAC CC0015"
+    ],
+    "retired": false,
+    "drivers": [],
+    "steps": [],
+    "made": [],
+    "figures": []
+   }
+  ],
+  "products": [
+   {
+    "product": "Aerospace filtration, product 1",
+    "productId": "aerospace-filtration-product-1",
+    "places": [
+     "3",
+     "4"
+    ],
+    "madeAt": null,
+    "whole": {
+     "perOneKg": "12.7110030006",
+     "perOneCost": "99.8593608509",
+     "unit": "piece",
+     "units": "45600",
+     "yearKg": "579621.737",
+     "yearCost": "4553586.85"
+    },
+    "share": {
+     "cost": "3110456.50",
+     "kg": "373676.385",
+     "overhead": "3016696.66"
+    }
+   },
+   {
+    "product": "Aerospace filtration, product 2",
+    "productId": "aerospace-filtration-product-2",
+    "places": [
+     "3",
+     "4"
+    ],
+    "madeAt": null,
+    "whole": {
+     "perOneKg": "20.025920301",
+     "perOneCost": "149.7890412863",
+     "unit": "piece",
+     "units": "30400",
+     "yearKg": "608787.977",
+     "yearCost": "4553586.86"
+    },
+    "share": {
+     "cost": "3110456.50",
+     "kg": "373676.385",
+     "overhead": "3016696.66"
+    }
+   }
+  ],
+  "library": [
+   {
+    "id": "argon",
+    "name": "Argon",
+    "category": "consumable",
+    "unit": "kg"
+   },
+   {
+    "id": "tape",
+    "name": "Carton sealing tape, 2 in x 110 yd",
+    "category": "packaging",
+    "unit": "m"
+   },
+   {
+    "id": "electricity",
+    "name": "Electricity",
+    "category": "energy",
+    "unit": "kWh"
+   },
+   {
+    "id": "machinist",
+    "name": "Labour, machinists",
+    "category": "labour",
+    "unit": "h"
+   },
+   {
+    "id": "production",
+    "name": "Labour, production occupations",
+    "category": "labour",
+    "unit": "h"
+   },
+   {
+    "id": "welder",
+    "name": "Labour, welders and cutters",
+    "category": "labour",
+    "unit": "h"
+   },
+   {
+    "id": "natural-gas",
+    "name": "Natural gas",
+    "category": "energy",
+    "unit": "MMBtu"
+   },
+   {
+    "id": "powder",
+    "name": "Polyester powder coating",
+    "category": "material",
+    "unit": "kg"
+   },
+   {
+    "id": "steel",
+    "name": "Steel sheet, 2 mm cold-rolled",
+    "category": "material",
+    "unit": "kg"
+   },
+   {
+    "id": "waste-stream-un1268",
+    "name": "Waste UN1268: UN1268, Waste Petroleum distillates, n.o.s., 3, III",
+    "category": "consumable",
+    "unit": "kg"
+   }
+  ],
+  "unplaced": [],
+  "bills": [
+   {
+    "placeId": "1",
+    "place": "ITAC CC0015",
+    "year": 2023,
+    "rows": [
+     {
+      "service": "electricity",
+      "word": "Electricity",
+      "unit": "kWh",
+      "mixedUnits": false,
+      "metered": {
+       "quantity": "1925687",
+       "cost": "142940.17",
+       "kg": "518018.114"
+      },
+      "carried": {
+       "quantity": "791616",
+       "cost": "57550.48",
+       "kg": "212948.120"
+      },
+      "standing": {
+       "quantity": "201887",
+       "cost": "14677.18",
+       "kg": "54308.474"
+      },
+      "gap": {
+       "quantity": "932184",
+       "cost": "70712.51",
+       "kg": "250761.520"
+      },
+      "notes": []
+     },
+     {
+      "service": "naturalGas",
+      "word": "Natural gas",
+      "unit": "MMBtu",
+      "mixedUnits": false,
+      "metered": {
+       "quantity": "8327",
+       "cost": "102130.00",
+       "kg": "442282.776"
+      },
+      "carried": {
+       "quantity": "0",
+       "cost": "0.00",
+       "kg": "0.000"
+      },
+      "standing": {
+       "quantity": "2081.75",
+       "cost": "25522.26",
+       "kg": "110570.694"
+      },
+      "gap": {
+       "quantity": "6245.25",
+       "cost": "76607.74",
+       "kg": "331712.082"
+      },
+      "notes": []
+     }
+    ],
+    "carriedCost": "57550.48",
+    "carriedKg": "212948.120",
+    "sharedCost": "6220913.00",
+    "sharedKg": "747352.770",
+    "notes": [],
+    "spendCost": "6033393.31",
+    "keys": {
+     "cost": {
+      "kind": "machine_h",
+      "total": "18240",
+      "unit": "h"
+     },
+     "carbon": {
+      "kind": "kWh",
+      "total": "791616",
+      "unit": "kWh"
+     }
+    },
+    "want": {
+     "cost": "machine_h",
+     "carbon": "kWh"
+    }
+   }
+  ]
+ },
+ "drawing": {
+  "site": {
+   "name": "ITAC CC0015",
+   "cost": "245070.17",
+   "scope1Kg": "442282.8",
+   "scope2Kg": "518018.1",
+   "totalKg": "960300.9"
+  },
+  "remainder": {
+   "cost": "0.00",
+   "kg": "0.000",
+   "overhead": "0.00",
+   "reasons": [
+    "nothing left: the rest of ITAC CC0015's cost in 2023 is shared by machine hours (each product's hours at the places that run machines, from its routing and setups, times units made); nothing left: the rest of ITAC CC0015's carbon in 2023 is shared by kWh (the electricity each product's steps take, times units made)"
+   ]
+  }
+ }
+}

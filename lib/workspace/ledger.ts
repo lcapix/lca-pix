@@ -95,7 +95,15 @@ export interface LedgerProduct {
 }
 /** A part priced from a purchases file: what was bought in the year, what the products used, what is left. */
 export interface LedgerPart { file: string; item: string; unit: string; quantity: string; price: string; bought: string; used: string; left: string; byProduct: Array<{ product: string; used: string }> }
-export interface LedgerLine { file: string; ref: string; name: string; amount: string; goesTo: string; landsIn: string; inMaking: boolean }
+export interface LedgerLine {
+  file: string; ref: string; name: string; amount: string; goesTo: string; landsIn: string; inMaking: boolean
+  /** The books' group (lib/workspace/books-year.ts) of a profit and loss line; a line of another file is a split of a
+   *  line placed 'file': a payroll's are people, an asset list's machines. The Plant map's flow reads these, not the words. */
+  group?: string
+  /** Where a person placed it on Pools ('place', 'rest', 'bills', 'parts', 'file', 'outside'), null when not placed. */
+  placed?: string | null
+  placeId?: string | null
+}
 export interface LedgerPot { pot: string; in: string; products: string; unused: string; notPlaced: string; how: string }
 export interface Ledger {
   year: number
@@ -147,7 +155,7 @@ export function siteLedger(
   const shares: SharesRun[] = (ws.site.shares ?? []).filter((r) => r.year === year)
   const B = D(bills?.records ?? 0)
   const others = flows.others
-  const otherLines = others.flatMap((f) => f.lines.map((l) => ({ ...l, file: f.name })))
+  const otherLines = others.flatMap((f) => f.lines.map((l) => ({ ...l, file: f.name, kind: f.kind })))
   const placeById = new Map(flows.places.map((p) => [p.placeId, p]))
 
   const notPlaced: Ledger['notPlaced']['lines'] = []
@@ -170,8 +178,12 @@ export function siteLedger(
   const materialsAmount = sum(materials.map((l) => l.amount))
 
   // 2. The places' pools: what their steps use at the pool's rate reaches the products; the rest is unused capacity.
-  const products = new Map<string, { places: Map<string, { hours: Decimal; amount: Decimal }>; carried: Decimal; share: Decimal; parts: Decimal }>()
-  const row = (name: string) => products.get(key(name)) ?? products.set(key(name), { places: new Map(), carried: D(0), share: D(0), parts: D(0) }).get(key(name))!
+  // Each product's figures are split to the cent (so the products add to the landings to the cent); `exact` adds the
+  // same shares unrounded, and a product's dollars a unit divides that, rounded once (P2 with the purchases, 2026-12-11:
+  // the cent splits gave product 2 $153.974818 a unit, the hand's exact shares $153.974819).
+  const products = new Map<string, { places: Map<string, { hours: Decimal; amount: Decimal }>; carried: Decimal; share: Decimal; parts: Decimal; exact: Decimal }>()
+  const row = (name: string) => products.get(key(name)) ?? products.set(key(name), { places: new Map(), carried: D(0), share: D(0), parts: D(0), exact: D(0) }).get(key(name))!
+  const exactly = (whole: Decimal, weights: Decimal[]) => { const t = sum(weights); return weights.map((w) => (t.gt(0) ? whole.times(w).div(t) : D(0))) }
   const names = new Map<string, string>()
   const named = (n: string) => { if (!names.has(key(n))) names.set(key(n), n); return n }
   const pots: LedgerPot[] = []
@@ -194,14 +206,16 @@ export function siteLedger(
     toProducts = toProducts.plus(used); unused = unused.plus(left)
     const weights = p.byProduct.map((b) => D(b.hours))
     const parts = apportion(used, weights, 2)
+    const exact = exactly(used, weights)
     p.byProduct.forEach((b, i) => {
       const r = row(named(b.product))
       const was = r.places.get(name) ?? { hours: D(0), amount: D(0) }
       r.places.set(name, { hours: was.hours.plus(b.hours), amount: was.amount.plus(parts[i]) })
+      r.exact = r.exact.plus(exact[i])
     })
     if (!weights.length || sum(weights).lte(0)) {
       // Hours used with no product named (should not happen): kept as one line so the products still add up.
-      if (!used.isZero()) { const r = row(named('The steps (not split by product)')); r.places.set(name, { hours: D(p.usedHours ?? 0), amount: used }) }
+      if (!used.isZero()) { const r = row(named('The steps (not split by product)')); r.places.set(name, { hours: D(p.usedHours ?? 0), amount: used }); r.exact = r.exact.plus(used) }
     }
     const gap = into.minus(pool)
     if (!gap.isZero()) miss(`${name}'s pool`, gap, `${year}'s lines placed there come to ${usd(into)} and its pool holds ${usd(pool)}: the pool holds lines of other years, or lines placed since`)
@@ -224,11 +238,14 @@ export function siteLedger(
       const c = D(r.carriedCost ?? 0)
       const weights = flows.carried.find((x) => x.place === r.place)?.byProduct ?? []
       const parts = apportion(c, weights.map((w) => D(w.cost)), 2)
-      if (weights.length && sum(weights.map((w) => D(w.cost))).gt(0)) weights.forEach((w, i) => { row(named(w.product)).carried = row(w.product).carried.plus(parts[i]) })
-      else if (!c.isZero()) row(named("The steps' energy (not split by product)")).carried = row("The steps' energy (not split by product)").carried.plus(c)
+      const exact = exactly(c, weights.map((w) => D(w.cost)))
+      if (weights.length && sum(weights.map((w) => D(w.cost))).gt(0)) weights.forEach((w, i) => { const x = row(named(w.product)); x.carried = x.carried.plus(parts[i]); x.exact = x.exact.plus(exact[i]) })
+      else if (!c.isZero()) { const x = row(named("The steps' energy (not split by product)")); x.carried = x.carried.plus(c); x.exact = x.exact.plus(c) }
       for (const l of r.lines) {
         if (l.name == null) { miss(`The rest of ${r.placeName}`, D(l.cost), l.reason ?? 'not shared to a product'); continue }
-        row(named(l.name)).share = row(l.name).share.plus(l.cost)
+        const x = row(named(l.name))
+        x.share = x.share.plus(l.cost)
+        x.exact = x.exact.plus(l.cost)
       }
     }
     const sharedNamed = sum(shares.flatMap((r) => r.lines.filter((l) => l.name != null).map((l) => D(l.cost))))
@@ -247,7 +264,7 @@ export function siteLedger(
     // units a year, as the Site's reconciliation works it; the spend at the site's rest has nothing to be shared by.
     const billLines = bills?.lines ?? []
     const carried = sum(billLines.map((l) => D(l.total)))
-    for (const l of billLines) row(named(l.product)).carried = row(l.product).carried.plus(l.total)
+    for (const l of billLines) { const x = row(named(l.product)); x.carried = x.carried.plus(l.total); x.exact = x.exact.plus(l.total) }
     toProducts = toProducts.plus(carried)
     miss('Bills no product carries', B.minus(carried), `the products' cost a unit times units a year come to ${usd(carried)} of the bills' ${usd(B)}`)
     miss("The site's rest", spendPlaced, `nothing made in ${year} is in the records, so the spend placed at the site's rest has nothing to be shared by`)
@@ -284,7 +301,7 @@ export function siteLedger(
   const partsBy = new Map<string, Decimal>()
   for (const u of uses) for (const [n, x] of u.byProduct) partsBy.set(n, (partsBy.get(n) ?? D(0)).plus(x))
   const partNames = [...partsBy.keys()]
-  apportion(inParts, partNames.map((n) => partsBy.get(n)!), 2).forEach((x, i) => { const r = row(named(partNames[i])); r.parts = r.parts.plus(x) })
+  apportion(inParts, partNames.map((n) => partsBy.get(n)!), 2).forEach((x, i) => { const r = row(named(partNames[i])); r.parts = r.parts.plus(x); r.exact = r.exact.plus(partsBy.get(partNames[i])!) })
   toProducts = toProducts.plus(inParts)
   const materialsLeft = materialsAmount.minus(inParts)
   const left: Ledger['materials']['left'] = []
@@ -352,13 +369,11 @@ export function siteLedger(
     const unitSet = [...new Set(mine.map((m) => m.unit ?? ''))]
     const unit = unitSet.length === 1 && unitSet[0] !== '' ? unitSet[0] : null
     const placesOut = [...r.places.entries()].map(([place, x]) => ({ place, hours: x.hours.toFixed(), amount: x.amount.toFixed(2) }))
-    // Add the exact figures, round once (P2, 2026-12-11: the cent-rounded places gave product 2 $153.974818 a unit, the
-    // hand $153.974819).
     const total = sum([...r.places.values()].map((x) => x.amount)).plus(r.carried).plus(r.share).plus(r.parts)
     const name = names.get(k) ?? k
     return {
       product: name, part: !productNames.has(k) && !/not split by product/.test(name), units: units?.toFixed() ?? null, unit, places: placesOut,
-      carried: r.carried.toFixed(2), share: r.share.toFixed(2), parts: r.parts.toFixed(2), total: total.toFixed(2), perUnit: units && units.gt(0) && unit ? total.div(units).toFixed(6) : null,
+      carried: r.carried.toFixed(2), share: r.share.toFixed(2), parts: r.parts.toFixed(2), total: total.toFixed(2), perUnit: units && units.gt(0) && unit ? r.exact.div(units).toFixed(6) : null,
     }
   }).filter((r) => !D(r.total).isZero()).sort((a, b) => Number(a.part) - Number(b.part) || D(b.total).cmp(a.total))
 
@@ -387,8 +402,8 @@ export function siteLedger(
     return 'not placed yet'
   }
   const lines: LedgerLine[] = [
-    ...plLines.map((l) => ({ file: l.file, ref: l.ref ?? '', name: l.name, amount: l.amount, goesTo: goesTo(l.placed ?? null, l.group, l.place ?? null), landsIn: landsIn(l.placed ?? null, l.group, l.placeId ?? null, false), inMaking: making(l) })),
-    ...otherLines.map((l) => ({ file: l.file, ref: l.ref, name: l.name, amount: D(l.amount).toFixed(2), goesTo: goesTo(l.placed, 'cost', l.place), landsIn: landsIn(l.placed, 'cost', l.placeId, !!books), inMaking: !books && l.placed !== 'outside' })),
+    ...plLines.map((l) => ({ file: l.file, ref: l.ref ?? '', name: l.name, amount: l.amount, goesTo: goesTo(l.placed ?? null, l.group, l.place ?? null), landsIn: landsIn(l.placed ?? null, l.group, l.placeId ?? null, false), inMaking: making(l), group: l.group, placed: l.placed ?? null, placeId: l.placeId ?? null })),
+    ...otherLines.map((l) => ({ file: l.file, ref: l.ref, name: l.name, amount: D(l.amount).toFixed(2), goesTo: goesTo(l.placed, 'cost', l.place), landsIn: landsIn(l.placed, 'cost', l.placeId, !!books), inMaking: !books && l.placed !== 'outside', group: l.kind === 'asset_list' ? 'overhead' : 'people', placed: l.placed, placeId: l.placeId })),
   ]
 
   const landings: Ledger['landings'] = ([['products', toProducts], ['unused', unused], ['materials', materialsLeft], ['notPlaced', notPlacedAmount]] as Array<[Landing, Decimal]>)

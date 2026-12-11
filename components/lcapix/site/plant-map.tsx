@@ -51,6 +51,8 @@ interface MapNode {
   look: Look | 'open'
   carbon: string | null
   cost: string | null
+  /** A place whose steps carry no energy or other load: its carbon is said in words, never drawn as 0.0 kg. */
+  noEnergy?: boolean
   /** F6: a product's own figure per one and for the year, and its share of the site's rest (what the card used to show). */
   whole?: { perOneKg: string | null; perOneCost: string | null; unit: string | null; units: string | null; yearKg: string | null; yearCost: string | null } | null
   share?: { cost: string; kg: string; overhead?: string } | null
@@ -73,7 +75,7 @@ const OPEN_AT = 0.9
 const STAGE_TOP = 64
 
 const kgWords = (kg: string) => `${Number(kg).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kg`
-const figureOf = (n: MapNode, mode: Mode) => (mode === 'carbon' ? (n.carbon != null ? kgWords(n.carbon) : null) : n.cost != null ? usd(n.cost) : null)
+const figureOf = (n: MapNode, mode: Mode) => (mode === 'carbon' ? (n.noEnergy ? 'no energy measured' : n.carbon != null ? kgWords(n.carbon) : null) : n.cost != null ? usd(n.cost) : null)
 /** With no figure to show, the old drawing's words for why: a stream with no bill, a product with no share yet. */
 const noFigure = (n: MapNode, d: Drawing) => {
   if (n.band === 'energy' && n.cost == null) return 'no bill in the year'
@@ -136,7 +138,8 @@ function withPlantModel(out: Map<string, MapNode>, plant: PlantModel) {
     nodeOf.set(p.id, key)
     const n = out.get(key)!
     const t = placeTotal(p)
-    Object.assign(n, { placeId: p.id, cost: t.cost, carbon: t.kg })
+    const loads = p.figures.filter((f) => !f.rate && f.kg != null && Number(f.kg) > 0)
+    Object.assign(n, { placeId: p.id, cost: t.cost, carbon: t.kg, noEnergy: (p.steps.length > 0 || p.capacity != null) && loads.length === 0 })
   }
   for (const p of plant.products) {
     const through = [...p.places, ...(p.madeAt ? [p.madeAt] : [])].map((id) => nodeOf.get(id)).filter((k): k is string => !!k && k !== 'site')
