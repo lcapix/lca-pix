@@ -5,7 +5,9 @@
  *   - the products, by product, through the steps' places and pools: the hours each product's steps use at a place's
  *     capacity rate, what its steps carry of the bills, and its share of the site's rest;
  *   - unused capacity: the part of a place's pool its steps leave unused (decision A1: charged to no product);
- *   - materials: the lines placed in the parts;
+ *   - materials: the lines placed in the parts, less the parts the products use at prices from the year's purchases
+ *     (doc 14 item 1, the pricing half: each such part's quantity a piece x its purchase price x units made lands in
+ *     the products; what is left is each part bought less used, what was bought by the dollar, and any line beyond);
  *   - not placed yet, each part named with why.
  * A dollar the ledger cannot name is a line of its own ("no line yet"), never hidden; the ledger ties when there is none.
  * Every figure is in cents as the map and the share run keep it; a split by product is apportioned (largest remainder),
@@ -15,7 +17,9 @@
  * and asset files) is lib/workspace/ledger-flows.ts, through the books hooks.
  */
 import Decimal from 'decimal.js'
+import { purchaseLabelPrefix, usd as usdWords, type PurchasedItem } from '@/lib/items/purchase-lines'
 import type { BooksYear } from './books-year'
+import { productAnswer } from './products'
 import { apportion, REST_KEY_WORDS, type SharesRun } from './shares'
 import type { Workspace } from './types'
 
@@ -56,13 +60,23 @@ export interface LedgerFlows {
   carried: Array<{ place: number; byProduct: Array<{ product: string; cost: string }> }>
   /** What the products carry in the year at hourly rates typed on the map: no line of the accounts holds it. */
   typedRates: string
+  /** The year's purchases files (read only), each item bought in the year with where it stands. */
+  purchases?: LedgerPurchases[]
 }
+/** Where an item of a purchases file stands (lib/items/purchase-prices.ts purchaseStatus). */
+export type PurchaseStanding =
+  | { kind: 'priced'; item: string }
+  | { kind: 'kept'; item: string; kept: string }
+  | { kind: 'unmatched' | 'several' | 'dollars' }
+export interface LedgerPurchases { file: string; simulated: boolean; items: Array<PurchasedItem & { standing: PurchaseStanding }> }
 
 /** What the Site screen's reconciliation gives (lib/workspace/site.ts reconcile), as far as the ledger reads it. */
 export interface LedgerBills { records: string; lines: Array<{ product: string; total: string }> }
 
 export type Landing = 'products' | 'unused' | 'materials' | 'notPlaced'
 export const LANDING_WORDS: Record<Landing, string> = { products: 'In the products', unused: 'Unused capacity', materials: 'Materials', notPlaced: 'Not placed yet' }
+/** Materials' landing once the parts priced from the purchases are in the products. */
+export const MATERIALS_LEFT_WORDS = 'Materials not in a product'
 
 export interface LedgerProduct {
   product: string
@@ -73,9 +87,13 @@ export interface LedgerProduct {
   places: Array<{ place: string; hours: string; amount: string }>
   carried: string
   share: string
+  /** Its parts priced from the year's purchases: each part's quantity a piece x its purchase price x units made. */
+  parts: string
   total: string
   perUnit: string | null
 }
+/** A part priced from a purchases file: what was bought in the year, what the products used, what is left. */
+export interface LedgerPart { file: string; item: string; unit: string; quantity: string; price: string; bought: string; used: string; left: string; byProduct: Array<{ product: string; used: string }> }
 export interface LedgerLine { file: string; ref: string; name: string; amount: string; goesTo: string; landsIn: string; inMaking: boolean }
 export interface LedgerPot { pot: string; in: string; products: string; unused: string; notPlaced: string; how: string }
 export interface Ledger {
@@ -90,7 +108,17 @@ export interface Ledger {
   unused: { amount: string; places: Array<{ place: string; pool: string; hours: string | null; usedHours: string | null; usedShare: string | null; amount: string }> }
   /** The one computed insight on unused capacity (null when there is none). */
   insight: string | null
-  materials: { amount: string; lines: Array<{ file: string; name: string; amount: string }>; said: string }
+  /**
+   * Materials. lines: the profit and loss's lines placed in the parts (they add up to total); inProducts: the parts the
+   * products used at prices from the year's purchases; amount: what is left (total less inProducts), its lines in left.
+   */
+  materials: {
+    amount: string; total: string; inProducts: string
+    lines: Array<{ file: string; name: string; amount: string }>
+    parts: LedgerPart[]
+    left: Array<{ file: string; what: string; amount: string; why: string }>
+    said: string
+  }
   notPlaced: { amount: string; lines: Array<{ what: string; amount: string; why: string; named: boolean }> }
   /** Each line of the year's files and where its dollars go and land. */
   lines: LedgerLine[]
@@ -137,8 +165,8 @@ export function siteLedger(ws: Workspace, books: BooksYear | null, bills: Ledger
   const materialsAmount = sum(materials.map((l) => l.amount))
 
   // 2. The places' pools: what their steps use at the pool's rate reaches the products; the rest is unused capacity.
-  const products = new Map<string, { places: Map<string, { hours: Decimal; amount: Decimal }>; carried: Decimal; share: Decimal }>()
-  const row = (name: string) => products.get(key(name)) ?? products.set(key(name), { places: new Map(), carried: D(0), share: D(0) }).get(key(name))!
+  const products = new Map<string, { places: Map<string, { hours: Decimal; amount: Decimal }>; carried: Decimal; share: Decimal; parts: Decimal }>()
+  const row = (name: string) => products.get(key(name)) ?? products.set(key(name), { places: new Map(), carried: D(0), share: D(0), parts: D(0) }).get(key(name))!
   const names = new Map<string, string>()
   const named = (n: string) => { if (!names.has(key(n))) names.set(key(n), n); return n }
   const pots: LedgerPot[] = []
@@ -222,6 +250,64 @@ export function siteLedger(ws: Workspace, books: BooksYear | null, bills: Ledger
     if (!spendPlaced.isZero()) pots.push({ pot: "The site's rest", in: spendPlaced.toFixed(2), products: '0.00', unused: '0.00', notPlaced: spendPlaced.toFixed(2), how: 'nothing made in the year to share it by' })
   }
 
+  // 3b. The parts priced from the year's purchases (doc 14 item 1): what the products used of each (units made in the
+  // year x the part's cost a piece at the purchase price, the engine's own figure) leaves Materials and lands in the
+  // products. Only with a profit and loss: its lines placed in the parts hold those dollars. A part is found by its
+  // price's source, which starts with the purchases file and the item (lib/items/purchase-lines.ts purchaseLabelPrefix).
+  const made = (ws.site.made ?? []).filter((m) => m.year === year)
+  const buys = books ? flows.purchases ?? [] : []
+  const uses = buys.flatMap((f) => f.items.filter((it) => it.price != null && it.unit).map((it) => ({ file: f.file, it, byProduct: new Map<string, Decimal>() })))
+  if (uses.length) for (const p of ws.products) {
+    const units = sum(made.filter((m) => key(m.name) === key(p.name)).map((m) => D(m.quantity)))
+    if (units.isZero()) continue
+    let res
+    try { res = productAnswer(p).saved } catch { continue }
+    for (const i of [...res.operations.flatMap((o) => o.inputs), ...res.unallocated]) {
+      if (i.cost == null || i.price?.source.kind !== 'record') continue
+      const u = uses.find((x) => i.price!.source.label.startsWith(purchaseLabelPrefix(x.file, x.it.name)))
+      if (u) u.byProduct.set(p.name, (u.byProduct.get(p.name) ?? D(0)).plus(D(i.cost).times(units)))
+    }
+  }
+  const parts: LedgerPart[] = uses.map((u) => {
+    const used = sum([...u.byProduct.values()]).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+    return {
+      file: u.file, item: u.it.name, unit: u.it.unit!, quantity: u.it.quantity ?? '0', price: u.it.price!, bought: D(u.it.amount).toFixed(2), used: used.toFixed(2), left: D(u.it.amount).minus(used).toFixed(2),
+      byProduct: [...u.byProduct].map(([product, x]) => ({ product, used: x.toFixed() })),
+    }
+  })
+  const inParts = sum(parts.map((x) => D(x.used)))
+  const partsBy = new Map<string, Decimal>()
+  for (const u of uses) for (const [n, x] of u.byProduct) partsBy.set(n, (partsBy.get(n) ?? D(0)).plus(x))
+  const partNames = [...partsBy.keys()]
+  apportion(inParts, partNames.map((n) => partsBy.get(n)!), 2).forEach((x, i) => { const r = row(named(partNames[i])); r.parts = r.parts.plus(x) })
+  toProducts = toProducts.plus(inParts)
+  const materialsLeft = materialsAmount.minus(inParts)
+  const left: Ledger['materials']['left'] = []
+  for (const f of buys) for (const it of f.items) {
+    const part = parts.find((x) => x.file === f.file && x.item === it.name)
+    const amount = part ? D(part.left) : D(it.amount)
+    if (amount.isZero()) continue
+    const st = it.standing
+    const why = it.price == null ? `bought by the dollar (${it.why ?? 'no quantity in one unit'}), so no part is priced from it`
+      : st.kind === 'unmatched' ? 'matches no item in the Library or on a product, so no part is priced from it'
+        : st.kind === 'several' ? 'matches more than one item, so no part is priced from it until a person says which'
+          : st.kind === 'kept' ? `${st.item} keeps another price (${st.kept}), so its dollars are not followed from here`
+            : D(part!.used).isZero() ? `${st.kind === 'priced' ? st.item : it.name} is priced from it, and no product made in ${year} uses it`
+              : amount.isNegative() ? `the products used ${usdWords(part!.used)} of it in ${year}, more than the ${usdWords(it.amount)} bought: the rest came from stock`
+                : `bought ${usdWords(it.amount)}, the products used ${usdWords(part!.used)} in ${year}: the rest is in stock, scrap or a product not made from the records`
+    left.push({ file: f.file, what: it.name, amount: amount.toFixed(2), why })
+  }
+  if (buys.length) {
+    const bought = sum(buys.flatMap((f) => f.items.map((it) => D(it.amount))))
+    const beyond = materialsAmount.minus(bought)
+    if (!beyond.isZero()) left.push({
+      file: books!.files.join(', '), what: beyond.isNegative() ? 'The purchases beyond the lines placed in the parts' : 'The lines placed in the parts beyond the purchases', amount: beyond.toFixed(2),
+      why: beyond.isNegative()
+        ? `the purchases for ${year} come to ${usdWords(bought)} and the profit and loss's lines placed in the parts to ${usdWords(materialsAmount)}: place the accounts the purchases are on in the parts on the Plant map (Pools)`
+        : `the profit and loss's lines placed in the parts come to ${usdWords(materialsAmount)} and the purchases for ${year} to ${usdWords(bought)}: no purchase line names the rest`,
+    })
+  }
+
   // 4. The rest of what is not placed: lines not placed yet, files that disagree, lines placed outside in another file.
   for (const l of plLines.filter((x) => x.group === 'notPlaced' && x.placed == null)) miss(`${lineName(l.ref, l.name)}`, D(l.amount), 'not placed on the Plant map yet (Pools)')
   // A file split: the profit and loss sends its lines (wages, say) to another file, whose lines a person places. What
@@ -248,13 +334,12 @@ export function siteLedger(ws: Workspace, books: BooksYear | null, bills: Ledger
   for (const l of fed.filter((x) => x.placed != null && !['place', 'rest', 'bills', 'parts', 'file', 'outside'].includes(x.placed) && !(books && x.other))) miss(`${lineName(l.ref, l.name)}`, l.amount, `placed as ${l.placed}, which the ledger does not follow`)
 
   // 5. What is left that no line names: shown, never hidden.
-  const placedSoFar = toProducts.plus(unused).plus(materialsAmount).plus(sum(notPlaced.map((n) => D(n.amount))))
+  const placedSoFar = toProducts.plus(unused).plus(materialsLeft).plus(sum(notPlaced.map((n) => D(n.amount))))
   const residual = base.minus(placedSoFar)
   miss('No line yet', residual, 'the ledger cannot say where these dollars went: the records and the Plant map disagree', false)
   const notPlacedAmount = sum(notPlaced.map((n) => D(n.amount)))
 
   // The products, by product: units made from the records of the year, per unit when the unit is known.
-  const made = (ws.site.made ?? []).filter((m) => m.year === year)
   const productNames = new Set(ws.products.map((p) => key(p.name)))
   const rows: LedgerProduct[] = [...products.entries()].map(([k, r]) => {
     const mine = made.filter((m) => key(m.name) === k)
@@ -262,11 +347,11 @@ export function siteLedger(ws: Workspace, books: BooksYear | null, bills: Ledger
     const unitSet = [...new Set(mine.map((m) => m.unit ?? ''))]
     const unit = unitSet.length === 1 && unitSet[0] !== '' ? unitSet[0] : null
     const placesOut = [...r.places.entries()].map(([place, x]) => ({ place, hours: x.hours.toFixed(), amount: x.amount.toFixed(2) }))
-    const total = sum(placesOut.map((x) => D(x.amount))).plus(r.carried).plus(r.share)
+    const total = sum(placesOut.map((x) => D(x.amount))).plus(r.carried).plus(r.share).plus(r.parts)
     const name = names.get(k) ?? k
     return {
       product: name, part: !productNames.has(k) && !/not split by product/.test(name), units: units?.toFixed() ?? null, unit, places: placesOut,
-      carried: r.carried.toFixed(2), share: r.share.toFixed(2), total: total.toFixed(2), perUnit: units && units.gt(0) && unit ? total.div(units).toFixed(6) : null,
+      carried: r.carried.toFixed(2), share: r.share.toFixed(2), parts: r.parts.toFixed(2), total: total.toFixed(2), perUnit: units && units.gt(0) && unit ? total.div(units).toFixed(6) : null,
     }
   }).filter((r) => !D(r.total).isZero()).sort((a, b) => Number(a.part) - Number(b.part) || D(b.total).cmp(a.total))
 
@@ -281,7 +366,7 @@ export function siteLedger(ws: Workspace, books: BooksYear | null, bills: Ledger
     if (group === 'sales') return 'not a cost'
     if (placed === 'outside') return inMaking ? 'not placed yet (outside making there, in making here)' : 'not a cost of making'
     if (placed == null) return 'not placed yet'
-    if (placed === 'parts') return 'materials'
+    if (placed === 'parts') return buys.length ? 'the products, as their parts at the purchases\' prices; the rest stays in materials' : 'materials'
     if (placed === 'bills' && !bills) return 'not placed yet (no bills are read for the year)'
     if (placed === 'bills') return shares.length ? 'the products: what the steps carry, the rest shared with the site\'s rest' : "the products, by each one's cost a unit"
     if (placed === 'rest') return shares.length ? `the products, shared by ${keyOf ? REST_KEY_WORDS[keyOf] : 'units made'}` : 'not placed yet (nothing made to share it by)'
@@ -299,8 +384,8 @@ export function siteLedger(ws: Workspace, books: BooksYear | null, bills: Ledger
     ...otherLines.map((l) => ({ file: l.file, ref: l.ref, name: l.name, amount: D(l.amount).toFixed(2), goesTo: goesTo(l.placed, 'cost', l.place), landsIn: landsIn(l.placed, 'cost', l.placeId, !!books), inMaking: !books && l.placed !== 'outside' })),
   ]
 
-  const landings: Ledger['landings'] = ([['products', toProducts], ['unused', unused], ['materials', materialsAmount], ['notPlaced', notPlacedAmount]] as Array<[Landing, Decimal]>)
-    .map(([k, a]) => ({ key: k, label: LANDING_WORDS[k], amount: a.toFixed(2), share: pct(a, base) }))
+  const landings: Ledger['landings'] = ([['products', toProducts], ['unused', unused], ['materials', materialsLeft], ['notPlaced', notPlacedAmount]] as Array<[Landing, Decimal]>)
+    .map(([k, a]) => ({ key: k, label: k === 'materials' && buys.length ? MATERIALS_LEFT_WORDS : LANDING_WORDS[k], amount: a.toFixed(2), share: pct(a, base) }))
   const tied = residual.isZero()
   const baseWords = books ? 'what making cost' : "the site's bills"
   const said = !tied
@@ -328,8 +413,12 @@ export function siteLedger(ws: Workspace, books: BooksYear | null, bills: Ledger
     unused: { amount: unused.toFixed(2), places: unusedPlaces },
     insight,
     materials: {
-      amount: materialsAmount.toFixed(2), lines: materials.map((l) => ({ file: l.file, name: `${lineName(l.ref, l.name)}`, amount: l.amount.toFixed(2) })),
-      said: "Placed in the parts on the Plant map. A product prices its parts from the Library, so these dollars are not in a product's cost.",
+      amount: materialsLeft.toFixed(2), total: materialsAmount.toFixed(2), inProducts: inParts.toFixed(2),
+      lines: materials.map((l) => ({ file: l.file, name: `${lineName(l.ref, l.name)}`, amount: l.amount.toFixed(2) })),
+      parts, left,
+      said: buys.length
+        ? `Placed in the parts on the Plant map: ${usd(materialsAmount)}. The parts the products used at prices from ${andList(buys.map((f) => f.file))} (units made x quantity a piece x price) are in the products: ${usd(inParts)}. ${usd(materialsLeft)} is left, each part below with why.`
+        : "Placed in the parts on the Plant map. A product prices its parts from the Library, so these dollars are not in a product's cost. Drop the year's purchases on Records to price the parts from them.",
     },
     notPlaced: { amount: notPlacedAmount.toFixed(2), lines: notPlaced },
     lines, pots,

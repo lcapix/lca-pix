@@ -16,6 +16,7 @@ import { withBooks } from '@/lib/ledger/books'
 import { confirmProposals, poolsState, setPlaceCapacity } from '@/lib/plant/pools-state'
 import { stepEntries } from '@/lib/workspace/step-tree'
 import { buildCC0015, call, CORPUS, ok, onMap, P1, P2 } from './cc0015'
+import { ties } from './ledger-ties'
 
 const D = (x: Decimal.Value) => new Decimal(x)
 const sum = (xs: Decimal.Value[]) => xs.reduce<Decimal>((a, x) => a.plus(x), D(0))
@@ -47,7 +48,11 @@ describe('doc 14 item 1: parts priced from the plant purchases, CC0015 from empt
     for (const f of pools.files) await onMap(ctx, (conn) => confirmProposals(conn, ctx.orgId, ctx.userId, f.documentId))
     for (const p of pools.proposals) await onMap(ctx, (conn) => setPlaceCapacity(conn, ctx.orgId, ctx.userId, Number(p.placeId), p.hours, p.source))
 
-    // Before the purchases: the parts have no price, so the products cost their places, bills and share alone.
+    // Before the purchases: the parts have no price, so the products cost their places, bills and share alone, and the
+    // ledger keeps every materials dollar in Materials (R5a's tie).
+    const ledger0 = ok(await call(ctx, 'GET', '/site')).ledger
+    ties(ledger0)
+    expect([ledger0.landings[2].label, ledger0.materials.inProducts, ledger0.materials.parts]).toEqual(['Materials', '0.00', []])
     const before: Record<string, any> = { [P1]: ok(await call(ctx, 'GET', `/products/${p1}`)).answer.saved, [P2]: ok(await call(ctx, 'GET', `/products/${p2}`)).answer.saved }
     for (const n of [P1, P2]) for (const i of inputsOf(before[n]).filter((x: any) => x.kind === 'component')) expect(i.notCounted, `${n} ${i.label}`).toContain(`no price for ${i.label} on ${before[n].asOf}`)
 
@@ -92,5 +97,30 @@ describe('doc 14 item 1: parts priced from the plant purchases, CC0015 from empt
     const m1 = stepOf(after[P1], 'Machining').flows.find((x: any) => x.label === 'Aluminium frame stock')!
     expect(m1.math?.cost).toBe('0.3 kg x $6.266298/kg = $1.8799')
     expect(m1.price?.source.label).toMatch(new RegExp(`^${BUY.replace(/\./g, '\\.')}: Aluminium frame stock, 13,680 kg for \\$85,722\\.96 in 2023`))
+
+    // 3. The Site ledger: the parts the products used in 2023 (units made x quantity a piece x purchase price) leave
+    // Materials and land in the products, to the cent; what is left in Materials is named line by line.
+    const l = ok(await call(ctx, 'GET', '/site')).ledger
+    ties(l)
+    expect(l.landings.map((x: any) => [x.label, x.amount, x.share])).toEqual(hand.ledger.landings)
+    expect([l.base.amount, l.materials.total, l.materials.inProducts, l.materials.amount]).toEqual([D(hand.ledger.base).toFixed(2), hand.ledger.materials, hand.ledger.inProducts, hand.ledger.left])
+    expect(l.materials.parts.map((x: any) => [x.item, x.bought, x.used, x.left])).toEqual(hand.ledger.items.map((x: any) => [x.item, x.bought, x.used, x.left]))
+    expect(l.materials.parts.map((x: any) => [x.item, x.byProduct.map((b: any) => [b.product, D(b.used).toFixed(8)])])).toEqual(hand.ledger.items.map((x: any) => [x.item, x.byProduct.map((b: any) => [b.product, D(b.used).toFixed(8)])]))
+    expect(l.materials.left.map((x: any) => [x.what, x.amount])).toEqual(hand.dollarOnly.map((x: any) => [x.item, x.amount]))
+    for (const x of l.materials.left) expect(x.why, x.what).toMatch(/^bought by the dollar/)
+    // Each product carries its parts, split by largest remainder, on top of what it carried before; a unit is still the
+    // product page's own cost a piece, within the cents the ledger rounds to.
+    for (const [pid, n] of [[p1, P1], [p2, P2]] as const) {
+      const r = l.products.rows.find((x: any) => x.product === n), r0 = ledger0.products.rows.find((x: any) => x.product === n)
+      const hb = hand.ledger.byProduct.find((x: any) => x.product === n)
+      expect([r.parts, r.total], n).toEqual([hb.parts, D(r0.total).plus(hb.parts).toFixed(2)])
+      expect([r.carried, r.share, r.places], n).toEqual([r0.carried, r0.share, r0.places])
+      const saved = ok(await call(ctx, 'GET', `/products/${pid}`)).answer.saved
+      expect(D(saved.cost).minus(hand.products.find((x: any) => x.product === n).perPieceAfter).abs().toNumber(), `${n}: ${saved.cost} a piece`).toBeLessThanOrEqual(0.000001)
+      expect(D(r.perUnit).minus(saved.cost).abs().toNumber(), `${n}: ${r.perUnit} against ${saved.cost}`).toBeLessThanOrEqual(0.000001)
+    }
+    expect(l.lines.filter((x: any) => x.goesTo === 'the parts').map((x: any) => x.landsIn)).toEqual(Array(3).fill("the products, as their parts at the purchases' prices; the rest stays in materials"))
+    // The purchases post nothing: no line of the file is placed on Pools (the profit and loss counts these dollars).
+    expect(await query(ctx, `SELECT count(*)::int AS n FROM pool_lines WHERE org_id = ? AND document_id = ?`, [ctx.orgId, buyId])).toEqual([{ n: 0 }])
   })
 })
