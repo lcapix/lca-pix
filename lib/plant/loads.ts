@@ -6,7 +6,7 @@
  * them (electricity, gas) against the bills; the shares run shares only what the steps do not carry.
  */
 import Decimal from 'decimal.js'
-import { evaluate, ModelError, stepHours } from '@/lib/model/engine'
+import { evaluate, isWasteItem, ModelError, stepHours } from '@/lib/model/engine'
 import type { Item, Model, PlaceDriver, ProductResult } from '@/lib/model/types'
 import { serviceOf } from '@/lib/intake/rules'
 
@@ -27,6 +27,8 @@ export interface StepLoad {
 
 /** The bills' service a Library item is, by its name (as the intake reads a printed name); energy charges only. */
 export function serviceOfItem(item: Item): string | null {
+  // R6.14 item 3: a waste stream is never a utility, whatever its name says ("waste gas cylinders").
+  if (isWasteItem(item)) return null
   const s = serviceOf(item.name)
   return s && s.charge === 'energy' ? s.service_kind : null
 }

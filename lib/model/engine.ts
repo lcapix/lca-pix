@@ -330,6 +330,13 @@ export function itemOf(model: Pick<Model, 'items' | 'places'>, id: string): Item
 }
 
 /**
+ * R6.14 item 3: a waste stream's Library item (lib/plant/waste.ts), what a place's waste driver carries. A step carries its
+ * carbon only (Shreya, 2026-12-10): the hauler's dollars stay where the books hold them (item.wasteCost says where).
+ */
+export const WASTE_ITEM_PREFIX = 'waste-stream-'
+export const isWasteItem = (item: Pick<Item, 'id'> | null | undefined): boolean => !!item && item.id.startsWith(WASTE_ITEM_PREFIX)
+
+/**
  * R4: a step's known time is not an input. It is the basis its place's rates and drivers act on (the lines evaluated
  * along it), so its line carries no cost or carbon of its own and must never be read as "not priced" or "not counted".
  * A time not known yet is not counted: nothing along it can be. Every reader that walks a product's inputs uses this.
@@ -514,9 +521,15 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
         parts.push(`${fmt(n.value, 6)} ${sub.unit} x ${item.name} (made: $${fmt(new D(sub.cost), 4)}, ${fmt(new D(sub.kg), 4)} kg CO2e per ${sub.unit})`)
       }
     } else {
-      const price = priceOf(item, asOf)
+      const price = isWasteItem(item) ? null : priceOf(item, asOf)
       res.price = price
-      if (!price) res.notCounted.push(`no price for ${item.name} on ${asOf}`)
+      if (isWasteItem(item)) {
+        res.waste = true
+        c.cost = ZERO
+        const m = `$0 on the step: ${item.wasteCost ?? "a step carries a waste's carbon only"}`
+        res.math = { ...res.math, cost: m }
+        parts.push(m)
+      } else if (!price) res.notCounted.push(`no price for ${item.name} on ${asOf}`)
       else {
         const p = convert(q, input.unit, price.perUnit, item)
         if ('problem' in p) {

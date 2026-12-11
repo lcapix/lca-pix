@@ -61,7 +61,11 @@ export interface SiteCharge { service: string; charge: string; label: string; co
 export interface SiteDemand { months: Array<{ month: string; kw: string }>; peakKw: string | null; peakMonth: string | null; kwMonths: string | null; unit: 'kW' | 'kW-months' }
 
 /** What the company's records hold for the year beyond the bills (SITE-6), counted from its own tables. */
-export interface SiteRecords { billMonths: string[]; purchases: number; payroll: number; hoursLogged: number; wasteManifests: number }
+export interface SiteRecords {
+  billMonths: string[]; purchases: number; payroll: number; hoursLogged: number; wasteManifests: number
+  /** R6.14 item 3: the year's waste against the steps that carry it (lib/plant/waste.ts), set once the products are loaded. */
+  waste?: import('@/lib/plant/waste').WasteSummary
+}
 
 export interface SiteBooks {
   year: number

@@ -214,7 +214,7 @@ function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissio
   const year = Number(ws.site.year ?? rec.plant.fiscalYear.value)
   const recs = ws.site.records
   const charges = ws.site.charges ?? []
-  const out: Array<{ what: string; status: 'yes' | 'partial' | 'missing'; from?: string; blocks?: string }> = []
+  const out: Array<{ what: string; status: 'yes' | 'partial' | 'missing'; from?: string; blocks?: string; where?: 'records' | 'map' }> = []
   const services = [...new Set(charges.map((c) => c.service))]
   const energyFrom = charges.length
     ? `${plural(ws.site.facilities?.reduce((a, f) => a + f.bills, 0) ?? 0, 'utility bill')} of ${year}: ${services.map((x) => (x === 'naturalGas' ? 'natural gas' : x)).join(', ')}`
@@ -266,11 +266,17 @@ function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissio
   else if (recs && (recs.payroll > 0 || recs.hoursLogged > 0)) out.push({ what: 'Labour', status: 'yes', from: [recs.payroll ? plural(recs.payroll, 'payroll run') : null, recs.hoursLogged ? plural(recs.hoursLogged, 'logged time entry', 'logged time entries') : null].filter(Boolean).join(', ') + ` in ${year}` })
   else if (rates) out.push({ what: 'Labour', status: 'partial', from: `work-centre rates on ${plural(rates, 'product')}`, blocks: 'no payroll or logged hours: labour actuals cannot be checked against the rates' })
   else out.push({ what: 'Labour', status: 'missing', blocks: 'cost per unit beyond energy' })
-  if (recs && recs.wasteManifests > 0) out.push({ what: 'Waste', status: 'yes', from: `${plural(recs.wasteManifests, 'waste manifest')} shipped in ${year}` })
+  // R6.14 item 3: waste is covered when every kg the manifests ship is carried by the steps that make it, and the check ties.
+  const w = recs?.waste
+  const shipped = recs ? `${plural(recs.wasteManifests, 'waste manifest')} shipped in ${year}` : ''
+  if (recs && recs.wasteManifests > 0 && w?.ties) out.push({ what: 'Waste', status: 'yes', from: `${shipped}: ${kgWords(w.kg)} kg, carried by ${w.places.join(' and ')}'s steps, with what no step carries adding up to the manifests to the kg; steps carry its carbon only, and ${w.heldBy.replace(/^a step carries a waste's carbon only, and /, '').replace("the hauler's dollars", `the hauler's ${usdWords(w.cost)}`)}` })
+  else if (recs && recs.wasteManifests > 0 && w) out.push({ what: 'Waste', status: 'partial', from: `${shipped}, ${kgWords(w.kg)} kg`, ...(w.blocks ? { blocks: w.blocks } : {}), ...(w.where ? { where: w.where } : {}) })
+  else if (recs && recs.wasteManifests > 0) out.push({ what: 'Waste', status: 'partial', from: shipped, blocks: 'no step carries it yet: confirm where it is made on the Plant map' , where: 'map' })
   else out.push({ what: 'Waste', status: 'missing', blocks: 'scope 3 waste' })
   return out
 }
 
+const kgWords = (x: string) => Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const usdWords = (x: string) => `$${Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 /** The three costs per unit and why they differ (05, decision 5). */

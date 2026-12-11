@@ -62,6 +62,8 @@ import { money } from '@/lib/exact-money'
 import { batchesOf, loadPlaces, withPlant } from '@/lib/plant/places'
 import { siteGridFactor } from '@/lib/plant/grid'
 import { carryOf } from '@/lib/plant/carry'
+import { wasteState, wasteSummary } from '@/lib/plant/waste'
+import { isWasteItem } from '@/lib/model/engine'
 import { unitFamily, type Family } from '@/lib/units'
 import { loadBooksYear } from '@/lib/workspace/books-year'
 
@@ -619,6 +621,11 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
       }
     }
   }
+  // R6.14 item 3: the year's waste against the steps that carry it (Home and Site say whether every kg has a place).
+  if (period.year != null && site.records && site.records.wasteManifests > 0) {
+    const waste = await wasteState(conn, orgId, period.year, products, { rowOf: (x) => meta.products.get(x.id)?.itemId, partRowOf: (x, id) => meta.products.get(x.id)?.items.get(id)?.itemId }, { propose: false })
+    if (waste) site = { ...site, records: { ...site.records, waste: wasteSummary(waste, site.records.wasteManifests) } }
+  }
 
   // Plan statuses: the initiatives' (V2's), keyed back to the plan's option ids (itac-<number>) for the site's plant.
   const status: Record<string, PlanStatus> = {}
@@ -749,6 +756,8 @@ function lineUnitOf(model: Model, itemId: string): string | null {
 /** Scope of a factor row: grid electricity 2, fuels 1, everything bought 3 (category 1). */
 function scopeOf(item: Item, f: FactorValue): [number, number | null] {
   if (item.category === 'energy') return f.perUnit.toLowerCase() === 'kwh' ? [2, null] : [1, null]
+  // R6.14 item 3: a waste stream's factor is scope 3 category 5, waste generated in operations.
+  if (isWasteItem(item)) return [3, 5]
   return [3, 1]
 }
 function itemCols(item: Item, lineUnit: string | null = null) {
