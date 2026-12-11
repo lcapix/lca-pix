@@ -39,12 +39,12 @@ export function PeriodBar({ period, onSave }: { period: Period | null; onSave: (
   return (
     <div role="region" aria-label="Reporting period" className="ds-period">
       <label htmlFor={id} className="ds-label" style={{ margin: 0 }}>Reporting year</label>
-      <select id={id} className="ds-input" style={{ width: 'auto' }} value={pick} onChange={(e) => setPick(e.target.value)}>
+      <select id={id} className="ds-input" style={{ width: 'auto' }} value={pick} onChange={(e) => setPick(e.target.value)} title={period.chosen == null ? 'The year the bills cover' : 'The year you chose'}>
         {period.years.map((y) => <option key={y} value={String(y)}>{y}</option>)}
       </select>
       {changed
         ? <Button size="small" busy={busy} onClick={() => save(Number(pick))}>Use {pick}</Button>
-        : <span>{period.chosen == null ? 'the year the bills cover' : 'the year you chose'}</span>}
+        : period.chosen == null ? null : <span>the year you chose</span>}
       {!changed && period.chosen != null
         ? <Button size="small" busy={busy} onClick={() => save(null)}>Go back to the year the bills cover</Button>
         : null}

@@ -228,7 +228,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   // ── Records: files ──
   if (a === 'files') {
     // R6.7: the limits and what the company keeps, so the browser checks a drop before it sends it.
-    if (!b && GET) return ok({ question: 'What records do we have, and what do they need from you?', files: ws.files.map((f) => fileRow(f, productNames(ws), ws)), room: (await store.room?.(orgId)) ?? null })
+    if (!b && GET) return ok({ question: 'What do the records need from you?', files: ws.files.map((f) => fileRow(f, productNames(ws), ws)), room: (await store.room?.(orgId)) ?? null })
     if (!b && POST) {
       if (!req.file) return fail(400, 'drop a file')
       if (req.file.skipIfKept) {

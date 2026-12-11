@@ -229,7 +229,7 @@ export default function ForecastPage() {
         {production && !data.months && data.noMonths && <p style={{ fontSize: 13 }} data-testid="forecast-no-months">{data.year} by the year, with no months: {data.noMonths}.</p>}
         {data.months && (
           <Section title={`${data.year}, month by month`} flush>
-            <p style={{ fontSize: 13 }}>12 months: <Num v={data.total.cost} unit="$" dp={2} /> and <Num v={data.total.kg} dp={3} /> kg CO2e. <a className="ds-link" href="/w/forecast/by-month">By month, every year</a></p>
+            <p style={{ fontSize: 13 }}>12 months: <Num v={data.total.cost} unit="$" dp={2} /> and <Num v={data.total.kg} dp={3} /> kg CO2e.</p>
             <Why id="forecast-months-why" label="The months">
             {production && data.monthsRule && <p style={{ margin: '0 0 6px' }} data-testid="forecast-months-rule">{data.monthsRule}</p>}
             <Table

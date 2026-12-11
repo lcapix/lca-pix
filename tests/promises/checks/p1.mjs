@@ -95,6 +95,8 @@ export default async function p1({ page, r, base }) {
     // Inventory: every input names where it came from, and an amount read from a file opens that file.
     await page.getByRole('tab', { name: /^Inventory/ }).click()
     await page.getByTestId('inventory').waitFor({ timeout: 30000 })
+    // Each row's sources sit behind its "Sources" fold (2026-12-11 writing cut): open them, as a person would.
+    await settle(page, 800)
     const flows = page.getByTestId('inventory').getByTestId('inv-flow')
     const n = await flows.count()
     const bare = []

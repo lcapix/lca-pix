@@ -11,6 +11,7 @@
 import { useState } from 'react'
 import { BigValue, Button, Callout, Card, SectionLabel } from '@/components/lcapix/ds'
 import { ActionForm, useOptions } from './action-form'
+import { Why } from '@/components/lcapix/workspace/ws'
 import { booksDate, booksMoney, booksNumber, booksTonnes } from '@/lib/books/format'
 import { BooksFrame } from './books-frame'
 import { BooksSection, Field, plain, useBooksYears, words, YearSelect } from './books-shared'
@@ -84,14 +85,14 @@ export function ForecastPage() {
       {f && (
         <>
           <Callout tone="info" lead={f.label === 'projection' ? 'A projection, not a forecast.' : undefined}>
-            {plain(f.note)}
+            <Why id="books-forecast-note-why"><span>{plain(f.note)}</span></Why>
           </Callout>
           {!f.model.ready && f.model.gaps.length > 0 && (
             <BooksSection title="What a forecast model waits on">
               <BooksTable
                 empty="Nothing."
-                head={['What', 'Why it matters', 'What to do']}
-                rows={f.model.gaps.map((g) => [plain(g.what), plain(g.why), plain(g.fix)])}
+                head={['What', 'What to do']}
+                rows={f.model.gaps.map((g) => [<span key="w" title={plain(g.why)}>{plain(g.what)}</span>, plain(g.fix)])}
               />
             </BooksSection>
           )}
@@ -202,6 +203,7 @@ export function ForecastPage() {
             }}
           />
         )}
+<Why id="books-budget-form-why" label="Enter a budget revision">
         <ActionForm
           title="Enter a budget revision"
           note="The plant's own budget, month by month, account by account; a new revision of a budget with the same name takes the next number."
@@ -227,9 +229,11 @@ export function ForecastPage() {
             return 'Budget revision added.'
           }}
         />
+</Why>
       </BooksSection>
 
       <BooksSection title="Volume plans">
+<Why id="books-volume-form-why" label="Add a volume plan">
         <ActionForm
           note="How busy a month will be against the same month last year (1 is as busy), for the plant or one cost centre, and where the figure comes from."
           url="/api/books/volume-plans"
@@ -242,9 +246,11 @@ export function ForecastPage() {
           ]}
           onDone={() => 'Volume plan added.'}
         />
+</Why>
       </BooksSection>
 
       <BooksSection title="Scenarios">
+<Why id="books-scenario-forms-why" label="Make or add a scenario">
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 12 }}>
           <ActionForm
             title="Make a scenario from an initiative"
@@ -301,6 +307,7 @@ export function ForecastPage() {
             }}
           />
         </div>
+</Why>
       </BooksSection>
     </BooksFrame>
   )

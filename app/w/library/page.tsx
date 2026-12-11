@@ -167,6 +167,7 @@ export default function LibraryPage() {
           <input className="ds-input" aria-label="Link to the source (if any)" placeholder="Link (if any)" size={20} value={cited.url} onKeyDown={noEnter} onChange={(e) => setCited({ ...cited, url: e.target.value })} />
           <Button variant="primary" disabled={!cited.itemId || !cited.value || !cited.perUnit.trim() || !cited.kind || !cited.geography.trim() || !cited.year || !cited.source.trim()} onClick={saveCited}>Save the factor</Button>
         </form>
+        <Why id="library-more-forms" label="Density, what one piece weighs, a catalogue dataset">
         <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>State an item&apos;s density</strong>
           <div style={{ width: '100%' }}><Why id="library-form-why-2"><span>Needed when an item is bought or used by the litre and priced or counted by the kg. One value, as the company uses it: a safety data sheet often gives a range, so pick the value you use.</span></Why></div>
@@ -206,6 +207,7 @@ export default function LibraryPage() {
             </div>
           ) : <span style={{ width: '100%', fontSize: 13 }}>No dataset has every one of those words in its name.</span>) : null}
         </form>
+        </Why>
         <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>Add an item the company buys</strong>
           <input className="ds-input" placeholder="Name" size={34} value={newItem.name} onKeyDown={noEnter} onChange={(e) => setNewItem({ ...newItem, name: e.target.value })} />
@@ -214,22 +216,35 @@ export default function LibraryPage() {
         </form>
         {done && !epds.length ? <p style={{ fontSize: 13 }} role="status">{done}</p> : null}
         <Panel>
+        {/* 2026-12-11 writing cut: each figure in view with its source on hover; every source in full behind "Why?". */}
         <Table
-          head={['Item', 'Kind', 'Price', 'Price source', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'Other categories', 'What one weighs', 'Check']}
+          head={['Item', 'Kind', 'Price', 'Factor kg CO2e', 'What one weighs', 'Check']}
           rows={data.items.map((i: any) => [
-            i.name, i.category, i.prices[0] ? `${usd(i.prices[0].value)} / ${i.prices[0].perUnit}` : 'none', i.prices[0]?.source.label ?? '',
-            i.factors[0] ? `${sig6(i.factors[0].value)} / ${i.factors[0].perUnit}` : i.category === 'labour' || i.category === 'charge' ? 'none needed' : 'none', i.factors[0] ? quality(i.factors[0]) : '', i.factors[0]?.source.label ?? '',
-            i.factors[0] ? <Categories key="c" f={i.factors[0]} /> : '', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />,
+            i.name, i.category, i.prices[0] ? <span key="p" title={i.prices[0].source.label}>{usd(i.prices[0].value)} / {i.prices[0].perUnit}</span> : 'none',
+            i.factors[0] ? <span key="f" title={i.factors[0].source.label}>{sig6(i.factors[0].value)} / {i.factors[0].perUnit}</span> : i.category === 'labour' || i.category === 'charge' ? 'none needed' : 'none',
+            mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />,
           ])}
         />
+        <Why id="library-sources-why" label="Where each figure comes from">
+          <Table
+            head={['Item', 'Price source', 'Primary or secondary, year, where', 'Factor source', 'Other categories']}
+            rows={data.items.map((i: any) => [i.name, i.prices[0]?.source.label ?? '', i.factors[0] ? quality(i.factors[0]) : '', i.factors[0]?.source.label ?? '', i.factors[0] ? <Categories key="c" f={i.factors[0]} /> : ''])}
+          />
+        </Why>
         </Panel>
         {bought.length ? (
           <Panel>
             <Table
-              head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'Primary or secondary, year, where', 'Factor source', 'Other categories', 'What one weighs', 'Check']}
+              head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'What one weighs', 'Check']}
               // The record's own code beside its name: SAP can give two materials one name (NMP and FURFURAL are both "Furfural").
-              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.join(', '), i.price ? `${usd(i.price.value)} / ${i.price.perUnit}` : 'none', i.factor ? `${sig6(i.factor.value)} / ${i.factor.perUnit}` : 'none: not counted', i.factor ? quality(i.factor) : '', i.factor?.source.label ?? '', i.factor ? <Categories key="c" f={i.factor} /> : '', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />])}
+              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.length > 1 ? <span key="u" title={i.products.join('; ')}>{i.products.length} products</span> : i.products.join(', '), i.price ? <span key="p" title={i.price.source?.label}>{usd(i.price.value)} / {i.price.perUnit}</span> : 'none', i.factor ? <span key="f" title={i.factor.source.label}>{sig6(i.factor.value)} / {i.factor.perUnit}</span> : 'none: not counted', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />])}
             />
+            <Why id="library-bought-sources-why" label="Where each figure comes from">
+              <Table
+                head={['Code', 'Used by', 'Primary or secondary, year, where', 'Factor source', 'Other categories']}
+                rows={bought.map((i: any) => [i.id, i.products.join(', '), i.factor ? quality(i.factor) : '', i.factor?.source.label ?? '', i.factor ? <Categories key="c" f={i.factor} /> : ''])}
+              />
+            </Why>
           </Panel>
         ) : null}
         {made.length ? (

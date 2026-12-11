@@ -266,7 +266,7 @@ function Hotspots({ h }: { h: any }) {
       <div className="ds-sec-body ds-sec-body--flush">
       <Table head={['', 'kg CO2e', '% of carbon', 'Cost $', '% of cost']} rows={h[by].slice(0, 15).map((r: any) => [r.name, <Num key="k" v={r.kg} dp={4} />, r.kgShare ?? '', <Num key="c" v={r.cost} dp={4} />, r.costShare ?? ''])} />
       {h[by].length > 15 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{h[by].length - 15} more, each smaller.</p>}
-      <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{h.note}</p>
+      <Why id="hotspots-why"><p style={{ margin: 0 }}>{h.note}</p></Why>
       </div>
     </div>
   )
@@ -276,10 +276,12 @@ function Results({ r, notCounted }: { r: any; notCounted: any[] }) {
   return (
     <div style={{ display: 'grid', gap: 20 }}>
       <Panel><Table head={['Operation', 'Cost $', 'kg CO2e']} rows={r.operations.map((o: any) => [stepName(o), <Num key="c" v={o.cost} dp={4} />, <Num key="k" v={o.kg} dp={4} />])} /></Panel>
+      <Why id="results-rules-why" label="By factor rule and cost category">
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
         <Panel><Table head={['Factor rule', 'kg CO2e']} rows={[...(r.kgFromSiteRecords ? [["the site's own records (its energy bills)", r.kgFromSiteRecords]] : []), ...Object.entries(r.kgByRule).map(([k, v]) => [RULE_WORDS[k] ?? k, v])].map(([k, v]) => [k, <Num key="k" v={v as string} dp={4} />])} /></Panel>
         <Panel><Table head={['Cost category', '$']} rows={Object.entries(r.costByCategory).map(([k, v]) => [CATEGORY_WORDS[k] ?? k, <Num key="c" v={v as string} dp={4} />])} /></Panel>
       </div>
+      </Why>
       <Impacts r={r} />
       <Panel><Table head={['Not counted', 'In', 'Mass kg', 'Why']} rows={notCounted.map((i: any) => [i.label, i.under ?? 'the product', i.massKg ?? '', i.why])} empty="Everything in the recipe is counted." /></Panel>
 
@@ -325,7 +327,7 @@ function Impacts({ r }: { r: any }) {
   return (
     <Panel>
       <strong style={{ fontSize: 13 }}>Every impact category</strong>
-      <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '4px 0 8px' }}>A screening LCA, not a verified one: sound for comparing products and finding hot spots, not for an EPD. Carbon at {CARBON_METHOD}; the others TRACI 2.1, from USLCI and suppliers&apos; EPDs. The three toxicity categories are indicative.</p>
+      <Why id="impacts-why"><p style={{ margin: 0 }}>A screening LCA, not a verified one: sound for comparing products and finding hot spots, not for an EPD. Carbon at {CARBON_METHOD}; the others TRACI 2.1, from USLCI and suppliers&apos; EPDs. The three toxicity categories are indicative.</p>{carbonOnly.length ? <p style={{ margin: '6px 0 0' }}>Counted for carbon only, left out of the other categories: {carbonOnly.join('; ')}.</p> : null}</Why>
       <Table
         head={['Category', 'Per one', 'Unit']}
         rows={[
@@ -333,7 +335,6 @@ function Impacts({ r }: { r: any }) {
           ...IMPACTS.map((i) => [`${i.label}${i.indicative ? ' (indicative)' : ''}`, <span key={i.code}>{sci(r.impacts[i.code])}</span>, i.unit]),
         ]}
       />
-      {carbonOnly.length ? <p style={{ fontSize: 12, margin: '8px 0 0' }}>Counted for carbon only, left out of the other categories: {carbonOnly.join('; ')}.</p> : null}
     </Panel>
   )
 }

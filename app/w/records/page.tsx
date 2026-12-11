@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { apiRequest } from '@/lib/api-client'
 import { Button } from '@/components/lcapix/ds'
-import { Field, Problem, Question, Table, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { Field, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { roleWords } from '@/lib/intake/words'
 import { planDrop, roomWords, type Room } from '@/lib/uploads/limits'
 
@@ -108,7 +108,7 @@ export default function RecordsPage() {
   const count = `${files.length} file${files.length === 1 ? '' : 's'}; ${waiting ? `${waiting} need${waiting === 1 ? 's' : ''} you` : 'nothing waiting on you'}`
   return (
     <>
-      <Question q="What records do we have, and what do they need from you?" actions={sap ? <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+      <Question q="What do the records need from you?" actions={sap ? <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <label style={{ fontSize: 13 }}>SAP orders planned from <input className="ds-input" type="date" value={ordersFrom} onChange={(e) => setOrdersFrom(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} /></label>
         <Button busy={busy} onClick={pullSap}>Pull from SAP</Button>
       </span> : undefined} />
@@ -118,11 +118,12 @@ export default function RecordsPage() {
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); drop(e.dataTransfer.files) }}
           className="ds-drop"
+          title="Parts lists, spec records, EPDs, supplier footprints (PACT), bills, Odoo exports, SAP extracts, the DOE ITAC workbook"
         >
           <input type="file" multiple hidden onChange={(e) => drop(e.target.files)} data-testid="drop-input" />
-          {busy ? 'Reading...' : 'Drop files here, or click to choose: parts lists, spec records, EPDs, supplier footprints (PACT), bills, Odoo exports, SAP extracts, the DOE ITAC workbook'}
+          {busy ? 'Reading...' : 'Drop files here, or click to choose.'}
         </label>
-        {data?.room ? <p data-testid="records-room" style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--ds-text-2)' }}>{roomWords(data.room as Room)}</p> : null}
+        {data?.room ? <Why id="records-room-why" label="Limits"><p data-testid="records-room" style={{ margin: 0 }}>Parts lists, spec records, EPDs, supplier footprints (PACT), bills, Odoo exports, SAP extracts, the DOE ITAC workbook. {roomWords(data.room as Room)}</p></Why> : null}
         <Problem error={error} onClose={() => setError(null)} />
         {pulled ? <p role="status" style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{pulled}</p> : null}
         <section className="ds-card ds-sec rec-files" data-testid="records-files">
@@ -138,7 +139,7 @@ export default function RecordsPage() {
               <FileName key="n" name={f.name} under={[
                 kindWords(f.kind),
                 f.lines ? `${Number(f.lines).toLocaleString('en-US')} line${f.lines === 1 ? '' : 's'}` : f.values ? `${Number(f.values).toLocaleString('en-US')} value${f.values === 1 ? '' : 's'}` : f.kind === 'workbook' ? 'read as its tabs, below' : 'nothing read',
-                `used by ${f.usedBy.join(', ') || (f.stage === 'in the numbers' && f.books ? 'Site' : 'nothing yet')}`,
+                `used by ${usedWords(f.usedBy) || (f.stage === 'in the numbers' && f.books ? 'Site' : 'nothing yet')}`,
               ].join(' · ')} />,
               <Stage key="s" stage={f.stage ?? f.state} said={f.stageSaid} />,
               <Button key="o" size="small" onClick={() => setOpen(open === f.id ? null : f.id)}>{open === f.id ? 'Close' : (f.stage ?? f.state) === 'needs you' ? 'Answer' : f.stage === 'ready' ? 'Go on' : 'Open'}</Button>,
@@ -157,8 +158,6 @@ export default function RecordsPage() {
           <div className="insp rec-pane-empty">
             <div className="insp-empty">
               <FileIcon />
-              <p className="insp-empty-title">Pick a file</p>
-              <p className="insp-empty-line">Its reading opens here: what it read, and where, row by row.</p>
             </div>
           </div>
         )}
@@ -191,7 +190,18 @@ function FileIcon({ size = 34 }: { size?: number }) {
 /** INT-1: a file's one state in words, and the sentence beside it (what it waits on, or where it went). */
 function Stage({ stage, said }: { stage: string; said?: string }) {
   const tone = stage === 'needs you' || stage === 'refused' ? 'ds-status--needs' : 'ds-status--counted'
+  // 2026-12-11 writing cut: a file in the numbers says where on hover; one that needs something says it in view.
+  if (stage === 'in the numbers') return <span title={said}><span className={`ds-status ${tone}`}>{stage}</span></span>
   return <span><span className={`ds-status ${tone}`}>{stage}</span>{said ? <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>{said}</span> : null}</span>
+}
+
+/** What uses a file, short: the screens by name, the products as a count ("used by Site and 2 products"). */
+const SCREENS = new Set(['Site', 'Plant map', 'Plan', 'Forecast', 'Reports', 'Home', 'Carbon', 'Machines', 'Library'])
+function usedWords(used: string[]): string {
+  const screens = used.filter((u) => SCREENS.has(u))
+  const products = used.filter((u) => !SCREENS.has(u))
+  const parts = [...screens, ...(products.length > 1 ? [`${products.length} products`] : products)]
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts.join('')
 }
 
 /** UI-9: a bill log's path, named on the screen: where it stands among the three steps. */

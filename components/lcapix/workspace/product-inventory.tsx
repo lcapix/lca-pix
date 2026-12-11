@@ -15,6 +15,7 @@ import type { InputResult, ProductResult } from '@/lib/model/types'
 
 type Edit = (action: string, args: Record<string, unknown>) => void
 const COLS = 5
+import { Why } from '@/components/lcapix/workspace/ws'
 const usd = (v: string | null | undefined) => (v == null ? 'not counted' : `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(Number(v)) < 1 ? 4 : 2 })}`)
 const kgs = (v: string | null | undefined) => (v == null ? 'not counted' : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg`)
 const amount = (i: InputResult) => (i.quantity == null ? 'not known' : `${Number(i.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 })} ${i.unit === 'tkm' ? 't*km' : i.unit}`)
@@ -28,7 +29,8 @@ function From({ i }: { i: InputResult }) {
   if (i.quantitySource) parts.push(['amount', i.quantitySource])
   if (i.math?.place) parts.push(['from its place', i.math.place])
   if (!parts.length) return <>no source</>
-  return <>{parts.map(([k, s], n) => <span key={k}>{n ? '; ' : ''}{k}: {typeof s === 'string' ? s : link(s)}</span>)}</>
+  // 2026-12-11 writing cut: the sources behind one "Sources" fold a row, each in full when opened.
+  return <Why label="Sources">{parts.map(([k, s], n) => <span key={k}>{n ? '; ' : ''}{k}: {typeof s === 'string' ? s : link(s)}</span>)}</Why>
 }
 
 function Row({ i, line, per, busy, edit, own }: { i: InputResult; line: any | null; per: string; busy: boolean; edit: Edit; own?: boolean }) {

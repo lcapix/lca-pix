@@ -78,15 +78,15 @@ export default function ProductsPage() {
         <section className="ds-card ds-sec" data-testid="products-list">
         <div className="ds-sec-head"><h2 className="ds-sec-title">{count}</h2></div>
         {all.length > 0 ? <div className="ds-listbar">
-            <Field label="Find a product by name or code" value={find} onChange={setFind} width={260} />
-            <span style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{products.length === all.length ? `${all.length} products` : `${products.length} of ${all.length} products`}</span>
-            <Button size="small" onClick={() => downloadCsv(products)}>Download the list (CSV)</Button>
+            <Field label="Find" value={find} onChange={setFind} width={260} />
+            {products.length !== all.length && <span style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{`${products.length} of ${all.length} products`}</span>}
+            <Button size="small" onClick={() => downloadCsv(products)}>Download CSV</Button>
         </div> : null}
         <div className="ds-sec-body ds-sec-body--flush">
         <Table
           head={[by('code', 'Code'), by('name', 'Product'), 'Per', 'Version', by('cost', 'Cost'), by('kg', 'kg CO2e'), 'Primary', 'Checks', 'Not counted', '']}
           rows={products.map((p) => [
-            p.code ?? <span key="x" style={{ color: 'var(--ds-text-3)' }}>{NO_CODE}</span>,
+            p.code ?? <span key="x" style={{ color: 'var(--ds-text-3)' }} title={NO_CODE} aria-label={NO_CODE}>–</span>,
             // MOD-2: each product's own unit (per L, per kg, per piece); every figure on the row is per one of it.
             <Link key="n" className="ds-link" href={`/w/products/${p.id}`}>{p.name}</Link>, p.unit ?? '', `v${p.version}${p.draft ? ' (draft open)' : ''}`,
             // Money in cents, four places only for a per-piece amount under a dollar (LANG-4).
@@ -114,7 +114,7 @@ export default function ProductsPage() {
           <Button onClick={() => setMode('parts-list')}>From a parts list</Button>
           <Button onClick={() => setMode('odoo')}>From BOMs and routings</Button>
           {sapFiles.length ? <Button busy={busy} onClick={() => make({ from: 'sap', files: sapFiles.map((f) => f.id) })}>From SAP ({sapFiles.length} files)</Button> : null}
-          {data?.site && <Button busy={busy} onClick={() => make({ from: 'site' })}>{data.site.made?.length ? `From the site's production (${data.site.made.join(', ')})` : 'From the site record'}</Button>}
+          {data?.site && <Button busy={busy} onClick={() => make({ from: 'site' })}>{data.site.made?.length ? <span title={data.site.made.join(', ')}>From the site&apos;s production</span> : 'From the site record'}</Button>}
         </div>
         {mode && (
           <div className="prod-way-form">
@@ -136,7 +136,8 @@ export default function ProductsPage() {
 
 /** CHK-1 beside a figure: the share of the product it covers, when it does not cover every input. */
 function Covers({ what }: { what?: string | null }) {
-  return what ? <span style={{ display: 'block', fontSize: 11, color: 'var(--ds-text-2)' }}>{what}</span> : null
+  // 2026-12-11 writing cut: its first clause beside the figure ("4 of 6 inputs"), the whole of it on hover.
+  return what ? <span style={{ display: 'block', fontSize: 11, color: 'var(--ds-text-2)' }} title={what}>{what.split(/[,;:]/)[0]}</span> : null
 }
 
 type RowCheck = {
@@ -146,14 +147,13 @@ type RowCheck = {
   passed?: Array<{ short: string; said: string }>
 }
 /**
- * CHK-1 on a list row: each figure's verdict in a word (G3-3: "cost warns, carbon fails") and the findings in a few
- * words each; on hover, every finding in full, the ones that pass too (G3-4).
+ * CHK-1 on a list row: the verdict in a word and how many findings (2026-12-11 writing cut; it showed each figure's
+ * verdict and the findings in a few words each); on hover, every finding in full, the ones that pass too (G3-4).
  */
 function Checks({ check }: { check: RowCheck }) {
   const colour = check.verdict === 'fails' ? 'var(--ds-danger, #b42318)' : check.verdict === 'passes' ? undefined : 'var(--ds-text-2)'
   const open = check.findings.filter((f) => (check.verdict === 'fails' ? f.verdict === 'fails' : true))
-  const shown = open.slice(0, 2).map((f) => f.short)
-  const badge = check.figures ? `cost ${check.figures.cost.verdict}, carbon ${check.figures.carbon.verdict}` : check.verdict
   const title = [...check.findings.map((f) => f.said), ...(check.passed ?? []).map((f) => `Passes: ${f.said}`)].join('\n') || check.said
-  return <span title={title} style={{ color: colour }}>{badge}{shown.length ? `: ${shown.join('; ')}${open.length > 2 ? `; ${open.length - 2} more` : ''}` : ''}</span>
+  // 2026-12-11 writing cut: the verdict and how many findings; each finding in full on hover.
+  return <span title={title} style={{ color: colour }}>{check.verdict}{open.length ? `, ${open.length} to check` : ''}</span>
 }
