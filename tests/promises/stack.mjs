@@ -7,6 +7,7 @@
 //   node tests/promises/stack.mjs --env .env.tests.local -- --checks floor,P1 --setup routes
 //   node tests/promises/stack.mjs --env .env.tests.local --keep -- --checks P3      leave the database (named at the end)
 //   node tests/promises/stack.mjs --env .env.tests.local --no-build -- --checks P2  reuse the .next build already here
+//   node tests/promises/stack.mjs --env .env.tests.local --runner video.mjs -- --out DIR   the CC0015 walkthrough video
 //   node tests/promises/stack.mjs --env .env.tests.local --app ../other-tree -- --checks floor   build, migrate and serve
 //       another checkout (a sibling session's branch, or a scratch copy with a forced red), the checks run from here
 //
@@ -94,7 +95,9 @@ try {
   console.error(`server on ${port} serves ${APP}'s build ${buildId}`)
   let tree = ''
   try { tree = spawnSync('git', ['-C', APP, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).stdout.trim() + (APP === ROOT ? '' : ` in ${path.basename(APP)}`) } catch {}
-  const c = spawnSync(node, [path.join(HERE, 'run.mjs'), '--tree', tree || path.basename(APP), ...pass], { cwd: ROOT, env: { ...env, PROMISES_BASE: base }, stdio: 'inherit' })
+  const runner = arg('runner', 'run.mjs')
+  if (!/^[a-z-]+\.mjs$/.test(runner) || !fs.existsSync(path.join(HERE, runner))) throw new Error(`no runner ${runner} in tests/promises`)
+  const c = spawnSync(node, [path.join(HERE, runner), '--tree', tree || path.basename(APP), ...pass], { cwd: ROOT, env: { ...env, PROMISES_BASE: base }, stdio: 'inherit' })
   code = c.status ?? 1
 } finally {
   if (server && server.exitCode == null) server.kill('SIGTERM')

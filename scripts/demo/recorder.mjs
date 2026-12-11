@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process'
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
-export async function startRecording(context, OUT, { width = 1440, height = 900 } = {}) {
+export async function startRecording(context, OUT, { width = 1440, height = 900, name = 'stage-z.mp4' } = {}) {
   await context.addInitScript(() => {
     const draw = () => {
       let saved = null
@@ -78,7 +78,7 @@ export async function startRecording(context, OUT, { width = 1440, height = 900 
       if (kept.length) {
         const list = kept.map((f, i) => `file '${f.file}'\nduration ${Math.max(0.001, (i + 1 < kept.length ? vt(kept[i + 1].t) : vt(f.t) + 2) - vt(f.t)).toFixed(4)}`).join('\n') + `\nfile '${kept[kept.length - 1].file}'\n`
         fs.writeFileSync(path.join(OUT, 'frames.txt'), list)
-        const r = spawnSync('/opt/homebrew/bin/ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path.join(OUT, 'frames.txt'), '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`, '-r', '25', '-c:v', 'libx264', '-crf', '24', '-preset', 'medium', '-movflags', '+faststart', path.join(OUT, 'stage-z.mp4')], { stdio: 'inherit' })
+        const r = spawnSync('/opt/homebrew/bin/ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path.join(OUT, 'frames.txt'), '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`, '-r', '25', '-c:v', 'libx264', '-crf', '24', '-preset', 'medium', '-movflags', '+faststart', path.join(OUT, name)], { stdio: 'inherit' })
         log.video = { frames: frames.length, kept: kept.length, realSeconds: frames[frames.length - 1].t - start, videoSeconds: vt(frames[frames.length - 1].t), cutSeconds: cuts.reduce((s, [c0, c1]) => s + (c1 - c0), 0), ffmpeg: r.status }
       }
       const caps = captions.map((c) => ({ ...c, t: Math.max(0, vt(c.wall / 1000)) }))
