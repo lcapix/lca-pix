@@ -99,13 +99,15 @@ export default async function p6({ page, r, base }) {
   const figs = bySeq.map((s, i) => [s.fig.match(/\$[\d,.]+/)?.[0], invSteps[i]?.match(/\$[\d,.]+/)?.[0]])
   r.check('each step\'s figure is the same in the drawing and in Inventory', figs.every(([a, b]) => a && a === b), { screen: figs.map(([a, b]) => `${a} / ${b}`).join('; ') })
 
-  // The Plant map's place kinds are the tiers' names.
+  // The Plant map's place kinds are the plant's own words, never a product tier's (Shreya, 2026-12-11: "Operation" on
+  // the plant read as a product's step; the product's drawing above keeps the five tiers).
   await go(page, '/w/site/plant')
   const addPlace = page.getByTestId('add-place')
   await addPlace.waitFor({ timeout: 60000 })
   const kinds = (await addPlace.getByLabel('It is a').locator('option').allInnerTexts()).map(words)
-  const offTier = kinds.filter((k) => !FIVE.some((t) => norm(t).toLowerCase() === norm(k).toLowerCase() || (t === 'Machine/line' && k.toLowerCase() === 'line')))
-  r.check('the Plant map names a place by the five tiers', !offTier.length, { screen: kinds.join(', '), hand: 'Machine/line, Subprocess, Operation, Elemental task', detail: offTier.length ? `not a tier's name: ${offTier.join(', ')}` : undefined })
+  const PLANT_WORDS = ['Line', 'Area', 'Work centre', 'Station']
+  const asTier = kinds.filter((k) => FIVE.slice(1).some((t) => norm(t).toLowerCase() === norm(k).toLowerCase()))
+  r.check('the Plant map names a place in the plant\'s words, not a product tier\'s', kinds.join(', ') === PLANT_WORDS.join(', ') && !asTier.length, { screen: kinds.join(', '), hand: PLANT_WORDS.join(', '), detail: asTier.length ? `a product tier's name: ${asTier.join(', ')}` : undefined })
   await r.shot(page, 'p6-plant-map')
 
   // 5 and 6: the words scan's rules over every screen, with what the person typed taken out; words per screen; a

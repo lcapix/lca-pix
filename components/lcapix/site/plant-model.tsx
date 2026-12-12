@@ -6,9 +6,8 @@
 // standing load, the gap); and the products the map does not place yet. Each change is kept only on its own Save button
 // (Enter never saves), and the products' shares run again with it, in one transaction: a refusal keeps nothing.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { SOURCE_KINDS } from '@/lib/ui/format'
-import { TIER_LABEL } from '@/lib/workspace/tier-layout'
 import Link from 'next/link'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Num, Problem, Table, Why, usd, ws } from '@/components/lcapix/workspace/ws'
@@ -16,8 +15,9 @@ import type { BillCheck, BillRow, MapDriver, MapPlace, PlantModel } from '@/lib/
 
 const KINDS = ['line', 'stage', 'operation', 'task'] as const
 const RANK: Record<string, number> = { site: 0, line: 1, stage: 2, operation: 3, task: 4 }
-// A place's kind is named by the five tiers (doc 17 P6); the stored kinds keep their short names.
-const KIND_WORDS: Record<string, string> = { site: 'the site', line: TIER_LABEL.machine_line, stage: TIER_LABEL.subprocess, operation: TIER_LABEL.operation, task: TIER_LABEL.elemental_task }
+// 2026-12-11 (Shreya): a place is named in the plant's own words, so it never reads like a product's step (the
+// product's drawing keeps the patent's five tiers, doc 17 P6); the stored kinds keep their short names.
+const KIND_WORDS: Record<string, string> = { site: 'the site', line: 'Line', stage: 'Area', operation: 'Work centre', task: 'Station' }
 const BASIS_WORDS: Record<string, string> = { hour: 'per hour of a step here', piece: 'per piece through it', batch: 'per run (one production order)', year: 'per year, standing (no step)' }
 const KEY_WORDS: Record<string, string> = { machine_h: 'machine hours', kWh: 'kWh', made: 'units made' }
 const SOURCE_WORDS = Object.fromEntries(SOURCE_KINDS)
@@ -34,7 +34,7 @@ const driverWords = (d: MapDriver) => d.item
   : `${d.currency === 'USD' ? usd(d.amount) : `${d.amount} ${d.currency}`}`
 const sourceWords = (s: MapDriver['source']) => `${SOURCE_WORDS[s.kind] ?? s.kind}: ${s.label}${s.year ? `, ${s.year}` : ''}`
 
-export function PlantModelPanel({ plant, picked, onPick, onState, mayShape = true }: {
+export function PlantModelPanel({ plant, picked, onPick, onState, mayShape = true, moved }: {
   plant: PlantModel
   picked: string | null
   onPick: (id: string | null) => void
@@ -42,6 +42,8 @@ export function PlantModelPanel({ plant, picked, onPick, onState, mayShape = tru
   mayShape?: boolean
   /** The map's state after an edit (the server sends it whole). */
   onState: (state: any) => void
+  /** What the last edit moved on the map, once its figures have reloaded. */
+  moved?: ReactNode
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -85,6 +87,7 @@ export function PlantModelPanel({ plant, picked, onPick, onState, mayShape = tru
         </p>
         <Problem error={error} onClose={() => setError(null)} />
         {note && <p role="status" style={{ fontSize: 13, color: 'var(--ds-green-ink)', margin: '0 0 8px' }}>{note}</p>}
+        {moved}
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 1fr) minmax(320px, 2fr)', gap: 20, alignItems: 'start' }}>
           <div>
             <ul style={{ listStyle: 'none', padding: 0, margin: 0 }} aria-label="Places on the map">

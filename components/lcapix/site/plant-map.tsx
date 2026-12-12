@@ -36,7 +36,7 @@ const SECTION_WORDS = (tiered: boolean) => ({
 })
 /** The legend's words for one node of the band (the site's own node carries only its name and figure). */
 const NODE_WORDS: Record<Band, string> = {
-  energy: 'comes in', site: '', line: 'line', stage: 'stage', operation: 'operation', task: 'task', product: 'product', question: 'a question is open',
+  energy: 'comes in', site: '', line: 'line', stage: 'area', operation: 'work centre', task: 'station', product: 'product', question: 'a question is open',
   rest: 'overheads', waste: 'waste',
 }
 /** V2's tier colours (the drawing's): line rust, stage amber, operation blue, task purple, product green, energy warn. */

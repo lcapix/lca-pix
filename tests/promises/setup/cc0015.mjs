@@ -97,7 +97,7 @@ async function byClicks(page, log) {
   await go(page, '/w/site/plant')
   await page.getByTestId('add-place').waitFor({ timeout: 60000 })
   await settle(page, 1000)
-  await addPlace(page, 'Filter line', 'Machine / line')
+  await addPlace(page, 'Filter line', 'Line')
   for (const n of ['Machining', 'Assembly and test']) {
     await pickPlace(page, n)
     const edit = page.getByTestId('place-edit')

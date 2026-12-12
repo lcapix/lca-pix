@@ -26,7 +26,8 @@ export const POOL_RATE = 'Capacity rate, from its pool'
 export const PLACE_KINDS = ['line', 'stage', 'operation', 'task'] as const
 export type PlaceKind = (typeof PLACE_KINDS)[number]
 const RANK: Record<string, number> = { site: 0, line: 1, stage: 2, operation: 3, task: 4 }
-const KIND_WORDS: Record<string, string> = { site: 'the site', line: 'a line', stage: 'a stage', operation: 'an operation', task: 'a task' }
+// The plant's own words for a place (2026-12-11): the stored kinds keep their short names.
+const KIND_WORDS: Record<string, string> = { site: 'the site', line: 'a line', stage: 'an area', operation: 'a work centre', task: 'a station' }
 const SOURCE_KINDS = ['typed', 'record', 'published', 'proxy', 'simulated'] as const
 
 interface PlaceRow { id: number; facilityId: number; name: string; kind: string; parentId: number | null; active: boolean }
@@ -53,7 +54,7 @@ function cleanName(name: unknown): string {
 }
 function cleanKind(kind: unknown): PlaceKind {
   const k = String(kind ?? '').trim().toLowerCase()
-  if (!(PLACE_KINDS as readonly string[]).includes(k)) throw new PlaceError('A place is a line, a stage, an operation or a task')
+  if (!(PLACE_KINDS as readonly string[]).includes(k)) throw new PlaceError('A place is a line, an area, a work centre or a station')
   return k as PlaceKind
 }
 
