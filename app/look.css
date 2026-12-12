@@ -364,6 +364,7 @@
 .pm-lines { width: 100%; border-collapse: collapse; font-size: 12.5px; line-height: 17px; }
 .pm-lines td { padding: 4px 0; border-top: 1px solid var(--ds-line-soft); vertical-align: top; }
 .pm-lines td:last-child { padding-left: 12px; text-align: right; font-family: var(--ds-mono); font-size: 11.5px; white-space: nowrap; color: var(--ds-ink); }
+.pm-moved { margin: 4px 0 0; padding-left: 18px; font-size: 13px; line-height: 20px; }
 .pm-panel-fact { margin: 0 0 6px; font-size: 12.5px; line-height: 18px; color: var(--ds-text-2); }
 .pm-fold { position: absolute; left: 100%; bottom: 4px; transform: translateX(-50%); min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px;
   border: 1px solid var(--ds-line-strong); background: #fff; color: var(--ds-text-2); font: 600 11px/16px var(--ds-mono); cursor: pointer; z-index: 2; }

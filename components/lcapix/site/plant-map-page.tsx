@@ -1,10 +1,10 @@
 'use client'
 
 // Site: Plant map. The plant drawn from its own files: the agent proposes where each name the files print goes (a
-// line, a stage, an operation, a task, a product made here, an energy stream), only the names go to it, and a person
+// line, an area, a work centre, a station, a product made here, an energy stream), only the names go to it, and a person
 // accepts or rejects each proposal once, then saves. Nothing is kept until Save; Enter never saves.
 
-import { useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { ResponsiveContainer, Sankey, Tooltip } from 'recharts'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Pad, Problem, Question, Table, Why, usd, useWs, ws } from '@/components/lcapix/workspace/ws'
@@ -15,7 +15,8 @@ import type { PlantModel } from '@/lib/plant/map'
 import type { WasteStream } from '@/lib/plant/waste'
 import { KIND_WORDS, PlantMap, printedAt } from './plant-map'
 import { PlantModelPanel } from './plant-model'
-import { tierMap } from '@/lib/plant/tier-map'
+import { tierMap, type TierMap } from '@/lib/plant/tier-map'
+import { movedLine, whatMoved, type Moved } from '@/lib/plant/moved'
 import type { Ledger } from '@/lib/workspace/ledger'
 
 interface MapState {
@@ -43,7 +44,7 @@ interface Choice { accept: boolean | null; reason: string; tier: Tier | ''; pare
 const PLACE: Tier[] = ['line', 'stage', 'operation', 'task']
 const RANK: Partial<Record<Tier, number>> = { line: 1, stage: 2, operation: 3, task: 4 }
 const TIER_WORDS: Record<Tier, string> = {
-  line: 'a line', stage: 'a stage of a line', operation: 'an operation', task: 'a task in an operation',
+  line: 'a line', stage: 'an area of a line', operation: 'a work centre', task: 'a station in a work centre',
   product: 'a product made here', energy: 'energy into the site', not_drawn: 'not on the map',
 }
 const KIND_PLURAL: Record<string, [string, string]> = {
@@ -64,6 +65,20 @@ export function PlantMapPage() {
   const tier = useMemo(() => tierMap(site.data?.ledger ?? null, data?.plant ?? null, data?.drawing ?? null), [site.data, data])
   const reloadSite = site.reload
   useEffect(() => { reloadSite() }, [data?.plant, reloadSite])
+  // What an edit moved (2026-12-11): the map as it was just before the edit is kept until the Site ledger has reloaded
+  // after it, then the two are compared box by box, and the list shows where the edit was made.
+  const tierNow = useRef<TierMap | null>(tier)
+  tierNow.current = tier
+  const pending = useRef<{ from: MovedFrom; before: TierMap | null } | null>(null)
+  const [moved, setMoved] = useState<{ from: MovedFrom; list: Moved[] } | null>(null)
+  const edited = (from: MovedFrom, out: MapState) => { pending.current = { from, before: tierNow.current }; setMoved(null); setData(out); setError(null) }
+  useEffect(() => {
+    const p = pending.current
+    if (!p || !site.data) return
+    pending.current = null
+    setMoved({ from: p.from, list: whatMoved(p.before, tierNow.current) })
+  }, [site.data])
+  const movedNote = (from: MovedFrom): ReactNode => moved?.from === from ? <WhatMoved list={moved.list} onClose={() => setMoved(null)} /> : null
   const [busy, setBusy] = useState<'ask' | 'save' | null>(null)
   const [choices, setChoices] = useState<Record<number, Choice>>({})
   const [picked, setPicked] = useState<number | null>(null)
@@ -103,7 +118,7 @@ export function PlantMapPage() {
     setBusy('save'); setNote(null)
     try {
       const out: MapState = await ws.post('/plant-map/save', { run: data.run.id, decisions })
-      setData(out); setChoices({}); setError(null)
+      edited('map', out); setChoices({})
       const s = out.saved!
       const placed = s.places ? `${s.places} ${s.places === 1 ? 'place is' : 'places are'} now on the site's map.` : 'No places added.'
       setNote(`Saved: ${s.accepted} accepted, ${s.rejected} rejected. ${placed}`)
@@ -195,6 +210,7 @@ export function PlantMapPage() {
             <span>The check set aside {data.dropped.length} of the agent's answers: {data.dropped.map((x) => `${x.name} (${x.why})`).join('; ')}. Those names are asked below instead.</span>
           </div>
         )}
+        {movedNote('map')}
         {tier && tier.off.length > 0 && (
           <div className="ds-callout" role="status">
             <span>The map does not add up yet: {tier.off.join('; ')}.</span>
@@ -207,9 +223,9 @@ export function PlantMapPage() {
           plant={data.plant ?? null} onPlace={setPlace} mode={mode} onMode={setMode} tier={tier} />
       </section>
       <Pad>
-        {data.plant && <PlantModelPanel plant={data.plant} picked={place} onPick={setPlace} mayShape={data.may_shape !== false} onState={(out: MapState) => { setData(out); setError(null) }} />}
+        {data.plant && <PlantModelPanel plant={data.plant} picked={place} onPick={setPlace} mayShape={data.may_shape !== false} onState={(out: MapState) => edited('places', out)} moved={movedNote('places')} />}
         {!tier && <EnergyFlow drawing={d} plant={data.plant ?? null} />}
-        <WasteStreams mayShape={data.may_shape !== false} onState={(out) => { setData(out); setError(null) }} />
+        <WasteStreams mayShape={data.may_shape !== false} onState={(out) => edited('waste', out)} moved={movedNote('waste')} />
 
         {run && (
           <div className="ds-card ds-card-pad" style={{ marginBottom: 16 }}>
@@ -257,7 +273,7 @@ export function PlantMapPage() {
  * The year's waste streams (R6.14 item 3), each placed at a step or proposed. Home sends a person here to place the kg no
  * step carries (P4, 2026-12-11: before, only the route could place one). A placed waste is carbon only on its step's row.
  */
-function WasteStreams({ mayShape, onState }: { mayShape: boolean; onState: (out: MapState) => void }) {
+function WasteStreams({ mayShape, onState, moved }: { mayShape: boolean; onState: (out: MapState) => void; moved?: ReactNode }) {
   const { data, error, setError, reload } = useWs<{ year: number | null; waste: { streams: WasteStream[] } | null }>('/plant-map/waste')
   const [busy, setBusy] = useState<string | null>(null)
   const [other, setOther] = useState<Record<string, { placeId: string; basis: 'hour' | 'piece' }>>({})
@@ -272,6 +288,7 @@ function WasteStreams({ mayShape, onState }: { mayShape: boolean; onState: (out:
     <div className="ds-card ds-card-pad" style={{ marginBottom: 16 }} data-testid="plant-waste">
       <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>Waste, {data?.year}</h2>
       <Problem error={error} onClose={() => setError(null)} />
+      {moved}
       <Table head={['Waste', 'Shipped', 'Where it is made', '']} rows={streams.map((s) => {
         const o = other[s.key] ?? { placeId: s.proposal?.placeId ?? s.choices[0]?.placeId ?? '', basis: s.proposal?.basis ?? 'hour' }
         const set = (c: Partial<typeof o>) => setOther((all) => ({ ...all, [s.key]: { ...o, ...c } }))
@@ -380,6 +397,22 @@ function EnergyFlow({ drawing: d, plant }: { drawing: Drawing; plant: PlantModel
           </Sankey>
         </ResponsiveContainer>
       </div>
+    </div>
+  )
+}
+
+/** Where an edit on this page was made: the places editor, the waste streams, or the agent's proposals saved. */
+type MovedFrom = 'places' | 'waste' | 'map'
+
+/** What the last edit moved on the map, shown where the edit was made (2026-12-11). */
+function WhatMoved({ list, onClose }: { list: Moved[]; onClose: () => void }) {
+  return (
+    <div className="ds-callout ds-callout--info" role="status" data-testid="what-moved" style={{ margin: '0 0 12px' }}>
+      <span style={{ flex: 1 }}>
+        <strong>{list.length ? 'What this edit moved on the map' : 'Nothing on the map moved.'}</strong>
+        {list.length > 0 && <ul className="pm-moved">{list.map((m) => <li key={m.key}>{movedLine(m)}</li>)}</ul>}
+      </span>
+      <button type="button" className="ds-link" onClick={onClose}>Close</button>
     </div>
   )
 }

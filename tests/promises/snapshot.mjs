@@ -60,6 +60,21 @@ try {
       await tiers.screenshot({ path: path.join(OUT, 'tier-map-folded.png') })
     } else steps.push('no fold handle on the tier map')
   } else steps.push('no tier map on the Plant map')
+
+  // One real edit, and what the page says it moved (2026-12-11): the rest's cost shared by units made instead of
+  // machine hours, by the places editor's own select and Save keys.
+  const keys = page.getByTestId('rest-keys').first()
+  if (await keys.count()) {
+    await keys.scrollIntoViewIfNeeded()
+    await keys.getByLabel("Share the rest's cost by").selectOption('made')
+    await keys.getByRole('button', { name: 'Save keys' }).click()
+    const moved = page.getByTestId('what-moved')
+    await moved.waitFor({ timeout: 60000 })
+    await settle(page, 800)
+    steps.push(`what moved: ${(await moved.innerText()).replace(/\n+/g, ' | ')}`)
+    await moved.scrollIntoViewIfNeeded()
+    await page.getByTestId('plant-places').screenshot({ path: path.join(OUT, 'what-moved.png') })
+  } else steps.push('no sharing keys on the Plant map')
 } catch (e) {
   steps.push(`stopped: ${String(e?.stack ?? e).slice(0, 1500)}`)
   code = 1
