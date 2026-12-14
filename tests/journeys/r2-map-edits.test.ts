@@ -50,11 +50,11 @@ describe('R2: the plant map edited by a person', () => {
 
     // Places: a name, a kind, a parent of a higher kind, one name per place in use, never under itself.
     await refused(ctx, /needs a name/, (conn) => addPlace(conn, ctx.orgId, ctx.userId, { name: '  ', kind: 'line' }))
-    await refused(ctx, /a line, a stage, an operation or a task/, (conn) => addPlace(conn, ctx.orgId, ctx.userId, { name: 'Robot', kind: 'machine' }))
-    await refused(ctx, /a line cannot sit under Press, which is an operation/, (conn) => addPlace(conn, ctx.orgId, ctx.userId, { name: 'Line B', kind: 'line', parentId: ids.press }))
+    await refused(ctx, /a line, an area, a work centre or a station/, (conn) => addPlace(conn, ctx.orgId, ctx.userId, { name: 'Robot', kind: 'machine' }))
+    await refused(ctx, /a line cannot sit under Press, which is a work centre/, (conn) => addPlace(conn, ctx.orgId, ctx.userId, { name: 'Line B', kind: 'line', parentId: ids.press }))
     await refused(ctx, /Press is already on the map/, (conn) => addPlace(conn, ctx.orgId, ctx.userId, { name: 'press', kind: 'operation', parentId: ids.line }))
     await refused(ctx, /Press line cannot sit under Press, which is inside it/, (conn) => updatePlace(conn, ctx.orgId, ctx.userId, ids.line, { kind: 'line', parentId: ids.press }))
-    await refused(ctx, /Press line holds Press \(an operation\), so it cannot become a task/, (conn) => updatePlace(conn, ctx.orgId, ctx.userId, ids.line, { kind: 'task' }))
+    await refused(ctx, /Press line holds Press \(a work centre\), so it cannot become a station/, (conn) => updatePlace(conn, ctx.orgId, ctx.userId, ids.line, { kind: 'task' }))
     await refused(ctx, /still holds Press, Spare bench/, (conn) => retirePlace(conn, ctx.orgId, ctx.userId, ids.line))
 
     // Drivers: one value, a unit the item is priced in, a source, a rate rides on a step, a retired place carries nothing.
