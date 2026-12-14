@@ -1,0 +1,67 @@
+# LCAPIX V2 on one computer, for a walkthrough (README.md in this folder).
+#
+#   docker compose up --build -d      then open http://localhost:3000 in Chrome
+#
+# Three containers: the database (loaded once from lcapix-demo.dump, the copy made 2026-12-14), a one-shot step that
+# makes this copy's own secrets on its first start, and the app (built from this repository, as deploy/compose.yaml
+# builds it). The database has no port on the host, and the app answers only on this computer (127.0.0.1).
+# Port 3000 taken: LCAPIX_DEMO_PORT=3010 docker compose up --build -d, and use that port every time (it is built in).
+name: lcapix-demo
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: lcapix
+      # Reachable only from the app's container on this compose network: no port is published.
+      POSTGRES_PASSWORD: lcapix-demo-local
+    volumes:
+      - db:/var/lib/postgresql
+      - ./lcapix-demo.dump:/demo/lcapix-demo.dump:ro
+      - ./db-init:/docker-entrypoint-initdb.d:ro
+    # Healthy only once the first start's load is done (the load runs on a socket, not on TCP).
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "lcapix"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  # This copy's sign-in secrets, made once and kept in the secrets volume (never in the repository).
+  secrets:
+    image: postgres:18
+    volumes:
+      - secrets:/secrets
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        if [ ! -s /secrets/env ]; then
+          printf 'JWT_SECRET=%s\nLCAPIX_SECRET_KEYS=k1:%s\n' "$$(head -c 64 /dev/urandom | base64 -w0)" "$$(head -c 32 /dev/urandom | base64 -w0)" > /secrets/env
+        fi
+        chmod 444 /secrets/env
+
+  app:
+    build:
+      context: ..
+      args:
+        # Built into the browser code, so the port is fixed at build.
+        NEXT_PUBLIC_APP_URL: http://localhost:${LCAPIX_DEMO_PORT:-3000}
+    environment:
+      DATABASE_URL: postgresql://postgres:lcapix-demo-local@db:5432/lcapix?sslmode=disable
+      NEXT_PUBLIC_APP_URL: http://localhost:${LCAPIX_DEMO_PORT:-3000}
+      # No email is sent: each one is written here, inside the app's container (README: "Emails").
+      MAIL_OUTBOX_DIR: /tmp/mail-outbox
+      RATE_LIMIT_STORE: memory
+    volumes:
+      - secrets:/secrets:ro
+    entrypoint: ["sh", "-c", "set -a; . /secrets/env; set +a; exec node server.js"]
+    ports:
+      - "127.0.0.1:${LCAPIX_DEMO_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      secrets:
+        condition: service_completed_successfully
+
+volumes:
+  db:
+  secrets:

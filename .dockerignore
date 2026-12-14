@@ -22,3 +22,4 @@ services
 deploy
 # Parallel sessions keep their git worktrees here; never part of the image.
 .claude
+demo

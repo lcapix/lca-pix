@@ -1,0 +1,86 @@
+{
+  "manifestTrackingNumber": "000015234ELC",
+  "status": "Signed",
+  "submissionType": "FullElectronic",
+  "signatureStatus": true,
+  "originType": "Web",
+  "shippedDate": "2023-12-13T14:00:00.000+0000",
+  "receivedDate": "2023-12-14T15:00:00.000+0000",
+  "certifiedDate": "2023-12-14T15:30:00.000+0000",
+  "generator": {
+    "epaSiteId": "NCSIMCC00015",
+    "name": "CC0015 machine shop (simulated)",
+    "siteType": "Generator"
+  },
+  "transporters": [
+    {
+      "epaSiteId": "NCSIMHAUL001",
+      "name": "Hazardous waste hauler (simulated)",
+      "siteType": "Transporter",
+      "order": 1
+    }
+  ],
+  "designatedFacility": {
+    "epaSiteId": "NCSIMTSDF001",
+    "name": "Solvent recycler (simulated)",
+    "siteType": "Tsdf"
+  },
+  "wastes": [
+    {
+      "dotHazardous": true,
+      "epaWaste": true,
+      "dotInformation": {
+        "idNumber": {
+          "code": "UN1268"
+        },
+        "printedDotInformation": "UN1268, Waste Petroleum distillates, n.o.s., 3, III"
+      },
+      "quantity": {
+        "containerNumber": 8,
+        "containerType": {
+          "code": "DM",
+          "description": "Metal drums, barrels, kegs"
+        },
+        "quantity": 440,
+        "unitOfMeasurement": {
+          "code": "G",
+          "description": "Gallons"
+        }
+      },
+      "hazardousWaste": {
+        "federalWasteCodes": [
+          {
+            "code": "D001",
+            "description": "IGNITABLE WASTE"
+          }
+        ],
+        "tsdfStateWasteCodes": [],
+        "generatorStateWasteCodes": []
+      },
+      "additionalInfo": {
+        "comments": [],
+        "handlingInstructions": "Spent degreasing solvent from parts cleaning."
+      },
+      "lineNumber": 1,
+      "br": false,
+      "managementMethod": {
+        "code": "H020",
+        "description": "SOLVENTS RECOVERY"
+      },
+      "pcb": false,
+      "discrepancyResidueInfo": {
+        "wasteQuantity": false,
+        "wasteType": false,
+        "residue": false
+      }
+    }
+  ],
+  "additionalInfo": {
+    "comments": [],
+    "handlingInstructions": "SIMULATED (doc 14 D1, tagged): CC0015's hazardous waste, 2023 quarter 4. Not a record of the plant. Machine shops degrease with solvents and ship the spent solvent as ignitable waste (EPA Sector Notebook, Profile of the Fabricated Metal Products Industry, EPA/310-R-95-007, Exhibit 15, epa-sector-notebook-fabmet/fabmetsn.pdf). The year's amount is DOE ITAC SD0640's (NAICS 332710, FY2023) hazardous liquid waste, 660 gal for 38 employees, scaled to CC0015's 108 (ITAC ASSESS, itac/ITAC_Database_20260830.xlsx): 1875.8 gal, shipped as 34 full 55-gallon drums over four quarters; this one ships 8 drums, 440 gal. Site IDs, names and the tracking number are made up for the simulation (the tracking number's format is EPA's). Shape: EPA's own e-Manifest example, e-manifest/Scenario-1-emanifest-save-valid-Full-Electronic-example.json. Made by scripts/corpus/cc0015-base-docs.mjs."
+  },
+  "rejection": false,
+  "discrepancy": false,
+  "residue": false,
+  "import": false
+}
