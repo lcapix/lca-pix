@@ -23,58 +23,9 @@ export type ColumnLimit =
   | { kind: 'decimal'; precision: number; scale: number };
 
 const varchar = (max: number) => ({ kind: 'chars', max }) as const;
-const TEXT = { kind: 'bytes', max: 65_535 } as const;
-const decimal = (precision: number, scale: number) => ({ kind: 'decimal', precision, scale }) as const;
 
 export const COLUMN_LIMITS = {
-  project: {
-    project_name: varchar(100),
-    description: TEXT,
-    goal_statement: TEXT,
-    functional_unit: varchar(255),
-    boundary_notes: TEXT,
-    lcia_method: varchar(64),
-    region_code: varchar(32),
-  },
-  case_table: {
-    case_name: varchar(100),
-    description: TEXT,
-    region_code: varchar(20),
-    reference_flow: decimal(15, 6),
-    reference_flow_unit: varchar(50),
-    modeled_output: decimal(15, 6),
-    interpretation: TEXT,
-    assumptions: TEXT,
-  },
-  component: {
-    component_name: varchar(200),
-    quantity: decimal(15, 6),
-    unit: varchar(50),
-    description: TEXT,
-    process_type: varchar(100),
-    driver_category: varchar(100),
-    driver_type: varchar(100),
-    labor_occupation: varchar(10),
-    labor_hours: decimal(10, 4),
-    opex: decimal(21, 8),
-    capex: decimal(21, 8),
-    labor_cost: decimal(21, 8),
-    energy_cost: decimal(21, 8),
-    transportation_cost: decimal(21, 8),
-    material_cost: decimal(21, 8),
-    equipment_cost: decimal(21, 8),
-    overhead_cost: decimal(21, 8),
-    currency: varchar(3),
-    allocation_factor: decimal(8, 6),
-    allocation_note: varchar(500),
-    life_cycle_stage: varchar(32),
-  },
-  flows: {
-    unit: varchar(50),
-    driver_description: TEXT,
-    transport_distance_km: decimal(18, 3),
-    transport_mode: varchar(40),
-  },
+  // project, case_table, component and flows left with V1's study tables (doc 18, migrate-294, 2026-12-14).
   account: {
     username: varchar(50),
     full_name: varchar(120),

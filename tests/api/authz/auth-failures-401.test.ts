@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as db from '@/lib/db-helpers';
 import { createToken } from '@/lib/auth';
 import { MemoryRateLimitStore, setRateLimitStore } from '@/lib/rate-limit';
-import { OTHER_AUTHED_ROUTES, PROJECT_ROUTES, contextFor, requestFor } from './route-table';
+import { OTHER_AUTHED_ROUTES, contextFor, requestFor } from './route-table';
 
 const conn = vi.hoisted(() => ({ query: vi.fn(), release: vi.fn() }));
 
@@ -40,7 +40,7 @@ beforeEach(() => {
   conn.query.mockResolvedValue([[]]);
 });
 
-const ALL = [...PROJECT_ROUTES, ...OTHER_AUTHED_ROUTES];
+const ALL = OTHER_AUTHED_ROUTES;
 
 for (const scenario of Object.keys(ACCOUNTS) as Scenario[]) {
   describe(`${scenario} account → 401`, () => {

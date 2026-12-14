@@ -7,7 +7,7 @@
  * has to be text.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { COLUMN_LIMITS } from '@/lib/field-limits';
+import { COLUMN_LIMITS, type ColumnLimit } from '@/lib/field-limits';
 import { connect, rows } from './support/db';
 
 let conn: Awaited<ReturnType<typeof connect>>;
@@ -21,7 +21,8 @@ afterAll(async () => {
 
 describe('lib/field-limits.ts matches information_schema', () => {
   for (const [table, columns] of Object.entries(COLUMN_LIMITS)) {
-    for (const [column, limit] of Object.entries(columns)) {
+    // Typed as any column shape: since doc 18 only the account's varchar columns are listed, but the check holds for all.
+    for (const [column, limit] of Object.entries(columns) as Array<[string, ColumnLimit]>) {
       it(`${table}.${column}`, async () => {
         const [c] = await rows<any>(
           conn,

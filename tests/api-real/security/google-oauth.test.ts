@@ -102,20 +102,20 @@ describe('Google OAuth: linking rules', () => {
     // A password with no second factor (with one, the switch waits for the second step: second-factor.test.ts).
     const squatter = await createUser('gsquat', { secondFactor: false });
     const squatterToken = squatter.token;
-    expect((await api.get('/api/projects', { token: squatterToken })).status).toBe(200);
+    expect((await api.get('/api/orgs', { token: squatterToken })).status).toBe(200);
 
     const r = await googleCallback({ email: squatter.email, name: 'Real Owner' });
     expect(errorOf(r.res)).toBeNull();
     expect((await sqlOne('SELECT password_hash FROM account WHERE id = ?', [squatter.id])).password_hash).toBe('!oauth-only');
 
     // The squatter's token and password are both dead.
-    expect((await api.get('/api/projects', { token: squatterToken })).status).toBe(401);
+    expect((await api.get('/api/orgs', { token: squatterToken })).status).toBe(401);
     const pw = await api.post('/api/auth/login', { json: { email: squatter.email, password: squatter.password } });
     expect(pw.status).toBe(401);
     // The Google session works.
     const s = await exchangeHandoff(r.cookies.auth_token.value);
     expect(s.status).toBe(200);
-    expect((await api.get('/api/projects', { token: s.json.token })).status).toBe(200);
+    expect((await api.get('/api/orgs', { token: s.json.token })).status).toBe(200);
   });
 });
 

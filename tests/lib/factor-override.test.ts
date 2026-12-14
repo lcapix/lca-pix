@@ -9,7 +9,6 @@ import {
   overrideImpactUnit,
   type OverrideRow,
 } from '@/lib/factor-override'
-import { calculateComponentImpacts, summarizeDataQuality } from '@/lib/lca-engine'
 
 const libraryRow = (over: Record<string, unknown> = {}) => ({
   flow_id: 1,
@@ -124,71 +123,4 @@ describe('mergeFactorOverrides', () => {
   })
 })
 
-describe('the engine uses an own factor', () => {
-  const COMPONENT = [{ component_id: 1, component_name: '10. Cut blank', component_type: 'operation', hierarchy_level: 4 }]
-  const fakeConn = (sequence: any[][]) => {
-    let i = 0
-    return { query: vi.fn().mockImplementation(async () => [sequence[i++], null]) } as any
-  }
-
-  it('0.80 kg × own 2.0 = 1.6, in place of the 1.9 library factor, and the contribution says so', async () => {
-    const overrideRow = { ...own(), method_units: 'kg CO2 eq' }
-    const r = await calculateComponentImpacts(1, fakeConn([COMPONENT, [libraryRow()], [overrideRow]]), { method: 'TRACI 2.1', regionCode: 'US' })
-    expect(r.impacts[0].impact_value).toBeCloseTo(1.6, 12)
-    expect(r.flow_contributions).toHaveLength(1)
-    expect(r.flow_contributions[0]).toMatchObject({
-      characterization_factor: 2,
-      geographic_scope: 'Entered by hand',
-      factor_origin: 'hand',
-      source_tier: 'unverified',
-    })
-  })
-
-  it('converts the amount to the unit the number is per (800 g at 2.0 per kg = 1.6)', async () => {
-    const overrideRow = { ...own({ quantity: 800, flow_unit: 'g' }), method_units: 'kg CO2 eq' }
-    const r = await calculateComponentImpacts(
-      1,
-      fakeConn([COMPONENT, [libraryRow({ quantity: 800, flow_unit: 'g' })], [overrideRow]]),
-      {},
-    )
-    expect(r.impacts[0].impact_value).toBeCloseTo(1.6, 12)
-    expect(r.flow_contributions[0].unit_conversion).toContain('kg')
-  })
-
-  it('a database without migrate-034 runs on the library alone', async () => {
-    let i = 0
-    const seq = [COMPONENT, [libraryRow()]]
-    const conn = {
-      query: vi.fn().mockImplementation(async () => {
-        if (i >= seq.length) throw Object.assign(new Error('no table'), { code: 'ER_NO_SUCH_TABLE' })
-        return [seq[i++], null]
-      }),
-    } as any
-    const r = await calculateComponentImpacts(1, conn, {})
-    expect(r.impacts[0].impact_value).toBeCloseTo(1.52, 12)
-  })
-
-  it('the statement names hand-entered factors and keeps them out of the region lines', () => {
-    const contribution = (over: Record<string, unknown>) => ({
-      flow_id: 1, substance_id: 1, substance_name: 'Steel', cas_number: null, flow_type: 'input' as const,
-      quantity: 0.8, unit: 'kg', characterization_factor: 2, impact_contribution: 1.6, category_id: 1,
-      category_name: 'Global Warming', geographic_scope: 'US', factor_source: 'x', ...over,
-    })
-    const dq = summarizeDataQuality(
-      [{
-        component_id: 1, component_name: '10. Cut blank', component_type: 'operation', hierarchy_level: 4, impacts: [],
-        flow_contributions: [
-          contribution({ geographic_scope: 'Entered by hand', factor_origin: 'hand', factor_source: 'Entered by hand: EPD' }),
-          contribution({ flow_id: 2, substance_name: 'Electricity', geographic_scope: 'US', factor_source: 'EPA eGRID 2023' }),
-        ],
-        total_flows_processed: 2, driver_flows_count: 2, warnings: [],
-      }],
-      { region: 'US' },
-    )
-    expect(dq.hand_entered).toBe(1)
-    expect(dq.by_tier.unverified).toBe(1)
-    const text = dq.statement.join(' ')
-    expect(text).toContain('1 factor was entered by hand, not taken from the library: Steel (Global Warming).')
-    expect(text).toContain('Every contribution uses a US factor.')
-  })
-})
+// 'the engine uses an own factor' left with V1's engine (lib/lca-engine.ts, doc 18, 2026-12-14).

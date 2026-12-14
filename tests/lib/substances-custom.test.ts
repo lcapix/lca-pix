@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import { validateCustomSubstance } from '@/lib/substances/custom'
-import { classifyFactorSource } from '@/lib/lca-engine'
 
 describe('validateCustomSubstance', () => {
   const good = {
@@ -25,11 +24,6 @@ describe('validateCustomSubstance', () => {
       factorValue: 1.6,
     })
     expect(r.value!.sourceReference).toMatch(/^User-entered \(not yet verified\): Amorim/)
-  })
-
-  it('grades a user-entered source as unverified, never as a published dataset', () => {
-    const r = validateCustomSubstance(good)
-    expect(classifyFactorSource(r.value!.sourceReference)).toBe('unverified')
   })
 
   it('treats an emission as an elementary flow', () => {

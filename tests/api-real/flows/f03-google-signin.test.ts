@@ -76,7 +76,7 @@ describe('F3 Google sign-in', () => {
     const s = await exchangeHandoff(again.cookies.auth_token.value);
     expect(s.status).toBe(200);
     // Signing in with Google again does not revoke the earlier session.
-    expect((await api.get('/api/projects', { token })).status).toBe(200);
+    expect((await api.get('/api/auth/me', { token })).status).toBe(200);
   });
 
   it('linking rules: unverified email refused; inactive refused and unchanged; password account taken over', async () => {

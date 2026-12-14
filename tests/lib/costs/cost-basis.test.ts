@@ -8,7 +8,6 @@ import {
   stepCostBasis,
   vintageOf,
 } from '@/lib/costs/cost-basis'
-import { buildRunSnapshot } from '@/lib/run-snapshot'
 
 describe('costAmount and vintageOf', () => {
   it('0.015 h x $25.83/h = $0.38745, exact text to eight places (the columns keep eight since migrate-201)', () => {
@@ -76,12 +75,5 @@ describe('a run keeps how each cost was built', () => {
     expect(b.map((x) => x.kind)).toEqual(['labor', 'energy'])
     expect(b[0]).toMatchObject({ amount: 0.38745, driver_quantity: 0.015, rate: 25.83, rate_label: 'Welders/cutters', source_kind: 'reference', vintage: '2026-06' })
   })
-  it('the snapshot step carries cost_basis', () => {
-    const result: any = { component_results: [], total_impacts: [], warnings: [], summary: {}, algorithm_steps: [] }
-    const snap = buildRunSnapshot(result, 'TRACI 2.1', 'US', null, { components: [component], flows: [], costBasis: rows })
-    expect(snap.steps?.[0].cost_basis?.map((x) => `${x.kind} ${x.amount} ${x.source_kind}`)).toEqual([
-      'labor 0.38745 reference',
-      'energy 0.010344 reference',
-    ])
-  })
+  // 'the snapshot step carries cost_basis' left with V1's run snapshot (lib/run-snapshot.ts, doc 18, 2026-12-14).
 })

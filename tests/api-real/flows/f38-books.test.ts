@@ -10,7 +10,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api } from '../support/api';
 import { sql } from '../support/db';
-import { addMember, createProject } from '../support/world';
+import { inviteAndAccept } from '../support/orgs';
 import { createUser, type TestUser } from '../support/users';
 import { STARTING_CHART } from '@/lib/ledger/starting-chart';
 import { parkedGet, parkedPost } from '../support/parked';
@@ -110,12 +110,11 @@ describe('F38 the books', () => {
     expect(benEntries).toEqual([]);
   });
 
-  it('a person who joined through a project invitation does not open the books (403)', async () => {
-    const pid = await createProject(ana, 'Books invite project');
-    await addMember(ana, pid, ben, 'viewer');
+  it('a plain member, invited and accepted (R6.6), does not open the books (403)', async () => {
+    // Accepting makes Ana's organisation the one Ben acts for. (Until doc 18 he joined through a V1 project invitation.)
+    const joined = await inviteAndAccept(ana, ben, 'member');
+    expect(joined.org_role).toBe('member');
     const orgs = (await api.get('/api/orgs', { token: ben.token })).json.orgs;
-    const anaOrg = orgs.find((o: any) => o.org_role === 'member').org_id;
-    expect((await api.post('/api/orgs/current', { token: ben.token, json: { org_id: anaOrg } })).status).toBe(200);
     try {
       // R6.1: GET /api/books and the trial balance are on v2-parked; the same check (booksCaller) guards the entries.
       const res = await api.get('/api/books/entries', { token: ben.token });

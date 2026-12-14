@@ -1,24 +1,28 @@
 /**
- * Mass assignment: fields a client must not set (ownership, parentage,
+ * Mass assignment: fields a client must not set (ownership, organisation,
  * account type, ids) are ignored by every create and update route that
  * takes a JSON body.
+ *
+ * The V1 study's cases (project, case, component, flow and project-member
+ * routes) left with those routes (doc 18, 2026-12-14); a book entry and an
+ * invitation, the company's own records, stand in for them.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api } from '../support/api';
-import { sql, sqlOne } from '../support/db';
+import { sql, sqlOne, tableChecksums } from '../support/db';
 import { buildWorld, type World } from '../support/world';
 
 let w: World;
 beforeAll(async () => {
-  w = await buildWorld({ runs: false });
+  w = await buildWorld();
 });
 
 const SNEAKY = (w: World) => ({
   owner_id: w.users.userB.id,
-  project_id: w.Q.id,
-  case_id: w.Q.caseId,
-  component_id: w.Q.component,
+  org_id: w.Q.org,
   created_by: w.users.userB.id,
+  posted_by: w.users.userB.id,
+  invited_by: w.users.userB.id,
   account_type: 'admin',
   is_active: 0,
   id: w.users.userB.id,
@@ -30,73 +34,25 @@ const SNEAKY = (w: World) => ({
 });
 
 describe('mass assignment', () => {
-  it('PUT /api/projects/:id ignores owner_id, project_id, is_template, created_at', async () => {
-    const res = await api.put(`/api/projects/${w.P.id}`, { token: w.users.owner.token, json: { ...SNEAKY(w), description: 'legit' } });
-    expect(res.status).toBe(200);
-    const row = await sqlOne('SELECT project_id, owner_id, is_template, description, created_at FROM project WHERE project_id = ?', [w.P.id]);
-    expect(row).toMatchObject({ project_id: w.P.id, owner_id: w.users.owner.id, is_template: 0, description: 'legit' });
-    expect(String(row.created_at)).not.toContain('2000');
-    expect((await sqlOne('SELECT owner_id FROM project WHERE project_id = ?', [w.Q.id])).owner_id).toBe(w.users.userB.id);
-  });
-
-  it('an admin member cannot make themselves owner through PUT project', async () => {
-    const res = await api.put(`/api/projects/${w.P.id}`, { token: w.users.adminm.token, json: { owner_id: w.users.adminm.id } });
-    expect(res.status).toBe(200);
-    expect((await sqlOne('SELECT owner_id FROM project WHERE project_id = ?', [w.P.id])).owner_id).toBe(w.users.owner.id);
-    expect((await api.delete(`/api/projects/${w.P.id}`, { token: w.users.adminm.token })).status).toBe(403);
-  });
-
-  it('POST /api/projects: the owner is always the caller', async () => {
-    const res = await api.post('/api/projects', { token: w.users.nonmem.token, json: { project_name: `Mine ${w.tag}`, ...SNEAKY(w) } });
-    expect(res.status).toBe(201);
-    expect(res.json.project).toMatchObject({ owner_id: w.users.nonmem.id, is_template: 0 });
-  });
-
-  it('PUT /api/cases/:id ignores project_id and case_id', async () => {
-    const res = await api.put(`/api/cases/${w.P.base.id}`, { token: w.users.editor.token, json: { ...SNEAKY(w), description: 'legit case' } });
-    expect(res.status).toBe(200);
-    expect(await sqlOne('SELECT case_id, project_id FROM case_table WHERE case_id = ?', [w.P.base.id])).toEqual({ case_id: w.P.base.id, project_id: w.P.id });
-  });
-
-  it('POST /api/projects/:id/cases uses the path project, not a body project_id', async () => {
-    const res = await api.post(`/api/projects/${w.P.id}/cases`, { token: w.users.editor.token, json: { case_name: `Sneak ${w.tag}`, case_type: 'comparative', ...SNEAKY(w) } });
-    expect(res.status).toBe(201);
-    expect(res.json.case.project_id).toBe(w.P.id);
-    expect(await sql('SELECT case_id FROM case_table WHERE project_id = ? AND case_name = ?', [w.Q.id, `Sneak ${w.tag}`])).toEqual([]);
-  });
-
-  it('POST and PUT components ignore case_id, component_id, hierarchy_level from the body', async () => {
-    const created = await api.post(`/api/cases/${w.P.base.id}/components`, {
-      token: w.users.editor.token,
-      json: { component_name: 'Sneaky step', component_type: 'operation', parent_component_id: w.P.base.subprocess, ...SNEAKY(w) },
+  // The books and the organisation routes take a strict body (zod .strict()): a key they do not read is refused
+  // with 400 and nothing is written, which is stronger than ignoring it.
+  it('POST /api/books/entries: a body naming an owner, an organisation or a poster is refused, nothing posted; the clean one posts as the caller', async () => {
+    const entry = (extra: Record<string, unknown>) => ({
+      posting_date: w.P.books.date,
+      memo: `Mass ${w.tag}`,
+      lines: [{ account_id: w.P.books.account, debit: '1.00' }, { account_id: w.P.books.payable, credit: '1.00' }],
+      ...extra,
     });
-    expect(created.status, created.text).toBe(201);
-    expect(created.json.component).toMatchObject({ case_id: w.P.base.id, hierarchy_level: 4, parent_component_id: w.P.base.subprocess });
-    const id = created.json.component.component_id;
-    const put = await api.put(`/api/components/${id}`, { token: w.users.editor.token, json: { ...SNEAKY(w), component_name: 'Still mine' } });
-    expect(put.status).toBe(200);
-    expect(await sqlOne('SELECT case_id, hierarchy_level, component_name FROM component WHERE component_id = ?', [id])).toEqual({
-      case_id: w.P.base.id,
-      hierarchy_level: 4,
-      component_name: 'Still mine',
-    });
-    expect((await sqlOne('SELECT case_id FROM component WHERE component_id = ?', [w.Q.component])).case_id).toBe(w.Q.caseId);
-  });
-
-  it('POST and PUT flows ignore component_id and flow_id from the body', async () => {
-    const created = await api.post(`/api/components/${w.P.base.task}/flows`, {
-      token: w.users.editor.token,
-      json: { substance_id: w.substances.electricity, flow_type: 'input', quantity: 1, unit: 'kWh', flow_id: w.Q.flow, ...SNEAKY(w) },
-    });
-    expect(created.status).toBe(201);
-    expect(created.json.flow.component_id).toBe(w.P.base.task);
-    const put = await api.put(`/api/flows/${created.json.flow.flow_id}`, {
-      token: w.users.editor.token,
-      json: { quantity: 2, component_id: w.Q.component, flow_id: w.Q.flow },
-    });
-    expect(put.status).toBe(200);
-    expect(put.json.flow.component_id).toBe(w.P.base.task);
-    expect(Number((await sqlOne('SELECT quantity FROM flows WHERE flow_id = ?', [w.Q.flow])).quantity)).toBe(3);
+    const before = await tableChecksums();
+    const sneaky = await api.post('/api/books/entries', { token: w.users.owner.token, json: entry(SNEAKY(w)) });
+    expect(sneaky.status, sneaky.text).toBe(400);
+    expect(sneaky.json.error).toMatch(/Unrecognized key/);
+    expect(await tableChecksums()).toEqual(before);
+    const clean = await api.post('/api/books/entries', { token: w.users.owner.token, json: entry({}) });
+    expect(clean.status, clean.text).toBe(201);
+    const row = await sqlOne('SELECT org_id FROM journal_entries WHERE entry_id = ?', [clean.json.entry.entry_id]);
+    expect(Number(row.org_id)).toBe(w.P.org);
+    expect(await sql('SELECT entry_id FROM journal_entries WHERE org_id = ? AND memo = ?', [w.Q.org, `Mass ${w.tag}`])).toEqual([]);
   });
 
   it('PUT /api/auth/profile ignores account_type, is_active, email and id', async () => {
@@ -110,18 +66,20 @@ describe('mass assignment', () => {
     expect((await sqlOne('SELECT full_name FROM account WHERE id = ?', [w.users.userB.id])).full_name).not.toBe('N');
   });
 
-  it('POST /api/projects/:id/members: the role comes from `role` only, never permission_id or user_id', async () => {
-    const res = await api.post(`/api/projects/${w.P.id}/members`, {
-      token: w.users.adminm.token,
-      json: { email: w.users.invitee.email, role: 'viewer', permission_id: 1, permission_name: 'owner', user_id: w.users.userB.id },
-    });
-    expect(res.status).toBe(200);
-    const row = await sqlOne(
-      `SELECT p.permission_name FROM project_members pm JOIN permissions p ON p.permission_id = pm.permission_id WHERE pm.project_id = ? AND pm.user_id = ?`,
-      [w.P.id, w.users.invitee.id],
-    );
-    expect(row.permission_name).toBe('viewer');
-    expect(await sql('SELECT member_id FROM project_members WHERE project_id = ? AND user_id = ?', [w.P.id, w.users.userB.id])).toEqual([]);
+  it("POST /api/orgs/members: a body naming another organisation, a user or a role key is refused, nothing written; the clean invitation is the inviter's organisation's", async () => {
+    const email = `mass-${w.tag}@lcapix.test`;
+    const before = await tableChecksums();
+    const sneaky = await api.post('/api/orgs/members', { token: w.users.owner.token, json: { email, org_role: 'member', role: 'owner', ...SNEAKY(w) } });
+    expect(sneaky.status, sneaky.text).toBe(400);
+    expect(sneaky.json.error).toMatch(/Unrecognized key/);
+    expect(await tableChecksums()).toEqual(before);
+    const clean = await api.post('/api/orgs/members', { token: w.users.owner.token, json: { email, org_role: 'member' } });
+    expect(clean.status, clean.text).toBe(202);
+    const rows = await sql('SELECT org_id, org_role, invited_by FROM org_invitations WHERE email = ?', [email]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ org_role: 'member' });
+    expect(Number(rows[0].org_id)).toBe(w.P.org);
+    expect(Number(rows[0].invited_by)).toBe(w.users.owner.id);
   });
 
   it('POST /api/substances: is_custom and created_by are set by the server', async () => {

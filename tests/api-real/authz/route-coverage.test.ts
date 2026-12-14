@@ -18,8 +18,10 @@ describe('route coverage', () => {
   // R6.4 adds one: GET /api/auth/security-events, a person's own security log.
   // R6.11 adds nine: the second step, your second factors (app, its confirm, recovery codes, one factor, passkey options,
   // passkey) and the company's rule.
-  it('finds the 147 route files', () => {
-    expect(routes).toHaveLength(147);
+  // Doc 18 (2026-12-14) took the 35 route files of V1's study (projects, cases, components, flows, runs,
+  // comparisons, insights, the study import).
+  it('finds the 112 route files', () => {
+    expect(routes).toHaveLength(112);
   });
 
   it('every route x method in the code has a permissions row', () => {

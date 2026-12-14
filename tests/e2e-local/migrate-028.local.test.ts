@@ -136,24 +136,6 @@ ROLLBACK;`);
     expect(r.stdout).toContain('migrate-028 guard passed');
   });
 
-  it('migrate-029 records the GWP vintage per method without changing TRACI methane', async () => {
-    const [rows]: any = await conn.query(
-      `SELECT method_name, factor_group, gwp_vintage, evidence, decision_needed FROM lcia_gwp_vintage`,
-    );
-    const get = (m: string, g: RegExp) => rows.find((r: any) => r.method_name === m && g.test(r.factor_group));
-    expect(get('TRACI 2.1', /lciafmt/).gwp_vintage).toBe('IPCC AR4');
-    expect(get('TRACI 2.1', /lciafmt/).evidence).toContain('CH4 25, N2O 298, SF6 22800');
-    expect(get('TRACI 2.1', /lciafmt/).decision_needed).toMatch(/keep AR4/);
-    expect(get('TRACI 2.1', /EPA GHG Hub/).gwp_vintage).toBe('IPCC AR5');
-    expect(get('TRACI 2.1', /EPA GHG Hub/).evidence).toContain('Wood 94.956');
-    expect(get('CML 2001', /GHG characterization/).gwp_vintage).toBe('IPCC AR5');
-    expect(get('ReCiPe Midpoint (H)', /GHG characterization/).gwp_vintage).toMatch(/^mixed/);
-    expect(get('CML 2001', /R-410A/).gwp_vintage).toBe('IPCC AR4');
-    const [[ch4]]: any = await conn.query(
-      `SELECT d.factor_value FROM driver_impact_factors d JOIN substances s ON s.substance_id = d.substance_id
-        WHERE s.substance_name = 'Methane' AND d.method_name = 'TRACI 2.1'
-          AND d.category_id = (SELECT category_id FROM impact_categories WHERE category_name = 'Global Warming')`,
-    );
-    expect(parseFloat(ch4.factor_value)).toBe(25);
-  });
+  // migrate-029's GWP vintage table left with V1's tables (doc 18, migrate-294); its methane check is in
+  // tests/db/factor-data.test.ts.
 });

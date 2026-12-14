@@ -1,6 +1,6 @@
 /**
  * R6.1 (doc 15): the books routes no screen calls are kept on branch v2-parked, not served. The flows' builders still
- * need what those routes wrote (set-up books, rate cards, stock, allocation rules, capacity, a should-cost sheet,
+ * need what those routes wrote (set-up books, rate cards, stock, allocation rules, capacity,
  * ITAC's recommendations, a purchase order, an obligation, a plant's own chart, a bank statement), because the routes
  * that stay read it. This writes it the way each parked route did: the caller resolved from the token by the same
  * check (booksCaller, with that route's roles), the body read by the same schema, and the same library call inside
@@ -23,7 +23,6 @@ import { importStatement, parseOfx } from '@/lib/ledger/statements';
 import { addRateCard, listRateCards, RateCardBody } from '@/lib/costing/rate-cards';
 import { addItem, addLocation, ItemBody, listItems, listLocations, LocationBody, MoveBody, ReceiptBody, receiveStock, recordMove } from '@/lib/costing/inventory';
 import { addCapacity, addRule, CapacityBody, listCapacity, listRules, RuleBody } from '@/lib/costing/runs';
-import { makeSheet, SheetBody } from '@/lib/costing/should-cost-sheets';
 import { addPurchaseOrder, ItacLoadBody, listPurchaseOrders, loadItac, PoBody } from '@/lib/projects/initiatives';
 import { addObligation, listObligations, ObligationBody } from '@/lib/projects/obligations';
 
@@ -94,11 +93,6 @@ const WRITES: Record<string, (token: string | undefined, json: any, url: string)
     const c = await caller(token);
     const data = body(CapacityBody, json, url);
     return { capacity: await books(c, async (conn) => { await addCapacity(conn, c.orgId, data); return listCapacity(conn, c.orgId); }) };
-  },
-  '/api/books/should-cost': async (token, json, url) => {
-    const c = await caller(token);
-    const data = body(SheetBody, json, url);
-    return { sheet: await books(c, (conn) => makeSheet(conn, c.orgId, c.userId, data)) };
   },
   '/api/books/initiatives/itac': async (token, json, url) => {
     const c = await caller(token);

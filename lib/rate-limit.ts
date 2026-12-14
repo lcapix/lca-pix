@@ -5,7 +5,7 @@
  * caller (IP, user id, email). `enforceRateLimit` returns null when the request
  * may go ahead, or a ready 429 response with `Retry-After` when it may not.
  *
- *   const limited = await enforceRateLimit(RATE_LIMITS.insights, [userId]);
+ *   const limited = await enforceRateLimit(RATE_LIMITS.uploads, [userId]);
  *   if (limited) return limited;
  *
  * Two layers (doc 15 R6.3, SECURITY_PLAN S7). middleware.ts counts every
@@ -69,7 +69,7 @@ const HOUR = 60 * MINUTE;
 /**
  * The limits the app applies, each enforced by one route (or the helper it
  * calls), or by middleware.ts for the defaults: sign-in, sign-up and Google
- * (app/api/auth), insights, ingest preview, assessment runs, PubChem
+ * (app/api/auth), the study import's allowance (read by /api/ingest/reads-left), PubChem
  * enrichment, the BLS / EIA / Metals cost lookups
  * (lib/integrations/rate-lookup.ts), the emails looked up when adding people,
  * uploads, exports, and the per-person defaults for reads and writes.
@@ -103,14 +103,10 @@ export const RATE_LIMITS = {
   secondStep: { id: 'second-step', limit: 10, windowMs: 15 * MINUTE, failClosed: true },
   /** Per address, Google sign-in: its start and its return from Google each count. */
   google: { id: 'google', limit: 20, windowMs: 10 * MINUTE, failClosed: true },
-  /** Per user: each call streams from the paid Hugging Face router. */
-  insights: { id: 'insights', limit: 20, windowMs: HOUR },
   /** Per user: each upload can fan out to several LLM calls. */
   ingestPreview: { id: 'ingest-preview', limit: 10, windowMs: HOUR },
-  /** Per user: one run holds a DB transaction for the whole engine pass. */
-  assessments: { id: 'assessments', limit: 30, windowMs: HOUR },
-  /** Per user: one call runs the engine once for every candidate change (Magic Insights). */
-  changes: { id: 'changes', limit: 30, windowMs: HOUR },
+  // insights, assessments and changes guarded V1's Magic Insights, runs and what-if routes; they left with them
+  // (doc 18, 2026-12-14). Their ids stay readable in the security log (components/lcapix/workspace/security-log.tsx).
   /** Per user: one call can make hundreds of PubChem requests. */
   pubchemEnrich: { id: 'pubchem-enrich', limit: 5, windowMs: HOUR },
   /** Per user, shared by the BLS / EIA / Metals rate lookups (upstream quotas). */

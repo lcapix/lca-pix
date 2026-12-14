@@ -53,12 +53,12 @@ describe('F1 sign up -> onboarding -> home', () => {
     });
     expect(put.status).toBe(200);
 
-    // F1.5 home: profile, projects, integration status.
+    // F1.5 home: profile, the company, integration status.
     const p2 = await api.get('/api/auth/profile', { token });
     expect(p2.json.profile).toMatchObject({ fullName: 'Fay First', company: 'Kiln & Co', useCase: 'product', needsOnboarding: false });
-    const projects = await api.get('/api/projects', { token });
-    expect(projects.status).toBe(200);
-    expect(projects.json.projects).toEqual([]);
+    const orgs = await api.get('/api/orgs', { token });
+    expect(orgs.status, orgs.text).toBe(200);
+    expect(orgs.json.orgs).toHaveLength(1);
     const status = await api.get('/api/integrations/status', { token });
     expect(status.status).toBe(200);
     expect(status.json.substances.total).toBeGreaterThan(1000);

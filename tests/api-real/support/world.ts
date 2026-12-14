@@ -1,24 +1,23 @@
 /**
  * The standard world (docs/flows/TEST_PLAN.md §2.3), built through the API,
- * with SQL only where no API exists (platform admin, deactivation, a legacy
- * comparison row, a password-hash change).
+ * with SQL only where no API exists (platform admin, deactivation, a
+ * password-hash change).
  *
- *   P      "E2E Coffee Mug LCA" owned by `owner`; members editor / viewer /
- *          adminm (admin), plus `deactivated` and `revoked` as editors (so a
- *          401 for them can only come from authentication)
- *   P.base "Standard Production": Ceramic Coffee Mug (350ml) → Forming Line →
- *          Slip Casting → Mold Filling (Natural Gas 1.8 m3) → Mold Cleaning
- *          (Electricity 2.5 kWh); one completed CML 2001 / US run
- *   P.comp "Recycled Clay Variant": duplicate of base, Electricity 1.6,
- *          Natural Gas 1.1, one run
- *   Q      userB's project "Bamboo Bikes (B)": one case, a product, a flow, a
- *          run; userB's private custom substance "Bamboo fibre (B)"
+ *   P      `owner`'s company and its books (setUpBooks). editor, viewer,
+ *          adminm, `deactivated` and `revoked` are invited members of it
+ *          (R6.6) who then act for their own companies again, so P's ids
+ *          reach none of them through the books, and a 401 for the last two
+ *          can only come from authentication
+ *   Q      userB's company and books; P's owner is not a member
+ *
+ * Until doc 18 (2026-12-14) P and Q were V1 projects with cases, a process
+ * tree, flows and runs; those tables and routes left at migrate-294.
  *
  * Every name carries the run tag, so a body can be searched for another
  * tenant's names.
  */
 import { api, expectStatus } from './api';
-import { sql, sqlOne } from './db';
+import { sqlOne } from './db';
 import {
   changePasswordHash,
   createUser,
@@ -32,7 +31,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ORDER_UC1, BASE_EXAMPLE, billLines, VAT_CATEGORY_S } from '../../fixtures/standards/peppol-examples';
 import { parkedOfxStatement, parkedPost } from './parked';
-
+import { inviteAndAccept } from './orgs';
 
 export const ROLES = ['anon', 'nonmem', 'viewer', 'editor', 'adminm', 'owner', 'padmin'] as const;
 export type Role = (typeof ROLES)[number];
@@ -50,86 +49,6 @@ export async function substanceId(name: string): Promise<number> {
   return Number(row.substance_id);
 }
 
-export async function createProject(user: TestUser, name: string, put?: Record<string, unknown>): Promise<number> {
-  const res = expectStatus(
-    await api.post('/api/projects', { token: user.token, json: { project_name: name, description: `${name} goal` } }),
-    201,
-    `create project ${name}`,
-  );
-  const id = Number(res.json.project.project_id);
-  // A run needs the study's functional unit (lib/workspace/run-gate), so every
-  // test study names one, as a real study does; `put` may set its own.
-  const body = { functional_unit: '1 product', ...put };
-  expectStatus(await api.put(`/api/projects/${id}`, { token: user.token, json: body }), 200, `PUT project ${name}`);
-  return id;
-}
-
-export async function addMember(owner: TestUser, projectId: number, member: TestUser, role: 'viewer' | 'editor' | 'admin') {
-  expectStatus(
-    await api.post(`/api/projects/${projectId}/members`, { token: owner.token, json: { email: member.email, role } }),
-    200,
-    `add ${member.label} as ${role}`,
-  );
-}
-
-export async function createCase(user: TestUser, projectId: number, name: string, type: 'base' | 'comparative' = 'base') {
-  const res = expectStatus(
-    await api.post(`/api/projects/${projectId}/cases`, { token: user.token, json: { case_name: name, case_type: type } }),
-    201,
-    `create case ${name}`,
-  );
-  return Number(res.json.case.case_id);
-}
-
-export async function createComponent(user: TestUser, caseId: number, body: Record<string, unknown>) {
-  const res = expectStatus(
-    await api.post(`/api/cases/${caseId}/components`, { token: user.token, json: body }),
-    201,
-    `create component ${String(body.component_name)}`,
-  );
-  return Number(res.json.component.component_id);
-}
-
-export async function addFlow(user: TestUser, componentId: number, body: Record<string, unknown>) {
-  const res = expectStatus(
-    await api.post(`/api/components/${componentId}/flows`, { token: user.token, json: body }),
-    201,
-    `add flow to ${componentId}`,
-  );
-  return Number(res.json.flow.flow_id);
-}
-
-export async function runAssessment(user: TestUser, caseId: number, body: Record<string, unknown> = {}) {
-  const res = expectStatus(
-    await api.post(`/api/cases/${caseId}/assessments`, {
-      token: user.token,
-      json: { calculation_method: 'CML 2001', region_code: 'US', run_name: 'Test run', ...body },
-    }),
-    201,
-    `run case ${caseId}`,
-  );
-  return res.json;
-}
-
-const TIERS = ['product', 'machine_line', 'subprocess', 'operation', 'elemental_task'] as const;
-
-/** Five tiers under one another; returns the ids top-down. */
-export async function buildTree(user: TestUser, caseId: number, names: string[]): Promise<number[]> {
-  const ids: number[] = [];
-  for (const [i, type] of TIERS.entries()) {
-    ids.push(
-      await createComponent(user, caseId, {
-        component_name: names[i],
-        component_type: type,
-        parent_component_id: i === 0 ? null : ids[i - 1],
-        ...(i === 0 ? { quantity: 1, unit: 'unit' } : {}),
-      }),
-    );
-  }
-  return ids;
-}
-
-/** One organisation's books as the world sets them up (POST /api/books, then one entry). */
 export interface Books {
   account: number;
   payable: number;
@@ -173,8 +92,6 @@ export interface Books {
   /** migrate-211: a job opened 2024-03-01 with nothing on it; a cost run over 2024 (no capacities, so no activity rates). */
   job: number;
   run: number;
-  /** migrate-212: a should-cost sheet pricing one kWh at EIA's US industrial average. */
-  sheet: number;
   /** migrate-214: DOE ITAC WV0661 recommendation 5 as a candidate; Peppol order UC1 (The Supplier AB) on its own; WVDEP's top annual permit fee. */
   initiative: number;
   orderVendor: number;
@@ -277,10 +194,6 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
   }, 'asset')).asset_id;
   const job = (await created('/api/books/jobs', { job_number: 'J-1', opened_on: '2024-03-01' }, 'job')).job_id;
   const run = (await created('/api/books/allocation-runs', { period_from: '2024-01-01', period_to: '2024-12-31' }, 'run')).run_id;
-  const sheet = (await parked('/api/books/should-cost', {
-    name: 'One kWh at the US industrial average', unit: '1 kWh', as_of: '2024-12-31',
-    lines: [{ section: 'energy', name: 'Electricity', quantity: 1, unit: 'kWh', price_from: { kind: 'market', what: 'electricity' } }],
-  }, 'sheet')).sheet_id;
   const [initiative] = (await parked('/api/books/initiatives/itac', {
     assessment: 'WV0661',
     recommendations: [{ superId: 'WV066105', arc: 2.4236, implemented: true, costCents: 47300, capitalCents: 35000, otherCents: 12300, resources: [{ code: 'EC', conserved: 7138, savedCents: 73700 }, { code: 'ED', conserved: 41, savedCents: 44700 }] }],
@@ -313,7 +226,6 @@ async function setUpBooks(u: TestUser, memo: string): Promise<Books> {
     orderVendor: Number(orderVendor),
     po: Number(po),
     obligation: Number(obligation),
-    sheet: Number(sheet),
     job: Number(job),
     run: Number(run),
     asset: Number(asset),
@@ -358,35 +270,42 @@ export interface World {
   user: (caller: Caller) => TestUser | null;
   substances: { electricity: number; naturalGas: number; steel: number };
   P: {
-    id: number;
     /** P's organisation (migrate-200): its owner's. */
     org: number;
     /** The owner's books (migrate-202): an expense and a payable account, one posted entry, the year's first period. */
     books: Books;
-    name: string;
-    base: { id: number; name: string; product: number; machine: number; subprocess: number; op: number; task: number; flow: number; gasFlow: number; run: number };
-    comp: { id: number; name: string; run: number };
   };
-  Q: { books: Books; id: number; name: string; caseId: number; caseName: string; component: number; componentName: string; flow: number; run: number; substance: number; substanceName: string };
-  legacyComparison: number;
-  /** Names of P's and Q's resources, for "no data in the body" checks. */
+  Q: {
+    /** userB's own organisation: P's owner is not a member. */
+    org: number;
+    books: Books;
+    /** userB's private custom substance: nobody else lists it (R47, R49). */
+    substance: number;
+    substanceName: string;
+  };
+  /** Names only P's (Q's) tenant may see, for "no data in the body" checks. */
   secretsOfP: string[];
   secretsOfQ: string[];
-  fresh: {
-    project: () => Promise<number>;
-    emptyCase: () => Promise<number>;
-    invitee: () => Promise<number>;
-    document: () => Promise<number>;
-    caseCopy: () => Promise<number>;
-    leaf: () => Promise<number>;
-    flow: () => Promise<number>;
-    legacyComparison: () => Promise<number>;
-    /** An import line held for review on P.base (migrate-040). */
-    heldLine: () => Promise<number>;
-  };
+  /** Builders run before each call of a matrix row marked `fresh:` (none since doc 18). */
+  fresh: Record<string, () => Promise<number>>;
 }
 
-export async function buildWorld(opts: { runs?: boolean } = {}): Promise<World> {
+/** The organisation `u` acts for. */
+async function currentOrg(u: TestUser): Promise<number> {
+  return Number((await sqlOne<{ current_org_id: number }>('SELECT current_org_id FROM account WHERE id = ?', [u.id]))!.current_org_id);
+}
+
+/**
+ * `member` joins the owner's organisation the way a person does (invited, then accepts: R6.6), as a plain member,
+ * and then acts for their own organisation again, as a V1 project member did (migrate-200's member trigger).
+ */
+async function joinAsMember(owner: TestUser, member: TestUser) {
+  const own = await currentOrg(member);
+  await inviteAndAccept(owner, member, 'member');
+  expectStatus(await api.post('/api/orgs/current', { token: member.token, json: { org_id: own } }), 200, 'back to their own organisation');
+}
+
+export async function buildWorld(): Promise<World> {
   const tag = `${RUN}${Math.random().toString(36).slice(2, 6)}`;
   const [owner, editor, viewer, adminm, nonmem, userB, padmin, deactivated, revoked, invitee] = await Promise.all(
     ['owner', 'editor', 'viewer', 'adminm', 'nonmem', 'userB', 'padmin', 'dee', 'revoked', 'invitee'].map((l) =>
@@ -399,77 +318,30 @@ export async function buildWorld(opts: { runs?: boolean } = {}): Promise<World> 
   const naturalGas = await substanceId('Natural Gas');
   const steel = await substanceId('Steel');
 
-  // ── P ────────────────────────────────────────────────────────────────────
-  const pName = `E2E Coffee Mug LCA ${tag}`;
-  const pId = await createProject(owner, pName, {
-    functional_unit: '1 ceramic mug (350 ml), at the factory gate',
-    system_boundary: 'cradle-to-gate',
-    lcia_method: 'CML 2001',
-    region_code: 'US',
-  });
-  await addMember(owner, pId, editor, 'editor');
-  await addMember(owner, pId, viewer, 'viewer');
-  await addMember(owner, pId, adminm, 'admin');
-  await addMember(owner, pId, deactivated, 'editor');
-  await addMember(owner, pId, revoked, 'editor');
-
-  const baseName = `Standard Production ${tag}`;
-  const baseId = await createCase(owner, pId, baseName, 'base');
-  const [product, machine, subprocess, op, task] = await buildTree(owner, baseId, [
-    `Ceramic Coffee Mug (350ml) ${tag}`,
-    `Forming Line ${tag}`,
-    `Slip Casting ${tag}`,
-    `Mold Filling ${tag}`,
-    `Mold Cleaning ${tag}`,
-  ]);
-  const gasFlow = await addFlow(owner, op, { substance_id: naturalGas, flow_type: 'input', quantity: 1.8, unit: 'm3' });
-  const flow = await addFlow(owner, task, { substance_id: electricity, flow_type: 'input', quantity: 2.5, unit: 'kWh' });
-  const baseRun = opts.runs === false ? 0 : Number((await runAssessment(owner, baseId)).run_id);
-
-  const compName = `Recycled Clay Variant ${tag}`;
-  const dup = expectStatus(
-    await api.post(`/api/cases/${baseId}/duplicate`, { token: owner.token, json: { case_name: compName } }),
-    201,
-    'duplicate base',
-  );
-  const compId = Number(dup.json.case_id);
-  const compFlows = await sql<{ flow_id: number; substance_id: number }>(
-    `SELECT f.flow_id, f.substance_id FROM flows f JOIN component c ON c.component_id = f.component_id WHERE c.case_id = ?`,
-    [compId],
-  );
-  for (const f of compFlows) {
-    const quantity = Number(f.substance_id) === electricity ? 1.6 : 1.1;
-    expectStatus(await api.put(`/api/flows/${f.flow_id}`, { token: owner.token, json: { quantity } }), 200, 'lower comp flow');
-  }
-  const compRun = opts.runs === false ? 0 : Number((await runAssessment(owner, compId)).run_id);
-
-  // ── Q (userB) ────────────────────────────────────────────────────────────
-  const qName = `Bamboo Bikes (B) ${tag}`;
-  const qId = await createProject(userB, qName, { functional_unit: '1 bike frame', lcia_method: 'CML 2001', region_code: 'US' });
-  const qCaseName = `Bamboo Frame Case (B) ${tag}`;
-  const qCase = await createCase(userB, qId, qCaseName, 'base');
-  const qComponentName = `Secret Bamboo Frame (B) ${tag}`;
-  const qComponent = await createComponent(userB, qCase, { component_name: qComponentName, component_type: 'product' });
+  // ── P: the owner's company; five people are members of it and act for their own ──
+  for (const m of [editor, viewer, adminm, deactivated, revoked]) await joinAsMember(owner, m);
+  // ── Q: userB's company ──
+  const pOrg = await currentOrg(owner);
+  const qOrg = await currentOrg(userB);
   const qSubstanceName = `Bamboo fibre (B) ${tag}`;
-  const sub = expectStatus(
-    await api.post('/api/substances', {
-      token: userB.token,
-      json: {
-        name: qSubstanceName,
-        kind: 'input',
-        unit: 'kg',
-        method: 'CML 2001',
-        impactCategory: 'Global Warming',
-        factorValue: 0.42,
-        source: 'Supplier EPD 2025 (B private)',
-      },
-    }),
-    201,
-    'userB custom substance',
+  const qSubstance = Number(
+    expectStatus(
+      await api.post('/api/substances', {
+        token: userB.token,
+        json: {
+          name: qSubstanceName,
+          kind: 'input',
+          unit: 'kg',
+          method: 'CML 2001',
+          impactCategory: 'Global Warming',
+          factorValue: 0.42,
+          source: 'Supplier EPD 2025 (B private)',
+        },
+      }),
+      201,
+      'userB custom substance',
+    ).json.substance.substance_id,
   );
-  const qSubstance = Number(sub.json.substance.substance_id);
-  const qFlow = await addFlow(userB, qComponent, { substance_id: qSubstance, flow_type: 'input', quantity: 3, unit: 'kg' });
-  const qRun = opts.runs === false ? 0 : Number((await runAssessment(userB, qCase)).run_id);
 
   // Each tenant's books (migrate-202), with a memo only that tenant may see.
   const pBooks = await setUpBooks(owner, `P books ${tag}`);
@@ -481,16 +353,6 @@ export async function buildWorld(opts: { runs?: boolean } = {}): Promise<World> 
   const revokedToken = revoked.token;
   await changePasswordHash(revoked);
   const tampered = wrongSecretToken(owner);
-
-  const legacyComparisonRow = async () => {
-    const r: any = await sql(
-      `INSERT INTO comparison_runs (comparison_name, project_id, case_ids, base_case_id, created_by)
-       VALUES (?, ?, ?, ?, ?)`,
-      [`Legacy comparison ${tag}`, pId, JSON.stringify([baseId, compId]), baseId, owner.id],
-    );
-    return Number(r.insertId);
-  };
-  const legacyComparison = await legacyComparisonRow();
 
   const users = { owner, editor, viewer, adminm, nonmem, userB, padmin, deactivated, revoked, invitee };
   const byCaller: Record<Caller, TestUser | null> = {
@@ -506,8 +368,6 @@ export async function buildWorld(opts: { runs?: boolean } = {}): Promise<World> 
     tampered: owner,
     userB,
   };
-  let seq = 0;
-  const next = () => `${tag}-${++seq}`;
 
   return {
     tag,
@@ -516,76 +376,10 @@ export async function buildWorld(opts: { runs?: boolean } = {}): Promise<World> 
     token: (c) =>
       c === 'anon' ? null : c === 'deactivated' ? deactivatedToken : c === 'revoked' ? revokedToken : c === 'tampered' ? tampered : byCaller[c]!.token,
     substances: { electricity, naturalGas, steel },
-    P: {
-      id: pId,
-      org: Number((await sqlOne('SELECT org_id FROM project WHERE project_id = ?', [pId])).org_id),
-      books: pBooks,
-      name: pName,
-      base: { id: baseId, name: baseName, product, machine, subprocess, op, task, flow, gasFlow, run: baseRun },
-      comp: { id: compId, name: compName, run: compRun },
-    },
-    Q: {
-      books: qBooks,
-      id: qId,
-      name: qName,
-      caseId: qCase,
-      caseName: qCaseName,
-      component: qComponent,
-      componentName: qComponentName,
-      flow: qFlow,
-      run: qRun,
-      substance: qSubstance,
-      substanceName: qSubstanceName,
-    },
-    legacyComparison,
-    secretsOfP: [pName, baseName, compName, `Mold Cleaning ${tag}`, `Ceramic Coffee Mug (350ml) ${tag}`, `P books ${tag}`],
-    secretsOfQ: [qName, qCaseName, qComponentName, qSubstanceName, `Q books ${tag}`],
-    fresh: {
-      project: async () => {
-        const id = await createProject(owner, `Fresh project ${next()}`);
-        await addMember(owner, id, editor, 'editor');
-        await addMember(owner, id, viewer, 'viewer');
-        await addMember(owner, id, adminm, 'admin');
-        await sql(
-          `INSERT INTO project_members (project_id, user_id, permission_id)
-           SELECT ?, a.id, p.permission_id FROM account a, permissions p
-            WHERE a.id IN (?, ?) AND p.permission_name = 'editor'`,
-          [id, deactivated.id, revoked.id],
-        );
-        return id;
-      },
-      emptyCase: async () => createCase(owner, pId, `Empty ${next()}`, 'comparative'),
-      invitee: async () => {
-        await addMember(owner, pId, invitee, 'viewer');
-        return invitee.id;
-      },
-      document: async () => {
-        const fd = new FormData();
-        fd.append('file', new File([`Reference notes ${next()}\nkiln at 1200 C\n`], 'notes.txt', { type: 'text/plain' }));
-        fd.append('doc_type', 'other');
-        const res = expectStatus(await api.post(`/api/cases/${baseId}/documents`, { token: owner.token, form: fd }), 200, 'attach document');
-        return Number(res.json.document.document_id);
-      },
-      caseCopy: async () => {
-        const res = expectStatus(
-          await api.post(`/api/cases/${baseId}/duplicate`, { token: owner.token, json: { case_name: `Copy ${next()}` } }),
-          201,
-          'fresh case copy',
-        );
-        return Number(res.json.case_id);
-      },
-      leaf: async () =>
-        createComponent(owner, baseId, { component_name: `Glaze ${next()}`, component_type: 'operation', parent_component_id: subprocess }),
-      flow: async () => addFlow(owner, task, { substance_id: electricity, flow_type: 'input', quantity: 0.25, unit: 'kWh' }),
-      legacyComparison: legacyComparisonRow,
-      heldLine: async () => {
-        const res: any = await sql(
-          `INSERT INTO import_held_lines (case_id, line_kind, reason, step_name, substance_text, substance_id, direction, quantity, unit, created_by)
-           VALUES (?, 'flow', 'no_step', 'Kiln', ?, ?, 'input', 0.5, 'kWh', ?)`,
-          [baseId, `Electricity ${next()}`, electricity, owner.id],
-        );
-        return Number(res.insertId);
-      },
-    },
+    P: { org: pOrg, books: pBooks },
+    Q: { org: qOrg, books: qBooks, substance: qSubstance, substanceName: qSubstanceName },
+    secretsOfP: [`P books ${tag}`],
+    secretsOfQ: [`Q books ${tag}`, qSubstanceName],
+    fresh: {},
   };
 }

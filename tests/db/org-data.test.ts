@@ -1,10 +1,11 @@
 /**
  * An organisation's data, exported and deleted (V2 Phase 8), against
- * Postgres. Two organisations, each with a project world (two cases, a
- * five-level tree, a flow on each leaf; tests/db/support/world.ts) and set-up
- * books; the walk must take all of one and none of the other, never a
+ * Postgres. Two organisations, each with an owner and a member
+ * (tests/db/support/world.ts), set-up books and a custom substance of the
+ * owner's; the export must take all of one and none of the other, never a
  * person's account or shared reference data, and the delete must leave the
- * other untouched.
+ * other untouched. Every table that hangs under the organisation's rows
+ * carries org_id, so a table added later is never missed.
  */
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -62,16 +63,10 @@ beforeAll(async () => {
   conn = await connect();
   a = await seedWorld(conn);
   b = await seedWorld(conn);
-  orgA = (await rows(conn, `SELECT org_id FROM project WHERE project_id = ?`, [a.projectId]))[0].org_id;
-  orgB = (await rows(conn, `SELECT org_id FROM project WHERE project_id = ?`, [b.projectId]))[0].org_id;
+  orgA = a.orgId;
+  orgB = b.orgId;
   await books(orgA);
   await books(orgB);
-  // An import saved onto one of A's cases, with a note the reader wrote (migrate-230).
-  await rows(conn, `INSERT INTO import_runs (case_id, connector, source_file, notes, created_by) VALUES (?, 'bom', 'parts_list.csv', ?::jsonb, ?)`, [
-    a.cases[0].caseId,
-    JSON.stringify(['Not read, by your column roles: "short name".']),
-    a.ownerId,
-  ]);
 });
 
 afterAll(async () => {
@@ -80,17 +75,30 @@ afterAll(async () => {
 });
 
 describe('the walk', () => {
-  it("takes the organisation's tables and everything under its projects, and nothing of the other's, no account, no reference data", async () => {
+  it("takes the organisation's tables, and nothing of the other's, no account, no reference data", async () => {
     const { tables } = await asOrg(orgA, () => orgData(c(), orgA));
-    expect(tables.get('project')!.map((p) => p.project_id)).toEqual([a.projectId]);
-    expect(tables.get('case_table')!.map((r) => r.case_id).sort()).toEqual(a.cases.map((x) => x.caseId).sort());
-    expect(tables.get('component')!.length).toBe(10);
-    expect(tables.get('flows')!.map((f) => f.flow_id).sort()).toEqual(a.cases.map((x) => x.flowId).sort());
-    expect(tables.get('project_members')!.map((m) => m.user_id).sort()).toEqual([a.ownerId, a.memberId].sort());
+    expect(tables.get('organizations')!.map((o) => o.org_id)).toEqual([orgA]);
+    expect(tables.get('org_members')!.map((m) => m.user_id).sort()).toEqual([a.ownerId, a.memberId].sort());
     expect(tables.get('journal_entries')!.length).toBe(1);
-    expect(tables.get('import_runs')!.map((r) => [r.case_id, r.source_file])).toEqual([[a.cases[0].caseId, 'parts_list.csv']]);
+    expect(tables.get('gl_accounts')!.length).toBeGreaterThan(0);
     for (const t of ['account', 'substances', 'org_deletions']) expect(tables.has(t)).toBe(false);
     for (const [t, list] of tables) for (const r of list) if ('org_id' in r) expect([t, r.org_id]).toEqual([t, orgA]);
+  });
+
+  it('every table that refers to an organisation\'s rows carries org_id itself (only a person\'s account points at one)', async () => {
+    const under = await rows(
+      conn,
+      `SELECT DISTINCT cl.relname AS child, pl.relname AS parent
+         FROM pg_constraint k
+         JOIN pg_class cl ON cl.oid = k.conrelid JOIN pg_namespace n ON n.oid = cl.relnamespace AND n.nspname = 'public'
+         JOIN pg_class pl ON pl.oid = k.confrelid
+        WHERE k.contype = 'f'
+          AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = pl.relname AND column_name = 'org_id')
+          AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = cl.relname AND column_name = 'org_id')
+        ORDER BY 1, 2`,
+    );
+    // account.current_org_id: the organisation a person is looking at, a person's row and never the organisation's.
+    expect(under).toEqual([{ child: 'account', parent: 'organizations' }]);
   });
 
   it('the export: a ZIP of JSON Lines a table, its manifest counting each', async () => {
@@ -115,25 +123,20 @@ describe('the walk', () => {
       const text = files.get(`tables/${t}.jsonl`)!;
       expect([t, text === '' ? 0 : text.trimEnd().split('\n').length]).toEqual([t, n]);
     }
-    expect(JSON.parse(files.get('tables/flows.jsonl')!.split('\n')[0]).unit).toBe('kWh');
+    expect(JSON.parse(files.get('tables/journal_entries.jsonl')!.split('\n')[0]).memo).toBe('Owner puts money in');
   });
 });
 
 describe('delete', () => {
-  it("removes every row of the organisation and its projects, keeps the other's and both people's accounts, and records the counts", async () => {
+  it("removes every row of the organisation, keeps the other's and both people's accounts, and records the counts", async () => {
     const before = await census(orgB);
     const gone = await asOrg(orgA, () => deleteOrg(c(), orgA, a.ownerId));
-    expect(gone!.rows_deleted).toMatchObject({ project: 1, case_table: 2, component: 10, import_runs: 1, journal_entries: 1, organizations: 1 });
+    expect(gone!.rows_deleted).toMatchObject({ org_members: 2, journal_entries: 1, organizations: 1 });
     expect(Object.values(await census(orgA)).every((n) => n === 0)).toBe(true);
-    for (const t of ['case_table', 'component', 'flows']) {
-      const ids = t === 'case_table' ? a.cases.map((x) => x.caseId) : t === 'flows' ? a.cases.map((x) => x.flowId) : a.cases.flatMap((x) => x.componentIds);
-      const key = t === 'case_table' ? 'case_id' : t === 'flows' ? 'flow_id' : 'component_id';
-      expect(await rows(conn, `SELECT 1 FROM ${t} WHERE ${key} = ANY(?)`, [ids])).toEqual([]);
-    }
     expect(await census(orgB)).toEqual(before);
     expect((await rows(conn, `SELECT COUNT(*)::int AS n FROM account WHERE id IN (?, ?)`, [a.ownerId, a.memberId]))[0].n).toBe(2);
     const [record] = await rows(conn, `SELECT org_id, deleted_by, rows_deleted FROM org_deletions WHERE org_id = ?`, [orgA]);
     expect(record).toMatchObject({ org_id: orgA, deleted_by: a.ownerId });
-    expect(record.rows_deleted.project).toBe(1);
+    expect(record.rows_deleted.journal_entries).toBe(1);
   });
 });

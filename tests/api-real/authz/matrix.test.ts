@@ -18,7 +18,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { call, setCookies } from '../support/http';
 import { loadHandler } from '../support/routes';
-import { sql, sqlOne, tableChecksums } from '../support/db';
+import { tableChecksums } from '../support/db';
 import { buildRowRequest, freshSessionToken, isPublic, loadPermissions, type PermissionRow } from '../support/permissions';
 import { buildWorld, ROLES, type Caller, type World } from '../support/world';
 import { parkedPost } from '../support/parked';
@@ -77,26 +77,15 @@ async function runCell(row: PermissionRow, caller: Caller, expected: number) {
   }
 
   // Row-specific assertions on the success path.
-  if (row.id === 'R07' && res.status === 200) {
-    const ids = (res.json.projects as any[]).map((p) => Number(p.project_id));
-    if (caller === 'nonmem' || caller === 'padmin') expect(ids).not.toContain(w.P.id);
-    else expect(ids).toContain(w.P.id);
+  // P's members list P's organisation; nobody else does (until doc 18 this was R07, the V1 project list).
+  if (row.id === 'R81' && res.status === 200) {
+    const ids = (res.json.orgs as any[]).map((o) => Number(o.org_id));
+    if (caller === 'nonmem' || caller === 'padmin') expect(ids).not.toContain(w.P.org);
+    else expect(ids).toContain(w.P.org);
   }
   if ((row.id === 'R47' || row.id === 'R49') && res.status === 200) {
     expect(res.text).not.toContain(w.Q.substanceName);
     expect(res.text).not.toMatch(/QUARANTINE/);
-  }
-  // Every member lists every case of P.
-  if ((row.id === 'R12' || row.id === 'R18') && res.status === 200) {
-    const ids = (res.json.cases as any[]).map((c) => Number(c.case_id)).sort((a, b) => a - b);
-    const all = (await sql<{ case_id: number }>('SELECT case_id FROM case_table WHERE project_id = ? ORDER BY case_id', [w.P.id])) as Array<{ case_id: number }>;
-    expect(ids).toEqual(all.map((c) => Number(c.case_id)));
-  }
-  // Every new case is recorded as the caller's.
-  if (['R13', 'R31', 'R53'].includes(row.id) && res.status === 201) {
-    const id = Number(res.json.case?.case_id ?? res.json.case_id);
-    const made = await sqlOne<{ created_by: number }>('SELECT created_by FROM case_table WHERE case_id = ?', [id]);
-    expect(Number(made?.created_by)).toBe(w.user(caller)!.id);
   }
   if (row.id === 'R03') {
     const loc = new URL(res.headers.get('location')!);
@@ -131,9 +120,10 @@ describe('permissions matrix (docs/flows/flows.yaml)', () => {
   // R6.6: five more, the invitations (list, cancel, and the link's peek, accept and decline); R222 now invites.
   // R6.10: the organisation export is a POST with the password typed again (R225); its GET answers 405 (R264).
   // R6.11: ten more, the second factor (R265 to R274: the second step, your factors, and the company's rule's GET and PUT).
-  it('has 219 rows covering 216 route x method pairs', () => {
-    expect(rows).toHaveLength(219);
-    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(216);
+  // Doc 18 (2026-12-14): V1's study routes left, and their 61 rows (59 route x method pairs) with them.
+  it('has 158 rows covering 157 route x method pairs', () => {
+    expect(rows).toHaveLength(158);
+    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(157);
   });
 
   let booksSetUp = false;

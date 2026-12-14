@@ -5,7 +5,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { INTEGRITY_CHECKS } from '../../scripts/db/integrity-report.mjs';
 import { sameUnit, splitFactorUnit, unitFamily } from '@/lib/units';
-import { SUPPORTED_METHODS } from '@/lib/run-snapshot';
+// The three LCIA methods the factor library carries (V1's run snapshot listed them; it left with V1, doc 18).
+const SUPPORTED_METHODS = ['CML 2001', 'ReCiPe Midpoint (H)', 'TRACI 2.1'] as const;
 import { connect, rows } from './support/db';
 
 let conn: Awaited<ReturnType<typeof connect>>;
@@ -116,20 +117,21 @@ describe('factor library', () => {
     ]);
   });
 
-  it('lcia_gwp_vintage records the GWP basis for every method (E5, migrate-029)', async () => {
-    const v = await rows<{ method_name: string; n: number }>(
+  it('methane keeps the GWP basis each method was loaded with (E5): AR5 28 for CML and ReCiPe, AR4 25 in lciafmt TRACI', async () => {
+    // lcia_gwp_vintage wrote these bases down (migrate-029) and left with V1's tables (migrate-294); the factors stay, so
+    // the check reads them. TRACI's 25 also proves migrate-009 did not run after migrate-015.
+    const ch4 = await rows<{ method_name: string; v: string; src: string }>(
       conn,
-      'SELECT method_name, COUNT(*) AS n FROM lcia_gwp_vintage GROUP BY method_name ORDER BY method_name',
+      `SELECT d.method_name, CAST(d.factor_value AS CHAR) AS v, d.source_reference AS src
+         FROM driver_impact_factors d
+         JOIN substances s ON s.substance_id = d.substance_id
+         JOIN impact_categories ic ON ic.category_id = d.category_id
+        WHERE s.substance_name = 'Methane' AND ic.category_name = 'Global Warming' AND d.method_name = ANY(?)
+        ORDER BY d.method_name`,
+      [[...SUPPORTED_METHODS]],
     );
-    expect(v.map((r) => r.method_name)).toEqual([...SUPPORTED_METHODS].sort());
-    for (const r of v) expect(Number(r.n), r.method_name).toBeGreaterThanOrEqual(1);
-    // The TRACI row was read from live values: lciafmt methane is AR4 (25),
-    // which proves migrate-009 did not run after migrate-015.
-    const [traci] = await rows<{ gwp_vintage: string }>(
-      conn,
-      `SELECT gwp_vintage FROM lcia_gwp_vintage WHERE method_name = 'TRACI 2.1' AND factor_group COLLATE "C" ILIKE 'lciafmt%'`,
-    );
-    expect(traci?.gwp_vintage).toBe('IPCC AR4');
+    expect(ch4.map((r) => [r.method_name, Number(r.v)])).toEqual([['CML 2001', 28], ['ReCiPe Midpoint (H)', 28], ['TRACI 2.1', 25]]);
+    expect(ch4.find((r) => r.method_name === 'TRACI 2.1')!.src).toMatch(/^lciafmt TRACI 2\.1/);
   });
 
   it('keeps the audited anchors: US grid 0.350, Global grid 0.473, EU grid 0.242, natural gas 1.877 kg CO2 eq/m3', async () => {

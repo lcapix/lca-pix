@@ -21,7 +21,7 @@ import { buildWorld, type World } from '../support/world';
 export const PAYLOADS = [
   '1 OR 1=1',
   "1' OR '1'='1",
-  "'; DROP TABLE project; --",
+  "'; DROP TABLE organizations; --",
   '1; DROP TABLE account',
   '1e309',
   '-1',
@@ -64,7 +64,7 @@ function allowed(status: number, owner: boolean, payload: string, method: string
 }
 
 // Other spellings of the real id. Every one must miss, whatever the id is,
-// so the check doesn't depend on a project happening to have id 31 (= 0x1F).
+// so the check doesn't depend on a record happening to have id 31 (= 0x1F).
 function aliasesOf(clean: string): string[] {
   const n = Number(clean);
   return [`0x${n.toString(16)}`, `0X${n.toString(16).toUpperCase()}`, `${clean}abc`, ` ${clean}`, `${clean} `, `+${clean}`,
@@ -78,7 +78,7 @@ describe('fuzz: path parameters', () => {
       const caller = row.method === 'GET' ? 'owner' : 'nonmem';
       it(`${row.id} ${row.method} ${row.path} {${param}} as ${caller}`, async () => {
         const fresh: Record<string, number> = {};
-        const base = buildRowRequest(row, { w, caller, fresh: new Proxy(fresh, { get: () => w.P.base.id }) });
+        const base = buildRowRequest(row, { w, caller, fresh });
         const handler = await loadHandler(base.template, row.method);
         const cleanValue = base.opts.params![param];
         // Control: the clean request reaches the resource (owner read 200, non-member 404).
@@ -97,21 +97,20 @@ describe('fuzz: path parameters', () => {
 
 describe('fuzz: query parameters', () => {
   const targets = (): Array<{ name: string; method: string; url: (p: string) => string; token: () => string | null }> => [
-    { name: 'compare ?cases', method: 'GET', url: (p) => `/api/projects/${w.P.id}/compare?cases=${p}`, token: () => w.users.viewer.token },
-    { name: 'compare ?runs', method: 'GET', url: (p) => `/api/projects/${w.P.id}/compare?cases=${w.P.base.id}&runs=${p}`, token: () => w.users.viewer.token },
-    { name: 'compare ?base', method: 'GET', url: (p) => `/api/projects/${w.P.id}/compare?cases=${w.P.base.id},${w.P.comp.id}&base=${p}`, token: () => w.users.viewer.token },
-    { name: 'export ?format', method: 'GET', url: (p) => `/api/assessments/${w.P.base.run}/export?format=${p}`, token: () => w.users.viewer.token },
-    { name: 'documents ?id', method: 'GET', url: (p) => `/api/cases/${w.P.base.id}/documents?id=${p}`, token: () => w.users.owner.token },
-    { name: 'documents DELETE ?id', method: 'DELETE', url: (p) => `/api/cases/${w.P.base.id}/documents?id=${p}`, token: () => w.users.owner.token },
-    { name: 'members DELETE ?user_id', method: 'DELETE', url: (p) => `/api/projects/${w.P.id}/members?user_id=${p}`, token: () => w.users.owner.token },
-    { name: 'component DELETE ?children', method: 'DELETE', url: (p) => `/api/components/${w.P.base.task}?children=${p}`, token: () => w.users.owner.token },
     { name: 'integrations log ?limit', method: 'GET', url: (p) => `/api/integrations/log?limit=${p}`, token: () => w.users.padmin.token },
     { name: 'integrations log ?source', method: 'GET', url: (p) => `/api/integrations/log?source=${p}`, token: () => w.users.padmin.token },
     { name: 'driver-factors ?category_id', method: 'GET', url: (p) => `/api/driver-factors?category_id=${p}`, token: () => w.users.nonmem.token },
     { name: 'driver-factors ?substance_id', method: 'GET', url: (p) => `/api/driver-factors?substance_id=${p}`, token: () => w.users.nonmem.token },
     { name: 'driver-factors ?driver_name', method: 'GET', url: (p) => `/api/driver-factors?driver_name=${p}`, token: () => w.users.nonmem.token },
     { name: 'substances ?category', method: 'GET', url: (p) => `/api/substances?category=${p}`, token: () => w.users.nonmem.token },
-    { name: 'legacy comparisons ?project_id', method: 'GET', url: (p) => `/api/comparisons?project_id=${p}`, token: () => w.users.viewer.token },
+    // Since doc 18 (2026-12-14) the V1 study's query parameters (compare, export, documents, members, components,
+    // legacy comparisons) are gone with their routes; the books' and your account's are fuzzed in their place.
+    { name: 'books assets ?as_of', method: 'GET', url: (p) => `/api/books/assets?as_of=${p}`, token: () => w.users.owner.token },
+    { name: 'books initiatives ?as_of', method: 'GET', url: (p) => `/api/books/initiatives?as_of=${p}`, token: () => w.users.owner.token },
+    { name: 'books cost reconciliation ?run_id', method: 'GET', url: (p) => `/api/books/cost-reconciliation?run_id=${p}`, token: () => w.users.owner.token },
+    { name: 'books job hours ?job_id', method: 'GET', url: (p) => `/api/books/job-hours?job_id=${p}`, token: () => w.users.owner.token },
+    { name: 'books profit and loss ?from&to', method: 'GET', url: (p) => `/api/books/reports/profit-and-loss?from=${p}&to=${p}`, token: () => w.users.owner.token },
+    { name: 'security events ?limit', method: 'GET', url: (p) => `/api/auth/security-events?limit=${p}`, token: () => w.users.owner.token },
     { name: 'google ?code&state', method: 'GET', url: (p) => `/api/auth/google?code=${p}&state=${p}`, token: () => null },
   ];
 
@@ -131,7 +130,7 @@ describe('fuzz leaves the database unchanged', () => {
   it('row counts of every writable table are equal before and after', async () => {
     expect(await rowCounts()).toEqual(before);
     // The tables the payloads name still exist and still hold their rows.
-    expect((await sql('SELECT COUNT(*) AS n FROM project'))[0].n).toBeGreaterThan(0);
+    expect((await sql('SELECT COUNT(*) AS n FROM organizations'))[0].n).toBeGreaterThan(0);
     expect((await sql('SELECT COUNT(*) AS n FROM account'))[0].n).toBeGreaterThan(0);
   });
 });

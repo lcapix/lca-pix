@@ -54,7 +54,6 @@ describe('every API route is rate limited', () => {
     ['app/api/auth/google/route.ts', ['google']],
     // R6.6: an invitation is an email, so the per-recipient limit applies too.
     ['app/api/orgs/members/route.ts', ['memberLookups', 'emailTo']],
-    ['app/api/projects/[projectId]/members/route.ts', ['memberLookups']],
     // R6.11: the second step counts wrong codes against the account.
     ['app/api/auth/second-step/route.ts', ['secondStep']],
   ])('%s applies its own class', (file, keys) => {

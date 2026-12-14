@@ -177,12 +177,11 @@ export async function referenceSnapshot(conn: Conn) {
        LEFT JOIN process_template_flows f ON f.template_id = t.template_id
        LEFT JOIN substances s ON s.substance_id = f.substance_id`,
   );
-  const vintage = await rows<any>(conn, `SELECT method_name, factor_group, gwp_vintage, evidence FROM lcia_gwp_vintage`);
+  // lcia_gwp_vintage was here until it left with V1's tables (doc 18, migrate-294).
   const key = (r: Record<string, unknown>) => JSON.stringify(Object.values(r));
   return {
     factors: new Map(factors.map((f) => [`${f.substance_name} | ${f.category_name} | ${f.method_name} | ${f.geographic_scope}`, f])),
     substances: substances.map(key).sort(),
     templates: templates.map(key).sort(),
-    vintage: vintage.map(key).sort(),
   };
 }

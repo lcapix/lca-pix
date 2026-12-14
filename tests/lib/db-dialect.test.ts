@@ -32,9 +32,10 @@ describe('toPgSql', () => {
   });
 
   it('adds RETURNING for the identity column, so the result can carry insertId', () => {
-    expect(toPgSql('INSERT INTO flows (component_id, unit) VALUES (?, ?)')).toEqual({
-      text: 'INSERT INTO flows (component_id, unit) VALUES ($1, $2) RETURNING "flow_id"',
-      returning: 'flow_id',
+    // (flows, a V1 table, was the example until doc 18; a bill is V2's.)
+    expect(toPgSql('INSERT INTO bills (org_id, bill_number) VALUES (?, ?)')).toEqual({
+      text: 'INSERT INTO bills (org_id, bill_number) VALUES ($1, $2) RETURNING "bill_id"',
+      returning: 'bill_id',
     });
     expect(toPgSql('  insert into account (email) values (?);').text).toBe('  insert into account (email) values ($1) RETURNING "id"');
     expect(toPgSql('INSERT INTO cost_rates (rate_key) VALUES (?) ON CONFLICT (rate_key) DO UPDATE SET rate_key = EXCLUDED.rate_key').text).toMatch(

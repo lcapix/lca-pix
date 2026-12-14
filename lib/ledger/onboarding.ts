@@ -10,8 +10,7 @@
 //   first month    the first month after the cut-over (or the first with
 //                  any records) has a bill on every active meter, a payroll
 //                  journal and a bank statement, and is closed
-//   first product  a job with a quantity (a footprint per unit), or an LCA
-//                  project
+//   first product  a job with a quantity (a footprint per unit)
 //   readiness      which capabilities the records support (RIGOUR.md 4)
 //
 // Each step says what is done and, when it is not, what to do next.
@@ -117,16 +116,12 @@ export async function onboardingStatus(conn: Conn, orgId: number, today = new Da
     })
   }
 
-  const [product] = await rowsOf(
-    conn,
-    `SELECT (SELECT COUNT(*)::int FROM jobs WHERE org_id = ? AND quantity IS NOT NULL) AS jobs, (SELECT COUNT(*)::int FROM project WHERE org_id = ?) AS projects`,
-    [orgId, orgId],
-  )
+  const [product] = await rowsOf(conn, `SELECT COUNT(*)::int AS jobs FROM jobs WHERE org_id = ? AND quantity IS NOT NULL`, [orgId])
   steps.push({
     step: 'first_product',
-    done: product.jobs > 0 || product.projects > 0,
-    what: `${product.jobs} job${product.jobs === 1 ? '' : 's'} with a quantity, ${product.projects} stud${product.projects === 1 ? 'y' : 'ies'}.`,
-    next: product.jobs || product.projects ? null : 'Open a job for a product with its quantity (its cost and carbon per unit follow), or start a study.',
+    done: product.jobs > 0,
+    what: `${product.jobs} job${product.jobs === 1 ? '' : 's'} with a quantity.`,
+    next: product.jobs ? null : 'Open a job for a product with its quantity (its cost and carbon per unit follow).',
   })
 
   const year = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`

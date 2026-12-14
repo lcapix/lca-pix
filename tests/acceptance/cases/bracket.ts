@@ -1,6 +1,6 @@
 /**
  * The painted steel bracket (03b section B), every input with its source.
- * Quantities are the bracket study's (illustrative, tests/fixtures/bracket-study.ts,
+ * Quantities are the V1 bracket study's (illustrative; its fixture left with V1, doc 18,
  * corrected in 03b: cure electricity once, steel on the operation that cuts it);
  * prices, rates and factors are cited.
  */

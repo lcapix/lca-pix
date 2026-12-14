@@ -20,7 +20,7 @@ export interface PermissionRow {
   rule: string;
   params?: Record<string, string>;
   body?: unknown;
-  multipart?: 'notes_txt' | 'bom_csv' | 'equipment_csv' | 'ofx_statement' | 'payroll_rfc4180' | 'green_button';
+  multipart?: 'notes_txt' | 'ofx_statement' | 'payroll_rfc4180' | 'green_button';
   expect: Record<string, number>;
   callers?: Record<string, number>;
   fresh?: keyof World['fresh'];
@@ -84,7 +84,6 @@ function resolveHandle(ref: string, ctx: BuildContext): string | number {
   if (ctx.overrides && Object.prototype.hasOwnProperty.call(ctx.overrides, ref)) return ctx.overrides[ref];
   const u = w.user(ctx.caller);
   const table: Record<string, () => string | number> = {
-    $P: () => w.P.id,
     '$P.org': () => w.P.org,
     '$P.books.account': () => w.P.books.account,
     '$P.books.payable': () => w.P.books.payable,
@@ -116,7 +115,6 @@ function resolveHandle(ref: string, ctx: BuildContext): string | number {
     '$P.books.asset': () => w.P.books.asset,
     '$P.books.job': () => w.P.books.job,
     '$P.books.run': () => w.P.books.run,
-    '$P.books.sheet': () => w.P.books.sheet,
     '$P.books.initiative': () => w.P.books.initiative,
     '$P.books.orderVendor': () => w.P.books.orderVendor,
     '$P.books.po': () => w.P.books.po,
@@ -124,17 +122,7 @@ function resolveHandle(ref: string, ctx: BuildContext): string | number {
     '$P.books.opBudget': () => w.P.books.opBudget,
     '$P.books.original': () => w.P.books.original,
     '$P.books.draft': () => w.P.books.draft,
-    '$P.base': () => w.P.base.id,
     $missing: () => MISSING_ID,
-    '$P.base.product': () => w.P.base.product,
-    '$P.base.machine': () => w.P.base.machine,
-    '$P.base.subprocess': () => w.P.base.subprocess,
-    '$P.base.op': () => w.P.base.op,
-    '$P.base.task': () => w.P.base.task,
-    '$P.base.flow': () => w.P.base.flow,
-    '$P.base.run': () => w.P.base.run,
-    '$P.comp': () => w.P.comp.id,
-    '$legacy.comparison': () => w.legacyComparison,
     '$substance.electricity': () => w.substances.electricity,
     '$user.invitee.email': () => w.users.invitee.email,
     // anon logs in with a real address and a wrong password.
@@ -169,9 +157,6 @@ function multipart(name: NonNullable<PermissionRow['multipart']>, ctx: BuildCont
   if (name === 'notes_txt') {
     fd.append('file', new File([`Kiln log ${ctx.caller}\nfiring at 1200 C for 8 h\n`], 'notes.txt', { type: 'text/plain' }));
     fd.append('doc_type', 'other');
-  } else if (name === 'bom_csv') {
-    fd.append('file', new File(['Part,Material,Mass (kg)\nBody,Steel,0.35\nHandle,Steel,0.05\n'], 'bom.csv', { type: 'text/csv' }));
-    fd.append('connector', 'bom');
   } else if (name === 'green_button') {
     // The Green Button Alliance's example UsageSummary (tests/fixtures/standards), on P's meter.
     fd.append('file', new File([GREEN_BUTTON_EXAMPLE], 'usage-summary.xml', { type: 'application/xml' }));
@@ -185,14 +170,10 @@ function multipart(name: NonNullable<PermissionRow['multipart']>, ctx: BuildCont
     fd.append('file', new File(['field_name,field_name,field_name\r\naaa,bbb,ccc\r\nzzz,yyy,xxx\r\n'], 'journal.csv', { type: 'text/csv' }));
     fd.append('map', JSON.stringify({ account: 'field_name', debit: 'field_name', credit: 'field_name' }));
     fd.append('pay_date', '2017-11-30');
-  } else if (name === 'ofx_statement') {
+  } else {
     // The OFX 2.0.1 specification's statement example (tests/fixtures/standards).
     fd.append('file', new File([OFX_EXAMPLE], 'statement.ofx', { type: 'application/x-ofx' }));
     fd.append('format', 'ofx');
-  } else {
-    fd.append('file', new File(['Work center,Machine,kW\nWC1,Kiln,5\n'], 'equipment.csv', { type: 'text/csv' }));
-    fd.append('connector', 'equipment');
-    fd.append('target_case_id', String(ctx.missing ? MISSING_ID : resolveHandle('$P.base', ctx)));
   }
   return fd;
 }

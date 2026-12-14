@@ -12,7 +12,6 @@ import { detectRoutingColumns } from '@/lib/ingest/routing'
 import { detectEquipmentColumns } from '@/lib/ingest/equipment'
 import { readSheet } from '@/lib/ingest/sheet-reader'
 import { checkColumnRoles, rolesOf } from '@/lib/ingest/column-roles'
-import { headerKey } from '@/lib/ingest/column-maps'
 import { money, sum } from '@/lib/exact-money'
 
 const DIR = path.join(__dirname, '..', 'fixtures', 'import', 'nasa-jpl-osr')
@@ -100,22 +99,9 @@ describe('the Digi-Key order: a different header row', () => {
     const unmapped = pm.notes.filter((n) => /was read but not mapped/.test(n)).map((n) => n.match(/"([^"]+)"/)![1])
     expect(unmapped).toEqual(['Index', 'Manufacturer Part Number', 'Customer Reference', 'Available', 'Backorder', 'Extended Price USD'])
   })
-
-  it('has another key than the parts list, so the parts list map is not used on it', () => {
-    const parts = readSheet(PARTS, 'parts_list.csv', isBomHeader, undefined, { firstRowIfUnknown: true })!
-    const digikey = readSheet(DIGIKEY, 'digikey_bom.csv', isBomHeader)!
-    expect(headerKey(parts.headers)).not.toBe(headerKey(digikey.headers))
-    expect(headerKey(parts.headers)).toMatch(/^[0-9a-f]{64}$/)
-  })
 })
 
-describe('headerKey', () => {
-  it('is the same header row whatever its case and spacing, and another one in another order', () => {
-    expect(headerKey(['Cost pp ', '# Req  in Assy'])).toBe(headerKey(['cost pp', '# req in assy']))
-    expect(headerKey(['a', 'b'])).not.toBe(headerKey(['b', 'a']))
-    expect(headerKey(['Qty'])).not.toBe(headerKey(['Quantity']))
-  })
-})
+// headerKey and the saved maps it keyed (import_column_maps) left with V1's import (doc 18, migrate-294).
 
 describe('checkColumnRoles', () => {
   const headers = ['a', 'b', 'c']

@@ -1,5 +1,5 @@
 /**
- * `api.post('/api/projects/12/cases', { token, json })`: find the route file
+ * `api.post('/api/books/bills/12/void', { token, json })`: find the route file
  * for a concrete URL (as the App Router would), pull the path params out of
  * it, and call the exported handler for the method.
  */

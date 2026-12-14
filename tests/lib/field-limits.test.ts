@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { COLUMN_LIMITS, decimalMax, fitToColumn, lengthError, firstLengthError } from '@/lib/field-limits';
+import { decimalMax, fitToColumn, lengthError, firstLengthError, type DecimalLimit, type TextLimit } from '@/lib/field-limits';
+
+// The helpers on the column shapes they serve. Until doc 18 (2026-12-14) these came from V1's project, case and
+// component columns in COLUMN_LIMITS, which left with those tables; the shapes are the same.
+const VARCHAR_100: TextLimit = { kind: 'chars', max: 100 };
+const TEXT_COLUMN: TextLimit = { kind: 'bytes', max: 65_535 };
+const MONEY: DecimalLimit = { kind: 'decimal', precision: 21, scale: 8 }; // cost columns since migrate-201
+const QUANTITY: DecimalLimit = { kind: 'decimal', precision: 15, scale: 6 };
+const HOURS: DecimalLimit = { kind: 'decimal', precision: 10, scale: 4 };
 
 describe('lengthError', () => {
-  const name = COLUMN_LIMITS.project.project_name; // VARCHAR(100)
-  const text = COLUMN_LIMITS.project.description; // TEXT
+  const name = VARCHAR_100;
+  const text = TEXT_COLUMN;
 
   it('accepts a value at the limit and refuses one past it, naming the field', () => {
     expect(lengthError('Project name', 'x'.repeat(100), name)).toBeNull();
@@ -46,10 +54,10 @@ describe('decimalMax', () => {
     // numeric(21,8) since migrate-201: a number keeps fifteen digits, so the
     // largest is 9,999,999,999,999.99 (in full, ...99.99999999 rounds up to 1e13,
     // which the column refuses).
-    expect(decimalMax(COLUMN_LIMITS.component.labor_cost)).toBe(9_999_999_999_999.99);
+    expect(decimalMax(MONEY)).toBe(9_999_999_999_999.99);
     expect(decimalMax({ kind: 'decimal', precision: 21, scale: 8 })).toBeLessThan(1e13);
-    expect(decimalMax(COLUMN_LIMITS.component.quantity)).toBe(999_999_999.999999);
-    expect(decimalMax(COLUMN_LIMITS.component.labor_hours)).toBe(999_999.9999);
+    expect(decimalMax(QUANTITY)).toBe(999_999_999.999999);
+    expect(decimalMax(HOURS)).toBe(999_999.9999);
   });
 });
 
@@ -60,23 +68,9 @@ describe('fitToColumn (text the server composes)', () => {
   });
 
   it('cuts TEXT by bytes without splitting a character', () => {
-    const cut = fitToColumn('€'.repeat(30_000), COLUMN_LIMITS.case_table.description);
+    const cut = fitToColumn('€'.repeat(30_000), TEXT_COLUMN);
     expect(new TextEncoder().encode(cut).length).toBeLessThanOrEqual(65_535);
     expect(cut).toBe('€'.repeat(21_845));
-  });
-});
-
-describe('nonNegative (lib/component-fields.ts)', () => {
-  it('accepts 0 up to the column maximum and refuses more, naming the column', async () => {
-    const { nonNegative, BadRequest } = await import('@/lib/component-fields');
-    expect(nonNegative('labor_cost', 9_999_999_999_999.99)).toBe(9_999_999_999_999.99);
-    expect(nonNegative('quantity', '0')).toBe(0);
-    expect(nonNegative('quantity', '')).toBeNull();
-    expect(() => nonNegative('labor_cost', 1e20)).toThrow(BadRequest);
-    expect(() => nonNegative('labor_cost', 1e20)).toThrow('labor_cost must be at most 9999999999999.99');
-    expect(() => nonNegative('quantity', 1e9)).toThrow('quantity must be at most 999999999.999999');
-    expect(() => nonNegative('labor_hours', 1_000_000)).toThrow('labor_hours must be at most 999999.9999');
-    expect(() => nonNegative('opex', Infinity)).toThrow('opex must be a number of 0 or more');
   });
 });
 

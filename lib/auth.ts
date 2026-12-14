@@ -8,7 +8,6 @@ import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import jwt from 'jsonwebtoken';
 import { exists, queryOne } from './db-helpers';
 import { revokeAllSessions, sessionIsLive } from './auth/sessions';
-import { isOrgMember } from './org';
 import { sessionTokenFromCookie } from './auth/session-cookie';
 
 // A guessable signing secret turns every account into a forgeable token; the
@@ -32,8 +31,6 @@ export interface UserPayload {
   /** Raw session id. Every token the server issues has one; requireAuth refuses a token without it (R6.2). */
   sid?: string;
 }
-
-export type ProjectPermission = 'owner' | 'admin' | 'editor' | 'viewer';
 
 /**
  * Why a request is not authenticated: no token, a bad or expired token, a
@@ -286,104 +283,6 @@ export async function requireAdmin(request: Request): Promise<number> {
 
   if (!user || user.account_type !== 'admin') {
     throw new Error('Admin privileges required');
-  }
-
-  return userId;
-}
-
-/**
- * Check if user has permission to access a project
- */
-export async function checkProjectAccess(
-  userId: number,
-  projectId: number,
-  requiredPermission?: ProjectPermission
-): Promise<boolean> {
-  // First check if user is the project owner (direct ownership via owner_id)
-  const project = await queryOne<any>(
-    `SELECT owner_id, org_id FROM project WHERE project_id = ?`,
-    [projectId]
-  );
-
-  // A project is reached only by a member of its organisation (migrate-200),
-  // whatever role they hold on it: the project roles sit underneath.
-  if (!project || !(await isOrgMember(userId, Number(project.org_id)))) {
-    return false;
-  }
-
-  if (project && project.owner_id === userId) {
-    // Project owner always has full access
-    return true;
-  }
-
-  // If not the owner, check project_members table for delegated permissions
-  const result = await queryOne<any>(
-    `SELECT p.permission_name
-     FROM project_members pm
-     JOIN permissions p ON pm.permission_id = p.permission_id
-     WHERE pm.project_id = ? AND pm.user_id = ?`,
-    [projectId, userId]
-  );
-
-  if (!result) {
-    return false;
-  }
-
-  if (!requiredPermission) {
-    return true;
-  }
-
-  // Permission hierarchy: owner > admin > editor > viewer
-  const permissionLevel: Record<string, number> = {
-    owner: 4,
-    admin: 3,
-    editor: 2,
-    viewer: 1,
-  };
-
-  return permissionLevel[result.permission_name] >= permissionLevel[requiredPermission];
-}
-
-/**
- * The caller's role in a project: 'owner' for project.owner_id, otherwise the
- * member row's permission, or null for a non-member or a missing project.
- * Read by GET routes so the client can hide controls the member cannot use;
- * the write routes still check access themselves.
- */
-export async function getProjectRole(
-  userId: number,
-  projectId: number
-): Promise<ProjectPermission | null> {
-  const project = await queryOne<any>(`SELECT owner_id, org_id FROM project WHERE project_id = ?`, [projectId]);
-  if (!project) return null;
-  // Outside the project's organisation, no role (migrate-200).
-  if (!(await isOrgMember(userId, Number(project.org_id)))) return null;
-  if (Number(project.owner_id) === userId) return 'owner';
-
-  const member = await queryOne<any>(
-    `SELECT p.permission_name
-     FROM project_members pm
-     JOIN permissions p ON pm.permission_id = p.permission_id
-     WHERE pm.project_id = ? AND pm.user_id = ?`,
-    [projectId, userId]
-  );
-  const name = member?.permission_name;
-  return name === 'owner' || name === 'admin' || name === 'editor' || name === 'viewer' ? name : null;
-}
-
-/**
- * Require project access with specific permission
- */
-export async function requireProjectAccess(
-  request: Request,
-  projectId: number,
-  requiredPermission?: 'owner' | 'admin' | 'editor' | 'viewer'
-): Promise<number> {
-  const userId = await requireAuth(request);
-  const hasAccess = await checkProjectAccess(userId, projectId, requiredPermission);
-
-  if (!hasAccess) {
-    throw new Error('Insufficient permissions to access this project');
   }
 
   return userId;

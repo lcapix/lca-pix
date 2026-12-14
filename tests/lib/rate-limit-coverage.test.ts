@@ -31,9 +31,11 @@ describe('limits on uploads and exports', () => {
   const exports = all.filter((r) => /content-disposition/i.test(r.text) || r.file.startsWith('app/api/books/exports/'))
 
   // R6.1 (doc 15) parked the should-cost CSV export with the books routes no screen calls (branch v2-parked).
+  // Doc 18 (2026-12-14) took V1's two upload routes (a case's documents, the study import's preview): four are left,
+  // the kept originals, payroll, Green Button and the workspace's own files. And V1's run export: five exports left.
   it('finds the routes it guards', () => {
-    expect(uploads.length).toBeGreaterThanOrEqual(6)
-    expect(exports.length).toBeGreaterThanOrEqual(6)
+    expect(uploads.length).toBeGreaterThanOrEqual(4)
+    expect(exports.length).toBeGreaterThanOrEqual(5)
   })
 
   it.each(uploads.map((r) => [r.file, r]))('%s limits its uploads', (_f, r) => {

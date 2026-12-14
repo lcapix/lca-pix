@@ -146,14 +146,6 @@ async function buildCostingAndPlans(api: Api, acc: (n: string) => number, facili
   await api.post('/api/books/job-hours', { job_id: job, cost_center_id: prod, work_date: '2024-12-31', quantity: WV0661.plant.productionHours.value, source: `${ITAC}: annual production hours` });
   await api.post('/api/books/job-charges', { run_id: runId });
   await api.post(`/api/books/jobs/${job}/close`, { date: '2024-12-31' });
-  const per = (v: number) => (v / WV0661.plant.productionLevel.value!).toFixed(8);
-  await parkedPost(api.token, '/api/books/should-cost', {
-    name: 'WV0661 energy per unit', unit: '1 unit', as_of: '2024-12-31', job_id: job,
-    lines: [
-      { section: 'energy', name: 'Electricity', quantity: per(usage('EC')), unit: 'kWh', price_from: { kind: 'market', what: 'electricity' } },
-      { section: 'energy', name: 'Natural gas', quantity: per(usage('E2')), unit: 'MMBtu', price_from: { kind: 'market', what: 'natural_gas' } },
-    ],
-  });
 
   await api.post('/api/books/emission-runs', { period_from: '2024-01-01', period_to: '2024-12-31' });
 

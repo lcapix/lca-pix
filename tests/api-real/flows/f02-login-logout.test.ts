@@ -85,22 +85,22 @@ describe('F2 log in and log out', () => {
     const wrong = await login(d.email, 'Definitely-wrong-1');
     expect(wrong.status).toBe(401);
     expect(wrong.json).toEqual({ error: 'Invalid email or password' });
-    expect((await api.get('/api/projects', { token: d.token })).status).toBe(401);
+    expect((await api.get('/api/orgs', { token: d.token })).status).toBe(401);
     expect((await api.get('/api/auth/me', { token: d.token })).status).toBe(401);
   });
 
   it('a password change revokes every earlier token (pv)', async () => {
     const r = await createUser('f2pw');
     const before = r.token;
-    expect((await api.get('/api/projects', { token: before })).status).toBe(200);
+    expect((await api.get('/api/orgs', { token: before })).status).toBe(200);
     await changePasswordHash(r);
-    const after = await api.get('/api/projects', { token: before });
+    const after = await api.get('/api/orgs', { token: before });
     expect(after.status).toBe(401);
     expect(after.json).toEqual({ error: 'Unauthorized' });
     // The new password signs in and its token works.
     const fresh = await login(r.email, r.password);
     expect(fresh.status).toBe(200);
-    expect((await api.get('/api/projects', { token: fresh.json.token })).status).toBe(200);
+    expect((await api.get('/api/orgs', { token: fresh.json.token })).status).toBe(200);
   });
 
   it('an idle session and a session past 24 hours are refused, and ending the others keeps this one', async () => {

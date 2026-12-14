@@ -1,19 +1,17 @@
 // An organisation's data, all of it (V2 Phase 8): exported for its owner, and
 // deleted when its owner asks. "All of it" is found, not listed by hand, so a
-// table added later is never missed: every table with an org_id column, and
-// every table under the organisation's projects, reached by walking foreign
-// keys down from project (a case, its nodes, its flows...). The walk only
-// goes down, from a row the organisation owns to rows that refer to it;
-// shared reference data (substances, factors, accounts of people) is never
-// taken.
+// table added later is never missed: every table with an org_id column. A
+// table that hangs under the organisation's rows carries org_id itself
+// (tests/db/org-data.test.ts holds every table to that); shared reference data
+// (substances, factors, accounts of people) is never taken. (Until doc 18 a
+// walk down from V1's project took the cases, nodes and flows under it; it
+// left with V1's study tables, migrate-294.)
 //
 // The export is JSON Lines (jsonlines.org: one JSON object per line), a file
 // per table in a ZIP with a manifest of counts. Columns that hold a secret
 // (a token, a password) are left out of it, said so in the manifest.
 //
-// Deleting removes the organisation's projects (their own foreign keys
-// cascade, as a project's delete always has) and then the organisation (its
-// tables cascade from it; the books' append-only guards stand aside once the
+// Deleting removes the organisation (its tables cascade from it; the books' append-only guards stand aside once the
 // organisation's row is gone). What was deleted is recorded, by count only,
 // in org_deletions, which outlives it.
 
@@ -30,66 +28,24 @@ const ident = (s: string) => `"${s.replace(/"/g, '""')}"`
 const NOT_ORG_DATA = new Set(['org_deletions'])
 const SECRET = /(token|password|secret)/i
 
-interface Fk {
-  child: string
-  child_col: string
-  parent: string
-  parent_col: string
-}
-
 async function catalogue(conn: Conn) {
   const tables = await rowsOf(
     conn,
     `SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t ON t.table_name = c.table_name AND t.table_schema = c.table_schema
       WHERE c.table_schema = 'public' AND t.table_type = 'BASE TABLE' AND c.column_name = 'org_id' ORDER BY c.table_name`,
   )
-  const fks = (await rowsOf(
-    conn,
-    `SELECT cl.relname AS child, a.attname AS child_col, pl.relname AS parent, af.attname AS parent_col
-       FROM pg_constraint k
-       JOIN pg_class cl ON cl.oid = k.conrelid JOIN pg_namespace n ON n.oid = cl.relnamespace AND n.nspname = 'public'
-       JOIN pg_class pl ON pl.oid = k.confrelid
-       JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
-       JOIN pg_attribute af ON af.attrelid = k.confrelid AND af.attnum = k.confkey[1]
-      WHERE k.contype = 'f' AND array_length(k.conkey, 1) = 1
-      ORDER BY 1, 2, 3`,
-  )) as Fk[]
   const columns = await rowsOf(conn, `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position`)
-  return { orgTables: tables.map((t) => String(t.table_name)).filter((t) => !NOT_ORG_DATA.has(t)), fks, columns }
+  return { orgTables: tables.map((t) => String(t.table_name)).filter((t) => !NOT_ORG_DATA.has(t)), columns }
 }
 
 /** Every row of the organisation's data, table by table, and the columns left out as secrets. */
 export async function orgData(conn: Conn, orgId: number) {
-  const { orgTables, fks, columns } = await catalogue(conn)
+  const { orgTables, columns } = await catalogue(conn)
   const colsOf = (t: string) => columns.filter((c) => String(c.table_name) === t).map((c) => String(c.column_name))
   const out = new Map<string, any[]>()
   for (const t of orgTables) {
     const order = colsOf(t)[0]
     out.set(t, await rowsOf(conn, `SELECT * FROM ${ident(t)} WHERE org_id = ? ORDER BY ${ident(order)}`, [orgId]))
-  }
-  // Down from the projects: tables without org_id that refer to rows already taken.
-  const orgSet = new Set(orgTables)
-  let grew = true
-  while (grew) {
-    grew = false
-    for (const fk of fks) {
-      if (orgSet.has(fk.child) || !out.has(fk.parent) || NOT_ORG_DATA.has(fk.child)) continue
-      if (fk.parent !== 'project' && !(out.get(fk.parent)!.length && !orgSet.has(fk.parent))) continue
-      const ids = [...new Set(out.get(fk.parent)!.map((r) => r[fk.parent_col]).filter((v) => v !== null && v !== undefined))]
-      const have = out.get(fk.child) ?? []
-      const seen = new Set(have.map((r) => JSON.stringify(r)))
-      if (!ids.length) {
-        if (!out.has(fk.child)) out.set(fk.child, [])
-        continue
-      }
-      const order = colsOf(fk.child)[0]
-      const found = await rowsOf(conn, `SELECT * FROM ${ident(fk.child)} WHERE ${ident(fk.child_col)} = ANY(?) ORDER BY ${ident(order)}`, [ids])
-      const fresh = found.filter((r) => !seen.has(JSON.stringify(r)))
-      if (fresh.length || !out.has(fk.child)) {
-        out.set(fk.child, [...have, ...fresh])
-        if (fresh.length) grew = true
-      }
-    }
   }
   const secrets: string[] = []
   for (const [t, rows] of out) {
@@ -143,7 +99,6 @@ export async function deleteOrg(conn: Conn, orgId: number, userId: number) {
   const [org] = await rowsOf(conn, `SELECT org_name FROM organizations WHERE org_id = ?`, [orgId])
   if (!org) return null
   const counts = Object.fromEntries([...tables.keys()].sort().map((t) => [t, tables.get(t)!.length]))
-  await conn.query(`DELETE FROM project WHERE org_id = ?`, [orgId])
   await conn.query(`DELETE FROM organizations WHERE org_id = ?`, [orgId])
   await conn.query(`INSERT INTO org_deletions (org_id, org_name, deleted_by, rows_deleted) VALUES (?, ?, ?, ?::jsonb)`, [orgId, String(org.org_name), userId, JSON.stringify(counts)])
   return { org_id: orgId, org_name: String(org.org_name), rows_deleted: counts }

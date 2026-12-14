@@ -56,18 +56,35 @@ export async function closeSql(): Promise<void> {
   if (c) await c.end();
 }
 
-/** Tables that hold tenant data or anything a request could write. */
+/**
+ * Tables that hold tenant data or anything a request could write. Until doc 18 (2026-12-14) ten of them were V1's
+ * study tables; the company's own tables and its books took their place.
+ */
 export const WRITABLE_TABLES = [
   'account',
-  'project',
-  'project_members',
-  'case_table',
-  'component',
-  'flows',
-  'assessment_runs',
-  'assessment_results',
-  'case_documents',
-  'comparison_runs',
+  'organizations',
+  'org_members',
+  'org_invitations',
+  'org_settings',
+  'gl_accounts',
+  'fiscal_periods',
+  'journal_entries',
+  'journal_lines',
+  'vendors',
+  'customers',
+  'bank_accounts',
+  'bills',
+  'bill_lines',
+  'invoices',
+  'invoice_lines',
+  'payments',
+  'facilities',
+  'cost_centers',
+  'meters',
+  'assets',
+  'jobs',
+  'document_files',
+  'documents',
   'substances',
   'driver_impact_factors',
   'cost_rates',
@@ -96,11 +113,4 @@ export async function tableChecksums(): Promise<Record<string, string>> {
     out[t] = String(r?.h ?? '');
   }
   return out;
-}
-
-/** A run's frozen snapshot (JSON columns come back parsed). */
-export async function snapshotOf(runId: number): Promise<any> {
-  const row = await sqlOne<{ run_snapshot: unknown }>('SELECT run_snapshot FROM assessment_runs WHERE run_id = ?', [runId]);
-  const v = row?.run_snapshot;
-  return typeof v === 'string' ? JSON.parse(v) : v;
 }

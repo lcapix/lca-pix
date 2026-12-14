@@ -28,19 +28,24 @@ async function column(table: string, name: string) {
   return c as { data_type: string; full_type: string; is_nullable: 'YES' | 'NO'; column_default: string | null; collation_name: string | null } | undefined;
 }
 
+/** V1's study and import tables, dropped by migrate-294 (doc 18); V1 on main keeps its own database. */
+const RETIRED_TABLES = [
+  'project', 'project_members', 'project_pins', 'permissions', 'case_table', 'component', 'component_cost_basis', 'flows',
+  'flow_factor_overrides', 'assessment_runs', 'assessment_results', 'comparison_runs', 'comparison_results',
+  'comparison_metadata', 'insight_cache', 'lcia_gwp_vintage', 'import_column_maps', 'import_runs', 'import_held_lines',
+  'case_documents', 'should_cost_sheets',
+];
+
 /** Every table the app, the migrations or the runner uses. */
 const EXPECTED_TABLES = [
-  'account', 'assessment_results', 'assessment_runs', 'audit_log', 'case_documents', 'case_table',
-  'comparison_metadata', 'comparison_results', 'comparison_runs', 'component', 'cost_rates',
-  'driver_impact_factors', 'flows', 'impact_categories', 'integration_log', 'lcia_gwp_vintage',
-  'permissions', 'process_template_flows', 'process_templates', 'project', 'project_members',
-  'schema_migrations', 'substances',
+  'account', 'audit_log', 'cost_rates',
+  'driver_impact_factors', 'impact_categories', 'integration_log', 'process_template_flows', 'process_templates', 'schema_migrations', 'substances',
 ];
 
 /**
  * Unique keys the code relies on. [table, index, columns in order].
  * Upserts (ON CONFLICT) on the factor key and the cost-rate key need them;
- * signup needs email/username; member invites need (project_id, user_id).
+ * signup needs email/username.
  */
 const EXPECTED_UNIQUE: [string, string, string[]][] = [
   ['account', 'email', ['email']],
@@ -48,30 +53,16 @@ const EXPECTED_UNIQUE: [string, string, string[]][] = [
   ['driver_impact_factors', 'unique_substance_category_method_region', ['substance_id', 'category_id', 'method_name', 'geographic_scope']],
   ['substances', 'substance_name', ['substance_name']],
   ['impact_categories', 'category_name', ['category_name']],
-  ['permissions', 'permission_name', ['permission_name']],
-  ['project_members', 'unique_project_user', ['project_id', 'user_id']],
   ['cost_rates', 'unique_rate', ['rate_type', 'rate_key', 'region_code', 'effective_date']],
   ['process_templates', 'process_templates_name_uq', ['template_name']],
-  ['comparison_metadata', 'comparison_id', ['comparison_id']],
-  ['lcia_gwp_vintage', 'PRIMARY', ['method_name', 'factor_group']],
   ['schema_migrations', 'PRIMARY', ['filename']],
 ];
 
 /** Lookup indexes on the hot paths (tree loads, flow loads, run lists, factor selection). */
 const EXPECTED_INDEXES: [string, string, string[]][] = [
-  ['component', 'idx_case', ['case_id']],
-  ['component', 'idx_parent', ['parent_component_id']],
-  ['flows', 'idx_component', ['component_id']],
-  ['flows', 'idx_substance', ['substance_id']],
-  ['assessment_runs', 'idx_case', ['case_id']],
-  ['assessment_results', 'idx_run', ['run_id']],
-  ['assessment_results', 'idx_component', ['component_id']],
-  ['case_table', 'idx_project', ['project_id']],
-  ['project_members', 'idx_user', ['user_id']],
   ['driver_impact_factors', 'idx_method_category', ['method_name', 'category_id']],
   ['driver_impact_factors', 'idx_substance', ['substance_id']],
   ['substances', 'substances_created_by_idx', ['created_by']],
-  ['case_documents', 'case_documents_case_idx', ['case_id']],
   ['process_template_flows', 'process_template_flows_template_idx', ['template_id']],
 ];
 
@@ -91,23 +82,8 @@ const EXPECTED_FKS: [string, string, string, string][] = [
   ['cost_centers', 'facility_id', 'facilities', 'CASCADE'],
   ['meters', 'facility_id', 'facilities', 'CASCADE'],
   ['plant_accounts', 'account_id', 'gl_accounts', 'NO ACTION'],
-  ['assessment_results', 'component_id', 'component', 'SET NULL'], // RUN-1, migrate-027
-  ['assessment_results', 'run_id', 'assessment_runs', 'CASCADE'],
-  ['assessment_results', 'category_id', 'impact_categories', 'RESTRICT'],
-  ['assessment_runs', 'case_id', 'case_table', 'CASCADE'],
-  ['case_table', 'project_id', 'project', 'CASCADE'],
-  ['component', 'case_id', 'case_table', 'CASCADE'],
-  ['component', 'parent_component_id', 'component', 'CASCADE'],
-  ['flows', 'component_id', 'component', 'CASCADE'],
-  ['flows', 'substance_id', 'substances', 'RESTRICT'],
   ['driver_impact_factors', 'substance_id', 'substances', 'RESTRICT'],
-  ['project_members', 'project_id', 'project', 'CASCADE'],
-  ['project_members', 'user_id', 'account', 'CASCADE'],
-  ['case_documents', 'case_id', 'case_table', 'CASCADE'],
-  ['import_runs', 'case_id', 'case_table', 'CASCADE'], // V2 step 2f, migrate-230
-  ['import_runs', 'document_id', 'case_documents', 'SET NULL'], // Read the file, migrate-231
   ['process_template_flows', 'template_id', 'process_templates', 'CASCADE'],
-  ['case_table', 'created_by', 'account', 'SET NULL'], // B-A1 student isolation, migrate-032
 ];
 
 describe('schema after the baseline and every migration', () => {
@@ -125,6 +101,11 @@ describe('schema after the baseline and every migration', () => {
     expect(off.map((r) => r.c)).toEqual([]);
   });
 
+  it("has none of V1's study and import tables (doc 18, migrate-294)", async () => {
+    const tables = await rows<any>(conn, `SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public'`);
+    expect(tables.map((t) => t.name).filter((n) => RETIRED_TABLES.includes(n))).toEqual([]);
+  });
+
   it('has no table without a primary key', async () => {
     const missing = await rows<any>(
       conn,
@@ -134,24 +115,6 @@ describe('schema after the baseline and every migration', () => {
         WHERE t.table_schema = 'public' AND t.table_type = 'BASE TABLE' AND c.constraint_name IS NULL`,
     );
     expect(missing.map((m) => m.name)).toEqual([]);
-  });
-
-  it('stores assessment_results.impact_value and contribution_percentage as double precision (RUN-2, migrate-026)', async () => {
-    expect((await column('assessment_results', 'impact_value'))?.data_type).toBe('double precision');
-    expect((await column('assessment_results', 'impact_value'))?.is_nullable).toBe('NO');
-    expect((await column('assessment_results', 'contribution_percentage'))?.data_type).toBe('double precision');
-  });
-
-  it('keeps run results when a step is deleted: component_id is nullable, its key is ON DELETE SET NULL (RUN-1, migrate-027)', async () => {
-    expect((await column('assessment_results', 'component_id'))?.is_nullable).toBe('YES');
-    const keys = await rows<any>(
-      conn,
-      `SELECT con.conname AS name, pg_get_constraintdef(con.oid) AS def
-         FROM pg_constraint con JOIN pg_class rel ON rel.oid = con.conrelid
-        WHERE rel.relname = 'assessment_results' AND con.contype = 'f' AND con.conkey = ARRAY[
-          (SELECT attnum FROM pg_attribute WHERE attrelid = rel.oid AND attname = 'component_id')]::smallint[]`,
-    );
-    expect(keys).toEqual([{ name: 'fk_assessment_results_component', def: 'FOREIGN KEY (component_id) REFERENCES component(component_id) ON DELETE SET NULL' }]);
   });
 
   it('has the unique keys and the lookup indexes the code relies on', async () => {
@@ -208,32 +171,11 @@ describe('schema after the baseline and every migration', () => {
     }
   });
 
-  it('has per-case ownership and the per-project isolation setting (B-A1 student isolation, migrate-032)', async () => {
-    const createdBy = await column('case_table', 'created_by');
-    expect(createdBy?.data_type).toBe('integer');
-    expect(createdBy?.is_nullable).toBe('YES');
-    const setting = await column('project', 'members_see_own_cases');
-    expect(setting).toMatchObject({ full_type: 'smallint', is_nullable: 'NO', column_default: '0' });
-  });
-
   it('has the columns later migrations added (spot checks across 009-042)', async () => {
     const expected: [string, string, string][] = [
       ['driver_impact_factors', 'factor_basis', 'character varying'], // 009 (an enum in MySQL)
-      ['assessment_runs', 'run_snapshot', 'jsonb'], // 010
-      ['component', 'equipment_cost', 'numeric'], // 010
-      ['project', 'functional_unit', 'character varying'], // 014
-      ['component', 'allocation_factor', 'numeric'], // 014
-      ['project', 'lcia_method', 'character varying'], // 018
       ['substances', 'is_custom', 'smallint'], // 020 (tinyint(1) in MySQL)
-      ['case_table', 'learning_state', 'jsonb'], // 021
-      ['component', 'life_cycle_stage', 'character varying'], // 022
-      ['flows', 'transport_mass_kg', 'double precision'], // added by 022, widened to DOUBLE by 030
-      ['flows', 'quantity', 'double precision'], // 030
       ['substances', 'variant_of', 'integer'], // 022
-      ['case_table', 'is_final', 'smallint'], // 022
-      ['component_cost_basis', 'cost_lines', 'jsonb'], // 035
-      ['case_table', 'hidden_from_members', 'smallint'], // 037
-      ['project', 'ai_enabled', 'smallint'], // 042
     ];
     for (const [t, c, type] of expected) {
       expect((await column(t, c))?.data_type, `${t}.${c}`).toBe(type);
@@ -247,7 +189,7 @@ describe('schema after the baseline and every migration', () => {
       `SELECT c.relname AS t, p.proname AS fn FROM pg_trigger tg JOIN pg_class c ON c.oid = tg.tgrelid JOIN pg_proc p ON p.oid = tg.tgfoid WHERE NOT tg.tgisinternal ORDER BY 1, 2`,
     );
     expect(triggers.filter((r) => r.fn === 'set_updated_at').map((r) => r.t)).toEqual(withColumn.map((r) => r.t));
-    // migrate-200 (tenancy): a new account's organisation, a new project's, a new member's.
+    // migrate-200 (tenancy): a new account's organisation (the project and member triggers left with V1, migrate-294).
     // migrate-202 (the ledger): periods never overlap; posting, the closed-period
     // log, append-only entries and lines, and the balance at commit.
     // migrate-204 (payables and the bank): credits within what is open, bills and
@@ -303,8 +245,6 @@ describe('schema after the baseline and every migration', () => {
       'org_settings: lcapix_settings_lock',
       'payment_allocations: lcapix_allocation_check',
       'product_runs: lcapix_run_frozen',
-      'project: lcapix_project_org',
-      'project_members: lcapix_member_joins_org',
       'rate_card_versions: lcapix_rate_window',
       'recipes: lcapix_recipe_window',
       'security_events: lcapix_security_event_append_only',
@@ -319,7 +259,6 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_account_event',
       'lcapix_account_org',
       'lcapix_allocation_check',
-      'lcapix_backfill_orgs',
       'lcapix_backfill_sites',
       'lcapix_bank_match_event',
       'lcapix_bill_entry_kept',
@@ -343,7 +282,6 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_invoice_open',
       'lcapix_line_append_only',
       'lcapix_match_check',
-      'lcapix_member_joins_org',
       'lcapix_move_stocked',
       'lcapix_opening_frozen',
       'lcapix_operating_budget_frozen',
@@ -354,7 +292,6 @@ describe('schema after the baseline and every migration', () => {
       'lcapix_period_no_overlap',
       'lcapix_place_parent',
       'lcapix_price_window',
-      'lcapix_project_org',
       'lcapix_proposal_decided_once',
       'lcapix_rate_window',
       'lcapix_recipe_window',
