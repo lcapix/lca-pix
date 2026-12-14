@@ -30,11 +30,12 @@ export function newCred(prefix) {
 }
 
 // ---------- the browser ----------
-export async function launch({ headed = process.argv.includes('--headed') } = {}) {
-  return chromium.launch({ channel: 'chrome', headless: !headed })
+export async function launch({ headed = process.argv.includes('--headed'), args = [] } = {}) {
+  return chromium.launch({ channel: 'chrome', headless: !headed, args })
 }
-export async function newPage(browser) {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })
+/** viewport null: the page is the window's own size (a person's demo window), so dropdowns open at their field. */
+export async function newPage(browser, { viewport = { width: 1440, height: 900 } } = {}) {
+  const context = await browser.newContext({ viewport, acceptDownloads: true })
   // Nothing leaves the machine: a request to another site is refused and noted, never followed.
   await context.route((url) => !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(url.href) && !url.href.startsWith('data:') && !url.href.startsWith('blob:'), (route) => route.abort('blockedbyclient'))
   return { context, page: await context.newPage() }
