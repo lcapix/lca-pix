@@ -142,6 +142,10 @@ describe('every entry balances (checked at commit)', () => {
     expect(cents('12.5', 'x').toFixed(2)).toBe('12.50');
     expect(() => cents('0.005', 'line 1 debit')).toThrow(/keeps cents/);
     expect(() => cents(-1, 'line 1 debit')).toThrow(/never negative/);
+    // numeric(18,2): the largest fits, a cent more is refused in words (it was a 500 from the database).
+    expect(cents('9999999999999999.99', 'x').toFixed(2)).toBe('9999999999999999.99');
+    expect(() => cents('10000000000000000.00', 'line 1 debit')).toThrow(/at most 9999999999999999\.99/);
+    expect(() => cents('99999999999999999999999.99', 'line 1 debit')).toThrow(BooksError);
   });
 
   it('a line carries cost, carbon or both; a line with neither is refused', async () => {

@@ -201,8 +201,13 @@ export function cents(v: unknown, what: string): Money {
   if (m === null) return money(0)!
   if (m.isNegative()) throw new BooksError(`${what}: a debit or credit is never negative`)
   if (m.decimalPlaces() > 2) throw new BooksError(`${what}: an amount in the books keeps cents (${m.toString()} has more places)`)
+  // Every money column in the books is numeric(18,2); past it Postgres refuses the write and the route answered 500.
+  if (m.greaterThan(BOOKS_AMOUNT_MAX)) throw new BooksError(`${what}: an amount in the books is at most ${BOOKS_AMOUNT_MAX}`)
   return m
 }
+
+/** The largest amount a numeric(18,2) column holds: sixteen digits and the cents. */
+export const BOOKS_AMOUNT_MAX = '9999999999999999.99'
 
 /** The organisation's books currency (org_settings.currency); what a document or entry takes when it names none. */
 export async function orgCurrency(conn: Conn, orgId: number): Promise<string> {
