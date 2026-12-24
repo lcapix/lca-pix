@@ -23,7 +23,8 @@ const check = (ok, what) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${what}`); i
 const text = (p) => p.locator('body').innerText()
 const has = (t, yes, no) => yes.every((w) => t.includes(w)) && !no.some((w) => t.includes(w))
 
-const browser = await chromium.launch()
+// CHROMIUM_PATH names a browser already on the machine; without it, Playwright's own.
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
 async function company(name) {
   const { page } = await newPage(browser)
   await signUp(page, { name: 'Test Person', company: name }, newCred(`suppliers-${name.split(' ')[0]}`))
