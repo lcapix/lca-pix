@@ -144,6 +144,8 @@ export interface Workspace {
    * activity with no journal entry and the ledger's places are hidden. Read on every load, changed in Settings.
    */
   books?: 'lcapix' | 'erp' | 'elsewhere'
+  /** R10: by item, what a supplier's accepted answer said of its own primary data, with the figure it goes with (lib/suppliers), loaded for the reports. */
+  supplierShares?: Record<string, { perOne: string; unit: string; share: string }>
   /** Intake's per-layout answers (AnswerMemory), keyed company|layout|code. */
   memory: Record<string, string>
 }

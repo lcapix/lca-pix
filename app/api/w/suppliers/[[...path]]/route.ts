@@ -1,9 +1,10 @@
 // Suppliers (R10): GET the requests and the items that can be asked about, one request with its answers, or an answer's
-// file as sent; POST to ask (the link comes back once), withdraw, make a new link, accept an answer or decline it.
+// file as sent; POST to ask (the link comes back once), withdraw, make a new link, ask a connected partner's system, accept an answer or decline it.
 import { NextRequest, NextResponse } from 'next/server'
 import { bad, BOOKS_NOT_OPEN, booksCaller, booksError } from '@/lib/ledger/http'
 import { withBooks, type Conn } from '@/lib/ledger/books'
 import { companyReady, WorkspaceConflict, WorkspaceRollback } from '@/lib/workspace/sql'
+import { clientsToFetchFrom, fetchForRequest } from '@/lib/suppliers/pact'
 import { acceptReply, askableItems, createRequest, declineReply, listRequests, renewLink, replyFile, requestDetail, withdrawRequest } from '@/lib/suppliers/requests'
 
 export const runtime = 'nodejs'
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest, c: Ctx) {
     const { path = [] } = await c.params
     const orgId = caller.org.org_id
     const run = <T,>(fn: (conn: Conn) => Promise<T>) => withBooks(caller.userId, orgId, fn)
-    if (!path.length) return NextResponse.json(await run(async (conn) => ({ requests: await listRequests(conn, orgId), items: await askableItems(conn, orgId) })))
+    if (!path.length) return NextResponse.json(await run(async (conn) => ({ requests: await listRequests(conn, orgId), items: await askableItems(conn, orgId), systems: await clientsToFetchFrom(conn, orgId) })))
     const n = id(path[1])
     if (path[0] === 'requests' && path.length === 2 && n) {
       const d = await run((conn) => requestDetail(conn, orgId, n))
@@ -62,6 +63,7 @@ export async function POST(request: NextRequest, c: Ctx) {
     if (path[0] === 'requests' && path.length === 1) return link(await run((conn) => createRequest(conn, orgId, userId, body)), 201)
     if (path[0] === 'requests' && path.length === 3 && n) {
       if (path[2] === 'withdraw') { await run((conn) => withdrawRequest(conn, orgId, n)); return NextResponse.json({ ok: true }) }
+      if (path[2] === 'fetch') return NextResponse.json(await fetchForRequest(orgId, n, body))
       if (path[2] === 'link') return link(await run((conn) => renewLink(conn, orgId, n, Number(body.days ?? 30))))
     }
     if (path[0] === 'answers' && path.length === 3 && n) {

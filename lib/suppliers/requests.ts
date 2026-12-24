@@ -56,6 +56,12 @@ export async function askableItems(conn: Conn, orgId: number) {
   }))
 }
 
+/** The products a footprint can be shared for. */
+export async function shareableProducts(conn: Conn, orgId: number) {
+  const { ws } = await loadWorkspace(conn, orgId)
+  return ws.products.map((p) => ({ id: p.id, name: p.name }))
+}
+
 export interface AskInput { itemId?: unknown; supplier?: unknown; unit?: unknown; from?: unknown; to?: unknown; note?: unknown; days?: unknown }
 
 export async function createRequest(conn: Conn, orgId: number, userId: number, o: AskInput): Promise<{ id: number; token: string }> {
@@ -217,16 +223,6 @@ export async function declineReply(conn: Conn, orgId: number, userId: number, re
   await rows(conn, `UPDATE supplier_requests SET answered_at = NULL WHERE org_id = ? AND request_id = ? AND NOT EXISTS (SELECT 1 FROM supplier_replies p WHERE p.org_id = supplier_requests.org_id AND p.request_id = supplier_requests.request_id AND p.decision IS NULL)`, [orgId, Number(r.request_id)])
 }
 
-/** For a report's share of primary data: each item whose supplier factor came from an accepted answer that states one. */
-export async function supplierShares(conn: Conn, orgId: number): Promise<Record<string, { perOne: string; unit: string; share: string }>> {
-  const out: Record<string, { perOne: string; unit: string; share: string }> = {}
-  for (const r of await rows(conn, `SELECT q.item_key, p.decided_value::text AS value, p.decided_amount::text AS amount, p.decided_unit AS unit, p.primary_share::text AS share
-      FROM supplier_replies p JOIN supplier_requests q ON q.org_id = p.org_id AND q.request_id = p.request_id
-     WHERE p.org_id = ? AND p.decision = 'accepted' AND p.primary_share IS NOT NULL ORDER BY p.decided_at`, [orgId]))
-    out[String(r.item_key)] = { perOne: new Decimal(r.value).div(r.amount).toFixed(), unit: String(r.unit), share: new Decimal(r.share).toFixed() }
-  return out
-}
-
 // ── The supplier's side: no sign-in, only the link ───────────────────────────
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/
@@ -292,6 +288,13 @@ async function keep(conn: Conn, l: { orgId: number; id: number }, a: { reading: 
     c ? pg(c.materials.map((m) => m.label)) : null, c ? pg(c.materials.map((m) => m.kg)) : null, c ? pg(c.materials.map((m) => m.factor)) : null, c?.complete ?? null])
   await rows(conn, `UPDATE supplier_requests SET answered_at = now(), opened_at = COALESCE(opened_at, now()) WHERE org_id = ? AND request_id = ?`, [l.orgId, l.id])
   return r.insertId
+}
+/** An answer the company fetched itself from a partner's system: kept like one that came by the link. */
+export async function addReply(conn: Conn, orgId: number, requestId: number, reading: Reading, file: { name: string; buf: Buffer }): Promise<number> {
+  const r = await requestRow(conn, orgId, requestId, true)
+  if (!r || r.closed_at || r.withdrawn_at) throw new BooksError('This request has ended. Ask again with a new one.')
+  await room(conn, orgId, file.buf.length)
+  return keep(conn, { orgId, id: requestId }, { reading, file })
 }
 /** A list as a Postgres array literal: every element quoted, so no text in a file can end it. */
 const pg = (list: string[]) => `{${list.map((v) => `"${v.replace(/\u0000/g, '').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(',')}}`
