@@ -85,10 +85,15 @@ describe('a cut in service', () => {
 describe('the twelve months after the last bill', () => {
   const s = meter(2023, 2025, (y, m) => [100 * daysInMonth(y, m), 10 * daysInMonth(y, m)])
   it('carries last year forward with a range from two years of bills', () => {
-    const n = nextTwelve(base([s]))
+    const n = nextTwelve(base([s]), true)
     if (!('months' in n)) throw new Error(n.why)
     expect([n.first, n.amount, n.why, n.monthsBilled, n.kg]).toEqual([T(2026, 1), '3650', null, 36, '18250'])
     expect(D(n.low!).lt(n.amount) && D(n.high!).gt(n.amount)).toBe(true)
+  })
+  it('shows a plant no range until the test outside housing is passed', () => {
+    const n = nextTwelve(base([s]))
+    expect(n).toMatchObject({ amount: '3650', low: null, high: null, why: 'No range is shown yet: outside housing, the range has not passed its test.' })
+    expect('months' in n && n.months.every((m) => m.amountLow == null && m.quantityHigh == null)).toBe(true)
   })
   it('gives no range under two years, and says why', () => {
     const n = nextTwelve(base([meter(2024, 2025, (y, m) => (y === 2025 || m > 6 ? [100, 10] : null))]))

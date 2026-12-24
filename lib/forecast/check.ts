@@ -118,8 +118,8 @@ export function cutVerdict(base: ForecastBase, c: Cut): CutVerdict | null {
   const wide = before.minus(before.div(rangeFactor(spread, 'quantity', months.length === 12 ? 'year' : 'month')))
   const n = (x: Exact) => `${x.toDecimalPlaces(0).toNumber().toLocaleString('en-US')} ${column === 'kwh' ? 'kWh' : 'MMBtu'}`
   const span = `Over ${months.length} months the plan saves ${n(planned)}; the bills ${fell.isNegative() ? `rose ${n(fell.neg())}` : `fell ${n(fell)}`}. `
-  if (planned.lt(wide)) return { verdict: 'Too small to see in the bill', why: `${span}These bills move by up to ${n(wide)} by themselves, so a saving this size does not show. A meter on the machine would show it.` }
-  if (fell.gte(wide) && planned.lte(fell.plus(wide))) return { verdict: 'Delivered', why: `${span}That is more than the ${n(wide)} they move by themselves.` }
-  if (planned.gt(fell.plus(wide))) return { verdict: 'Not delivered', why: `${span}Even with the ${n(wide)} they move by themselves, that is short of the plan.` }
-  return { verdict: 'Too small to see in the bill', why: `${span}They move by up to ${n(wide)} by themselves, so this fits both a cut that worked and one that did not.` }
+  if (planned.lt(wide)) return { verdict: 'Too small to see in the bill', why: `${span}These bills move by more than that by themselves, so a saving this size does not show. A meter on the machine would show it.` }
+  if (fell.gte(wide) && planned.lte(fell.plus(wide))) return { verdict: 'Delivered', why: `${span}That is more than they move by themselves.` }
+  if (planned.gt(fell.plus(wide))) return { verdict: 'Not delivered', why: `${span}Even with what they move by themselves, that is short of the plan.` }
+  return { verdict: 'Too small to see in the bill', why: `${span}They move enough by themselves that this fits both a cut that worked and one that did not.` }
 }

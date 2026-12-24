@@ -29,7 +29,7 @@ describe('a kept forecast and the bill after it', () => {
     const co = await company('T1 bills'), other = await company('T1 other')
     await put(co, 'simulated-first.csv', file(T(2022, 10), 36, () => 100))
     const runs = () => query(co, `SELECT run_id, bills_count, months_billed, first_month::text AS first, amount::text AS amount, amount_low IS NOT NULL AS ranged FROM forecast_runs WHERE org_id = ? ORDER BY run_id`, [co.orgId])
-    expect(await runs()).toMatchObject([{ bills_count: 36, months_billed: 36, first: '2025-10-01', amount: '7300.000000000', ranged: 1 }])
+    expect(await runs()).toMatchObject([{ bills_count: 36, months_billed: 36, first: '2025-10-01', amount: '7300.000000000', ranged: 0 }])
     expect((await query(co, `SELECT count(*)::int AS n FROM forecast_run_months WHERE org_id = ?`, [co.orgId]))[0].n).toBe(12)
 
     // October to December 2025, 40% up: three months, each against the forecast kept before them.
@@ -46,7 +46,7 @@ describe('a kept forecast and the bill after it', () => {
     const f = await get(co, 'forecast')
     expect(f.past.slice(0, 4).map((p: any) => [p.forecast, p.actual, /^kept/.test(p.basis)])).toEqual([['620.00', '868.00', true], ['600.00', '840.00', true], ['620.00', '868.00', true], ['600.00', '600.00', false]])
     expect(JSON.stringify(await get(co, 'forecast'))).toBe(JSON.stringify(f))
-    expect([f.next.from, f.next.to, f.next.low != null]).toEqual(['Jan 2026', 'Dec 2026', true])
+    expect([f.next.from, f.next.to, f.next.low, f.next.noRange]).toEqual(['Jan 2026', 'Dec 2026', null, 'Last year carried forward. No range is shown yet: outside housing, the range has not passed its test.'])
 
     const say = (body: any, c = co) => request(c, { method: 'POST', path: ['home', 'bill'], body, query: { asOf: '2026-01-10' } })
     const bill = home.bills[0].bill

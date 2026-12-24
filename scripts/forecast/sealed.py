@@ -5,7 +5,7 @@
 Written before either file was opened. UCI 321: 15-minute kW, so kWh is a quarter of the sum; a reading stamped midnight
 belongs to the day before; a customer's months count from the first whole month after its first reading above zero.
 EIA-861M: a utility's industrial sector in one state, in the months it reports one to three customers (so a line is close
-to one plant's bill, though it is a utility's report and not a bill); sales in MWh, revenue in thousand dollars.
+to one plant's bill, though it is a utility's report and not a bill), EIA's own adjustment lines (88888) left out; sales in MWh, revenue in thousand dollars.
 """
 import calendar, csv, io, re, sys, zipfile
 from pathlib import Path
@@ -38,7 +38,7 @@ def uci():
     for i, who in enumerate(names):
         for m in sorted(months):
             if 0 <= begun[i] < m and months[m][i] > 0:
-                out.writerow(['UCI 321', who, m, repr(months[m][i] / days(m)), ''])
+                out.writerow(['UCI 321', who, m, repr(float(months[m][i] / days(m))), ''])
 
 
 def num(x):
@@ -53,7 +53,7 @@ def eia():
     for book in sorted((root / 'eia861m').glob('*.xlsx')):
         wb = openpyxl.load_workbook(book, read_only=True, data_only=True)
         for ws in wb.worksheets:
-            rows, cols, sector = ws.iter_rows(values_only=True), None, {}
+            rows, cols, sector, measure = ws.iter_rows(values_only=True), None, {}, []
             for row in rows:
                 cells = [re.sub(r'\s+', ' ', str(c)).strip().lower() if c is not None else '' for c in row]
                 if cols is None:
@@ -62,14 +62,16 @@ def eia():
                         for i, c in enumerate(cells):
                             now = c or now
                             sector[i] = now
+                    if 'revenue' in cells:
+                        measure = cells
                     if any(c.startswith('utility number') for c in cells) and sector:
                         def at(w, inside=None):
-                            return next(i for i, c in enumerate(cells) if c.startswith(w) and (inside is None or sector.get(i, '').startswith(inside)))
+                            return next(i for i, c in enumerate(cells if inside is None else measure) if c.startswith(w) and (inside is None or sector.get(i, '').startswith(inside)))
                         cols = dict(y=at('year'), m=at('month'), n=at('utility number'), s=at('state'), usd=at('revenue', 'industrial'), mwh=at('sales', 'industrial'), c=at('customers', 'industrial'))
                     continue
                 y, m, n = num(row[cols['y']]), num(row[cols['m']]), num(row[cols['n']])
                 usd, mwh, c = (num(row[cols[k]]) for k in ('usd', 'mwh', 'c'))
-                if not (y and m and n) or c is None or not 1 <= c <= 3:
+                if not (y and m and n) or n == 88888 or c is None or not 1 <= c <= 3:
                     continue
                 t = int(y) * 12 + int(m) - 1
                 out.writerow(['EIA-861M', f"{int(n)} {row[cols['s']]}", t, '' if mwh is None else repr(mwh * 1000 / days(t)), '' if usd is None else repr(usd * 1000 / days(t))])

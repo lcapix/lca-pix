@@ -22,6 +22,12 @@ export const LEARNED = {
 export const ALARM = { prior: '0.10865', weight: 100, carried: '0.5', above: '1.35', below: '2.69' } as const
 /** The services whose bills the range, and the three-month check, were tested on (T1.md). Gas bills held the range; the check cried wolf on them. */
 export const RANGE_SERVICES: readonly string[] = ['electricity', 'naturalGas']
+/**
+ * Whether a range may be shown to a plant. Not yet: the sealed test on customers outside housing had to hold 80% to 98% in
+ * all six of its counts and one was 99.6%, so the range is not right there, if on the wide side (T1.md).
+ */
+export const RANGE_SHOWN = false
+export const NOT_SHOWN = 'No range is shown yet: outside housing, the range has not passed its test.'
 export const CHECK_SERVICES: readonly string[] = ['electricity']
 const PRIOR_WEIGHT = 12
 /** A month that moved more than this (ten times up or down) counts as this: a meter swap, not a spread. */

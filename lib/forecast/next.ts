@@ -6,7 +6,7 @@
  */
 import { D, daysInMonth, type Exact } from './changes'
 import type { ForecastBase, Stream } from './base'
-import { lastYearOf, monthNo, moves, rangeFactor, RANGE_SERVICES, ratesOf, spreadOf } from './range'
+import { lastYearOf, monthNo, moves, NOT_SHOWN, rangeFactor, RANGE_SERVICES, RANGE_SHOWN, ratesOf, spreadOf } from './range'
 
 /** The rule's name on every kept forecast; a changed rule takes a new one. */
 export const METHOD = 'last-year-1'
@@ -33,7 +33,7 @@ export interface NextTwelve {
 
 const kgOf = (s: Stream, qty: Exact) => ('reason' in s.factor ? null : qty.times(s.factor.kgPerUnit))
 
-export function nextTwelve(base: ForecastBase): NextTwelve | { why: string } {
+export function nextTwelve(base: ForecastBase, shown: boolean = RANGE_SHOWN): NextTwelve | { why: string } {
   if (!base.streams.length) return { why: 'There are no utility bills yet.' }
   const yearly = base.streams.find((s) => s.yearly)
   if (yearly) return { why: `One ${serviceWords(yearly.service)} bill covers ${yearly.yearly!.days} days, so the bills give a year and no months.` }
@@ -70,7 +70,8 @@ export function nextTwelve(base: ForecastBase): NextTwelve | { why: string } {
     if (!('why' in spread.amount)) { const f = rangeFactor(spread.amount, 'amount', 'year'); low = low.plus(own.div(f)); high = high.plus(own.times(f)) }
   }
   if (!months.length) return { why: 'No month has a bill from a year before to carry forward.' }
-  const why = [...whys][0] ?? null
+  const why = [...whys][0] ?? (shown ? null : NOT_SHOWN)
+  if (why) for (const m of months) m.quantityLow = m.quantityHigh = m.amountLow = m.amountHigh = null
   return {
     first, monthsBilled: Math.max(...read.map((r) => r.amount.size)), months, missing,
     amount: amount.toFixed(), low: why ? null : low.toFixed(), high: why ? null : high.toFixed(), kg: kg.toFixed(), why,

@@ -15,7 +15,7 @@ const spanWords = (from: string, to: string) => `${dayWords(from)} to ${dayWords
 
 /** How the range was tested, in a sentence a person can weigh (the figures are docs/testing/v2-sprint/T1.md's). */
 export const RANGE_TESTED = 'The range was learned on half of the electricity meters of the New York City Housing Authority, from their bills to 2017. On the other half, from 2020 to 2025, it held 92% of the yearly dollar totals and 95% of the monthly dollar bills. Those are apartment buildings, not plants.'
-export const CHECK_TESTED = 'On real electricity bills it had not seen, this check asked about 8 in 100 ordinary three-month totals, and caught 80 in 100 jumps of 30%. It misses close to half of the jumps of 20%.'
+export const CHECK_TESTED = 'On real electricity bills it had not seen, this check asked about 8 in 100 ordinary three-month totals, and caught 80 in 100 jumps of 30%. Those were apartment buildings. On US utilities\' reports of one to three industrial customers it asked about 10 in 100, and caught 53 in 100 jumps of 30%. It misses many smaller ones.'
 
 /** The twelve months after the last bill: the first answer on Forecast. Cuts done since the bills come off, as in the year. */
 export function nextNow(ws: Workspace, done: Cut[]) {
@@ -68,7 +68,7 @@ export function billsNow(ws: Workspace): BillNow[] {
       noPrice: c.price == null ? 'The bills give no quantity, so price cannot be split out.' : null,
       ask: 'out' in u ? u.out : null,
       said: 'why' in u ? u.why : u.out ? `The last three months' use is ${D(u.moved).abs().toFixed(1)}% ${D(u.moved).isNegative() ? 'below' : 'above'} what this meter's own history points to.` : 'Nothing unusual.',
-      usual: 'why' in u ? null : `Three months of use together are usual from ${D(u.low).abs().toFixed(1)}% below to ${u.high}% above. These are ${D(u.moved).abs().toFixed(1)}% ${D(u.moved).isNegative() ? 'below' : 'above'}. ${CHECK_TESTED}`,
+      usual: 'why' in u ? null : `The last three months of use are set together against the year before and how far this meter has moved in the past. ${CHECK_TESTED}`,
       answer: answer && { answer: answer.answer, note: answer.note, by: answer.by, on: dayWords(answer.at.slice(0, 10)) },
     }]
   })
