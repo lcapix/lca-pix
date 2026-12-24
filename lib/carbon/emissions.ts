@@ -17,6 +17,8 @@
 // account a person mapped to a NAICS code, in 2022 dollars by the CPI-U, at
 // EPA's supply chain factor (pilot step 4, Phase 12.0, 12.1, 12.3).
 
+import { activityCarbon } from './activity'
+import type { GasFamily } from './refrigerants'
 import { z } from 'zod'
 import { money, toDb, type Money } from '@/lib/exact-money'
 import { BooksError, postEntry, type Conn, type LineInput } from '@/lib/ledger/books'
@@ -846,6 +848,9 @@ export async function facilityInventory(conn: Conn, orgId: number, q: { from: st
   const itemsCat1 = sum(posted.filter((p) => Number(p.scope) === 3 && String(p.activity).startsWith('item:')).map((p) => kg(p.kg)))
   const cat1 = receivedCat1.plus(postedCat(1))
   const cat5 = postedCat(5)
+  // T4, C1: refrigerant topped up (scope 1) and travel, commuting and freight (scope 3, categories 4, 6, 7, 9).
+  const activity = await activityCarbon(conn, orgId, { from: q.from, to: q.to, facilityId: fac })
+  const gas = activity.refrigerants
   const market = await marketBased(conn, orgId, all, posted, q)
   return {
     period: { from: q.from, to: q.to },
@@ -856,7 +861,16 @@ export async function facilityInventory(conn: Conn, orgId: number, q: { from: st
         'both, as the GHG Protocol Scope 2 Guidance asks: location-based at the eGRID subregion average; market-based (Table 6.3) from certificates and contracts that pass the quality criteria the records show, then the utility\'s own rate, then the Green-e residual mix, else eGRID (flagged)',
       scope3_category1: `stock received with its carbon; purchases that name an item, at the item's factor; for the rest, spend on accounts mapped to a NAICS code, in 2022 dollars by the CPI-U, at ${SPEND_SET} (AR5): secondary data`,
     },
-    scope_1: { kg_co2e: toDb(scope1.plus(enteredBy(1)), 3)!, posted: toDb(scope1, 3)!, entered: toDb(enteredBy(1), 3)! },
+    scope_1: {
+      kg_co2e: toDb(scope1.plus(enteredBy(1)).plus(gas.kg.toDecimalPlaces(3)), 3)!, posted: toDb(scope1, 3)!, entered: toDb(enteredBy(1), 3)!,
+      refrigerants: {
+        kg_co2e: toDb(gas.kg, 3)!, exact_kg: gas.kg.toFixed(), services: gas.rows.length,
+        by_gas: Object.fromEntries(Object.entries(gas.byFamily).map(([f, k]) => [f, toDb(k!, 3)!])) as Partial<Record<GasFamily, string>>,
+        rows: gas.rows, sources: gas.sources,
+      },
+    },
+    // HCFCs (R-22) are the Montreal Protocol's gases: the GHG Protocol has them reported apart from the scopes.
+    outside_the_scopes: { hcfc_kg_co2e: toDb(gas.outsideKg, 3)! },
     scope_2_location_based: { kg_co2e: toDb(scope2.plus(enteredBy(2)), 3)!, posted: toDb(scope2, 3)!, entered: toDb(enteredBy(2), 3)! },
     scope_2_market_based: market,
     scope_3: {
@@ -871,6 +885,8 @@ export async function facilityInventory(conn: Conn, orgId: number, q: { from: st
         share_from_supplier_data: cat1.isZero() ? null : toDb(receivedCat1.div(cat1), 4),
       },
       category_5_waste: { kg_co2e: toDb(cat5, 3)!, from: 'sewer and refuse bills at a factor in these books' },
+      // Categories 4, 6, 7 and 9, only those with a row.
+      activity: activity.scope3.map((a) => ({ category: a.category, kind: a.kind, kg_co2e: toDb(a.kg, 3)!, exact_kg: a.kg.toFixed(), rows: a.rows, source: a.source })),
     },
     by_activity: posted.map((p) => ({
       facility_id: Number(p.facility_id),
@@ -891,6 +907,7 @@ export async function facilityInventory(conn: Conn, orgId: number, q: { from: st
       }),
       ...receipts.filter((r) => Number(r.uncounted_moves) > 0).map((r) => ({ what: `stock received at facility ${r.facility_id}`, quantity: toDb(kg(r.uncounted), 6)!, unit: 'stock units', reason: 'received with no carbon figure (scope 3, category 1)' })),
       ...(manifests[0].n > 0 ? [{ what: `${manifests[0].n} hazardous waste manifest(s)`, quantity: null, unit: null, reason: 'no waste factor in these books (scope 3, category 5)' }] : []),
+      ...activity.uncounted,
     ],
   }
 }

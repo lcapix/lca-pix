@@ -111,10 +111,27 @@ export const TRI: TriCase[] = [
   { name: 'toluene processed, 11,340 kg = 25,000.42 lb', cas: '108-88-3', processed: '11340', unit: 'kg', over: true },
 ]
 
-/** A target, its straight path and its gap. (Two sites on two grids: tests/api-real/t4-two-sites.test.ts.) */
+/** A target, its straight path and its gap. (Two sites on two grids: TWO_SITES below.) */
 export const TARGET = {
   // Base year 2022 1,000,000 kg; 30% less by 2030 = 700,000 kg. The straight path in 2024: 1,000,000 - 300,000 x 2/8 = 925,000.
   base: '1000000', baseYear: 2022, targetYear: 2030, cut: '30', end: '700000', path2024: '925000',
   // 2024 actual 950,000: 25,000 over the path. Accepted cuts take off 100,000 a year: 850,000 in 2030, 150,000 still to find.
   actual2024: '950000', overPath: '25000', acceptedCuts: '100000', where: '850000', gap: '150000',
+}
+
+/**
+ * Two sites on two grids, 2024. eGRID2023 rates (EPA hub 2025, Table 6), gas by gas at AR6 (CH4 27, N2O 273):
+ * RFCW 0.413358726781 + 0.00003220505827 x 27 + 0.0000045359237 x 273 = 0.41546657052439 kg a kWh;
+ * SRVC 0.267710216774 + 0.00002041165665 x 27 + 0.00000272155422 x 273 = 0.26900431580561 kg a kWh; gas 53.1143 kg an MMBtu.
+ */
+export const TWO_SITES = {
+  // North, RFCW: 120,000 kWh x 0.41546657052439 = 49,855.988; 1,000 MMBtu x 53.1143 = 53,114.300
+  north: { kwh: 120000, mmbtu: 1000, scope1: '53114.300', scope2: '49855.988' },
+  // South, SRVC: 80,000 kWh x 0.26900431580561 = 21,520.345; 2.5 kg of R-410A = 5,638.750
+  south: { kwh: 80000, scope1: '5638.750', scope2: '21520.345' },
+  // The company: 53,114.300 + 5,638.750 = 58,753.050; 49,855.98846 + 21,520.34526 = 71,376.33373
+  // (Rounded once. The ledger keeps each posting to the gram, 49,855.988 + 21,520.345 = 71,376.333, so its total is 1 g less.)
+  company: { scope1: '58753.050', scope2: '71376.334', total: '130129.384' },
+  // On one grid by mistake: 200,000 x 0.41546657052439 = 83,093.314
+  oneGridByMistake: '83093.314',
 }

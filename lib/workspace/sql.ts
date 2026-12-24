@@ -51,6 +51,8 @@ import { listInitiatives } from '@/lib/projects/initiatives'
 import { forecastBase } from '@/lib/forecast/base'
 import { loadProduction, savePlans } from '@/lib/forecast/production'
 import { addTypedCut, postRecommendations, setInService } from '@/lib/forecast/cuts'
+import { initiativeOf, planOptions } from './plan'
+import { saveTarget, targetStates } from '@/lib/site/targets'
 import { recordYears, siteFromBooks } from './site-books'
 import { LIBRARY_ITEMS } from './library'
 import type { WorkspaceStore } from './store'
@@ -529,8 +531,9 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
     : (await q(conn, `SELECT DISTINCT extract(year FROM opened_on)::int AS y FROM jobs WHERE org_id = ? AND made_name IS NOT NULL AND quantity IS NOT NULL ORDER BY 1 DESC`, [orgId])).map((r) => Number(r.y))
   const period = { chosen, year: chosen ?? books?.year ?? years[0] ?? null, years }
   // UI-8: the site the shell asks about first (setUpBooks made it on the first visit).
-  const [fac] = await q(conn, `SELECT facility_id, facility_name, region_code FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
-  const facility = fac ? { id: Number(fac.facility_id), name: String(fac.facility_name), region: fac.region_code == null ? null : String(fac.region_code) } : undefined
+  const sites = (await q(conn, `SELECT facility_id, facility_name, region_code FROM facilities WHERE org_id = ? ORDER BY facility_id`, [orgId]))
+    .map((f) => ({ id: Number(f.facility_id), name: String(f.facility_name), region: f.region_code == null ? null : String(f.region_code) }))
+  const facility = sites[0] ? { ...sites[0] } : undefined
   // R2: the map's places with their current drivers, and the site's grid, attached to each product's model (read live).
   const itemById = new Map([...items.items.values()].map((v) => [Number(v.row.item_id), v.item]))
   const places = await loadPlaces(conn, orgId, (id) => itemById.get(id))
@@ -641,7 +644,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
     version: 1,
     company: { name: org.org_name, ...(org.itac_plant ? { plantId: org.itac_plant } : {}), ...(org.discount_rate != null ? { discountRate: num(org.discount_rate)! } : {}) },
     files, library, products, site, places,
-    plan: { status, initiatives: await listInitiatives(conn as any, orgId, today()) }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, period, ...(facility ? { facility } : {}), books: String(org.books_kept_in ?? 'lcapix') as Workspace['books'], memory,
+    plan: { status, initiatives: await listInitiatives(conn as any, orgId, today()) }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, period, ...(facility ? { facility, sites } : {}), books: String(org.books_kept_in ?? 'lcapix') as Workspace['books'], memory,
   }
   return { ws, meta }
 }
@@ -1834,6 +1837,16 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
     async names() {
       return waitingNames(conn as any, orgId)
     },
+    // T4, C3: one site's own year, and the carbon targets with where the accepted cuts take each.
+    async siteOf(id) {
+      const site = ws.sites?.find((x) => x.id === id)
+      if (!site) return null
+      const own = await siteFromBooks(conn, orgId, null, ws.period?.chosen ?? null, id)
+      return { site, books: own }
+    },
+    targets: () => targetStates(conn as any, orgId, ws.sites ?? [], planOptions(ws).filter((o) => o.status === 'approved' || o.status === 'in_progress')
+      .map((o) => ({ id: o.id, name: o.name, kg: o.avoidsKgPerYear, from: o.inService, facilityId: Number((ws.plan.initiatives as any[] | undefined)?.find((i) => Number(i.initiative_id) === initiativeOf(ws, o.id))?.facility_id ?? 0) || null }))),
+    saveTarget: (body) => saveTarget(conn as any, orgId, userId, body),
     async trace(year) {
       return yearTrace(conn as any, orgId, year)
     },

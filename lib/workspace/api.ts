@@ -14,6 +14,8 @@ import { BILL_LOG_ROLES, readingInWords, roleWords, type ReadingWords } from '@/
 import { toTable } from '@/lib/intake/table'
 import { addFile, answerFile, fileById, fileStage, fileState, fileUsers, lineCount, WorkspaceError } from './files'
 import { forecastAnswer, productionMode } from './forecast'
+import type { SiteBooks } from './site-books'
+import type { TargetState } from '@/lib/site/targets'
 import { initiativeOf, planAnswer, setStatus } from './plan'
 import { regionWords } from '@/lib/carbon/grid-regions'
 import { attachDocumentFactor, setDensity, setMadeAt, setWeight, setCitedFactor, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, putFactor, putFactors, boughtItems } from './products'
@@ -57,6 +59,11 @@ export interface BooksHooks {
   confirmName(id: number, body: any): Promise<{ itemId: number; bills: number }>
   /** Stage 6: the calendar year's carbon by scope and activity, each part with the bills and file rows behind it. */
   trace(year: number): Promise<YearTrace>
+  /** T4, C3: one site's own year (books null: no bills of its own); null when the company has no such site. */
+  siteOf?(id: number): Promise<{ site: { id: number; name: string; region: string | null }; books: SiteBooks | null } | null>
+  /** T4, C3: every current carbon target, with its years, its path and its gap; and saving one. */
+  targets?(): Promise<TargetState[]>
+  saveTarget?(body: any): Promise<void>
   /** Stage 5: a cut typed in plain units (kWh, kW-months, MMBtu, an in-service date), kept as V2's initiative rows. */
   cut(body: any): Promise<number>
   /** Stage 5: the day a cut starts saving (every planned saving of it), or none. */
@@ -197,6 +204,8 @@ export function summary(ws: Workspace) {
     period: ws.period ?? null,
     // UI-8: the site and its grid region in words; the shell asks for them before any screen while the region is unset.
     facility: ws.facility ? { ...ws.facility, regionWords: regionWords(ws.facility.region) } : null,
+    // T4, C3: the sites, for the shell's switcher (shown with two or more).
+    sites: ws.sites ?? [],
     // ACT-1: where the books are kept; kept elsewhere, the shell hides the ledger's places.
     books: ws.books ?? 'lcapix',
   }
@@ -434,6 +443,21 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     const out = siteWhatIf(ws, body ?? {})
     return out ? ok(out) : fail(400, "the site has no utility bills in the books yet: drop its bills or ITAC workbook on Records")
   }
+  if (a === 'site' && GET && q.site) {
+    // T4, C3: one site alone. Its own bills, inventory and peers; what is kept for the whole company (the accounts, the
+    // products' shares, the other records) is not shown as the site's.
+    const one = ctx.books?.siteOf ? await ctx.books.siteOf(Number(q.site)) : null
+    if (!one) return fail(404, 'no such site in this company')
+    const question = 'What does this site cost and emit, and what are we missing?'
+    if (!one.books) return ok({ question, site: one.site, empty: `No bills for ${one.site.name} in the records yet: drop its utility bills on Records, or pick All sites.` })
+    const b1 = one.books
+    const own: Workspace = {
+      ...ws, products: [], facility: one.site,
+      site: { record: b1.record, emissions: b1.emissions, year: b1.year, facilities: b1.facilities, charges: b1.charges, demand: b1.demand, records: b1.records, region: b1.region, periodBills: b1.periodBills, cost: b1.cost } as Workspace['site'],
+    }
+    const site = siteAnswer(own)
+    return site ? ok({ ...site, site: one.site, coverage: null, reconciliation: null, ledger: null }) : fail(404, 'no such site in this company')
+  }
   if (a === 'site' && GET) {
     const site = siteAnswer(ws)
     if (!site) {
@@ -450,6 +474,11 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     const flows = ctx.books?.ledgerFlows ? await ctx.books.ledgerFlows() : null
     // A failing site verdict that holds back the spend (the same bill twice) holds the ledger back too.
     return ok({ ...site, ledger: site.withheld.includes('spend') ? null : siteLedger(ws, books, site.reconciliation, flows) })
+  }
+  if (a === 'plan' && b === 'targets') {
+    if (!ctx.books?.targets || !ctx.books.saveTarget) return fail(400, 'targets are kept in the books')
+    if (POST) await ctx.books.saveTarget(body)
+    return ok({ targets: await ctx.books.targets(), sites: ws.sites ?? [], year: ws.site.year ?? null }, POST)
   }
   if (a === 'plan') {
     // Stage 5: the plan is the company's cuts (V2's initiatives): an assessment's recommendations file, an ITAC workbook's

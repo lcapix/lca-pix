@@ -199,7 +199,7 @@ export default function SitePage() {
         <Section title="Emissions">
         {(() => {
           const how: Array<[string, any, any]> = [
-            ['Scope 1 (fuels burned on site)', <Scope key="1" kg={e.scope1Kg} status={st.scope1} trace={e.trace.scope1} />, st.scope1.counted ? [e.trace.scope1, st.scope1.note].filter(Boolean).join('. ') : st.scope1.note],
+            [data.builds?.streams?.some((x: any) => x.name === 'Refrigerant') ? 'Scope 1 (fuels burned on site, refrigerant)' : 'Scope 1 (fuels burned on site)', <Scope key="1" kg={e.scope1Kg} status={st.scope1} trace={e.trace.scope1} />, st.scope1.counted ? [e.trace.scope1, st.scope1.note].filter(Boolean).join('. ') : st.scope1.note],
             ['Scope 2, location', <Scope key="2" kg={e.scope2LocationKg} status={st.scope2Location} trace={e.trace.scope2Location} />, st.scope2Location.counted ? [e.trace.scope2Location, st.scope2Location.note].filter(Boolean).join('. ') : st.scope2Location.note],
             ['Scope 2, market', <Scope key="3" kg={e.scope2MarketKg} status={st.scope2Market} trace={e.trace.scope2Market} />, st.scope2Market.counted ? [e.trace.scope2Market, st.scope2Market.note].filter(Boolean).join('. ') : st.scope2Market.note],
             ['Scope 3', <Scope key="4" kg={e.scope3Kg} status={st.scope3} />, e.scope3],
