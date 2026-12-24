@@ -27,7 +27,7 @@
 
 import { z } from 'zod'
 import { money, sum, toDb, type Money } from '@/lib/exact-money'
-import { BooksError, fiscalYearOf, openFiscalYear, postEntry, trialBalance, type Conn, type LineInput } from './books'
+import { BooksError, fiscalYearOf, listPeriods, openFiscalYear, postEntry, trialBalance, type Conn, type LineInput } from './books'
 import { ensureControlAccounts } from './payables'
 import { addOpeningAsset, checkOpeningAsset, listAssets, OpeningAssetBody, type OpeningAsset } from '@/lib/costing/assets'
 import { addOpeningStock, itemsById, onHand } from '@/lib/costing/inventory'
@@ -420,7 +420,13 @@ async function booksAt(conn: Conn, orgId: number, asOf: string, expected: Map<nu
 export async function importOpening(conn: Conn, orgId: number, userId: number, b: OpeningInput) {
   const plan = await prepare(conn, orgId, b)
   if (!plan.report.ties) throw new OpeningError('The opening does not tie: nothing was posted.', plan.report)
-  await openFiscalYear(conn, orgId, await fiscalYearOf(conn, orgId, new Date(`${b.as_of}T00:00:00Z`)))
+  // The old books' last year, the year the books start in, and every year from there to the newest open one: books set up
+  // this year and opened from an earlier one would otherwise miss the years between, and take nothing dated in them.
+  const cutover = await fiscalYearOf(conn, orgId, new Date(`${b.as_of}T00:00:00Z`))
+  const first = await fiscalYearOf(conn, orgId, new Date(Date.parse(`${b.as_of}T00:00:00Z`) + 86_400_000))
+  const newest = (await listPeriods(conn, orgId)).at(-1)
+  const last = newest ? await fiscalYearOf(conn, orgId, new Date(`${newest.starts_on}T00:00:00Z`)) : first
+  for (let y = cutover; y <= Math.max(first, last); y++) await openFiscalYear(conn, orgId, y)
 
   const lines: LineInput[] = plan.rows
     .filter((r) => !r.debit.isZero() || !r.credit.isZero())

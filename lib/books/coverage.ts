@@ -1,6 +1,6 @@
 // What the books hold in a period (V2 Phase 10b). Computed from posted lines.
 // Openings, closings, kilogram-only lines, the costing transfers (5050 and
-// 5900) and an entry together with its reversal are left out. A category with
+// 5900) and an entry together with its reversal in the same period are left out. A category with
 // no amount names the document that would fill it and the screen that takes
 // that document, from the factory cost map (ROADMAP_2026-10-24.md section 2).
 
@@ -37,8 +37,7 @@ const FILLS: Record<CostCategory, { documents: string; screen: string; screen_pa
   insurance: { documents: 'Policy invoice', screen: 'Bills and payments', screen_path: '/books/payables' },
   professional_fees: { documents: 'Supplier invoice', screen: 'Bills and payments', screen_path: '/books/payables' },
   office_and_other: { documents: 'Supplier invoice', screen: 'Bills and payments', screen_path: '/books/payables' },
-  // Bank (Records: Bank) is parked (doc 14, R0): a bank statement comes in on the review queue's Bank tab.
-  bank_charges: { documents: 'Bank statement', screen: 'Review queue', screen_path: '/books/documents' },
+  bank_charges: { documents: 'Bank statement', screen: 'Bank', screen_path: '/w/records/bank' },
   bad_debts: { documents: 'Customer invoice', screen: 'Bills and payments', screen_path: '/books/payables' },
   interest: { documents: 'Lender statement', screen: 'Bills and payments', screen_path: '/books/payables' },
   other: { documents: 'Supplier invoice', screen: 'Bills and payments', screen_path: '/books/payables' },
@@ -114,6 +113,8 @@ export function coverageSummary(present: ReadonlySet<CostCategory>, basis: Margi
   ].filter(Boolean)
   const hold = held.length ? `These books hold ${joinList(held)}.` : 'These books hold none of these costs.'
   if (!missing.length) return `${hold} The margins below are ${BASIS_WORDS[basis]}.`
+  // Materials and labour are in, so the margin is not named after a gap; a cost left out still flatters it.
+  if (basis === 'complete') return `${hold} Not entered: ${joinList(missing)}. If the plant pays for any of them, the margins below are too high.`
   const gap = `${missing[0][0].toUpperCase()}${missing[0].slice(1)}${missing.length > 1 ? `, ${joinList(missing.slice(1))}` : ''} are not entered, so the margins below are ${BASIS_WORDS[basis]}.`
   return `${hold} ${gap}`
 }
@@ -126,6 +127,14 @@ const rowsOf = async (conn: Conn, sql: string, params: unknown[] = []): Promise<
 const shareOf = (amount: Money, total: Money): string =>
   toDb(total.isZero() ? money(0)! : amount.div(total).times(100), 2)!
 
+/**
+ * An entry and its reversal are left out only when both fall in the period. One reversed in a later period (a cost set
+ * aside at month end) counts in each, as the profit and loss counts it (T9): the two never disagree on one screen.
+ */
+const NO_PAIR = `NOT EXISTS (
+          SELECT 1 FROM journal_entries o WHERE o.org_id = e.org_id AND o.posting_date BETWEEN ?::date AND ?::date
+             AND (o.reverses_entry_id = e.entry_id OR o.entry_id = e.reverses_entry_id))`
+
 /** One coverage per currency that has a counted cost in the period. */
 export async function coverage(conn: Conn, orgId: number, from: string, to: string): Promise<Coverage[]> {
   const rows = await rowsOf(
@@ -137,14 +146,14 @@ export async function coverage(conn: Conn, orgId: number, from: string, to: stri
        JOIN gl_accounts a ON a.account_id = l.account_id AND a.org_id = l.org_id
       WHERE l.org_id = ?
         AND e.posting_date BETWEEN ?::date AND ?::date
-        AND NOT e.is_opening AND NOT e.is_closing AND NOT e.is_cancelled
-        AND e.reverses_entry_id IS NULL
+        AND NOT e.is_opening AND NOT e.is_closing
+        AND ${NO_PAIR}
         AND a.account_type = 'expense'
         AND a.account_number NOT IN ('5050', '5900')
         AND NOT (l.debit = 0 AND l.credit = 0)
       GROUP BY a.account_number, a.account_name, a.cost_category, l.currency
       ORDER BY l.currency, a.account_number COLLATE "C"`,
-    [orgId, from, to]
+    [orgId, from, to, from, to]
   )
 
   const salesRows = await rowsOf(
@@ -155,12 +164,12 @@ export async function coverage(conn: Conn, orgId: number, from: string, to: stri
        JOIN gl_accounts a ON a.account_id = l.account_id AND a.org_id = l.org_id
       WHERE l.org_id = ?
         AND e.posting_date BETWEEN ?::date AND ?::date
-        AND NOT e.is_opening AND NOT e.is_closing AND NOT e.is_cancelled
-        AND e.reverses_entry_id IS NULL
+        AND NOT e.is_opening AND NOT e.is_closing
+        AND ${NO_PAIR}
         AND a.account_type = 'income'
         AND NOT (l.debit = 0 AND l.credit = 0)
       GROUP BY l.currency`,
-    [orgId, from, to],
+    [orgId, from, to, from, to],
   )
   const salesOf = new Map(salesRows.map((r) => [String(r.currency), money(String(r.sales))!]))
 

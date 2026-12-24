@@ -35,6 +35,8 @@ const ACTIONS: Record<string, string> = {
   'bank.matched': 'Bank matches',
   'period.closed': 'Months closed',
   'period.reopened': 'Months reopened',
+  'year.closed': 'Years closed',
+  'year.reopened': 'Years reopened',
   'account.created': 'Accounts added',
   'account.changed': 'Accounts changed',
   'settings.changed': 'Settings changed',
@@ -64,6 +66,10 @@ export function describeEvent(e: Pick<Event, 'action' | 'subject_id' | 'details'
       return `Closed ${monthName(d.starts_on)}`
     case 'period.reopened':
       return `Reopened ${monthName(d.starts_on)}`
+    case 'year.closed':
+      return `Closed the year ${d.fiscal_year ?? ''}`.trim()
+    case 'year.reopened':
+      return `Reopened the year ${d.fiscal_year ?? ''}`.trim()
     case 'account.created':
       return `Added account ${d.account_number} ${d.account_name}`
     case 'account.changed':
@@ -100,6 +106,8 @@ export function HistoryPage() {
   const nextYear = later <= LAST_YEAR ? later : null
   // Older records (a bill from before the books began, the history a forecast backtests on) need the year before.
   const earlierYear = years.length && Number(years[0]) - 1 >= FIRST_YEAR ? Number(years[0]) - 1 : null
+  // A year between two open ones that was never opened takes nothing dated in it: it can be opened here (T9).
+  const missing = years.length ? Array.from({ length: Number(years.at(-1)) - Number(years[0]) + 1 }, (_, i) => Number(years[0]) + i).filter((y) => !years.includes(String(y))) : []
   const events = [...(history.data?.events ?? []), ...older]
 
   const reload = async () => {
@@ -152,6 +160,11 @@ export function HistoryPage() {
                 Open {earlierYear}, for older records
               </Button>
             ) : null}
+            {missing.map((y) => (
+              <Button key={y} size="small" busy={action.busy} onClick={async () => (await action.run('/api/books/periods', 'POST', { year: y })).ok && reload()}>
+                Open {y}
+              </Button>
+            ))}
             {nextYear ? (
               <Button size="small" busy={action.busy} onClick={async () => (await action.run('/api/books/periods', 'POST', { year: nextYear })).ok && reload()}>
                 Open {nextYear}

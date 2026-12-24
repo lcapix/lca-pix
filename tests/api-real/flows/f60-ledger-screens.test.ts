@@ -190,9 +190,10 @@ describe('F60 the month, through the routes', () => {
     expect(first).toEqual([['1000', '9975.00'], ['2000', '-2100.00'], ['3000', '-7900.00'], ['3100', '25.00']])
     await post(owner, '/api/books/year-close/reopen', { fiscal_year: 2025, reason: 'the auditor asked' }, 200)
     await shut()
-    await post(owner, '/api/books/year-close', { fiscal_year: 2025 }, 200)
+    await post(owner, '/api/books/year-close', { fiscal_year: 2025, reason: 'closed again after the audit' }, 200)
     expect(await balances()).toEqual(first)
-    const events = (await get(owner, '/api/books/events')).events
-    expect(JSON.stringify(events)).toContain('the auditor asked')
+    const events = (await get(owner, '/api/books/events')).events as any[]
+    const years = events.filter((e) => /^year\./.test(e.action) && e.details.fiscal_year === 2025).map((e) => [e.action, e.reason, e.user_name === null])
+    expect(years).toEqual([['year.closed', 'closed again after the audit', false], ['year.reopened', 'the auditor asked', false], ['year.closed', null, false]])
   })
 })

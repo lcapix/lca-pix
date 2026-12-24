@@ -326,7 +326,7 @@ export function OpeningPage() {
               rows={[
                 ['Last day of the old books', booksDate(o.as_of)],
                 ['From', o.source_system === 'quickbooks' ? 'QuickBooks' : o.source_system],
-                ['Brought in', `${o.lines.length} trial balance rows, ${o.brought_in.bills} open bills, ${o.brought_in.invoices} open invoices, ${o.brought_in.assets} assets, ${o.brought_in.stock} stock lines`],
+                ['Brought in', `${o.lines.length} trial balance rows, ${o.brought_in.bills} open bills, ${o.brought_in.invoices} open invoices, ${o.brought_in.assets} asset${o.brought_in.assets === 1 ? '' : 's'}, ${o.brought_in.stock} stock lines`],
               ]}
             />
           </Card>
@@ -382,7 +382,7 @@ export function OpeningPage() {
                     value={accountOf(i, code, name)}
                     onChange={(e) => setAccountFor((cur) => ({ ...cur, [i]: e.target.value }))}
                   >
-                    <option value="">Choose an account, or leave it to your own chart</option>
+                    <option value="">Choose an account</option>
                     {names.accounts.map((a) => (
                       <option key={a.account_id} value={a.account_id}>
                         {a.account_number} {a.account_name}

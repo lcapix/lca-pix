@@ -13,6 +13,7 @@ import { addBankAccount, enterBill, enterInvoice, listDocuments, listParties, re
 import { runDepreciation } from '@/lib/costing/assets'
 import { importOpening } from '@/lib/ledger/opening'
 import { balanceSheet, profitAndLoss } from '@/lib/ledger/reports'
+import { coverage } from '@/lib/books/coverage'
 import { cashFlow } from '@/lib/ledger/cash-flow'
 import { ageing } from '@/lib/ledger/ageing'
 import { listSetAside, maybeLate, setAside, takeBack } from '@/lib/ledger/accruals'
@@ -112,6 +113,19 @@ afterAll(async () => {
   await conn?.end()
 })
 
+it('an opening from an earlier year leaves no year unopened between it and today (found by clicks)', async () => {
+  const late = await newOrg('t9-gap')
+  await inBooks(async (c) => {
+    await seedChart(c, late.org)
+    await seedSite(c, late.org)
+    await openFiscalYear(c, late.org, 2027)
+    const [cash, equity] = await Promise.all(['1000', '3000'].map(async (n) => Number((await rows(conn, `SELECT account_id FROM gl_accounts WHERE org_id = ? AND account_number = ?`, [late.org, n]))[0].account_id)))
+    await importOpening(c, late.org, late.user, { as_of: '2024-12-31', source_system: 'other', trial_balance: [{ name: 'Cash', debit: '10', account_id: cash }, { name: 'Equity', credit: '10', account_id: equity }] } as any)
+    const years = await rows(conn, `SELECT extract(year FROM starts_on)::int AS y, count(*)::int AS n FROM fiscal_periods WHERE org_id = ? GROUP BY 1 ORDER BY 1`, [late.org])
+    expect(years.map((r: any) => [r.y, r.n])).toEqual([[2024, 12], [2025, 12], [2026, 12], [2027, 12]])
+  }, late.org)
+})
+
 describe('a cost set aside for a late bill', () => {
   it('asks about the vendor who billed in December and not in January', async () => {
     expect((await inBooks((c) => maybeLate(c, orgId, '2025-01-31'))).map((x) => [x.vendor_name, x.last_date, x.last_total])).toEqual([['Valley Power', '2024-12-18', '2100.00']])
@@ -149,6 +163,10 @@ describe('January and its three statements equal the hand answer', () => {
   it('income statement', async () => {
     const [p] = await inBooks((c) => profitAndLoss(c, orgId, '2025-01-01', '2025-01-31'))
     expect([p.total_income, p.total_expense, p.net_income]).toEqual(['26025.50', '17729.58', '8295.92'])
+  })
+  it('the cost table under it holds the same costs, the electricity set aside among them (found by clicks)', async () => {
+    const [c] = await inBooks((x) => coverage(x, orgId, '2025-01-01', '2025-01-31'))
+    expect([c.total, c.sales, c.categories.find((k) => k.category === 'electricity')]).toMatchObject(['17729.58', '26025.50', { amount: '2240.00', present: true }])
   })
   it('balance sheet', async () => {
     const [b] = await inBooks((c) => balanceSheet(c, orgId, '2025-01-31'))

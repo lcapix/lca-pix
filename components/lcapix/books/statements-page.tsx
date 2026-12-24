@@ -42,8 +42,35 @@ type YearClose = {
 /** "CostOfGoodsAndServicesSold" -> "Cost of goods and services sold". */
 export function elementLabel(el: string | null): string {
   if (!el) return 'Not mapped to a reporting line'
+  if (PLAIN[el]) return PLAIN[el]
   const words = el.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
   return words.charAt(0).toUpperCase() + words.slice(1)
+}
+/** The starting chart's reporting lines in an owner's words; the accounting taxonomy's own names are longer. */
+const PLAIN: Record<string, string> = {
+  RevenueFromContractWithCustomerExcludingAssessedTax: 'Sales',
+  CostOfGoodsAndServicesSold: 'Cost of making (cost of goods sold)',
+  SellingGeneralAndAdministrativeExpense: 'Office and selling costs',
+  InterestExpense: 'Interest',
+  IncomeTaxExpenseBenefit: 'Income tax',
+  ProvisionForDoubtfulAccounts: 'Bad debts',
+  OtherNonoperatingIncomeExpense: 'Other income and costs',
+  CashAndCashEquivalentsAtCarryingValue: 'Cash',
+  AccountsReceivableNetCurrent: 'Owed by customers (receivables)',
+  InventoryRawMaterials: 'Raw materials',
+  InventoryWorkInProcess: 'Work in process',
+  InventoryFinishedGoods: 'Finished goods',
+  PrepaidExpenseCurrent: 'Paid in advance',
+  PropertyPlantAndEquipmentGross: 'Plant and equipment, at cost',
+  AccumulatedDepreciationDepletionAndAmortizationPropertyPlantAndEquipment: 'Less depreciation so far',
+  AccountsPayableCurrent: 'Owed to vendors (payables)',
+  AccruedLiabilitiesCurrent: 'Costs set aside (accrued)',
+  EmployeeRelatedLiabilitiesCurrent: 'Wages and payroll taxes owed',
+  SalesAndExciseTaxPayableCurrent: 'Sales tax owed',
+  LongTermDebtCurrent: 'Loans due within a year',
+  LongTermDebtNoncurrent: 'Loans due later',
+  StockholdersEquity: "Owners' equity",
+  RetainedEarningsAccumulatedDeficit: 'Earnings kept from earlier years (retained earnings)',
 }
 
 const monthName = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -84,38 +111,34 @@ export function StatementsPage() {
       error={fy.periods.error ?? pnl.error ?? bs.error ?? close.error}
       onRetry={fy.periods.reload}
       loading={fy.periods.loading && !fy.periods.data}
-      actions={
-        fy.years.length > 0 ? (
-          <span style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="ds-label" style={{ margin: 0 }}>
-              Year
-            </span>
-            <select className="ds-input" value={year ?? ''} onChange={(e) => fy.setYear(Number(e.target.value))}>
-              {fy.years.map((y) => (
-                <option key={y.year} value={y.year}>
-                  {y.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="ds-label" style={{ margin: 0 }}>
-              Month
-            </span>
-            <select className="ds-input" value={months.some((m) => m.from === month) ? month : ''} onChange={(e) => setMonth(e.target.value)}>
-              <option value="">The whole year</option>
-              {months.map((m) => (
-                <option key={m.from} value={m.from}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          </span>
-        ) : undefined
-      }
     >
+      {fy.years.length > 0 && (
+        <FormRow>
+          <Field label="Year">
+            {(id) => (
+              <select id={id} className="ds-input" value={year ?? ''} onChange={(e) => fy.setYear(Number(e.target.value))}>
+                {fy.years.map((y) => (
+                  <option key={y.year} value={y.year}>
+                    {y.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label="Month">
+            {(id) => (
+              <select id={id} className="ds-input" value={months.some((m) => m.from === month) ? month : ''} onChange={(e) => setMonth(e.target.value)}>
+                <option value="">The whole year</option>
+                {months.map((m) => (
+                  <option key={m.from} value={m.from}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        </FormRow>
+      )}
       {fy.years.length === 0 ? (
         <EmptyState line="No year is open yet. The statements add up what the books hold in each one." />
       ) : (
@@ -327,7 +350,6 @@ function YearClosePanel({ year, preview, open, canClose, canReopen, reload }: { 
     await reload()
   }
   if (erp) return null
-  const needsReason = preview.closed || open.length > 0
   return (
     <BooksSection title={preview.closed ? `${year} is closed` : `Close ${year}`}>
       {said && <SavedLine>{said}</SavedLine>}
@@ -363,11 +385,9 @@ function YearClosePanel({ year, preview, open, canClose, canReopen, reload }: { 
       {action.error && <Callout lead="The books did not take it.">{action.error}</Callout>}
       {(preview.closed ? canReopen : canClose) ? (
         <FormRow>
-          {needsReason && (
-            <Field label={preview.closed ? 'Reason for reopening, kept in the history' : 'Reason, kept in the history'}>
-              {(id) => <input id={id} className="ds-input" maxLength={500} style={{ minWidth: 320 }} value={reason} onChange={(ev) => setReason(ev.target.value)} />}
-            </Field>
-          )}
+          <Field label={preview.closed ? 'Reason for reopening, kept in the history' : 'Reason, kept in the history'}>
+            {(id) => <input id={id} className="ds-input" maxLength={500} style={{ minWidth: 320 }} value={reason} onChange={(ev) => setReason(ev.target.value)} />}
+          </Field>
           {preview.closed ? (
             <Button busy={action.busy} disabled={!reason.trim()} disabledReason={!reason.trim() ? 'Give a reason first' : undefined} onClick={() => void send('/api/books/year-close/reopen', { fiscal_year: Number(year), reason: reason.trim() }, `${year} is open again.`)}>
               Reopen {year}
@@ -377,7 +397,7 @@ function YearClosePanel({ year, preview, open, canClose, canReopen, reload }: { 
               Close {open.length === 1 ? 'the open month' : `the ${open.length} open months`}
             </Button>
           ) : (
-            <Button variant="primary" busy={action.busy} disabled={preview.blockers.length > 0} disabledReason={blockers[0]} onClick={() => void send('/api/books/year-close', { fiscal_year: Number(year) }, `${year} is closed.`)}>
+            <Button variant="primary" busy={action.busy} disabled={preview.blockers.length > 0 || !reason.trim()} disabledReason={blockers[0] ?? (!reason.trim() ? 'Give a reason first' : undefined)} onClick={() => void send('/api/books/year-close', { fiscal_year: Number(year), reason: reason.trim() }, `${year} is closed.`)}>
               Close {year}
             </Button>
           )}

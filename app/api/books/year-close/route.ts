@@ -11,7 +11,8 @@ import { withBooks } from '@/lib/ledger/books';
 import { bad, booksCaller, booksError } from '@/lib/ledger/http';
 import { closeYear, previewYearClose } from '@/lib/ledger/year-close';
 
-const Body = z.object({ fiscal_year: z.number().int().min(1990).max(2100) }).strict();
+// reason (T9): kept in the books' history with the year, as reopening one keeps its own.
+const Body = z.object({ fiscal_year: z.number().int().min(1990).max(2100), reason: z.string().trim().min(1).max(500).optional() }).strict();
 
 export async function GET(request: NextRequest) {
   try {
@@ -36,7 +37,9 @@ export async function POST(request: NextRequest) {
     if (!json.ok) return json.response;
     const parsed = parseBody(Body, json.body);
     if (!parsed.ok) return bad(parsed.error);
-    const closed = await withBooks(caller.userId, caller.org.org_id, (conn) => closeYear(conn, caller.org.org_id, parsed.data.fiscal_year));
+    const closed = await withBooks(caller.userId, caller.org.org_id, (conn) => closeYear(conn, caller.org.org_id, parsed.data.fiscal_year), {
+      overrideReason: parsed.data.reason,
+    });
     return NextResponse.json({ success: true, ...closed });
   } catch (error: any) {
     return booksError(error, 'close the year');

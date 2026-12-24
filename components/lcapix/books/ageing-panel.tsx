@@ -67,7 +67,7 @@ function Side({ title, sides, error, party, none, account, end }: { title: strin
           <div key={a.currency}>
             <p style={{ margin: '0 0 8px', fontSize: 15 }}>
               <strong>{booksMoney(a.total, a.currency)}</strong>
-              {late.length === 0 ? ', none of it late.' : `, of it ${late.map(([k, label]) => `${booksMoney(a.ages[k], a.currency)} ${label.toLowerCase()}${k === 'd1_30' ? '' : ' late'}`).join(', ')}.`}
+              {late.length === 0 ? ', none of it late.' : `. Of it, ${late.map(([k, label]) => `${booksMoney(a.ages[k], a.currency)} is ${label.toLowerCase()}${k === 'd1_30' ? '' : ' late'}`).join(', ')}.`}
             </p>
             <BooksTable
               label={`${title}, ${a.currency}`}

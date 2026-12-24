@@ -28,12 +28,13 @@ const monthName = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleString('
 export function MonthClose({ onDone }: { onDone: () => unknown }) {
   const erp = useContext(BooksErpContext)
   const periods = useBooksApi<{ periods: Period[] }>('/api/books/periods')
-  const entries = useBooksApi<{ entries: Array<{ posting_date: string }> }>('/api/books/entries')
+  const entries = useBooksApi<{ entries: Array<{ posting_date: string; is_opening: boolean }> }>('/api/books/entries')
   const open = useMemo(() => (periods.data?.periods ?? []).filter((p) => !p.is_closed).sort((a, b) => (a.starts_on < b.starts_on ? -1 : 1)), [periods.data])
-  // The month of the newest posting whose month is open, else the first open one.
-  const newest = (entries.data?.entries ?? []).find((e) => open.some((p) => p.starts_on <= e.posting_date && e.posting_date <= p.ends_on))?.posting_date
+  // The oldest open month with entries of its own (the opening is not one), so a month is never skipped; else the first open.
+  const dates = (entries.data?.entries ?? []).filter((e) => !e.is_opening).map((e) => e.posting_date)
+  const next = open.find((p) => dates.some((d) => p.starts_on <= d && d <= p.ends_on))
   const [picked, setPicked] = useState<number | null>(null)
-  const month = open.find((p) => p.period_id === picked) ?? open.find((p) => newest && p.starts_on <= newest && newest <= p.ends_on) ?? open[0] ?? null
+  const month = open.find((p) => p.period_id === picked) ?? next ?? open[0] ?? null
   const [said, setSaid] = useState<string | null>(null)
   if (erp || !periods.data || !entries.data) return null
   return (

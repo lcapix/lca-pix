@@ -55,9 +55,13 @@ export function BooksOverview() {
             year. You can rename and add to all of it.
           </p>
           {setupError && <ErrorCard title="The books were not set up" cause={setupError} />}
-          <Button variant="primary" onClick={setUpBooks} busy={busy}>
-            Set up the books
-          </Button>
+          {['owner', 'admin'].includes(status.data.org.org_role) ? (
+            <Button variant="primary" onClick={setUpBooks} busy={busy}>
+              Set up the books
+            </Button>
+          ) : (
+            <p style={{ margin: 0 }}>The owner or an admin sets them up.</p>
+          )}
         </Card>
       )}
       {status.data && setUp && (
