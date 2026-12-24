@@ -1,0 +1,33 @@
+// GET, POST /api/books: whether the current organisation's books are set up,
+// and setting them up (V2 Phases 2c and 2d): the starting chart of accounts
+// for a general plant, first written for a plating shop (lib/ledger/starting-chart.ts), a first facility with a
+// general cost centre (both renamed later), and the monthly periods of the
+// fiscal year that holds today. Setting up twice changes nothing.
+
+import { NextRequest, NextResponse } from 'next/server';
+import { booksCaller, booksError } from '@/lib/ledger/http';
+import { booksStatus, withBooks } from '@/lib/ledger/books';
+import { setUpBooks } from '@/lib/ledger/setup';
+
+export async function GET(request: NextRequest) {
+  try {
+    const caller = await booksCaller(request);
+    if ('response' in caller) return caller.response;
+    const books = await withBooks(caller.userId, caller.org.org_id, (conn) => booksStatus(conn, caller.org.org_id));
+    return NextResponse.json({ success: true, org: caller.org, books });
+  } catch (error: any) {
+    return booksError(error, 'read the books');
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const caller = await booksCaller(request, ['owner', 'admin']);
+    if ('response' in caller) return caller.response;
+    const orgId = caller.org.org_id;
+    const result = await withBooks(caller.userId, orgId, (conn) => setUpBooks(conn, orgId));
+    return NextResponse.json({ success: true, org: caller.org, ...result });
+  } catch (error: any) {
+    return booksError(error, 'set up the books');
+  }
+}

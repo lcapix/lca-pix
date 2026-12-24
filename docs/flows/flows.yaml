@@ -528,6 +528,7 @@ x_expect:
 permissions:
   # R6.1 (doc 15, 2026-12-09): the 42 books routes no screen calls and POST /api/integrations/electricity/sync are on
   # branch v2-parked, and their 56 rows with them (ids listed in research/v2/redesign/answer-sets/r6-retire/README.md).
+  # T9 (v2 sprint): the 20 route files the ledger screens call came back, with 27 of those rows (R85 to R230 below).
   # --- auth & account ---
   - {id: R01, method: POST, path: /api/auth/signup, rule: public, body: {email: 'signup-{role}-{run}@lcapix.test', password: '$password', full_name: 'Signup {role}'}, expect: *PUB202, note: 'R6.5: 202 "check your email" for every caller, the same whether or not the email has an account (no session until the emailed link is opened with the password, R255); 400 for a bad email or a password the one rule refuses (under 8 characters, over 72 bytes, the email itself, the common list); client username ignored (server derives it); 429 on the 4th signup per IP per hour or the 6th email to one recipient; 503 in production with no way to send email'}
   - {id: R02, method: POST, path: /api/auth/login, rule: public, body: {email: '$caller.email', password: '$caller.password'}, expect: {anon: 401, nonmem: 200, viewer: 200, editor: 200, adminm: 200, owner: 200, padmin: 200}, callers: {deactivated: 403}, note: 'anon sends a wrong password; roles their own credentials. The same 401 body for an unknown email and a wrong password; 403 inactive only after a correct password; 429 on the 6th attempt per IP+email per minute'}
@@ -585,22 +586,31 @@ permissions:
   # --- the books (V2 Phase 2c, migrate-202). Before the organisation rows:
   # R84 moves viewer, editor and adminm into P's organisation as members, and
   # a member does not open the books (403). Here each caller is in their own.
+  - {id: R85, method: GET, path: /api/books, rule: authenticated, expect: *A200, note: 'whether the caller current organisation books are set up; a member who is not owner or admin gets 403'}
+  - {id: R86, method: POST, path: /api/books, rule: authenticated, expect: *A200, note: 'sets up the books: the starting chart and this fiscal year periods; twice changes nothing'}
   - {id: R87, method: GET, path: /api/books/accounts, rule: authenticated, expect: *A200, note: 'the chart of accounts, filtered by organisation in SQL and by row-level security'}
   - {id: R88, method: POST, path: /api/books/accounts, rule: authenticated, body: {account_number: '9900', account_name: 'Matrix probe {role}', account_type: expense}, expect: *A201, note: '409 for a number the chart has'}
+  - {id: R89, method: PUT, path: '/api/books/accounts/{accountId}', params: {accountId: $P.books.account}, rule: 'org owner, admin or accountant', body: {account_name: 'Electricity, energy'}, expect: *OW200, not_found: 'Account not found', note: 'an account in another organisation is not found'}
   - {id: R90, method: GET, path: /api/books/entries, rule: authenticated, expect: *A200, note: 'the journal, newest first, at most 500 entries'}
   - {id: R91, method: POST, path: /api/books/entries, rule: 'org owner, admin or accountant', body: {posting_date: $P.books.date, memo: 'Matrix probe {role}', lines: [{account_id: $P.books.account, debit: '1.00'}, {account_id: $P.books.payable, credit: '1.00'}]}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'the lines name P accounts: any other caller books refuse them (400: no period covers the date, or the account is not in these books)'}
+  - {id: R92, method: POST, path: '/api/books/entries/{entryId}/reverse', params: {entryId: $P.books.entry}, rule: 'org owner, admin or accountant', body: {posting_date: $P.books.date}, expect: *OW201, not_found: 'Entry not found', note: 'a second reversal is 400; a reversal of a reversal is 400'}
   - {id: R93, method: GET, path: /api/books/periods, rule: authenticated, expect: *A200}
   - {id: R94, method: POST, path: /api/books/periods, rule: authenticated, body: {year: 2027}, expect: *A200, note: 'opens the fiscal year twelve months; existing ones stay'}
   - {id: R95, method: PUT, path: '/api/books/periods/{periodId}', params: {periodId: $P.books.period}, rule: 'org owner, admin or accountant', body: {closed: false}, expect: *OW200, not_found: 'Period not found'}
+  - {id: R96, method: GET, path: /api/books/trial-balance, rule: authenticated, expect: *A200, note: 'every account balance by currency and what they net to'}
   # demarcation (V2 Phase 2d, migrate-203)
   - {id: R97, method: GET, path: /api/books/facilities, rule: authenticated, expect: *A200}
   - {id: R98, method: POST, path: /api/books/facilities, rule: authenticated, body: {facility_name: 'Matrix site {role}'}, expect: *A201, note: '409 for a name the organisation has'}
   - {id: R99, method: PUT, path: '/api/books/facilities/{facilityId}', params: {facilityId: $P.books.facility}, rule: 'org owner, admin or accountant', body: {naics_code: '332813'}, expect: *OW200, not_found: 'Facility not found'}
   - {id: R100, method: GET, path: /api/books/cost-centers, rule: authenticated, expect: *A200}
   - {id: R101, method: POST, path: /api/books/cost-centers, rule: 'org owner, admin or accountant', body: {facility_id: $P.books.facility, code: 'M-{role}', center_name: 'Matrix {role}'}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'the facility is P owner one: any other caller books refuse it (400, not in these books)'}
+  - {id: R102, method: PUT, path: '/api/books/cost-centers/{costCenterId}', params: {costCenterId: $P.books.costCenter}, rule: 'org owner, admin or accountant', body: {center_name: 'General'}, expect: *OW200, not_found: 'Cost centre not found'}
   - {id: R103, method: GET, path: /api/books/meters, rule: authenticated, expect: *A200}
   - {id: R104, method: POST, path: /api/books/meters, rule: 'org owner, admin or accountant', body: {facility_id: $P.books.facility, service_kind: electricity, unit: kWh, meter_number: 'M-{role}'}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'as R101'}
   - {id: R105, method: PUT, path: '/api/books/meters/{meterId}', params: {meterId: $P.books.meter}, rule: 'org owner, admin or accountant', body: {unit: kWh}, expect: *OW200, not_found: 'Meter not found'}
+  - {id: R106, method: GET, path: /api/books/plant-accounts, rule: authenticated, expect: *A200}
+  - {id: R107, method: POST, path: /api/books/plant-accounts, rule: authenticated, body: {source_system: quickbooks, accounts: [{name: 'Matrix {role}', type: Expenses}]}, expect: *A201, note: 'the same account again adds nothing'}
+  - {id: R108, method: PUT, path: '/api/books/plant-accounts/{plantAccountId}', params: {plantAccountId: $P.books.plantAccount}, rule: 'org owner, admin or accountant', body: {account_id: $P.books.account}, expect: *OW200, not_found: 'Plant account not found'}
   # payables, receivables and the bank (V2 Phase 2e, migrate-204), on the standards' examples
   - {id: R109, method: GET, path: /api/books/vendors, rule: authenticated, expect: *A200}
   - {id: R110, method: POST, path: /api/books/vendors, rule: authenticated, body: {name: 'Matrix vendor {role}'}, expect: *A201, note: '409 for a name the organisation has'}
@@ -617,13 +627,16 @@ permissions:
   - {id: R121, method: POST, path: '/api/books/payments/{paymentId}/allocations', params: {paymentId: $P.books.payment}, rule: 'org owner, admin or accountant', body: {bill_id: $P.books.bill, amount: '1656.25'}, expect: *OW201, not_found: 'Payment not found', note: 'a second allocation of it is 400 (more than the payment holds)'}
   - {id: R122, method: GET, path: /api/books/bank-accounts, rule: authenticated, expect: *A200}
   - {id: R123, method: POST, path: /api/books/bank-accounts, rule: 'org owner, admin or accountant', body: {account_name: 'Matrix {role}', gl_account_id: $P.books.cash}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'the books account is P owner one: other callers books refuse it (400)'}
+  - {id: R124, method: POST, path: '/api/books/bank-accounts/{bankAccountId}/statements', params: {bankAccountId: $P.books.usdBank}, rule: 'org owner, admin or accountant', multipart: ofx_statement, expect: *OW200, not_found: 'Bank account not found', note: 'the OFX 2.0.1 example again: 200, already imported, nothing added (201 the first time)'}
   - {id: R125, method: GET, path: '/api/books/bank-accounts/{bankAccountId}/lines', params: {bankAccountId: $P.books.usdBank}, rule: 'org owner, admin or accountant', expect: *OW200, not_found: 'Bank account not found'}
+  - {id: R126, method: POST, path: '/api/books/bank-lines/{lineId}/matches', params: {lineId: $P.books.bankLine}, rule: 'org owner, admin or accountant', body: {payment_id: $P.books.chequePayment, amount: '200.00'}, expect: *OW201, not_found: 'Bank line not found', note: 'cheque 1000 to the payment recorded for it; a second match is 400'}
   # sales tax, the payroll journal, the statements (V2 Phase 2f, migrate-205)
   - {id: R127, method: GET, path: /api/books/tax-codes, rule: authenticated, expect: *A200}
   - {id: R128, method: POST, path: /api/books/tax-codes, rule: 'org owner, admin or accountant', body: {code: 'S25-{role}', tax_name: 'VAT category S at 25%', rate: '0.25', source: 'Peppol BIS Billing 3.0, base-example.xml', valid_from: '2017-11-13', account_id: $P.books.salesTax}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'the liability account is P owner one: other callers books refuse it (400)'}
   - {id: R129, method: GET, path: /api/books/payroll-runs, rule: authenticated, expect: *A200}
   - {id: R130, method: POST, path: /api/books/payroll-runs, rule: authenticated, multipart: payroll_rfc4180, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 400, padmin: 400}, note: 'RFC 4180 example CSV has no amounts: refused (400) for anyone who reaches the importer; 201 for a real journal, 200 for the same file again'}
   - {id: R131, method: GET, path: '/api/books/reports/profit-and-loss?from=2017-01-01&to=2017-12-31', rule: authenticated, expect: *A200}
+  - {id: R232, method: GET, path: '/api/books/reports/cash-flow?from=2017-01-01&to=2017-12-31', rule: authenticated, expect: *A200}
   # originals kept, not posted (V2 Phase 11.1, migrate-222)
   - {id: R233, method: GET, path: /api/books/documents, rule: authenticated, expect: *A200, note: 'the caller''s own originals; lines held and posted are 0 until a draft is approved'}
   - {id: R234, method: POST, path: /api/books/documents, rule: authenticated, multipart: notes_txt, expect: *A201, note: 'the same file again is 200 with the document already there; a file over 4.5 MB is 413'}
@@ -647,6 +660,7 @@ permissions:
   - {id: R249, method: GET, path: '/api/w/[[...path]]', rule: 'authenticated, own company', expect: *A200, note: "the empty path is the caller's own company summary"}
   - {id: R250, method: POST, path: '/api/w/[[...path]]', rule: 'authenticated, own company', body: {}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, note: 'the empty path takes no write (404, "no POST /api/w/"); writes are under named paths'}
   - {id: R251, method: PUT, path: '/api/w/[[...path]]', rule: 'authenticated, own company', body: {}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, note: 'as R250'}
+  - {id: R132, method: GET, path: '/api/books/reports/balance-sheet?as_of=2017-12-31', rule: authenticated, expect: *A200, note: 'difference is 0.00 or the books are broken'}
   # R6.1 (doc 15): the plant map (R0 to R5a) had no rows; its handler opens the books with booksCaller, so each caller
   # reads their own company's map, as R249.
   - {id: R252, method: GET, path: '/api/w/plant-map/[[...path]]', rule: 'books roles, own company', expect: *A200, note: "the empty path is the caller's own plant map; places/{id}/history and pools read the same books"}
@@ -663,6 +677,14 @@ permissions:
   # Stock and jobs (migrate-209, V2 Phase 3d): moving-average cost carrying carbon; the books' settings (3d, 3e).
   - {id: R148, method: GET, path: /api/books/settings, rule: authenticated, expect: *A200}
   - {id: R149, method: PUT, path: /api/books/settings, rule: authenticated, body: {allow_negative_stock: false}, expect: *A200, note: 'each caller sets their own books; stock below zero stays refused unless turned on; the capitalisation threshold defaults to 2500.00'}
+  - {id: R150, method: GET, path: /api/books/stock-items, rule: authenticated, expect: *A200}
+  - {id: R151, method: POST, path: /api/books/stock-items, rule: authenticated, body: {item_name: 'Matrix {role}', stock_unit: each}, expect: *A201, note: '409 for a name the organisation has'}
+  - {id: R152, method: GET, path: /api/books/stock-locations, rule: authenticated, expect: *A200}
+  - {id: R153, method: POST, path: /api/books/stock-locations, rule: authenticated, body: {location_name: 'Matrix {role}'}, expect: *A201}
+  - {id: R154, method: POST, path: /api/books/stock-receipts, rule: 'org owner, admin or accountant', body: {move_date: '2024-03-01', location_id: $P.books.location, lines: [{item_id: $P.books.item, quantity: 8, amount: '80.00'}]}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'Odoo AVCO example first receipt (8 for $10/unit) into P owner item and location: other callers books refuse them (400)'}
+  - {id: R155, method: GET, path: /api/books/stock-moves, rule: authenticated, expect: *A200}
+  - {id: R156, method: POST, path: /api/books/stock-moves, rule: 'org owner, admin or accountant', body: {kind: issue, move_date: '2024-03-03', item_id: $P.books.item, location_id: $P.books.location, quantity: 1, cost_center_id: $P.books.costCenter}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'an issue from P owner stock; more than is on hand is 400 (short by), unless the books allow stock below zero'}
+  - {id: R157, method: GET, path: /api/books/stock-on-hand, rule: authenticated, expect: *A200, note: 'each inventory account against its ledger balance; a difference is shown, never hidden'}
   - {id: R158, method: GET, path: /api/books/jobs, rule: authenticated, expect: *A200}
   - {id: R159, method: POST, path: /api/books/jobs, rule: authenticated, body: {job_number: 'M-{role}', opened_on: '2024-03-01'}, expect: *A201, note: '409 for a job number the organisation has'}
   # Fixed assets (migrate-210, V2 Phase 3e): depreciation journals, the tax book beside them, usage, maintenance, disposal.
@@ -707,6 +729,9 @@ permissions:
   - {id: R210, method: GET, path: '/api/books/benchmarks?facility_id={facilityId}&from=2024-01-01&to=2024-12-31', params: {facilityId: $P.books.facility}, primary: query.facilityId, rule: 'org owner, admin or accountant', expect: *OW200, not_found: 'Facility not found', note: 'beside DOE ITAC plants of its industry from FY2015'}
   - {id: R211, method: GET, path: '/api/books/checks?from=2024-01-01&to=2024-12-31', rule: authenticated, expect: *A200, note: 'each finding says the check, what happened, why and how to fix it'}
   - {id: R213, method: GET, path: '/api/books/exports/facility-inventory?from=2024-01-01&to=2024-12-31', rule: authenticated, expect: *A200}
+  - {id: R215, method: GET, path: /api/books/opening, rule: authenticated, expect: *A200, note: 'null until an opening is brought in; then the books at the cut-over set beside it'}
+  - {id: R216, method: POST, path: /api/books/opening/check, rule: authenticated, body: {as_of: '2023-12-31', source_system: other, trial_balance: [{name: 'Matrix {role}', debit: '1.00'}]}, expect: *A200, note: 'the tie report only: this row maps to no account and does not balance, so it does not tie'}
+  - {id: R217, method: POST, path: /api/books/opening, rule: authenticated, body: {as_of: '2023-12-31', source_system: other, trial_balance: [{name: 'Matrix {role}', debit: '1.00'}]}, expect: {anon: 401, nonmem: 422, viewer: 422, editor: 422, adminm: 422, owner: 422, padmin: 422}, note: 'refused with its report (unmapped, unbalanced); nothing posts'}
   # Ready for a customer (migrate-216, V2 Phase 8): opening balances (D17), readiness, the year-end set, onboarding; people, export and delete.
   - {id: R218, method: GET, path: '/api/books/readiness?from=2024-01-01&to=2024-12-31', rule: authenticated, expect: *A200, note: 'RIGOUR.md 4: each field with its verdict, the capabilities, the data-gap report'}
   - {id: R219, method: GET, path: '/api/books/year-end?fiscal_year=2024&format=json', rule: authenticated, expect: *A200, note: 'the AICPA Audit Data Standard files and their control totals; without format=json, a ZIP'}
@@ -737,6 +762,9 @@ permissions:
   - {id: R226, method: DELETE, path: /api/orgs/current, rule: authenticated, body: {confirm_name: 'Not the name {role}', acknowledge_retention: true}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 400, padmin: 400}, note: 'the owner only, with the organisation name typed back; a wrong name deletes nothing'}
   # The books' controls (migrate-217, V2 Phase 9a): the history the database keeps.
   - {id: R227, method: GET, path: '/api/books/events?limit=5', rule: authenticated, expect: *A200, note: 'every caller reads their own organisation history; another organisation never appears (row-level security)'}
+  - {id: R228, method: GET, path: '/api/books/year-close?fiscal_year=2024', rule: authenticated, expect: *A200, note: 'the preview: blockers, warnings, and the closing entry by currency'}
+  - {id: R229, method: POST, path: /api/books/year-close, rule: 'org owner or admin', body: {fiscal_year: 1991}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 400, padmin: 400}, note: '1991 has no periods, so the close is refused; an accountant is 403 (F54)'}
+  - {id: R230, method: POST, path: /api/books/year-close/reopen, rule: owner, body: {fiscal_year: 1991, reason: 'correct a late bill'}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 400, padmin: 400}, note: 'the owner only; 1991 is not closed, so the reopen is refused'}
   - {id: R81, method: GET, path: /api/orgs, rule: authenticated, expect: *A200, note: 'the caller own organisations and the current one'}
   - {id: R82, method: PUT, path: /api/orgs/current/settings, rule: authenticated, body: {currency: USD}, expect: *A200, note: 'each caller owns their own organisation, the current one until they switch; a member who is not owner or admin gets 403'}
   - {id: R83, method: GET, path: /api/orgs/current/settings, rule: authenticated, expect: *A200, note: 'read under row-level security (withOrg)'}
