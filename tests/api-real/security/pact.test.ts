@@ -66,6 +66,7 @@ describe('what a partner may read', () => {
     const [t1, t2, t3] = [await tokenOf(one), await tokenOf(two), await tokenOf(other)];
     const got = expectStatus(await pactCall('GET', '/3/footprints', t1), 200, 'list').json.data;
     expect(got.map((d: any) => [d.id, d.pcf.pcfExcludingBiogenicUptake])).toEqual([[shared.footprintId, '3.5']]);
+    for (const [status, n] of [['Active', 1], ['Deprecated', 0], ['NoSuchStatus', 0]]) expect(expectStatus(await pactCall('GET', `/3/footprints?status=${status}`, t1), 200, 'status').json.data).toHaveLength(n as number);
     for (const t of [t2, t3]) {
       expect(expectStatus(await pactCall('GET', '/3/footprints', t), 200, 'list').json).toEqual({ data: [] });
       const no = await pactCall('GET', `/3/footprints/${shared.footprintId}`, t);

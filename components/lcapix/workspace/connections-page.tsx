@@ -147,8 +147,8 @@ function Share({ products, clients, onClose, onDone }: { products: Array<{ id: s
 }
 
 const CATENA_BOXES: Record<string, string> = {
-  bpnl: 'Your Catena-X business partner number', sectorRule: 'Product or sector rules you followed', wasteIncineration: 'Burning waste is counted by', massBalancing: 'Mass balancing credits are used', validUntil: 'Footprint is valid until',
-  region: 'Part of the world it is made in', carbonCapture: 'Captured and stored carbon is counted',
+  bpnl: 'Business partner number', sectorRule: 'Rules by name', wasteIncineration: 'Burning waste', massBalancing: 'Mass balancing', validUntil: 'Valid until',
+  region: 'Region', carbonCapture: 'Captured carbon',
 }
 
 function Catena({ id, product, onClose }: { id: number; product: string; onClose: () => void }) {

@@ -94,8 +94,7 @@ function Receipt({ read, company }: { read: Read; company: string }) {
       <SavedLine>Sent to {company}</SavedLine>
       {read.figures.map((f, i) => <div key={i}><strong>{figure(f.value)} kg CO2e</strong> {per(f.amount, f.unit)}{read.lines ? null : <span style={{ color: 'var(--ds-text-3)', fontSize: 12 }}> ({f.name})</span>}</div>)}
       {read.lines ? <KeyValue rows={[...read.lines.map((l) => [l.label, `${figure(l.kg)} kg CO2e`] as [string, string]), ['Total', `${figure(read.total!)} kg CO2e, for ${figure(read.units!)} made`]]} /> : null}
-      {read.questions.map((q) => <Callout key={q}>{q}</Callout>)}
-      {!read.figures.length ? <p style={{ margin: 0 }}>We could not read a figure from the file. {company} has it and will read it.</p> : null}
+      {!read.figures.length ? <p style={{ margin: 0 }}>We could not read one clear figure from the file, so {company} will open it and read it.</p> : null}
     </section>
   )
 }
@@ -158,7 +157,7 @@ function Calculator({ token, asked, post, onSent }: { token: string; asked: Aske
     { q: 'What materials went into them?', ready: materials.every((m) => (!m.id && !m.kg.trim()) || (!!m.id && !!m.kg.trim())), body: (
       <div style={{ display: 'grid', gap: 12 }}>
         {materials.map((m, i) => (
-          <div key={i} role="group" aria-label={`Material ${i + 1}`} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)', gap: 12 }}>
+          <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)', gap: 12 }}>
             <ChooseBox label={`Material ${i + 1}`} none="Choose a material" value={m.id} onChange={(v) => setMaterials((x) => x.map((y, j) => (j === i ? { ...y, id: v } : y)))} options={MATERIALS.map((x) => [x.id, x.label] as const)} />
             <TextBox label={`Kilograms of material ${i + 1}`} value={m.kg} onChange={(v) => setMaterials((x) => x.map((y, j) => (j === i ? { ...y, kg: v } : y)))} max={30} />
           </div>

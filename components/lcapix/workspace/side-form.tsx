@@ -25,30 +25,31 @@ export function SideCard({ title, onClose, children }: { title: string; onClose:
 }
 
 /** One box of a form with its name above it. Enter never saves. */
-export function Box({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+export function Box({ label, hint, children }: { label: string; hint?: ReactNode; children: (ids: { id: string; 'aria-describedby'?: string }) => ReactNode }) {
+  const id = useId(), said = hint ? `${id}-hint` : undefined
   return (
-    <label style={{ display: 'grid', gap: 4, fontSize: 13, minWidth: 0 }}>
-      <span style={{ color: 'var(--ds-text-2)' }}>{label}</span>
-      {children}
-      {hint ? <span style={{ fontSize: 12, color: 'var(--ds-text-3)' }}>{hint}</span> : null}
-    </label>
+    <div style={{ display: 'grid', gap: 4, fontSize: 13, minWidth: 0 }}>
+      <label htmlFor={id} style={{ color: 'var(--ds-text-2)' }}>{label}</label>
+      {children({ id, 'aria-describedby': said })}
+      {hint ? <span id={said} style={{ fontSize: 12, color: 'var(--ds-text-3)' }}>{hint}</span> : null}
+    </div>
   )
 }
 export const noEnter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') e.preventDefault() }
 export function TextBox({ label, hint, value, onChange, type = 'text', placeholder, max = 500, auto = 'off' }: { label: string; hint?: ReactNode; value: string; onChange: (v: string) => void; type?: string; placeholder?: string; max?: number; auto?: string }) {
   return (
     <Box label={label} hint={hint}>
-      <input className="ds-input" style={{ width: '100%', minWidth: 0 }} type={type} value={value} maxLength={type === 'date' ? undefined : max} placeholder={placeholder} autoComplete={auto} onChange={(e) => onChange(e.target.value)} onKeyDown={noEnter} />
+      {(ids) => <input {...ids} className="ds-input" style={{ width: '100%', minWidth: 0 }} type={type} value={value} maxLength={type === 'date' ? undefined : max} placeholder={placeholder} autoComplete={auto} onChange={(e) => onChange(e.target.value)} onKeyDown={noEnter} />}
     </Box>
   )
 }
 export function ChooseBox({ label, hint, value, onChange, options, none }: { label: string; hint?: ReactNode; value: string; onChange: (v: string) => void; options: ReadonlyArray<readonly [string, string]>; none?: string }) {
   return (
     <Box label={label} hint={hint}>
-      <select className="ds-input" style={{ width: '100%', minWidth: 0 }} value={value} onChange={(e) => onChange(e.target.value)}>
+      {(ids) => <select {...ids} className="ds-input" style={{ width: '100%', minWidth: 0 }} value={value} onChange={(e) => onChange(e.target.value)}>
         {none ? <option value="">{none}</option> : null}
         {options.map(([v, words]) => <option key={v} value={v}>{words}</option>)}
-      </select>
+      </select>}
     </Box>
   )
 }
@@ -58,11 +59,11 @@ export function CopyLine({ label, value, verb }: { label: string; value: string;
   const [done, setDone] = useState(false)
   return (
     <Box label={label}>
-      <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <input className="ds-input" style={{ flex: '1 1 200px', minWidth: 0 }} readOnly value={value} onFocus={(e) => e.currentTarget.select()} />
+      {(ids) => <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <input {...ids} className="ds-input" style={{ flex: '1 1 200px', minWidth: 0 }} readOnly value={value} onFocus={(e) => e.currentTarget.select()} />
         <Button size="small" onClick={(e) => { e.preventDefault(); navigator.clipboard?.writeText(value).then(() => setDone(true)).catch(() => setDone(false)) }}>{verb}</Button>
         {done ? <span role="status" style={{ fontSize: 12 }}>Copied</span> : null}
-      </span>
+      </span>}
     </Box>
   )
 }

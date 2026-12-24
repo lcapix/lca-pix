@@ -13,7 +13,7 @@ import { BooksError } from '@/lib/ledger/books'
 import { withOrg } from '@/lib/org'
 import { transaction } from '@/lib/db-helpers'
 import { convertQuantity } from '@/lib/units'
-import { isPiece } from '@/lib/model/engine'
+import { currentFirst, isPiece } from '@/lib/model/engine'
 import { companyFull, companyMaxBytes, sizeWords } from '@/lib/uploads/limits'
 import { companyUsedBytes, UploadRefused } from '@/lib/uploads/room'
 import { boughtItems } from '@/lib/workspace/products'
@@ -48,7 +48,7 @@ export async function askableItems(conn: Conn, orgId: number) {
   const { ws } = await loadWorkspace(conn, orgId)
   const bought = boughtItems(ws).map((i) => ({ id: i.id, name: i.name, products: i.products, factor: i.factor, price: i.price }))
   const seen = new Set(bought.map((i) => i.id))
-  const library = Object.values(ws.library).filter((i) => !seen.has(i.id) && i.category !== 'made' && i.category !== 'labour')
+  const library = Object.values(ws.library).filter((i) => !seen.has(i.id) && i.category !== 'made' && i.category !== 'labour' && i.category !== 'charge').map((i) => currentFirst(i, new Date().toISOString().slice(0, 10)))
     .map((i) => ({ id: i.id, name: i.name, products: [] as string[], factor: i.factors[0] ?? null, price: i.prices[0] ?? null }))
   return [...bought, ...library].map((i) => ({
     id: i.id, name: i.name, products: i.products, unit: i.factor?.perUnit ?? i.price?.perUnit ?? null,

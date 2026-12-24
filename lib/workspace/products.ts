@@ -9,7 +9,7 @@
 import { clip } from '@/lib/text/clip'
 import Decimal from 'decimal.js'
 import { countsAs } from '@/lib/workspace/shares'
-import { applyChanges, checkModel, evaluate, explode, factorOf, inForce, isPack, isPiece, isStepTimeBasis, ModelError, modelOf } from '@/lib/model/engine'
+import { applyChanges, checkModel, currentFirst, evaluate, explode, factorOf, inForce, isPack, isPiece, isStepTimeBasis, ModelError, modelOf } from '@/lib/model/engine'
 import type { Change, DatedValue, FactorValue, Input, InputResult, Item, Model, Operation, ProductResult, Recipe, Source } from '@/lib/model/types'
 import { IMPACT_CODES, type ImpactCode } from '@/lib/model/impacts'
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
@@ -337,7 +337,8 @@ export function boughtItems(ws: Workspace) {
   const out = new Map<string, { id: string; name: string; category: string; products: string[]; price: DatedValue | null; factor: FactorValue | null; densityKgPerL: string | null; densitySource: string | null; weightKg: string | null; weightSource: string | null }>()
   for (const p of ws.products) {
     const m = latestModel(p)
-    for (const it of Object.values(m.items)) {
+    for (const held of Object.values(m.items)) {
+      const it = currentFirst(held, today())
       if (ws.library[it.id] || it.category === 'made' || it.category === 'labour' || it.id.startsWith('wc-') || !consumes(p, it.id)) continue
       const row = out.get(it.id) ?? { id: it.id, name: it.name, category: it.category, products: [], price: it.prices[0] ?? null, factor: it.factors[0] ?? null, densityKgPerL: it.densityKgPerL ?? null, densitySource: it.densitySource?.label ?? null, weightKg: it.weightKg ?? null, weightSource: it.weightSource?.label ?? null }
       if (!row.products.includes(p.name)) row.products.push(p.name)

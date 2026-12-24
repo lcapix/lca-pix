@@ -202,7 +202,7 @@ export function filtersFrom(get: (name: string) => unknown[]): Filters {
   }
   for (const k of [...TIMES, 'status'] as const) { const v = String(get(k)[0] ?? '').trim(); if (v) out[k] = v }
   for (const k of TIMES) if (out[k]) time(out[k]!, k)
-  if (out.status && !['Active', 'Deprecated'].includes(out.status)) throw new PactError(400, 'BadRequest', 'status is Active or Deprecated.')
+  // A status no footprint has matches none (an empty list, as WBCSD's conformance test 37 asks), like any other filter.
   return out
 }
 

@@ -178,6 +178,7 @@ function Reply({ reply: x, request: r, live, onDone }: { reply: any; request: an
         <strong>{name}</strong><span>{x.decision === 'accepted' ? 'Accepted' : x.decision === 'declined' ? 'Declined' : 'Waiting for you'}, {dayWords(x.at)}</span>
       </div>
       {x.file ? <div><button type="button" className="ds-link" style={{ overflowWrap: 'anywhere', textAlign: 'left' }} onClick={() => ws.download(`/suppliers/answers/${x.id}/file`, x.file).catch((e) => setError(e.message))}>Save {x.file}</button></div> : null}
+      {x.validTo && x.validTo < new Date().toISOString().slice(0, 10) ? <Callout>This stopped being valid on {dayWords(x.validTo)}. Ask the supplier if there is a newer one.</Callout> : null}
       {x.questions.map((q: string) => <Callout key={q}>{q}</Callout>)}
       {x.decided ? <div><strong>{figure(x.decided.value)} kg CO2e</strong> {per(x.decided.amount, x.decided.unit)}</div> : null}
       {!x.decision && (x.figures.length || open) ? (
