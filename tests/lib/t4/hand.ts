@@ -135,3 +135,14 @@ export const TWO_SITES = {
   // On one grid by mistake: 200,000 x 0.41546657052439 = 83,093.314
   oneGridByMistake: '83093.314',
 }
+
+/** The three made-up logs in tests/fixtures/t4, as Records should count them. */
+export const LOGS = {
+  // 10 lb of R-410A = 4.5359237 kg x 2,255.5 = 10,230.77590535; 6 - 2 = 4 lb of HFC-134a = 1.81436948 kg x 1,530 = 2,775.9853044.
+  // The row with no gas is refused, the total row is not a visit.
+  refrigerant: { kg: '13006.76120975', counted: 2, refused: 1 },
+  // FREIGHT's two loads (40,000 lb = 20 short tons): 562.5522 in, 508.3128 out. A drone is not a mode EPA gives: refused.
+  freight: { in: '562.5522', out: '508.3128', counted: 2, refused: 1 },
+  // TRIPS's flight, twice, and the car: 260.271 + 298.6062
+  travel: { kg: '558.8772', counted: 2, refused: 0 },
+}
