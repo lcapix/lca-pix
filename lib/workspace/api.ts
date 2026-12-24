@@ -57,6 +57,8 @@ export interface BooksHooks {
   confirmName(id: number, body: any): Promise<{ itemId: number; bills: number }>
   /** Stage 6: the calendar year's carbon by scope and activity, each part with the bills and file rows behind it. */
   trace(year: number): Promise<YearTrace>
+  /** V2 sprint, R9: a product's scenarios, parameters, after use and co-products: read (no action), or one change. */
+  modelling?(productId: string, action: string | null, body: any, asOf: string): Promise<unknown>
   /** Stage 5: a cut typed in plain units (kWh, kW-months, MMBtu, an in-service date), kept as V2's initiative rows. */
   cut(body: any): Promise<number>
   /** Stage 5: the day a cut starts saving (every planned saving of it), or none. */
@@ -414,6 +416,10 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     }
     if (b && c === 'save' && POST) { saveProductDraft(ws, productById(ws, b), body.note); return ok(productDetail(ws, b, asOf), true) }
     if (b && c === 'discard' && POST) { discardDraft(productById(ws, b)); return ok(productDetail(ws, b, asOf), true) }
+    if (b && c === 'modelling' && (GET || POST)) {
+      if (!ctx.books?.modelling) return fail(400, 'this is worked out in the books (the HTTP route or a journey on the database)')
+      return ok(await ctx.books.modelling(b, POST ? String(body?.action ?? '') : null, body ?? {}, asOf), POST)
+    }
     if (b && c === 'made-at' && POST) { setMadeAt(ws, productById(ws, b), body.placeId == null || body.placeId === '' ? null : String(body.placeId)); return ok(productDetail(ws, b, asOf), true) }
     if (b && c === 'positions' && POST) {
       const p = productById(ws, b)

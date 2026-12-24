@@ -83,6 +83,11 @@ Ten that must be refused, in words: empty; `length*`; `(length+width`; `length*w
 `width-length` (below zero); `length width` (no sign between); `tan(3)` (no such function); `length; width`;
 `sqrt(0-4)`.
 
+Added on 2026-12-24, after the parser was written and before the unit check was: with length and width in m, thick in mm
+and density in kg/m2/mm, `length*width*thick*density` comes out in kg, so on a kg line it stands (16.956) and on a kWh
+line it is refused. `length+thick` is refused (m and mm). A plain number says nothing about units, so `coats*0.12` is
+never refused for one. A loop cannot be written: a parameter is a number, so `scrap*2` typed as a value is refused.
+
 One change moves only what uses it: scrap from 0.08 to 0.10 moves formula 4 to 16.956 x 1.10 = **18.6516**. A line of
 `coats*0.12` stays 0.24 and a line typed as 0.8 stays 0.8.
 

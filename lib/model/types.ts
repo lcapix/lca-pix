@@ -96,7 +96,14 @@ export interface Input {
    * typed: the part's kg per base quantity x the km / 1000, in tonne-km (t*km), as the USLCI truck datasets count it.
    */
   leg?: { carries: string; distanceKm: string }
+  /** R9c: the formula, per one made, its quantity was worked from, in the product's parameters. Absent: typed or read. */
+  formula?: string
 }
+
+/** R9e: one thing a step makes, with the figures it can be split by. */
+export interface StepOutput { label: string; massKg?: string | null; energyMj?: string | null; valueUsd?: string | null }
+/** R9e: what a step makes when it makes more than the product (its own output first), what it is split by and why. */
+export interface CoProducts { basis: 'mass' | 'energy' | 'value'; reason: string; outputs: StepOutput[] }
 
 export interface Operation {
   id: string
@@ -111,6 +118,8 @@ export interface Operation {
   /** What the operation passes on (shown, not computed). */
   outputs?: string
   remark?: string
+  /** R9e: this step also makes something else. */
+  coProducts?: CoProducts
   inputs: Input[]
 }
 
@@ -205,6 +214,10 @@ export type Change =
   | { kind: 'item.weight'; itemId: string; weightKg: string; source: Source; note: string }
   /** R2: the place on the map a product version is made at (null: not said). Saved at once, never kept in an open draft. */
   | { kind: 'recipe.madeAt'; recipeId: string; placeId: string | null; note: string }
+  /** R9c: a line's amount by a formula, with the amount it gives. Saved at once, never kept in an open draft. */
+  | { kind: 'input.formula'; inputId: string; formula: string; quantity: string; note: string }
+  /** R9e: what else a step makes and how it is split (null: nothing else). Saved at once, never kept in an open draft. */
+  | { kind: 'operation.coProducts'; operationId: string; coProducts: CoProducts | null; note: string }
 
 export interface InputResult {
   inputId: string
@@ -240,6 +253,8 @@ export interface InputResult {
     /** R5a: a setup's time priced at this hourly rate: the setup driver and its hours per one made, unrounded. */
     setup?: { driverId: string; label: string; hoursPerOne: string }
   }
+  /** R9e: the part of the burden up to this step that something else it makes carries (below zero). */
+  coProduct?: { share: string; basis: CoProducts['basis'] }
   /** R6.14 item 3: a waste its place's steps make (a manifest's stream, lib/plant/waste.ts): its carbon, at $0 on the step. */
   waste?: true
   /** R4: where its quantity comes from: the recipe line's source, or, for a line a place gave, the place driver's. */
@@ -264,6 +279,8 @@ export interface OperationResult {
   place?: { id: string; name: string; kind: Place['kind']; path: string[] }
   /** R2: the step's time per one made, in hours, when it is stated. */
   hours?: string | null
+  /** R9e: this step also makes something else; the part of the kilograms so far that stays in the product, when known. */
+  coProducts?: { massKept: string | null }
   cost: string
   kg: string
   inputs: InputResult[]

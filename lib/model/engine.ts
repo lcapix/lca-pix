@@ -7,6 +7,7 @@
  */
 import Decimal from 'decimal.js'
 import { convertQuantity, unitFamily } from '@/lib/units'
+import { fractions, massKept, sharesShown, splitProblem } from './coproducts'
 import { IMPACT_CODES, type ImpactCode } from './impacts'
 import type {
   Change,
@@ -177,6 +178,15 @@ export function applyChanges(model: Model, changes: Change[]): Model {
       const was = op.inputs[i].source
       const source = was?.kind === 'typed' ? was : { label: was?.label ? `entered in the editor, replacing ${was.label}` : 'entered in the editor', kind: 'typed' as const }
       op.inputs[i] = { ...op.inputs[i], quantity: c.quantity, source }
+      // R9c: a typed amount takes a formula's place.
+      delete op.inputs[i].formula
+    } else if (c.kind === 'input.formula') {
+      const { op, i } = findInput(c.inputId)
+      op.inputs[i] = { ...op.inputs[i], quantity: c.quantity, formula: c.formula, source: { label: `worked out: ${c.formula}`.slice(0, 255), kind: 'typed' } }
+    } else if (c.kind === 'operation.coProducts') {
+      const op = findOp(c.operationId)
+      if (c.coProducts) op.coProducts = structuredClone(c.coProducts)
+      else delete op.coProducts
     } else if (c.kind === 'input.move') {
       const { op, i } = findInput(c.inputId)
       const [moved] = op.inputs.splice(i, 1)
@@ -600,6 +610,9 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
   const questions = new Set<string>()
   const notCounted: InputResult[] = []
 
+  // R9e: what the product carries so far, unrounded: a step that also makes something else shares all of it.
+  let soFar = { cost: ZERO, kg: ZERO }
+
   const operations: OperationResult[] = [...recipe.operations]
     .sort((a, b) => a.seq - b.seq)
     .map((op) => {
@@ -666,8 +679,33 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
           }
         }
       }
+      soFar = { cost: soFar.cost.plus(cost), kg: soFar.kg.plus(kg) }
+      if (op.coProducts) {
+        const problem = splitProblem(op.coProducts)
+        if (problem) throw new ModelError(`${op.name} also makes something else: ${problem}`)
+        const parts = fractions(op.coProducts), shown = sharesShown(op.coProducts)
+        const all = soFar
+        op.coProducts.outputs.forEach((o, n) => {
+          if (n === 0) return
+          const off = { cost: all.cost.times(parts[n].toFixed()).negated(), kg: all.kg.times(parts[n].toFixed()).negated() }
+          cost = cost.plus(off.cost)
+          kg = kg.plus(off.kg)
+          soFar = { cost: soFar.cost.plus(off.cost), kg: soFar.kg.plus(off.kg) }
+          const sayCost = `$${fmt(all.cost, 4)} so far x ${shown[n]}% = $${fmt(off.cost.negated(), 4)}`, sayKg = `${fmt(all.kg, 4)} kg so far x ${shown[n]}% = ${fmt(off.kg.negated(), 4)} kg`
+          inputs.push({
+            inputId: `${op.id}@co${n}`, itemId: '', label: `Carried by ${o.label}`, kind: 'rate', operationId: op.id, quantity: null, unit: '', cost: fmt(off.cost), kg: fmt(off.kg), massKg: null,
+            price: null, factor: null, notCounted: [], questions: [], coProduct: { share: shown[n], basis: op.coProducts!.basis },
+            math: { cost: sayCost, kg: sayKg }, trace: `${o.label} carries ${shown[n]}% by ${op.coProducts!.basis}: ${sayCost}; ${sayKg}`,
+          })
+        })
+        const kept = new D(parts[0].toFixed())
+        for (const rule of RULE_ORDER) kgByRule[rule] = kgByRule[rule].times(kept)
+        for (const k of IMPACT_CODES) impacts[k] = impacts[k].times(kept)
+        for (const k of Object.keys(costByCategory)) costByCategory[k] = costByCategory[k].times(kept)
+      }
       return {
         operationId: op.id, seq: op.seq, name: op.name, group: op.group,
+        ...(op.coProducts ? { coProducts: { massKept: massKept(op.coProducts) } } : {}),
         ...(place ? { place: { id: place.id, name: place.name, kind: place.kind, path: place.path } } : {}),
         ...(hours !== undefined ? { hours: hours == null ? null : fmt(hours.div(base), 8) } : {}),
         cost: fmt(cost), kg: fmt(kg), inputs,
