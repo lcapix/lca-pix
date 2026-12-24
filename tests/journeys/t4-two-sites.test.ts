@@ -32,7 +32,7 @@ beforeAll(async () => {
 
 describe('two sites, by Records', () => {
   it('a bill log asks which site it is for, and goes there', async () => {
-    const n = await file(log('north.csv', months.map(() => 10000))), s = await file(log('south.csv', [...Array(11).fill(6500), 8500]))
+    const n = await file(log('north-plant-electricity-bills-2024-as-exported.csv', months.map(() => 10000))), s = await file(log('south.csv', [...Array(11).fill(6500), 8500]))
     const meter = { meter: { service_kind: 'electricity', unit: 'kWh' }, vendorUnnamed: true }
     const asked = await call(co, 'POST', `/files/${n}/post`, meter)
     expect([asked.status, (asked.json as any).error]).toEqual([400, 'say which site the file is for'])
@@ -46,7 +46,9 @@ describe('two sites, by Records', () => {
   it('each site at its own grid, and the two are the company', async () => {
     const of = async (site?: number) => { const out = ok(await request(co, { method: 'GET', path: ['site'], query: { year: '2024', ...(site ? { site: String(site) } : {}) } } as any)); return out }
     // The screen's figures, to a tenth of a kg: 49,855.988, 21,520.345 and 71,376.334 by hand.
-    expect([await of(north), await of(south), await of()].map((x) => x.emissions.scope2LocationKg)).toEqual(['49856.0', '21520.3', '71376.3'])
+    const all12 = await of(), cover = (all12.check.findings as any[]).filter((f) => f.check === 'days').map((f) => f.short).sort()
+    expect(cover).toEqual(['electricity bills at North cover 2024', 'electricity bills at South cover 2024'])
+    expect([await of(north), await of(south), all12].map((x) => x.emissions.scope2LocationKg)).toEqual(['49856.0', '21520.3', '71376.3'])
     // To the gram, from what was posted: twelve postings each rounded, so within 0.01 kg of the hand answer.
     const { facilityInventory } = await import('@/lib/carbon/emissions'), { connect } = await import('../db/support/db')
     const conn = await connect()

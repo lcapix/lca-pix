@@ -160,7 +160,7 @@ function Builds({ b }: { b: any }) {
 
 export default function SitePage() {
   // T4, C3: one site when the top bar picks one, else the whole company.
-  const { site: picked } = useSitePick()
+  const { site: picked, sites } = useSitePick()
   const { data, error } = useWs<any>(picked ? `/site?site=${picked.id}` : '/site')
   if (!data) return <Pad><Problem error={error} /></Pad>
   // No bills: with the year's profit and loss, the ledger leads and the bills wait below it; with neither, the empty state.
@@ -178,7 +178,7 @@ export default function SitePage() {
   if (data.empty) return <><Question q={data.question}><span>{data.empty}</span></Question><Pad><Link className="ds-link" href="/w/records">Go to Records</Link></Pad></>
   const e = data.emissions, u = data.perUnit, st = e.status, d = data.demand
   // The header drops any part with no value (SITE-9): no "% of sales" with no sales, no empty products clause.
-  const plant = [data.plant.id, data.plant.fiscalYear.value ? String(data.plant.fiscalYear.value) : null, data.plant.products.value ? String(data.plant.products.value) : null].filter(Boolean).join(', ')
+  const plant = [sites.length > 1 && !picked ? `All ${sites.length} sites` : data.plant.id, data.plant.fiscalYear.value ? String(data.plant.fiscalYear.value) : null, data.plant.products.value ? String(data.plant.products.value) : null].filter(Boolean).join(', ')
   const leftOut = [!st.scope1.counted ? 'scope 1' : null, !st.scope2Location.counted ? 'scope 2' : null].filter(Boolean)
   const held = data.check?.findings.find((f: any) => f.verdict === 'fails' && f.withholds?.includes('energy')) ?? null
   return (

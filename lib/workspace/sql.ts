@@ -1986,7 +1986,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
           try {
             if (ledger) await openFiscalYear(conn as any, orgId, await fiscalYearOf(conn as any, orgId, new Date(`${x.bill_date}T12:00:00Z`)))
             const id = await enterUtilityBill(conn as any, orgId, userId, {
-              vendor_id: vid, meter_id: meterId, bill_number: String(x.bill_number ?? `${file.name} ${l.ref}`).slice(0, 60), bill_date: x.bill_date,
+              vendor_id: vid, meter_id: meterId, bill_number: String(x.bill_number ?? `${file.name} ${l.ref}`.slice(-60)).slice(0, 60), bill_date: x.bill_date,
               ...(x.period_start && x.period_end ? { service_start: x.period_start, service_end: x.period_end } : {}),
               ...(x.estimated ? { estimated_read: x.estimated === 'yes' } : {}),
               document_id: known.documentId, memo: `${file.name}, ${l.ref}`.slice(0, 500), lines,

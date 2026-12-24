@@ -237,7 +237,7 @@ function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissio
   // The days of the year the bills' service periods cover, meter by meter: the check service's count (CHK-1), the same
   // Readiness and the ledger checks give.
   for (const d of check.days) {
-    const what = `${d.service[0].toUpperCase()}${d.service.slice(1)} bills, day by day`
+    const what = `${d.service[0].toUpperCase()}${d.service.slice(1)} bills${d.site ? ` at ${d.site}` : ''}, day by day`
     if (d.covered === d.of && !d.undated) out.push({ what, status: 'yes', from: `service periods cover every day of ${year}` })
     else if (d.covered > 0) out.push({ what, status: 'partial', from: `service periods cover ${d.covered} of ${d.of} days of ${year}`, blocks: `${d.gaps.length ? `none for ${d.gaps.slice(0, 3).join(', ')}${d.gaps.length > 3 ? ` and ${d.gaps.length - 3} more gaps` : ''}` : ''}${d.undated ? `${d.gaps.length ? '; ' : ''}${plural(d.undated, 'bill')} with no service period` : ''}: those days are missing from the month-by-month view` })
     else out.push({ what, status: 'missing', blocks: `${d.undated ? `${plural(d.undated, 'bill')} with no service period: ` : ''}no month-by-month view or forecast backtest` })

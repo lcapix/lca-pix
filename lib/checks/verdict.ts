@@ -283,6 +283,8 @@ export interface SiteBill {
   id: number; number: string; meter: number; service: string; billDate: string; start: string | null; end: string | null; quantity: string | null; unit: string | null; total: string
   /** The meter's convention, read over all its bills (lib/activity/split.ts): end day excluded when they share it. */
   endExclusive?: boolean
+  /** The meter's site, by name, only when several sites are read together (T4, C3). */
+  site?: string
 }
 export interface SiteFacts { name: string; region: string | null; year: number | null; bills: SiteBill[] }
 
@@ -309,6 +311,7 @@ function meterShares(dated: SiteBill[]): boolean {
 export const periodLabel = (from: string, to: string) => (from.endsWith('-01-01') && to === `${from.slice(0, 4)}-12-31` ? from.slice(0, 4) : `${from} to ${to}`)
 
 export interface PeriodDays {
+  site?: string
   meter: number; service: string; covered: number; of: number; gaps: string[]; bills: number; undated: number
   /** Each gap as dates, and the two bills it falls between (null at the period's start or end). */
   gapRanges: Array<{ from: string; to: string; after: SiteBill | null; before: SiteBill | null }>
@@ -327,6 +330,8 @@ export function periodFindings(bills: SiteBill[], from: string, to: string, labe
   for (const m of [...new Set(bills.map((b) => b.meter))]) {
     const mine = bills.filter((b) => b.meter === m)
     const service = SERVICE_WORDS[mine[0].service] ?? mine[0].service
+    // T4, C3: with several sites read together, a finding names the site its meter is at.
+    const site = mine[0].site ?? null, at = site ? ` at ${site}` : '', The = site ? `${site}: the` : 'The'
     const dated = mine.filter((b) => b.start && b.end).sort((a, b) => day(a.start!) - day(b.start!) || day(a.end!) - day(b.end!) || a.id - b.id)
     const shares = meterShares(dated)
     const endOf = (b: SiteBill) => day(b.end!) + (shares ? 0 : DAY)
@@ -347,11 +352,11 @@ export function periodFindings(bills: SiteBill[], from: string, to: string, labe
       i = j
     }
     const undated = mine.length - dated.length
-    days.push({ meter: m, service, covered: n, of, gaps, bills: mine.length, undated, gapRanges })
-    if (n === of && !undated) findings.push({ check: 'days', verdict: 'passes', short: `${service} bills cover ${label}`, said: `The ${service} bills cover every day of ${label}.` })
+    days.push({ meter: m, service, ...(site ? { site } : {}), covered: n, of, gaps, bills: mine.length, undated, gapRanges })
+    if (n === of && !undated) findings.push({ check: 'days', verdict: 'passes', short: `${service} bills${at} cover ${label}`, said: `${The} ${service} bills cover every day of ${label}.` })
     else findings.push({
-      check: 'days', verdict: 'warns', short: `${service} bills cover ${n} of ${of} days`, rows: gaps,
-      said: `The ${service} bills' service periods cover ${n} of ${of} days of ${label}${gaps.length ? `: none for ${gaps.slice(0, 3).join(', ')}${gaps.length > 3 ? ` and ${gaps.length - 3} more gaps` : ''}` : ''}${undated ? `; ${plural(undated, 'bill')} with no service period cannot be placed` : ''}.`,
+      check: 'days', verdict: 'warns', short: `${service} bills${at} cover ${n} of ${of} days`, rows: gaps,
+      said: `${The} ${service} bills' service periods cover ${n} of ${of} days of ${label}${gaps.length ? `: none for ${gaps.slice(0, 3).join(', ')}${gaps.length > 3 ? ` and ${gaps.length - 3} more gaps` : ''}` : ''}${undated ? `; ${plural(undated, 'bill')} with no service period cannot be placed` : ''}.`,
     })
     // The same bill twice: one meter, the same service period, the same energy quantity and the same total.
     const twice: string[] = []
