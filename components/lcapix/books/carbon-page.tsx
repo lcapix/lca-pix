@@ -14,6 +14,8 @@ import Decimal from 'decimal.js'
 import { BigValue, Button, Callout, ErrorCard, SavedLine } from '@/components/lcapix/ds'
 import { Why } from '@/components/lcapix/workspace/ws'
 import { booksDate, booksMoney, booksNumber, booksTonnes } from '@/lib/books/format'
+import { RefrigerantSection, TransportSection } from '@/components/lcapix/site/activity-sections'
+import { useSitePick } from '@/components/lcapix/workspace/site-pick'
 import { ActionForm } from './action-form'
 import { BooksFrame } from './books-frame'
 import { BooksSection, Field, FormRow, useBooksYears, withFacilityNames, YearSelect } from './books-shared'
@@ -38,6 +40,7 @@ type Inventory = {
   scope_3: {
     category_1_purchased_goods: { kg_co2e: string; from: string; spend_based: string; share_from_supplier_data: string | null }
     category_5_waste: { kg_co2e: string }
+    activity?: Array<{ kg_co2e: string }>
   }
   by_activity: Array<{ facility_id: number; scope: number; activity: string; quantity: string; unit: string; kg_co2e: string }>
   uncounted: Array<{ what: string; quantity: string | null; unit: string | null; reason: string }>
@@ -79,7 +82,8 @@ export function CarbonPage() {
   const runs = useBooksApi<{ runs: Run[] }>('/api/books/emission-runs')
   const runYears = useMemo(() => (runs.data?.runs ?? []).map((r) => r.period_to.slice(0, 4)), [runs.data])
   const { years, year, setYear } = useBooksYears(runYears)
-  const inv = useBooksApi<{ inventory: Inventory }>(year ? `/api/books/facility-inventory?from=${year}-01-01&to=${year}-12-31` : null)
+  const { site } = useSitePick()
+  const inv = useBooksApi<{ inventory: Inventory }>(year ? `/api/books/facility-inventory?from=${year}-01-01&to=${year}-12-31${site ? `&facility_id=${site.id}` : ''}` : null)
   const factors = useBooksApi<{ factors: Factor[] }>('/api/books/ghg-factors')
   const instruments = useBooksApi<{ instruments: Instrument[] }>('/api/books/scope2-instruments')
   const spend = useBooksApi<{ accounts: SpendAccount[]; source: string }>(year ? `/api/books/spend-map?from=${year}-01-01&to=${year}-12-31` : null)
@@ -143,6 +147,10 @@ export function CarbonPage() {
               <div className="ds-tile-label">Scope 3, waste</div>
               <BigValue value={booksTonnes(i.scope_3.category_5_waste.kg_co2e)} unit="t CO2e" />
             </div>
+            {i.scope_3.activity?.length ? <div className="ds-tile">
+              <div className="ds-tile-label">Scope 3, travel and freight</div>
+              <BigValue value={booksTonnes(i.scope_3.activity.reduce((a, x) => a.plus(x.kg_co2e), new Decimal(0)).toString())} unit="t CO2e" />
+            </div> : null}
           </div>
           {(i.nearest_edition?.length ?? 0) > 0 && <p className="stat-note" data-testid="carbon-nearest-edition">{i.nearest_edition!.join('; ')}.</p>}
           {i.scope_2_market_based.by_facility.length > 0 && <Why id="carbon-market-why" label="How market-based is counted">
@@ -178,6 +186,9 @@ export function CarbonPage() {
           </BooksSection>
         </>
       )}
+
+      <RefrigerantSection year={year} site={site} sites={facilities.data?.facilities ?? []} onChange={() => void inv.reload()} />
+      <TransportSection year={year} site={site} sites={facilities.data?.facilities ?? []} onChange={() => void inv.reload()} />
 
       <BooksSection title="Purchases counted from spend">
         {(() => {

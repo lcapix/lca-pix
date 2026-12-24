@@ -9,6 +9,7 @@
 import { useState } from 'react'
 import { Segmented } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Panel, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { TargetCard } from '@/components/lcapix/workspace/target-card'
 import { oneUnit } from '@/lib/ui/format'
 
 /** A figure as the screen shows it: grouped with commas, to a fixed number of places (traces read like the cells). */
@@ -101,7 +102,7 @@ export default function PlanPage() {
   if (data.empty) return (
     <>
       <Question q={data.question}><span>{data.empty}</span></Question>
-      <Pad><Problem error={error} onClose={() => setError(null)} />{put && <p>{put}</p>}<AddCut onDone={setData} onError={setError} /></Pad>
+      <Pad><Problem error={error} onClose={() => setError(null)} /><TargetCard />{put && <p>{put}</p>}<AddCut onDone={setData} onError={setError} /></Pad>
     </>
   )
   const choice = by === 'money' ? data.byMoney : by === 'carbon' ? data.byCarbon : data.byNpv
@@ -122,6 +123,7 @@ export default function PlanPage() {
       </Question>
       <Pad>
         <Problem error={error} onClose={() => setError(null)} />
+        <TargetCard />
         {put && <p data-testid="plan-put">{put}</p>}
         {waiting}
         <div className="ds-card ds-card-pad" style={{ marginBottom: 16 }}>

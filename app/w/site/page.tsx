@@ -10,6 +10,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { Button, KeyValue } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Problem, Question, Section, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { useSitePick } from '@/components/lcapix/workspace/site-pick'
 import { SiteLedger } from '@/components/lcapix/site/site-ledger'
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
 
@@ -158,7 +159,9 @@ function Builds({ b }: { b: any }) {
 }
 
 export default function SitePage() {
-  const { data, error } = useWs<any>('/site')
+  // T4, C3: one site when the top bar picks one, else the whole company.
+  const { site: picked } = useSitePick()
+  const { data, error } = useWs<any>(picked ? `/site?site=${picked.id}` : '/site')
   if (!data) return <Pad><Problem error={error} /></Pad>
   // No bills: with the year's profit and loss, the ledger leads and the bills wait below it; with neither, the empty state.
   if (data.empty && data.ledger) return (
@@ -232,17 +235,17 @@ export default function SitePage() {
           </Section>
         )}
         </>)}
-        <Section title="What we have, and what is missing">
+        {data.coverage ? <Section title="What we have, and what is missing">
         {(() => {
           const gaps = data.coverage.filter((c: any) => c.status !== 'yes')
           return <p style={{ fontSize: 13, margin: 0 }} data-testid="site-coverage-head">{data.coverage.length - gaps.length} of {data.coverage.length} in{gaps.length ? `; ${gaps.map((c: any) => `${c.what} ${c.status === 'partial' ? 'in part' : 'missing'}`).join(', ')}` : ''}.</p>
         })()}
         <Why id="site-coverage-why">
         <Table head={['Records', 'Have']} rows={data.coverage.map((c: any) => [c.what, c.status === 'yes' ? 'yes' : c.status === 'partial' ? 'in part' : 'missing'])} />{data.coverage.map((c: any) => <p key={c.what} style={{ margin: '0 0 4px' }}>{c.what}: {[c.from, c.blocks ? `missing: ${c.blocks}` : null].filter(Boolean).join('; ') || (c.status === 'yes' ? 'in' : 'missing')}</p>)}</Why>
-        </Section>
+        </Section> : null}
         {held ? null : (<>
         <Peers peers={data.peers} share={data.cost.shareOfSales} />
-        <Section title="Records against the products">
+        {data.reconciliation ? <Section title="Records against the products">
         {data.reconciliation.by === 'units made' ? (<>
           <p style={{ fontSize: 13, margin: 0 }}>
             The site&apos;s bills for {data.reconciliation.year} {data.reconciliation.tied ? 'reach the products to the cent and the gram.' : 'do not tie to the products: see why.'}
@@ -277,10 +280,10 @@ export default function SitePage() {
           ['Not allocated to any product', <Num key="n" v={data.reconciliation.notAllocated} unit="$" dp={2} />],
         ]} />
         )}
-        </Section>
+        </Section> : <p className="stat-note">The products and the ledger are the whole company's: pick All sites to see them.</p>}
         </>)}
       </div>
-      {held ? null : <div className="v2-col"><WhatIf /></div>}
+      {held || data.site ? null : <div className="v2-col"><WhatIf /></div>}
       </div>
     </>
   )
