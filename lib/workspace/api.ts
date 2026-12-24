@@ -17,6 +17,7 @@ import { forecastAnswer, productionMode } from './forecast'
 import { initiativeOf, planAnswer, setStatus } from './plan'
 import { regionWords } from '@/lib/carbon/grid-regions'
 import { attachDocumentFactor, setDensity, setMadeAt, setWeight, setCitedFactor, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, putFactor, putFactors, boughtItems } from './products'
+import { datasetsOf, isViewMethod, methodView, missingNames, refuseMixed, USUAL, VIEW_METHODS, type MethodValues, type ViewMethod } from './method-view'
 import { offerRecords, recordOf, suggestionItems, suggestionRows, weightCovered } from './suggestions'
 import { factorOfDataset, factorOfMatch, factorUnit, type CatalogueDataset } from '@/lib/factors/materials'
 import type { CatalogueRow, SuggestionRecord, SuggestionStatus } from '@/lib/factors/catalogue'
@@ -48,6 +49,8 @@ export interface BooksHooks {
   /** R1: the USLCI catalogue searched by name; one dataset with every category; the record of material suggestions. */
   catalogue(words: string): Promise<CatalogueRow[]>
   dataset(id: string): Promise<(CatalogueDataset & { note: string | null; type: string }) | null>
+  /** R8: datasets' results in one impact method, by dataset and category. */
+  methodValues(method: string, ids: string[]): Promise<MethodValues>
   suggestionStates(): Promise<Map<string, Map<string, SuggestionStatus>>>
   holdSuggestions(list: SuggestionRecord[]): Promise<void>
   decideSuggestion(s: SuggestionRecord, status: 'used' | 'declined'): Promise<number>
@@ -200,6 +203,12 @@ export function summary(ws: Workspace) {
     // ACT-1: where the books are kept; kept elsewhere, the shell hides the ledger's places.
     books: ws.books ?? 'lcapix',
   }
+}
+
+/** R8: a product's saved result read by one method, with the catalogue's results for the datasets it uses. */
+async function viewOf(ctx: ApiCtx, p: Product, m: ViewMethod, asOf: string) {
+  const res = productAnswer(p, asOf).saved
+  return methodView(res, m, m === USUAL || !ctx.books ? new Map() : await ctx.books.methodValues(m, datasetsOf(res)))
 }
 
 async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
@@ -394,6 +403,21 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       return fail(400, 'from is parts-list, odoo, sap, blank or site')
     }
     if (b && !c && GET) return ok(productDetail(ws, b, asOf))
+    // R8: the saved product read by one impact method (a view: nothing is saved), or, beside another product, both by the
+    // same one; two methods in one comparison are refused. missing=<category> (or missing=all) names what has no factor.
+    if (b && c === 'method' && GET) {
+      const m = q.m || USUAL
+      if (!isViewMethod(m) || (q.withMethod && !isViewMethod(q.withMethod))) return fail(400, `the method is one of ${VIEW_METHODS.join(', ')}`)
+      const mixed = refuseMixed([m, ...(q.withMethod ? [q.withMethod] : [])])
+      if (mixed) return fail(400, mixed)
+      const p = productById(ws, b)
+      if (q.missing) {
+        const names = missingNames(productAnswer(p, asOf).saved, m, q.missing === 'all' ? null : q.missing)
+        return names ? ok({ method: m, names }) : fail(400, `${m} has no category ${q.missing}`)
+      }
+      const other = q.with ? productById(ws, q.with) : null
+      return ok({ methods: VIEW_METHODS, view: await viewOf(ctx, p, m, asOf), ...(other ? { with: { id: other.id, name: other.name, view: await viewOf(ctx, other, m, asOf) } } : {}) })
+    }
     if (b && (c === 'edit' || c === 'save' || c === 'discard') && POST) {
       const p = productById(ws, b)
       if (body.rev != null && Number(body.rev) !== (p.revision ?? 0)) return fail(409, `${p.name} changed since you opened it (another person or tab saved first): reload it and make the change again`)
@@ -499,7 +523,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
 
   // ── Reports ──
   if (a === 'reports') {
-    if (!b && GET) return ok({ question: 'What can I hand to someone else?', reports: reportCatalogue(ws), capacity: ctx.books ? await ctx.books.capacity() : [] })
+    if (!b && GET) return ok({ question: 'What can I hand to someone else?', reports: reportCatalogue(ws), methods: VIEW_METHODS, capacity: ctx.books ? await ctx.books.capacity() : [] })
     // Stage 6: the retailer and CDP pack for the reporting year, every figure traced to its bills and rows.
     if (b === 'pack' && GET) {
       const pack = packAnswer(ws, ctx.books && ws.site.year != null ? await ctx.books.trace(ws.site.year) : null)
@@ -518,7 +542,10 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const stated = { leftOut: q.leftOut, why: q.why }
       const need = reportNeeds(ws, c, stated, asOf)
       if (need) return fail(400, need)
-      const r = productReport(ws, c, asOf, stated)
+      // R8: a report can carry one more method beside its usual figures: its own section, never added to them.
+      const by = q.method || USUAL
+      if (!isViewMethod(by)) return fail(400, `the method is one of ${VIEW_METHODS.join(', ')}`)
+      const r = { ...productReport(ws, c, asOf, stated), alsoBy: by === USUAL ? null : await viewOf(ctx, productById(ws, c), by, asOf) }
       const name = `${c}-v${r.product.version}`
       switch (q.format ?? 'json') {
         case 'html': return download(productReportHtml(r), 'text/html; charset=utf-8', `${name}.html`)

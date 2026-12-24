@@ -223,6 +223,8 @@ export interface InputResult {
   massKg: string | null
   price: DatedValue | null
   factor: FactorValue | null
+  /** R8: its quantity for one of the product in its factor's own unit, unrounded, so another method's factor can be read over it. */
+  factorQuantity?: string
   /** Why cost or carbon is not counted (empty when both are). */
   notCounted: string[]
   /** Questions this input raises for a person (pack, quantity, weight). */

@@ -57,7 +57,7 @@ import type { WorkspaceStore } from './store'
 import type { PlanStatus, Product, ProductVersion, Workspace, WsFile } from './types'
 import { keepOwnName, keepSpelling, waitingNames, confirmName } from '@/lib/items/identities'
 import { pricePurchases, purchaseStatus, withPriceNotes } from '@/lib/items/purchase-prices'
-import { catalogueDataset, decideSuggestion, holdSuggestions, searchCatalogue, suggestionStates } from '@/lib/factors/catalogue'
+import { catalogueDataset, decideSuggestion, holdSuggestions, methodValues, searchCatalogue, suggestionStates } from '@/lib/factors/catalogue'
 import { money } from '@/lib/exact-money'
 import { batchesOf, loadPlaces, withPlant } from '@/lib/plant/places'
 import { siteGridFactor } from '@/lib/plant/grid'
@@ -1828,6 +1828,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
     // R1: the catalogue and the record of material suggestions (lib/factors/catalogue.ts).
     catalogue: (words) => searchCatalogue(conn, words),
     dataset: (id) => catalogueDataset(conn, id),
+    methodValues: (method, ids) => methodValues(conn, method, ids),
     suggestionStates: () => suggestionStates(conn, orgId),
     holdSuggestions: (list) => holdSuggestions(conn, orgId, list),
     decideSuggestion: (s, status) => decideSuggestion(conn, orgId, userId, s, status),

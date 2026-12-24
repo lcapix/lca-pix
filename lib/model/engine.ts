@@ -558,6 +558,7 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
             if (f.question) ask(f.question)
           } else {
             c.kg = f.value.times(new D(factor.value))
+            res.factorQuantity = f.value.toFixed()
             c.byRule[factor.rule] = c.kg
             const m = `${fmt(f.value, 6)} ${factor.perUnit} x ${factor.value} kg/${factor.perUnit} = ${fmt(c.kg, 4)} kg`
             res.math = { ...res.math, kg: m }
