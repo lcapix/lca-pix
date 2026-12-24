@@ -113,3 +113,20 @@ rounded (cases 2 and 4), within 1% of it. Case 5 is a shared truck, not a factor
 
 Table 18 of the PEF method (pigs) is not used: its printed prices are rounded too far to give its printed split back
 (0.33 / 73.32 = 0.45%, printed 0.47%).
+
+## A real product: the JPL Open Source Rover (worked before the screens were driven)
+
+From the raw parts list NASA's Jet Propulsion Laboratory published, by a script that shares no code with the app: cost
+$1,330.38; the parts weigh 9.28375 kg; 15.960772 kg CO2e with every suggested dataset used (motors, nylon and unnamed
+plastics not counted). The parts list has 6 wheels at $24.99, 6 drive motors at $42.99 and 6 clamping mounts at $6.99.
+One mount is 16 g of aluminium at 4.64662441 kg CO2e a kg.
+
+| Scenario | Working, cost | Cost | Working, carbon | kg CO2e |
+|---|---|---|---|---|
+| Cheaper wheels, $20.00 | 1330.38 - 6 x 4.99 | 1300.44 | not touched | 15.960772 |
+| Cheaper drive motors, $39.99 | 1330.38 - 6 x 3.00 | 1312.38 | not touched | 15.960772 |
+| No clamping mounts | 1330.38 - 6 x 6.99 | 1288.44 | 15.960772 - 0.096 x 4.64662441 | 15.514696 |
+
+After use, every part 60% recycled and 40% landfill, at EPA's figures for mixed metals (0.23 and 0.02 metric tons a
+short ton, so 0.253531603 and 0.022046226 kg a kg): 5.57025 kg and 3.7135 kg, together 9.28375; 1.494103 kg CO2e.
+The shares and the new prices are what-ifs typed for the test, not facts about the rover.

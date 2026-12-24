@@ -12,17 +12,21 @@ import { Button, Segmented, Tabs } from '@/components/lcapix/ds'
 import { AsMadeDrawing } from '@/components/lcapix/workspace/as-made-drawing'
 import { ProductStepPanel } from '@/components/lcapix/workspace/product-step-panel'
 import { ProductInventory } from '@/components/lcapix/workspace/product-inventory'
+import { AfterUse, Parameters, Scenarios, useModelling, type Modelling } from '@/components/lcapix/workspace/product-modelling'
 import { stepEntries } from '@/lib/workspace/step-tree'
 import { Field, Num, Pad, Panel, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { oneUnit, stepName } from '@/lib/ui/format'
 import { CARBON_METHOD, IMPACTS } from '@/lib/model/impacts'
 
-type Tab = 'made' | 'inventory' | 'results' | 'recipe' | 'history'
+type Tab = 'made' | 'inventory' | 'results' | 'recipe' | 'scenarios' | 'history'
 
 export default function ProductPage() {
   const { id } = useParams<{ id: string }>()
   const { data, setData, error, setError, reload } = useWs<any>(`/products/${id}`)
+  const modelling = useModelling(id, data?.product?.revision ?? (data ? 0 : undefined), reload)
   const [tab, setTab] = useState<Tab>('made')
+  const { clear } = modelling
+  useEffect(clear, [tab, clear])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   // The open step, shared by As made and Inventory (a step name in Inventory opens its panel on As made).
@@ -107,12 +111,13 @@ export default function ProductPage() {
           </div>
         )}
         <Tabs<Tab> label="Product views" selected={tab} onSelect={setTab} tabs={[
-          { id: 'made', label: 'As made' }, { id: 'inventory', label: 'Inventory' }, { id: 'results', label: 'Results' }, { id: 'recipe', label: 'Recipe' }, { id: 'history', label: 'History', badge: data.versions.length },
+          { id: 'made', label: 'As made' }, { id: 'inventory', label: 'Inventory' }, { id: 'results', label: 'Results' }, { id: 'recipe', label: 'Recipe' }, { id: 'scenarios', label: 'Scenarios' }, { id: 'history', label: 'History', badge: data.versions.length },
         ]} />
         <div style={{ marginTop: 16 }}>
-          {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} act={act} selected={selected} setSelected={setSelected} />}
-          {tab === 'inventory' && <ProductInventory result={shown} lines={new Map(operationsOf(data.model, data.recipeId).flatMap((o) => o.inputs).map((i: any) => [i.id, i]))} per={data.product.name} busy={busy} edit={edit} onOpenStep={(key) => { setSelected(key); setTab('made') }} />}
-          {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} reload={reload} setError={setError} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} /></>}
+          {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} act={act} selected={selected} setSelected={setSelected} modelling={modelling} />}
+          {tab === 'inventory' && <><ProductInventory result={shown} lines={new Map(operationsOf(data.model, data.recipeId).flatMap((o) => o.inputs).map((i: any) => [i.id, i]))} per={data.product.name} busy={busy} edit={edit} onOpenStep={(key) => { setSelected(key); setTab('made') }} /><Parameters m={modelling} draft={!!draft} /></>}
+          {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} reload={reload} setError={setError} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} /><AfterUse m={modelling} per={data.product.name} /></>}
+          {tab === 'scenarios' && <Scenarios m={modelling} library={data.library ?? []} per={data.product.name} draft={!!draft} />}
           {tab === 'recipe' && <Recipe ex={data.explosion} name={data.product.name} notes={data.product.notes ?? []} />}
           {tab === 'history' && <Panel><Table head={['Version', 'Saved', `Cost per ${per}`, `kg CO2e per ${per}`, 'What changed']} rows={[...data.versions].reverse().map((v: any, i: number) => {
             // The version in force shows today's figure, as the header does (the plant's places, pools and bills as they
@@ -144,7 +149,7 @@ function operationsOf(model: any, recipeId: string) {
   return [...own, ...rest] as any[]
 }
 
-function AsMade({ data, shown, busy, edit, act, selected, setSelected }: { data: any; shown: any; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void; act: (path: string, body: Record<string, unknown>) => void; selected: string | null; setSelected: (id: string | null) => void }) {
+function AsMade({ data, shown, busy, edit, act, selected, setSelected, modelling }: { modelling: Modelling; data: any; shown: any; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void; act: (path: string, body: Record<string, unknown>) => void; selected: string | null; setSelected: (id: string | null) => void }) {
   const [newOp, setNewOp] = useState({ name: '', seq: '', group: '' })
   const [grouping, setGrouping] = useState<{ ids: string[]; name: string }>({ ids: [], name: '' })
   const ops = operationsOf(data.model, data.recipeId)
@@ -165,7 +170,7 @@ function AsMade({ data, shown, busy, edit, act, selected, setSelected }: { data:
         {shareOp ? (
           <SharePanel op={shareOp} onClose={() => setSelected(null)} />
         ) : op ? (
-          <ProductStepPanel key={`${op.id}:${data.product.revision ?? 0}`} entry={stepEntries(shown).find((e) => e.key === selected) ?? null} op={op} ops={ops} places={data.places ?? []} library={data.library} per={madeBy(data.model, op.id) ?? data.product.name} busy={busy} edit={edit} onClose={() => setSelected(null)} />
+          <ProductStepPanel key={`${op.id}:${data.product.revision ?? 0}`} entry={stepEntries(shown).find((e) => e.key === selected) ?? null} op={op} ops={ops} places={data.places ?? []} library={data.library} per={madeBy(data.model, op.id) ?? data.product.name} busy={busy} edit={edit} onClose={() => setSelected(null)} modelling={modelling} draft={data.product.draft.length > 0} />
         ) : (
           <>
             <Why id="add-operation" label="Add an operation" open={!ops.length}>

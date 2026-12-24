@@ -5,14 +5,14 @@
  * same changes as the draft.
  */
 import Decimal from 'decimal.js'
-import { applyChanges, checkModel, evaluate, ModelError } from '@/lib/model/engine'
+import { applyChanges, checkModel, evaluate, ModelError, recipeFor } from '@/lib/model/engine'
 import { apportionExact, D as X } from '@/lib/forecast/changes'
 import { amountOf, FormulaError, nameProblem } from '@/lib/model/formula'
 import { sharesShown, splitProblem } from '@/lib/model/coproducts'
 import { CARBON_METHOD, IMPACTS } from '@/lib/model/impacts'
 import { productVerdict } from '@/lib/checks/verdict'
-import type { Change, CoProducts, Input, Model, ProductResult } from '@/lib/model/types'
-import { editor, latestModel, productAnswer, saveDraft, withSiteShare } from './products'
+import type { Change, CoProducts, Input, Model, ProductResult, Recipe } from '@/lib/model/types'
+import { editor, latestModel, productAnswer, saveProductDraft, sharedPartChanges, withSiteShare } from './products'
 import { WorkspaceError } from './files'
 import { recordedFor } from './records'
 import type { Product, Workspace } from './types'
@@ -25,15 +25,22 @@ const short = (x: Decimal.Value) => new D(x).toDecimalPlaces(9).toFixed()
 
 // ── What a line is called ────────────────────────────────────────────────────
 
-interface Line { id: string; itemId: string; label: string; unit: string; kind: Input['kind']; step: string; formula: string | null; perOne: string | null }
-
-/** The product's own recipe lines, in order. */
-function ownLines(p: Product, model: Model): Line[] {
-  const r = model.recipes[model.items[p.itemId].recipeId!]
-  return r.operations.flatMap((op) => op.inputs.map((i) => ({
-    id: i.id, itemId: i.itemId, label: i.label, unit: i.unit, kind: i.kind, step: op.name, formula: i.formula ?? null, perOne: i.quantity == null ? null : short(new D(i.quantity).div(r.baseQuantity)),
-  })))
+/** The product's own recipe in force today, as the engine picks it. */
+function ownRecipe(p: Product, model: Model): Recipe {
+  try { return recipeFor(model, p.itemId, day()) } catch (e) {
+    const r = Object.values(model.recipes).find((x) => x.itemId === p.itemId)
+    if (r) return r
+    if (e instanceof ModelError) throw new WorkspaceError(`${p.name} has no steps yet: add one on As made`)
+    throw e
+  }
 }
+
+interface Line { id: string; itemId: string; label: string; unit: string; kind: Input['kind']; step: string; formula: string | null; perOne: string | null; part: string | null; base: string; leg: boolean }
+
+const linesIn = (r: Recipe, part: string | null): Line[] =>
+  r.operations.flatMap((op) => op.inputs.map((i) => ({
+    id: i.id, itemId: i.itemId, label: i.label, unit: i.unit, kind: i.kind, step: op.name, formula: i.formula ?? null, perOne: i.quantity == null ? null : short(new D(i.quantity).div(r.baseQuantity)), part, base: r.baseQuantity, leg: !!i.leg,
+  })))
 
 // ── Parameters and formulas (R9c) ────────────────────────────────────────────
 
@@ -41,35 +48,43 @@ export interface Parameter { name: string; value: string; unit: string | null; s
 const named = (ps: Parameter[]) => Object.fromEntries(ps.map((x) => [x.name, { value: x.value, unit: x.unit }]))
 const inWords: (e: unknown, what: string) => void = (e, what) => { if (e instanceof FormulaError) throw new WorkspaceError(`${what}: ${e.message}. The last saved amount stays.`); throw e }
 const noDraft = (p: Product) => { if (p.draft.length) throw new WorkspaceError(`${p.name} has an open draft: save or discard it first`) }
-function saveNow(p: Product, changes: Change[]) {
+/** Saved at once as a version. A formula follows one product's parameters, so it stays off a part made for others too. */
+function saveNow(ws: Workspace, p: Product, changes: Change[], formula = false) {
   const before = p.draft
   p.draft = changes
-  try { saveDraft(p) } catch (e) { p.draft = before; throw e }
+  try {
+    const shared = sharedPartChanges(ws, p)
+    if (formula && shared.products.length) throw new WorkspaceError(`${shared.parts.map((x) => x.name).join(', ')} is made for ${shared.products.map((x) => x.name).join(', ')} too, so its amounts cannot follow the parameters of ${p.name} alone. The last saved amount stays.`)
+    saveProductDraft(ws, p)
+  } catch (e) { p.draft = before; throw e }
+}
+
+/** Every line of the product: its own steps' first, then those of the parts made for it, each naming its part. */
+export function linesFor(p: Product): Line[] {
+  const model = latestModel(p), own = ownRecipe(p, model)
+  return [...linesIn(own, null), ...Object.values(model.recipes).filter((r) => r.id !== own.id).flatMap((r) => linesIn(r, model.items[r.itemId]?.name ?? null))]
 }
 
 /** The lines whose formula uses a name. */
 export function whereUsed(p: Product, name: string): Line[] {
-  const model = latestModel(p)
-  return ownLines(p, model).filter((l) => l.formula && usesName(l.formula, name))
+  return linesFor(p).filter((l) => l.formula && usesName(l.formula, name))
 }
 const usesName = (formula: string, name: string) => { const words: string[] = formula.toLowerCase().match(/[a-z][a-z0-9_]*/g) ?? []; return words.includes(name.toLowerCase()) }
 
 /** Give a line of the product's own recipe a formula, per one made. A formula that cannot be worked out changes nothing. */
-export function setFormula(p: Product, inputId: string, formula: string, ps: Parameter[]): void {
+export function setFormula(ws: Workspace, p: Product, inputId: string, formula: string, ps: Parameter[]): void {
   noDraft(p)
-  const model = latestModel(p)
-  const line = ownLines(p, model).find((l) => l.id === inputId)
-  if (!line) throw new WorkspaceError('a formula goes on a line of this product\'s own steps: open the made part\'s own product to change its lines')
-  if (model.recipes[model.items[p.itemId].recipeId!].operations.flatMap((o) => o.inputs).find((i) => i.id === inputId)?.leg) throw new WorkspaceError('a transport line is worked out from its part\'s weight and distance')
+  const line = linesFor(p).find((l) => l.id === inputId)
+  if (!line) throw new WorkspaceError('that line is not in the product')
+  if (line.leg) throw new WorkspaceError('a transport line is worked out from its part\'s weight and distance')
   const text = formula.trim()
   let quantity = ''
   try { quantity = amountOf(text, named(ps), line.unit).quantity } catch (e) { inWords(e, line.label) }
   if (line.formula === text && line.perOne != null && new D(line.perOne).eq(quantity)) throw new WorkspaceError(`${line.label} already uses this formula`)
-  saveNow(p, [formulaChange(model, p, line, text, quantity)])
+  saveNow(ws, p, [formulaChange(line, text, quantity)], true)
 }
-function formulaChange(model: Model, p: Product, line: Line, formula: string, perOne: string): Change {
-  const base = model.recipes[model.items[p.itemId].recipeId!].baseQuantity
-  return { kind: 'input.formula', inputId: line.id, formula, quantity: short(new D(perOne).times(base)), note: `${line.label}: ${formula} = ${perOne} ${line.unit}`.slice(0, 255) }
+function formulaChange(line: Line, formula: string, perOne: string): Change {
+  return { kind: 'input.formula', inputId: line.id, formula, quantity: short(new D(perOne).times(line.base)), note: `${line.label}: ${formula} = ${perOne} ${line.unit}`.slice(0, 255) }
 }
 
 /** What a typed parameter must be; the checked one. */
@@ -84,20 +99,19 @@ export function checkedParameter(x: { name?: unknown; value?: unknown; unit?: un
 }
 
 /** A parameter set or changed: the lines whose formulas use it are worked out again and saved as one version; no other moves. */
-export function setParameter(p: Product, ps: Parameter[], next: Parameter): { moved: string[] } {
+export function setParameter(ws: Workspace, p: Product, ps: Parameter[], next: Parameter): { moved: string[] } {
   const all = [...ps.filter((x) => x.name.toLowerCase() !== next.name.toLowerCase()), next]
   const was = ps.find((x) => x.name.toLowerCase() === next.name.toLowerCase())
   const lines = was && new D(was.value).eq(next.value) && was.unit === next.unit ? [] : whereUsed(p, next.name)
   if (!lines.length) return { moved: [] }
   noDraft(p)
-  const model = latestModel(p)
   const changes: Change[] = []
   for (const l of lines) {
     let quantity = ''
     try { quantity = amountOf(l.formula!, named(all), l.unit).quantity } catch (e) { inWords(e, `${next.name} cannot be ${next.value}, because of ${l.label}`) }
-    if (l.perOne == null || !new D(l.perOne).eq(quantity)) changes.push({ ...formulaChange(model, p, l, l.formula!, quantity), note: `${next.name} ${was ? `${short(was.value)} to ` : ''}${short(next.value)}: ${l.label} ${quantity} ${l.unit}`.slice(0, 255) })
+    if (l.perOne == null || !new D(l.perOne).eq(quantity)) changes.push({ ...formulaChange(l, l.formula!, quantity), note: `${next.name} ${was ? `${short(was.value)} to ` : ''}${short(next.value)}: ${l.label} ${quantity} ${l.unit}`.slice(0, 255) })
   }
-  if (changes.length) saveNow(p, changes)
+  if (changes.length) saveNow(ws, p, changes, true)
   return { moved: changes.map((c) => (c.kind === 'input.formula' ? lines.find((l) => l.id === c.inputId)!.label : '')) }
 }
 export function endParameter(p: Product, ps: Parameter[], name: string): Parameter {
@@ -114,20 +128,21 @@ export function tryFormula(formula: string, ps: Parameter[], unit?: string): { v
 
 // ── Co-products (R9e) ────────────────────────────────────────────────────────
 
-const figure = (v: unknown, what: string): string | null => {
+const figure = (v: unknown, what: string, places = 9): string | null => {
   const s = String(v ?? '').trim()
   if (!s) return null
-  if (!/^\d{1,14}(\.\d{1,8})?$/.test(s)) throw new WorkspaceError(`${what} is a number of zero or more`)
+  if (!/^\d{1,9}(\.\d+)?$/.test(s)) throw new WorkspaceError(`${what} is a number of zero or more`)
+  if ((s.split('.')[1] ?? '').length > places) throw new WorkspaceError(`${what} has at most ${places} decimals`)
   return new D(s).toFixed()
 }
-export function setCoProducts(p: Product, operationId: string, body: any): void {
+export function setCoProducts(ws: Workspace, p: Product, operationId: string, body: any): void {
   noDraft(p)
   const model = latestModel(p)
-  const op = model.recipes[model.items[p.itemId].recipeId!].operations.find((o) => o.id === operationId)
-  if (!op) throw new WorkspaceError('that step is not one of this product\'s own steps')
+  const op = Object.values(model.recipes).flatMap((r) => r.operations).find((o) => o.id === operationId)
+  if (!op) throw new WorkspaceError('that step is not in the product')
   if (body == null) {
     if (!op.coProducts) throw new WorkspaceError(`${op.name} makes nothing else`)
-    return saveNow(p, [{ kind: 'operation.coProducts', operationId, coProducts: null, note: `${op.name} makes only ${p.name}` }])
+    return saveNow(ws, p, [{ kind: 'operation.coProducts', operationId, coProducts: null, note: `${op.name} makes only ${p.name}` }])
   }
   if (!['mass', 'energy', 'value'].includes(body.basis)) throw new WorkspaceError('split it by mass, energy or value')
   const list = Array.isArray(body.outputs) ? body.outputs : []
@@ -136,13 +151,13 @@ export function setCoProducts(p: Product, operationId: string, body: any): void 
     basis: body.basis, reason: String(body.reason ?? '').trim().slice(0, 500),
     outputs: list.map((o: any) => {
       const label = String(o?.label ?? '').trim().slice(0, 200)
-      return { label, massKg: figure(o?.massKg, `the mass of ${label}`), energyMj: figure(o?.energyMj, `the energy of ${label}`), valueUsd: figure(o?.valueUsd, `the value of ${label}`) }
+      return { label, massKg: figure(o?.massKg, `the mass of ${label}`), energyMj: figure(o?.energyMj, `the energy of ${label}`), valueUsd: figure(o?.valueUsd, `the value of ${label}`, 8) }
     }),
   }
   const bad = splitProblem(c)
   if (bad) throw new WorkspaceError(bad)
   const shares = sharesShown(c)
-  saveNow(p, [{ kind: 'operation.coProducts', operationId, coProducts: c, note: `${op.name} also makes ${c.outputs.slice(1).map((o, n) => `${o.label} (${new D(shares[n + 1]).toFixed()}% by ${c.basis})`).join(', ')}`.slice(0, 255) }])
+  saveNow(ws, p, [{ kind: 'operation.coProducts', operationId, coProducts: c, note: `${op.name} also makes ${c.outputs.slice(1).map((o, n) => `${o.label} (${new D(shares[n + 1]).toFixed()}% by ${c.basis})`).join(', ')}`.slice(0, 255) }])
 }
 
 // ── After use (R9b) ──────────────────────────────────────────────────────────
@@ -241,7 +256,7 @@ export function afterUse(res: ProductResult, rows: RouteRow[]) {
     kg: { recycling: kg.recycling.toFixed(), landfill: kg.landfill.toFixed(), burning: kg.burning.toFixed() },
     carbon: wholeCarbon?.toFixed() ?? null, why, credit: hasCredit ? credit.toFixed() : null,
     /** Throw the whole away and make another: its cost and carbon again, and the old one after use. */
-    whole: { cost: short(res.cost), carbon: wholeCarbon ? new D(res.kg).plus(wholeCarbon).toFixed() : null },
+    whole: { leftOut: [...new Set(list.filter((x) => x.made == null).map((x) => x.label))], cost: short(res.cost), carbon: wholeCarbon ? new D(res.kg).plus(wholeCarbon).toFixed() : null },
     /** Replace one part: the new part, and the old part after use. Fitting it is not counted. */
     replace: list.map((x) => {
       const carbonOne = x.made != null && x.carbon != null ? new D(x.made).plus(x.carbon) : null
@@ -368,7 +383,7 @@ export function compareScenarios(p: Product, scenarios: StoredScenario[], asOf: 
       },
     }
   })
-  return { base: first, columns, impacts: IMPACTS.map((i: any) => ({ code: i.code, name: i.label, unit: i.unit })) }
+  return { base: first, columns, impacts: IMPACTS.map((i) => ({ code: i.code, name: `${i.label}${i.indicative ? ' (indicative)' : ''}`, unit: i.unit })) }
 }
 
 /** What a scenario saves in a year: its difference times the units made. Refused when there is no number to multiply. */
@@ -379,11 +394,8 @@ export function yearOf(col: Column, units: string): { saved: string; carbon: str
   return { saved: new D(col.difference.cost).times(u).negated().toDecimalPlaces(2).toFixed(2), carbon: col.difference.carbon == null ? null : new D(col.difference.carbon).times(u).negated().toDecimalPlaces(3).toFixed() }
 }
 
-/** The parts of the page the parameters section and the step panel need. */
-export function linesFor(p: Product) {
-  return ownLines(p, latestModel(p))
-}
 export function stepsMaking(p: Product) {
   const model = latestModel(p)
-  return model.recipes[model.items[p.itemId].recipeId!].operations.map((o) => ({ id: o.id, name: o.name, coProducts: o.coProducts ?? null, shares: o.coProducts ? sharesShown(o.coProducts) : null }))
+  const own = ownRecipe(p, model)
+  return [own, ...Object.values(model.recipes).filter((r) => r.id !== own.id)].flatMap((r) => r.operations).map((o) => ({ id: o.id, name: o.name, coProducts: o.coProducts ?? null, shares: o.coProducts ? sharesShown(o.coProducts) : null }))
 }

@@ -99,7 +99,7 @@ async function act(conn: Conn, orgId: number, userId: number, ws: Workspace, p: 
   if (action === 'parameter') {
     const ps = await parametersOf(conn, orgId, itemId)
     const next = checkedParameter(body)
-    const { moved } = setParameter(p, ps, next)
+    const { moved } = setParameter(ws, p, ps, next)
     const now = await q(conn, `UPDATE product_parameters SET ended_at = now(), ended_by = ? WHERE org_id = ? AND item_id = ? AND parameter_name = ? AND ended_at IS NULL RETURNING parameter_id`, [userId, orgId, itemId, next.name])
     await conn.query(`INSERT INTO product_parameters (org_id, item_id, parameter_name, value, unit, source, added_by) VALUES (?, ?, ?, ?, ?, ?, ?)`, [orgId, itemId, next.name, next.value, next.unit, next.source, userId])
     return moved.length ? `Saved ${next.name}. It moved ${moved.join(', ')}.` : `Saved ${next.name}.${now.length ? ' No amount moved.' : ''}`
@@ -110,11 +110,11 @@ async function act(conn: Conn, orgId: number, userId: number, ws: Workspace, p: 
     return `Removed ${hit.name}.`
   }
   if (action === 'formula') {
-    setFormula(p, String(body.inputId ?? ''), String(body.formula ?? ''), await parametersOf(conn, orgId, itemId))
+    setFormula(ws, p, String(body.inputId ?? ''), String(body.formula ?? ''), await parametersOf(conn, orgId, itemId))
     return `Saved as version ${p.versions.length}.`
   }
   if (action === 'co-products') {
-    setCoProducts(p, String(body.operationId ?? ''), body.outputs == null ? null : body)
+    setCoProducts(ws, p, String(body.operationId ?? ''), body.outputs == null ? null : body)
     return `Saved as version ${p.versions.length}.`
   }
   if (action === 'after-use') {
