@@ -8,7 +8,9 @@ import path from 'node:path'
 import Decimal from 'decimal.js'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { company, query, request, type Company } from './support'
-import { call, CORPUS, ok } from './cc0015'
+import { buildCC0015, call, CORPUS, ok, onMap } from './cc0015'
+import { withBooks } from '@/lib/ledger/books'
+import { confirmProposals, poolsState, setPlaceCapacity } from '@/lib/plant/pools-state'
 import { TWO_SITES as H } from '../lib/t4/hand'
 
 let co: Company, north = 0, south = 0
@@ -74,5 +76,39 @@ describe('two sites, by Records', () => {
       expect([n!.months.length, n!.simulated]).toEqual([0, false])
       expect([s!.months.map((m) => [m.month, m.size, new Decimal(m.hazardousKg).toFixed(2)]), s!.simulated]).toEqual([[['2023-03', 'large', '1461.55']], true])
     } finally { await conn.end() }
+  })
+})
+
+/**
+ * A second site must not move the first one's costs. CC0015's year (simulated accounts, tagged) lands by R5a's hand work
+ * as $9,107,173.71 in the products, $4,326,829.43 unused and $12,701,878.79 of materials, nothing left. A second site with
+ * one bill of $1,000.00 and nothing made there: its $1,000.00 reaches no product, and is the same $1,000.00 the accounts'
+ * energy lines do not hold, so the two cancel and the four figures stay as they were.
+ */
+describe("a second site leaves the first one's costs where they were", () => {
+  const land = (l: any) => l.landings.map((x: any) => x.amount)
+  it('the overhead stays with the one site that makes the products', { timeout: 300_000 }, async () => {
+    const ctx = await company('t4 second site costs'), DIR = path.join(CORPUS, 'base-plant-cc0015')
+    await buildCC0015(ctx)
+    const names = ['CC0015-profit-and-loss-simulated.xlsx', 'CC0015-payroll-simulated.xlsx']
+    for (const name of names) ok(await request(ctx, { method: 'POST', path: ['files'], file: { buf: readFileSync(path.join(DIR, name)), name } } as any))
+    const confirm = async (starts: string) => {
+      const f = (ok(await call(ctx, 'GET', '/files')).files as any[]).find((x) => x.name.startsWith(starts)), one = ok(await call(ctx, 'GET', `/files/${f.id}`))
+      if (one.result.asked.length) ok(await call(ctx, 'POST', `/files/${f.id}/answers`, { answers: Object.fromEntries(one.result.asked.map((q: any) => [q.code, q.proposed])) }))
+      return f.id
+    }
+    for (const n of names) await confirm(n)
+    const before = await withBooks(ctx.userId, ctx.orgId, (conn) => poolsState(conn, ctx.orgId))
+    for (const f of before.files) await onMap(ctx, (conn) => confirmProposals(conn, ctx.orgId, ctx.userId, f.documentId))
+    for (const p of before.proposals) await onMap(ctx, (conn) => setPlaceCapacity(conn, ctx.orgId, ctx.userId, Number(p.placeId), p.hours, p.source))
+    const hand = ['9107173.71', '4326829.43', '12701878.79', '0.00']
+    expect(land(ok(await call(ctx, 'GET', '/site')).ledger)).toEqual(hand)
+
+    await query(ctx, `INSERT INTO facilities (org_id, facility_name, region_code) VALUES (?, 'Second site', 'RFCW')`, [ctx.orgId])
+    const [{ facility_id: second }] = await query(ctx, `SELECT facility_id FROM facilities WHERE org_id = ? AND facility_name = 'Second site'`, [ctx.orgId])
+    ok(await request(ctx, { method: 'POST', path: ['files'], file: { name: 'second.csv', buf: Buffer.from('Bill Date,Service Start,Service End,Usage (kWh),Total Amount ($),Notes\n2023-01-28,2023-01-01,2023-01-31,10000,1000.00,made-up data for a test') } } as any))
+    const id = await confirm('second.csv')
+    ok(await call(ctx, 'POST', `/files/${id}/post`, { facilityId: Number(second), meter: { service_kind: 'electricity', unit: 'kWh' }, vendorUnnamed: true }))
+    expect(land(ok(await call(ctx, 'GET', '/site')).ledger)).toEqual(hand)
   })
 })
