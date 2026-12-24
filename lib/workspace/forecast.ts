@@ -1,8 +1,9 @@
 /**
  * Forecast (Stage 5, answer 5): "What will the coming years cost and emit?" From the bills, for every company (books
- * kept here or elsewhere), starting at the current calendar year (PER-3, D-5). The rule (discovery's answer set,
- * research/v2/redesign/answer-sets/forecast-nycha-holmes-2024.md): each calendar month is the daily average of every
- * bill day that fell in that month, times the month's days in the forecast year; a month no bill covers is missing,
+ * kept here or elsewhere), starting at the current calendar year (PER-3, D-5). The rule (S2, 2026-12-24; it
+ * was the average of every year's bills until then, which missed by more on 3,451 real meters): each calendar month is
+ * last year's same month, its daily average times the month's days in the forecast year. Last year is the latest year
+ * whose bills cover half of that month (lastYearOf, lib/forecast/range.ts). A month no bill covers is missing,
  * never filled; carbon at today's factors (the emission run's own pick). A bill that covers a year (an assessment's
  * record) has no months: the forecast gives that year, never months spread from it.
  *
@@ -16,6 +17,8 @@ import { D, cutIn, cutYear, daysInMonth, daysInYear, monthShare, yearShare, type
 import { cutsOf } from '@/lib/forecast/cuts'
 import { arcLabel } from '@/lib/forecast/itac-codes'
 import type { Stream } from '@/lib/forecast/base'
+import { lastYearOf } from '@/lib/forecast/range'
+import { nextNow, pastForecasts } from '@/lib/forecast/view'
 import type { ForecastProduction, PlanRow, ProductionProduct } from '@/lib/forecast/production'
 import { isPiece } from '@/lib/model/engine'
 import { carriedOf, type StepLoad } from '@/lib/plant/loads'
@@ -91,9 +94,10 @@ export function forecastYear(ws: Workspace, year: number, take: ReturnType<typeo
     for (const s of base.streams) {
       const m = s.months[mm]
       if (!m || !m.days) { gaps.push(words(s.service)); continue }
-      const k = D(n).div(m.days)
-      sums = add(sums, fromStream(s, D(m.quantity).times(k), D(m.amount).times(k)))
-      from.push({ stream: words(s.service), days: m.days, byYear: m.byYear })
+      const y = lastYearOf(m.years, i + 1)!, one = m.years[y]
+      const k = D(n).div(one.days)
+      sums = add(sums, fromStream(s, D(one.quantity).times(k), D(one.amount).times(k)))
+      from.push({ stream: words(s.service), days: one.days, byYear: { [y]: one.days } })
     }
     for (const p of parts) sums = add(sums, fromCut(p[i]), -1)
     if (gaps.length) missing.add(label)
@@ -159,7 +163,7 @@ export function forecastAnswer(ws: Workspace, opts: { years?: number; chosen?: s
     year: Y,
     rests: `From bills of ${base.bills.from} to ${base.bills.to}${base.bills.to && base.bills.to < base.asOf ? '; none since' : ''} (${base.bills.count} bill${base.bills.count === 1 ? '' : 's'}).`,
     rule: one.months
-      ? `Each month is the daily average of every bill day that fell in that calendar month, times its days in ${Y}. A month no bill covers is shown as missing, never filled. Carbon at today's factors.`
+      ? `Each month is last year's same month: its daily average, times its days in ${Y}. Last year is the latest year with bills for at least half of that month. A month no bill covers is shown as missing, never filled. Carbon at today's factors.`
       : `A bill covers a whole year (${yearlyBill?.bill}, ${yearlyBill?.days} days, with no months), so ${Y} is that year's daily average times ${daysInYear(Y)} days, and the forecast has no months. Carbon at today's factors.`,
     months: one.months?.map((m, i) => ({
       month: m.month, days: m.days, missing: m.missing,
@@ -174,7 +178,7 @@ export function forecastAnswer(ws: Workspace, opts: { years?: number; chosen?: s
       accepted: cuts.accepted.map((c) => ({ id: c.id, name: named(c), from: c.inService ?? `1 Jan ${Y} (no in-service date given)`, kg: fix(cutYear(c, Y, base.factors.now).kg, 3), saves: fix(cutYear(c, Y, base.factors.now).saved, 2) })),
       inBills: cuts.inBills.map((c) => ({ id: c.id, name: named(c), from: c.inService })),
     },
-    prices: `${Y} is the bills' own dollars. From ${Y + 1}, electricity and the rest each move by ${PRICE_OUTLOOK.source}, against its ${Y} reference price: low is the High Oil and Gas Supply case, high the Low Oil and Gas Supply case. Quantities and carbon stay at the rule's`,
+    prices: `${Y} is the bills' own dollars. From ${Y + 1}, electricity and the rest each move by ${PRICE_OUTLOOK.source}, against its ${Y} reference price: EIA's low price is its High Oil and Gas Supply case, its high price the Low Oil and Gas Supply case. They are two price outlooks, not a range for the bill. Quantities and carbon stay at the rule's`,
     outlook: { base: PRICE_OUTLOOK.base, files: PRICE_OUTLOOK.files },
     rows,
     chosen: cuts.accepted.map((c) => c.id),
@@ -182,6 +186,7 @@ export function forecastAnswer(ws: Workspace, opts: { years?: number; chosen?: s
     mode: 'bills' as const,
     // R3: why the forecast could not work from production, when the plant's steps carry energy.
     ...(mode.why ? { notFromProduction: mode.why } : {}),
+    next: nextNow(ws, cuts.done), past: pastForecasts(ws),
   }
 }
 
@@ -352,6 +357,9 @@ export function productionMonths(ws: Workspace, m: Extract<Mode, { use: true }>,
 const dp = (x: Exact, n: number) => x.toDecimalPlaces(n).toFixed(n)
 const unitWord = (u: string) => (/^(piece|pieces|pc|pcs|ea|each|unit|units)$/i.test(u.trim()) ? 'piece' : u)
 
+/** T1: what the test on real output and energy found (docs/testing/v2-sprint/T1.md). */
+const PRODUCTION_TESTED = 'No range: this forecast has not been tested on a factory. On five city water plants, given the real output, a forecast from output was closer than last year\'s bills at the three drinking water plants (a typical miss of 3% to 7% a month, against 8% to 12%) and no closer at the two wastewater plants.'
+
 function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opts: { years?: number; chosen?: string[] }) {
   const base = ws.forecast.base!
   const { P } = mode
@@ -510,11 +518,13 @@ function productionAnswer(ws: Workspace, mode: Extract<Mode, { use: true }>, opt
       accepted: cuts.accepted.map((c) => ({ id: c.id, name: named(c), from: c.inService ?? `1 Jan ${Y} (no in-service date given)`, kg: fix(cutYear(c, Y, base.factors.now).kg, 3), saves: fix(cutYear(c, Y, base.factors.now).saved, 2) })),
       inBills: cuts.inBills.map((c) => ({ id: c.id, name: named(c), from: c.inService })),
     },
-    prices: `${Y} is at the Library's prices for what the steps take${mode.billed ? ` and at ${R}'s bills' own dollars for the base load` : ''}. From ${Y + 1}, electricity and the rest each move by ${PRICE_OUTLOOK.source}, against its ${Y} reference price: low is the High Oil and Gas Supply case, high the Low Oil and Gas Supply case. Rates (people's time), parts and other inputs stay at today's prices`,
+    prices: `${Y} is at the Library's prices for what the steps take${mode.billed ? ` and at ${R}'s bills' own dollars for the base load` : ''}. From ${Y + 1}, electricity and the rest each move by ${PRICE_OUTLOOK.source}, against its ${Y} reference price: EIA's low price is its High Oil and Gas Supply case, its high price the Low Oil and Gas Supply case. They are two price outlooks, not a range for the bill. Rates (people's time), parts and other inputs stay at today's prices`,
     outlook: { base: PRICE_OUTLOOK.base, files: PRICE_OUTLOOK.files },
     rows,
     chosen: cuts.accepted.map((c) => c.id),
     committed: cuts.accepted.reduce((a, c) => a.plus(c.i.budget?.total ?? c.i.latest_revision?.total ?? 0), D(0)).toFixed(2),
+    // T1: how a forecast from output did on real plants, and the bills' own forecasts beside the bills.
+    tested: PRODUCTION_TESTED, past: pastForecasts(ws),
     production: {
       reportingYear: R,
       billed: mode.billed,

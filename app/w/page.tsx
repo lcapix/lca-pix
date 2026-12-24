@@ -6,6 +6,7 @@
 
 import type { ReactNode } from 'react'
 import Link from 'next/link'
+import { Bill } from '@/components/lcapix/workspace/bill-check'
 import { Num, Pad, Problem, Question, Section, Table, Why, useWs, usd } from '@/components/lcapix/workspace/ws'
 
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
@@ -79,6 +80,8 @@ export default function HomePage() {
             </Why>
           </Section>
         )}
+        {data.bills?.length > 0 && <Section title="This month&apos;s bill" id="home-bill">{data.bills.map((b: any) => <Bill key={`${b.bill}${b.answer?.on ?? ''}${b.answer?.answer ?? ''}`} b={b} />)}</Section>}
+
         <Section title="The products that matter most" flush>
         {products.rows.length > 0 && (
           <div data-testid="home-products"><Table

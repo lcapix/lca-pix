@@ -50,6 +50,7 @@ import { importItac, superIdOf } from './itac-import'
 import { listInitiatives } from '@/lib/projects/initiatives'
 import { forecastBase } from '@/lib/forecast/base'
 import { loadProduction, savePlans } from '@/lib/forecast/production'
+import { answerBill, keepRun, loadKept, unitMoves } from '@/lib/forecast/runs'
 import { addTypedCut, postRecommendations, setInService } from '@/lib/forecast/cuts'
 import { recordYears, siteFromBooks } from './site-books'
 import { LIBRARY_ITEMS } from './library'
@@ -1783,13 +1784,15 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
   const { ws, meta } = await loadWorkspace(conn, orgId, { history, lines: linesFor(req) })
   // Stage 5: the plan and the forecast read the books through one loader (lib/forecast/base.ts): the bills as activity by
   // calendar month, and the factor the emission run picks for each saved resource, today and in the reporting year.
-  if (['plan', 'forecast', 'reports'].includes(req.path[0])) {
+  if (['plan', 'forecast', 'reports', 'home'].includes(req.path[0])) {
     ws.forecast.base = await forecastBase(conn, orgId, { asOf: String(req.query?.asOf || today()), siteYear: ws.site.year ?? null })
   }
   // R3: the forecast from production reads the products' drivers, the units made and planned, and the year's bills check.
-  if (['forecast', 'reports'].includes(req.path[0])) {
+  if (['forecast', 'reports', 'home'].includes(req.path[0])) {
     ws.forecast.production = await loadProduction(conn, orgId, ws, (x) => meta.products.get(x.id)?.itemId, String(req.query?.asOf || today()), (x, id) => meta.products.get(x.id)?.items.get(id)?.itemId)
   }
+  // T1: the forecasts kept before the bills, the answers given, and what the change in units made takes.
+  if (['forecast', 'home'].includes(req.path[0])) ws.forecast.kept = { ...(await loadKept(conn, orgId)), units: await unitMoves(conn, orgId, ws.forecast.production) }
   const before = cloneWorkspace(ws)
   const books: BooksHooks = {
     async capacity() {
@@ -1852,6 +1855,10 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
     async inService(initiativeId, date) {
       await setInService(conn, orgId, initiativeId, date)
       ws.plan.initiatives = await listInitiatives(conn as any, orgId, today())
+    },
+    async billAnswer(body) {
+      await answerBill(conn, orgId, userId, ws.forecast.base!, ws.forecast.kept!, body)
+      ws.forecast.kept = { ...ws.forecast.kept!, ...(await loadKept(conn, orgId)) }
     },
     async plans(body) {
       return savePlans(conn, orgId, userId, ws, body)
@@ -2013,6 +2020,8 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
   const out = await handle({ ws, store: sqlStore(conn, orgId, userId), orgId, books }, req)
   if (out.status >= 400) throw new WorkspaceRollback(out)
   if (out.changed) await persistWorkspace(conn, orgId, userId, before, ws, meta)
+  // T1: once bills are put in the books, the forecast they make is kept, so the next bill has one made before it.
+  if (req.method === 'POST' && req.path[0] === 'files' && req.path[2] === 'post') await keepRun(conn, orgId, userId, await forecastBase(conn, orgId, { asOf: today(), siteYear: ws.site.year ?? null }))
   // LNK-1: after anything that may change a year's bills, production or products, its shares run again (a run is
   // written only for a place whose shares changed; a company with no production in its records runs nothing).
   if (req.method !== 'GET') await runShares(conn as any, orgId, userId, carryOf(ws.products, (p) => meta.products.get(p.id)?.itemId, today(), (p, id) => meta.products.get(p.id)?.items.get(id)?.itemId))

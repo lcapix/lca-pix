@@ -15,7 +15,7 @@ export function* csv(text: string): Generator<Record<string, string>> {
   }
 }
 
-const median = (xs: number[]) => { const a = [...xs].sort((p, q) => p - q); return a.length ? (a[(a.length - 1) >> 1] + a[a.length >> 1]) / 2 : NaN }
+export const median = (xs: number[]) => { const a = [...xs].sort((p, q) => p - q); return a.length ? (a[(a.length - 1) >> 1] + a[a.length >> 1]) / 2 : NaN }
 const pct = (x: number) => `${(100 * x).toFixed(1)}%`
 
 /** 95% interval of a difference of medians, resampled by meter (400 draws, a fixed seed). */
@@ -25,6 +25,9 @@ function interval(by: Array<Array<[number, number]>>, of: (rows: Array<[number, 
   const draws = Array.from({ length: 400 }, () => of(by.map(() => by[Math.floor(rnd() * by.length)]).flat())).sort((a, b) => a - b)
   return [draws[9], draws[389]]
 }
+
+/** The same interval for rows of [last year's miss, the other method's miss]: above zero, the other method is better. */
+export const difference = (by: Array<Array<[number, number]>>) => interval(by, (r) => median(r.map((x) => x[0])) - median(r.map((x) => x[1])))
 
 export function score(title: string, meters: Map<string, Partial<Record<Measure, Rates>>>, from: number, to: number) {
   const say: string[] = [title]

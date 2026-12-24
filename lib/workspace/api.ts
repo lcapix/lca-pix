@@ -39,6 +39,7 @@ import type { YearTrace } from '@/lib/reports/trace'
 import { packAnswer, type PackReady } from '@/lib/reports/pack'
 import { packCsv, packHtml } from '@/lib/reports/pack-files'
 import { homeAnswer } from '@/lib/home/workspace-home'
+import { billsNow } from '@/lib/forecast/view'
 
 /** What a request may do in the books themselves (given by serveWorkspace, on the caller's own transaction). */
 export interface BooksHooks {
@@ -63,6 +64,8 @@ export interface BooksHooks {
   inService(initiativeId: number, date: string | null): Promise<void>
   /** R3: the units planned of each product by year (production_plans), one explicit save; how many rows changed. */
   plans(body: any): Promise<number>
+  /** T1: what a person says changed on a bill that differs from its forecast (bill_checks), one explicit save. */
+  billAnswer?(body: any): Promise<void>
   /** R5a: each place's pool, practical capacity, rate, and the capacity used and unused in the year (the map's figures). */
   capacity(): Promise<CapacityRow[]>
   /** The Site ledger's figures for the year: places, pools and capacity, hours and carried bills by product, payroll lines. */
@@ -490,6 +493,11 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   }
 
   // ── Home (HOME-1) ──
+  if (a === 'home' && b === 'bill' && POST) {
+    if (!ctx.books?.billAnswer) return fail(400, 'an answer about a bill is kept in the database')
+    await ctx.books.billAnswer(body ?? {})
+    return ok({ bills: billsNow(ws) }, true)
+  }
   if (a === 'home' && GET) return ok(homeAnswer(ws, ctx.books && ws.site.year != null ? await ctx.books.trace(ws.site.year) : null))
 
   // ── Reports ──

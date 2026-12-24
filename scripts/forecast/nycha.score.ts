@@ -24,7 +24,7 @@ it('scores the bills', () => {
   for (const r of csv(fs.readFileSync(file, 'utf8'))) {
     const meter = r.meter_number.trim(), a = Date.parse(r.service_start_date + 'Z'), b = Date.parse(r.service_end_date + 'Z'), days = Math.round((b - a) / DAY)
     if (!meter || ['NONE', '0'].includes(meter.toUpperCase()) || !(days >= 20 && days <= 45)) continue
-    if (half !== 'all' && String(Number(BigInt('0x' + createHash('sha256').update('t1:' + meter).digest('hex')) % 2n)) !== half) continue
+    if (half !== 'all' && String(parseInt(createHash('sha256').update('t1:' + meter).digest('hex').slice(-1), 16) % 2) !== half) continue
     const mid = new Date((a + b) / 2), t = monthNo(mid.getUTCFullYear(), mid.getUTCMonth() + 1), k = `${meter}|${t}`
     const g = groups.get(k) ?? groups.set(k, []).get(k)!
     g.push({ meter, t, days, quantity: gas ? r.consumption_therms : r.consumption_kwh, amount: r.current_charges })

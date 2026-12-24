@@ -1,8 +1,9 @@
 'use client'
 
 // Forecast (Stage 5, answer 5): "What will the coming years cost and emit?" From the bills, starting this calendar
-// year: each month the daily average of every bill day in that calendar month, times its days; a month no bill covers
-// is shown missing. The cuts done and the cuts accepted on Plan come off from their in-service dates; cuts can be tried
+// year: each month is last year's same month, its daily average times its days; a month no bill covers is shown missing.
+// T1: the first answer is the twelve months after the last bill, with the range the bill should land in when there are two
+// years of bills, and how past forecasts did. The cuts done and the cuts accepted on Plan come off from their in-service dates; cuts can be tried
 // here without keeping them. Later years move the dollars by EIA's outlook cases.
 //
 // R3 (doc 14): when the plant's steps carry its energy (drivers on the map), the forecast is from production: each
@@ -94,7 +95,7 @@ function Production({ data, wp, reload }: { data: any; wp: any; reload: () => vo
       <Planner data={data} onSaved={reload} />
       <Section title="The coming years" flush>
         <Table
-          head={['Year', 'Units', 'kWh', 'MMBtu', '$ (reference)', 'High oil and gas supply', 'Low oil and gas supply', 't CO2e', ...(wp ? ['With the cuts: $', 't CO2e'] : [])]}
+          head={['Year', 'Units', 'kWh', 'MMBtu', '$ (reference)', 'EIA\'s low price', 'EIA\'s high price', 't CO2e', ...(wp ? ['With the cuts: $', 't CO2e'] : [])]}
           rows={data.rows.map((r: any) => [r.year, <Num key="u" v={r.units} dp={0} />, <Num key="k" v={r.kwh} dp={0} />, <Num key="m" v={r.mmbtu} dp={0} />, <Num key="c" v={r.cost.reference} dp={0} />, <Num key="l" v={r.cost.low} dp={0} />, <Num key="h" v={r.cost.high} dp={0} />, <Num key="t" v={r.carbonT} dp={3} />,
             ...(wp ? [<Num key="wc" v={r.withPlan?.cost} dp={0} />, <Num key="wt" v={t(r.withPlan?.kg)} dp={3} />] : [])])}
         />
@@ -192,6 +193,36 @@ function Inputs({ data }: { data: any }) {
   )
 }
 
+/** T1: the twelve months after the last bill, and the range the bill should land in, or why there is none. */
+function Next({ n: x }: { n: any }) {
+  if (x.why) return <span data-testid="forecast-next">No forecast by month: {x.why}</span>
+  return (
+    <div data-testid="forecast-next">
+      <span style={{ fontSize: 18, fontWeight: 600 }}>The next 12 months, {x.from} to {x.to}: about <Num v={x.cost} unit="$" dp={2} /> and <Num v={x.carbonT} unit="t CO2e" dp={3} />.</span>
+      <div data-testid="forecast-range">{x.low != null ? <>We expect the bills to land between <Num v={x.low} unit="$" dp={2} /> and <Num v={x.high} unit="$" dp={2} />, nine times in ten.</> : x.noRange}</div>
+      <div style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>Made on {x.made} from {x.monthsBilled} months of bills.</div>
+      <Why id="forecast-next-why">
+        <p style={{ margin: 0 }}>{x.working}</p>
+        {x.tested && <p style={{ margin: '6px 0 0' }}>{x.tested}</p>}
+        {x.missing.length > 0 && <p style={{ margin: '6px 0 0' }}>Left out, with no bill to carry forward: {x.missing.join('; ')}.</p>}
+      </Why>
+    </div>
+  )
+}
+
+/** T1: each bill beside its forecast. */
+function Past({ rows }: { rows: any[] }) {
+  const off = rows.filter((r) => Number(r.forecast) > 0).map((r) => Math.abs(Number(r.gap)) / Number(r.actual)).sort((a, b) => a - b)
+  return (
+    <Section title="How past forecasts did" flush id="forecast-past">
+      {off.length > 0 && <p style={{ fontSize: 13 }}>Half of the last {rows.length} bills landed within {(100 * off[Math.floor((off.length - 1) / 2)]).toFixed(1)}% of their forecast.</p>}
+      <Table tight head={['Bill', 'Service', 'Forecast', 'Real bill', 'Difference', 'Forecast made']}
+        rows={rows.map((r) => [r.span, r.what, <Num key="f" v={r.forecast} unit="$" dp={2} />, <Num key="a" v={r.actual} unit="$" dp={2} />, <Num key="g" v={r.gap} unit="$" dp={2} />, r.basis])} />
+      <Why id="forecast-past-why"><span>A forecast is kept each time bills are put in the books, and never changed. &quot;Worked out again&quot; means none was kept before that bill, so it is what the bills of a year before give now.</span></Why>
+    </Section>
+  )
+}
+
 export default function ForecastPage() {
   const plan = useWs<any>('/plan')
   const [chosen, setChosen] = useState<string[]>([])
@@ -205,11 +236,11 @@ export default function ForecastPage() {
   const production = data.mode === 'production'
   return (
     <>
-      <Question q={data.question} />
+      <Question q={data.question}>{data.next && <Next n={data.next} />}</Question>
       <div className="v2-body">
       <div className="v2-col">
         <div className="stat-row">
-          <div className="stat"><span className="stat-label">energy in {data.year}</span><Num v={data.total.cost} unit="$" dp={2} big /><span className="stat-note">by {last.year} between <Num v={lo} unit="$" dp={0} /> and <Num v={hi} unit="$" dp={0} /> (2025 dollars)</span></div>
+          <div className="stat"><span className="stat-label">energy in {data.year}</span><Num v={data.total.cost} unit="$" dp={2} big /><span className="stat-note">in {last.year}, <Num v={lo} unit="$" dp={0} /> at EIA&apos;s low price and <Num v={hi} unit="$" dp={0} /> at its high price (2025 dollars)</span></div>
           <div className="stat"><Num v={data.total.carbonT} unit="t CO2e" dp={3} big />{wp && <span className="stat-note">with the accepted cuts: <Num v={wp.cost} unit="$" dp={2} /> and <Num v={wp.carbonT} unit="t CO2e" dp={3} /></span>}</div>
         </div>
         {data.notFromProduction && <p style={{ fontSize: 13 }} data-testid="forecast-not-production">From the bills, not from production: {data.notFromProduction}.</p>}
@@ -225,6 +256,7 @@ export default function ForecastPage() {
             </div>
           </div>
         )}
+        {data.tested && <p style={{ fontSize: 13 }} data-testid="forecast-tested">{data.tested}</p>}
         {production && <Production data={data} wp={wp} reload={reload} />}
         {production && !data.months && data.noMonths && <p style={{ fontSize: 13 }} data-testid="forecast-no-months">{data.year} by the year, with no months: {data.noMonths}.</p>}
         {data.months && (
@@ -247,13 +279,14 @@ export default function ForecastPage() {
         {!production && (
         <Section title="The coming years" flush>
         <Table
-          head={['Year', 'kWh', 'MMBtu', '$ (reference)', 'High oil and gas supply', 'Low oil and gas supply', 't CO2e', ...(wp ? ['With the cuts: $', 't CO2e'] : [])]}
+          head={['Year', 'kWh', 'MMBtu', '$ (reference)', 'EIA\'s low price', 'EIA\'s high price', 't CO2e', ...(wp ? ['With the cuts: $', 't CO2e'] : [])]}
           rows={data.rows.map((r: any) => [r.year, <Num key="k" v={r.kwh} dp={0} />, <Num key="m" v={r.mmbtu} dp={0} />, <Num key="c" v={r.cost.reference} dp={0} />, <Num key="l" v={r.cost.low} dp={0} />, <Num key="h" v={r.cost.high} dp={0} />, <Num key="t" v={r.carbonT} dp={3} />,
             ...(wp ? [<Num key="wc" v={r.withPlan?.cost} dp={0} />, <Num key="wt" v={t(r.withPlan?.kg)} dp={3} />] : [])])}
         />
         <Why id="forecast-prices-why"><span>{data.prices}.</span></Why>
         </Section>
         )}
+        {data.past?.length > 0 && <Past rows={data.past} />}
       </div>
       <div className="v2-col">
         <div className="ds-summary ds-notes">

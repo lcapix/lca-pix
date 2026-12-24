@@ -19,6 +19,14 @@ export interface StreamMonth {
   /** The same month in each year apart (R3 months: the reporting year's own month, not every year's together). */
   years: Record<string, { days: number; quantity: string; amount: string }>
 }
+/** One bill of a meter, as the monthly check reads it (S3); its days are its months' days added. */
+export interface StreamBill {
+  id: number; number: string; start: string; end: string; date: string
+  /** When it was kept here: a forecast kept before then did not know it. */
+  keptAt: string
+  days: number; quantity: string | null; amount: string
+  months: Array<{ month: string; days: number }>
+}
 export interface Stream {
   meterId: number
   service: string
@@ -32,6 +40,8 @@ export interface Stream {
   amount: string
   /** A bill longer than a couple of months: the meter's figures are a year's, with no months. */
   yearly: { bill: string; days: number } | null
+  /** Its bills by service period, credit notes left out (the check needs a bill, not a correction). */
+  bills?: StreamBill[]
 }
 export interface ForecastBase {
   asOf: string
@@ -66,6 +76,8 @@ export async function forecastBase(conn: Conn, orgId: number, opts: { asOf: stri
   const byMeter = new Map<number, Stream & { seen: Set<number> }>()
   let from: string | null = null, to: string | null = null
   const bills = new Set<number>()
+  const kept = new Map(((await conn.query(`SELECT bill_id, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS kept_at FROM bills WHERE org_id = ? AND meter_id IS NOT NULL AND NOT is_void`, [orgId]))[0] as any[]).map((r) => [Number(r.bill_id), String(r.kept_at)]))
+  const each = new Map<number, StreamBill>()
   for (const l of lines) {
     const m = l.meter_id!
     if (!byMeter.has(m)) byMeter.set(m, { meterId: m, service: l.service_kind ?? 'other', unit: null, factor: { reason: 'no quantity on the bills' }, months: {}, days: 0, quantity: '0', amount: '0', yearly: null, seen: new Set() })
@@ -88,9 +100,18 @@ export async function forecastBase(conn: Conn, orgId: number, opts: { asOf: stri
         y.days += p.days
       }
       s.days += of
+      if (!l.credit) {
+        const b: StreamBill = { id: l.bill_id, number: l.bill_number, start, end, date: l.bill_date, keptAt: kept.get(l.bill_id) ?? '', days: of, quantity: null, amount: '0', months: l.months.map((p) => ({ month: p.month.slice(0, 7), days: p.days })) }
+        each.set(l.bill_id, b); (s.bills ??= []).push(b)
+      }
     }
     const counted = l.charge_type === 'energy' && l.quantity != null && l.unit != null && (s.unit == null || s.unit === l.unit)
     if (counted) s.unit = l.unit
+    const one = l.credit ? undefined : each.get(l.bill_id)
+    if (one) {
+      one.amount = D(one.amount).plus(l.amount).toString()
+      if (counted) one.quantity = D(one.quantity ?? 0).plus(l.quantity!).toString()
+    }
     for (const p of l.months) {
       const k = p.month.slice(5, 7)
       const share = D(p.days).div(of).times(sign)
@@ -105,6 +126,7 @@ export async function forecastBase(conn: Conn, orgId: number, opts: { asOf: stri
   }
   const streams = [...byMeter.values()].map(({ seen, ...s }) => ({
     ...s,
+    ...(s.bills ? { bills: s.bills.sort((a, b) => a.end.localeCompare(b.end) || a.start.localeCompare(b.start) || a.id - b.id) } : {}),
     factor: s.unit && SERVICE_SCOPE[s.service] ? uses(all, s.service, region, s.unit, opts.asOf) : { reason: s.unit ? `${s.service} has no scope in these books` : 'no quantity on the bills' },
   }))
   return { asOf: opts.asOf, year: Number(opts.asOf.slice(0, 4)), region, factors: { now, site }, siteYear: opts.siteYear, bills: { count: bills.size, from, to }, streams }

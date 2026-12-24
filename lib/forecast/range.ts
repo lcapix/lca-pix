@@ -20,6 +20,9 @@ export const LEARNED = {
 } as const
 /** Three months of kWh: the prior and its weight, how much of the last three months' own shift is carried, the limits. */
 export const ALARM = { prior: '0.10865', weight: 100, carried: '0.5', above: '1.35', below: '2.69' } as const
+/** The services whose bills the range, and the three-month check, were tested on (T1.md). Gas bills held the range; the check cried wolf on them. */
+export const RANGE_SERVICES: readonly string[] = ['electricity', 'naturalGas']
+export const CHECK_SERVICES: readonly string[] = ['electricity']
 const PRIOR_WEIGHT = 12
 /** A month that moved more than this (ten times up or down) counts as this: a meter swap, not a spread. */
 const CAP = '2.3'
