@@ -13,6 +13,23 @@ import { Pad, Panel, Problem, Question, Table, usd, useWs, ws, Why } from '@/com
 import { IMPACTS } from '@/lib/model/impacts'
 import { SOURCE_KINDS } from '@/lib/ui/format'
 
+const readFrom = (on: string, text: string) => `${on === 'spec_sheet' ? 'spec sheet' : 'its name'}: "${text}"`
+
+/** S5: how much of the weight bought has a factor, and what that share leaves out. */
+function Covered({ c }: { c: { percent: string | null; coveredKg: string; kg: string; noWeight: string[]; basis: 'year' | 'one' } }) {
+  const n = c.noWeight.length
+  return (
+    <div style={{ fontSize: 13 }}>
+      <strong>{c.percent != null ? `Factors cover ${c.percent}% of the weight you buy.` : 'No bought part has a weight yet, so how much of it factors cover is not known.'}</strong>{' '}
+      <span style={{ color: 'var(--ds-text-2)' }}>
+        {c.percent != null ? `${sig(c.coveredKg)} of ${sig(c.kg)} kg, ${c.basis === 'year' ? "by each product's units a year" : 'for one of each product'}. ` : ''}
+        {n ? `${n} bought ${n === 1 ? 'part has' : 'parts have'} no weight on record and ${n === 1 ? 'is' : 'are'} not in this share.` : ''}
+      </span>
+      {n > 0 && <Why id="library-no-weight" label="Which have no weight"><span>{c.noWeight.join(', ')}</span></Why>}
+    </div>
+  )
+}
+
 export default function LibraryPage() {
   const { data, reload, error, setError } = useWs<any>('/library')
   const files = useWs<any>('/files')
@@ -20,11 +37,11 @@ export default function LibraryPage() {
   const [done, setDone] = useState<string | null>(null)
   const [rate, setRate] = useState({ itemId: '', value: '', perUnit: 'h', source: '' })
   const [newItem, setNewItem] = useState({ name: '', category: 'material' })
-  // R1: a suggestion used or declined, and a dataset chosen from the catalogue.
-  const decide = async (itemId: string, use: boolean, name: string, dataset?: string) => {
+  // S5: one of the datasets offered used, or none of them; and (R1) a dataset chosen from the catalogue.
+  const decide = async (itemId: string, use: boolean, name: string, dataset?: { id: string; name: string }) => {
     try {
-      const r = await ws.post('/library/suggestion', { itemId, use })
-      setDone(use ? `${name}: ${dataset ?? 'the suggested dataset'} used; new versions of ${r.products.length ? r.products.join(', ') : 'no product (none uses the item yet)'}.` : `${name}: not this. Choose its dataset from the catalogue below, or state a factor.`)
+      const r = await ws.post('/library/suggestion', { itemId, use, ...(dataset ? { datasetId: dataset.id } : {}) })
+      setDone(use ? `${name}: ${dataset?.name ?? 'the suggested dataset'} used; new versions of ${r.products.length ? r.products.join(', ') : 'no product (none uses the item yet)'}.` : `${name}: none of these. Choose its dataset from the catalogue below, or state a factor.`)
       setError(null); reload()
     } catch (e: any) { setError(e.message) }
   }
@@ -110,27 +127,33 @@ export default function LibraryPage() {
       <Question q="What do our products draw on, and where does each number come from?"><span style={{ fontSize: 18, fontWeight: 600 }}>{data.items.length} items</span></Question>
       <Pad>
         <Problem error={error} onClose={() => setError(null)} />
+        {data.weightCovered && (data.weightCovered.percent != null || data.weightCovered.noWeight.length > 0) && <Covered c={data.weightCovered} />}
         {suggestions.length > 0 && (
           <Panel>
             <strong style={{ fontSize: 13 }}>Datasets suggested for bought items with no factor</strong>
-            <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '4px 0 8px' }}>Read from each item&apos;s spec sheet or its name, never its price. Nothing is counted until you use one. Results are a screening LCA, not a verified one.</p>
+            <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '4px 0 8px' }}>Up to three matches each, read from the item&apos;s spec sheet or its name, never its price. Nothing is counted until you use one. Results are a screening LCA, not a verified one.</p>
             {(() => {
               const open = suggestions.filter((s: any) => s.dataset && s.status === 'held').map((s: any) => s.itemId)
-              return open.length > 1 ? <div style={{ marginBottom: 8 }}><Button onClick={() => useAll(open)}>Use all {open.length} suggested datasets</Button></div> : null
+              return open.length > 1 ? <div style={{ marginBottom: 8 }}><Button onClick={() => useAll(open)}>Use the first match for all {open.length} items whose material is stated</Button></div> : null
             })()}
             <Table
-              head={['Item', 'Used by', 'Read from', 'Suggested dataset', 'kg CO2e per unit', 'Why', '']}
-              rows={suggestions.map((s: any) => [
-                s.name, s.products.join(', ') || 'Library',
-                s.on ? `${s.on === 'spec_sheet' ? 'spec sheet' : 'its name'}: "${s.text}"` : 'nothing names a material',
-                s.dataset ? `${s.dataset.name} (${s.dataset.location || 'no region stated in USLCI'}, ${s.dataset.year ?? 'no year stated in USLCI'})` : s.answer,
-                s.dataset ? `${sig(s.dataset.carbon)} / ${s.dataset.unit}` : '',
-                s.dataset ? `${s.why}${s.standIn ? ' (a stand-in)' : ''}` : '',
-                s.dataset ? (s.status === 'declined'
-                  ? <span key="d" style={{ color: 'var(--ds-text-3)' }}>you said not this</span>
-                  : <span key="b" style={{ display: 'flex', gap: 6 }}><Button variant="primary" onClick={() => decide(s.itemId, true, s.name, s.dataset.name)}>Use</Button><Button onClick={() => decide(s.itemId, false, s.name)}>Not this</Button></span>)
-                  : <Button key="c" onClick={() => setFind({ itemId: s.itemId, words: '' })}>Choose from the catalogue</Button>,
-              ])}
+              head={['Item', 'Used by', 'Read from', 'Match', 'kg CO2e per unit', 'Why it is offered', '']}
+              rows={suggestions.flatMap((s: any): React.ReactNode[][] => {
+                const used = s.products.join(', ') || 'Library'
+                const find = <Button key="c" onClick={() => setFind({ itemId: s.itemId, words: '' })}>Choose from the catalogue</Button>
+                if (!s.offers.length) return [[s.name, used, s.on ? readFrom(s.on, s.text) : 'nothing names a material', s.answer, '', '', find]]
+                const none = s.offers.every((o: any) => o.status === 'declined')
+                return s.offers.map((o: any, i: number) => [
+                  i ? '' : s.name, i ? '' : used,
+                  i ? '' : o.basis === 'kind' ? 'the sort of part it is' : readFrom(s.on, s.text),
+                  `${o.dataset.name} (${o.dataset.location || 'no region stated in USLCI'}, ${o.dataset.year ?? 'no year stated in USLCI'})`,
+                  `${sig(o.dataset.carbon)} / ${o.dataset.unit}`,
+                  `${o.why}${o.standIn ? ' (a stand-in)' : ''}`,
+                  none
+                    ? (i ? '' : <span key="d" style={{ display: 'flex', gap: 6, alignItems: 'center', color: 'var(--ds-text-3)' }}>you said none of these {find}</span>)
+                    : <span key="b" style={{ display: 'flex', gap: 6 }}><Button variant={i ? undefined : 'primary'} onClick={() => decide(s.itemId, true, s.name, o.dataset)}>Use this</Button>{i ? null : <Button onClick={() => decide(s.itemId, false, s.name)}>None of these</Button>}</span>,
+                ])
+              })}
             />
           </Panel>
         )}

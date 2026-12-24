@@ -17,7 +17,7 @@ import { forecastAnswer, productionMode } from './forecast'
 import { initiativeOf, planAnswer, setStatus } from './plan'
 import { regionWords } from '@/lib/carbon/grid-regions'
 import { attachDocumentFactor, setDensity, setMadeAt, setWeight, setCitedFactor, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, putFactor, putFactors, boughtItems } from './products'
-import { recordOf, suggestionItems, suggestionRows } from './suggestions'
+import { offerRecords, recordOf, suggestionItems, suggestionRows, weightCovered } from './suggestions'
 import { factorOfDataset, factorOfMatch, factorUnit, type CatalogueDataset } from '@/lib/factors/materials'
 import type { CatalogueRow, SuggestionRecord, SuggestionStatus } from '@/lib/factors/catalogue'
 import { isPiece } from '@/lib/model/engine'
@@ -297,8 +297,8 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       // R1: a suggestion is kept as held the first time it is shown (a record of what was proposed, and from what).
       const states = ctx.books ? await ctx.books.suggestionStates() : new Map<string, Map<string, SuggestionStatus>>()
       const suggestions = suggestionRows(ws, states)
-      if (ctx.books) await ctx.books.holdSuggestions(suggestionItems(ws).map(({ item }) => recordOf(ws, item)).filter((r): r is NonNullable<typeof r> => !!r))
-      return ok({ items: Object.values(ws.library), bought: boughtItems(ws), made: madeItems(ws), checks, suggestions })
+      if (ctx.books) await ctx.books.holdSuggestions(suggestionItems(ws).flatMap(({ item }) => offerRecords(ws, item)))
+      return ok({ items: Object.values(ws.library), bought: boughtItems(ws), made: madeItems(ws), checks, suggestions, weightCovered: weightCovered(ws) })
     }
     // R1: a suggestion used (its dataset becomes the item's factor in every product using it, a stand-in when read from a
     // mix) or declined ("not this": it is not offered again; a dataset can still be chosen from the catalogue).
@@ -307,24 +307,30 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const ids = Array.isArray(body.itemIds) ? body.itemIds.map(String) : [String(body.itemId ?? '')]
       if (!ids.length || ids.some((x: string) => !x)) return fail(400, 'name the item (itemId) or items (itemIds)')
       if (body.use !== true && body.use !== false) return fail(400, 'say use: true (use it) or use: false (not this)')
+      // S5: one of the datasets offered can be named (datasetId, one item); without it, the one read from a stated material.
+      const wanted = body.datasetId == null ? null : String(body.datasetId)
+      if (wanted && ids.length > 1) return fail(400, 'name one item with a dataset')
       const open = suggestionItems(ws)
       const picked: Array<{ item: Item; rec: NonNullable<ReturnType<typeof recordOf>> }> = []
       for (const itemId of ids) {
         const found = open.find((x) => x.item.id === itemId)
         if (!found) return fail(400, `no bought item ${itemId} waits for a factor`)
-        const rec = recordOf(ws, found.item)
-        if (!rec) return fail(400, `${found.item.name} has no dataset suggested: choose one from the catalogue`)
+        const offered = offerRecords(ws, found.item)
+        const rec = wanted ? offered.find((r) => r.datasetId === wanted) : body.use ? recordOf(ws, found.item) : offered[0]
+        if (!rec) return fail(400, wanted ? `that dataset is not one offered for ${found.item.name}: choose it from the catalogue` : `${found.item.name} has no dataset suggested: choose one from the catalogue`)
         picked.push({ item: found.item, rec })
       }
       if (body.use) {
         const out = putFactors(ws, picked.map(({ item, rec }) => ({
           itemId: item.id, factor: factorOfMatch(rec.match),
-          note: `${item.name}: ${rec.standIn ? 'stand-in ' : ''}dataset used, read from its ${rec.on === 'name' ? 'name' : 'spec sheet'} ("${rec.text}")`,
+          note: `${item.name}: ${rec.standIn ? 'stand-in ' : ''}dataset used, read from its ${rec.on === 'name' ? 'name' : 'spec sheet'} ("${rec.text}")${rec.basis === 'kind' ? ': a guess from the sort of part, no material is stated' : ''}`,
         })))
-        if (ctx.books) for (const { rec } of picked) await ctx.books.decideSuggestion(rec, 'used')
+        // The one used, and the others offered beside it turned down with it.
+        if (ctx.books) for (const { item, rec } of picked) for (const r of offerRecords(ws, item)) await ctx.books.decideSuggestion(r, r.datasetId === rec.datasetId ? 'used' : 'declined')
         return ok({ ...out, items: ids, status: 'used' }, true)
       }
-      if (ctx.books) for (const { rec } of picked) await ctx.books.decideSuggestion(rec, 'declined')
+      // "None of these": every dataset offered for the item.
+      if (ctx.books) for (const { item } of picked) for (const r of offerRecords(ws, item)) await ctx.books.decideSuggestion(r, 'declined')
       return ok({ items: ids, status: 'declined' })
     }
     // R1: the catalogue, searched by the words of a dataset's name (steel, "cold rolled", corrugated).
@@ -352,8 +358,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const factor = factorOfDataset({ ...d, unit })
       const out = putFactor(ws, itemId, factor, `${item.name}: dataset chosen from the catalogue (${d.name})`)
       // A choice made where a suggestion was offered is that suggestion used, or the offer declined.
-      const rec = recordOf(ws, item)
-      if (rec) await ctx.books.decideSuggestion(rec, rec.datasetId === d.id ? 'used' : 'declined')
+      for (const rec of offerRecords(ws, item)) await ctx.books.decideSuggestion(rec, rec.datasetId === d.id ? 'used' : 'declined')
       return ok(out, true)
     }
     if (b === 'items' && POST) return ok({ item: addLibraryItem(ws, { name: String(body.name ?? ''), category: body.category ? String(body.category) : undefined }) }, true)

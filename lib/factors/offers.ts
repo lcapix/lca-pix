@@ -76,7 +76,7 @@ const kindOffers = (name: string): Array<[PickKey, string]> | null => {
   return null
 }
 
-export interface Offered { offers: Offer[]; none: NoDataset | null }
+export interface Offered { offers: Offer[]; none: (NoDataset & { on: 'spec_sheet' | 'name'; text: string }) | null }
 
 /** Up to three datasets for an item, best first; or the plain answer for a material USLCI has no data for. */
 export function offersFor(item: { name: string; material?: string | null }): Offered {
@@ -109,7 +109,7 @@ export function offersFor(item: { name: string; material?: string | null }): Off
     for (const [pick, why] of forms) add({ pick, why, standIn: f.standIn, basis: 'material', on: f.on, text: f.text })
     return { offers: out, none: null }
   }
-  if (first) return { offers: [], none: { material: first.material, answer: first.answer } }
+  if (first) return { offers: [], none: { material: first.material, answer: first.answer, on: first.on, text: first.text } }
   if (stated && PRINTED.test(stated)) for (const [pick, why] of PRINT) add({ pick, why, basis: 'kind', on: 'spec_sheet', text: item.material! })
   else if (!MANY.test(headOf(item.name))) {
     const k = PRINTED.test(item.name) ? PRINT : kindOffers(item.name)
