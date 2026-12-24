@@ -7,7 +7,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { expectStatus } from '../support/api';
-import { sql } from '../support/db';
+import { rowCounts, sql } from '../support/db';
 import { call, freshIp } from '../support/http';
 import { loadHandler } from '../support/routes';
 import { answered, api, ask, company, detail, pact, product, STATED } from '../support/suppliers';
@@ -19,7 +19,7 @@ vi.mock('next/server', async (real) => ({ ...(await real<typeof import('next/ser
 const basic = (key: string, secret: string) => `Basic ${Buffer.from(`${key}:${secret}`).toString('base64')}`;
 const pactCall = async (method: 'GET' | 'POST', path: string, authorization: string | null, json?: unknown) => {
   const file = path.startsWith('/3/footprints/') ? '/api/pact/3/footprints/{id}' : `/api/pact${path.split('?')[0]}`;
-  return call(await loadHandler(file, method), method, `/api/pact${path}`, { ip: freshIp(), headers: authorization ? { authorization } : {}, json, params: file.includes('{id}') ? { id: path.split('/')[3] } : undefined } as any);
+  return call(await loadHandler(file, method), method, `/api/pact${path}`, { ip: freshIp(), headers: authorization ? { authorization } : {}, json, params: file.includes('{id}') ? { id: decodeURIComponent(path.split('/')[3]) } : undefined } as any);
 };
 const connect = async (c: Awaited<ReturnType<typeof company>>, o: object) => expectStatus(await api.post('/api/w/connections/clients', { token: c.u.token, json: o }), 201, 'connect').json as { id: number; key: string; secret: string };
 const tokenOf = async (k: { key: string; secret: string }) => `Bearer ${expectStatus(await pactCall('POST', '/auth/token', basic(k.key, k.secret)), 200, 'token').json.access_token}`;
@@ -62,6 +62,17 @@ beforeAll(async () => {
 afterAll(() => { delete process.env.LCAPIX_PACT_LOCAL_PORTS; partner.close(); });
 
 describe('what a partner may read', () => {
+  it('takes only a whole footprint id: junk and injection miss, and nothing is written', async () => {
+    const t = await tokenOf(one), before = await rowCounts(), id = shared.footprintId;
+    expectStatus(await pactCall('GET', `/3/footprints/${id}`, t), 200, 'the clean id reaches it');
+    for (const bad of ['1 OR 1=1', "' OR '1'='1", `${id}' OR '1'='1`, `${id}; DROP TABLE account`, '1 UNION SELECT secret_hash FROM pact_clients', `${id}%00`, ` ${id}`, `${id}abc`, id.slice(0, -1), '0', '-1', '1e309', 'null', '[1]', '{"$gt":0}', '💥', '%'].map(encodeURIComponent)) {
+      const r = await pactCall('GET', `/3/footprints/${bad}`, t);
+      expect([400, 404], `${bad}: ${r.status}`).toContain(r.status);
+      expect(r.text).not.toContain('3.5');
+    }
+    expect(await rowCounts()).toEqual(before);
+  });
+
   it('is only what was shared with it: not another partner of the same company, nor of another', async () => {
     const [t1, t2, t3] = [await tokenOf(one), await tokenOf(two), await tokenOf(other)];
     const got = expectStatus(await pactCall('GET', '/3/footprints', t1), 200, 'list').json.data;

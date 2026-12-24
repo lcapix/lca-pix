@@ -46,7 +46,8 @@ export const PAYLOADS = [
 ];
 
 const { rows } = loadPermissions();
-const pathRows = rows.filter((r) => pathParams(r.path).length > 0);
+// A partner system's token opens /api/pact, never a person's session: its id is fuzzed with one in pact.test.ts.
+const pathRows = rows.filter((r) => pathParams(r.path).length > 0 && !r.path.startsWith('/api/pact/'));
 
 let w: World;
 let before: Record<string, number>;
