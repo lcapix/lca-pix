@@ -1,0 +1,86 @@
+'use client'
+
+// What the Suppliers and Connections places share: a list with a form or a detail beside it (under it on a phone), a
+// named box, a value shown to be copied, and the warning when a half-filled form is left.
+import { useEffect, useId, useState, type ReactNode } from 'react'
+import { Button } from '@/components/lcapix/ds'
+
+export function Beside({ children, side }: { children: ReactNode; side?: ReactNode }) {
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
+      <div style={{ flex: '1 1 560px', minWidth: 0, maxWidth: '100%', display: 'grid', gap: 16 }}>{children}</div>
+      {side ? <div style={{ flex: '1 1 340px', minWidth: 0, maxWidth: '100%' }}>{side}</div> : null}
+    </div>
+  )
+}
+
+export function SideCard({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const id = useId()
+  return (
+    <section className="ds-card ds-sec" aria-labelledby={id}>
+      <div className="ds-sec-head"><h2 className="ds-sec-title" id={id}>{title}</h2><span className="ds-sec-aside"><button type="button" className="ds-link" onClick={onClose}>Close</button></span></div>
+      <div className="ds-sec-body" style={{ display: 'grid', gap: 14 }}>{children}</div>
+    </section>
+  )
+}
+
+/** One box of a form with its name above it. Enter never saves. */
+export function Box({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <label style={{ display: 'grid', gap: 4, fontSize: 13, minWidth: 0 }}>
+      <span style={{ color: 'var(--ds-text-2)' }}>{label}</span>
+      {children}
+      {hint ? <span style={{ fontSize: 12, color: 'var(--ds-text-3)' }}>{hint}</span> : null}
+    </label>
+  )
+}
+export const noEnter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') e.preventDefault() }
+export function TextBox({ label, hint, value, onChange, type = 'text', placeholder, max = 500, auto = 'off' }: { label: string; hint?: ReactNode; value: string; onChange: (v: string) => void; type?: string; placeholder?: string; max?: number; auto?: string }) {
+  return (
+    <Box label={label} hint={hint}>
+      <input className="ds-input" style={{ width: '100%', minWidth: 0 }} type={type} value={value} maxLength={type === 'date' ? undefined : max} placeholder={placeholder} autoComplete={auto} onChange={(e) => onChange(e.target.value)} onKeyDown={noEnter} />
+    </Box>
+  )
+}
+export function ChooseBox({ label, hint, value, onChange, options, none }: { label: string; hint?: ReactNode; value: string; onChange: (v: string) => void; options: ReadonlyArray<readonly [string, string]>; none?: string }) {
+  return (
+    <Box label={label} hint={hint}>
+      <select className="ds-input" style={{ width: '100%', minWidth: 0 }} value={value} onChange={(e) => onChange(e.target.value)}>
+        {none ? <option value="">{none}</option> : null}
+        {options.map(([v, words]) => <option key={v} value={v}>{words}</option>)}
+      </select>
+    </Box>
+  )
+}
+
+/** A value to hand on: shown whole, selected when touched, copied by its button. */
+export function CopyLine({ label, value, verb }: { label: string; value: string; verb: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <Box label={label}>
+      <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <input className="ds-input" style={{ flex: '1 1 200px', minWidth: 0 }} readOnly value={value} onFocus={(e) => e.currentTarget.select()} />
+        <Button size="small" onClick={(e) => { e.preventDefault(); navigator.clipboard?.writeText(value).then(() => setDone(true)).catch(() => setDone(false)) }}>{verb}</Button>
+        {done ? <span role="status" style={{ fontSize: 12 }}>Copied</span> : null}
+      </span>
+    </Box>
+  )
+}
+
+/** Leaving with something typed asks first. */
+export function useHold(on: boolean) {
+  useEffect(() => {
+    if (!on) return
+    const hold = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', hold)
+    return () => window.removeEventListener('beforeunload', hold)
+  }, [on])
+}
+
+export const dayWords = (v: string | null | undefined) => (v ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T12:00:00Z` : v).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', ...(/^\d{4}-\d{2}-\d{2}$/.test(v) ? { timeZone: 'UTC' } : {}) }) : 'not known')
+/** A figure for reading, from its exact text: thousands separated, four figures below one. */
+export const figure = (v: string) => { const n = Number(v); return n.toLocaleString('en-US', Math.abs(n) >= 1 || n === 0 ? { maximumFractionDigits: 3 } : { maximumSignificantDigits: 4 }) }
+export const UNIT_WORDS: Record<string, string> = { kg: 'kilogram', L: 'liter', kWh: 'kilowatt hour', piece: 'piece', m2: 'square meter', m3: 'cubic meter', t: 'metric ton', lb: 'pound', gal: 'gallon' }
+export const unitWords = (u: string) => UNIT_WORDS[u] ?? u
+/** "per 1 kg" reads as "per kilogram"; any other amount keeps it. */
+export const per = (amount: string, unit: string) => (Number(amount) === 1 ? `per ${unitWords(unit)}` : `per ${figure(amount)} ${unit === 'piece' ? 'pieces' : unit}`)

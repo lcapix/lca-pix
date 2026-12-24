@@ -20,8 +20,9 @@ describe('route coverage', () => {
   // passkey) and the company's rule.
   // Doc 18 (2026-12-14) took the 35 route files of V1's study (projects, cases, components, flows, runs,
   // comparisons, insights, the study import).
-  it('finds the 112 route files', () => {
-    expect(routes).toHaveLength(112);
+  // T5 (migrate-301) adds nine: a supplier's link (open, answer), Suppliers, Connections and the PACT exchange (five).
+  it('finds the 121 route files', () => {
+    expect(routes).toHaveLength(121);
   });
 
   it('every route x method in the code has a permissions row', () => {

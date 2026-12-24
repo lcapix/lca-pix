@@ -7,6 +7,7 @@
 // held until a person uses it or says "not this"; any catalogue dataset can be chosen instead. Never from price (D2).
 
 import type React from 'react'
+import Link from 'next/link'
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { Pad, Panel, Problem, Question, Table, usd, useWs, ws, Why } from '@/components/lcapix/workspace/ws'
@@ -235,9 +236,9 @@ export default function LibraryPage() {
         {bought.length ? (
           <Panel>
             <Table
-              head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'What one weighs', 'Check']}
+              head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'What one weighs', 'Check', 'Supplier']}
               // The record's own code beside its name: SAP can give two materials one name (NMP and FURFURAL are both "Furfural").
-              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.length > 1 ? <span key="u" title={i.products.join('; ')}>{i.products.length} products</span> : i.products.join(', '), i.price ? <span key="p" title={i.price.source?.label}>{usd(i.price.value)} / {i.price.perUnit}</span> : 'none', i.factor ? <span key="f" title={i.factor.source.label}>{sig6(i.factor.value)} / {i.factor.perUnit}</span> : 'none: not counted', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />])}
+              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.length > 1 ? <span key="u" title={i.products.join('; ')}>{i.products.length} products</span> : i.products.join(', '), i.price ? <span key="p" title={i.price.source?.label}>{usd(i.price.value)} / {i.price.perUnit}</span> : 'none', i.factor ? <span key="f" title={i.factor.source.label}>{sig6(i.factor.value)} / {i.factor.perUnit}</span> : 'none: not counted', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />, <Link key="s" className="ds-link" aria-label={`Ask the supplier of ${i.name}`} href={`/w/library/suppliers?item=${encodeURIComponent(i.id)}`}>Ask the supplier</Link>])}
             />
             <Why id="library-bought-sources-why" label="Where each figure comes from">
               <Table

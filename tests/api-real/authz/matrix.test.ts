@@ -121,9 +121,10 @@ describe('permissions matrix (docs/flows/flows.yaml)', () => {
   // R6.10: the organisation export is a POST with the password typed again (R225); its GET answers 405 (R264).
   // R6.11: ten more, the second factor (R265 to R274: the second step, your factors, and the company's rule's GET and PUT).
   // Doc 18 (2026-12-14): V1's study routes left, and their 61 rows (59 route x method pairs) with them.
-  it('has 158 rows covering 157 route x method pairs', () => {
-    expect(rows).toHaveLength(158);
-    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(157);
+  // T5 adds eleven: a supplier's link, Suppliers, Connections and the PACT exchange (R275 to R285).
+  it('has 169 rows covering 168 route x method pairs', () => {
+    expect(rows).toHaveLength(169);
+    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(168);
   });
 
   let booksSetUp = false;
