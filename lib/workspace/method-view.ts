@@ -100,7 +100,8 @@ export function methodView(res: ProductResult, method: ViewMethod, values: Metho
   const note = [about.note, [...ids].some((d) => d.startsWith('egrid2023:')) ? GRID_BASIS : null].filter(Boolean).join(' ')
   return {
     method, version: about.version, publisher: about.publisher, acknowledgement: about.acknowledgement, note: note || null,
-    categories: about.categories.map((c) => ({ code: c.code, label: c.label, unit: c.unit, warn: 'warn' in c ? String(c.warn) : null, value: total[c.code] ? sig(total[c.code]) : null, noFactor: gaps.byCategory[c.code].length })),
+    // A category in which not one of the emissions has a factor is not known: its 0 would only say nothing was looked up.
+    categories: about.categories.map((c) => ({ code: c.code, label: c.label, unit: c.unit, warn: 'warn' in c ? String(c.warn) : null, value: total[c.code] && gaps.byCategory[c.code].length < gaps.of ? sig(total[c.code]) : null, noFactor: gaps.byCategory[c.code].length })),
     emissions: gaps.of, inNone: gaps.inNone.length, counted, leftOut: [...leftOut],
   }
 }

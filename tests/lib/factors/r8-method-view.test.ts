@@ -27,6 +27,12 @@ describe('a product by another method', () => {
   it('nothing to read gives no figure, not 0', () => {
     expect(methodView(result([input('Paint', '1', factor(null))]), 'EF 3.1', new Map()).categories.every((c) => c.value === null)).toBe(true)
   })
+  it('a category none of the emissions has a factor for is not known, not 0', () => {
+    const v = methodView(result([input('Steel', '2', factor(steel))]), 'EN 15804+A2', new Map([[steel, Object.fromEntries(CATALOGUE_METHODS['EN 15804+A2'].categories.map((c) => [c.code, '0']))]]))
+    const luluc = v.categories.find((c) => c.label === 'Climate change, land use')!
+    expect([luluc.value, luluc.noFactor]).toEqual([null, v.emissions])
+    expect(v.categories.find((c) => c.label === 'Acidification')!.value).toBe('0')
+  })
   it("the site's grid is its subregion's mix", () => {
     expect(usesOf(result([input('Power', '1', { ...factor(null, 'EPA eGRID2023'), region: 'RFCW', perUnit: 'kWh' })]))[0].dataset).toBe('egrid2023:RFCW')
   })

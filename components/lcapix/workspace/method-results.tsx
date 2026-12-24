@@ -61,7 +61,7 @@ function OneMethod({ id, view, against }: { id: string; view: any; against?: { n
     <Panel>
       <div data-testid={`method-${view.method}`}>
         <strong style={{ fontSize: 13 }}>{view.method}</strong>
-        <p style={{ margin: '4px 0', fontSize: 13, color: 'var(--ds-text-2)' }}>Version {view.version}, by {view.publisher}.</p>
+        <p style={{ margin: '4px 0', fontSize: 13, color: 'var(--ds-text-2)' }}>Version {view.version}. {view.publisher}.</p>
         <Table
           head={['Category', 'Per one', ...(against ? [against.name] : []), 'Unit', 'Emissions with no factor']}
           rows={view.categories.map((c: any, n: number) => [

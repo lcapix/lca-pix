@@ -122,6 +122,8 @@ describe('R8: one product by each method', () => {
     expect(view.counted).toBe(2)
     expect(view.categories.length).toBe((CATALOGUE_METHODS as any)[m].categories.length)
     for (const c of view.categories) {
+      // Not one emission has a factor in it: not known, never 0.
+      if (c.noFactor === view.emissions) { expect(c.value, c.label).toBeNull(); continue }
       const hand = new Decimal(await valueOf(m, PICKED.steel_crc.id, c.code)).times(2).plus(await valueOf(m, PICKED.abs.id, c.code))
       expect(new Decimal(c.value).minus(hand).abs().lte(hand.abs().times('1e-8')), `${m} ${c.label} ${c.value} ${hand}`).toBe(true)
     }

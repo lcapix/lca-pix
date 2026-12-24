@@ -15,27 +15,27 @@ import org.openlca.jsonld.input.JsonImport;
 /**
  * openLCA's own result for the drawn datasets (R8), to hold ours against. openLCA core 2.7.1 (GreenDelta, MPL-2.0) reads
  * the same packages itself, builds each product system itself and solves it itself; nothing here computes a result.
- *   java -cp 'lib/*' Compare.java DBDIR DRAW.txt EF.tsv OUT.tsv MERGED.zip METHODS.zip...
+ *   java -cp 'lib/*' Compare.java DBDIR read MERGED.zip      (then once per method package: TRACI.zip, ReCiPe.zip ...)
+ *   java -cp 'lib/*' Compare.java DBDIR factors EF.tsv
+ *   java -cp 'lib/*' Compare.java DBDIR solve DRAW.txt OUT.tsv [one method's name]
+ * Each step is its own run, so none needs more than about 2.5 GB.
  * The EF and EN 15804 factors are entered from EF.tsv (our own pairing), so for those two this checks the arithmetic
  * and not which EF substance each US emission was paired with.
  */
 public class Compare {
   public static void main(String[] a) throws Exception {
-    var dir = new File(a[0]);
-    boolean fresh = !dir.exists();
-    try (var db = new Derby(dir)) {
-      if (fresh) {
-        for (int i = 4; i < a.length; i++) {
-          try (var z = ZipStore.open(new File(a[i]))) {
-            var imp = new JsonImport(z, db);
-            if (i == 4) imp.run();
-            else for (var id : z.getRefIds(ModelType.IMPACT_METHOD)) {
-              var name = z.get(ModelType.IMPACT_METHOD, id).get("name").getAsString();
-              if (name.equals("TRACI 2.1") || name.equals("TRACI 2.2") || name.equals("ReCiPe 2016 - Midpoint/H")) imp.run(ModelType.IMPACT_METHOD, id);
-            }
+    try (var db = new Derby(new File(a[0]))) {
+      if (a[1].equals("read")) {
+        try (var z = ZipStore.open(new File(a[2]))) {
+          var imp = new JsonImport(z, db);
+          if (a[2].contains("merged")) imp.run();
+          else for (var id : z.getRefIds(ModelType.IMPACT_METHOD)) {
+            var name = z.get(ModelType.IMPACT_METHOD, id).get("name").getAsString();
+            if (name.equals("TRACI 2.1") || name.equals("TRACI 2.2") || name.equals("ReCiPe 2016 - Midpoint/H")) imp.run(ModelType.IMPACT_METHOD, id);
           }
-          System.out.println("read " + a[i]);
         }
+        System.out.println("read " + a[2]);
+      } else if (a[1].equals("factors")) {
         var flows = new HashMap<String, Flow>();
         ImpactMethod m = null; ImpactCategory c = null; var ms = new ArrayList<ImpactMethod>();
         for (var line : Files.readAllLines(Path.of(a[2]))) {
@@ -52,17 +52,17 @@ public class Compare {
         }
         c = db.insert(c); m.impactCategories.add(c); ms.add(m);
         for (var x : ms) db.insert(x);
-      }
-      System.out.println("solver " + org.openlca.nativelib.NativeLib.isLoaded());
-      try (var out = new PrintWriter(a[3])) {
-        for (var id : Files.readAllLines(Path.of(a[1]))) {
+        System.out.println("read " + a[2]);
+      } else try (var out = new PrintWriter(a[3])) {
+        System.out.println("solver " + org.openlca.nativelib.NativeLib.isLoaded());
+        for (var id : Files.readAllLines(Path.of(a[2]))) {
           if (id.isBlank()) continue;
           var p = db.get(org.openlca.core.model.Process.class, id);
           var cfg = new LinkingConfig().providerLinking(ProviderLinking.PREFER_DEFAULTS).preferredType(org.openlca.core.matrix.linking.LinkingConfig.PreferredType.UNIT_PROCESS);
           var sys = new ProductSystemBuilder(db, cfg).build(p);
           var flow = p.quantitativeReference.flow;
           for (var m : db.getAll(ImpactMethod.class)) {
-            if (!Set.of("IPCC", "TRACI 2.1", "TRACI 2.2", "ReCiPe 2016 - Midpoint/H", "EF 3.1", "EN 15804+A2").contains(m.name)) continue;
+            if (!Set.of("IPCC", "TRACI 2.1", "TRACI 2.2", "ReCiPe 2016 - Midpoint/H", "EF 3.1", "EN 15804+A2").contains(m.name) || (a.length > 4 && !a[4].equals(m.name))) continue;
             var setup = CalculationSetup.of(sys).withAllocation(AllocationMethod.USE_DEFAULT).withImpactMethod(m)
               .withFlowPropertyFactor(flow.getReferenceFactor()).withUnit(flow.getReferenceUnit()).withAmount(1);
             var r = new SystemCalculator(db).calculate(setup);
