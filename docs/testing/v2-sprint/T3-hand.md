@@ -130,3 +130,7 @@ One mount is 16 g of aluminium at 4.64662441 kg CO2e a kg.
 After use, every part 60% recycled and 40% landfill, at EPA's figures for mixed metals (0.23 and 0.02 metric tons a
 short ton, so 0.253531603 and 0.022046226 kg a kg): 5.57025 kg and 3.7135 kg, together 9.28375; 1.494103 kg CO2e.
 The shares and the new prices are what-ifs typed for the test, not facts about the rover.
+
+A formula on the rover: the clamping mount at one drive wheel is `1+spare`. With spare 0.05: 1330.38 + 6 x 0.05 x 6.99 =
+**$1,332.477** and 15.960772 + 6 x 0.05 x 0.016 x 4.64662441 = **15.983076**. With spare 0.10: **$1,334.574** and
+**16.005380**. No other line moves.

@@ -139,7 +139,7 @@ export function Scenarios({ m, library, per, draft }: { m: Modelling; library: a
     ['Climate change', base.carbon == null ? 'No number' : <Num key="b" v={base.carbon} unit="kg CO2e" dp={3} />, ...shown.map((c: any) => cell(c, c.carbon, c.difference.carbon, 'kg CO2e', 3))],
     ...impacts.filter((i: any) => has(i.code)).map((i: any) => [<span key="n">{i.name}<span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>{i.unit}</span></span>, <span key="b" className="ds-num">{sci(base.impacts[i.code])}</span>, ...shown.map((c: any) => {
       const v = c.impacts?.[i.code], d = c.difference.impacts?.[i.code]
-      return <span key={c.id} style={{ display: 'grid', gap: 2 }}>
+      return <span key={c.id} style={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
         {v == null ? 'No number' : <span className="ds-num" title={`${c.name}: ${said(c)}`}>{sci(v)}</span>}
         {v == null ? null : <span style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{d == null ? `difference not known: ${c.impactsWhy}` : Number(d) === 0 ? 'no change' : `${Number(d) > 0 ? '+' : ''}${sci(d)}`}</span>}
       </span>

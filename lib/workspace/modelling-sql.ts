@@ -183,7 +183,10 @@ async function act(conn: Conn, orgId: number, userId: number, ws: Workspace, p: 
     await addBudget(conn as any, orgId, userId, id, { capital: cost, other: '0', source } as any)
     await addSaving(conn as any, orgId, userId, id, { kind: 'planned', resource: 'M1', amount_per_year: saved, method: working.slice(0, 255) } as any)
     await conn.query(`UPDATE scenarios SET initiative_id = ? WHERE org_id = ? AND scenario_id = ?`, [id, orgId, s.id])
-    return `${s.name} is in the plan: $${saved} a year${carbon == null ? '' : ` and ${carbon} kg CO2e a year`}. The plan's carbon total counts energy only, so its carbon is written on it and is not in that total.`
+    const money = Number(saved).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    if (carbon == null) return `${s.name} is in the plan: $${money} a year, its carbon not known.`
+    if (new Decimal(carbon).isZero()) return `${s.name} is in the plan: $${money} a year, with no change in carbon.`
+    return `${s.name} is in the plan: $${money} a year and ${Number(carbon).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg CO2e a year. The plan's carbon total counts energy only, so its carbon is written on it and is not in that total.`
   }
   throw new WorkspaceError('no such change')
 }
