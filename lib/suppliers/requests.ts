@@ -190,8 +190,8 @@ export async function acceptReply(conn: Conn, orgId: number, userId: number, rep
     value = new Decimal(f.value); amount = new Decimal(f.amount); unit = f.unit
   }
   if (value.lte(0) || amount.lte(0)) throw new BooksError('A figure used for an item is more than zero.')
-  // A file that states its stages is taken at its word; one that does not is stated by the person who read it.
-  const boundary = reply.boundary ?? String(o.boundary ?? '')
+  // The stages read with a figure are the file's word; a typed figure's are said by the person who read it off the page.
+  const boundary = (typed ? null : reply.boundary) ?? String(o.boundary ?? '')
   if (boundary === 'partial') throw new BooksError('This figure leaves out materials or fuels the supplier did not list, so it cannot stand for the whole item. Ask for the rest, or decline it.')
   if (boundary === 'cradle-to-grave') throw new BooksError('This figure counts use and disposal too, so your products would count them twice. Ask the supplier for a cradle-to-gate figure.')
   if (boundary !== 'cradle-to-gate') throw new BooksError('Say which stages the figure covers. Only a cradle-to-gate figure can be used for an item you buy.')

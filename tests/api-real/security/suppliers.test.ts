@@ -130,6 +130,8 @@ describe('an answer is a proposal until a person accepts it', () => {
     expectStatus(await send(r.token, pact(), 'p.json'), 201, 'pact');
     const reply = (await detail(b.u, r.id)).replies[0];
     expect(reply).toMatchObject({ kind: 'pact', primaryShare: '40', geography: 'US', boundary: 'cradle-to-gate' });
+    // A figure a person types is not the one the file's stages were read for: they say which stages it covers.
+    expect(expectStatus(await accept(b.u, reply.id, { value: '9', amount: '1', unit: 'kg', year: '2025', geography: 'US' }), 400, 'typed, stages not said').json.error).toMatch(/which stages/);
     expectStatus(await accept(b.u, reply.id, { figure: 0, year: '2025', geography: 'US' }), 200, 'accept');
     expect(Number((await factorOf(b.u, b.items[1])).value)).toBe(1.75);
 

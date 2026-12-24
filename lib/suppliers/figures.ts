@@ -173,7 +173,6 @@ export function epdReading(values: Record<string, string | number>, refs: Record
   const s = (k: string) => (values[k] == null ? null : String(values[k]))
   out.number = words(s('declaration_number'), 120); out.issued = day(s('issue_date')); out.geography = words(s('geography'), 60)
   out.product = words(s('product'), 200); out.supplier = words(s('supplier') ?? s('manufacturer'), 200)
-  out.boundary = 'cradle-to-gate'
   const own = printedValidity(rows)
   out.validTo = day(s('valid_until')) ?? day(s('valid_to'))
   if (own) { out.validFrom = own.from; out.validTo = own.to }
@@ -231,7 +230,9 @@ export function epdReading(values: Record<string, string | number>, refs: Record
     if (v && !/E\d/i.test(r.numbers[0]) && heads.length && heads.every((h) => !/\b(A4|A5|B\d|C\d|D)\b/.test(h.text.replace(/A1\s*-\s*A3/, ''))))
       out.figures.push({ name: 'Global warming', value: v.toFixed(), amount: amount.toFixed(), unit, ref: `page ${r.page}, "${clip(r.text, 200)}"` })
   }
-  if (!out.figures.length) out.questions.push('The result for modules A1 to A3 could not be read with certainty. Open the file and give it.')
+  // Stages are known only for a figure read as A1 to A3; with none read, the person who types one says what it covers.
+  if (out.figures.length) out.boundary = 'cradle-to-gate'
+  else out.questions.push('The result for modules A1 to A3 could not be read with certainty. Open the file and give it.')
   return out
 }
 

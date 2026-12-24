@@ -196,7 +196,7 @@ function Reply({ reply: x, request: r, live, onDone }: { reply: any; request: an
         </fieldset>
       ) : null}
       <KeyValue rows={[
-        ['Covers', BOUNDARY[x.boundary] ?? 'not known'], ...(x.product ? [['Product', x.product] as [string, string]] : []), ...(x.from || x.to ? [['Period', `${dayWords(x.from)} to ${dayWords(x.to)}`] as [string, string]] : []),
+        ['Covers', BOUNDARY[x.boundary] ?? 'not known until you read the file'], ...(x.product ? [['Product', x.product] as [string, string]] : []), ...(x.from || x.to ? [['Period', `${dayWords(x.from)} to ${dayWords(x.to)}`] as [string, string]] : []),
         ...(x.validTo ? [['Valid until', dayWords(x.validTo)] as [string, string]] : []), ...(x.kind === 'pact' || x.primaryShare ? [['Primary data', x.primaryShare ? `${figure(x.primaryShare)}%` : 'not known'] as [string, string]] : []),
       ]} />
       {x.calc ? (
@@ -218,13 +218,13 @@ function Reply({ reply: x, request: r, live, onDone }: { reply: any; request: an
               <ChooseBox label="Unit" value={f.unit} onChange={set('unit')} options={UNIT_WORDS[f.unit] ? Object.entries(UNIT_WORDS) : [[f.unit, f.unit], ...Object.entries(UNIT_WORDS)]} />
             </div>
           ) : null}
-          {!x.boundary ? <ChooseBox label="Which stages does the figure cover?" none="Read the file, then choose" value={f.boundary} onChange={set('boundary')} options={[['cradle-to-gate', BOUNDARY['cradle-to-gate']], ['cradle-to-grave', BOUNDARY['cradle-to-grave']]]} /> : null}
+          {!x.boundary || pick === 'typed' ? <ChooseBox label="Which stages does the figure cover?" none="Read the file, then choose" value={f.boundary} onChange={set('boundary')} options={[['cradle-to-gate', BOUNDARY['cradle-to-gate']], ['cradle-to-grave', BOUNDARY['cradle-to-grave']]]} /> : null}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 12 }}>
             <TextBox label="Year of the data" value={f.year} onChange={set('year')} max={4} />
             <TextBox label="Where it was made" value={f.geography} onChange={set('geography')} max={60} />
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Button variant="primary" size="small" busy={busy === 'use'} disabled={!!busy || !pick || !f.geography.trim() || (pick === 'typed' && !f.value.trim())} disabledReason={busy ? undefined : !pick ? 'Choose a figure first' : pick === 'typed' && !f.value.trim() ? 'Type the figure first' : 'Say where it was made'} onClick={() => go('use')}>Use this figure</Button>
+            <Button variant="primary" size="small" busy={busy === 'use'} disabled={!!busy || !pick || !f.geography.trim() || (pick === 'typed' && !f.value.trim()) || ((!x.boundary || pick === 'typed') && !f.boundary)} disabledReason={busy ? undefined : !pick ? 'Choose a figure first' : pick === 'typed' && !f.value.trim() ? 'Type the figure first' : (!x.boundary || pick === 'typed') && !f.boundary ? 'Say which stages it covers' : 'Say where it was made'} onClick={() => go('use')}>Use this figure</Button>
             <Button size="small" busy={busy === 'decline'} disabled={!!busy} onClick={() => go('decline')}>Decline it</Button>
           </div>
         </>
