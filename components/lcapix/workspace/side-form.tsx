@@ -2,7 +2,7 @@
 
 // What the Suppliers and Connections places share: a list with a form or a detail beside it (under it on a phone), a
 // named box, a value shown to be copied, and the warning when a half-filled form is left.
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/lcapix/ds'
 
 export function Beside({ children, side }: { children: ReactNode; side?: ReactNode }) {
@@ -15,10 +15,15 @@ export function Beside({ children, side }: { children: ReactNode; side?: ReactNo
 }
 
 export function SideCard({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const id = useId()
+  const id = useId(), card = useRef<HTMLElement>(null), head = useRef<HTMLHeadingElement>(null)
+  // On a narrow screen it opens under the list: bring it to the person who asked for it.
+  useEffect(() => {
+    head.current?.focus({ preventScroll: true })
+    if ((card.current?.getBoundingClientRect().top ?? 0) > window.innerHeight * 0.5) card.current?.scrollIntoView({ block: 'start' })
+  }, [])
   return (
-    <section className="ds-card ds-sec" aria-labelledby={id}>
-      <div className="ds-sec-head"><h2 className="ds-sec-title" id={id}>{title}</h2><span className="ds-sec-aside"><button type="button" className="ds-link" onClick={onClose}>Close</button></span></div>
+    <section ref={card} className="ds-card ds-sec" aria-labelledby={id} style={{ scrollMarginTop: 160 }}>
+      <div className="ds-sec-head"><h2 ref={head} tabIndex={-1} style={{ outline: 'none' }} className="ds-sec-title" id={id}>{title}</h2><span className="ds-sec-aside"><button type="button" className="ds-link" onClick={onClose}>Close</button></span></div>
       <div className="ds-sec-body" style={{ display: 'grid', gap: 14 }}>{children}</div>
     </section>
   )

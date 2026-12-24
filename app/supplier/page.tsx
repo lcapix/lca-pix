@@ -7,7 +7,7 @@
 // The link's token sits after the hash sign, which a browser never sends to a server or to another site. It is taken
 // out of the address at once; this tab keeps it, so a reload still works.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { EduAuthShell } from '@/components/lcapix/auth/edu-auth-shell'
 import { Button, Callout, ErrorCard, KeyValue, SavedLine, Segmented } from '@/components/lcapix/ds'
 import { ChooseBox, dayWords, figure, per, TextBox, unitWords, useHold } from '@/components/lcapix/workspace/side-form'
@@ -74,9 +74,9 @@ export default function SupplierPage() {
           {read ? <Receipt read={read} company={asked.company} /> : asked.last ? (
             <Callout tone="info">{asked.last.declined ? `${asked.company} did not use your answer of ${dayWords(asked.last.at)}. You can send another.` : `You answered on ${dayWords(asked.last.at)}${asked.last.file ? ` with ${asked.last.file}` : ''}. You can send another if something was wrong.`}</Callout>
           ) : null}
-          {asked.left > 0 ? (
+          {read && asked.left > 0 ? <div><Button onClick={() => setRead(null)}>Send another answer</Button></div> : asked.left > 0 ? (
             <>
-              <div><Segmented label="How to answer" value={way} onChange={(v) => { setWay(v); setRead(null) }} options={[{ value: 'file', label: 'Send a file' }, { value: 'calculator', label: 'Answer a few questions' }]} /></div>
+              <div><Segmented label="How to answer" value={way} onChange={setWay} options={[{ value: 'file', label: 'Send a file' }, { value: 'calculator', label: 'Answer a few questions' }]} /></div>
               {way === 'file' ? <SendFile token={token ?? ''} post={post} onSent={sent} /> : <Calculator token={token ?? ''} asked={asked} post={post} onSent={sent} />}
             </>
           ) : <p style={{ margin: 0 }}>This link has taken all the answers it can. Ask {asked.company} for a new one if you need to change something.</p>}
@@ -100,7 +100,6 @@ function Receipt({ read, company }: { read: Read; company: string }) {
 }
 
 function SendFile({ token, post, onSent }: { token: string; post: Post; onSent: (r: Read) => void }) {
-  const box = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -119,7 +118,7 @@ function SendFile({ token, post, onSent }: { token: string; post: Post; onSent: 
       <p style={{ margin: 0 }}>An environmental product declaration, a PACT footprint file, or a spreadsheet with your figure. Up to 10 MB.</p>
       <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
         <span style={{ color: 'var(--ds-text-2)' }}>Your file</span>
-        <input ref={box} type="file" accept=".pdf,.json,.xlsx,.xls,.csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} style={{ maxWidth: '100%' }} />
+        <input className="ds-input" type="file" accept=".pdf,.json,.xlsx,.xls,.csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} style={{ width: '100%', height: 'auto', padding: 8 }} />
       </label>
       {error ? <ErrorCard title="The file was not sent" cause={error} /> : null}
       <div><Button variant="primary" busy={busy} disabled={!file} disabledReason="Choose a file first" onClick={send}>Send the file</Button></div>

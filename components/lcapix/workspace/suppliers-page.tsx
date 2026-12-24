@@ -39,7 +39,7 @@ export function SuppliersPage() {
                 <Table
                   head={['Supplier', 'Item', 'Period', 'Where it stands', 'Link works until']}
                   rows={requests.map((r) => [
-                    <button key="s" type="button" className="ds-link" onClick={() => setOpen(r.id)}>{r.supplier}</button>, r.item, `${dayWords(r.from)} to ${dayWords(r.to)}`,
+                    <button key="s" type="button" className="ds-link" style={{ textAlign: 'left' }} onClick={() => setOpen(r.id)}>{r.supplier}</button>, r.item, `${dayWords(r.from)} to ${dayWords(r.to)}`,
                     r.state === 'answered' ? <strong key="w">{STATE[r.state]}</strong> : STATE[r.state], r.linkWorks ? dayWords(r.ends) : 'It no longer works',
                   ])}
                 />
@@ -110,7 +110,7 @@ function Detail({ id, systems, onClose, onChanged }: { id: number; systems: Arra
     } catch (e: any) { setProblem(e.message); setAsking(null) } finally { setBusy(false) }
   }
   return (
-    <SideCard title={`${r.supplier}: ${r.item}`} onClose={onClose}>
+    <SideCard key="open" title={`${r.supplier}: ${r.item}`} onClose={onClose}>
       <KeyValue rows={[['Where it stands', STATE[r.state]], ['Period', `${dayWords(r.from)} to ${dayWords(r.to)}`], ['Figure per', per('1', r.unit).slice(4)], ['Link works until', r.linkWorks ? dayWords(r.ends) : 'It no longer works'], ...(r.note ? [['Your note', r.note] as [string, string]] : [])]} />
       <Problem error={problem} />
       {saved ? <SavedLine>{saved}</SavedLine> : null}
