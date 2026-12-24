@@ -39,7 +39,7 @@ export function BooksOverview() {
   const off = nets.filter(([, v]) => !isZeroText(v))
   return (
     <BooksFrame
-      title="Books"
+      title="The books"
       meta={status.data ? status.data.org.org_name : undefined}
       refused={status.refused}
       error={status.error}
@@ -50,8 +50,8 @@ export function BooksOverview() {
         <Card>
           <SectionLabel as="h2">Set up the books</SectionLabel>
           <p style={{ margin: '8px 0 16px', maxWidth: 640 }}>
-            A chart of accounts for a plating shop, each account tied to its US GAAP reporting line; a first site with a general
-            cost centre; and the months of this fiscal year. You can rename and add to all of it.
+            A starting list of accounts for a small plant, a first site with a general cost centre, and the months of this fiscal
+            year. You can rename and add to all of it.
           </p>
           {setupError && <ErrorCard title="The books were not set up" cause={setupError} />}
           <Button variant="primary" onClick={setUpBooks} busy={busy}>
@@ -62,12 +62,12 @@ export function BooksOverview() {
       {status.data && setUp && (
         <>
           {off.length > 0 ? (
-            <Callout lead="The trial balance does not net to zero.">
-              {off.map(([cur, v]) => `${booksMoney(v, cur)} in ${cur}`).join(', ')}. The books are broken: tell us.
+            <Callout lead="Debits and credits differ.">
+              {off.map(([cur, v]) => `${booksMoney(v, cur)} in ${cur}`).join(', ')}. That should never happen: write to LCAPIX before you post more.
             </Callout>
           ) : nets.length > 0 ? (
             <Callout tone="info" lead="Balanced.">
-              The trial balance nets to zero in {nets.map(([cur]) => cur).join(' and ')}.
+              Debits equal credits in {nets.map(([cur]) => cur).join(' and ')}.
             </Callout>
           ) : null}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 }}>
@@ -76,7 +76,7 @@ export function BooksOverview() {
               <BigValue value={status.data.books.entries.toLocaleString('en-US')} />
             </Card>
             <Card>
-              <SectionLabel>Open periods</SectionLabel>
+              <SectionLabel>Open months</SectionLabel>
               <BigValue value={status.data.books.open_periods} unit={`of ${status.data.books.periods}`} />
             </Card>
             <Card>

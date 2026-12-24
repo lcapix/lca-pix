@@ -94,10 +94,10 @@ export function StockPage() {
           numeric={[2, 3, 4]}
           rows={(hand.data?.stock ?? []).map((s) => [
             `${s.item_name}${s.customer_owned ? ' (the customer’s)' : ''}`,
-            place.get(s.location_id) ?? `location ${s.location_id}`,
+            place.get(s.location_id) ?? 'not known',
             `${booksNumber(s.quantity, 2)} ${s.unit}${s.below_zero ? ' (below zero)' : ''}`,
             booksMoney(s.value),
-            booksRate(s.average_cost),
+            `${booksRate(s.average_cost)} per ${s.unit}`,
             isZeroText(s.uncounted_quantity) ? `${booksNumber(s.kg_co2e, 1)} kg CO2e` : `uncounted for ${booksNumber(s.uncounted_quantity, 2)} ${s.unit}`,
             booksDate(s.last_move),
           ])}
@@ -189,8 +189,8 @@ export function StockPage() {
           numeric={[3, 4, 5, 6, 7]}
           rows={(moves.data?.moves ?? []).map((m) => [
             booksDate(m.move_date),
-            itemName.get(m.item_id)?.item_name ?? `item ${m.item_id}`,
-            `${words(m.kind)}${m.job_id ? ` to ${job.get(m.job_id) ?? `job ${m.job_id}`}` : ''}${m.negative_stock ? ' (below zero)' : ''}`,
+            itemName.get(m.item_id)?.item_name ?? 'an item not listed',
+            `${words(m.kind)}${m.job_id ? ` to ${job.get(m.job_id) ?? 'a job not listed'}` : ''}${m.negative_stock ? ' (below zero)' : ''}`,
             booksNumber(m.quantity, 2),
             booksMoney(m.value),
             booksNumber(m.after.quantity, 2),

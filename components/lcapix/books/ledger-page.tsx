@@ -8,11 +8,12 @@
 // (the books never edit one).
 
 import { useState } from 'react'
-import { Button, SectionLabel } from '@/components/lcapix/ds'
+import { Button, EmptyState } from '@/components/lcapix/ds'
 import { ActionForm, useOptions } from './action-form'
 import { booksDate, booksMoney } from '@/lib/books/format'
 import { BooksFrame } from './books-frame'
-import { useBooksCurrency } from './books-shared'
+import { BooksSection, useBooksCurrency } from './books-shared'
+import { MonthClose } from './month-close'
 import { useBooksApi } from './use-books-api'
 
 type Line = { line_id: number; account_number: string; account_name: string; cost_center_code: string; debit: string; credit: string; currency: string; quantity: number | null; unit: string | null; memo: string | null }
@@ -43,11 +44,12 @@ export function LedgerPage() {
       onRetry={() => void Promise.all([entries.reload(), tb.reload()])}
       loading={entries.loading && !entries.data}
     >
-      <section aria-labelledby="journal">
-        <SectionLabel as="h2" id="journal">Journal</SectionLabel>
+      <MonthClose onDone={reloadAll} />
+      <BooksSection title="Every entry (journal)">
         {reversing && (
           <ActionForm
-            title={`Reverse ${reversing.memo ?? `entry ${reversing.entry_id}`}`}
+            title={`Reverse ${reversing.memo ?? `the entry of ${booksDate(reversing.posting_date)}`}`}
+            key={reversing.entry_id}
             note="A new entry with every line's debit and credit swapped, on the date you give; the original stays, marked reversed. Entries a bill, a stock move, depreciation or a job posted are answered by their own records instead."
             url={`/api/books/entries/${reversing.entry_id}/reverse`}
             submitLabel="Reverse the entry"
@@ -65,7 +67,7 @@ export function LedgerPage() {
           />
         )}
         {list.length === 0 ? (
-          <div className="ds-card ds-card-pad">No entries yet. Bills, invoices, payments and journals post here.</div>
+          <EmptyState line="No entries yet. Bills, invoices, payments and journals post here." />
         ) : (
           <div className="ds-table-wrap" style={{ marginTop: 8, overflowX: 'auto' }}>
             <table className="ds-table">
@@ -88,11 +90,11 @@ export function LedgerPage() {
                       <td>
                         {i === 0 ? (
                           <>
-                            {e.memo ?? `Entry ${e.entry_id}`}
+                            {e.memo ?? 'No memo'}
                             {e.is_cancelled && <span className="ds-flag" style={{ marginLeft: 8 }}>Reversed</span>}
                             {e.reverses_entry_id !== null && <span className="ds-flag" style={{ marginLeft: 8 }}>Reversal</span>}
                             {!e.is_cancelled && e.reverses_entry_id === null && (
-                              <Button size="small" onClick={() => setReversing(e)} aria-label={`Reverse ${e.memo ?? `entry ${e.entry_id}`}`} style={{ marginLeft: 8 }}>
+                              <Button size="small" onClick={() => setReversing(e)} aria-label={`Reverse ${e.memo ?? `the entry of ${booksDate(e.posting_date)}`}`} style={{ marginLeft: 8 }}>
                                 Reverse
                               </Button>
                             )}
@@ -115,9 +117,8 @@ export function LedgerPage() {
             </table>
           </div>
         )}
-      </section>
-      <section aria-labelledby="post-entry" style={{ marginTop: 20 }}>
-        <SectionLabel as="h2" id="post-entry">Post an entry</SectionLabel>
+      </BooksSection>
+      <BooksSection title="Post an entry">
         <ActionForm
           note="Debits equal credits in each currency, or the books refuse it. A line with no cost centre takes the organisation's default."
           url="/api/books/entries"
@@ -147,12 +148,11 @@ export function LedgerPage() {
             return 'Entry posted.'
           }}
         />
-      </section>
+      </BooksSection>
 
-      <section aria-labelledby="trial-balance">
-        <SectionLabel as="h2" id="trial-balance">Trial balance</SectionLabel>
+      <BooksSection title="Every account's balance (trial balance)">
         {(tb.data?.rows.length ?? 0) === 0 ? (
-          <div className="ds-card ds-card-pad">Nothing posted yet.</div>
+          <EmptyState line="Nothing posted yet." />
         ) : (
           <div className="ds-table-wrap" style={{ marginTop: 8, overflowX: 'auto' }}>
             <table className="ds-table">
@@ -194,7 +194,7 @@ export function LedgerPage() {
             </table>
           </div>
         )}
-      </section>
+      </BooksSection>
     </BooksFrame>
   )
 }

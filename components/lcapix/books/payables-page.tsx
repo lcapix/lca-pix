@@ -10,6 +10,7 @@ import { useMemo, useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { booksDate, booksMoney, isZeroText } from '@/lib/books/format'
 import { ActionForm, useOptions, type FieldDef, type Opt } from './action-form'
+import { AgeingPanel } from './ageing-panel'
 import { BooksFrame } from './books-frame'
 import { BooksSection, useBooksCurrency } from './books-shared'
 import { BooksTable } from './books-table'
@@ -119,6 +120,8 @@ export function PayablesPage() {
 
   return (
     <BooksFrame title="Bills and payments" refused={bills.refused} error={bills.error} onRetry={bills.reload} loading={bills.loading && !bills.data}>
+      {/* T9: who owes you and what you owe, by age; read again when a bill, an invoice or a payment changes. */}
+      <AgeingPanel mark={[bills, invoices, payments].map((x) => JSON.stringify(x.data)?.length ?? 0).join('-')} />
       <BooksSection title="Vendors and customers">
         <BooksTable
           empty="No vendors or customers yet."

@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
     const parsed = parseBody(AccrualBody, json.body);
     if (!parsed.ok) return bad(parsed.error);
     const orgId = caller.org.org_id;
-    const posted = await withBooks(caller.userId, orgId, (conn) => setAside(conn, orgId, parsed.data), { overrideReason: parsed.data.override_reason ?? null });
+    const posted = await withBooks(caller.userId, orgId, (conn) => setAside(conn, orgId, parsed.data), { overrideReason: parsed.data.override_reason });
     return NextResponse.json({ success: true, ...posted }, { status: 201 });
   } catch (error: any) {
     return booksError(error, 'set the cost aside');
