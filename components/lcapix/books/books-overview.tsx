@@ -6,6 +6,7 @@
 // the plating chart of accounts, a first site and this fiscal year's months.
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { BigValue, Button, Callout, Card, ErrorCard, SectionLabel } from '@/components/lcapix/ds'
 import { apiRequest } from '@/lib/api-client'
 import { booksMoney, isZeroText } from '@/lib/books/format'
@@ -84,6 +85,13 @@ export function BooksOverview() {
               <BigValue value={status.data.books.accounts} />
             </Card>
           </div>
+          <Card>
+            {status.data.books.entries === 0 ? (
+              <>Nothing is posted yet. Coming from other books, start with <Link href="/w/settings/opening">Opening balances</Link>; a new company starts with <Link href="/w/records/bills">Bills and payments</Link>.</>
+            ) : (
+              <>Enter bills and invoices on <Link href="/w/records/bills">Bills and payments</Link>, match the bank on <Link href="/w/records/bank">Bank</Link>, close the month on <Link href="/w/records/ledger">Ledger</Link>, then read the <Link href="/w/reports/statements">Statements</Link>.</>
+            )}
+          </Card>
         </>
       )}
     </BooksFrame>

@@ -88,7 +88,8 @@ export function HistoryPage() {
   const history = useBooksApi<{ events: Event[] }>(`/api/books/events?limit=100${filter ? `&action=${filter}` : ''}`)
   const action = useBooksAction()
   const [loadingOlder, setLoadingOlder] = useState(false)
-  const [reopening, setReopening] = useState<Period | null>(null)
+  // The month being closed or reopened: either takes a reason, which the history keeps (T9).
+  const [asking, setAsking] = useState<Period | null>(null)
   const [reason, setReason] = useState('')
 
   const list = periods.data?.periods ?? []
@@ -108,7 +109,7 @@ export function HistoryPage() {
   const setClosed = async (p: Period, closed: boolean, why?: string) => {
     const r = await action.run(`/api/books/periods/${p.period_id}`, 'PUT', why ? { closed, reason: why } : { closed })
     if (r.ok) {
-      setReopening(null)
+      setAsking(null)
       setReason('')
       await reload()
     }
@@ -160,7 +161,7 @@ export function HistoryPage() {
         }
       >
         <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '4px 0 8px' }}>
-          A closed month refuses postings. Reopening one takes the owner (or the role the owner named for closed months) and a reason, which the history keeps.
+          A closed month refuses postings. Closing one takes a reason; reopening one takes the owner (or the role the owner named for closed months) and a reason, which the history keeps.
         </p>
         <BooksTable
           empty="No months yet: set up the books first."
@@ -170,25 +171,25 @@ export function HistoryPage() {
             p.is_closed ? 'Closed' : 'Open',
             p.closed_at ? booksDate(p.closed_at.slice(0, 10)) : '',
             p.is_closed ? (
-              <Button key="r" size="small" onClick={() => setReopening(p)}>
+              <Button key="r" size="small" onClick={() => { setReason(''); setAsking(p) }}>
                 Reopen
               </Button>
             ) : (
-              <Button key="c" size="small" busy={action.busy} onClick={() => void setClosed(p, true)}>
+              <Button key="c" size="small" onClick={() => { setReason(''); setAsking(p) }}>
                 Close
               </Button>
             ),
           ])}
         />
-        {reopening && (
+        {asking && (
           <FormRow>
-            <Field label={`Why reopen ${monthName(reopening.starts_on)}?`}>
+            <Field label={`Why ${asking.is_closed ? 'reopen' : 'close'} ${monthName(asking.starts_on)}?`}>
               {(id) => <input id={id} className="ds-input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} style={{ minWidth: 320 }} />}
             </Field>
-            <Button variant="primary" busy={action.busy} disabled={!reason.trim()} onClick={() => void setClosed(reopening, false, reason.trim())}>
-              Reopen
+            <Button variant="primary" busy={action.busy} disabled={!reason.trim()} onClick={() => void setClosed(asking, !asking.is_closed, reason.trim())}>
+              {asking.is_closed ? 'Reopen' : 'Close it'}
             </Button>
-            <Button onClick={() => setReopening(null)}>Cancel</Button>
+            <Button onClick={() => setAsking(null)}>Cancel</Button>
           </FormRow>
         )}
       </BooksSection>
