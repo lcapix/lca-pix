@@ -1,5 +1,8 @@
 {
   "version": 2,
   "framework": "nextjs",
-  "regions": ["iad1"]
+  "regions": ["iad1"],
+  "git": {
+    "deploymentEnabled": false
+  }
 }
