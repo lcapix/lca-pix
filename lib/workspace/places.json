@@ -14,6 +14,13 @@
           "from": "@/components/lcapix/site/plant-map-page"
         },
         {
+          "slug": "stock",
+          "label": "Stock",
+          "v2": "/books/stock",
+          "component": "StockPage",
+          "from": "@/components/lcapix/books/stock-page"
+        },
+        {
           "slug": "carbon",
           "label": "Carbon",
           "v2": "/books/carbon",
@@ -76,6 +83,24 @@
           "books": true
         },
         {
+          "slug": "bank",
+          "label": "Bank",
+          "v2": "/books/bank",
+          "component": "BankPage",
+          "from": "@/components/lcapix/books/bank-page",
+          "ledger": true,
+          "books": true
+        },
+        {
+          "slug": "ledger",
+          "label": "Ledger",
+          "v2": "/books/ledger",
+          "component": "LedgerPage",
+          "from": "@/components/lcapix/books/ledger-page",
+          "ledger": true,
+          "books": true
+        },
+        {
           "slug": "jobs",
           "label": "Jobs",
           "v2": "/books/jobs",
@@ -104,6 +129,14 @@
       "href": "/w/reports",
       "label": "Reports",
       "places": [
+        {
+          "slug": "statements",
+          "label": "Statements",
+          "v2": "/books/statements",
+          "component": "StatementsPage",
+          "from": "@/components/lcapix/books/statements-page",
+          "books": true
+        },
         {
           "slug": "checks",
           "label": "Year-end and exports",
@@ -142,11 +175,37 @@
       "label": "Settings",
       "places": [
         {
+          "slug": "books",
+          "label": "The books",
+          "v2": "/books",
+          "component": "BooksOverview",
+          "from": "@/components/lcapix/books/books-overview",
+          "books": true
+        },
+        {
           "slug": "getting-started",
           "label": "Getting started",
           "v2": "/books/onboarding",
           "component": "OnboardingPage",
           "from": "@/components/lcapix/books/onboarding-page",
+          "books": true
+        },
+        {
+          "slug": "accounts",
+          "label": "Chart of accounts",
+          "v2": "/books/accounts",
+          "component": "AccountsPage",
+          "from": "@/components/lcapix/books/accounts-page",
+          "ledger": true,
+          "books": true
+        },
+        {
+          "slug": "opening",
+          "label": "Opening balances",
+          "v2": "/books/opening",
+          "component": "OpeningPage",
+          "from": "@/components/lcapix/books/opening-page",
+          "ledger": true,
           "books": true
         },
         {
@@ -160,12 +219,6 @@
     }
   ],
   "parked": [
-    {
-      "screen": "/w/site",
-      "slug": "stock",
-      "label": "Stock",
-      "v2": "/books/stock"
-    },
     {
       "screen": "/w/site",
       "slug": "costing",
@@ -204,46 +257,10 @@
       "v2": "/books/projects"
     },
     {
-      "screen": "/w/records",
-      "slug": "bank",
-      "label": "Bank",
-      "v2": "/books/bank"
-    },
-    {
-      "screen": "/w/records",
-      "slug": "ledger",
-      "label": "Ledger",
-      "v2": "/books/ledger"
-    },
-    {
-      "screen": "/w/reports",
-      "slug": "statements",
-      "label": "Statements",
-      "v2": "/books/statements"
-    },
-    {
       "screen": "/w/reports",
       "slug": "studies",
       "label": "Study reports",
       "v2": "/reports"
-    },
-    {
-      "screen": "/w/settings",
-      "slug": "books",
-      "label": "The books",
-      "v2": "/books"
-    },
-    {
-      "screen": "/w/settings",
-      "slug": "accounts",
-      "label": "Chart of accounts",
-      "v2": "/books/accounts"
-    },
-    {
-      "screen": "/w/settings",
-      "slug": "opening",
-      "label": "Opening balances",
-      "v2": "/books/opening"
     },
     {
       "screen": "/w/site",
