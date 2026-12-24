@@ -105,7 +105,7 @@ export const TRI: TriCase[] = [
   { name: 'dioxins, 0.2 g', cas: 'N150', made: '0.2', unit: 'g', over: true },
   { name: 'toluene, 50,000 lb, 18,000 staff hours: under ten full-time', cas: '108-88-3', processed: '50000', unit: 'lb', hours: '18000', over: false, why: 'staff' },
   { name: 'toluene, 50,000 lb, 20,000 staff hours: ten full-time', cas: '108-88-3', processed: '50000', unit: 'lb', hours: '20000', over: true },
-  { name: 'toluene, 50,000 lb, an office (NAICS 541330): not a covered industry', cas: '108-88-3', processed: '50000', unit: 'lb', naics: '541330', over: false, why: 'industry' },
+  { name: 'toluene, 50,000 lb, a restaurant (NAICS 722511): not a covered industry', cas: '108-88-3', processed: '50000', unit: 'lb', naics: '722511', over: false, why: 'industry' },
   { name: 'water is not on the list', cas: '7732-18-5', processed: '900000', unit: 'lb', over: false, why: 'not listed' },
   // 11,340 kg / 0.45359237 = 25,000.42 lb
   { name: 'toluene processed, 11,340 kg = 25,000.42 lb', cas: '108-88-3', processed: '11340', unit: 'kg', over: true },
