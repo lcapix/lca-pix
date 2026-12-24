@@ -49,6 +49,15 @@ describe('middleware: the default limits', () => {
     expect(EXEMPT['/api/health'].length).toBeGreaterThan(20);
   });
 
+  it("the ledger's routes (T9) are inside the same limits: the 121st change and the 601st read in a minute are 429", async () => {
+    const me = tokenFor(70);
+    const paths = ['/api/books', '/api/books/entries/1/reverse', '/api/books/year-close', '/api/books/opening', '/api/books/accruals', '/api/books/bank-lines/1/matches'];
+    for (let i = 0; i < 120; i++) expect((await middleware(req(paths[i % paths.length], { method: 'POST', token: me }))).status).toBe(200);
+    for (const p of paths) expect([p, (await middleware(req(p, { method: 'POST', token: me }))).status]).toEqual([p, 429]);
+    await send(600, () => req('/api/books/trial-balance', { token: me }));
+    for (const p of ['/api/books/ageing', '/api/books/reports/balance-sheet', '/api/books/reports/cash-flow']) expect([p, (await middleware(req(p, { token: me }))).status]).toEqual([p, 429]);
+  });
+
   it('a person: the 601st read in a minute is 429 with Retry-After; another person is not limited; the next minute passes', async () => {
     const me = tokenFor(7);
     const statuses = await send(600, () => req('/api/w', { token: me }));

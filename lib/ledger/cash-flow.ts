@@ -3,7 +3,9 @@
 // touches cash, classified by the other side, and must agree with the
 // indirect totals and with the change in cash. A difference is reported.
 // Closing entries, openings outside the period, and an entry together with
-// its reversal are left out.
+// its reversal are left out when both fall in the period. An entry reversed
+// in a later period (a cost set aside at month end) counts in each, as the
+// profit and loss and the balance sheet count it (T9).
 
 import { money, toDb, type Money } from '@/lib/exact-money'
 import type { CashFlowClass } from './starting-chart'
@@ -185,10 +187,12 @@ export async function cashFlow(conn: Conn, orgId: number, from: string, to: stri
        JOIN gl_accounts a ON a.account_id = l.account_id AND a.org_id = l.org_id
       WHERE l.org_id = ?
         AND e.posting_date BETWEEN ?::date AND ?::date
-        AND NOT e.is_opening AND NOT e.is_closing AND NOT e.is_cancelled
-        AND e.reverses_entry_id IS NULL
+        AND NOT e.is_opening AND NOT e.is_closing
+        AND NOT EXISTS (
+          SELECT 1 FROM journal_entries o WHERE o.org_id = e.org_id AND o.posting_date BETWEEN ?::date AND ?::date
+             AND (o.reverses_entry_id = e.entry_id OR o.entry_id = e.reverses_entry_id))
         AND NOT (l.debit = 0 AND l.credit = 0)`,
-    [orgId, from, to],
+    [orgId, from, to, from, to],
   )
   const before = await rowsOf(
     conn,
@@ -197,7 +201,6 @@ export async function cashFlow(conn: Conn, orgId: number, from: string, to: stri
        JOIN journal_entries e ON e.entry_id = l.entry_id AND e.org_id = l.org_id
        JOIN gl_accounts a ON a.account_id = l.account_id AND a.org_id = l.org_id
       WHERE l.org_id = ? AND e.posting_date < ?::date AND a.cash_flow_class = 'cash'
-        AND NOT e.is_cancelled AND e.reverses_entry_id IS NULL
       GROUP BY l.currency`,
     [orgId, from],
   )

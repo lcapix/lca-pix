@@ -21,8 +21,8 @@ describe('route coverage', () => {
   // Doc 18 (2026-12-14) took the 35 route files of V1's study (projects, cases, components, flows, runs,
   // comparisons, insights, the study import).
   // T9 (v2 sprint) brought back the 20 the ledger's screens call.
-  it('finds the 132 route files', () => {
-    expect(routes).toHaveLength(132);
+  it('finds the 136 route files', () => {
+    expect(routes).toHaveLength(136);
   });
 
   it('every route x method in the code has a permissions row', () => {
