@@ -14,6 +14,8 @@ const q = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]
 export interface Rule { said: string; citation: string; source: string; url: string }
 export interface WasteMonth {
   month: string; size: Size | null; hazardousKg: string; acuteKg: string; why: string; rules: Rule[]; notFederal: number
+  /** Manifests with four lines, the most the records keep of one: a longer one is held in part, so the month may be more. */
+  full: string[]
   lines: Array<{ manifest: string; shippedOn: string; what: string; quantity: string; codes: string[]; kg: string | null }>
 }
 export interface Chemical {
@@ -57,6 +59,7 @@ export async function wasteChecks(conn: Conn, orgId: number, p: { year: number; 
     const c = generatorMonth(mine.map(({ l, kg }) => ({ kg, codes: l.codes })), limits)
     months.push({
       month, size: c.size, hazardousKg: c.kg.hazardous.toFixed(), acuteKg: c.kg.acute.toFixed(), why: c.why, rules: c.rules.map(ruleOf), notFederal: c.notFederal,
+      full: [...new Set(mine.map((x) => x.l.tracking))].filter((t) => mine.filter((x) => x.l.tracking === t).length >= 4),
       lines: mine.map(({ l, kg }) => ({ manifest: l.tracking, shippedOn: l.shippedOn, what: l.description, quantity: `${num(String(l.quantity))} ${UNIT_WORDS[l.unit]}`, codes: l.codes, kg: federal(l.codes).length ? kg?.toFixed() ?? null : null })),
     })
   }

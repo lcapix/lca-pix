@@ -52,6 +52,7 @@ import { forecastBase } from '@/lib/forecast/base'
 import { loadProduction, savePlans } from '@/lib/forecast/production'
 import { addTypedCut, postRecommendations, setInService } from '@/lib/forecast/cuts'
 import { initiativeOf, planOptions } from './plan'
+import { postActivityLog } from '@/lib/site/activity-log'
 import { saveTarget, targetStates } from '@/lib/site/targets'
 import { recordYears, siteFromBooks } from './site-books'
 import { LIBRARY_ITEMS } from './library'
@@ -509,6 +510,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
       ...(r.becomes !== 'reading' ? { books: { becomes: r.becomes, status: r.status, postedId: r.posted_id == null ? null : Number(r.posted_id), ...(waiting.get(Number(r.document_id)) ? { waiting: waiting.get(Number(r.document_id)) } : {}) } } : {}),
       // A log of bills posted as one bill a row (Excel fix 2): its reading's draft records the first bill.
       ...(r.becomes === 'reading' && reading?.result?.read?.values?.bill_log && r.posted_id != null ? { books: { becomes: 'utility_bill', status: 'approved', postedId: Number(r.posted_id) } } : {}),
+      ...(r.becomes === 'reading' && reading?.result?.kind?.value === 'activity_log' && r.posted_id != null ? { books: { becomes: 'activity', status: 'approved', postedId: Number(r.posted_id) } } : {}),
       ...(r.becomes === 'reading' && reading?.result?.kind?.value === 'recommendations' && r.posted_id != null ? { books: { becomes: 'plan', status: 'approved', postedId: Number(r.posted_id) } } : {}),
     }
     const full = lines.get(Number(r.draft_id))
@@ -1911,6 +1913,16 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         if (file!.result.status === 'held') throw new WorkspaceError(`${file!.name} is waiting for its columns to be confirmed`)
         await ensureLines(conn, orgId, known.draftId, file!)
         const out = await postRecommendations(conn, orgId, userId, file!, known.documentId)
+        await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [out.postedId, orgId, known.draftId])
+        return out
+      }
+      // T4, C1: a refrigerant, freight or travel log: its rows are kept with their file and row, once.
+      if (known && !known.ledger && String(file?.result.kind.value) === 'activity_log') {
+        const [done] = await q(conn, `SELECT posted_id FROM document_drafts WHERE org_id = ? AND draft_id = ? FOR UPDATE`, [orgId, known.draftId])
+        if (done?.posted_id != null) throw new WorkspaceError(`${file!.name}'s rows are in the numbers already`)
+        if (file!.result.status === 'held') throw new WorkspaceError(`${file!.name} is waiting for its columns to be confirmed`)
+        await ensureLines(conn, orgId, known.draftId, file!)
+        const out = await postActivityLog(conn as any, orgId, userId, { file: file!, documentId: known.documentId, body, sites: ws.sites ?? [] })
         await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [out.postedId, orgId, known.draftId])
         return out
       }

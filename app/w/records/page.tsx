@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { apiRequest } from '@/lib/api-client'
+import { PostActivity } from '@/components/lcapix/site/post-activity'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { roleWords } from '@/lib/intake/words'
@@ -18,12 +19,13 @@ const KIND: Record<string, string> = {
   invoice: 'supplier invoice', credit_note: 'credit note', bank_statement: 'bank statement', waste_manifest: 'waste manifest', epd: 'EPD',
   supplier_pcf: 'supplier footprint (PACT)', sds: 'safety data sheet', spec_sheet: 'spec sheet', workbook: 'workbook', unknown: 'not known yet',
   spend_by_account: 'spend by account', payroll_summary: 'payroll by department', asset_list: 'fixed-asset list', purchases: 'purchases ledger',
+  activity_log: 'refrigerant, freight or travel log',
 }
 const kindWords = (k: string | null | undefined) => (k ? KIND[k] ?? k.replace(/_/g, ' ') : 'not known yet')
 
 /** What a reader's own key for a value is, in words (UI-3): never the reader's name for it (bill_log, productive_minutes). */
 const VALUE_WORDS: Record<string, string> = {
-  bill_log: 'a log of bills', production_log: 'a log of production', bills: 'bills', services: 'what the bills are for', unit: 'the unit',
+  bill_log: 'a log of bills', production_log: 'a log of production', activity_log: 'a log of', bills: 'bills', services: 'what the bills are for', unit: 'the unit',
   products: 'products', assessment: 'the assessment', recommendations: 'recommended cuts', boms: 'BOMs', items: 'items', groups: 'groups',
   levels: 'levels', done: 'done', issue_date: 'the issue date', sap_entity: "SAP's name for the records", tabs: 'tabs',
   productive_minutes: 'productive minutes', lost_minutes: 'minutes lost', weight_g: 'the weight, in g', material: 'the material',
@@ -281,6 +283,7 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
       )}
       {!r.asked.length && r.read.values?.bill_log && <PostBills id={id} r={r} posted={data.file.books} site={shell.data?.facility?.name ?? null} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
       {!r.asked.length && r.kind?.value === 'waste_manifest' && <PostManifest id={id} posted={!!data.file.books && (data.file.books.status === 'approved' || data.file.books.postedId != null)} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
+      {!r.asked.length && r.kind?.value === 'activity_log' && <PostActivity id={id} r={r} posted={!!data.file.books && data.file.books.postedId != null} sites={shell.data?.sites ?? []} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
       {data.file.books?.waiting ? <WhichItem documentId={Number(String(id).replace(/^d/, ''))} onDone={() => { reload(); onDone() }} /> : null}
       {!r.asked.length && !log && <ReadingTable r={r} />}
       {!r.asked.length && log && <details style={{ marginTop: 8 }}><summary style={{ fontSize: 13, cursor: 'pointer' }}>The bills as read, row by row</summary><ReadingTable r={r} /></details>}

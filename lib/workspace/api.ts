@@ -259,7 +259,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
         if (buf) {
           const proposal = JSON.parse(q1.proposed) as { kind: string | null; roles: Record<string, string> }
           const log = proposal.kind === 'utility_bill'
-          const readAs: Record<string, string> = { utility_bill: 'a log of bills', bom: 'a parts list', distributor_order: 'an order', production_log: 'a log of production', routing: 'operations (a routing)', recommendations: 'recommended cuts', spend_by_account: 'spend by account', payroll_summary: 'payroll by department', asset_list: 'a fixed-asset list' }
+          const readAs: Record<string, string> = { utility_bill: 'a log of bills', bom: 'a parts list', distributor_order: 'an order', production_log: 'a log of production', routing: 'operations (a routing)', recommendations: 'recommended cuts', activity_log: 'a refrigerant, freight or travel log', spend_by_account: 'spend by account', payroll_summary: 'payroll by department', asset_list: 'a fixed-asset list' }
           const words = readingInWords(toTable(buf, f.name), proposal.roles, readAs[proposal.kind ?? ''] ?? String(proposal.kind ?? 'a table').replace(/_/g, ' '), q1.reason, proposal.kind)
           const roles = log ? BILL_LOG_ROLES : [...new Set(Object.values(proposal.roles).filter(Boolean))]
           reading = { ...words, kind: proposal.kind, roles: proposal.roles, choices: roles.map((role) => ({ role, words: roleWords(role, proposal.kind) })) }
@@ -271,7 +271,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     if (b && c === 'post' && POST) {
       if (!ctx.books) return fail(400, 'posting to the books needs the database (the HTTP route or a journey on it)')
       const f = fileById(ws, b)
-      if (!f.books && f.result.kind.value !== 'waste_manifest' && f.result.kind.value !== 'recommendations' && !f.result.read.values.bill_log) return fail(400, `${f.name} is not a bill, manifest or list of cuts the books take`)
+      if (!f.books && f.result.kind.value !== 'waste_manifest' && f.result.kind.value !== 'recommendations' && f.result.kind.value !== 'activity_log' && !f.result.read.values.bill_log) return fail(400, `${f.name} is not a bill, manifest or list of cuts the books take`)
       const out = await ctx.books.post(b, body)
       f.books = { becomes: f.books?.becomes ?? out.becomes ?? 'manifest', status: 'approved', postedId: out.postedId, ...(out.waiting ? { waiting: out.waiting } : {}) }
       return ok({ file: fileRow(f, productNames(ws), ws), posted: out }, true)

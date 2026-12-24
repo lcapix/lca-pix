@@ -109,6 +109,7 @@ export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: s
   if (f.books && (f.books.status === 'approved' || f.books.postedId != null)) {
     // R5: a list of cuts put in the plan is on Plan, never "purchases" or "the books".
     if (String(f.result.kind.value) === 'recommendations') return { stage: 'in the numbers', said: 'in the plan: its cuts are on Plan' }
+    if (String(f.result.kind.value) === 'activity_log') return { stage: 'in the numbers', said: 'its rows count on Site, Carbon' }
     // S8, LNK-6: a purchase line no rule could match to an item waits for a person to say which item it is.
     const n = f.books.waiting ?? 0
     if (n) return { stage: 'needs you', said: `in the numbers by its spend; ${n} line${n === 1 ? '' : 's'} to match to an item: say which item ${n === 1 ? 'it is' : 'each is'}` }
@@ -136,6 +137,7 @@ export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: s
   if (kind === 'recommendations') return { stage: 'ready', said: 'its cuts wait on Plan: put them in the plan there' }
   // Doc 14 item 3: a purchases ledger is read only (D-8): the profit and loss counts the same dollars, so nothing posts.
   if (kind === 'purchases') return { stage: 'ready', said: "read only: the year's purchases by account and item; the profit and loss counts these dollars, so nothing is posted from it" }
+  if (kind === 'activity_log') return { stage: 'ready', said: 'add its rows to the numbers (its button below): they then count on Site, Carbon' }
   if (kind === 'waste_manifest') return { stage: 'ready', said: 'record it in the books (its button below): its waste then counts on Home and the Plant map' }
   return { stage: 'ready', said: 'read; nothing uses it yet' }
 }
@@ -152,6 +154,7 @@ export function fileUsers(ws: Workspace, f: WsFile, names?: Map<string, string>)
   const kind = String(f.result.kind.value)
   const posted = !!f.books && (f.books.status === 'approved' || f.books.postedId != null)
   if (kind === 'recommendations' && posted) return ['Plan']
+  if (kind === 'activity_log' && posted) return ['Carbon']
   // A workbook is used by what uses its tabs (each tab is its own record, "Book.xlsx › Tab.csv").
   if (kind === 'workbook') return [...new Set(ws.files.filter((t) => t.name.startsWith(`${f.name} › `)).flatMap((t) => fileUsers(ws, t, names)))]
   // Bills posted are on Site (Records said so for the file itself; a workbook's tab now says it too).

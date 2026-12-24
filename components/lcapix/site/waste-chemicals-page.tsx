@@ -36,6 +36,7 @@ function OneSite({ id, year, many }: { id: number | null; year: number; many: bo
           <p style={{ fontSize: 13, margin: 0 }} data-testid="waste-head">
             {top ? `The highest month, ${monthOf(top.month)}, points to a ${SIZE[top.size!].toLowerCase()}.` : 'No month can be sized yet.'}
             {unknown.length ? ` ${unknown.map((m) => monthOf(m.month)).join(', ')}: size not known.` : ''}
+            {c.months.some((m) => m.full.length) ? ` Check ${c.months.flatMap((m) => m.full).join(', ')} on paper: only four waste lines of a manifest are kept here, so ${c.months.filter((m) => m.full.length).map((m) => monthOf(m.month)).join(', ')} may be more.` : ''}
             {c.missingMonths.length ? ` No manifests in the records for ${plural(c.missingMonths.length, 'month')}.` : ''}
           </p>
           <Table head={['Month', 'Hazardous waste', 'Acute hazardous waste', 'Points to']} rows={[
