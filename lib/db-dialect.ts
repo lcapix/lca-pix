@@ -109,6 +109,10 @@ export const IDENTITY: Readonly<Record<string, string>> = {
   scenario_changes: 'change_id',
   // The /w area on V2's tables (migrate-235).
   product_versions: 'version_id',
+  // Suppliers and partner systems (migrate-301).
+  supplier_requests: 'request_id',
+  supplier_replies: 'reply_id',
+  pact_clients: 'client_id',
 };
 
 export interface PgStatement {

@@ -120,6 +120,14 @@ export const RATE_LIMITS = {
    * paper, one file a request (SECURITY_PLAN.md S7).
    */
   uploads: { id: 'uploads', limit: 300, windowMs: HOUR },
+  /** Per address, opening or answering a supplier's link (R10): no sign-in, so guessing links is slow whatever they hold. */
+  supplierLink: { id: 'supplier-link', limit: 60, windowMs: 10 * MINUTE },
+  /** Per supplier link, answers sent: each file is read, which is work. */
+  supplierAnswer: { id: 'supplier-answer', limit: 10, windowMs: HOUR },
+  /** Per address, a partner system asking for a PACT access token (R10). */
+  pactToken: { id: 'pact-token', limit: 60, windowMs: 10 * MINUTE },
+  /** Per partner system, its calls to the footprints this company shares. */
+  pactCalls: { id: 'pact-calls', limit: 600, windowMs: 10 * MINUTE },
   /** Per user, every file built for download: reports, the year-end set, the inventory and footprint exports, the organisation's export. */
   exports: { id: 'exports', limit: 60, windowMs: HOUR },
   /**
