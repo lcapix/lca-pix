@@ -311,6 +311,8 @@ export interface Column {
   /** Null with why: no number is shown. */
   cost: string | null; carbon: string | null; why: string | null
   impacts: Record<string, string> | null
+  /** Why the other impacts' difference is not known: what changed is counted for carbon only. */
+  impactsWhy: string | null
   difference: { cost: string | null; carbon: string | null; impacts: Record<string, string> | null }
   /** The four checks that it can be compared fairly with the product as it is. */
   fair: Array<{ check: 'unit' | 'method' | 'boundary' | 'period'; ok: boolean; said: string }>
@@ -326,7 +328,7 @@ export function compareScenarios(p: Product, scenarios: StoredScenario[], asOf: 
   const held = (v: ReturnType<typeof shows>, k: 'cost' | 'carbon') => (v.shows[k] ? null : v.findings.find((f) => f.verdict === 'fails')?.said ?? v.said)
   const cost0 = v0.shows.cost ? short(base.cost) : null, kg0 = v0.shows.carbon && counted(base) ? short(base.kg) : null
   const first: Column = {
-    id: null, name: 'As it is', changes: [], initiativeId: null, cost: cost0, carbon: kg0, why: held(v0, 'cost') ?? held(v0, 'carbon'), impacts: base.impacts,
+    id: null, name: 'As it is', changes: [], initiativeId: null, cost: cost0, carbon: kg0, why: held(v0, 'cost') ?? held(v0, 'carbon'), impacts: base.impacts, impactsWhy: null,
     difference: { cost: null, carbon: null, impacts: null }, fair: [],
   }
   const left = (r: ProductResult) => [...new Set(r.notCounted.map((i) => i.label))].sort()
@@ -339,24 +341,30 @@ export function compareScenarios(p: Product, scenarios: StoredScenario[], asOf: 
       r = withSiteShare(evaluate(model, p.itemId, { asOf, changes: s.changes }), p.siteShare)
     } catch (e) {
       if (!(e instanceof ModelError)) throw e
-      return { ...said, cost: null, carbon: null, why: 'The product has changed since: a line this scenario changes is no longer in it. Take that change out, or make the scenario again.', impacts: null, difference: { cost: null, carbon: null, impacts: null }, fair: [] }
+      return { ...said, cost: null, carbon: null, why: 'The product has changed since: a line this scenario changes is no longer in it. Take that change out, or make the scenario again.', impacts: null, impactsWhy: null, difference: { cost: null, carbon: null, impacts: null }, fair: [] }
     }
     const v = shows(r, m)
     const cost = v.shows.cost ? short(r.cost) : null, carbon = v.shows.carbon && counted(r) ? short(r.kg) : null
     const newlyOut = left(r).filter((x) => !left(base).includes(x)), nowIn = left(base).filter((x) => !left(r).includes(x) && linesOf(r).some((i) => i.label === x))
     const differ = [...only(r).filter((x) => !only(base).includes(x)), ...only(base).filter((x) => !only(r).includes(x))]
     const list = (xs: string[]) => xs.join(', ')
+    // The other impacts of what changed: known only where it carries them on both sides.
+    const now = new Map(linesOf(r).map((i) => [i.inputId, i])), then = new Map(linesOf(base).map((i) => [i.inputId, i]))
+    const moved = [...new Set([...now.keys(), ...then.keys()])].filter((k) => now.get(k)?.kg !== then.get(k)?.kg).map((k) => now.get(k) ?? then.get(k)!).filter((i) => !i.made && !i.coProduct)
+    const carbonOnly = [...new Set(moved.filter((i) => [now.get(i.inputId), then.get(i.inputId)].some((x) => x && (!x.factor || !Object.keys(x.factor.impacts ?? {}).length))).map((i) => i.label))]
+    // One line with every impact on one side and carbon only on the other.
+    const mixed = differ.filter((x) => linesOf(r).some((i) => i.label === x) && linesOf(base).some((i) => i.label === x))
     const fair: Column['fair'] = [
       { check: 'unit', ok: r.unit === base.unit, said: r.unit === base.unit ? `Both are per ${base.unit}` : `One is per ${base.unit}, the other per ${r.unit}` },
-      { check: 'method', ok: !differ.length, said: differ.length ? `Carbon is counted the same way (${CARBON_METHOD}). The other impacts are not: ${list(differ)} has carbon only on one side` : `Carbon at ${CARBON_METHOD} on both, the other impacts at TRACI 2.1` },
+      { check: 'method', ok: !mixed.length, said: mixed.length ? `Carbon is counted the same way (${CARBON_METHOD}). The other impacts are not: ${list(mixed)} has carbon only on one side` : `Carbon at ${CARBON_METHOD} on both, the other impacts at TRACI 2.1` },
       { check: 'boundary', ok: !newlyOut.length && !nowIn.length, said: newlyOut.length ? `${list(newlyOut)} is not counted here and is in the product as it is` : nowIn.length ? `${list(nowIn)} is counted here and is not in the product as it is` : 'Both count the same things, from materials to the factory gate' },
       { check: 'period', ok: r.asOf === base.asOf, said: `Prices and carbon figures in force on ${asOf}${p.siteShare ? `, the site's bills of ${p.siteShare.year}` : ''}, for both` },
     ]
     return {
-      ...said, cost, carbon, why: held(v, 'cost') ?? held(v, 'carbon'), impacts: r.impacts, fair,
+      ...said, cost, carbon, why: held(v, 'cost') ?? held(v, 'carbon'), impacts: r.impacts, impactsWhy: carbonOnly.length ? `${list(carbonOnly)} is counted for carbon only` : null, fair,
       difference: {
         cost: cost != null && cost0 != null ? new D(cost).minus(cost0).toFixed() : null, carbon: carbon != null && kg0 != null ? new D(carbon).minus(kg0).toFixed() : null,
-        impacts: differ.length ? null : Object.fromEntries(Object.entries(r.impacts).map(([k, x]) => [k, new D(x).minus(base.impacts[k as keyof typeof base.impacts]).toSignificantDigits(12).toFixed()])),
+        impacts: carbonOnly.length ? null : Object.fromEntries(Object.entries(r.impacts).map(([k, x]) => [k, new D(x).minus(base.impacts[k as keyof typeof base.impacts]).toSignificantDigits(12).toFixed()])),
       },
     }
   })
