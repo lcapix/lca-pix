@@ -30,7 +30,7 @@ function OneSite({ id, year, many }: { id: number | null; year: number; many: bo
   const file = c.chemicals.filter((x) => x.report), near = c.chemicals.filter((x) => !x.report && Number(x.nearestPercent ?? 0) >= 80)
   const at = many ? `${c.site.name}: ` : ''
   return (
-    <div data-testid={`waste-site-${c.site.id}`}>
+    <div data-testid={`waste-site-${c.site.id}`} style={{ display: 'grid', gap: 20 }}>
       <Section title={`${at}Hazardous waste by month, ${year}`}>
         {c.months.length ? <>
           <p style={{ fontSize: 13, margin: 0 }} data-testid="waste-head">
@@ -38,6 +38,7 @@ function OneSite({ id, year, many }: { id: number | null; year: number; many: bo
             {unknown.length ? ` ${unknown.map((m) => monthOf(m.month)).join(', ')}: size not known.` : ''}
             {c.months.some((m) => m.full.length) ? ` Check ${c.months.flatMap((m) => m.full).join(', ')} on paper: only four waste lines of a manifest are kept here, so ${c.months.filter((m) => m.full.length).map((m) => monthOf(m.month)).join(', ')} may be more.` : ''}
             {c.missingMonths.length ? ` No manifests in the records for ${plural(c.missingMonths.length, 'month')}.` : ''}
+            {c.simulated ? ' These manifests are simulated, not a record.' : ''}
           </p>
           <Table head={['Month', 'Hazardous waste', 'Acute hazardous waste', 'Points to']} rows={[
             ...c.months.map((m) => [monthOf(m.month), <Num key="h" v={m.hazardousKg} unit="kg" dp={1} trace={m.why} />, <Num key="a" v={m.acuteKg} unit="kg" dp={1} />, m.size ? SIZE[m.size] : 'not known']),

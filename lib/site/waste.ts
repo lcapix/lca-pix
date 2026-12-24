@@ -26,6 +26,8 @@ export interface Chemical {
 export interface WasteChecks {
   year: number; site: { id: number; name: string; naics: string | null; industry: 'yes' | 'some' | 'no' | 'not known' }
   months: WasteMonth[]; missingMonths: string[]
+  /** A manifest among them says inside itself that it is simulated: the screen says so. */
+  simulated: boolean
   chemicals: Chemical[]
   /** The rules a person can open: the generator limits, and who has to file TRI. */
   limits: Rule[]; staff: Rule
@@ -35,8 +37,8 @@ const num = (x: string) => Number(x).toLocaleString('en-US', { maximumFractionDi
 const WORDS: Record<string, string> = { hazardous: 'hazardous waste', acute: 'acute hazardous waste', acute_residue: 'acute cleanup residue' }
 const ruleOf = (t: Threshold): Rule => ({
   said: t.program === 'tri'
-    ? `more than ${num(t.quantity)} ${t.unit} a year ${t.amountOf === 'otherwise_used' ? 'otherwise used' : 'made, or processed'}`
-    : `${WORDS[t.category]}: ${t.comparison === 'over' ? 'more than' : ''} ${num(t.quantity)} kg${t.comparison === 'over' ? '' : ' or more'} in a month is a ${t.outcome} quantity generator`.replace(/\s+/g, ' '),
+    ? `More than ${num(t.quantity)} ${t.unit} a year ${t.amountOf === 'otherwise_used' ? 'otherwise used' : 'made, or processed'}`
+    : `${WORDS[t.category][0].toUpperCase()}${WORDS[t.category].slice(1)}: ${t.comparison === 'over' ? 'more than' : ''} ${num(t.quantity)} kg${t.comparison === 'over' ? '' : ' or more'} in a month is a ${t.outcome} quantity generator`.replace(/\s+/g, ' '),
   citation: t.citation, source: t.sourceName, url: t.sourceUrl,
 })
 
@@ -45,7 +47,10 @@ export async function wasteChecks(conn: Conn, orgId: number, p: { year: number; 
   if (!site) return null
   const from = `${p.year}-01-01`, to = `${p.year}-12-31`
   const limits = await loadThresholds(conn, to)
-  const own = new Set((await q(conn, `SELECT manifest_id FROM waste_manifests WHERE org_id = ? AND facility_id = ? AND shipped_on BETWEEN ?::date AND ?::date`, [orgId, p.facilityId, from, to])).map((r) => Number(r.manifest_id)))
+  const mineOf = await q(conn,
+    `SELECT m.manifest_id, EXISTS (SELECT 1 FROM document_drafts d WHERE d.org_id = m.org_id AND d.document_id = m.document_id AND d.reading #>> '{result,read,values,simulated}' = 'yes') AS simulated
+       FROM waste_manifests m WHERE m.org_id = ? AND m.facility_id = ? AND m.shipped_on BETWEEN ?::date AND ?::date`, [orgId, p.facilityId, from, to])
+  const own = new Set(mineOf.map((r) => Number(r.manifest_id)))
   const lines = (await manifestLines(conn as any, orgId, from, to)).filter((l) => own.has(l.manifestId))
   // The density a person gave on Records for a waste shipped by volume.
   const density = new Map<string, string>()
@@ -80,6 +85,7 @@ export async function wasteChecks(conn: Conn, orgId: number, p: { year: number; 
   }).sort((a, b) => Number(b.nearestPercent ?? -1) - Number(a.nearestPercent ?? -1))
   return {
     year: p.year, site: { id: Number(site.facility_id), name: String(site.facility_name), naics: site.naics_code ?? null, industry: industryCovered(site.naics_code) },
+    simulated: mineOf.some((r) => r.simulated === true || r.simulated === 't' || Number(r.simulated) === 1),
     months, missingMonths: months.length ? Array.from({ length: 12 }, (_, i) => `${p.year}-${String(i + 1).padStart(2, '0')}`).filter((m) => !held.has(m)) : [], chemicals,
     limits: limits.filter((t) => t.program === 'rcra_generator').map(ruleOf),
     staff: { said: 'ten or more full-time staff (20,000 hours paid in the year), in an industry EPA covers', citation: TRI_STAFF_SOURCE.citation, source: TRI_STAFF_SOURCE.name, url: TRI_STAFF_SOURCE.url },

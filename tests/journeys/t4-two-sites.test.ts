@@ -63,5 +63,14 @@ describe('two sites, by Records', () => {
     expect((await call(co, 'POST', `/files/${id}/post`, {})).status).toBe(400)
     ok(await call(co, 'POST', `/files/${id}/post`, { facilityId: south }))
     expect((await query(co, `SELECT facility_id FROM waste_manifests WHERE org_id = ?`, [co.orgId])).map((x) => Number(x.facility_id))).toEqual([south])
+    // 495 gallons x 3.785411784 x 0.78 kg a litre = 1,461.5475 kg in March: over 1,000 kg, and the screen says it is simulated.
+    const { wasteChecks } = await import('@/lib/site/waste'), { connect } = await import('../db/support/db')
+    const conn = await connect()
+    try {
+      const at = (facilityId: number) => wasteChecks(conn as any, co.orgId, { year: 2023, facilityId })
+      const [n, s] = [await at(north), await at(south)]
+      expect([n!.months.length, n!.simulated]).toEqual([0, false])
+      expect([s!.months.map((m) => [m.month, m.size, new Decimal(m.hazardousKg).toFixed(2)]), s!.simulated]).toEqual([[['2023-03', 'large', '1461.55']], true])
+    } finally { await conn.end() }
   })
 })

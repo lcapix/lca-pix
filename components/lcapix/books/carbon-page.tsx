@@ -316,6 +316,7 @@ export function CarbonPage() {
             </Why>
           </div>
         ))}
+        <Why id="carbon-add-site" label="Add a site">
         <ActionForm
           title="Add a site"
           note="Once there are two, Site shows each one alone and all of them together, and each file on Records asks which site it is for."
@@ -328,6 +329,7 @@ export function CarbonPage() {
           ]}
           onDone={async () => { await Promise.all([facilities.reload(), factors.reload()]); changed(null); return 'Site added.' }}
         />
+        </Why>
       </BooksSection>
 
       <BooksSection title="Factors used here">

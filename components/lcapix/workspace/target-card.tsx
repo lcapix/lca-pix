@@ -53,7 +53,7 @@ export function TargetCard() {
           <div key={x.id} data-testid={`target-${x.id}`} style={{ marginBottom: 12 }}>
             <p style={{ margin: '0 0 8px', fontSize: 14 }}>
               {data.sites.length > 1 ? `${x.site}: ` : ''}{x.target.cutPercent}% below {x.target.baseYear} by {y}.{' '}
-              {gap == null ? (x.baseWhy ? `No gap yet: ${x.baseWhy}.` : 'No gap yet: no full year in the records.') : gap <= 0 ? 'The accepted cuts reach it.' : `The accepted cuts leave ${words(x.gapKg)} still to find.`}
+              {gap == null ? (x.baseWhy ? `No gap yet: ${x.baseWhy}.` : 'No gap yet: no full year in the records.') : gap <= 0 ? 'The accepted cuts reach it.' : Number(x.cutsKg) > 0 ? `The accepted cuts leave ${words(x.gapKg)} still to find.` : `No accepted cut counts yet: ${words(x.gapKg)} still to find.`}
             </p>
             <div className="stat-row">
               <div className="stat"><span className="stat-label">base year, {x.target.baseYear}</span><Num v={t(x.baseKg)} unit="t CO2e" dp={1} big /></div>
