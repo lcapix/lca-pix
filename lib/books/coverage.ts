@@ -114,7 +114,7 @@ export function coverageSummary(present: ReadonlySet<CostCategory>, basis: Margi
   const hold = held.length ? `These books hold ${joinList(held)}.` : 'These books hold none of these costs.'
   if (!missing.length) return `${hold} The margins below are ${BASIS_WORDS[basis]}.`
   // Materials and labour are in, so the margin is not named after a gap; a cost left out still flatters it.
-  if (basis === 'complete') return `${hold} Not entered: ${joinList(missing)}. If the plant pays for any of them, the margins below are too high.`
+  if (basis === 'complete') return `${hold} Not entered: ${joinList(missing)}. If the plant pays for any of them, its costs are higher than shown.`
   const gap = `${missing[0][0].toUpperCase()}${missing[0].slice(1)}${missing.length > 1 ? `, ${joinList(missing.slice(1))}` : ''} are not entered, so the margins below are ${BASIS_WORDS[basis]}.`
   return `${hold} ${gap}`
 }
