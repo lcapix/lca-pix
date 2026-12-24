@@ -282,7 +282,7 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
   // T4, C1: a refrigerant, freight or travel log: a day on every row, and the gas put in, the load and distance, or the trip.
   const activity = activityLogOf(Object.values(activityRoles(t.headers)).map((r) => r.value))
   if (activity) {
-    const said = { refrigerant: 'a refrigerant log: the day, the gas and how much was put in', freight: 'a freight log: the day, the weight and the distance', travel: 'a travel log: the day, the distance and how' }[activity]
+    const said = { refrigerant: 'it has the columns of a refrigerant log: the day, the gas and how much was put in', freight: 'it has the columns of a freight log: the day, the weight and the distance', travel: 'it has the columns of a travel log: the day, the distance and how' }[activity]
     return { value: 'activity_log', reason: `${said}, on every row`, sure: false }
   }
   // A production log: what was made, how much, and a year or dates; no cost on the row (that is a bill or an order).

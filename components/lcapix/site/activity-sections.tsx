@@ -81,7 +81,7 @@ export function TransportSection(p: P) {
   const rows = data?.rows ?? [], total = rows.reduce((a, r) => a + Number(r.kg), 0), again = () => { void reload(); p.onChange() }
   const KIND: Record<string, string> = { travel: 'Business travel', commuting: 'Commuting', freight_in: 'Freight in', freight_out: 'Freight out' }
   const missing = Object.keys(KIND).filter((k) => !rows.some((r) => r.kind === k)).map((k) => KIND[k].toLowerCase())
-  const common = [...(p.sites.length > 1 || !p.sites.length ? [siteField(p)] : []), { name: 'happened_on', label: 'Date', kind: 'date' as const, required: true, hint: 'For a year of commuting, its last day' }]
+  const common = [...(p.sites.length > 1 || !p.sites.length ? [siteField(p)] : []), { name: 'happened_on', label: 'Date', kind: 'date' as const, required: true }]
   const far = [{ name: 'distance', label: 'Distance', kind: 'money' as const, required: true, width: 100 }, { name: 'distance_unit', label: 'Unit', kind: 'select' as const, required: true, options: [{ value: 'mile', label: 'miles' }, { value: 'km', label: 'km' }] }]
   const end = [{ name: 'description', label: 'What', width: 200 }, { name: 'source', label: 'Where it is from', required: true, width: 220 }]
   const shape = (b: Record<string, unknown>) => ({ facility_id: p.sites[0]?.facility_id, ...b })

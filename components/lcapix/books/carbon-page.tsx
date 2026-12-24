@@ -12,7 +12,7 @@ import { tidyNumbers } from '@/lib/text/clip'
 import { useMemo, useState } from 'react'
 import Decimal from 'decimal.js'
 import { BigValue, Button, Callout, ErrorCard, SavedLine } from '@/components/lcapix/ds'
-import { Why } from '@/components/lcapix/workspace/ws'
+import { changed, Why } from '@/components/lcapix/workspace/ws'
 import { booksDate, booksMoney, booksNumber, booksTonnes } from '@/lib/books/format'
 import { RefrigerantSection, TransportSection } from '@/components/lcapix/site/activity-sections'
 import { useSitePick } from '@/components/lcapix/workspace/site-pick'
@@ -316,6 +316,18 @@ export function CarbonPage() {
             </Why>
           </div>
         ))}
+        <ActionForm
+          title="Add a site"
+          note="Once there are two, Site shows each one alone and all of them together, and each file on Records asks which site it is for."
+          url="/api/books/facilities"
+          submitLabel="Add the site"
+          fields={[
+            { name: 'facility_name', label: 'Site name', required: true, width: 260 },
+            { name: 'region_code', label: 'Grid', kind: 'select', required: true, options: subregions.map((r) => ({ value: r, label: regionWords(r) ?? r })) },
+            { name: 'naics_code', label: 'NAICS code (optional)', width: 140 },
+          ]}
+          onDone={async () => { await Promise.all([facilities.reload(), factors.reload()]); changed(null); return 'Site added.' }}
+        />
       </BooksSection>
 
       <BooksSection title="Factors used here">

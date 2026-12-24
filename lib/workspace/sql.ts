@@ -1332,6 +1332,15 @@ async function madeItem(conn: Conn, orgId: number, name: string): Promise<number
   return m ? Number(m.item_id) : null
 }
 
+/** T4, C3: the site a file's rows go to: the company's only one, or the one the person names. Never a guess between two. */
+async function postSite(conn: Conn, orgId: number, body: any): Promise<number> {
+  const first = await firstFacility(conn, orgId)
+  const ids = (await q(conn, `SELECT facility_id FROM facilities WHERE org_id = ?`, [orgId])).map((f) => Number(f.facility_id))
+  if (body?.facilityId == null && ids.length === 1) return first
+  if (!ids.includes(Number(body?.facilityId))) throw new WorkspaceError('say which site the file is for')
+  return Number(body.facilityId)
+}
+
 async function firstFacility(conn: Conn, orgId: number): Promise<number> {
   await seedSite(conn as any, orgId)
   const [f] = await q(conn, `SELECT facility_id FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
@@ -1662,7 +1671,7 @@ function meterUnit(u: string | null | undefined): string | null {
  * the others post. Each year the bills reach then runs its emissions, and what changed is said per service.
  */
 async function postStatement(conn: Conn, orgId: number, userId: number, file: any, known: { draftId: number; documentId: number | null }, body: any) {
-  const facility = await firstFacility(conn, orgId)
+  const facility = await postSite(conn, orgId, body)
   const ledger = await keepsLedger(conn as any, orgId)
   const amountOf = (x: unknown) => (x == null || x === '' ? null : String(x))
   const header = (role: string) => Object.entries((file.result as any).roles ?? {}).find(([, p]: any) => (p?.value ?? p) === role)?.[0]
@@ -1900,7 +1909,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         })
         if (!lines.length) throw new WorkspaceError(`${file!.name} lists no wastes`)
         const { manifest_id: id } = await addManifest(conn as any, orgId, userId, {
-          facility_id: await firstFacility(conn, orgId), tracking_number: tracking, generator_epa_id: doc?.generator?.epaSiteId ? String(doc.generator.epaSiteId).slice(0, 12) : null,
+          facility_id: await postSite(conn, orgId, body), tracking_number: tracking, generator_epa_id: doc?.generator?.epaSiteId ? String(doc.generator.epaSiteId).slice(0, 12) : null,
           shipped_on: shipped, transporter: doc?.transporters?.[0]?.name ? String(doc.transporters[0].name).slice(0, 200) : null, document_id: known.documentId, lines: lines.slice(0, 4),
         })
         await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [id, orgId, known.draftId])
@@ -1939,7 +1948,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         const stated = String(file.result.read.values.unit ?? '')
         const unit = String(body?.meter?.unit ?? (stated && stated !== 'per row' ? stated : '')).trim()
         if (!(SERVICE_KINDS as readonly string[]).includes(kind) || !unit) throw new WorkspaceError(`say which meter the bills are for: its service (${SERVICE_KINDS.join(', ')}) and the unit they read in (kWh, therm, MMBtu)`)
-        const facility = await firstFacility(conn, orgId)
+        const facility = await postSite(conn, orgId, body)
         const [m] = await q(conn, `SELECT meter_id FROM meters WHERE org_id = ? AND facility_id = ? AND service_kind = ? AND unit = ?`, [orgId, facility, kind, unit])
         const meterId = m ? Number(m.meter_id) : await ins(conn, `INSERT INTO meters (org_id, facility_id, service_kind, unit) VALUES (?, ?, ?, ?)`, [orgId, facility, kind.slice(0, 40), unit.slice(0, 20)])
         const vendors = new Map<string, number>()
@@ -2010,7 +2019,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       if (d.becomes === 'utility_bill' && d.meter_id == null) {
         const kind = String(body?.meter?.service_kind ?? '').trim(), unit = String(body?.meter?.unit ?? '').trim()
         if (!kind || !unit) throw new WorkspaceError('say which meter the bill is for: its service (electricity, naturalGas, water) and unit (kWh, MMBtu, m3)')
-        const facility = await firstFacility(conn, orgId)
+        const facility = await postSite(conn, orgId, body)
         const [m] = await q(conn, `SELECT meter_id FROM meters WHERE org_id = ? AND facility_id = ? AND service_kind = ? AND unit = ?`, [orgId, facility, kind, unit])
         const meterId = m ? Number(m.meter_id) : await ins(conn, `INSERT INTO meters (org_id, facility_id, service_kind, unit) VALUES (?, ?, ?, ?)`, [orgId, facility, kind.slice(0, 40), unit.slice(0, 20)])
         await conn.query(`UPDATE document_drafts SET meter_id = ? WHERE org_id = ? AND draft_id = ?`, [meterId, orgId, known.draftId])
