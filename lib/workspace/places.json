@@ -134,6 +134,14 @@
           "calls": "V2's EIA, metals and BLS lookups",
           "component": "PublicPricesPage",
           "from": "@/components/lcapix/workspace/public-prices"
+        },
+        {
+          "slug": "suppliers",
+          "label": "Suppliers",
+          "v2": null,
+          "calls": "/api/w/suppliers",
+          "component": "SuppliersPage",
+          "from": "@/components/lcapix/workspace/suppliers-page"
         }
       ]
     },
@@ -155,6 +163,14 @@
           "v2": "/books/people",
           "component": "PeoplePage",
           "from": "@/components/lcapix/books/people-page"
+        },
+        {
+          "slug": "connections",
+          "label": "Connections",
+          "v2": null,
+          "calls": "/api/w/connections",
+          "component": "ConnectionsPage",
+          "from": "@/components/lcapix/workspace/connections-page"
         }
       ]
     }
