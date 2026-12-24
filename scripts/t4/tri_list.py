@@ -1,7 +1,8 @@
 """The TRI chemical list as rows for migrate-304, out of EPA's Table II (RY 2025), read with `pdftotext -raw`.
 
   pdftotext -raw ry2025_chemical_list_table.pdf raw.txt
-  python3 -I scripts/t4/tri_list.py raw.txt > rows.sql
+  python3 -I scripts/t4/tri_list.py raw.txt > rows.sql              the chemicals and categories
+  python3 -I scripts/t4/tri_list.py raw.txt members > members.sql   the chemicals EPA names inside a category
 
 Source: https://www.epa.gov/system/files/documents/2026-06/ry2025_chemical_list_table.pdf (a US Government work)
 sha256 fcb11c168ff621f368945cf41c81323ff53627b72832a9b12c34482a72c1d6c2
@@ -69,6 +70,16 @@ while i < d:
         lim, unit = CATS.get(m[1], (None, 'lb'))
         rows.append((m[1], name, 'special_concern' if lim else 'general', lim or '25000', lim or '10000', unit))
     i += 1
+if 'members' in sys.argv:
+    # Barium sulfate is named only as the one barium compound left out.
+    out, cur = [], None
+    for l in L[c:d]:
+        m = re.match(r'^(N\d{3}) ', l)
+        if m: cur = m[1]; continue
+        out += [(x, cur) for x in re.findall(r'\b0*(\d{2,7}-\d{2}-\d)\b', l) if x != '7727-43-7' and (x, cur) not in out]
+    print('members', len(out), file=sys.stderr)
+    print(',\n'.join(f"  ({q(x)}, {q(n)})" for x, n in out))
+    sys.exit()
 dup = {r[0] for r in rows if sum(x[0] == r[0] for x in rows) > 1}
 print('rows', len(rows), 'dups', dup, 'no name', [r[0] for r in rows if not r[1]], 'long', max(len(r[1]) for r in rows), file=sys.stderr)
 print(',\n'.join(f"  ({q(a)}, {q(n)}, {q(k)}, {mm}, {u}, {q(un)})" for a, n, k, mm, u, un in rows))
