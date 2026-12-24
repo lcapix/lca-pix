@@ -17,6 +17,9 @@ export async function POST(request: NextRequest) {
     // Per link too, whatever address it comes from: reading a file is work.
     const perLink = (token: unknown) => enforceRateLimit(RATE_LIMITS.supplierAnswer, [sha256(String(token ?? '')).slice(0, 32)])
     if ((request.headers.get('content-type') ?? '').startsWith('multipart/form-data')) {
+      // And every file by the hour, as a signed-in person's uploads are; nobody is signed in here, so by the address.
+      const full = await enforceRateLimit(RATE_LIMITS.uploads, [`supplier ${clientIp(request)}`])
+      if (full) return full
       let form: FormData
       try { form = await readUploadForm(request, ANSWER_MAX_BYTES) } catch (e) {
         if (e instanceof PayloadTooLargeError) throw e

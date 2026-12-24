@@ -3,6 +3,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { bad, BOOKS_NOT_OPEN, booksCaller, booksError } from '@/lib/ledger/http'
 import { withBooks, type Conn } from '@/lib/ledger/books'
+import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 import { companyReady, WorkspaceConflict, WorkspaceRollback } from '@/lib/workspace/sql'
 import { clientsToFetchFrom, fetchForRequest } from '@/lib/suppliers/pact'
 import { acceptReply, askableItems, createRequest, declineReply, listRequests, renewLink, replyFile, requestDetail, withdrawRequest } from '@/lib/suppliers/requests'
@@ -35,6 +36,8 @@ export async function GET(request: NextRequest, c: Ctx) {
       return d ? NextResponse.json(d) : bad(NONE, 404)
     }
     if (path[0] === 'answers' && path[2] === 'file' && path.length === 3 && n) {
+      const limited = await enforceRateLimit(RATE_LIMITS.exports, [caller.userId])
+      if (limited) return limited
       const f = await run((conn) => replyFile(conn, orgId, n))
       if (!f) return bad(NONE, 404)
       // A stranger's file: always a download, never shown by the browser as a page of ours.
