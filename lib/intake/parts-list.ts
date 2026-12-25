@@ -144,6 +144,9 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
     take(free().find((p) => /^(names?|parts?|part name|components?|component name|items?|item name|materials?|material name|ingredients?|comment|value|designation|title)$/.test(low(p.header)) && words(p)) ??
       (NAMING.some(has) ? undefined : free().filter((p) => words(p) && p.numeric === 0).length === 1 ? free().find((p) => words(p) && p.numeric === 0) : undefined), 'name', 'its values name the part')
   }
+  // Notes about a part are not what it is called, once another column names it.
+  const notes = Object.keys(out).find((h) => out[h].value === 'description' && /^(foot ?)?(notes?|remarks?)$/.test(low(h)))
+  if (notes && has('name')) delete out[notes]
   return out
 }
 

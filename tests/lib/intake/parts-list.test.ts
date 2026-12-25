@@ -251,6 +251,10 @@ describe('amounts written with their unit in the cell', () => {
     const { kind, roles } = see(LIST)
     expect([kind.value, kind.reason, roles.Quantity, roles.Designator]).toEqual(['bom', '"Quantity" says how many and "Component" says which part', 'quantity', 'reference_designators'])
   })
+  it('notes about a part are never what the part is called, when another column names it', async () => {
+    expect(see(LIST).roles.Notes).toBeUndefined()
+    expect(Object.values(partsListModel(await read(LIST), { pack: 'pieces' }, { id: 'p', name: 'P' }).items).filter((i) => i.category === 'part').map((i) => i.name)).toEqual(['Sleeve', 'Clamp', 'Cement', 'Plug', 'Glue', 'Label'])
+  })
   it('each line keeps its own amount and unit, and only pieces are in the count of parts', async () => {
     const r = await read(LIST)
     expect(r.read.lines.map((l) => [l.fields.quantity, l.fields.quantity_unit ?? 'piece'])).toEqual([[1.5, 'm'], [2, 'piece'], [1, 'piece'], [2, 'piece'], [0.5, 'kg'], [3, 'rolls']])

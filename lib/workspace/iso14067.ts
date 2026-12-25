@@ -213,7 +213,7 @@ export function isoReport(ws: Workspace, productId: string, o: { en: MethodView;
       { kind: 'stats', items: [
         { value: `${kilos(res.kg)} kg CO2e`, label: `for one ${unit}, until it leaves the plant` },
         { value: `${stated} of ${items.length}`, label: 'items stated' },
-        { value: !left.length ? 'All' : share!.percent == null ? 'Not known' : `${share!.percent}%`, label: !left.length ? 'its inputs have a carbon figure' : share!.percent == null ? `how much is not counted: ${count(left.length, 'input')} have no carbon figure` : `not counted: ${count(left.length, 'input')} with no carbon figure, ${/by mass/.test(share!.said) ? 'by weight' : 'by cost'}` },
+        { value: !left.length ? 'All' : share!.percent == null ? 'Not known' : `${share!.percent}%`, label: !left.length ? 'its inputs have a carbon figure' : share!.percent == null ? `how much is not counted: ${count(left.length, 'input')} ${left.length === 1 ? 'has' : 'have'} no carbon figure` : `not counted: ${count(left.length, 'input')} with no carbon figure, ${/by mass/.test(share!.said) ? 'by weight' : 'by cost'}` },
       ] },
       ...(simulated ? [{ kind: 'p' as const, text: simulated, tone: 'warn' as const }] : []),
       ...(stated < items.length ? [{ kind: 'h' as const, text: 'What this report cannot state' }, { kind: 'table' as const, head: ['Item', 'Why not'], rows: items.filter((x) => !x.stated).map((x) => [x.item, x.said]), widths: [190, 310] }] : []),
