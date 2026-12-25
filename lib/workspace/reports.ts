@@ -27,6 +27,8 @@ import { EGRID_2023 } from '@/lib/carbon/factors'
 import { CARBON_METHOD, IMPACTS, IMPACT_METHOD } from '@/lib/model/impacts'
 import type { MethodView } from './method-view'
 import { grouped, sourceWords, stepName } from '@/lib/ui/format'
+import { carrying, leaves, named } from './leaves'
+import { INDICATORS, pcfPeriod, productQuality, QUALITY_SOURCE, sameFigure } from './quality'
 import type { Product, SiteShare, Workspace } from './types'
 
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -142,6 +144,11 @@ export function pactRules(doc: any, ctx: { secondaryUsed?: boolean } = {}): Pact
   }
   // Primary data share (4.2.2): a percentage.
   if (has(pcf, 'primaryDataShare')) rule('primary data share', D(String(pcf.primaryDataShare)).gte(0) && D(String(pcf.primaryDataShare)).lte(100), `primary data share ${pcf.primaryDataShare}%`, 'primaryDataShare is a percentage, 0 to 100')
+  // Data quality ratings (4.2.3): three figures, each from 1 to 5.
+  if (has(pcf, 'dqi')) {
+    const all = ['technologicalDQR', 'geographicalDQR', 'temporalDQR'].map((k) => pcf.dqi[k])
+    rule('data quality ratings', all.every((x) => typeof x === 'string' && /^\d+(\.\d+)?$/.test(x) && D(x).gte(1) && D(x).lte(5)), `data quality ratings ${all.join(', ')}, each from 1 to 5`, 'each data quality rating is a figure from 1 to 5')
+  }
   // Periods: each ends after it starts.
   if (has(pcf, 'referencePeriodStart') && has(pcf, 'referencePeriodEnd')) rule('reference period', String(pcf.referencePeriodStart) < String(pcf.referencePeriodEnd), 'the reference period ends after it starts', 'referencePeriodEnd is not after referencePeriodStart')
   return out
@@ -238,19 +245,6 @@ function versionUuid(...parts: string[]) {
 const isoDay = (d: string) => `${d}T00:00:00Z`
 const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)
 
-/** Every input that counts in a result, made parts opened by their quantity (a step's time is the basis, not an input). */
-function leaves(res: ProductResult, scale = D(1), path: string[] = []): Array<{ i: ProductResult['operations'][number]['inputs'][number]; scale: Decimal; path: string[] }> {
-  const out: Array<{ i: ProductResult['operations'][number]['inputs'][number]; scale: Decimal; path: string[] }> = []
-  for (const i of [...res.operations.flatMap((o) => o.inputs), ...res.unallocated]) {
-    if (i.kind === 'time' || res.unallocated.includes(i)) continue
-    if (i.made && i.madeQuantity != null) out.push(...leaves(i.made, scale.times(i.madeQuantity), [...path, i.label]))
-    else out.push({ i, scale, path })
-  }
-  return out
-}
-/** R4: a line's name with the made parts it sits in ("Bench power (in Table Top)"), so two lines of one name read apart. */
-const named = (label: string, path: string[]) => (path.length ? `${label} (in ${path.join(' > ')})` : label)
-
 type Line = ProductResult['operations'][number]['inputs'][number]
 /** Every line of a result, made parts' own included, with the made parts each sits in. */
 function everyLine(res: ProductResult, path: string[] = []): Array<{ i: Line; path: string[] }> {
@@ -309,8 +303,6 @@ export function madeParts(res: ProductResult): Array<{ part: string; per: string
     kg: i.made!.kg == null ? null : D(i.made!.kg).toFixed(4),
   }))
 }
-/** The inputs whose carbon is in the figure (not zero by nature, as a rate or labour line is). */
-const carrying = (res: ProductResult) => leaves(res).filter(({ i }) => i.kg != null && !D(i.kg).isZero())
 
 /**
  * The IPCC reports the footprint's carbon is characterised with (Methodology 3.2.2): a factor whose source names its
@@ -361,11 +353,7 @@ export function secondarySources(ws: Workspace, res: ProductResult): Array<{ nam
 export function primaryDataShare(res: ProductResult, shares: Workspace['supplierShares'] = {}, quantityOf: (inputId: string) => string | undefined = () => undefined): { percent: string; components: Array<{ label: string; kg: string; pds: string; why: string }> } {
   const suppliers = (i: ProductResult['unallocated'][number]) => {
     const s = i.factor?.rule === 'supplier' ? shares[i.itemId] : undefined
-    const c = s && convertQuantity(1, i.factor!.perUnit, s.unit)
-    if (!s || !c) return null
-    // The factor is kept to nine decimals; the answer's own division may run longer.
-    const own = D(s.perOne).times(String(c.factor)), used = D(i.factor!.value)
-    return own.minus(used).abs().lte(Decimal.max('0.000000001', used.times('0.000001'))) ? D(s.share) : null
+    return s && sameFigure(i, s) ? D(s.share) : null
   }
   const estimated = (i: ProductResult['unallocated'][number]) => ['proxy', 'published', 'simulated'].includes(quantityOf(i.inputId) ?? '')
   const components = carrying(res).map(({ i, scale, path }) => ({
@@ -476,12 +464,19 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
   assumptions.push(`primary data share ${pds.percent}%: PACT counts an input as primary only when both its quantity and its emission factor are the company's or its supplier's own (Methodology Table 9, 4.2.2); ${pds.components.every((c) => D(c.pds).isZero()) ? 'every factor here is a published average, or a supplier figure whose own share is not known' : 'see each component'}`)
   // The reference period starts at the earliest activity data (the schema's referencePeriodStart): the site's bills'
   // year for a product carrying their share; else the recipe's validity.
-  const share = carrying(res).some(({ i }) => i.itemId === SITE_SHARE_ITEM) && p.siteShare ? p.siteShare.year : null
-  if (share != null) assumptions.push(`reference period ${share}: the year of the site's bills its share comes from (the earliest activity data)`)
+  const period = pcfPeriod(p, res, recipe, asOf), share = period.from === 'bills' ? period.year : null
+  if (period.from === 'record') assumptions.push(`reference period ${period.year}: the year of the energy assessment its amounts come from`)
+  else if (share != null) assumptions.push(`reference period ${share}: the year of the site's bills its share comes from (the earliest activity data)`)
   else assumptions.push(`reference period: from the day the saved recipe took effect${recipe.validTo ? ' to the day it ended' : ' to the export day'}, as no year of the site's bills is in the figure (the recipe holds no period of its own)`)
+  // R11a: the data quality ratings (Methodology 4.2.3), which PACT asks for from 31 December 2027.
+  const quality = productQuality(ws, p, res, model, asOf)
+  if (quality.figures) {
+    const changed = quality.rows.flatMap((r) => INDICATORS.filter((k) => r.ratings[k].said).map((k) => `${r.label}, ${k} ${r.ratings[k].said!.score}: ${r.ratings[k].said!.reason}`))
+    assumptions.push(`data quality ratings (${QUALITY_SOURCE}): read by fixed rules from each source's kind, place and year, weighted by each input's carbon. ${quality.said}${changed.length ? ` Scores ${ws.company.name} gave in place of the rule's: ${changed.join('; ')}` : ''}`)
+  }
   const simulated = simulatedSaid(res)
   if (simulated) assumptions.unshift(simulated)
-  if (needs.length) return { doc: null, needs, assumptions, errors: [] as string[], checks: [] as PactCheck[], primary: pds }
+  if (needs.length) return { doc: null, needs, assumptions, errors: [] as string[], checks: [] as PactCheck[], primary: pds, quality }
   const kg = D(res.kg).toFixed()
   const doc = {
     id: '',
@@ -499,8 +494,8 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
       declaredUnitOfMeasurement: declared!.unit,
       declaredUnitAmount: declared!.amount,
       productMassPerDeclaredUnit: D(mass!).toFixed(),
-      referencePeriodStart: share != null ? isoDay(`${share}-01-01`) : isoDay(recipe.validFrom ?? asOf),
-      referencePeriodEnd: share != null ? isoDay(`${share + 1}-01-01`) : isoDay(nextDay(recipe.validTo ?? asOf)),
+      referencePeriodStart: period.year != null ? isoDay(`${period.year}-01-01`) : isoDay(recipe.validFrom ?? asOf),
+      referencePeriodEnd: isoDay(nextDay(period.end)),
       ...(/^[A-Z]{2}$/.test(state) ? { geographyCountrySubdivision: `US-${state}` } : country ? { geographyCountry: country } : {}),
       // R4: the report's own boundary (one text for both), then what carries carbon in each operation.
       boundaryProcessesDescription: `${boundaryWords(p.name, model, res)}\n${ops}`,
@@ -518,13 +513,14 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
       allocationRulesDescription: `Per ${res.unit}: each step's inputs over the recipe's base quantity, and each place's drivers along the step's time${share != null ? `; the share of the site's ${share} bills that no step carries, ${shareKey(p.siteShare?.keys?.carbon, 'split', p.siteShare?.place)}, then over this product's units made` : ''}.`,
       ...(sources.length ? { secondaryEmissionFactorSources: sources } : {}),
       primaryDataShare: pds.percent,
+      ...(quality.figures ? { dqi: { technologicalDQR: quality.figures.technology.score, geographicalDQR: quality.figures.place.score, temporalDQR: quality.figures.time.score } } : {}),
     },
   }
   // TR-5: the id follows the footprint's content (product, figures, period, boundary, what was stated), so the same
   // footprint keeps its id and a changed one gets a new id, whatever the version number.
   doc.id = versionUuid(slug(ws.company.name), JSON.stringify({ productIds: doc.productIds, pcf: doc.pcf, comment: doc.comment }))
   const checks = pactRules(doc, { secondaryUsed: sources.length > 0 })
-  return { doc, needs, assumptions, errors: [...validatePact(doc), ...checks.filter((c) => !c.pass).map((c) => c.said)], checks, primary: pds, simulated }
+  return { doc, needs, assumptions, errors: [...validatePact(doc), ...checks.filter((c) => !c.pass).map((c) => c.said)], checks, primary: pds, simulated, quality }
 }
 
 // ── The product report (ISO 14044 section 5 order) ──────────────────────────

@@ -1827,6 +1827,8 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
   }
   // R10: what suppliers said of their own primary data, for a report's share (lib/suppliers).
   if (req.path[0] === 'reports') ws.supplierShares = await (await import('@/lib/suppliers/shares')).supplierShares(conn, orgId)
+  // R11a: what the data quality ratings read, for a product's own page and the reports.
+  if (history || req.path[0] === 'reports') ws.quality = await (await import('@/lib/workspace/quality-sql')).loadQuality(conn, orgId, ws, (id) => meta.products.get(id)?.itemId)
   // T1: the forecasts kept before the bills, the answers given, and what the change in units made takes.
   if (['forecast', 'home'].includes(req.path[0])) ws.forecast.kept = { ...(await loadKept(conn, orgId)), units: await unitMoves(conn, orgId, ws.forecast.production) }
   const before = cloneWorkspace(ws)
@@ -1878,6 +1880,11 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
     async modelling(productId, action, body, asOf) {
       const { serveModelling } = await import('@/lib/workspace/modelling-sql')
       return serveModelling(conn, orgId, userId, ws, (id) => meta.products.get(id)?.itemId, { productId, action, body, asOf })
+    },
+    // V2 sprint, R11a: a data quality score a person gives (lib/workspace/quality-sql.ts), loaded late as the map is.
+    async rate(productId, body, asOf) {
+      const { rateInput } = await import('@/lib/workspace/quality-sql')
+      return rateInput(conn, orgId, userId, ws, (id) => meta.products.get(id)?.itemId, productId, body, asOf)
     },
     // T4, C3: one site's own year, and the carbon targets with where the accepted cuts take each.
     async siteOf(id) {

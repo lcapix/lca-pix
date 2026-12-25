@@ -7,6 +7,7 @@
  * Since plan 08's P1 (2026-11-18) this is a request's view of the company, loaded from V2's tables and written back to
  * them (lib/workspace/sql.ts); nothing is kept as a document. The logic works on it unchanged.
  */
+import type { QualityRecords } from './quality'
 import type { SharesRun } from './shares'
 import type { IntakeResult } from '@/lib/intake'
 import type { Change, Item, Model, Place } from '@/lib/model/types'
@@ -149,6 +150,8 @@ export interface Workspace {
   books?: 'lcapix' | 'erp' | 'elsewhere'
   /** R10: by item, what a supplier's accepted answer said of its own primary data, with the figure it goes with (lib/suppliers), loaded for the reports. */
   supplierShares?: Record<string, { perOne: string; unit: string; share: string }>
+  /** R11a: what the data quality ratings read beside the product (lib/workspace/quality-sql.ts), loaded for a product and the reports. */
+  quality?: QualityRecords
   /** Intake's per-layout answers (AnswerMemory), keyed company|layout|code. */
   memory: Record<string, string>
 }

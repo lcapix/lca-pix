@@ -4,6 +4,7 @@
  * the checks it passed. Every figure is the JSON's own string, so the two read the same.
  */
 import { PACT_METHODOLOGY_NAME, PACT_SPEC, pactFootprint } from '@/lib/workspace/reports'
+import { INDICATORS, scoreSaid } from '@/lib/workspace/quality'
 import { GREEN, MUTED, RUST, makePdf, num } from './pdf'
 
 type Out = ReturnType<typeof pactFootprint>
@@ -53,7 +54,12 @@ export function pactPdf(out: Out): Promise<Buffer> {
   pdf.p(`Primary data share ${pcf.primaryDataShare}%. PACT counts an input as primary only when both its quantity and its emission factor are the company's or its supplier's own (Methodology Table 9); the share is each component's share of the footprint times its own share (4.2.2).`)
   pdf.table(['Component', 'kg CO₂e', 'Primary %', 'Why'], (out.primary?.components ?? []).map((c) => [c.label, String(Number(Number(c.kg).toPrecision(6))), c.pds, c.why]), [110, 60, 50, 280], { right: [1, 2] })
   if (pcf.secondaryEmissionFactorSources?.length) pdf.table(['Secondary source', 'Version'], pcf.secondaryEmissionFactorSources.map((s: any) => [s.name, s.version]), [360, 140])
-  pdf.p('Data quality ratings (dqi): not given. PACT requires them by 31 December 2027; LCAPIX does not rate them yet.', { colour: MUTED })
+  // R11a: the three ratings the file carries, and each input's own beside its reason.
+  if (pcf.dqi) {
+    pdf.h('How well the data fit')
+    pdf.p(`Data quality ratings, from 1 (best) to 5: technology ${pcf.dqi.technologicalDQR}, place ${pcf.dqi.geographicalDQR}, time ${pcf.dqi.temporalDQR}. Each input is scored by fixed rules from what its source says of its kind, place and year, or by a person with a reason, and weighted by its carbon (${out.quality.source}). An input that could not be scored counts as 5.`)
+    pdf.table(['Input', '% of carbon', 'Technology', 'Place', 'Time'], out.quality.rows.map((q) => [q.label, q.share, ...INDICATORS.map((k) => scoreSaid(q.ratings[k]))]), [130, 50, 110, 110, 110], { right: [1], size: 7 })
+  } else pdf.p('Data quality ratings: none, as no input carries carbon.', { colour: MUTED })
   pdf.h('Machine checks of the file (not a verification)')
   pdf.p(`The file was checked by LCAPIX on export. Against the ProductFootprint schema of PACT ${PACT_SPEC.version} (the published OpenAPI's JSON Schema, run by ajv): ${out.errors.length ? `${out.errors.length} problem(s)` : 'no errors'}. Against each rule below, from the schema's own rules and the ${PACT_METHODOLOGY_NAME}. These checks test the file's fields and arithmetic; they do not verify the figures, which no third party has reviewed.`)
   pdf.table(['Check', 'Result'], out.checks.map((c) => [c.name, `${c.pass ? 'passes' : 'FAILS'}: ${c.said}`]), [150, 350])
