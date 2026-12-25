@@ -22,11 +22,11 @@ export function useBooksNames() {
       accounts: accounts.data?.accounts ?? [],
       account: (id: number | null | undefined) => {
         const x = id == null ? undefined : a.get(id)
-        return x ? `${x.account_number} ${x.account_name}` : id == null ? '–' : `account ${id}`
+        return x ? `${x.account_number} ${x.account_name}` : id == null ? 'not known' : 'an account not listed'
       },
       centre: (id: number | null | undefined) => {
         const x = id == null ? undefined : c.get(id)
-        return x ? x.center_name : id == null ? '–' : `centre ${id}`
+        return x ? x.center_name : id == null ? 'not known' : 'a centre not listed'
       },
     }
   }, [accounts.data, centres.data])

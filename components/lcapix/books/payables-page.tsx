@@ -10,6 +10,7 @@ import { useMemo, useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { booksDate, booksMoney, isZeroText } from '@/lib/books/format'
 import { ActionForm, useOptions, type FieldDef, type Opt } from './action-form'
+import { AgeingPanel } from './ageing-panel'
 import { BooksFrame } from './books-frame'
 import { BooksSection, useBooksCurrency } from './books-shared'
 import { BooksTable } from './books-table'
@@ -88,7 +89,7 @@ export function PayablesPage() {
   const customerOpts: Opt[] = (customers.data?.customers ?? []).map((c) => ({ value: String(c.id), label: c.name }))
   const taxOpts: Opt[] = (taxCodes.data?.tax_codes ?? []).map((t) => ({ value: String(t.tax_code_id), label: `${t.code} ${t.tax_name}` }))
   const partyName = (p: Payment) =>
-    p.vendor_id !== null ? (vendors.data?.vendors.find((v) => v.id === p.vendor_id)?.name ?? `vendor ${p.vendor_id}`) : (customers.data?.customers.find((c) => c.id === p.customer_id)?.name ?? `customer ${p.customer_id}`)
+    p.vendor_id !== null ? (vendors.data?.vendors.find((v) => v.id === p.vendor_id)?.name ?? 'a vendor not listed') : (customers.data?.customers.find((c) => c.id === p.customer_id)?.name ?? 'a customer not listed')
   const openBills = (bills.data?.bills ?? []).filter((b) => !b.is_void && !isZeroText(b.open) && b.kind === 'bill')
   const openInvoices = (invoices.data?.invoices ?? []).filter((i) => !i.is_void && !isZeroText(i.open) && i.kind === 'invoice')
   const docOpt = (d: Doc): Opt => ({ value: String(d.bill_id ?? d.invoice_id), label: `${d.number}, ${d.vendor_name ?? d.customer_name}, open ${booksMoney(d.open, d.currency)}` })
@@ -119,13 +120,15 @@ export function PayablesPage() {
 
   return (
     <BooksFrame title="Bills and payments" refused={bills.refused} error={bills.error} onRetry={bills.reload} loading={bills.loading && !bills.data}>
+      {/* T9: who owes you and what you owe, by age; read again when a bill, an invoice or a payment changes. */}
+      <AgeingPanel mark={[bills, invoices, payments].map((x) => JSON.stringify(x.data)?.length ?? 0).join('-')} />
       <BooksSection title="Vendors and customers">
         <BooksTable
           empty="No vendors or customers yet."
           head={['Name', 'Kind', 'Tax id']}
           rows={[
-            ...(vendors.data?.vendors ?? []).map((v) => [v.name, 'vendor', v.tax_id ?? '–']),
-            ...(customers.data?.customers ?? []).map((c) => [c.name, 'customer', c.tax_id ?? '–']),
+            ...(vendors.data?.vendors ?? []).map((v) => [v.name, 'vendor', v.tax_id ?? 'not given']),
+            ...(customers.data?.customers ?? []).map((c) => [c.name, 'customer', c.tax_id ?? 'not given']),
           ]}
         />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 12 }}>
@@ -165,7 +168,7 @@ export function PayablesPage() {
           numeric={[3, 4]}
           rows={(bills.data?.bills ?? []).map((b) => [
             booksDate(b.date),
-            b.vendor_name ?? '–',
+            b.vendor_name ?? 'not known',
             `${b.kind === 'credit_memo' ? 'Credit memo ' : ''}${b.number}${b.is_void ? ' (void)' : ''}`,
             booksMoney(b.total, b.currency),
             booksMoney(b.open, b.currency),
@@ -225,7 +228,7 @@ export function PayablesPage() {
           numeric={[3, 4]}
           rows={(invoices.data?.invoices ?? []).map((i) => [
             booksDate(i.date),
-            i.customer_name ?? '–',
+            i.customer_name ?? 'not known',
             `${i.kind === 'credit_note' ? 'Credit note ' : ''}${i.number}${i.is_void ? ' (void)' : ''}`,
             booksMoney(i.total, i.currency),
             booksMoney(i.open, i.currency),
@@ -334,7 +337,7 @@ export function PayablesPage() {
             { name: 'bank_account_id', label: 'Bank account', kind: 'id', options: banks.options, required: true },
             { name: 'payment_date', label: 'Date', kind: 'date', required: true },
             { name: 'amount', label: 'Amount', kind: 'money', required: true },
-            { name: 'reference', label: 'Reference or cheque number' },
+            { name: 'reference', label: 'Reference or check number' },
           ]}
           lines={{
             name: 'allocations',
@@ -360,7 +363,7 @@ export function PayablesPage() {
           rows={(taxCodes.data?.tax_codes ?? []).map((t) => [
             t.code,
             t.tax_name,
-            t.jurisdiction ?? '–',
+            t.jurisdiction ?? 'not given',
             t.rate,
             `${booksDate(t.valid_from)}${t.valid_to ? ` to ${booksDate(t.valid_to)}` : ' on'}`,
             t.source,

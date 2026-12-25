@@ -26,7 +26,7 @@ type Centre = { cost_center_id: number; facility_id: number; facility_name: stri
 
 const TYPES = ['asset', 'liability', 'equity', 'income', 'expense'].map((t) => ({ value: t, label: t }))
 const CATEGORIES = COST_CATEGORIES.map(([value, label]) => ({ value, label }))
-const categoryLabel = (id: string | null) => CATEGORIES.find((c) => c.value === id)?.label ?? '–'
+const categoryLabel = (id: string | null) => CATEGORIES.find((c) => c.value === id)?.label ?? 'none'
 const KINDS = ['production', 'service', 'administration'].map((t) => ({ value: t, label: t }))
 const SYSTEMS = [
   { value: 'quickbooks', label: 'QuickBooks' },
@@ -47,6 +47,7 @@ export function AccountsPage() {
   const [editingCentre, setEditingCentre] = useState<Centre | null>(null)
   const map = useBooksAction()
   const [mapped, setMapped] = useState<string | null>(null)
+  const [picked, setPicked] = useState<Record<number, string>>({})
 
   const mapTo = async (p: PlantAccount, accountId: string) => {
     setMapped(null)
@@ -68,8 +69,8 @@ export function AccountsPage() {
     >
       <BooksSection title="Accounts">
         <BooksTable
-          empty="No accounts yet: set up the books from the overview."
-          head={['Number', 'Account', 'Type', 'Cost category', 'Reports under (US GAAP)', 'Form 1125-A', '']}
+          empty="No accounts yet: set the books up first, under The books."
+          head={['Number', 'Account', 'Type', 'Cost category', 'Reports under', 'Tax form line (1125-A)', '']}
           rows={list.map((a) => [
             a.account_number,
             <span key="n">
@@ -83,7 +84,7 @@ export function AccountsPage() {
             `${a.account_type}${a.normal_balance !== (a.account_type === 'asset' || a.account_type === 'expense' ? 'debit' : 'credit') ? ' (contra)' : ''}`,
             categoryLabel(a.cost_category),
             elementLabel(a.gaap_element),
-            a.form_1125a_line ? `line ${a.form_1125a_line}` : '–',
+            a.form_1125a_line ? `line ${a.form_1125a_line}` : 'none',
             <Button key="e" size="small" onClick={() => setEditing(a)} aria-label={`Edit ${a.account_number} ${a.account_name}`}>
               Edit
             </Button>,
@@ -98,7 +99,7 @@ export function AccountsPage() {
             submitLabel="Save the account"
             fields={[
               { name: 'account_name', label: 'Name', initial: editing.account_name, required: true, width: 260 },
-              { name: 'gaap_element', label: 'US GAAP element', initial: editing.gaap_element ?? '', width: 260, placeholder: 'AccountsPayableCurrent' },
+              { name: 'gaap_element', label: 'Reports under', initial: editing.gaap_element ?? '', width: 260, placeholder: 'AccountsPayableCurrent', hint: 'The accounting taxonomy’s own name for the line (US GAAP).' },
               {
                 name: 'form_1125a_line',
                 label: 'Form 1125-A line',
@@ -149,7 +150,7 @@ export function AccountsPage() {
               ],
               hint: "Left empty: the type's own side; a contra account names the other.",
             },
-            { name: 'gaap_element', label: 'US GAAP element', width: 260 },
+            { name: 'gaap_element', label: 'Reports under', width: 260, hint: 'The accounting taxonomy’s own name for the line (US GAAP).' },
             {
               name: 'cost_category',
               label: 'Cost category',
@@ -174,18 +175,18 @@ export function AccountsPage() {
         )}
         <BooksTable
           empty="The plant's chart is not in yet. Bring it in from its accounting system's export, then map each account once."
-          head={['System', 'Code', 'Name', 'Type', 'Posts to']}
+          head={['System', 'Number', 'Name', 'Type', 'Posts to', '']}
           rows={(plant.data?.plant_accounts ?? []).map((p) => [
             p.source_system,
             p.source_code,
             p.source_name,
-            p.source_type ?? '–',
+            p.source_type ?? 'not known',
             <select
               key="m"
               className="ds-input"
               aria-label={`Map ${p.source_name}`}
-              value={p.account_id ? String(p.account_id) : ''}
-              onChange={(e) => void mapTo(p, e.target.value)}
+              value={picked[p.plant_account_id] ?? (p.account_id ? String(p.account_id) : '')}
+              onChange={(e) => setPicked((cur) => ({ ...cur, [p.plant_account_id]: e.target.value }))}
               style={{ width: 240 }}
             >
               <option value="">Not mapped</option>
@@ -195,6 +196,16 @@ export function AccountsPage() {
                 </option>
               ))}
             </select>,
+            <Button
+              key="s"
+              size="small"
+              busy={map.busy}
+              disabled={(picked[p.plant_account_id] ?? String(p.account_id ?? '')) === String(p.account_id ?? '')}
+              onClick={() => void mapTo(p, picked[p.plant_account_id])}
+              aria-label={`Save where ${p.source_name} posts`}
+            >
+              Save
+            </Button>,
           ])}
         />
         <PlantChartImport onDone={plant.reload} />
@@ -204,7 +215,7 @@ export function AccountsPage() {
         <BooksTable
           empty="No facilities yet."
           head={['Facility', 'NAICS', 'Grid subregion', 'Active']}
-          rows={(facilities.data?.facilities ?? []).map((f) => [f.facility_name, f.naics_code ?? '–', f.region_code ?? '–', f.is_active ? 'yes' : 'no'])}
+          rows={(facilities.data?.facilities ?? []).map((f) => [f.facility_name, f.naics_code ?? 'not known', f.region_code ?? 'not known', f.is_active ? 'yes' : 'no'])}
         />
         <ActionForm
           title="Add a facility"
@@ -327,6 +338,10 @@ function PlantChartImport({ onDone }: { onDone: () => Promise<void> }) {
       onSubmit={(e) => {
         e.preventDefault()
         void bring()
+      }}
+      // Enter in a field does not send it: only its button does.
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault()
       }}
     >
       <h3 style={{ margin: '0 0 4px', fontSize: 15 }}>Bring in the plant&apos;s chart</h3>

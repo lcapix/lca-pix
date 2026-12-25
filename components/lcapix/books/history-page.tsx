@@ -35,6 +35,8 @@ const ACTIONS: Record<string, string> = {
   'bank.matched': 'Bank matches',
   'period.closed': 'Months closed',
   'period.reopened': 'Months reopened',
+  'year.closed': 'Years closed',
+  'year.reopened': 'Years reopened',
   'account.created': 'Accounts added',
   'account.changed': 'Accounts changed',
   'settings.changed': 'Settings changed',
@@ -64,6 +66,10 @@ export function describeEvent(e: Pick<Event, 'action' | 'subject_id' | 'details'
       return `Closed ${monthName(d.starts_on)}`
     case 'period.reopened':
       return `Reopened ${monthName(d.starts_on)}`
+    case 'year.closed':
+      return `Closed the year ${d.fiscal_year ?? ''}`.trim()
+    case 'year.reopened':
+      return `Reopened the year ${d.fiscal_year ?? ''}`.trim()
     case 'account.created':
       return `Added account ${d.account_number} ${d.account_name}`
     case 'account.changed':
@@ -88,7 +94,8 @@ export function HistoryPage() {
   const history = useBooksApi<{ events: Event[] }>(`/api/books/events?limit=100${filter ? `&action=${filter}` : ''}`)
   const action = useBooksAction()
   const [loadingOlder, setLoadingOlder] = useState(false)
-  const [reopening, setReopening] = useState<Period | null>(null)
+  // The month being closed or reopened: either takes a reason, which the history keeps (T9).
+  const [asking, setAsking] = useState<Period | null>(null)
   const [reason, setReason] = useState('')
 
   const list = periods.data?.periods ?? []
@@ -99,6 +106,8 @@ export function HistoryPage() {
   const nextYear = later <= LAST_YEAR ? later : null
   // Older records (a bill from before the books began, the history a forecast backtests on) need the year before.
   const earlierYear = years.length && Number(years[0]) - 1 >= FIRST_YEAR ? Number(years[0]) - 1 : null
+  // A year between two open ones that was never opened takes nothing dated in it: it can be opened here (T9).
+  const missing = years.length ? Array.from({ length: Number(years.at(-1)) - Number(years[0]) + 1 }, (_, i) => Number(years[0]) + i).filter((y) => !years.includes(String(y))) : []
   const events = [...(history.data?.events ?? []), ...older]
 
   const reload = async () => {
@@ -108,7 +117,7 @@ export function HistoryPage() {
   const setClosed = async (p: Period, closed: boolean, why?: string) => {
     const r = await action.run(`/api/books/periods/${p.period_id}`, 'PUT', why ? { closed, reason: why } : { closed })
     if (r.ok) {
-      setReopening(null)
+      setAsking(null)
       setReason('')
       await reload()
     }
@@ -151,6 +160,11 @@ export function HistoryPage() {
                 Open {earlierYear}, for older records
               </Button>
             ) : null}
+            {missing.map((y) => (
+              <Button key={y} size="small" busy={action.busy} onClick={async () => (await action.run('/api/books/periods', 'POST', { year: y })).ok && reload()}>
+                Open {y}
+              </Button>
+            ))}
             {nextYear ? (
               <Button size="small" busy={action.busy} onClick={async () => (await action.run('/api/books/periods', 'POST', { year: nextYear })).ok && reload()}>
                 Open {nextYear}
@@ -160,7 +174,7 @@ export function HistoryPage() {
         }
       >
         <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: '4px 0 8px' }}>
-          A closed month refuses postings. Reopening one takes the owner (or the role the owner named for closed months) and a reason, which the history keeps.
+          A closed month refuses postings. Closing one takes a reason; reopening one takes the owner (or the role the owner named for closed months) and a reason, which the history keeps.
         </p>
         <BooksTable
           empty="No months yet: set up the books first."
@@ -170,25 +184,25 @@ export function HistoryPage() {
             p.is_closed ? 'Closed' : 'Open',
             p.closed_at ? booksDate(p.closed_at.slice(0, 10)) : '',
             p.is_closed ? (
-              <Button key="r" size="small" onClick={() => setReopening(p)}>
+              <Button key="r" size="small" onClick={() => { setReason(''); setAsking(p) }}>
                 Reopen
               </Button>
             ) : (
-              <Button key="c" size="small" busy={action.busy} onClick={() => void setClosed(p, true)}>
+              <Button key="c" size="small" onClick={() => { setReason(''); setAsking(p) }}>
                 Close
               </Button>
             ),
           ])}
         />
-        {reopening && (
+        {asking && (
           <FormRow>
-            <Field label={`Why reopen ${monthName(reopening.starts_on)}?`}>
+            <Field label={`Why ${asking.is_closed ? 'reopen' : 'close'} ${monthName(asking.starts_on)}?`}>
               {(id) => <input id={id} className="ds-input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} style={{ minWidth: 320 }} />}
             </Field>
-            <Button variant="primary" busy={action.busy} disabled={!reason.trim()} onClick={() => void setClosed(reopening, false, reason.trim())}>
-              Reopen
+            <Button variant="primary" busy={action.busy} disabled={!reason.trim()} onClick={() => void setClosed(asking, !asking.is_closed, reason.trim())}>
+              {asking.is_closed ? 'Reopen' : 'Close it'}
             </Button>
-            <Button onClick={() => setReopening(null)}>Cancel</Button>
+            <Button onClick={() => setAsking(null)}>Cancel</Button>
           </FormRow>
         )}
       </BooksSection>

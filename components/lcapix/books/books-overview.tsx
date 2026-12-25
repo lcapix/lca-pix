@@ -6,6 +6,7 @@
 // the plating chart of accounts, a first site and this fiscal year's months.
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { BigValue, Button, Callout, Card, ErrorCard, SectionLabel } from '@/components/lcapix/ds'
 import { apiRequest } from '@/lib/api-client'
 import { booksMoney, isZeroText } from '@/lib/books/format'
@@ -39,7 +40,7 @@ export function BooksOverview() {
   const off = nets.filter(([, v]) => !isZeroText(v))
   return (
     <BooksFrame
-      title="Books"
+      title="The books"
       meta={status.data ? status.data.org.org_name : undefined}
       refused={status.refused}
       error={status.error}
@@ -50,24 +51,28 @@ export function BooksOverview() {
         <Card>
           <SectionLabel as="h2">Set up the books</SectionLabel>
           <p style={{ margin: '8px 0 16px', maxWidth: 640 }}>
-            A chart of accounts for a plating shop, each account tied to its US GAAP reporting line; a first site with a general
-            cost centre; and the months of this fiscal year. You can rename and add to all of it.
+            A starting list of accounts for a small plant, a first site with a general cost centre, and the months of this fiscal
+            year. You can rename and add to all of it.
           </p>
           {setupError && <ErrorCard title="The books were not set up" cause={setupError} />}
-          <Button variant="primary" onClick={setUpBooks} busy={busy}>
-            Set up the books
-          </Button>
+          {['owner', 'admin'].includes(status.data.org.org_role) ? (
+            <Button variant="primary" onClick={setUpBooks} busy={busy}>
+              Set up the books
+            </Button>
+          ) : (
+            <p style={{ margin: 0 }}>The owner or an admin sets them up.</p>
+          )}
         </Card>
       )}
       {status.data && setUp && (
         <>
           {off.length > 0 ? (
-            <Callout lead="The trial balance does not net to zero.">
-              {off.map(([cur, v]) => `${booksMoney(v, cur)} in ${cur}`).join(', ')}. The books are broken: tell us.
+            <Callout lead="Debits and credits differ.">
+              {off.map(([cur, v]) => `${booksMoney(v, cur)} in ${cur}`).join(', ')}. That should never happen: write to LCAPIX before you post more.
             </Callout>
           ) : nets.length > 0 ? (
             <Callout tone="info" lead="Balanced.">
-              The trial balance nets to zero in {nets.map(([cur]) => cur).join(' and ')}.
+              Debits equal credits in {nets.map(([cur]) => cur).join(' and ')}.
             </Callout>
           ) : null}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 }}>
@@ -76,7 +81,7 @@ export function BooksOverview() {
               <BigValue value={status.data.books.entries.toLocaleString('en-US')} />
             </Card>
             <Card>
-              <SectionLabel>Open periods</SectionLabel>
+              <SectionLabel>Open months</SectionLabel>
               <BigValue value={status.data.books.open_periods} unit={`of ${status.data.books.periods}`} />
             </Card>
             <Card>
@@ -84,6 +89,13 @@ export function BooksOverview() {
               <BigValue value={status.data.books.accounts} />
             </Card>
           </div>
+          <Card>
+            {status.data.books.entries === 0 ? (
+              <>Nothing is posted yet. Coming from other books, start with <Link href="/w/settings/opening">Opening balances</Link>; a new company starts with <Link href="/w/records/bills">Bills and payments</Link>.</>
+            ) : (
+              <>Enter bills and invoices on <Link href="/w/records/bills">Bills and payments</Link>, match the bank on <Link href="/w/records/bank">Bank</Link>, close the month on <Link href="/w/records/ledger">Ledger</Link>, then read the <Link href="/w/reports/statements">Statements</Link>.</>
+            )}
+          </Card>
         </>
       )}
     </BooksFrame>

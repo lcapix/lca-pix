@@ -1,6 +1,6 @@
 'use client'
 
-// The bank (V2 Phase 10a; interim, redesigned under D7): the plant's bank
+// The bank (V2 Phase 10a): the plant's bank
 // accounts, each tied to its asset account; statements brought in as the
 // bank exports them (OFX, or CSV through a column map), the same file twice
 // changing nothing; and each statement line matched to the payment or entry
@@ -18,7 +18,23 @@ import { useBooksApi } from './use-books-api'
 
 type BankAccount = { bank_account_id: number; account_name: string; currency: string; account_last4: string | null; gl_account_id: number }
 type Line = { statement_line_id: number; posted_on: string; amount: string; trn_type: string | null; check_number: string | null; payee: string | null; memo: string | null; allocated: string; unallocated: string }
+type Entry = { entry_id: number; posting_date: string; memo: string | null; is_cancelled: boolean; reverses_entry_id: number | null; document_id: number | null; lines: Array<{ account_id: number; debit: string; credit: string }> }
 type Payment = { payment_id: number; direction: string; bank_account_id: number; payment_date: string; amount: string; currency: string; reference: string | null }
+
+/** The entries that moved this bank's account the way the line does, nearest its date first. */
+function bankEntries(entries: Entry[], bank: BankAccount, line: Line): Array<{ entry_id: number; label: string }> {
+  const out = line.amount.startsWith('-')
+  const far = (d: string) => Math.abs(Date.parse(d) - Date.parse(line.posted_on))
+  return entries
+    .filter((e) => !e.is_cancelled && e.reverses_entry_id === null)
+    .flatMap((e) => {
+      const l = e.lines.find((x) => x.account_id === bank.gl_account_id && !isZeroText(out ? x.credit : x.debit))
+      return l ? [{ e, amount: out ? l.credit : l.debit }] : []
+    })
+    .sort((a, b) => far(a.e.posting_date) - far(b.e.posting_date))
+    .slice(0, 50)
+    .map(({ e, amount }) => ({ entry_id: e.entry_id, label: `${booksDate(e.posting_date)} ${booksMoney(amount, bank.currency)}${e.memo ? ` · ${e.memo}` : ''}` }))
+}
 
 export function BankPage() {
   const home = useBooksCurrency()
@@ -28,6 +44,8 @@ export function BankPage() {
     value: String(a.account_id),
     label: `${a.account_number} ${a.account_name}`,
   }))
+  // What a line can be besides a payment: an entry that moved the bank's account (a fee, interest, payroll).
+  const entries = useBooksApi<{ entries: Entry[] }>('/api/books/entries')
   const [lines, setLines] = useState<Record<number, Line[]>>({})
   const [matching, setMatching] = useState<{ bank: BankAccount; line: Line } | null>(null)
 
@@ -49,16 +67,16 @@ export function BankPage() {
         <BooksTable
           empty="No bank accounts yet."
           head={['Account', 'Currency', 'Last four']}
-          rows={(banks.data?.bank_accounts ?? []).map((b) => [b.account_name, b.currency, b.account_last4 ?? '–'])}
+          rows={(banks.data?.bank_accounts ?? []).map((b) => [b.account_name, b.currency, b.account_last4 ?? 'not given'])}
         />
         <ActionForm
           title="Add a bank account"
-          note="Tie it to the books' asset account it is (1000 Cash at bank, in the starting chart)."
+          note="Choose the account in the books that is this bank account (1000 Cash at bank, in the starting list)."
           url="/api/books/bank-accounts"
           submitLabel="Add the account"
           fields={[
             { name: 'account_name', label: 'Name', required: true },
-            { name: 'gl_account_id', label: 'Asset account', kind: 'id', options: assetAccounts.options, required: true, width: 260 },
+            { name: 'gl_account_id', label: 'Account in the books', kind: 'id', options: assetAccounts.options, required: true, width: 260 },
             { name: 'currency', label: 'Currency', placeholder: home, width: 90 },
           ]}
           onDone={async () => {
@@ -79,7 +97,7 @@ export function BankPage() {
               numeric={[2, 3]}
               rows={mine.map((l) => [
                 booksDate(l.posted_on),
-                [l.trn_type, l.check_number ? `cheque ${l.check_number}` : null, l.payee, l.memo].filter(Boolean).join(' · ') || '–',
+                [l.trn_type, l.check_number ? `check ${l.check_number}` : null, l.payee, l.memo].filter(Boolean).join(' · ') || 'not described',
                 booksMoney(l.amount, b.currency),
                 isZeroText(l.unallocated) ? 'matched' : booksMoney(l.unallocated, b.currency),
                 isZeroText(l.unallocated) ? (
@@ -93,8 +111,9 @@ export function BankPage() {
             />
             {matching?.bank.bank_account_id === b.bank_account_id && (
               <ActionForm
+                key={matching.line.statement_line_id}
                 title={`Match ${booksMoney(matching.line.amount, b.currency)} on ${booksDate(matching.line.posted_on)}`}
-                note="To the payment it is, or to an entry (a bank fee, interest) by its number. Part of a line can be matched and the rest later."
+                note="Choose the payment it is, or the entry (payroll, a bank fee, interest). Part of a line can be matched and the rest later."
                 url={`/api/books/bank-lines/${matching.line.statement_line_id}/matches`}
                 submitLabel="Match"
                 fields={[
@@ -107,7 +126,13 @@ export function BankPage() {
                       .filter((p) => p.bank_account_id === b.bank_account_id)
                       .map((p) => ({ value: String(p.payment_id), label: `${booksDate(p.payment_date)} ${p.direction === 'out' ? 'paid' : 'received'} ${booksMoney(p.amount, p.currency)}${p.reference ? ` · ${p.reference}` : ''}` })),
                   },
-                  { name: 'entry_id', label: 'Or entry number', kind: 'number', width: 140 },
+                  {
+                    name: 'entry_id',
+                    label: 'Or the entry it is',
+                    kind: 'id',
+                    width: 320,
+                    options: bankEntries(entries.data?.entries ?? [], b, matching.line).map((e) => ({ value: String(e.entry_id), label: e.label })),
+                  },
                   { name: 'amount', label: 'Amount', kind: 'money', required: true, initial: matching.line.unallocated },
                 ]}
                 onCancel={() => setMatching(null)}
@@ -119,7 +144,7 @@ export function BankPage() {
               />
             )}
             <UploadForm
-              title={`Bring in a statement for ${b.account_name}`}
+              title={`Bring in a statement: ${b.account_name}`}
               note="OFX as the bank exports it; or CSV, naming the columns. The same file twice changes nothing."
               url={`/api/books/bank-accounts/${b.bank_account_id}/statements`}
               accept=".ofx,.qfx,.xml,.csv,text/csv,application/x-ofx"

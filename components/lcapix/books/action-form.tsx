@@ -140,10 +140,11 @@ function ActionFormBody({
     const sent = shape ? shape(body) : body
     const r = await action.run(url, method, sent)
     if (!r.ok) return
-    const said = onDone ? await onDone(r.body, sent) : undefined
-    setDone(said || 'Done.')
+    // Cleared as soon as it is taken, before the lists are read again: a next entry already being typed is not wiped.
     setValues(initialOf(fields))
     if (lines) setRows(Array.from({ length: Math.max(1, lines.min ?? 1) }, () => initialOf(lines.fields)))
+    const said = onDone ? await onDone(r.body, sent) : undefined
+    setDone(said || 'Done.')
   }
 
   return (
@@ -250,7 +251,7 @@ export function FieldInput({ f, value, onChange, prefix = '' }: { f: FieldDef; v
       </label>
       {kind === 'select' || kind === 'id' ? (
         <select {...common} onChange={(e) => onChange(e.target.value)}>
-          <option value="">{f.required ? 'Choose…' : '–'}</option>
+          <option value="">{f.required ? 'Choose…' : 'Not chosen'}</option>
           {(f.options ?? []).map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}

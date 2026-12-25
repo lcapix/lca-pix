@@ -43,8 +43,8 @@ export function CoveragePanel({ row }: { row: CoverageRow }) {
         numeric={[1, 2]}
         rows={row.categories.map((c) => [
           c.label,
-          c.present ? booksMoney(c.amount, row.currency) : '–',
-          c.present ? `${c.share}%` : '–',
+          c.present ? booksMoney(c.amount, row.currency) : 'not entered',
+          c.present ? `${c.share}%` : '',
           c.present ? '' : (
             <span key={c.category}>
               {c.documents}
