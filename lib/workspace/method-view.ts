@@ -72,7 +72,7 @@ const datasetOf = (i: InputResult): string | null => {
   return f.region && f.perUnit === 'kWh' && /eGRID/i.test(f.source.label) ? `egrid2023:${f.region}` : null
 }
 
-interface Use { dataset: string | null; quantity: Decimal | null; label: string; carbon: boolean; kg: Decimal; site: boolean }
+export interface Use { itemId: string; unit: string; dataset: string | null; quantity: Decimal | null; label: string; carbon: boolean; kg: Decimal; site: boolean }
 
 /**
  * Every bought input counted for one of the product, made parts opened, in its factor's own unit. A step that also makes
@@ -88,7 +88,7 @@ export function usesOf(res: ProductResult): Use[] {
         if (i.made) { walk(i.made, times.times(madeCount(i)), `${i.label}: `); continue }
         const share = o.operationId === 'site-share'
         if (!share && !i.factor) continue
-        out.push({ dataset: share ? null : datasetOf(i), quantity: i.factorQuantity == null ? null : times.times(i.factorQuantity), label: `${under}${i.label}`, carbon: i.kg != null && !new Decimal(i.kg).isZero(), kg: times.times(i.kg ?? 0), site: share })
+        out.push({ itemId: i.itemId, unit: i.unit, dataset: share ? null : datasetOf(i), quantity: i.factorQuantity == null ? null : times.times(i.factorQuantity), label: `${under}${i.label}`, carbon: i.kg != null && !new Decimal(i.kg).isZero(), kg: times.times(i.kg ?? 0), site: share })
       }
       if (o.coProducts) for (const u of out.slice(from)) { u.kg = u.kg.times(o.coProducts.kept); if (u.quantity) u.quantity = u.quantity.times(o.coProducts.kept) }
     }
@@ -101,8 +101,9 @@ export const datasetsOf = (res: ProductResult): string[] => [...new Set(usesOf(r
 
 const sig = (d: Decimal) => d.toSignificantDigits(9).toFixed()
 
-export function methodView(res: ProductResult, method: ViewMethod, values: MethodValues): MethodView {
-  const uses = usesOf(res)
+/** `only`: the same reading over some of the inputs (an EPD's module), never for the usual figures, which are the engine's own. */
+export function methodView(res: ProductResult, method: ViewMethod, values: MethodValues, only?: (u: Use) => boolean): MethodView {
+  const uses = usesOf(res).filter((u) => !only || only(u))
   if (method === USUAL) {
     // The engine's own figures: only what has no factor is added beside them.
     const ids = datasetsOf(res)

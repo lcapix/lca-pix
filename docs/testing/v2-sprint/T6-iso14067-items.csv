@@ -1,0 +1,44 @@
+id,group,item,sources,rover
+company,About the study,The company that made the footprint,G13.2;E.2,present
+contact,About the study,Who to ask about it,G13.2,not stated
+product,About the study,The product: its name and what it is,G13.2;E.2,present
+purpose,About the study,Why it was made and who it is for,E.3,not stated
+date,About the study,The date and the version,G13.2;E.2,present
+earlier,About the study,Earlier versions and what changed in the method,G13.2,present
+standards,About the study,The methods and standards followed,P-T14;E.2,present
+rules,About the study,Rules written for this kind of product,G13.2;P-T14,not stated
+unit,What was measured,The unit the footprint is for,G13.2;E.4.1;P3.2.4,present
+flow,What was measured,How much product makes up that unit,G13.2;E.4.1,present
+boundary,What was measured,Where the count starts and stops,G13.2;E.4.2;P-T14,present
+stages,What was measured,The life cycle stages and what is in each,G13.2;E.4.2,present
+excluded,What was measured,What is left out and why,G13.2;E.4.2;P-T14,present
+cutoff,What was measured,The cut-off rule and how much falls under it,E.5.4;P3.3.1.2,present
+period,What was measured,The time the data stand for,G13.2;P3.2.3,present
+place,What was measured,Where the product is made,E.2;P3.2.3,not stated
+steps,How it was worked out,The steps and inputs counted,G13.2;E.5.4,present
+data,How it was worked out,Where the data come from,G13.2;E.5.4;P-T14,present
+primary,How it was worked out,How much rests on the company's or its suppliers' own data,P4.2.2;P-T14,present
+quality,How it was worked out,How good the data are,G13.2;E.5.5;P4.2.3,present
+gases,How it was worked out,Which greenhouse gases are counted,G13.2,present
+gwp,How it was worked out,The warming factors used and their source,G13.2;P-T14,present
+allocation,How it was worked out,How shared work and by-products are divided,G13.2;E.5.3,present
+recycling,How it was worked out,How recycling is counted,G13.2;E.5.2,present
+electricity,How it was worked out,How electricity is counted,E.5.2;P3.3.2.3,present
+timing,How it was worked out,When the gases are released and any discount for later ones,G11.2,present
+use,How it was worked out,What is assumed about use,G13.2;E.5.2,not stated
+end,How it was worked out,What is assumed about the end of its life,G13.2;E.5.2,not stated
+total,Results,The footprint for one unit,G13.2,present
+bystage,Results,Each stage's kilograms and share of the total,G13.2,present
+fossil,Results,Fossil carbon on its own,G13.2;E.6;P-schema,present
+biogenic,Results,Carbon from plants on its own: given off and taken up,G13.2;E.6;P-schema,present
+landuse,Results,Change in the use of land on its own,G13.2;E.6;P-schema,not stated
+aircraft,Results,Air freight on its own,P3.3.2.1;P-schema,not stated
+content,Results,Carbon from plants held in the product,G13.2;E.4.4;P-schema,not stated
+removals,Results,Carbon captured and stored,G13.2;P-schema,present
+offsets,Results,That offsets and avoided emissions are not in the figure,G11.2,present
+main,Reading the results,What matters most,E.7,present
+sensitivity,Reading the results,How far the figure could move,G13.2;E.5.4,not stated
+choices,Reading the results,The choices and assumptions made,G13.2;E.4.5,present
+limits,Reading the results,The limits: one impact only and what is not counted,G13.2;E.7,present
+compare,Reading the results,That it is not for comparing products,G13.2,present
+review,Review,Whether anyone independent has checked it,G13.2;E.8;P4.3,present

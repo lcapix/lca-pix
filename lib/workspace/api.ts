@@ -27,6 +27,11 @@ import { factorOfDataset, factorOfMatch, factorUnit, type CatalogueDataset } fro
 import type { CatalogueRow, SuggestionRecord, SuggestionStatus } from '@/lib/factors/catalogue'
 import { isPiece } from '@/lib/model/engine'
 import { unitFamily as unitFamilyOf } from '@/lib/units'
+import { productQuality } from './quality'
+import { qualityReport } from './quality-report'
+import { isoReport } from './iso14067'
+import { epdDraft } from './epd-draft'
+import { documentHtml, documentPdf } from '@/lib/reports/document'
 import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated, reportNeeds } from './reports'
 import { pactPdf } from '@/lib/reports/pact-pdf'
 import { packPdf } from '@/lib/reports/pack-pdf'
@@ -68,6 +73,8 @@ export interface BooksHooks {
   trace(year: number): Promise<YearTrace>
   /** V2 sprint, R9: a product's scenarios, parameters, after use and co-products: read (no action), or one change. */
   modelling?(productId: string, action: string | null, body: any, asOf: string): Promise<unknown>
+  /** V2 sprint, R11a: a person's data quality score for one input, or back to the rule's (lib/workspace/quality-sql.ts). */
+  rate?(productId: string, body: any, asOf: string): Promise<string>
   /** T4, C3: one site's own year (books null: no bills of its own); null when the company has no such site. */
   siteOf?(id: number): Promise<{ site: { id: number; name: string; region: string | null }; books: SiteBooks | null } | null>
   /** T4, C3: every current carbon target, with its years, its path and its gap; and saving one. */
@@ -150,7 +157,7 @@ export function productDetail(ws: Workspace, id: string, asOf = today()) {
     draftCheck: answer.draft ? productVerdict(answer.draft, model, p.name, recordedFor(recordedCosts(ws), p), p.id) : null,
     // S6: a draft that changes a part made for other products too names them before it saves (and which one waits on its own draft).
     alsoChanges: (() => { const c = sharedPartChanges(ws, p); return c.products.length ? { parts: c.parts.map((x) => x.name), products: c.products.map((q) => q.name), open: c.products.find((q) => q.draft.length)?.name ?? null } : null })(),
-    answer, notCounted: notCountedAll(shown), hotspots: hotspots(shown), howSure: howSure(answer.saved), canvas: productTree(p.name, shown), model: placesUsed(model), recipeId: model.items[p.itemId].recipeId, versions,
+    answer, notCounted: notCountedAll(shown), hotspots: hotspots(shown), howSure: howSure(answer.saved), quality: ws.quality ? productQuality(ws, p, answer.saved, latestModel(p), asOf) : null, canvas: productTree(p.name, shown), model: placesUsed(model), recipeId: model.items[p.itemId].recipeId, versions,
     explosion: (() => { try { return productExplosion(p, asOf, ws.library as any) } catch { return null } })(),
     library: Object.values(ws.library).map((i) => ({ id: i.id, name: i.name, category: i.category, unit: i.prices[0]?.perUnit ?? i.factors[0]?.perUnit ?? null })),
     // R2: the map's places in use, for a step's place and where the product is made (the model carries only those used).
@@ -489,6 +496,11 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       if (!ctx.books?.modelling) return fail(400, 'this is worked out in the books (the HTTP route or a journey on the database)')
       return ok(await ctx.books.modelling(b, POST ? String(body?.action ?? '') : null, body ?? {}, asOf), POST)
     }
+    if (b && c === 'ratings' && POST) {
+      if (!ctx.books?.rate) return fail(400, 'this is worked out in the books (the HTTP route or a journey on the database)')
+      const said = await ctx.books.rate(b, body ?? {}, asOf)
+      return ok({ ...productDetail(ws, b, asOf), said }, true)
+    }
     if (b && c === 'made-at' && POST) { setMadeAt(ws, productById(ws, b), body.placeId == null || body.placeId === '' ? null : String(body.placeId)); return ok(productDetail(ws, b, asOf), true) }
     if (b && c === 'positions' && POST) {
       const p = productById(ws, b)
@@ -648,6 +660,20 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       if (!out.doc) return fail(400, `the footprint is not ready: ${out.needs.map((n) => n.why).join('; ')}`)
       if (out.errors.length) return fail(400, `the footprint breaks PACT: ${out.errors.join('; ')}`)
       return download(await pactPdf(out), 'application/pdf', `${c}-pact.pdf`)
+    }
+    // V2 sprint, R11: the ratings, the ISO 14067 report and the EPD draft. JSON is the preview: the same blocks the page and the PDF are made from.
+    if ((b === 'quality' || b === 'iso14067' || b === 'epd') && c && GET) {
+      const entry = reportCatalogue({ ...ws, products: [productById(ws, c)] }).find((e) => e.id === `${b}:${c}`)
+      if (!entry?.ready) return fail(400, `this report still needs ${entry?.needs.join('; ')}`)
+      const p = productById(ws, c), res = productAnswer({ ...p, draft: [] }, asOf).saved, short = (x?: string) => x?.trim().slice(0, 500) || undefined
+      const values = b === 'quality' || !ctx.books ? new Map() : await ctx.books.methodValues('EN 15804+A2', datasetsOf(res))
+      const beside = b === 'iso14067' && ctx.books?.modelling ? await ctx.books.modelling(c, null, {}, asOf) as any : null
+      const out = b === 'quality' ? qualityReport(ws, c, { asOf }) : b === 'epd' ? epdDraft(ws, c, { values, asOf })
+        : isoReport(ws, c, { en: methodView(res, 'EN 15804+A2', values), stated: { contact: short(q.contact), purpose: short(q.purpose) }, beside: beside ? { afterUse: beside.afterUse, scenarios: beside.scenarios.columns } : {}, asOf })
+      const name = `${c}-${b === 'quality' ? 'data-quality' : b === 'epd' ? 'epd-draft' : 'footprint-iso14067'}`
+      if (q.format === 'html') return download(documentHtml(out.document), 'text/html; charset=utf-8', `${name}.html`)
+      if (q.format === 'pdf') return download(await documentPdf(out.document), 'application/pdf', `${name}.pdf`)
+      return ok({ document: out.document, ...('items' in out ? { stated: out.stated, of: out.items.length, notStated: out.items.filter((x) => !x.stated).map(({ id, item, said, fix }) => ({ id, item, said, fix })) } : {}) })
     }
     if ((b === 'site' || b === 'plan' || b === 'forecast') && GET) {
       // The plan's report from the company's own initiatives or an ITAC record, as the Plan screen answers (Stage Z part 2).

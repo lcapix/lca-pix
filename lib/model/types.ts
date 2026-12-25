@@ -262,6 +262,8 @@ export interface InputResult {
   /** R4: where its quantity comes from: the recipe line's source, or, for a line a place gave, the place driver's. */
   quantitySource?: Source
   /** R4: what one piece weighs, when its pieces were turned into kg (for its factor, price or mass), and the weight's source. */
+  /** A transport leg: the Library item it carries, whose weight its tonne-km rest on. */
+  carries?: string
   weight?: { kgEach: string; source: Source }
   /** The arithmetic as the engine worked it, its source left out (the step panel and Inventory show it beside the source):
    *  cost "0.3 kg x $2.1/kg = $0.63", kg "0.3 kg x 4.6466 kg/kg = 1.394 kg", place what the step's place gives it along

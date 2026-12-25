@@ -604,7 +604,7 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
     res.kg = c.kg == null ? null : fmt(c.kg)
     if (c.impacts) res.impacts = Object.fromEntries(Object.entries(c.impacts).map(([k, v]) => [k, sig(v!)]))
     res.massKg = c.mass == null ? null : fmt(c.mass)
-    if (legSaid) parts.unshift(legSaid)
+    if (legSaid) { parts.unshift(legSaid); res.carries = input.leg!.carries }
     res.trace = `${input.label}: ${parts.join('; ') || 'nothing counted'}`
     return { res, c }
   }

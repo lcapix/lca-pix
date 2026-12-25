@@ -12,6 +12,7 @@ import { Button, Segmented, Tabs } from '@/components/lcapix/ds'
 import { AsMadeDrawing } from '@/components/lcapix/workspace/as-made-drawing'
 import { ProductStepPanel } from '@/components/lcapix/workspace/product-step-panel'
 import { ProductInventory } from '@/components/lcapix/workspace/product-inventory'
+import { ProductQuality } from '@/components/lcapix/workspace/product-quality'
 import { AfterUse, Parameters, Scenarios, useModelling, type Modelling } from '@/components/lcapix/workspace/product-modelling'
 import { stepEntries } from '@/lib/workspace/step-tree'
 import { known } from '@/lib/workspace/known'
@@ -89,7 +90,7 @@ export default function ProductPage() {
           {data.howSure.sharesSaid}
           {data.howSure.notCounted.count ? `; ${data.howSure.notCounted.count} input${data.howSure.notCounted.count === 1 ? '' : 's'} not counted${Number(data.howSure.notCounted.massKg) > 0 ? ` (${data.howSure.notCounted.massKg} kg)` : ''}` : ''}.
           {data.howSure.improveFirst && <> <strong>Improve first:</strong> {data.howSure.improveFirst.input}{data.howSure.improveFirst.under ? ` (in ${data.howSure.improveFirst.under})` : ''}: {data.howSure.improveFirst.why}.</>}
-        </p></Why>
+        </p><ProductQuality q={data.quality} busy={busy} act={act} /></Why>
       </Question>
       <Pad>
         <Problem error={error} onClose={() => setError(null)} />

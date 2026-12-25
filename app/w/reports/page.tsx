@@ -5,15 +5,19 @@
 // what only the company can state and is checked against the published schema and its rules before it is offered (JSON
 // for the customer's system, PDF for the person); the cost per product as Excel (R4).
 
+import Link from 'next/link'
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Pad, Problem, Question, Section, Table, Why, usd, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { PREVIEWED, ReportPreview } from '@/components/lcapix/workspace/report-preview'
 import { CarbonPack } from '@/components/lcapix/workspace/carbon-pack'
 
 export default function ReportsPage() {
   const { data, error, setError } = useWs<any>('/reports')
   const [leftOut, setLeftOut] = useState<string | null>(null)
   const [pact, setPact] = useState<string | null>(null)
+  // R11: the ratings, the ISO 14067 report and the EPD draft open below as they will read, then export.
+  const [shown, setShown] = useState<string | null>(null)
   // R8: one more impact method for a product report, beside its usual figures.
   const [by, setBy] = useState('')
   if (!data) return <Pad><Problem error={error} /></Pad>
@@ -34,9 +38,10 @@ export default function ReportsPage() {
         <Table
           head={['Report', 'State', 'Make it']}
           rows={reports.map((r) => [
-            <span key="t" title={r.about}>{r.title}</span>, r.ready ? (r.warnings?.length ? <span key="s" title={r.warnings.join('; ')}>ready, with a warning</span> : 'ready') : `not yet: ${r.needs.join('; ')}`,
+            <span key="t" title={r.about}>{r.title}</span>, r.ready ? (r.warnings?.length ? <span key="s" title={r.warnings.join('; ')}>ready, with a warning</span> : 'ready') : r.fix ? <span key="s">not yet: {r.needs.join('; ').replace(/\.$/, '')}. <Link className="ds-link" href={r.fix.href}>{r.fix.label}</Link></span> : `not yet: ${r.needs.join('; ')}`,
             <span key="m" style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
-              {r.id.startsWith('pact:') ? <Button size="small" disabled={!r.ready && !r.stateable} onClick={() => setPact(r.productId)}>Export</Button>
+              {PREVIEWED.includes(r.id.split(':')[0]) ? <Button size="small" disabled={!r.ready} aria-label={`Preview ${r.title}`} onClick={() => setShown(r.id)}>Preview</Button>
+                : r.id.startsWith('pact:') ? <Button size="small" disabled={!r.ready && !r.stateable} onClick={() => setPact(r.productId)}>Export</Button>
                 : r.id.startsWith('product:') ? (r.ready ? r.formats.map((f: string) => <Button key={f} size="small" onClick={() => get(`/reports/product/${r.productId}?format=${f}${by ? `&method=${encodeURIComponent(by)}` : ''}`, `${r.productId}.${f}`)}>{f.toUpperCase()}</Button>)
                   : r.stateable ? <Button size="small" onClick={() => setLeftOut(r.productId)}>State what is left out</Button> : null)
                 : r.ready ? r.formats.map((f: string) => <Button key={f} size="small" onClick={() => get(`/reports/${r.id}?format=${f}`, `${r.id}.${f}`)}>{f.toUpperCase()}</Button>) : null}
@@ -61,6 +66,7 @@ export default function ReportsPage() {
           </Section>
         )}
         {pact && <PactExport productId={pact} key={pact} />}
+        {shown && <ReportPreview id={shown} key={shown} />}
         {leftOut && <LeftOutReport productId={leftOut} key={leftOut} get={get} by={by} />}
       </Pad>
     </>

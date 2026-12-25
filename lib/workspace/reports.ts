@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto'
 import Decimal from 'decimal.js'
 import Ajv2020, { type ErrorObject, type ValidateFunction } from 'ajv/dist/2020'
 import pactSchemas from './pact/schemas.json'
-import type { FactorValue, ProductResult } from '@/lib/model/types'
+import type { FactorValue, Model, ProductResult } from '@/lib/model/types'
 import { isPiece, isStepTimeBasis, itemOf } from '@/lib/model/engine'
 import { convertQuantity, normalizeUnit, unitFamily } from '@/lib/units'
 import { WorkspaceError } from './files'
@@ -25,8 +25,10 @@ import { siteAnswer } from './site'
 import { unitWords } from '@/lib/intake/rules'
 import { EGRID_2023 } from '@/lib/carbon/factors'
 import { CARBON_METHOD, IMPACTS, IMPACT_METHOD } from '@/lib/model/impacts'
-import type { MethodView } from './method-view'
+import { datasetsOf, type MethodView } from './method-view'
 import { grouped, sourceWords, stepName } from '@/lib/ui/format'
+import { carbonWhy, carrying, leaves, named } from './leaves'
+import { INDICATORS, pcfPeriod, productQuality, QUALITY_SOURCE, sameFigure } from './quality'
 import type { Product, SiteShare, Workspace } from './types'
 
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -142,6 +144,11 @@ export function pactRules(doc: any, ctx: { secondaryUsed?: boolean } = {}): Pact
   }
   // Primary data share (4.2.2): a percentage.
   if (has(pcf, 'primaryDataShare')) rule('primary data share', D(String(pcf.primaryDataShare)).gte(0) && D(String(pcf.primaryDataShare)).lte(100), `primary data share ${pcf.primaryDataShare}%`, 'primaryDataShare is a percentage, 0 to 100')
+  // Data quality ratings (4.2.3): three figures, each from 1 to 5.
+  if (has(pcf, 'dqi')) {
+    const all = ['technologicalDQR', 'geographicalDQR', 'temporalDQR'].map((k) => pcf.dqi[k])
+    rule('data quality ratings', all.every((x) => typeof x === 'string' && /^\d+(\.\d+)?$/.test(x) && D(x).gte(1) && D(x).lte(5)), `data quality ratings ${all.join(', ')}, each from 1 to 5`, 'each data quality rating is a figure from 1 to 5')
+  }
   // Periods: each ends after it starts.
   if (has(pcf, 'referencePeriodStart') && has(pcf, 'referencePeriodEnd')) rule('reference period', String(pcf.referencePeriodStart) < String(pcf.referencePeriodEnd), 'the reference period ends after it starts', 'referencePeriodEnd is not after referencePeriodStart')
   return out
@@ -173,12 +180,12 @@ export function carbonLeftOut(res: ProductResult, under: string[] = []): Array<{
   for (const o of res.operations) for (const i of o.inputs) {
     // R4: a step's time is the basis its place's drivers act on (an hour of the machine's kWh), not an input: it carries
     // nothing itself, so it is never left out.
-    if (i.kind === 'time') continue
-    if (i.made && i.madeQuantity == null) out.push({ label: i.label, under: at, why: i.notCounted.join('; ') || 'not in its own unit' })
+    if (i.kind === 'time' || i.coProduct) continue
+    if (i.made && i.madeQuantity == null) out.push({ label: i.label, under: at, why: carbonWhy(i) || 'not in its own unit' })
     else if (i.made) out.push(...carbonLeftOut(i.made, [...under, i.label]))
-    else if (i.kg == null) out.push({ label: i.label, under: at, why: i.notCounted.join('; ') || 'no carbon factor' })
+    else if (i.kg == null) out.push({ label: i.label, under: at, why: carbonWhy(i) || 'no carbon factor' })
   }
-  for (const i of res.unallocated) if (i.kg == null) out.push({ label: i.label, under: at, why: i.notCounted.join('; ') || 'not allocated to an operation' })
+  for (const i of res.unallocated) if (i.kg == null) out.push({ label: i.label, under: at, why: carbonWhy(i) || 'not allocated to an operation' })
   return out
 }
 const listed = (xs: Array<{ label: string; under: string | null }>) => `${xs.slice(0, 3).map((x) => (x.under ? `${x.label} in ${x.under}` : x.label)).join(', ')}${xs.length > 3 ? `, and ${xs.length - 3} more` : ''}`
@@ -194,30 +201,27 @@ export interface PactNeed { field: string; why: string }
  */
 export function uncountedShare(res: ProductResult): { percent: string; said: string } | { percent: null; why: string } {
   type Leaf = { label: string; component: boolean; counted: boolean; kg: Decimal | null; cost: Decimal | null; noQuantity: boolean }
-  const leaves: Leaf[] = []
-  const walk = (r: ProductResult, scale: Decimal) => {
-    for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
-      if (i.kind === 'time') continue
-      const inTotal = !r.unallocated.includes(i)
-      if (i.made && i.madeQuantity != null && inTotal) { walk(i.made, scale.times(i.madeQuantity)); continue }
-      leaves.push({
-        label: i.label, component: i.kind === 'component', counted: inTotal && i.kg != null,
-        kg: i.massKg != null ? D(i.massKg).times(scale) : null, cost: inTotal && i.cost != null ? D(i.cost).times(scale) : null,
-        noQuantity: i.quantity == null,
-      })
-    }
-  }
-  walk(res, D(1))
-  const left = leaves.filter((l) => !l.counted)
+  // T6: what a by-product takes away is no part of this product, so each input counts at the share that stays (./leaves).
+  const said = (i: ProductResult['unallocated'][number], scale: Decimal, inTotal: boolean): Leaf => ({
+    label: i.label, component: i.kind === 'component' && unitFamily(i.unit) !== 'transport', counted: inTotal && i.kg != null,
+    kg: i.massKg != null ? D(i.massKg).times(scale) : null, cost: inTotal && i.cost != null ? D(i.cost).times(scale) : null,
+    noQuantity: i.quantity == null,
+  })
+  const loose = (r: ProductResult, scale: Decimal): Leaf[] => [
+    ...r.unallocated.filter((i) => i.kind !== 'time').map((i) => said(i, scale, false)),
+    ...r.operations.flatMap((o) => o.inputs).flatMap((i) => (i.made && i.madeQuantity != null ? loose(i.made, scale.times(i.madeQuantity)) : [])),
+  ]
+  const all = [...leaves(res).map(({ i, scale }) => said(i, scale, true)), ...loose(res, D(1))]
+  const left = all.filter((l) => !l.counted)
   const pct = (a: Decimal, b: Decimal) => a.div(b).times(100).toDecimalPlaces(2)
-  const parts = leaves.filter((l) => l.component)
+  const parts = all.filter((l) => l.component)
   // By mass: every part weighs something known, and nothing uncounted is a driver (energy, time) with no mass.
   if (parts.length && parts.every((l) => l.kg != null) && left.every((l) => l.component)) {
     const total = parts.reduce((a, l) => a.plus(l.kg!), D(0)), out = left.reduce((a, l) => a.plus(l.kg!), D(0))
     if (total.gt(0)) return { percent: pct(out, total).toFixed(), said: `share left out: ${pct(out, total).toFixed()}%, estimated by mass (the uncounted inputs weigh ${out.toSignificantDigits(4).toFixed()} kg of the ${total.toSignificantDigits(4).toFixed()} kg of parts; their own emissions are not known)` }
   }
   // By cost: each uncounted input has a cost.
-  const total = leaves.reduce((a, l) => a.plus(l.cost ?? 0), D(0))
+  const total = all.reduce((a, l) => a.plus(l.cost ?? 0), D(0))
   if (left.every((l) => l.cost != null) && total.gt(0)) {
     const out = left.reduce((a, l) => a.plus(l.cost!), D(0))
     return { percent: pct(out, total).toFixed(), said: `share left out: ${pct(out, total).toFixed()}%, estimated by cost (the uncounted inputs cost ${out.toDecimalPlaces(4).toFixed()} of ${total.toDecimalPlaces(4).toFixed()}; their own emissions are not known)` }
@@ -237,19 +241,6 @@ function versionUuid(...parts: string[]) {
 }
 const isoDay = (d: string) => `${d}T00:00:00Z`
 const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)
-
-/** Every input that counts in a result, made parts opened by their quantity (a step's time is the basis, not an input). */
-function leaves(res: ProductResult, scale = D(1), path: string[] = []): Array<{ i: ProductResult['operations'][number]['inputs'][number]; scale: Decimal; path: string[] }> {
-  const out: Array<{ i: ProductResult['operations'][number]['inputs'][number]; scale: Decimal; path: string[] }> = []
-  for (const i of [...res.operations.flatMap((o) => o.inputs), ...res.unallocated]) {
-    if (i.kind === 'time' || res.unallocated.includes(i)) continue
-    if (i.made && i.madeQuantity != null) out.push(...leaves(i.made, scale.times(i.madeQuantity), [...path, i.label]))
-    else out.push({ i, scale, path })
-  }
-  return out
-}
-/** R4: a line's name with the made parts it sits in ("Bench power (in Table Top)"), so two lines of one name read apart. */
-const named = (label: string, path: string[]) => (path.length ? `${label} (in ${path.join(' > ')})` : label)
 
 type Line = ProductResult['operations'][number]['inputs'][number]
 /** Every line of a result, made parts' own included, with the made parts each sits in. */
@@ -278,7 +269,9 @@ export const simulatedSaid = (res: ProductResult): string | null => {
   // R4: how much of the figure the simulated lines carry, and the share of the site's bills, which is what the bills
   // leave after the steps' quantities (so it moves with them, while the two add to the same total).
   const isSim = (x: { kind?: string } | null | undefined) => x?.kind === 'simulated'
-  const lines = carrying(res).filter(({ i }) => [i.weight?.source, i.quantitySource, i.price?.source, i.factor?.source].some(isSim))
+  // A transport leg rests on the weight of what it carries.
+  const weighed = new Set(everyLine(res).filter(({ i }) => isSim(i.weight?.source)).map(({ i }) => i.itemId))
+  const lines = carrying(res).filter(({ i }) => [i.weight?.source, i.quantitySource, i.price?.source, i.factor?.source].some(isSim) || (i.carries != null && weighed.has(i.carries)))
   const kg = lines.reduce((a, { i, scale }) => a.plus(D(i.kg!).times(scale)), D(0))
   const total = D(res.kg)
   const share = carrying(res).some(({ i }) => i.itemId === SITE_SHARE_ITEM)
@@ -309,15 +302,13 @@ export function madeParts(res: ProductResult): Array<{ part: string; per: string
     kg: i.made!.kg == null ? null : D(i.made!.kg).toFixed(4),
   }))
 }
-/** The inputs whose carbon is in the figure (not zero by nature, as a rate or labour line is). */
-const carrying = (res: ProductResult) => leaves(res).filter(({ i }) => i.kg != null && !D(i.kg).isZero())
 
 /**
  * The IPCC reports the footprint's carbon is characterised with (Methodology 3.2.2): a factor whose source names its
  * report; a USLCI catalogue dataset, at AR6 by construction (lib/factors/materials.ts); the site's bills, at AR6
  * (GWP_AR6). Null when a factor says none (a supplier's figure), so the person states it.
  */
-function reportsOf(res: ProductResult): string[] | null {
+export function reportsOf(res: ProductResult): string[] | null {
   const ins = carrying(res)
   if (!ins.length) return null
   const ars = ins.map(({ i }) => (i.itemId === SITE_SHARE_ITEM ? 'AR6' : !i.factor ? null : /\bAR(\d)\b/.exec(i.factor.source.label)?.[0] ?? (i.factor.dataset ? 'AR6' : null)))
@@ -327,7 +318,7 @@ function reportsOf(res: ProductResult): string[] | null {
 /** A secondary source as PACT names one (EmissionFactorSource: name and version), from a factor's own source. */
 export function factorDatabase(f: FactorValue): { name: string; version: string } {
   const l = f.source.label
-  if (/^USLCI:/.test(l)) return { name: 'USLCI, US Federal LCA Commons (FLCAC Commons Merged)', version: /FLCAC (\S+)\s*$/.exec(l)?.[1] ?? String(f.source.year ?? 'as cited') }
+  if (/^(stand-in: )?USLCI:/.test(l)) return { name: 'USLCI, US Federal LCA Commons (FLCAC Commons Merged)', version: /FLCAC (\S+)\s*$/.exec(l)?.[1] ?? String(f.source.year ?? 'as cited') }
   if (/eGRID2023/.test(l)) return { name: 'EPA eGRID2023 subregion emission rates (EPA GHG Emission Factors Hub, Table 6)', version: 'eGRID2023, January 2025' }
   if (/Emission Factors Hub/.test(l)) return { name: 'EPA GHG Emission Factors Hub', version: '2025 (last modified January 15, 2025)' }
   return { name: l.split(',')[0].trim() || l, version: f.source.year != null ? String(f.source.year) : 'as cited' }
@@ -361,11 +352,7 @@ export function secondarySources(ws: Workspace, res: ProductResult): Array<{ nam
 export function primaryDataShare(res: ProductResult, shares: Workspace['supplierShares'] = {}, quantityOf: (inputId: string) => string | undefined = () => undefined): { percent: string; components: Array<{ label: string; kg: string; pds: string; why: string }> } {
   const suppliers = (i: ProductResult['unallocated'][number]) => {
     const s = i.factor?.rule === 'supplier' ? shares[i.itemId] : undefined
-    const c = s && convertQuantity(1, i.factor!.perUnit, s.unit)
-    if (!s || !c) return null
-    // The factor is kept to nine decimals; the answer's own division may run longer.
-    const own = D(s.perOne).times(String(c.factor)), used = D(i.factor!.value)
-    return own.minus(used).abs().lte(Decimal.max('0.000000001', used.times('0.000001'))) ? D(s.share) : null
+    return s && sameFigure(i, s) ? D(s.share) : null
   }
   const estimated = (i: ProductResult['unallocated'][number]) => ['proxy', 'published', 'simulated'].includes(quantityOf(i.inputId) ?? '')
   const components = carrying(res).map(({ i, scale, path }) => ({
@@ -470,18 +457,24 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
   // R4, Methodology 3.3.1.1: packaging, by the recipe's packaging items that carry carbon.
   const packaging = carrying(res).filter(({ i }) => itemOf(model, i.itemId)?.category === 'packaging')
   // Methodology 4.2.2 and 4.1.3.2: the primary data share, and the secondary sources with their versions.
-  const quantities = new Map(Object.values(model.recipes).flatMap((r) => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]).map((i) => [i.id, i.source?.kind as string | undefined]))
-  const pds = primaryDataShare(res, ws.supplierShares, (id) => quantities.get(id))
+  const pds = productPrimaryShare(ws, res, model)
   const sources = secondarySources(ws, res)
   assumptions.push(`primary data share ${pds.percent}%: PACT counts an input as primary only when both its quantity and its emission factor are the company's or its supplier's own (Methodology Table 9, 4.2.2); ${pds.components.every((c) => D(c.pds).isZero()) ? 'every factor here is a published average, or a supplier figure whose own share is not known' : 'see each component'}`)
   // The reference period starts at the earliest activity data (the schema's referencePeriodStart): the site's bills'
   // year for a product carrying their share; else the recipe's validity.
-  const share = carrying(res).some(({ i }) => i.itemId === SITE_SHARE_ITEM) && p.siteShare ? p.siteShare.year : null
-  if (share != null) assumptions.push(`reference period ${share}: the year of the site's bills its share comes from (the earliest activity data)`)
+  const period = pcfPeriod(p, res, recipe, asOf), share = period.from === 'bills' ? period.year : null
+  if (period.from === 'record') assumptions.push(`reference period ${period.year}: the year of the energy assessment its amounts come from`)
+  else if (share != null) assumptions.push(`reference period ${share}: the year of the site's bills its share comes from (the earliest activity data)`)
   else assumptions.push(`reference period: from the day the saved recipe took effect${recipe.validTo ? ' to the day it ended' : ' to the export day'}, as no year of the site's bills is in the figure (the recipe holds no period of its own)`)
+  // R11a: the data quality ratings (Methodology 4.2.3), which PACT asks for from 31 December 2027.
+  const quality = productQuality(ws, p, res, model, asOf)
+  if (quality.figures) {
+    const changed = quality.rows.flatMap((r) => INDICATORS.filter((k) => r.ratings[k].said).map((k) => `${r.label}, ${k} ${r.ratings[k].said!.score}: ${r.ratings[k].said!.reason}`))
+    assumptions.push(`data quality ratings (${QUALITY_SOURCE}): read by fixed rules from each source's kind, place and year, weighted by each input's carbon. ${quality.said}${changed.length ? ` Scores ${ws.company.name} gave in place of the rule's: ${changed.join('; ')}` : ''}`)
+  }
   const simulated = simulatedSaid(res)
   if (simulated) assumptions.unshift(simulated)
-  if (needs.length) return { doc: null, needs, assumptions, errors: [] as string[], checks: [] as PactCheck[], primary: pds }
+  if (needs.length) return { doc: null, needs, assumptions, errors: [] as string[], checks: [] as PactCheck[], primary: pds, quality }
   const kg = D(res.kg).toFixed()
   const doc = {
     id: '',
@@ -499,8 +492,8 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
       declaredUnitOfMeasurement: declared!.unit,
       declaredUnitAmount: declared!.amount,
       productMassPerDeclaredUnit: D(mass!).toFixed(),
-      referencePeriodStart: share != null ? isoDay(`${share}-01-01`) : isoDay(recipe.validFrom ?? asOf),
-      referencePeriodEnd: share != null ? isoDay(`${share + 1}-01-01`) : isoDay(nextDay(recipe.validTo ?? asOf)),
+      referencePeriodStart: period.year != null ? isoDay(`${period.year}-01-01`) : isoDay(recipe.validFrom ?? asOf),
+      referencePeriodEnd: isoDay(nextDay(period.end)),
       ...(/^[A-Z]{2}$/.test(state) ? { geographyCountrySubdivision: `US-${state}` } : country ? { geographyCountry: country } : {}),
       // R4: the report's own boundary (one text for both), then what carries carbon in each operation.
       boundaryProcessesDescription: `${boundaryWords(p.name, model, res)}\n${ops}`,
@@ -518,16 +511,23 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
       allocationRulesDescription: `Per ${res.unit}: each step's inputs over the recipe's base quantity, and each place's drivers along the step's time${share != null ? `; the share of the site's ${share} bills that no step carries, ${shareKey(p.siteShare?.keys?.carbon, 'split', p.siteShare?.place)}, then over this product's units made` : ''}.`,
       ...(sources.length ? { secondaryEmissionFactorSources: sources } : {}),
       primaryDataShare: pds.percent,
+      ...(quality.figures ? { dqi: { technologicalDQR: quality.figures.technology.score, geographicalDQR: quality.figures.place.score, temporalDQR: quality.figures.time.score } } : {}),
     },
   }
   // TR-5: the id follows the footprint's content (product, figures, period, boundary, what was stated), so the same
   // footprint keeps its id and a changed one gets a new id, whatever the version number.
   doc.id = versionUuid(slug(ws.company.name), JSON.stringify({ productIds: doc.productIds, pcf: doc.pcf, comment: doc.comment }))
   const checks = pactRules(doc, { secondaryUsed: sources.length > 0 })
-  return { doc, needs, assumptions, errors: [...validatePact(doc), ...checks.filter((c) => !c.pass).map((c) => c.said)], checks, primary: pds, simulated }
+  return { doc, needs, assumptions, errors: [...validatePact(doc), ...checks.filter((c) => !c.pass).map((c) => c.said)], checks, primary: pds, simulated, quality }
 }
 
 // ── The product report (ISO 14044 section 5 order) ──────────────────────────
+
+/** A saved product's primary data share, each quantity's source read from its recipe. */
+export function productPrimaryShare(ws: Workspace, res: ProductResult, model: Model) {
+  const quantities = new Map(Object.values(model.recipes).flatMap((r) => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]).map((i) => [i.id, i.source?.kind as string | undefined]))
+  return primaryDataShare(res, ws.supplierShares, (id) => quantities.get(id))
+}
 
 /** What the person states about inputs left out of a report (TR-1): the share and why. */
 export interface ReportStated { leftOut?: string; why?: string }
@@ -569,8 +569,10 @@ export function recipeHolds(model: ReturnType<typeof latestModel>, res: ProductR
   const kinds = new Map<string, { counted: Set<string>; uncounted: Set<string>; electricity: Set<string> }>()
   const walk = (r: ProductResult) => {
     for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
-      if (i.kind === 'time') continue
-      if (i.made) walk(i.made)
+      // What a by-product carries away is the sharing of the step, not something the recipe holds.
+      if (i.kind === 'time' || i.coProduct) continue
+      // T6: a part made here is said by what goes into it, not a second time by its own name.
+      if (i.made) { walk(i.made); continue }
       const item = itemOf(model, i.itemId)
       const category = item?.category ?? (i.kind === 'driver' ? 'charge' : 'part')
       // Stage 4: a product made at the site carries its share of the site's bills as one input (scope 1 and 2 by units made).
@@ -818,7 +820,25 @@ export function productReportCsv(r: ReturnType<typeof productReport>): string {
 // ── The catalogue ────────────────────────────────────────────────────────────
 
 /** stateable: not ready, but what it waits on is the person's to state at export (the share left out, a code). */
-export interface CatalogueEntry { id: string; title: string; about: string; formats: string[]; ready: boolean; needs: string[]; productId?: string; warnings?: string[]; stateable?: boolean; verdict?: 'passes' | 'warns' | 'fails' }
+export interface CatalogueEntry { id: string; title: string; about: string; formats: string[]; ready: boolean; needs: string[]; productId?: string; warnings?: string[]; stateable?: boolean; verdict?: 'passes' | 'warns' | 'fails'; /** Where what it needs is put right. */ fix?: { label: string; href: string } }
+
+/**
+ * V2 sprint, R11: the ratings, the ISO 14067 report and the EPD draft of a product. Each previews on the page and then
+ * exports; it needs a product that can be computed with some carbon in it, and the EPD at least one catalogue factor.
+ */
+function draftEntries(p: Product, computed: { res: ProductResult; held: string | null } | string): CatalogueEntry[] {
+  // Nothing counted is put right in Library, where a factor is found for each bought item; anything else on the product.
+  const none = typeof computed !== 'string' && !carrying(computed.res).length
+  const fix = none ? { label: 'Find factors in Library', href: '/w/library' } : { label: 'Open the product', href: `/w/products/${p.id}` }
+  const need = typeof computed === 'string' ? `it cannot be computed: ${computed}` : computed.held ?? (carrying(computed.res).length ? null : 'a carbon factor for at least one of its inputs')
+  const epd = need ?? (typeof computed !== 'string' && datasetsOf(computed.res).length ? null : 'an input with a catalogue factor: a carbon figure alone gives no other result')
+  const entry = (id: string, title: string, about: string, n: string | null): CatalogueEntry => ({ id: `${id}:${p.id}`, productId: p.id, title: `${p.name}: ${title}`, about, formats: ['html', 'pdf'], ready: !n, needs: n ? [n] : [], ...(n ? { fix } : {}) })
+  return [
+    entry('quality', 'data quality ratings', 'How well the data behind each input fit the product: technology, place and time, by the PACT methodology', need),
+    entry('iso14067', 'ISO 14067 footprint report', 'The carbon footprint by the items ISO 14067 asks for, each stated or marked not stated; not certified or verified', need),
+    entry('epd', 'EPD draft', 'The results EN 15804+A2 asks for, by stage; a draft, not verified, for your own use', epd),
+  ]
+}
 
 export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
   const out: CatalogueEntry[] = []
@@ -826,7 +846,7 @@ export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
     // A product that cannot be computed is listed with why, not ready; the catalogue goes on.
     const why = savedOrWhy(p).why
     if (why) {
-      out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: screening LCA and cost`, about: 'Goal and scope, inventory, every impact category and interpretation (ISO 14044 section 5 order); a screening LCA, not verified', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: false, needs: [`it cannot be computed: ${why}`] })
+      out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: screening LCA and cost`, about: 'Goal and scope, inventory, every impact category and interpretation (ISO 14044 section 5 order); a screening LCA, not verified', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: false, needs: [`it cannot be computed: ${why}`] }, ...draftEntries(p, why))
       continue
     }
     // CHK-1: the product's verdict. One that fails is not ready and nothing can be stated past it; TR-1: one with inputs
@@ -842,6 +862,7 @@ export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
     const needs = pact ? pact.needs.filter((n) => !['fossilCarbonContent', 'crossSectoralStandards', 'ipccCharacterizationFactors', 'exemptedWhy'].includes(n.field)) : []
     const blocking = pact ? needs.filter((n) => !STATED_AT_EXPORT.includes(n.field)).map((n) => n.why) : ['the product cannot be evaluated']
     out.push({ id: `pact:${p.id}`, productId: p.id, title: `${p.name}: PACT v${PACT_SPEC.version} footprint`, about: 'The product footprint a customer\'s system reads (PACT data exchange), and the same as a PDF for the person who receives it; asks what only you can state', formats: ['json', 'pdf'], ready: needs.length === 0 && !!pact, needs: pact ? needs.map((n) => n.why) : blocking, stateable: !!pact && blocking.length === 0 && needs.length > 0 })
+    out.push(...draftEntries(p, { res: productAnswer({ ...p, draft: [] }).saved, held: withheld(verdict, 'carbon')?.said ?? null }))
   }
   // R4: cost per product (Excel), every product that can be computed, for the plant's own accountant.
   const computable = ws.products.filter((p) => !savedOrWhy(p).why)
