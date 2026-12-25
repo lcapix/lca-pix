@@ -7,7 +7,7 @@
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { partName, told, wholeProduct } from './parts-list'
+import { levelsSaid, partName, sameName, told, wholeProduct } from './parts-list'
 
 export interface Line {
   /** Where the line is: "parts_list.csv row 5", "ASSESS!P22871", "InvoiceLine 2". */
@@ -184,6 +184,10 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       line.fields.pack_size = size
     }
   }
+  // Two lines with no part number and one name between them ("2u2" twice, in two sizes) are two parts: their marks, where
+  // the list has them, tell the person which is which.
+  const marks = order ? undefined : column(roles, 'reference_designators')
+  if (marks) for (const l of sameName(out.lines)) { const v = t.rows.find((r) => `${file} row ${r.row}` === l.ref)?.cells[marks]; if (told(v)) l.fields.reference_designators = v! }
   out.totals.units = Math.round(units * 1e6) / 1e6
   if (lengths.length) (out.notes ??= []).push(unitCol
     ? `${lengths.length} line${lengths.length > 1 ? 's are' : ' is'} in ${lengths.length > 1 ? 'their' : 'its'} own unit, so not in the count of parts: ${lengths.join(', ')}`
@@ -193,6 +197,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   if (worked.length) (out.notes ??= []).push(`no column gives the price of one: worked out as "${ext}" over the quantity on ${worked.length} line${worked.length > 1 ? 's' : ''}`)
   if (totals.length) (out.notes ??= []).push(`left out, a total and not a part: row${totals.length > 1 ? 's' : ''} ${totals.join(', ')}`)
   if (zero.length) out.flags.push({ code: 'zero_quantity', text: `a quantity of 0, so nothing is counted, on ${zero.join(', ')}` })
+  const levels = order ? null : levelsSaid(t)
+  if (levels) out.flags.push({ code: 'levels', text: levels.replace(/\.$/, '') })
   if (below.length) out.flags.push({ code: 'below_zero', text: `a quantity below 0, so the line is left out, on ${below.join(', ')}` })
   if (uncounted.length) out.flags.push({ code: 'no_quantity', text: `no number of parts, so the line is left out, on ${uncounted.join(', ')}` })
   if (credit.length) out.flags.push({ code: 'price_below_zero', text: `a price below 0, so the price is not known, on ${credit.join(', ')}` })

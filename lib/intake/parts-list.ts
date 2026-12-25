@@ -21,6 +21,12 @@ export function wholeProduct(t: Table): number | null {
   const level = levelColumn(t), ns = level ? t.rows.map((r) => toNumber(r.cells[level])) : []
   return ns.length > 2 && ns[0] !== null && ns.slice(1).every((n) => n !== null && n > ns[0]!) ? t.rows[0].row : null
 }
+/** What a list that shows parts inside other parts does to its count, in words; null when every line is at one level. */
+export function levelsSaid(t: Table): string | null {
+  const level = levelColumn(t), top = wholeProduct(t)
+  if (!level || new Set(t.rows.filter((r) => r.row !== top).map((r) => r.cells[level]).filter(Boolean)).size < 2) return null
+  return `"${level}" shows parts inside other parts. Every line is read as a part of the product itself, so a made part and its own parts are both counted.`
+}
 const levelColumn = (t: Table) => t.headers.find((h) => /^(bom )?(level|lvl|indent)$/.test(low(h)))
 /** A mark on a board or a drawing, or several: "C1", "C1, C2", "R1-R4". */
 const MARKS = /^[A-Z]{1,4}\d{1,4}([,; -]+[A-Z]{1,4}\d{1,4})*[,; ]*$/
@@ -35,6 +41,18 @@ export function told(v: unknown): string {
 export const partName = (f: Record<string, unknown>): string => told(f.description) || told(f.name) || partMarks(f)
 export const partMarks = (f: Record<string, unknown>): string =>
   told(f.part_number) || told(f.reference_designators) || told(f.manufacturer_part_number) || told(f.supplier_part_number)
+
+/** The lines that share a name with another line and have no part number to tell them apart. */
+export function sameName<T extends { fields: Record<string, unknown> }>(lines: T[]): T[] {
+  const by = new Map<string, T[]>()
+  for (const l of lines) if (!told(l.fields.part_number) && partName(l.fields)) { const k = partName(l.fields).toLowerCase(); by.set(k, [...(by.get(k) ?? []), l]) }
+  return [...by.values()].filter((ls) => ls.length > 1).flat()
+}
+/** A few marks in words: "C6, C8", or "C7, C9, C12 and 4 more". */
+export function fewMarks(cell: unknown): string {
+  const all = told(cell).split(/[,;\s]+/).filter(Boolean)
+  return all.length > 4 ? `${all.slice(0, 3).join(', ')} and ${all.length - 3} more` : all.join(', ')
+}
 
 /** A column that only numbers its lines: 1, 2, 3 and on down the rows. Never a part number, and never a quantity. */
 export function numbersItsLines(t: Table, header: string): boolean {
@@ -130,9 +148,9 @@ export function partsListChecks(t: Table, roles: Record<string, string>): string
   if (!p && !e) said.push('No price is read, so the product\'s cost will show as not known until you add prices.')
   const more = t.headers.filter((h) => h !== q && h !== m && /\b(qty|quantity)\b/.test(low(h)) && t.rows.some((r) => toNumber(r.cells[h]) !== null))
   if (q && more.length) said.push(`${list(more.map((h) => `"${h}"`))} also ${more.length > 1 ? 'look' : 'looks'} like a quantity: check that "${q}" is how many go into one.`)
-  const top = wholeProduct(t), level = levelColumn(t)
+  const top = wholeProduct(t), levels = levelsSaid(t)
   if (top) said.push(`Row ${top} is the whole product, so it is not counted as a part of itself.`)
-  if (level && new Set(t.rows.filter((r) => r.row !== top).map((r) => r.cells[level]).filter(Boolean)).size > 1) said.push(`"${level}" shows parts inside other parts. Every line is read as a part of the product itself, so a made part and its own parts are both counted.`)
+  if (levels) said.push(levels)
   const left = t.headers.find((h) => /^(dnp|dnf|dni|do not (populate|fit|place)|not fitted)$/.test(low(h)) && t.rows.some((r) => r.cells[h]))
   if (left) said.push(`"${left}" marks parts that are not fitted. They are counted by the quantity on their line.`)
   return said

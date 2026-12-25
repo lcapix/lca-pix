@@ -109,6 +109,10 @@ describe('a parts list with its prices in plain numbers', () => {
     const { words } = see(table('Level,Part Number,Description,Qty,Total Qty', '1,AB-100,Frame,1,1', '2,AB-200,Tube,4,4', '2,AB-300,Weld,8,8', '1,AB-400,Door,1,1'))
     expect(words.sure).toMatch(/"Total Qty" also looks like a quantity: check that "Qty" is how many go into one\. "Level" shows parts inside other parts\./)
   })
+  it('parts inside other parts are said again on the reading, for a list whose columns are already confirmed', async () => {
+    const r = await read(table('Level,Part Number,Description,Qty', '1,AB-100,Frame,1', '2,AB-200,Tube,4', '1,AB-400,Door,1'))
+    expect(r.read.flags.map((f) => f.text)).toEqual(['"Level" shows parts inside other parts. Every line is read as a part of the product itself, so a made part and its own parts are both counted'])
+  })
   it('a first row alone at the top level is the product itself, not one of its parts', async () => {
     const own = table('Level,Part Number,Description,Qty,Unit Price', '0,AB-100,Gate,1,', '1,AB-200,Tube,4,2.00', '1,AB-300,Hinge,2,1.50')
     expect(see(own).words.sure).toMatch(/Row 2 is the whole product, so it is not counted as a part of itself\./)
@@ -191,6 +195,11 @@ describe('a list whose cells are not all filled in still makes its product', () 
     expect(names).toEqual(['C1, C2', 'BR-7', 'LM317T', 'Resistor'])
     // By hand: 2 x 0.10 + 4 x 0.05 + 1 x 0.60 + 3 x 0.02 = 1.06
     expect([out.cost, r.asked]).toEqual(['1.06', []])
+  })
+  it('two parts of one name and no number are told apart by their marks, or by their rows', async () => {
+    const marked = await made('Qty,Value,Package,Designators', '2,2u2,0402,"C6, C8"', '1,2u2,0603,C5', '6,100n,0402,"C1, C2, C3, C4, C9, C10"', '1,100n,0603,C11', '1,LED,0603,D1')
+    expect(marked.names).toEqual(['2u2 (C6, C8)', '2u2 (C5)', '100n (C1, C2, C3 and 3 more)', '100n (C11)', 'LED'])
+    expect((await made('Qty,Component,Size', '4,Screw,M3', '2,Screw,M4', '1,Plate,A')).names).toEqual(['Screw (row 2)', 'Screw (row 3)', 'Plate'])
   })
   it('"generic" or "n/a" as a part number does not make two parts one', async () => {
     const { names, out } = await made('Part No,Description,Qty,Unit Price', 'generic,Resistor,2,0.10', 'generic,Fuse,1,0.50', 'N/A,Lead,1,0.30', 'X-1,Case,1,1.00')
