@@ -57,8 +57,8 @@ const CLIMATE_AT: Record<Exclude<ViewMethod, typeof USUAL>, string> = {
  * the bills at AR6), and EN 15804 splits climate in parts a total cannot be split into.
  */
 const besideClimate = (o: { kg: string; what: string } | null, grid: string | null): string | null => [
-  o && `without ${four(o.kg)} kg CO2e of ${o.what}: carbon only, no result by this method`,
-  grid && (grid.startsWith('-') ? `with ${four(grid.slice(1))} kg less for grid electricity, read from another dataset here` : `with ${four(grid)} kg more for grid electricity: its fuels' supply chains count here`),
+  o && `without ${o.what}, ${four(o.kg)} kg`,
+  grid && (grid.startsWith('-') ? `grid electricity reads ${four(grid.slice(1))} kg less` : `with the grid's supply chains, ${four(grid)} kg`),
 ].filter(Boolean).join('; ') || null
 const four = (s: string) => new Decimal(new Decimal(s).toPrecision(4)).toFixed()
 

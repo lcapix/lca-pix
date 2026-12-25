@@ -83,7 +83,7 @@ function OneMethod({ id, view, against }: { id: string; view: any; against?: { n
 
 /** Carbon the climate figure leaves out, in a few words under the figure itself: 4.8 beside 12.2 must not read as an error. */
 function Beside({ view }: { view: any }) {
-  return view.beside ? <span data-testid="climate-beside" style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)', maxWidth: 220, whiteSpace: 'normal' }}>{view.beside}</span> : null
+  return view.beside ? <span data-testid="climate-beside" style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)', minWidth: 130, maxWidth: 220, whiteSpace: 'normal' }}>{view.beside}</span> : null
 }
 
 /** How many emissions a method has no factor for, and which: they count for nothing in its figures. */

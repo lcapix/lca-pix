@@ -43,7 +43,7 @@ describe('a product by another method', () => {
     const share: any = { place: 'Plant', year: 2026, cost: '1000', kg: '750', billsCost: '1000', billsKg: '750', units: '100', unit: 'piece', perUnitCost: '10', perUnitKg: '7.5', why: null }
     const r = withSiteShare(evaluate(m, 'BR', { asOf: '2026-12-01' }), share), v = methodView(r, 'EF 3.1', values)
     expect([r.kg, v.categories[0].value, v.outside]).toEqual(['10.584', '3.084', { kg: '7.5', what: "the site's bills" }])
-    expect(v.beside).toBe("without 7.5 kg CO2e of the site's bills: carbon only, no result by this method")
+    expect(v.beside).toBe("without the site's bills, 7.5 kg")
     expect(methodView(r, USUAL, values).beside).toBeNull()
   })
   // 10 kWh of the site's grid: 2.7 kg in the usual figures (what the power stations emit), 3.6 by EF 3.1 (their fuels' supply
@@ -53,7 +53,7 @@ describe('a product by another method', () => {
     const res2 = result([power]); res2.operations.push({ operationId: 'site-share', inputs: [input('Plant bills', '1', null, { kg: '7.5', factorQuantity: undefined })] })
     const v = methodView(res2, 'EF 3.1', new Map([['egrid2023:SRVC', flat('0.36')]]))
     expect([v.categories[0].value, v.outside?.kg, v.gridMore]).toEqual(['3.6', '7.5', '0.9'])
-    expect(v.beside).toBe("without 7.5 kg CO2e of the site's bills: carbon only, no result by this method; with 0.9 kg more for grid electricity: its fuels' supply chains count here")
+    expect(v.beside).toBe("without the site's bills, 7.5 kg; with the grid's supply chains, 0.9 kg")
   })
   it('an input with carbon only is named beside the climate figure too, through made parts: 3 covers x 1 kg of ABS, and 1 kg of paint', () => {
     expect(methodView(res, 'EF 3.1', new Map([[steel, flat('10')]])).outside).toEqual({ kg: '4', what: 'Cover: ABS and Paint (EPD)' })
