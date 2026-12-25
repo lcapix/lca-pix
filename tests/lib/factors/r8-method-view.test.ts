@@ -46,6 +46,15 @@ describe('a product by another method', () => {
     expect(v.beside).toBe("without 7.5 kg CO2e of the site's bills: carbon only, no result by this method")
     expect(methodView(r, USUAL, values).beside).toBeNull()
   })
+  // 10 kWh of the site's grid: 2.7 kg in the usual figures (what the power stations emit), 3.6 by EF 3.1 (their fuels' supply
+  // chains too). With 7.5 kg of bills left out, the usual 10.2 reads 3.6: 10.2 - 7.5 + 0.9.
+  it('grid electricity that counts its supply chains is said beside the figure, so the two climate figures add up', () => {
+    const power = input('Machine power', '10', { ...factor(null, 'EPA eGRID2023'), region: 'SRVC', perUnit: 'kWh' }, { kg: '2.7' })
+    const res2 = result([power]); res2.operations.push({ operationId: 'site-share', inputs: [input('Plant bills', '1', null, { kg: '7.5', factorQuantity: undefined })] })
+    const v = methodView(res2, 'EF 3.1', new Map([['egrid2023:SRVC', flat('0.36')]]))
+    expect([v.categories[0].value, v.outside?.kg, v.gridMore]).toEqual(['3.6', '7.5', '0.9'])
+    expect(v.beside).toBe("without 7.5 kg CO2e of the site's bills: carbon only, no result by this method; with 0.9 kg more for grid electricity: its fuels' supply chains count here")
+  })
   it('an input with carbon only is named beside the climate figure too, through made parts: 3 covers x 1 kg of ABS, and 1 kg of paint', () => {
     expect(methodView(res, 'EF 3.1', new Map([[steel, flat('10')]])).outside).toEqual({ kg: '4', what: 'Cover: ABS and Paint (EPD)' })
     expect(methodView(result([input('Steel', '2', factor(steel))]), 'EF 3.1', new Map([[steel, flat('10')]])).outside).toBeNull()

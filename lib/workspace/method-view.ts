@@ -39,7 +39,9 @@ export interface MethodView {
   leftOut: string[]
   /** The kg CO2e of what is left out, as the usual figures count it, and what it is; null when nothing is left out. */
   outside: { kg: string; what: string } | null
-  /** The same in a few words, to stand right beside the climate figure. */
+  /** What the site's grid electricity adds to this climate figure over the usual one (GRID_BASIS); null when there is none. */
+  gridMore: string | null
+  /** Both in a few words, to stand right beside the climate figure. */
   beside: string | null
 }
 
@@ -54,7 +56,10 @@ const CLIMATE_AT: Record<Exclude<ViewMethod, typeof USUAL>, string> = {
  * a supplier's figure are kg CO2e already, at an IPCC report the method may not use (TRACI 2.2 is at AR4, ReCiPe at AR5,
  * the bills at AR6), and EN 15804 splits climate in parts a total cannot be split into.
  */
-const besideClimate = (o: { kg: string; what: string }) => `without ${four(o.kg)} kg CO2e of ${o.what}: carbon only, no result by this method`
+const besideClimate = (o: { kg: string; what: string } | null, grid: string | null): string | null => [
+  o && `without ${four(o.kg)} kg CO2e of ${o.what}: carbon only, no result by this method`,
+  grid && (grid.startsWith('-') ? `with ${four(grid.slice(1))} kg less for grid electricity, read from another dataset here` : `with ${four(grid)} kg more for grid electricity: its fuels' supply chains count here`),
+].filter(Boolean).join('; ') || null
 const four = (s: string) => new Decimal(new Decimal(s).toPrecision(4)).toFixed()
 
 const GRID_BASIS = 'Electricity at the site\'s grid is read from the US grid mixes, so its climate figure here includes the fuels\' supply chains and the usual one does not.'
@@ -104,7 +109,7 @@ export function methodView(res: ProductResult, method: ViewMethod, values: Metho
     const c = noFactor('IPCC AR6', ids), t = noFactor('TRACI 2.1', ids)
     const known = new Set(c.inNone)
     return {
-      method, version: '2.1, climate at IPCC AR6 100-year', climateAt: null, outside: null, beside: null, publisher: CATALOGUE_METHODS['TRACI 2.1'].publisher, acknowledgement: null, note: null,
+      method, version: '2.1, climate at IPCC AR6 100-year', climateAt: null, outside: null, gridMore: null, beside: null, publisher: CATALOGUE_METHODS['TRACI 2.1'].publisher, acknowledgement: null, note: null,
       categories: [
         { code: 'gwp', label: 'Climate change', unit: 'kg CO2e', warn: null, value: res.kg, noFactor: c.byCategory.gwp.length },
         ...IMPACTS.map((i) => ({ code: i.code as string, label: i.label, unit: i.unit, warn: i.indicative ? 'Indicative.' : null, value: res.impacts?.[i.code] ?? null, noFactor: t.byCategory[i.code].length })),
@@ -116,24 +121,26 @@ export function methodView(res: ProductResult, method: ViewMethod, values: Metho
   const about = CATALOGUE_METHODS[method as CatalogueMethod]
   const total: Record<string, Decimal> = {}
   const leftOut = new Set<string>(), ids = new Set<string>(), what = new Set<string>()
-  let counted = 0, outside = new Decimal(0)
+  let counted = 0, outside = new Decimal(0), grid = new Decimal(0)
   for (const u of uses) {
     const v = u.dataset ? values.get(u.dataset) : undefined
     if (!v || !u.quantity) { if (u.carbon) { leftOut.add(u.label); what.add(u.site ? "the site's bills" : u.label); outside = outside.plus(u.kg) } continue }
     counted++
     ids.add(u.dataset!)
+    if (u.dataset!.startsWith('egrid2023:')) grid = grid.plus(u.quantity.times(v.gwp)).minus(u.kg)
     for (const c of about.categories) total[c.code] = (total[c.code] ?? new Decimal(0)).plus(u.quantity.times(v[c.code]))
   }
   const gaps = noFactor(method as CatalogueMethod, [...ids])
   // Three or more are counted, not listed: their names are in the note under the table.
   const left = what.size ? { kg: sig(outside), what: what.size > 2 ? `${what.size} inputs` : [...what].join(' and ') } : null
+  const gridMore = grid.isZero() ? null : sig(grid)
   const note = [about.note, [...ids].some((d) => d.startsWith('egrid2023:')) ? GRID_BASIS : null].filter(Boolean).join(' ')
   return {
     method, version: about.version, climateAt: CLIMATE_AT[method], publisher: about.publisher, acknowledgement: about.acknowledgement, note: note || null,
     // A category in which not one of the emissions has a factor is not known: its 0 would only say nothing was looked up.
     categories: about.categories.map((c) => ({ code: c.code, label: c.label, unit: c.unit, warn: 'warn' in c ? String(c.warn) : null, value: total[c.code] && gaps.byCategory[c.code].length < gaps.of ? sig(total[c.code]) : null, noFactor: gaps.byCategory[c.code].length })),
     emissions: gaps.of, inNone: gaps.inNone.length, counted, leftOut: [...leftOut],
-    outside: left, beside: left && besideClimate(left),
+    outside: left, gridMore, beside: besideClimate(left, gridMore),
   }
 }
 
