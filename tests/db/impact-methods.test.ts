@@ -36,4 +36,18 @@ describe('impact methods', () => {
   it('a method not on the list is refused', async () => {
     await expect(rows(conn, `INSERT INTO lci_dataset_impacts (dataset_id, method, category, value) SELECT dataset_id, 'CML-IA', category, 1 FROM lci_dataset_impacts LIMIT 1`)).rejects.toThrow()
   })
+
+  // openLCA core 2.7.1's own totals. The TRACI 2.2 package also holds factors for single states and counties: the
+  // general factor is the one to use, and taking the last of them once made these up to seven times too high or low.
+  it.each([
+    ['272c953d-9727-3cee-961c-24b4d3ca6409', 'eutro_fresh', 1.00685e-06],
+    ['272c953d-9727-3cee-961c-24b4d3ca6409', 'eutro_marine', 0.000124169],
+    ['8b269338-a4f9-382c-8cd5-0d8dede2f9ef', 'eutro_fresh', 3.02648e-07],
+    ['8b269338-a4f9-382c-8cd5-0d8dede2f9ef', 'eutro_marine', 2.38187e-05],
+    ['adfa134e-9090-38ba-9457-ceb5aad9eebb', 'eutro_fresh', 8.91253e-09],
+    ['adfa134e-9090-38ba-9457-ceb5aad9eebb', 'eutro_marine', 4.90731e-05],
+  ])('TRACI 2.2 eutrophication of %s, %s, is openLCA\'s own', async (id, category, openlca) => {
+    const [r] = await rows<any>(conn, "SELECT value::text AS v FROM lci_dataset_impacts WHERE dataset_id = $1 AND method = 'TRACI 2.2' AND category = $2", [id, category])
+    expect(Math.abs(Number(r.v) / Number(openlca) - 1)).toBeLessThan(0.001)
+  })
 })
