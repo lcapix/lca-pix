@@ -42,6 +42,8 @@ export interface ThrownAway {
   needsDensity?: boolean
   /** What the hauler charged for it in the year; null when no invoice is on record. */
   paid: string | null
+  /** An invoice is on record, though its part for this waste waits for a weight. */
+  billed?: boolean
   /** kg CO2e a kg of it thrown away, or null. */
   kgPerKg: string | null
   factorSource: string | null
@@ -81,6 +83,8 @@ export interface PlantFacts {
   bought: Bought[]
   /** A waste hauler was paid in the year, and no manifest says for what. */
   haulerWithNoManifest: boolean
+  /** A manifest dropped on Records waits there for its waste's density. */
+  densityAsked?: boolean
   /** ITAC codes and reuse keys already on Plan, or turned down before. */
   inPlan: string[]
   turnedDown: string[]

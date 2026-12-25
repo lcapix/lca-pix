@@ -10,7 +10,7 @@
  */
 import Decimal from 'decimal.js'
 import { bestSet } from '@/lib/forecast/choose'
-import { D as X, cutIn, cutKg, isOnce, lineCarbon, yearShare, type Exact } from '@/lib/forecast/changes'
+import { D as X, cutIn, cutKg, isOnce, isReuse, lineCarbon, yearShare, type Exact } from '@/lib/forecast/changes'
 import { arcLabel } from '@/lib/forecast/itac-codes'
 import { unitWords } from '@/lib/intake/rules'
 import { cutVerdict, type CutVerdict } from '@/lib/forecast/check'
@@ -44,6 +44,8 @@ export interface PlanOption {
   avoidsTPerYear: string
   /** The same carbon in kg, exact: totals add these, not the rounded tonnes. */
   avoidsKgPerYear: string
+  /** T7: why its carbon is not known, for a cut that came from a suggestion: shown in place of a zero. */
+  carbonWhy?: string
   payback: string | null
   costPerTonne: string | null
   /** Null when the cost is not given: there is no cost to weigh. */
@@ -157,7 +159,10 @@ export function planOptions(ws: Workspace): PlanOption[] {
     const saves = c.lines.filter((l) => !isOnce(l.code)).reduce((a, l) => a.plus(l.saved), X(0))
     const once = c.lines.filter((l) => isOnce(l.code))
     const oneTime = once.reduce((a, l) => a.plus(l.saved), X(0))
-    const kg = cutKg(c, now).kg
+    // T7: a chemical used again saves kg no factor of the site's counts: the kg its suggestion was worked at (scope 3, so
+    // not in the site's year or the forecast's).
+    const reuse = c.lines.some((l) => isReuse(l.code)), suggested = i.suggested as { kg: string | null; why: string | null } | null | undefined
+    const kg = cutKg(c, now).kg.plus(reuse ? suggested?.kg ?? 0 : 0)
     const given = i.budget?.total ?? i.latest_revision?.total ?? null
     const cost = given == null ? null : X(given)
     const done = c.status === 'completed' || c.status === 'cancelled'
@@ -177,13 +182,17 @@ export function planOptions(ws: Workspace): PlanOption[] {
       arc: i.arc_code == null ? null : X(i.arc_code).toFixed(4), status: c.status as PlanStatus, touches: 'site' as const,
       cost: cost == null ? null : cost.toFixed(2), savesPerYear: fix(saves, 2), oneTime: once.length ? fix(oneTime, 2) : null,
       avoidsTPerYear: fix(kg.div(1000), 3), avoidsKgPerYear: kg.toString(),
+      ...(suggested && suggested.kg == null && kg.isZero() ? { carbonWhy: suggested.why ?? 'its carbon is not known' } : {}),
       payback: cost != null && saves.gt(0) ? fix(cost.div(saves), 2) : null,
       costPerTonne: cost != null && kg.gt(0) ? fix(cost.div(kg.div(1000)), 2) : null,
       // A one-time amount counts once, at the start, with the cost; the yearly saving over the life at the rate.
       npv: cost == null ? null : D(saves.toString()).times(annuity).plus(fix(oneTime, 2)).minus(cost.toString()).toFixed(2),
       saved: { kwh: qty('kWh').toString(), kwMonths: qty('kW-month').toString(), mmbtu: qty('MMBtu').toString() },
       source: String(i.source), row: i.description ? String(i.description) : null, inService: c.inService,
-      lines: c.lines.map((l) => { const x = lineCarbon(l, now); return { ...l, kg: x.kg, trace: x.trace } }),
+      lines: c.lines.map((l) => {
+        if (isReuse(l.code)) return { ...l, kg: null, trace: `${l.words}: ${suggested?.kg != null ? `part of ${X(suggested.kg).toDecimalPlaces(3).toNumber().toLocaleString('en-US')} kg CO2e a year outside the site (scope 3)` : 'carbon not known'}` }
+        const x = lineCarbon(l, now); return { ...l, kg: x.kg, trace: x.trace }
+      }),
       effect: {
         site: siteKg && siteAfter && ws.site.year != null ? { year: ws.site.year, before: fix(siteKg, 3), after: fix(siteAfter, 3) } : null,
         forecast: fyKg && fyAfter && base ? { year: base.year, before: fix(fyKg, 3), after: fix(fyAfter, 3) } : null,
@@ -249,7 +258,7 @@ export function planAnswer(ws: Workspace, budget = '20000') {
   // Open cuts whose cost no source gives: in the plan and its carbon, out of the budget choice (fault 5, doc 14 R0).
   const unpriced = open.filter((o) => o.cost == null)
   const elec = ws.forecast.base?.factors.now.electricity
-  const notCounted = [...new Set(options.flatMap((o) => o.lines.filter((l) => l.quantity != null && l.kg == null).map((l) => l.trace)))]
+  const notCounted = [...new Set(options.flatMap((o) => o.lines.filter((l) => l.quantity != null && l.kg == null && !isReuse(l.code)).map((l) => l.trace)))]
   // When the site's year reaches no product (nothing made, or units that differ), a cut lowers its remainder: say why.
   const run = siteShares(ws)
   const productNote = run && !run.lines.some((l) => l.name != null) ? `a cut reaches no product: ${run.lines.find((l) => l.name == null)?.reason ?? ''}` : null

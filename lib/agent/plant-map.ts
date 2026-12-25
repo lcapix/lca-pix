@@ -103,7 +103,7 @@ export async function propose(userId: number, orgId: number) {
   if (!agentConfigured()) throw new MapError('The agent is not set up on this server: its API key is missing')
   const prep = await withBooks(userId, orgId, async (conn) => {
     const site = await siteOf(conn, orgId)
-    const [busy] = (await conn.query(`SELECT 1 AS busy FROM agent_runs WHERE org_id = ? AND facility_id = ? AND status = 'running' AND started_at > now() - interval '10 minutes'`, [orgId, site.facilityId]))[0] as any[]
+    const [busy] = (await conn.query(`SELECT 1 AS busy FROM agent_runs WHERE org_id = ? AND facility_id = ? AND task = 'plant_map' AND status = 'running' AND started_at > now() - interval '10 minutes'`, [orgId, site.facilityId]))[0] as any[]
     if (busy) throw new MapError('The agent is already working on this plant: wait for it to finish')
     const latest = await latestRun(conn, orgId, site.facilityId)
     if (latest && latest.proposals.some((p) => p.status !== 'draft')) throw new MapError('This map has decisions saved. Asking the agent again would start the map over, and that is not built yet.')

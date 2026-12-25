@@ -11,9 +11,9 @@ import type { Tier } from './payload'
 import { PLACE_TIERS, rowWithin } from './payload'
 
 type Conn = PoolConnection
-const rows = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => { const [r] = await conn.query(sql, params); return r as any[] }
+export const rows = async (conn: Conn, sql: string, params: unknown[] = []): Promise<any[]> => { const [r] = await conn.query(sql, params); return r as any[] }
 /** An insert that answers its new id (written as a query, so the runner returns the row). */
-const insertId = async (conn: Conn, sql: string, key: string, params: unknown[]): Promise<number> => {
+export const insertId = async (conn: Conn, sql: string, key: string, params: unknown[]): Promise<number> => {
   const [r] = await rows(conn, `WITH x AS (${sql} RETURNING ${key}) SELECT ${key} FROM x`, params)
   return Number(r[key])
 }
@@ -30,8 +30,11 @@ export async function siteOf(conn: Conn, orgId: number): Promise<{ facilityId: n
   return { facilityId: Number(f.facility_id), name: String(f.facility_name) }
 }
 
-export async function startRun(conn: Conn, orgId: number, userId: number, facilityId: number, model: string, namesSent: number): Promise<number> {
-  return insertId(conn, `INSERT INTO agent_runs (org_id, facility_id, task, model, started_by, names_sent) VALUES (?, ?, 'plant_map', ?, ?, ?)`, 'run_id', [orgId, facilityId, model, userId, namesSent])
+/** Whose run it is: the plant map's, or the expert's (migrate-307, lib/agent/expert/store.ts). */
+export type RunTask = 'plant_map' | 'expert'
+
+export async function startRun(conn: Conn, orgId: number, userId: number, facilityId: number, model: string, namesSent: number, task: RunTask = 'plant_map'): Promise<number> {
+  return insertId(conn, `INSERT INTO agent_runs (org_id, facility_id, task, model, started_by, names_sent) VALUES (?, ?, ?, ?, ?, ?)`, 'run_id', [orgId, facilityId, task, model, userId, namesSent])
 }
 
 export interface RunEnd { status: 'done' | 'failed'; servedBy: string | null; tokensIn: number; tokensOut: number; kept?: number; dropped?: number; failure?: string }
@@ -92,7 +95,7 @@ export interface RunRow {
   tokensIn: number | null; tokensOut: number | null; kept: number | null; dropped: number | null; status: string; failure: string | null
 }
 
-function runRow(r: any): RunRow {
+export function runRow(r: any): RunRow {
   return {
     id: Number(r.run_id), model: r.model, servedBy: r.served_by, startedAt: new Date(r.started_at).toISOString(), finishedAt: r.finished_at ? new Date(r.finished_at).toISOString() : null,
     namesSent: Number(r.names_sent), tokensIn: r.tokens_in == null ? null : Number(r.tokens_in), tokensOut: r.tokens_out == null ? null : Number(r.tokens_out),
@@ -102,7 +105,7 @@ function runRow(r: any): RunRow {
 
 /** The newest attempt, whatever came of it (a failed one is reported beside the map). */
 export async function lastAttempt(conn: Conn, orgId: number, facilityId: number): Promise<RunRow | null> {
-  const [r] = await rows(conn, `SELECT * FROM agent_runs WHERE org_id = ? AND facility_id = ? ORDER BY run_id DESC LIMIT 1`, [orgId, facilityId])
+  const [r] = await rows(conn, `SELECT * FROM agent_runs WHERE org_id = ? AND facility_id = ? AND task = 'plant_map' ORDER BY run_id DESC LIMIT 1`, [orgId, facilityId])
   return r ? runRow(r) : null
 }
 
@@ -111,7 +114,7 @@ export async function lastAttempt(conn: Conn, orgId: number, facilityId: number)
  * map. A failed run never hides it.
  */
 export async function latestRun(conn: Conn, orgId: number, facilityId: number): Promise<{ run: RunRow; proposals: ProposalRow[] } | null> {
-  const [r] = await rows(conn, `SELECT * FROM agent_runs WHERE org_id = ? AND facility_id = ? AND status = 'done' ORDER BY run_id DESC LIMIT 1`, [orgId, facilityId])
+  const [r] = await rows(conn, `SELECT * FROM agent_runs WHERE org_id = ? AND facility_id = ? AND task = 'plant_map' AND status = 'done' ORDER BY run_id DESC LIMIT 1`, [orgId, facilityId])
   if (!r) return null
   const run = runRow(r)
   const ps = await rows(conn, `SELECT p.*, a.full_name AS decided_name FROM agent_proposals p LEFT JOIN account a ON a.id = p.decided_by WHERE p.org_id = ? AND p.run_id = ? ORDER BY p.proposal_id`, [orgId, run.id])

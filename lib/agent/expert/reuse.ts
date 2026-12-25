@@ -38,7 +38,7 @@ const plus = (a: string | null, b: string | null) => (a == null ? b : b == null 
 function sideThrown(t: ThrownAway, share: string): Side {
   const saves = t.paid == null ? null : money(D(t.paid).times(share))
   const kg = t.kg == null || t.kgPerKg == null ? null : kgs(D(t.kg).times(t.kgPerKg).times(share))
-  const why = [saves == null ? 'no hauler\'s invoice for it is on record' : null, t.kg == null ? 'its weight is not known' : t.kgPerKg == null ? 'its carbon rests on what the hauler charged' : null].filter(Boolean).join(', and ')
+  const why = [saves == null ? (t.billed ? 'the hauler\'s invoices cover other wastes too, and their split waits for its weight' : 'no hauler\'s invoice for it is on record') : null, t.kg == null ? 'its weight is not known' : t.kgPerKg == null ? 'its carbon rests on what the hauler charged' : null].filter(Boolean).join(', and ')
   return { saves, kg, why: why || null, ...(t.kg == null ? {} : { weight: D(t.kg).times(share).toFixed() }) }
 }
 function sideBought(b: Bought | null, back: ReturnType<typeof D> | null): Side {
@@ -63,7 +63,7 @@ export function reuseOf(f: PlantFacts): Reuse[] {
     const share = c.group === 'solvent' ? RECOVERY.solvent : null
     const wants: string[] = []
     if (t.kg == null && t.needsDensity) wants.push('waste_density')
-    if (t.paid == null) wants.push('hauler_invoices')
+    if (t.paid == null && !t.billed) wants.push('hauler_invoices')
     if (!b) wants.push('chemical_purchases')
     else {
       if (b.kg == null || b.paid == null) wants.push('chemical_price')

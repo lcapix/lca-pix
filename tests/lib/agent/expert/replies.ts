@@ -5,19 +5,18 @@
 import type { ExpertOutput } from '@/lib/agent/expert/ground'
 import type { ExpertPayload } from '@/lib/agent/expert/payload'
 
-export const RECORDED = 'recorded reply, not the expert'
-const idOf = (p: ExpertPayload, what: RegExp) => { const c = p.changes.find((x) => what.test(x.what)); if (!c) throw new Error(`no change like ${what}`); return c }
+export { RECORDED } from '@/lib/agent/expert/store'
 
-/** A good reply for any plant whose list holds these changes: its first pick is reuse when the plant has one. */
+/** A good reply for any plant: reuse first when the plant has one, then the changes below that are on its list. */
 export function goodReply(p: ExpertPayload): ExpertOutput {
-  const pick = (what: RegExp, why: string) => { const c = idOf(p, what); return { change: c.id, what: c.what, rests_on: c.rests_on.slice(0, 2), why } }
+  const pick = (what: RegExp, why: string) => p.changes.filter((x) => what.test(x.what)).slice(0, 1).map((c) => ({ change: c.id, what: c.what, rests_on: c.rests_on.slice(0, 2), why }))
   const reuse = p.changes.find((c) => /^Use spent/.test(c.what))
   return {
     picks: [
       ...(reuse ? [{ change: reuse.id, what: reuse.what, rests_on: [reuse.rests_on[0]], why: 'The plant pays to send this chemical away, so using it again cuts that cost first.' }] : []),
-      pick(/lamps and\/or ballasts/i, 'Lighting runs whenever people are at work, and this trade was often told to change it.'),
-      pick(/leaks in inert gas and compressed air/i, 'Leaks waste compressed air all day, and they cost little to mend.'),
-      pick(/occupancy sensors/i, 'Lights left on in empty rooms are an easy saving.'),
+      ...pick(/lamps and\/or ballasts/i, 'Lighting runs whenever people are at work, and this trade was often told to change it.'),
+      ...pick(/leaks in inert gas and compressed air/i, 'Leaks waste compressed air all day, and they cost little to mend.'),
+      ...pick(/occupancy sensors/i, 'Lights left on in empty rooms are an easy saving.'),
     ],
     records: p.missing_records.slice(0, 1).map((r) => ({ record: r.id, why: 'It would let the engine work more of the list.' })),
   }
