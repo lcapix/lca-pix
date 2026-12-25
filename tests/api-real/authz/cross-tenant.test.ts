@@ -20,7 +20,9 @@ import { buildRowRequest, loadPermissions, type PermissionRow } from '../support
 import { buildWorld, type World } from '../support/world';
 
 const { rows } = loadPermissions();
-const idRows = rows.filter((r) => Object.keys(r.params ?? {}).length > 0 || /^(body|form)\./.test(r.primary ?? ''));
+const idRows = rows.filter((r) => Object.keys(r.params ?? {}).length > 0 || /^(body|form)\./.test(r.primary ?? ''))
+  // A partner system's token opens these, never a person's session: another company's partner, the same sweep, is in security/pact.test.ts.
+  .filter((r) => !r.path.startsWith('/api/pact/'));
 
 let w: World;
 let qOverrides: Record<string, number>;

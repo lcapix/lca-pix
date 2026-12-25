@@ -504,6 +504,7 @@ x_expect:
   public_201: &PUB201 {anon: 201, nonmem: 201, viewer: 201, editor: 201, adminm: 201, owner: 201, padmin: 201}
   public_202: &PUB202 {anon: 202, nonmem: 202, viewer: 202, editor: 202, adminm: 202, owner: 202, padmin: 202}
   public_400: &PUB400 {anon: 400, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 400, padmin: 400}
+  partner_only: &PARTNER {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 400, padmin: 400}
   public_307: &PUB307 {anon: 307, nonmem: 307, viewer: 307, editor: 307, adminm: 307, owner: 307, padmin: 307}
   handoff_401: &H401 {anon: 401, nonmem: 401, viewer: 401, editor: 401, adminm: 401, owner: 401, padmin: 401}
   auth_200: &A200 {anon: 401, nonmem: 200, viewer: 200, editor: 200, adminm: 200, owner: 200, padmin: 200}
@@ -670,6 +671,19 @@ permissions:
   # reads their own company's map, as R249.
   - {id: R252, method: GET, path: '/api/w/plant-map/[[...path]]', rule: 'books roles, own company', expect: *A200, note: "the empty path is the caller's own plant map; places/{id}/history and pools read the same books"}
   - {id: R253, method: POST, path: '/api/w/plant-map/[[...path]]', rule: 'books roles, own company', body: {}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, note: 'the empty path takes no write (404); propose, save and the place edits are paths under it'}
+  # Suppliers and the PACT exchange (T5, migrate-301). What each link, partner and company sees is in
+  # tests/api-real/security/suppliers.test.ts and pact.test.ts.
+  - {id: R275, method: POST, path: /api/supplier/open, rule: public, body: {token: 'not-a-real-link-token'}, expect: *PUB400, assert: 'unknown, expired, withdrawn and used links answer the same 400 link_dead for every caller'}
+  - {id: R276, method: POST, path: /api/supplier/answer, rule: public, body: {token: 'not-a-real-link-token', calculator: {}}, expect: *PUB400, assert: 'the link is checked before the answer is read; a dead one is the same 400 link_dead'}
+  - {id: R277, method: GET, path: '/api/w/suppliers/[[...path]]', rule: 'books roles, own company', expect: *A200, note: 'the empty path lists the caller own requests; requests/{id} and answers/{id}/file read the same company'}
+  - {id: R278, method: POST, path: '/api/w/suppliers/[[...path]]', rule: 'books roles, own company', body: {}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, note: 'the empty path takes no write (404); the requests and decisions are paths under it'}
+  - {id: R279, method: GET, path: '/api/w/connections/[[...path]]', rule: 'org owner or admin, own company', expect: *A200, note: 'every caller owns their own organisation; an accountant or member is 403 in pact.test.ts'}
+  - {id: R280, method: POST, path: '/api/w/connections/[[...path]]', rule: 'org owner or admin, own company', body: {}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, note: 'the empty path takes no write (404)'}
+  - {id: R281, method: GET, path: /api/pact/.well-known/openid-configuration, rule: public, expect: *PUB200, note: 'where a partner system signs in; it names this app address and nothing of any company'}
+  - {id: R282, method: POST, path: /api/pact/auth/token, rule: public, body: {}, expect: *H401, assert: 'a partner system signs in here with its client id and secret; a person session is nothing to it'}
+  - {id: R283, method: GET, path: /api/pact/3/footprints, rule: public, expect: *PARTNER, assert: 'a partner token only: no token is 401; a person session is not a partner token, so 400 BadRequest, as PACT version 3 names it'}
+  - {id: R284, method: GET, path: '/api/pact/3/footprints/{id}', params: {id: $missing}, rule: public, expect: *PARTNER, assert: 'a partner token only'}
+  - {id: R285, method: POST, path: /api/pact/3/events, rule: public, body: {}, expect: *PARTNER, assert: 'a partner token only'}
   # utility bills, water, waste and manifests (V2 Phase 2g, migrate-206)
   - {id: R133, method: GET, path: /api/books/utility-bills, rule: authenticated, expect: *A200}
   - {id: R134, method: POST, path: /api/books/utility-bills, rule: 'org owner, admin or accountant', body: {vendor_id: $P.books.utilityVendor, meter_id: $P.books.meter, bill_number: 'M-{role}', bill_date: '2024-12-10', service_start: '2024-11-09', service_end: '2024-12-10', lines: [{charge_type: fee, amount: '1.88', description: 'Municipal Franchise Fee (the GBA example bill)'}]}, expect: {anon: 401, nonmem: 400, viewer: 400, editor: 400, adminm: 400, owner: 201, padmin: 400}, note: 'the meter and vendor are P owner ones: other callers books refuse them (400)'}

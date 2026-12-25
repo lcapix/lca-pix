@@ -354,15 +354,25 @@ export function secondarySources(ws: Workspace, res: ProductResult): Array<{ nam
  * The primary data share (PACT Methodology V3, 4.2.2): sum of |PCF_i| x PDS_i over the sum of |PCF_i|, over the
  * footprint's components. An input is primary only when both its quantity and its emission factor are primary (Table 9):
  * a published average factor (USLCI, eGRID, the EPA hub) is secondary however its quantity is known, and a supplier's
- * footprint whose own share is not known counts 0% (4.2.2). LCAPIX keeps no supplier's own share yet, so each component
- * says why it is 0%.
+ * footprint whose own share is not known counts 0% (4.2.2). R10: a supplier's accepted answer that states its own share
+ * counts at that share, only while the factor in the figure is that answer's. Each component says why it is what it is.
  */
-export function primaryDataShare(res: ProductResult): { percent: string; components: Array<{ label: string; kg: string; pds: string; why: string }> } {
+export function primaryDataShare(res: ProductResult, shares: Workspace['supplierShares'] = {}, quantityOf: (inputId: string) => string | undefined = () => undefined): { percent: string; components: Array<{ label: string; kg: string; pds: string; why: string }> } {
+  const suppliers = (i: ProductResult['unallocated'][number]) => {
+    const s = i.factor?.rule === 'supplier' ? shares[i.itemId] : undefined
+    const c = s && convertQuantity(1, i.factor!.perUnit, s.unit)
+    if (!s || !c) return null
+    // The factor is kept to nine decimals; the answer's own division may run longer.
+    const own = D(s.perOne).times(String(c.factor)), used = D(i.factor!.value)
+    return own.minus(used).abs().lte(Decimal.max('0.000000001', used.times('0.000001'))) ? D(s.share) : null
+  }
+  const estimated = (i: ProductResult['unallocated'][number]) => ['proxy', 'published', 'simulated'].includes(quantityOf(i.inputId) ?? '')
   const components = carrying(res).map(({ i, scale, path }) => ({
     label: i.itemId === SITE_SHARE_ITEM ? "share of the site's bills" : named(i.label, path),
     kg: D(i.kg!).times(scale).abs(),
-    pds: D(0),
-    why: i.itemId === SITE_SHARE_ITEM ? "the site's own bills (primary quantities) at published grid and fuel factors (eGRID2023, the EPA hub: secondary)"
+    pds: (!estimated(i) && suppliers(i)) || D(0),
+    why: suppliers(i) ? (estimated(i) ? "the supplier's own figure, but the quantity is an estimate, so 0% (Table 9)" : `the supplier's own figure, ${suppliers(i)!.toFixed()}% of it from primary data, as the supplier states`)
+      : i.itemId === SITE_SHARE_ITEM ? "the site's own bills (primary quantities) at published grid and fuel factors (eGRID2023, the EPA hub: secondary)"
       : i.factor?.rule === 'supplier' ? "the supplier's own figure, whose own primary data share is not known here, so 0% (4.2.2)"
       : `a published average factor (${i.factor ? factorDatabase(i.factor).name : 'no source'}: secondary), so 0% however the quantity is known`,
   }))
@@ -459,7 +469,8 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
   // R4, Methodology 3.3.1.1: packaging, by the recipe's packaging items that carry carbon.
   const packaging = carrying(res).filter(({ i }) => itemOf(model, i.itemId)?.category === 'packaging')
   // Methodology 4.2.2 and 4.1.3.2: the primary data share, and the secondary sources with their versions.
-  const pds = primaryDataShare(res)
+  const quantities = new Map(Object.values(model.recipes).flatMap((r) => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]).map((i) => [i.id, i.source?.kind as string | undefined]))
+  const pds = primaryDataShare(res, ws.supplierShares, (id) => quantities.get(id))
   const sources = secondarySources(ws, res)
   assumptions.push(`primary data share ${pds.percent}%: PACT counts an input as primary only when both its quantity and its emission factor are the company's or its supplier's own (Methodology Table 9, 4.2.2); ${pds.components.every((c) => D(c.pds).isZero()) ? 'every factor here is a published average, or a supplier figure whose own share is not known' : 'see each component'}`)
   // The reference period starts at the earliest activity data (the schema's referencePeriodStart): the site's bills'

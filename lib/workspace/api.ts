@@ -5,7 +5,7 @@
  */
 import { UploadRefused } from '@/lib/uploads/room'
 import { createHash } from 'node:crypto'
-import { applyChanges, evaluate, ModelError } from '@/lib/model/engine'
+import { applyChanges, currentFirst, evaluate, ModelError } from '@/lib/model/engine'
 import { placesUsed } from '@/lib/plant/places'
 import { HeldReadingError } from '@/lib/intake/map'
 import { productTree } from './canvas'
@@ -298,7 +298,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const states = ctx.books ? await ctx.books.suggestionStates() : new Map<string, Map<string, SuggestionStatus>>()
       const suggestions = suggestionRows(ws, states)
       if (ctx.books) await ctx.books.holdSuggestions(suggestionItems(ws).map(({ item }) => recordOf(ws, item)).filter((r): r is NonNullable<typeof r> => !!r))
-      return ok({ items: Object.values(ws.library), bought: boughtItems(ws), made: madeItems(ws), checks, suggestions })
+      return ok({ items: Object.values(ws.library).map((i) => currentFirst(i, asOf)), bought: boughtItems(ws), made: madeItems(ws), checks, suggestions })
     }
     // R1: a suggestion used (its dataset becomes the item's factor in every product using it, a stand-in when read from a
     // mix) or declined ("not this": it is not offered again; a dataset can still be chosen from the catalogue).

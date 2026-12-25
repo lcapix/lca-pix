@@ -7,6 +7,7 @@
 // held until a person uses it or says "not this"; any catalogue dataset can be chosen instead. Never from price (D2).
 
 import type React from 'react'
+import Link from 'next/link'
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { Pad, Panel, Problem, Question, Table, usd, useWs, ws, Why } from '@/components/lcapix/workspace/ws'
@@ -218,11 +219,11 @@ export default function LibraryPage() {
         <Panel>
         {/* 2026-12-11 writing cut: each figure in view with its source on hover; every source in full behind "Why?". */}
         <Table
-          head={['Item', 'Kind', 'Price', 'Factor kg CO2e', 'What one weighs', 'Check']}
+          head={['Item', 'Kind', 'Price', 'Factor kg CO2e', 'What one weighs', 'Check', 'Supplier']}
           rows={data.items.map((i: any) => [
             i.name, i.category, i.prices[0] ? <span key="p" title={i.prices[0].source.label}>{usd(i.prices[0].value)} / {i.prices[0].perUnit}</span> : 'none',
             i.factors[0] ? <span key="f" title={i.factors[0].source.label}>{sig6(i.factors[0].value)} / {i.factors[0].perUnit}</span> : i.category === 'labour' || i.category === 'charge' ? 'none needed' : 'none',
-            mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />,
+            mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />, i.category === 'labour' || i.category === 'charge' ? '' : <AskSupplier key="s" item={i} />,
           ])}
         />
         <Why id="library-sources-why" label="Where each figure comes from">
@@ -235,9 +236,9 @@ export default function LibraryPage() {
         {bought.length ? (
           <Panel>
             <Table
-              head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'What one weighs', 'Check']}
+              head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'What one weighs', 'Check', 'Supplier']}
               // The record's own code beside its name: SAP can give two materials one name (NMP and FURFURAL are both "Furfural").
-              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.length > 1 ? <span key="u" title={i.products.join('; ')}>{i.products.length} products</span> : i.products.join(', '), i.price ? <span key="p" title={i.price.source?.label}>{usd(i.price.value)} / {i.price.perUnit}</span> : 'none', i.factor ? <span key="f" title={i.factor.source.label}>{sig6(i.factor.value)} / {i.factor.perUnit}</span> : 'none: not counted', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />])}
+              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.length > 1 ? <span key="u" title={i.products.join('; ')}>{i.products.length} products</span> : i.products.join(', '), i.price ? <span key="p" title={i.price.source?.label}>{usd(i.price.value)} / {i.price.perUnit}</span> : 'none', i.factor ? <span key="f" title={i.factor.source.label}>{sig6(i.factor.value)} / {i.factor.perUnit}</span> : 'none: not counted', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />, <AskSupplier key="s" item={i} />])}
             />
             <Why id="library-bought-sources-why" label="Where each figure comes from">
               <Table
@@ -258,6 +259,11 @@ export default function LibraryPage() {
       </Pad>
     </>
   )
+}
+
+/** T5: a request for the supplier's own figure of this item, opened in Library: Suppliers with the item chosen. */
+function AskSupplier({ item }: { item: { id: string; name: string } }) {
+  return <Link className="ds-link" aria-label={`Ask the supplier of ${item.name}`} href={`/w/library/suppliers?item=${encodeURIComponent(item.id)}`}>Ask the supplier</Link>
 }
 
 /** EXP-4 in plain words: primary (the supplier rule) or secondary (which kind), the source's year and where it holds. */

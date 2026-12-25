@@ -1790,6 +1790,8 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
   if (['forecast', 'reports'].includes(req.path[0])) {
     ws.forecast.production = await loadProduction(conn, orgId, ws, (x) => meta.products.get(x.id)?.itemId, String(req.query?.asOf || today()), (x, id) => meta.products.get(x.id)?.items.get(id)?.itemId)
   }
+  // R10: what suppliers said of their own primary data, for a report's share (lib/suppliers).
+  if (req.path[0] === 'reports') ws.supplierShares = await (await import('@/lib/suppliers/shares')).supplierShares(conn, orgId)
   const before = cloneWorkspace(ws)
   const books: BooksHooks = {
     async capacity() {

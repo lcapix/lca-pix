@@ -45,6 +45,12 @@ function priceOf(item: Item, asOf: string): DatedValue | null {
   return inForce(item.prices, asOf)[0] ?? null
 }
 
+/** An item as a list shows it: the price and the factor in force first (what the engine counts), then the rest. A value replaced is kept with its last day, so the first one stored may have ended. */
+export function currentFirst(item: Item, asOf: string): Item {
+  const first = <T,>(one: T | null, all: T[]) => (one ? [one, ...all.filter((v) => v !== one)] : all)
+  return { ...item, prices: first(priceOf(item, asOf), item.prices), factors: first(factorOf(item, asOf), item.factors) }
+}
+
 /** The factor in force, the most specific rule first (supplier, industry, global, proxy). */
 export function factorOf(item: Item, asOf: string): FactorValue | null {
   const live = inForce(item.factors, asOf)

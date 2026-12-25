@@ -122,9 +122,10 @@ describe('permissions matrix (docs/flows/flows.yaml)', () => {
   // R6.11: ten more, the second factor (R265 to R274: the second step, your factors, and the company's rule's GET and PUT).
   // Doc 18 (2026-12-14): V1's study routes left, and their 61 rows (59 route x method pairs) with them.
   // T9 (v2 sprint): the ledger's screens came back, and with them 27 of the rows R6.1 parked.
-  it('has 190 rows covering 189 route x method pairs', () => {
-    expect(rows).toHaveLength(190);
-    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(189);
+  // T5 adds eleven: a supplier's link, Suppliers, Connections and the PACT exchange (R275 to R285).
+  it('has 201 rows covering 200 route x method pairs', () => {
+    expect(rows).toHaveLength(201);
+    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(200);
   });
 
   let booksSetUp = false;
