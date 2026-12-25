@@ -18,7 +18,7 @@ CREATE TABLE refrigerant_events (
   gas character varying(60) COLLATE ci NOT NULL CHECK (length(btrim(gas)) > 0),
   quantity_added numeric(18,6) NOT NULL CHECK (quantity_added > 0),
   quantity_recovered numeric(18,6) CHECK (quantity_recovered >= 0),
-  unit character varying(5) NOT NULL CHECK (unit IN ('kg', 'lb', 'oz')),
+  unit character varying(5) COLLATE ci NOT NULL CHECK (unit IN ('kg', 'lb', 'oz')),
   -- New equipment's first fill has not leaked: kept, not counted.
   is_first_fill boolean NOT NULL DEFAULT false,
   invoice_number character varying(60) COLLATE ci,
@@ -43,18 +43,18 @@ CREATE TABLE activity_records (
   org_id integer NOT NULL REFERENCES organizations(org_id) ON DELETE CASCADE,
   facility_id integer NOT NULL,
   -- travel: scope 3 category 6; commuting: 7; freight_in: 4; freight_out: 9; chemical: an amount for the TRI check.
-  kind character varying(20) NOT NULL CHECK (kind IN ('travel', 'commuting', 'freight_in', 'freight_out', 'chemical')),
+  kind character varying(20) COLLATE ci NOT NULL CHECK (kind IN ('travel', 'commuting', 'freight_in', 'freight_out', 'chemical')),
   happened_on date NOT NULL,
   description character varying(300) COLLATE ci,
-  mode character varying(30) CHECK (mode IN ('car', 'light_truck', 'motorcycle', 'rail_northeast', 'rail_other', 'rail', 'commuter_rail', 'transit_rail', 'bus', 'air', 'truck', 'waterborne')),
+  mode character varying(30) COLLATE ci CHECK (mode IN ('car', 'light_truck', 'motorcycle', 'rail_northeast', 'rail_other', 'rail', 'commuter_rail', 'transit_rail', 'bus', 'air', 'truck', 'waterborne')),
   distance numeric(18,6) CHECK (distance > 0),
-  distance_unit character varying(5) CHECK (distance_unit IN ('mile', 'km')),
+  distance_unit character varying(5) COLLATE ci CHECK (distance_unit IN ('mile', 'km')),
   -- One way 1, there and back 2; for a commute, the days it was made.
   times integer CHECK (times > 0),
   quantity numeric(24,9) CHECK (quantity > 0),
-  quantity_unit character varying(12) CHECK (quantity_unit IN ('lb', 'kg', 'short ton', 'tonne', 'g')),
-  cas_number character varying(20),
-  chemical_use character varying(20) CHECK (chemical_use IN ('manufactured', 'processed', 'otherwise_used')),
+  quantity_unit character varying(12) COLLATE ci CHECK (quantity_unit IN ('lb', 'kg', 'short ton', 'tonne', 'g')),
+  cas_number character varying(20) COLLATE ci,
+  chemical_use character varying(20) COLLATE ci CHECK (chemical_use IN ('manufactured', 'processed', 'otherwise_used')),
   -- Lead inside stainless steel, brass or bronze keeps the general limits.
   in_alloy boolean NOT NULL DEFAULT false,
   document_id integer,

@@ -4,6 +4,7 @@
  * put together at the app's own AR6 values (lib/carbon/factors.ts), never the hub's AR5 ones. Fuel burned on the way
  * only: the hub says its factors leave out making the fuel.
  */
+import { grouped } from '@/lib/ui/format'
 import { GWP_AR6 } from './factors'
 import { money, type Money } from '@/lib/exact-money'
 
@@ -52,7 +53,7 @@ const SHORT_TONS: Record<string, (q: Money) => Money> = {
   lb: (q) => q.div(2000), kg: (q) => q.div('907.18474'), 'short ton': (q) => q, tonne: (q) => q.times(1000).div('907.18474'),
 }
 const perUnit = (f: F): Money => D(f.co2).plus(D(f.ch4).div(1000).times(GWP_AR6.ch4_combustion)).plus(D(f.n2o).div(1000).times(GWP_AR6.n2o))
-const show = (m: Money, dp = 6) => m.toDecimalPlaces(dp).toFixed()
+const show = (m: Money, dp = 6) => grouped(m.toDecimalPlaces(dp).toFixed())
 
 export interface TransportCarbon { kg: Money; amount: Money; per: F['per']; factor: Money; row: string; said: string }
 
@@ -61,7 +62,7 @@ export function tripCarbon(x: { mode: string; distance: string; unit: 'mile' | '
   const f = x.mode === 'air' ? (miles.lt(300) ? AIR.short : miles.lt(2300) ? AIR.medium : AIR.long) : TRIP[x.mode as keyof typeof TRIP]
   if (!f) throw new Error(`no travel factor for ${x.mode}`)
   const amount = miles.times(x.times), factor = perUnit(f), kg = amount.times(factor)
-  return { kg, amount, per: f.per, factor, row: f.row, said: `${x.distance} ${x.unit === 'mile' ? 'miles' : 'km'}${x.times === 1 ? '' : ` x ${x.times}`} x ${show(factor, 7)} kg a ${f.per} (${f.row}, ${HUB.name}) = ${show(kg, 3)} kg CO2e` }
+  return { kg, amount, per: f.per, factor, row: f.row, said: `${grouped(String(x.distance))} ${x.unit === 'mile' ? 'miles' : 'km'}${x.times === 1 ? '' : ` x ${x.times}`} x ${show(factor, 7)} kg a ${f.per} (${f.row}, ${HUB.name}) = ${show(kg, 3)} kg CO2e` }
 }
 
 export function freightCarbon(x: { mode: string; distance: string; unit: 'mile' | 'km'; quantity: string; quantityUnit: string }): TransportCarbon {
@@ -69,5 +70,5 @@ export function freightCarbon(x: { mode: string; distance: string; unit: 'mile' 
   if (!f) throw new Error(`no freight factor for ${x.mode}`)
   if (!tons) throw new Error(`a weight in lb, kg, short tons or tonnes, not ${x.quantityUnit}`)
   const amount = tons(D(x.quantity)).times(MILES(x.distance, x.unit)), factor = perUnit(f), kg = amount.times(factor)
-  return { kg, amount, per: f.per, factor, row: f.row, said: `${x.quantity} ${x.quantityUnit} x ${x.distance} ${x.unit === 'mile' ? 'miles' : 'km'} = ${show(amount, 3)} short ton-miles x ${show(factor, 7)} kg (${f.row}, ${HUB.name}) = ${show(kg, 3)} kg CO2e` }
+  return { kg, amount, per: f.per, factor, row: f.row, said: `${grouped(String(x.quantity))} ${x.quantityUnit} x ${grouped(String(x.distance))} ${x.unit === 'mile' ? 'miles' : 'km'} = ${show(amount, 3)} short ton-miles x ${show(factor, 7)} kg (${f.row}, ${HUB.name}) = ${show(kg, 3)} kg CO2e` }
 }
