@@ -15,7 +15,7 @@ const whole = (v: string) => `$${Math.round(Number(v)).toLocaleString('en-US')}`
 const amount = (v: string | null, unit: string) => (v == null ? 'not known' : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 })} ${unit}`)
 const n = (v: number) => v.toLocaleString('en-US')
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
-const PLACE: Record<string, [string, string]> = { records: ['/w/records', 'Records'], site: ['/w/site', 'Site'], library: ['/w/library', 'Library'], products: ['/w/products', 'Products'] }
+const PLACE: Record<string, [string, string]> = { records: ['/w/records', 'Records'], site: ['/w/site/carbon', 'Carbon'], library: ['/w/library', 'Library'], products: ['/w/products', 'Products'] }
 /** How many drafts show before a press for the rest, so the list of cuts stays near. */
 const FIRST = 6
 interface Choice { accept: boolean; reason: string }

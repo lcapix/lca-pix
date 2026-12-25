@@ -16,6 +16,7 @@ import { convertQuantity } from '@/lib/units'
 import { loadWorkspace } from '@/lib/workspace/sql'
 import type { Workspace } from '@/lib/workspace/types'
 import { chemicalIn } from './chemicals'
+import { PAST } from './past'
 import type { Bought, Cite, EnergyFact, PlantFacts, Service, StepFact, StepKind, ThrownAway } from './facts'
 
 type Conn = PoolConnection
@@ -198,6 +199,13 @@ async function boughtFacts(conn: Conn, orgId: number, ws: Workspace, year: numbe
   })
 }
 
+const mainWords = (s: string) => new Set((s.toLowerCase().match(/[a-z]{4,}/g) ?? []).map((w) => w.replace(/s$/, '')))
+/** The engine's changes that a cut with no code of its own (an audit's measure, one typed) already names, word for word. */
+function sameAs(name: string): string[] {
+  const has = mainWords(name)
+  return PAST.changes.filter((c) => { const w = [...mainWords(c.words)]; return w.length >= 2 && w.every((x) => has.has(x)) }).map((c) => c.code)
+}
+
 /** The facts of the company's reporting year, from its own records. */
 export async function loadFacts(conn: Conn, orgId: number): Promise<{ facts: PlantFacts; ws: Workspace }> {
   const { ws, meta } = await loadWorkspace(conn, orgId, { lines: { kinds: ['purchases'] } })
@@ -223,7 +231,7 @@ export async function loadFacts(conn: Conn, orgId: number): Promise<{ facts: Pla
       burnsFuel: plant.places.some((p) => p.steps.some((s) => burns(s.name))) || machines.some(({ m }) => burns(m.name)),
       machines: { count: machines.length, withPower: machines.filter(({ m }) => m.kw != null).length, withHours: machines.filter(({ m, steps }) => m.kw != null && steps.some((s) => s.time != null)).length },
       thrownAway: waste.thrownAway, bought, densityAsked: ws.files.some((f) => f.result.asked.some((a) => /^density:/.test(a.code))), haulerWithNoManifest: hauled.some((d) => HAULED.test(d)),
-      inPlan: [...(ws.plan.initiatives ?? []).flatMap((i: any) => (i.arc_code == null ? [] : [D(i.arc_code).toFixed(4)])), ...decided.filter((d) => d.status === 'accepted').map((d) => String(d.change_code))],
+      inPlan: [...(ws.plan.initiatives ?? []).flatMap((i: any) => (i.arc_code == null ? sameAs(String(i.initiative_name)) : [D(i.arc_code).toFixed(4)])), ...decided.filter((d) => d.status === 'accepted').map((d) => String(d.change_code))],
       turnedDown: decided.filter((d) => d.status === 'rejected').map((d) => String(d.change_code)),
     },
   }

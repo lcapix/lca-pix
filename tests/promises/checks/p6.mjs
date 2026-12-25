@@ -18,7 +18,7 @@ const OTHER_TIERS = /\b(main process|sub-process|sub process|unit process|elemen
 const withoutTiers = (t) => FIVE.reduce((x, n) => x.replace(new RegExp(n.replace('/', '\\s*/\\s*'), 'gi'), ' '), t)
 
 // The words scan's rules (scripts/demo/screen-words-scan.mjs), kept as they are.
-const RULES = [
+export const RULES = [
   ['builder: V2', /\bV2\b/g], ['builder: case', /\b[Cc]ases?\b/g], ['builder: project', /\b(LCA )?[Pp]rojects?\b/g], ['builder: ITAC', /\bITAC\b/g],
   ['builder: version replaced', /\b[a-z]+\.[a-z]+ (replaced|added|removed)\b/g], ['raw kind', /\b[a-z]+_[a-z_]+\b/g],
   ['float noise', /\d+\.\d*?(\d)\1{5,}\d*|\d+\.\d{7,}/g], ['unformatted number', /(?<![\d,.\-/:A-Za-z])\d{5,}(?![\d,.\-/:])/g], ['money to 4 places', /\$[\d,]*\d{2,}\.\d{4}\b/g], ['1900 date', /\b1900\b/g],

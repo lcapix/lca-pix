@@ -44,6 +44,8 @@ export const RESOURCES: Readonly<Record<string, { words: string; unit: string; a
   // V2 sprint, T7: a chemical used again. Its kg CO2e is scope 3 and is kept with the suggestion it came from (cutKg).
   M2: { words: 'chemical not bought again', unit: 'kg', activity: null },
   M3: { words: 'waste not sent away', unit: 'kg', activity: null },
+  // V2 sprint, T7: an energy audit that gives one $ for a measure and not which bill it is on. No carbon is worked from it.
+  U1: { words: 'utility bills, not split', unit: '$', activity: null },
   R6: { words: 'one-time revenue or avoided cost', unit: '$', activity: null, once: true },
 }
 /** A one-time amount (R6): not a saving a year, so it is kept out of every yearly figure and shown as once. */

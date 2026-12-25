@@ -182,7 +182,8 @@ export function planOptions(ws: Workspace): PlanOption[] {
       arc: i.arc_code == null ? null : X(i.arc_code).toFixed(4), status: c.status as PlanStatus, touches: 'site' as const,
       cost: cost == null ? null : cost.toFixed(2), savesPerYear: fix(saves, 2), oneTime: once.length ? fix(oneTime, 2) : null,
       avoidsTPerYear: fix(kg.div(1000), 3), avoidsKgPerYear: kg.toString(),
-      ...(suggested && suggested.kg == null && kg.isZero() ? { carbonWhy: suggested.why ?? 'its carbon is not known' } : {}),
+      ...(suggested && suggested.kg == null && kg.isZero() ? { carbonWhy: suggested.why ?? 'its carbon is not known' }
+        : c.lines.length && c.lines.every((l) => l.code === 'U1') ? { carbonWhy: 'the report gives its $ but not the kWh or gas saved' } : {}),
       payback: cost != null && saves.gt(0) ? fix(cost.div(saves), 2) : null,
       costPerTonne: cost != null && kg.gt(0) ? fix(cost.div(kg.div(1000)), 2) : null,
       // A one-time amount counts once, at the start, with the cost; the yearly saving over the life at the rate.

@@ -6,6 +6,7 @@
  * GWP split, a safety sheet's composition, an invoice's arithmetic. Names of
  * people on a page are never read into a value.
  */
+import { isAudit, readAudit } from './audit'
 import Decimal from 'decimal.js'
 import { serviceOf, type Kind, type Proposal } from './rules'
 import type { Flag, Line, OpenValue, Question, Read } from './read'
@@ -44,6 +45,8 @@ export function classifyDocument(doc: PdfText): Proposal<Kind> {
   if (/\binvoice\b/i.test(early) && /amount\s+due|balance\s+due|total\s+due|invoice\s+total/i.test(all)) {
     return { value: 'invoice', reason: 'calls itself an invoice and states an amount due', sure: true }
   }
+  // V2 sprint, T7: an energy audit report whose recommended measures can be read and whose sums hold.
+  if (isAudit(doc)) return { value: 'recommendations', reason: 'an energy audit report: its recommended measures, each with a cost, a saving a year and a payback that agree', sure: true }
   // Doc 14 item 3: a utility's bill names what it supplies, a service period or a meter, and an amount due.
   if (/\b(water|wastewater|sewer|electric(ity)?|natural\s+gas)\b/i.test(early) && /(service|billing)\s+period|meter\s+(number|no\b)/i.test(all) && /amount\s+due|total\s+due|total\s+current\s+charges/i.test(all)) {
     return { value: 'utility_bill', reason: "a utility's bill: what it supplies, a service period or meter, and an amount due", sure: true }
@@ -1173,6 +1176,7 @@ export function readDocument(kind: Kind, doc: PdfText, file: string): Read {
   if (kind === 'sds') return readSds(doc, file)
   if (kind === 'invoice') return readInvoiceText(doc, file)
   if (kind === 'utility_bill') return readUtilityBillText(doc, file)
+  if (kind === 'recommendations') return readAudit(doc, file)
   return blank()
 }
 
