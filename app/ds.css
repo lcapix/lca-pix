@@ -352,6 +352,12 @@
   font: inherit; font-size: 15px; font-weight: 500; color: var(--ds-text-2); border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 0;
 }
 .ds-tabs [role='tab'][aria-selected='true'] { color: var(--ds-text); font-weight: 600; border-bottom-color: var(--ds-green); }
+/* On a phone the row scrolls sideways: the last tab is reached, never cut off by the shell. */
+@media (max-width: 767px) {
+  .ds-tabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .ds-tabs [role='tablist'] { flex: none; }
+  .ds-tabs [role='tab'] { flex: none; white-space: nowrap; }
+}
 
 /* ── Dialog ─────────────────────────────────────────────────────────────── */
 .ds-scrim { position: fixed; inset: 0; background: rgba(20, 28, 24, 0.32); display: flex; align-items: center; justify-content: center; z-index: 80; padding: 16px; }
