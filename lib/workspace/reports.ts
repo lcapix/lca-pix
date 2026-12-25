@@ -835,7 +835,7 @@ function draftEntries(p: Product, computed: { res: ProductResult; held: string |
   const entry = (id: string, title: string, about: string, n: string | null): CatalogueEntry => ({ id: `${id}:${p.id}`, productId: p.id, title: `${p.name}: ${title}`, about, formats: ['html', 'pdf'], ready: !n, needs: n ? [n] : [], ...(n ? { fix } : {}) })
   return [
     entry('quality', 'data quality ratings', 'How well the data behind each input fit the product: technology, place and time, by the PACT methodology', need),
-    entry('iso14067', 'ISO 14067 footprint report', 'The carbon footprint by the items ISO 14067 asks for, each stated or marked not stated; not certified or verified', need),
+    entry('iso14067', 'ISO carbon footprint report', 'The carbon footprint by the items ISO 14067 asks for, each stated or marked not stated; not certified or verified', need),
     entry('epd', 'EPD draft', 'The results EN 15804+A2 asks for, by stage; a draft, not verified, for your own use', epd),
   ]
 }
