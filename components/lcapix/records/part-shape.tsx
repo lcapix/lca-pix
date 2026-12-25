@@ -128,7 +128,7 @@ export function PartShape({ id, item = '', headed, onSaved }: { id: string; item
           <p style={{ margin: 0, fontWeight: 600 }}>One piece weighs <span className="ds-num" data-testid="part-shape-grams">{saidGrams(sum.grams)} g</span></p>
         </div>
       )}
-      {it?.weightKg != null && (
+      {it?.weightKg != null && !done && (
         <div data-testid="part-shape-was" className="ds-callout" style={stack(8)}>
           <span>{it.name} already weighs <span className="ds-num">{it.weightKg} kg</span> ({it.weightSource ?? 'source not stated'}).{kg ? ` This file makes it ${kg} kg, ${against(kg, it.weightKg)}.` : ''}</span>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked={replace} onKeyDown={noEnter} onChange={(e) => setReplace(e.target.checked)} /> Replace the weight there with this one</label>
