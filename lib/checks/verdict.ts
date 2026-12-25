@@ -125,6 +125,11 @@ function coverOf(kind: Kind, c: Coverage): { short: string; long: string; said: 
     const head = `${massWords(kg)} of the ${massWords(c.partsKg)} its parts weigh (${shareWords(share)})`
     const left = driversOut ? `; ${plural(driversOut, 'input')} of time and energy not counted` : ''
     const aside = c.unknownMass ? `, ${plural(c.unknownMass, 'part')} of unknown mass aside` : ''
+    // All the known weight counted, with parts of no known weight beside it, is not "100.0% of its mass".
+    if (c.unknownMass && share === '100.0') {
+      const noWeight = `${plural(c.unknownMass, 'part')} ${c.unknownMass === 1 ? 'has' : 'have'} no weight, so the share of the whole is not known`
+      return { short: `${n} of ${of} inputs`, long: `covers ${n} of ${of} inputs: ${massWords(kg)} of parts; ${noWeight}${left}`, said: `${n} of ${of} inputs: ${massWords(kg)} of parts; ${noWeight}${left}`, byMass: false }
+    }
     return { short: `${shareWords(share)} of its mass${driversOut ? `, ${n} of ${of} inputs` : ''}`, long: `covers ${head}${left}`, said: `counts ${head}${aside}${left}`, byMass: true }
   }
   if (c.partsKg != null) {

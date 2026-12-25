@@ -85,6 +85,8 @@ describe('modelling a product on the database (R9)', () => {
     // What was said before stays on file, ended.
     const kept = await query(co, `SELECT value::text AS v, ended_at IS NULL AS now FROM product_parameters WHERE org_id = ? AND parameter_name = 'scrap' ORDER BY parameter_id`, [co.orgId])
     expect(kept.map((k: any) => [Number(k.v), !!k.now])).toEqual([[0.08, false], [0.1, true]])
+    // The same value said again moves nothing, and that is said.
+    expect(ok(await doIt('parameter', { name: 'scrap', value: '0.10', source: src })).said).toBe('Saved scrap. No amount moved.')
     // A typed amount takes the formula's place.
     ok(await call(co, 'POST', `/products/${id}/edit`, { action: 'setQuantity', args: { inputId: lines['Steel sheet'], quantity: '1.5', perOne: true } }))
     ok(await call(co, 'POST', `/products/${id}/save`, {}))

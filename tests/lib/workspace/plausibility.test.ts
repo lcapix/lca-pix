@@ -149,6 +149,14 @@ describe('a figure with nothing counted, and what a figure covers (G3-3, G3-5)',
     // Binder 0.66 kg and pigment 0.62 kg are priced; the mixer's time is not.
     expect([f.short, g.covers.cost]).toEqual(['cost counts 100.0% of its mass, 3 of 4 inputs', 'covers 1.28 kg of the 1.28 kg its parts weigh (100.0%); 1 input of time and energy not counted'])
   })
+  it('all the known weight counted beside a part of no known weight is never "100.0% of its mass"', () => {
+    const m = paint({ binderDensity: null })
+    m.items.binder.prices = []
+    const g = verdict(m), f = g.findings.find((x) => x.check === 'cost_coverage')!
+    expect(g.covers.cost).toMatch(/^covers 3 of 4 inputs: 620 g of parts; \d parts? ha(s|ve) no weight, so the share of the whole is not known$/)
+    expect(g.coversShort.cost).toBe('3 of 4 inputs')
+    expect(f.said).toMatch(/^The cost counts the 3 of 4 inputs with a price: 620 g of parts; /)
+  })
   it('no part with a known weight: the share of the mass is not known, and it says why', () => {
     const m = paint({ binderDensity: null, pigmentFactor: false })
     m.items.pigment.prices = []
