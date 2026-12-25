@@ -42,3 +42,41 @@ not dropped a second time.
 One miss of any of these is a failure.
 
 The hand answers are worked from the file after this is committed and before the drop, and stand below.
+
+## Its hand answers, written after the choice was committed at `1c4d25cc` and before the drop
+
+Worked by `scripts/reports/closed.py` from the file alone. It has 42 lines and 196 pieces. Every quantity is a whole number of pieces.
+
+| Line | Part | Amount | Weight, made up | Carbon |
+|---|---|---|---|---|
+| 1 | Capacitor 2.2 uF | 14 | 0.14 kg | 0.6505274 kg CO2e |
+| 2 | Capacitor 10 pF | 2 | 0.04 kg | 0.0620459 |
+| 3 | Capacitor 0.1 uF | 18 | 0.54 kg | 2.5091772 |
+| 4 | Capacitor 470 uF | 8 | 0.32 kg | 0.4963676 |
+| 5 | Capacitor 4.7 uF | 8 | 0.40 kg | 1.8586498 |
+| 6 | Capacitor 82 pF | 1 | 0.06 kg | 0.0930689 |
+| 7 | Capacitor 270 pF | 1 | 0.07 kg | 0.3252637 |
+| 8 | Capacitor 68 uF | 1 | 0.08 kg | 0.1240919 |
+| 9 | Capacitor 0.022 uF | 2 | 0.18 kg | 0.8363924 |
+| 10 | Capacitor 2200 pF | 10 | 1.00 kg | 1.5511487 |
+| 11 | Rectifier diode | 2 | 0.22 kg | 1.0222574 |
+| 12 | 1 mm fiducial | 4 | 0.48 kg | 0.7445514 |
+| 13 to 42 | the other 30 lines | 125 | none | not counted |
+
+| | By hand |
+|---|---|
+| Materials and parts (A1) | 10.273542 kg CO2e |
+| Bringing them in (A2): line 1, 500 km | 0.006195 |
+| Making it (A3): 1.5 kWh on the SRVC grid | 0.403506 |
+| **Together** | **10.683244 kg CO2e** |
+| Inputs | 44: 14 counted, 30 not |
+| Cost | not known: the file has no price |
+| Share not counted | not known: 30 lines have no weight and no price |
+
+What makes this file harder than its listing said:
+
+- **One line has no description** (line 35, one piece). Its two other columns name it SN65HVD232D. It must be an input under that name, or be asked about.
+- **Three lines are no part at all**: 4 fiducials and 12 holes in the board are marks on the drawing. They are lines of the file, so
+  they are expected as inputs. A person would take them out.
+- **It is not in UTF-8.** The micro, degree and plus-minus signs are in an older encoding. They must read as those signs, or at least not stop the file.
+- **Its designators and its quantities say the same thing**, so counting marks would not show here as a wrong amount.
