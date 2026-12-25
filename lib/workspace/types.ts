@@ -34,6 +34,8 @@ export interface WsFile {
   /** A file V2's readers know is held in the books as V2's own draft (a bill, credit memo or utility bill) until approved. */
   /** waiting (S8): the posted purchase lines still waiting for a person to say which item each is. */
   books?: { becomes: string; status: string; postedId: number | null; waiting?: number }
+  /** T8: the items whose weight now comes from this 3D file, by name (part_shapes). */
+  weighs?: string[]
 }
 
 export interface ProductVersion {

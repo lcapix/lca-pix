@@ -1,0 +1,20 @@
+block-mm	12000.000000	1	40 x 30 x 10
+tube-mm	5654.866776	1	pi/4 x (20^2 - 16^2) x 50
+cone-mm	2450.442270	1	pi x 15 / 3 x (10^2 + 10 x 4 + 4^2)
+full-cone-mm	2513.274123	1	pi x 10^2 x 24 / 3, down to its point
+torus-mm	9869.604401	1	2 x pi^2 x 20 x 5^2
+sphere-mm	4188.790205	1	4/3 x pi x 10^3
+drilled-block-mm	22869.026645	1	60 x 40 x 10 less pi x 6^2 x 10
+drilled-block-inch	22971.799754	1	(2 x 1.5 x 0.5 less pi x 0.25^2 x 0.5) cubic inches x 25.4^3
+drilled-block-metre	22869.026645	1	the block in mm, written in metres
+slant-cylinder-mm	6283.185307	1	pi x 10^2 x 20, its top cut at a slant through the middle at 20
+cross-drilled-cube-mm	22954.277686	1	30^3 less two holes pi x 5^2 x 30, plus their shared 16/3 x 5^3
+parabola-bar-mm	2400.000000	1	2/3 x 30 x 12 x 10, a bar with a parabola for a top
+paraboloid-mm	2513.274123	1	1/2 x pi x 10^2 x 16, a parabola turned round its axis
+tube-as-spline-mm	5654.866776	1	the tube, every face written as a rational B-spline
+sphere-as-spline-mm	4188.790205	1	the sphere, written as a rational B-spline
+hollow-ball-mm	3284.011521	1	4/3 x pi x (10^3 - 6^3), a ball with an empty ball inside
+ball-corner-mm	523.598776	1	one eighth of a ball: 4/3 x pi x 10^3 / 8
+rounded-block-mm	22849.604415	1	40 x 30 x 20 with every edge rounded at 4: 32x22x12 + 2x4x(32x22+22x12+12x32) + pi x 4^2 x (32+22+12) + 4/3 x pi x 4^3
+plate-and-pins-mm	25696.460033	4	a plate 60 x 40 x 10, and three pins pi x 3^2 x 20 placed and turned
+faces-only-mm	none	0	a block drawn as faces with one missing: it has no volume

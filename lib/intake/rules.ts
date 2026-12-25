@@ -14,7 +14,7 @@ export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time' | 'production_log'
   | 'spend_by_account' | 'payroll_summary' | 'asset_list' | 'purchases'
   | 'energy_assessment' | 'utility_bill' | 'invoice' | 'credit_note' | 'bank_statement' | 'waste_manifest'
-  | 'epd' | 'supplier_pcf' | 'sds' | 'spec_sheet' | 'workbook' | 'recommendations' | 'activity_log' | 'unknown'
+  | 'epd' | 'supplier_pcf' | 'sds' | 'spec_sheet' | 'workbook' | 'recommendations' | 'activity_log' | 'part_3d' | 'unknown'
 
 export interface Proposal<T> {
   value: T

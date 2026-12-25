@@ -4,7 +4,7 @@
 // Each product's five tabs are clicked too. A word on the allow list is recorded with its reason, never hidden.
 import fs from 'node:fs'
 import path from 'node:path'
-import { BASE, ROOT, brokenScreen, go, screenText, settle, words } from '../lib/browser.mjs'
+import { BASE, ROOT, brokenScreen, dropFiles, go, openFile, screenText, settle, words } from '../lib/browser.mjs'
 
 /** Words that mean a screen failed a person. */
 const BAD = [
@@ -57,7 +57,7 @@ function badWords(text, where) {
  * On a phone the page scrolls as a whole, so the end of every screen can be brought above the bar along the bottom.
  * Found on 2026-12-25: since the design of 2026-12-04 no screen scrolled on a phone, and a picture of the first view did not show it.
  */
-async function phoneEnd(page) {
+export async function phoneEnd(page) {
   const was = page.viewportSize()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(250)
@@ -147,4 +147,22 @@ export default async function floor({ page, w, r, base }) {
       if (!pass) await r.shot(page, `floor-${t}`)
     }
   }
+}
+
+/**
+ * T8: a weight from a 3D file is worked in a panel that opens on Records and on the Library's card, so the pages above do
+ * not show it. A small simulated part is dropped and the panel opened in both places, each to its end on a phone. After
+ * every other check, since it adds a file to the plant.
+ */
+export async function last({ page, r }) {
+  const name = 'plate-and-pins-mm.step'
+  await dropFiles(page, [path.join(ROOT, 'tests', 'fixtures', 'shapes', name)])
+  await openFile(page, name)
+  await page.getByTestId('part-shape').waitFor({ timeout: 60000 }); await settle(page, 500)
+  const end = async (what) => { const p = await phoneEnd(page); r.check(`${what} scrolls to its end on a phone`, !!p && p.end <= p.bar && p.out <= 0, { screen: p ? `ends at ${p.end}, the bar starts at ${p.bar}, ${p.out} px cut off at the side` : 'not measured' }) }
+  await end('/w/records with a 3D file open')
+  await go(page, '/w/library')
+  await page.getByTestId('shape-card').getByLabel('Or one kept before').selectOption({ label: name })
+  await page.getByTestId('part-shape').waitFor({ timeout: 60000 }); await settle(page, 500)
+  await end('/w/library with a 3D file open')
 }

@@ -11,6 +11,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { Pad, Panel, Problem, Question, Table, usd, useWs, ws, Why } from '@/components/lcapix/workspace/ws'
+import { ShapeCard } from '@/components/lcapix/records/part-shape'
 import { IMPACTS } from '@/lib/model/impacts'
 import { SOURCE_KINDS } from '@/lib/ui/format'
 
@@ -100,6 +101,8 @@ export default function LibraryPage() {
       setError(null); setCited({ ...cited, value: '', source: '', url: '' }); reload()
     } catch (e: any) { setError(e.message) }
   }
+  // T8: the item a 3D file is dropped for, when the person came from its row.
+  const [shapeItem, setShapeItem] = useState('')
   const epdFile = useEpd(pick.fileId)
   if (!data) return <Pad><Problem error={error} /></Pad>
   const bought: any[] = data.bought ?? []
@@ -116,6 +119,7 @@ export default function LibraryPage() {
     {made.length ? <optgroup label="Products and made parts">{made.map((i: any) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup> : null}
   </>)
   const mass = (i: any) => [i.densityKgPerL ? `${i.densityKgPerL} kg/L (${i.densitySource?.label ?? i.densitySource ?? 'source not stated'})` : '', i.weightKg ? `${i.weightKg} kg a piece (${i.weightSource?.label ?? i.weightSource ?? 'source not stated'})` : ''].filter(Boolean).join('; ')
+  const weighIt = (i: any) => mass(i) || (i.category !== 'part' && i.category !== 'packaging' ? '' : <button type="button" className="ds-link" aria-label={`Weigh ${i.name} from a 3D file`} onClick={() => { setShapeItem(i.id); document.getElementById('weight-from-3d')?.scrollIntoView({ block: 'start' }) }}>Weigh it from a 3D file</button>)
   const epds = (files.data?.files ?? []).filter((f: any) => f.kind === 'epd' || f.kind === 'supplier_pcf')
   const figures = Object.keys(epdFile?.result?.read?.values ?? {}).filter((k) => k.startsWith('gwp_'))
   // R1: where the figure holds, as the document says it (an EPD's labelled region, a PACT footprint's geography).
@@ -191,6 +195,7 @@ export default function LibraryPage() {
           <input className="ds-input" aria-label="Link to the source (if any)" placeholder="Link (if any)" size={20} value={cited.url} onKeyDown={noEnter} onChange={(e) => setCited({ ...cited, url: e.target.value })} />
           <Button variant="primary" disabled={!cited.itemId || !cited.value || !cited.perUnit.trim() || !cited.kind || !cited.geography.trim() || !cited.year || !cited.source.trim()} onClick={saveCited}>Save the factor</Button>
         </form>
+        <ShapeCard files={files.data?.files ?? []} room={files.data?.room} item={shapeItem} onSaved={() => { reload(); files.reload() }} />
         <Why id="library-more-forms" label="Density, what one piece weighs, a catalogue dataset">
         <form className="ds-card ds-card-pad ds-formcard" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <strong style={{ width: '100%', fontSize: 13 }}>State an item&apos;s density</strong>
@@ -246,7 +251,7 @@ export default function LibraryPage() {
           rows={data.items.map((i: any) => [
             i.name, i.category, i.prices[0] ? <span key="p" title={i.prices[0].source.label}>{usd(i.prices[0].value)} / {i.prices[0].perUnit}</span> : 'none',
             i.factors[0] ? <span key="f" title={i.factors[0].source.label}>{sig6(i.factors[0].value)} / {i.factors[0].perUnit}</span> : i.category === 'labour' || i.category === 'charge' ? 'none needed' : 'none',
-            mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />, i.category === 'labour' || i.category === 'charge' ? '' : <AskSupplier key="s" item={i} />,
+            weighIt(i), <ItemCheck key="v" check={data.checks?.[i.id]} />, i.category === 'labour' || i.category === 'charge' ? '' : <AskSupplier key="s" item={i} />,
           ])}
         />
         <Why id="library-sources-why" label="Where each figure comes from">
@@ -261,7 +266,7 @@ export default function LibraryPage() {
             <Table
               head={['Code', 'Bought item (in products)', 'Kind', 'Used by', 'Price', 'Factor kg CO2e', 'What one weighs', 'Check', 'Supplier']}
               // The record's own code beside its name: SAP can give two materials one name (NMP and FURFURAL are both "Furfural").
-              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.length > 1 ? <span key="u" title={i.products.join('; ')}>{i.products.length} products</span> : i.products.join(', '), i.price ? <span key="p" title={i.price.source?.label}>{usd(i.price.value)} / {i.price.perUnit}</span> : 'none', i.factor ? <span key="f" title={i.factor.source.label}>{sig6(i.factor.value)} / {i.factor.perUnit}</span> : 'none: not counted', mass(i), <ItemCheck key="v" check={data.checks?.[i.id]} />, <AskSupplier key="s" item={i} />])}
+              rows={bought.map((i: any) => [i.id, i.name, i.category, i.products.length > 1 ? <span key="u" title={i.products.join('; ')}>{i.products.length} products</span> : i.products.join(', '), i.price ? <span key="p" title={i.price.source?.label}>{usd(i.price.value)} / {i.price.perUnit}</span> : 'none', i.factor ? <span key="f" title={i.factor.source.label}>{sig6(i.factor.value)} / {i.factor.perUnit}</span> : 'none: not counted', weighIt(i), <ItemCheck key="v" check={data.checks?.[i.id]} />, <AskSupplier key="s" item={i} />])}
             />
             <Why id="library-bought-sources-why" label="Where each figure comes from">
               <Table
