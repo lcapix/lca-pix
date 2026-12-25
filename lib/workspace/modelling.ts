@@ -11,6 +11,7 @@ import { amountOf, FormulaError, nameProblem } from '@/lib/model/formula'
 import { sharesShown, splitProblem } from '@/lib/model/coproducts'
 import { CARBON_METHOD, IMPACTS } from '@/lib/model/impacts'
 import { productVerdict } from '@/lib/checks/verdict'
+import { known } from './known'
 import type { Change, CoProducts, Input, Model, ProductResult, Recipe } from '@/lib/model/types'
 import { editor, latestModel, productAnswer, saveProductDraft, sharedPartChanges, withSiteShare } from './products'
 import { WorkspaceError } from './files'
@@ -256,7 +257,7 @@ export function afterUse(res: ProductResult, rows: RouteRow[]) {
     kg: { recycling: kg.recycling.toFixed(), landfill: kg.landfill.toFixed(), burning: kg.burning.toFixed() },
     carbon: wholeCarbon?.toFixed() ?? null, why, credit: hasCredit ? credit.toFixed() : null,
     /** Throw the whole away and make another: its cost and carbon again, and the old one after use. */
-    whole: { leftOut: [...new Set(list.filter((x) => x.made == null).map((x) => x.label))], cost: short(res.cost), carbon: wholeCarbon ? new D(res.kg).plus(wholeCarbon).toFixed() : null },
+    whole: { leftOut: [...new Set(list.filter((x) => x.made == null).map((x) => x.label))], cost: known('cost', res) ? short(res.cost) : null, carbon: wholeCarbon ? new D(res.kg).plus(wholeCarbon).toFixed() : null },
     /** Replace one part: the new part, and the old part after use. Fitting it is not counted. */
     replace: list.map((x) => {
       const carbonOne = x.made != null && x.carbon != null ? new D(x.made).plus(x.carbon) : null

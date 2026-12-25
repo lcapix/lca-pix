@@ -6,6 +6,10 @@ import Decimal from 'decimal.js'
 import { unitFamily } from '@/lib/units'
 import type { InputResult, OperationResult, ProductResult } from '@/lib/model/types'
 import { SHARE_OPERATION as SHARE } from '@/lib/workspace/canvas'
+import { known } from '@/lib/workspace/known'
+
+/** A figure to draw: null when nothing under it is known, so the drawing says "not known" and never $0. */
+export interface Drawn { cost: string | null; kg: string | null }
 
 /** The elemental tasks of a step: what flows into it (its parts, energy, transport legs), where impact starts. Not the
  *  rate its time is charged at: that is a cost factor of the step and its machine, no task (her correction 2026-12-10,
@@ -21,7 +25,7 @@ export function goesIn(i: InputResult): boolean {
  *  hourly rate), shown inside the step. */
 export const costFactors = (o: OperationResult) => o.inputs.filter((i) => i.kind === 'rate')
 
-export interface AsMadeFrame { line: string | null; ops: Array<OperationResult & { run: { cost: string; kg: string }; chips: InputResult[]; rates: InputResult[]; made: InputResult[] }> }
+export interface AsMadeFrame { line: string | null; ops: Array<OperationResult & { run: { cost: string; kg: string }; draw: { own: Drawn; run: Drawn }; chips: InputResult[]; rates: InputResult[]; made: InputResult[] }> }
 
 /** The drawing's arithmetic, pure (tests/journeys/cross-screen.test.ts ties it to the engine): the steps in order, framed by
  *  line, each with its running total from the first step up; its cost factors (rates), its chips (the elemental tasks:
@@ -32,12 +36,15 @@ export function asMadeRows(r: ProductResult) {
   // Lines: consecutive steps on the same line share one frame (a step at a place sits in its line, as the map has it).
   const lineOf = (o: OperationResult) => (o.place ? (o.place.path.length >= 2 ? o.place.path[0] : o.place.name) : o.group ?? null)
   const frames: AsMadeFrame[] = []
+  const drawn = (x: { cost: string; kg: string }, ...of: Parameters<typeof known>[1][]): Drawn => ({ cost: known('cost', ...of) ? x.cost : null, kg: known('kg', ...of) ? x.kg : null })
+  const sofar: OperationResult[] = []
   let cost = new Decimal(0)
   let kg = new Decimal(0)
   for (const o of ops) {
     cost = cost.plus(o.cost)
     kg = kg.plus(o.kg)
-    const step = { ...o, run: { cost: cost.toFixed(), kg: kg.toFixed() }, chips: o.inputs.filter(goesIn), rates: costFactors(o), made: o.inputs.filter((i) => i.made) }
+    sofar.push(o)
+    const step = { ...o, run: { cost: cost.toFixed(), kg: kg.toFixed() }, draw: { own: drawn(o, o), run: drawn({ cost: cost.toFixed(), kg: kg.toFixed() }, ...sofar) }, chips: o.inputs.filter(goesIn), rates: costFactors(o), made: o.inputs.filter((i) => i.made) }
     const l = lineOf(o)
     const last = frames[frames.length - 1]
     if (last && last.line === l) last.ops.push(step)
@@ -48,6 +55,11 @@ export function asMadeRows(r: ProductResult) {
     frames,
     steps: { cost: cost.toFixed(), kg: kg.toFixed() },
     loose: r.unallocated.length ? { cost: loose.cost.toFixed(), kg: loose.kg.toFixed() } : null,
+    draw: {
+      whole: drawn(r, r),
+      steps: drawn({ cost: cost.toFixed(), kg: kg.toFixed() }, ...ops),
+      loose: r.unallocated.length ? drawn({ cost: loose.cost.toFixed(), kg: loose.kg.toFixed() }, ...r.unallocated) : null,
+    },
     share: r.operations.find((o) => o.operationId === SHARE) ?? null,
   }
 }
