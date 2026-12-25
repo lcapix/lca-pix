@@ -72,6 +72,7 @@ repository. On a phone, 29 of 29 screens walked reach their end.
 ## Known limits
 
 - One file can be at most 40 MB. One of the 30 real parts is larger.
-- On the hosted site an upload over 4.5 MB is refused by the host, by a note in our own code. 12 of the 30 real files are larger. Not tried.
+- Every upload here went to a server on this machine, not a hosted one. The 4.5 MB limit named in the code is of V1's host; V2 is meant for
+  its own server (V2_RUNBOOK.md).
 - STEP files only. A zip is not opened, and a mesh (STL) is not read.
 - A weight from a drawing knows nothing of coatings, print infill, or a screw the person does not notice.
