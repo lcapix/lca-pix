@@ -33,6 +33,8 @@ const ALLOW = [
   { rule: 'builder: case', around: /(High|Low) Oil and Gas Supply case/, why: "EIA's Annual Energy Outlook names its cases so" },
   { rule: 'builder: project', around: /Nothing to project:/, why: 'the verb, not a builder word' },
   { rule: 'builder: ITAC', around: /the DOE ITAC workbook/, why: 'the public dataset a person may drop, by its name' },
+  // Read on 2026-12-25: Plan's "What stays here" names the plant's own suppliers; this one was typed by the check itself.
+  { rule: 'builder: ITAC', around: /Suppliers: Utility \(the ITAC record does not name it\)/, why: "the supplier's name as the check types it (lib/browser.mjs, VENDOR)" },
   { rule: 'builder: project', around: /Project Gigaton|its projects as tonnes|Projects, avoided a year|no reduction project is approved/, why: "a retailer programme's own name and its own word for a reduction" },
   // Not allowed, on purpose: Reports' "add one under Plan, Projects" names a screen parked at R6.1.
 ]
