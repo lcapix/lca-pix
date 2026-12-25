@@ -119,7 +119,7 @@ export default function LibraryPage() {
     {made.length ? <optgroup label="Products and made parts">{made.map((i: any) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup> : null}
   </>)
   const mass = (i: any) => [i.densityKgPerL ? `${i.densityKgPerL} kg/L (${i.densitySource?.label ?? i.densitySource ?? 'source not stated'})` : '', i.weightKg ? `${i.weightKg} kg a piece (${i.weightSource?.label ?? i.weightSource ?? 'source not stated'})` : ''].filter(Boolean).join('; ')
-  const weighIt = (i: any) => mass(i) || (i.category === 'labour' || i.category === 'charge' || i.category === 'energy' ? '' : <button type="button" className="ds-link" aria-label={`Weigh ${i.name} from a 3D file`} onClick={() => { setShapeItem(i.id); document.getElementById('weight-from-3d')?.scrollIntoView({ block: 'start' }) }}>Weigh it from a 3D file</button>)
+  const weighIt = (i: any) => mass(i) || (i.category !== 'part' && i.category !== 'packaging' ? '' : <button type="button" className="ds-link" aria-label={`Weigh ${i.name} from a 3D file`} onClick={() => { setShapeItem(i.id); document.getElementById('weight-from-3d')?.scrollIntoView({ block: 'start' }) }}>Weigh it from a 3D file</button>)
   const epds = (files.data?.files ?? []).filter((f: any) => f.kind === 'epd' || f.kind === 'supplier_pcf')
   const figures = Object.keys(epdFile?.result?.read?.values ?? {}).filter((k) => k.startsWith('gwp_'))
   // R1: where the figure holds, as the document says it (an EPD's labelled region, a PACT footprint's geography).

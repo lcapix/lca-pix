@@ -12,10 +12,10 @@ import { shellVolume, type Face, type Walk } from './solid'
 export { isStep, ShapeRefusal } from './part21'
 export { CHECK_WITHIN } from './solid'
 
-/** The length units a person can say when the file has none, in millimetres. */
+/** The length units a person can say when the file has none, in millimeters. */
 export const SAID_UNITS = { mm: 1, cm: 10, m: 1000, inch: 25.4 } as const
 export type SaidUnit = keyof typeof SAID_UNITS
-const UNIT_WORDS: [number, string][] = [[1, 'millimetres'], [10, 'centimetres'], [1000, 'metres'], [25.4, 'inches'], [304.8, 'feet'], [0.001, 'micrometres']]
+const UNIT_WORDS: [number, string][] = [[1, 'millimeters'], [10, 'centimeters'], [1000, 'meters'], [25.4, 'inches'], [304.8, 'feet'], [0.001, 'micrometers']]
 export const unitWord = (mm: number): string => UNIT_WORDS.find(([k]) => Math.abs(k - mm) <= 1e-6 * k)?.[1] ?? `units of ${Number(mm.toPrecision(7))} mm`
 
 export interface Body {
@@ -23,7 +23,7 @@ export interface Body {
   name: string | null
   /** How many times it is placed. */
   copies: number
-  /** One copy, in cubic millimetres. */
+  /** One copy, in cubic millimeters. */
   volumeMm3: number
   /** The most either check was off, as a share of the volume. */
   checked: number
@@ -33,7 +33,7 @@ export interface Shape {
   /** Every body as placed, repeats included. */
   count: number
   volumeMm3: number
-  /** The file's length unit in millimetres and in words, and who said it. */
+  /** The file's length unit in millimeters and in words, and who said it. */
   unitMm: number
   unit: string
   unitSaidBy: 'file' | 'person'
@@ -286,7 +286,7 @@ class Reader {
 
   // ── Units ──
 
-  /** The representation's length unit in millimetres; its angle unit is kept for cones and arcs. */
+  /** The representation's length unit in millimeters; its angle unit is kept for cones and arcs. */
   private unitOf(rep: number | undefined): number {
     let mm: number | null = null
     this.angle = 1
@@ -307,7 +307,7 @@ class Reader {
     return mm
   }
 
-  /** A unit as a number of its base: metres, or radians. */
+  /** A unit as a number of its base: meters, or radians. */
   private size(rec: Rec, si: string, depth: number): number {
     if (depth > 6) throw new ShapeRefusal('This STEP file is damaged: a unit in it is defined by itself.')
     const s = part(rec, 'SI_UNIT')

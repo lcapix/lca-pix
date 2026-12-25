@@ -34,7 +34,7 @@ export const grams = (b: Weighed, density: string): Decimal => cm3(b.volumeMm3).
 
 /** A volume or a weight as the screen and the source line say it: two places of a gram, three of a cm3, more when it is tiny. */
 export const saidCm3 = (v: Decimal): string => (v.gte('0.1') ? v.toDecimalPlaces(3) : v.toSignificantDigits(3)).toNumber().toLocaleString('en-US', { maximumFractionDigits: 9 })
-export const saidGrams = (g: Decimal): string => (g.gte('0.1') ? g.toDecimalPlaces(2) : g.toSignificantDigits(3)).toNumber().toLocaleString('en-US', { maximumFractionDigits: 9 })
+export const saidGrams = (g: Decimal): string => (g.gte('0.1') ? g.toDecimalPlaces(2).toNumber().toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : g.toSignificantDigits(3).toNumber().toLocaleString('en-US', { maximumFractionDigits: 9 }))
 /** A weight in kg, to the millionth the app keeps. */
 export const kilograms = (g: Decimal): string => g.div(1000).toDecimalPlaces(6).toFixed()
 

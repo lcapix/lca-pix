@@ -32,8 +32,8 @@ describe('volumes worked on paper', () => {
 
   it('reads the unit the file is written in', () => {
     expect(volume(readShape(file('drilled-block-inch'))).unit).toBe('inches')
-    expect(volume(readShape(file('drilled-block-metre'))).unit).toBe('metres')
-    expect(volume(readShape(file('drilled-block-mm'))).unit).toBe('millimetres')
+    expect(volume(readShape(file('drilled-block-metre'))).unit).toBe('meters')
+    expect(volume(readShape(file('drilled-block-mm'))).unit).toBe('millimeters')
     expect(volume(readShape(file('drilled-block-mm'))).unitSaidBy).toBe('file')
   })
 

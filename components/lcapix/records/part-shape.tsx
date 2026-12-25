@@ -13,10 +13,12 @@ import { planDrop, type Room } from '@/lib/uploads/limits'
 import { against, cm3, kilograms, picked, saidCm3, saidGrams, weigh, type Pick, type Picked, type Weighed } from '@/lib/shapes/weigh'
 
 const OWN = 'own'
-const UNITS = [['mm', 'Millimetres'], ['cm', 'Centimetres'], ['m', 'Metres'], ['inch', 'Inches']] as const
+const UNITS = [['mm', 'Millimeters'], ['cm', 'Centimeters'], ['m', 'Meters'], ['inch', 'Inches']] as const
 interface Said { key: string; name: string; density: string; source: string }
 const NOTHING: Said = { key: '', name: '', density: '', source: '' }
 const pickOf = (s: Said): Pick | null => (!s.key ? null : s.key === OWN ? { name: s.name, density: s.density, source: s.source } : { material: s.key })
+/** One column that a wide table inside cannot push past the screen's edge. */
+const stack = (gap: number) => ({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap }) as const
 const small = { fontSize: 13, margin: 0 } as const
 const quiet = { fontSize: 12, color: 'var(--ds-text-2)', margin: 0 } as const
 const aluminum = MATERIALS.filter((m) => m.group === 'Aluminum').map((m) => Number(m.density))
@@ -24,8 +26,8 @@ const aluminum = MATERIALS.filter((m) => m.group === 'Aluminum').map((m) => Numb
 function Material({ label, said, onChange }: { label: string; said: Said; onChange: (s: Said) => void }) {
   const own = said.key === OWN, p = pickOf(said), m = p && !('name' in p && !(p.name && p.density && p.source)) ? picked(p) : null
   return (
-    <div style={{ display: 'grid', gap: 8, minWidth: 0 }}>
-      <label style={{ display: 'grid', gap: 4, fontSize: 13, color: 'var(--ds-text-2)' }}>
+    <div style={stack(8)}>
+      <label style={{ ...stack(4), fontSize: 13, color: 'var(--ds-text-2)' }}>
         {label}
         <select className="ds-input" style={{ width: '100%', minWidth: 0 }} value={said.key} onChange={(e) => onChange({ ...said, key: e.target.value })}>
           <option value="">Choose the material</option>
@@ -45,8 +47,8 @@ function Material({ label, said, onChange }: { label: string; said: Said; onChan
   )
 }
 
-/** `item`: the item already said, on the Library. */
-export function PartShape({ id, item = '', onSaved }: { id: string; item?: string; onSaved: () => void }) {
+/** `item`: the item already said, on the Library. `headed`: what the file's reading says is on the screen above (Records). */
+export function PartShape({ id, item = '', headed, onSaved }: { id: string; item?: string; headed?: boolean; onSaved: () => void }) {
   const { data, error, setError, reload } = useWs<any>(`/library/shape/${id}`)
   const [unit, setUnit] = useState('')
   const [itemId, setItemId] = useState(item)
@@ -66,15 +68,15 @@ export function PartShape({ id, item = '', onSaved }: { id: string; item?: strin
     try { await ws.post(`/files/${id}/answers`, { answers: { length_unit: unit } }); setError(null); reload(); onSaved() } catch (e: any) { setError(e.message) } finally { setBusy(false) }
   }
   if (data.needsUnit) return (
-    <div data-testid="part-shape" style={{ display: 'grid', gap: 12 }}>
-      <p style={small}>The file does not say what unit it is drawn in, and its volume depends on it.</p>
+    <div data-testid="part-shape" style={stack(12)}>
+      <p style={small}>{headed ? '' : 'The file does not say what unit it is drawn in. '}Its volume depends on the unit, and so does the weight.</p>
       <ChooseBox label="What unit is this part drawn in?" value={unit} onChange={setUnit} options={UNITS} none="Choose the unit" />
       <Problem error={error} onClose={() => setError(null)} />
       <div><Button variant="primary" busy={busy} disabled={!unit} disabledReason={unit ? undefined : 'Choose the unit first'} onClick={saveUnit}>Read it in this unit</Button></div>
     </div>
   )
   const bodies: Weighed[] = data.bodies
-  if (!bodies.length) return <p style={small} data-testid="part-shape">{data.message}</p>
+  if (!bodies.length) return headed ? null : <p style={small} data-testid="part-shape">{data.message}</p>
 
   const said = bodies.map((_, i) => (one === 'one' ? all : each[i] ?? NOTHING))
   const made = said.map((s) => picked(pickOf(s)))
@@ -100,10 +102,10 @@ export function PartShape({ id, item = '', onSaved }: { id: string; item?: strin
   const groups = ['Library', 'Bought items in products', 'Products and made parts'].map((g) => [g, data.items.filter((x: any) => x.group === g)] as const).filter(([, list]) => list.length)
 
   return (
-    <div data-testid="part-shape" style={{ display: 'grid', gap: 14 }}>
+    <div data-testid="part-shape" style={{ ...stack(14), maxWidth: 720 }}>
       {data.simulated && <p className="sg-note" style={small}>This file says it is simulated, not a real part. A weight from it is kept as simulated.</p>}
       {done && <p role="status" style={{ ...small, fontWeight: 600 }}>{done} <Link className="ds-link" href="/w/library">See it on the Library</Link></p>}
-      <label style={{ display: 'grid', gap: 4, fontSize: 13, color: 'var(--ds-text-2)' }}>
+      <label style={{ ...stack(4), fontSize: 13, color: 'var(--ds-text-2)' }}>
         Which item is this?
         <select className="ds-input" style={{ width: '100%', minWidth: 0 }} value={itemId} onChange={(e) => { setItemId(e.target.value); setReplace(false); setDone(null) }}>
           <option value="">Choose the item</option>
@@ -121,13 +123,13 @@ export function PartShape({ id, item = '', onSaved }: { id: string; item?: strin
       </Why>
 
       {sum && (
-        <div data-testid="part-shape-sum" style={{ display: 'grid', gap: 6, borderTop: '1px solid var(--ds-border-subtle)', paddingTop: 12 }}>
+        <div data-testid="part-shape-sum" style={{ ...stack(6), borderTop: '1px solid var(--ds-border-subtle)', paddingTop: 12 }}>
           {lines.map(({ m, v }, i) => <p key={i} style={small}>{saidCm3(v)} cm³ x {m.density} g/cm³ ({m.name}) = <span className="ds-num">{saidGrams(v.times(m.density))} g</span></p>)}
           <p style={{ margin: 0, fontWeight: 600 }}>One piece weighs <span className="ds-num" data-testid="part-shape-grams">{saidGrams(sum.grams)} g</span></p>
         </div>
       )}
       {it?.weightKg != null && (
-        <div data-testid="part-shape-was" className="ds-callout" style={{ display: 'grid', gap: 8 }}>
+        <div data-testid="part-shape-was" className="ds-callout" style={stack(8)}>
           <span>{it.name} already weighs <span className="ds-num">{it.weightKg} kg</span> ({it.weightSource ?? 'source not stated'}).{kg ? ` This file makes it ${kg} kg, ${against(kg, it.weightKg)}.` : ''}</span>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked={replace} onKeyDown={noEnter} onChange={(e) => setReplace(e.target.checked)} /> Replace the weight there with this one</label>
         </div>
@@ -136,7 +138,7 @@ export function PartShape({ id, item = '', onSaved }: { id: string; item?: strin
       <div><Button variant="primary" busy={busy} disabled={!!missing} disabledReason={missing ?? undefined} onClick={save}>Save this weight</Button></div>
 
       <Why id="part-shape-how" label="How the volume was worked out">
-        <div style={{ display: 'grid', gap: 8 }}>
+        <div style={stack(8)}>
           <p style={small}>From the shape itself, face by face, drawn in {data.unit}. {pieces > 1 ? `${pieces.toLocaleString('en-US')} bodies are placed, and each is counted.` : ''} What the drawing leaves out is not in it: a coating, a thread drawn as a plain hole, a hollow inside a bought part.</p>
           <Table tight head={['Body', 'How many', 'Volume of one', 'Weight of all']} rows={bodies.map((b, i) => [b.name || `Body ${i + 1}`, b.copies.toLocaleString('en-US'), `${saidCm3(cm3(b.volumeMm3))} cm³`, sum ? `${saidGrams(sum.rows[i])} g` : 'say what it is made of'])} />
         </div>
@@ -172,7 +174,7 @@ export function ShapeCard({ files, room, item, onSaved }: { files: any[]; room?:
     } catch (e: any) { setError(e.message) } finally { setBusy(false) }
   }
   return (
-    <section id="weight-from-3d" className="ds-card ds-card-pad ds-formcard" style={{ display: 'grid', gap: 12, scrollMarginTop: 160 }} data-testid="shape-card">
+    <section id="weight-from-3d" className="ds-card ds-card-pad ds-formcard" style={{ ...stack(12), scrollMarginTop: 160 }} data-testid="shape-card">
       <strong style={{ fontSize: 13 }}>Weight from a 3D file</strong>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <label className="ds-drop" style={{ flex: '1 1 260px', minWidth: 0 }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); drop(e.dataTransfer.files) }}>
@@ -180,7 +182,7 @@ export function ShapeCard({ files, room, item, onSaved }: { files: any[]; room?:
           {busy ? 'Reading...' : 'Drop a STEP file here, or click.'}
         </label>
         {kept.length > 0 && (
-          <label style={{ flex: '1 1 260px', minWidth: 0, display: 'grid', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
+          <label style={{ flex: '1 1 260px', minWidth: 0, ...stack(4), fontSize: 12, color: 'var(--ds-text-2)' }}>
             Or one kept before
             <select className="ds-input" style={{ width: '100%', minWidth: 0 }} value={open} onChange={(e) => setOpen(e.target.value)}><option value="">Choose the file</option>{kept.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select>
           </label>

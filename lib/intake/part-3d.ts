@@ -17,7 +17,7 @@ export function readPart(buf: Buffer, said: string | undefined): { kind: Proposa
   const unit = said && said in SAID_UNITS ? (said as SaidUnit) : undefined
   const r = readShape(buf, { unit })
   if (!r.ok && r.needsUnit) {
-    read.questions.push({ code: LENGTH_UNIT, text: 'What unit is this part drawn in?', covers: [], proposed: '', reason: 'The file does not say, and its volume depends on it: a part drawn in inches and read as millimetres comes out 16,387 times too light.' })
+    read.questions.push({ code: LENGTH_UNIT, text: 'What unit is this part drawn in?', covers: [], proposed: '', reason: 'The file does not say, and its volume depends on it: a part drawn in inches and read as millimeters comes out 16,387 times too light.' })
     return { kind, read, message: 'Its shape was read, but it does not say what unit it is drawn in.' }
   }
   if (!r.ok) return { kind, read, message: `Its volume cannot be read. ${r.why} You can still type what the part weighs on the Library.` }

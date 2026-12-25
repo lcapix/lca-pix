@@ -124,7 +124,7 @@ export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: s
   if (String(f.result.kind.value) === 'part_3d') {
     const items = f.weighs ?? []
     if (items.length) return { stage: 'in the numbers', said: `what ${items.length === 1 ? items[0] : `${items.length} items`} weigh${items.length === 1 ? 's' : ''} comes from it` }
-    return state === 'nothing read' ? { stage: 'received', said: 'kept; its volume cannot be read' } : { stage: 'ready', said: 'say which item it is and what it is made of' }
+    return state === 'nothing read' ? { stage: 'received', said: 'kept; no weight can come from it' } : { stage: 'ready', said: 'say which item it is and what it is made of' }
   }
   if (state === 'nothing read') return { stage: 'received', said: `kept; nothing read from it${f.result.kind.value === 'unknown' ? ' (no rule recognised it)' : ''}` }
   const kind = String(f.result.kind.value)

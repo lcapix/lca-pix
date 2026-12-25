@@ -38,7 +38,7 @@ describe('a weight from a 3D file, on the database (T8)', () => {
     blockFile = r.file.id
     // 60 x 40 x 10 mm less a hole 12 across: 24,000 - 360 pi = 22,869.027 mm3 (paper.tsv).
     expect([r.file.kind, r.file.stage, r.file.stageSaid]).toEqual(['part_3d', 'ready', 'say which item it is and what it is made of'])
-    expect(r.result.message).toBe('One body, 22.869 cm³ in all, drawn in millimetres.')
+    expect(r.result.message).toBe('One body, 22.869 cm³ in all, drawn in millimeters.')
     const s = ok(await call(co, 'GET', `/library/shape/${blockFile}`))
     expect(Number(s.bodies[0].volumeMm3)).toBeCloseTo(24000 - 360 * Math.PI, 2)
     expect(s.simulated).toBe(true)

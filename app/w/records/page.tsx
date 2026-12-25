@@ -143,7 +143,7 @@ export default function RecordsPage() {
               <FileName key="n" name={f.name} under={[
                 kindWords(f.kind),
                 // A workbook is read as its tabs (their rows below): its own count of values says nothing.
-                f.kind === 'workbook' ? null : f.kind === 'part_3d' ? (f.lines ? `${f.lines} ${f.lines === 1 ? 'body' : 'bodies'}` : 'no volume read') : f.lines ? `${Number(f.lines).toLocaleString('en-US')} line${f.lines === 1 ? '' : 's'}` : f.values ? `${Number(f.values).toLocaleString('en-US')} value${f.values === 1 ? '' : 's'}` : f.kind === 'workbook' ? 'read as its tabs, below' : 'nothing read',
+                f.kind === 'workbook' || f.kind === 'part_3d' ? null : f.lines ? `${Number(f.lines).toLocaleString('en-US')} line${f.lines === 1 ? '' : 's'}` : f.values ? `${Number(f.values).toLocaleString('en-US')} value${f.values === 1 ? '' : 's'}` : f.kind === 'workbook' ? 'read as its tabs, below' : 'nothing read',
                 f.kind === 'part_3d' ? `weighs ${f.usedBy.join(', ') || 'nothing yet'}` : `used by ${usedWords(f.usedBy) || (f.stage === 'in the numbers' && f.books ? 'Site' : 'nothing yet')}`,
               ].filter(Boolean).join(' · ')} />,
               <Stage key="s" stage={f.stage ?? f.state} said={f.stageSaid} />,
@@ -289,7 +289,7 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
       {!r.asked.length && r.kind?.value === 'waste_manifest' && <PostManifest id={id} sites={shell.data?.sites ?? []} posted={!!data.file.books && (data.file.books.status === 'approved' || data.file.books.postedId != null)} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
       {!r.asked.length && r.kind?.value === 'activity_log' && <PostActivity id={id} r={r} posted={!!data.file.books && data.file.books.postedId != null} sites={shell.data?.sites ?? []} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
       {data.file.books?.waiting ? <WhichItem documentId={Number(String(id).replace(/^d/, ''))} onDone={() => { reload(); onDone() }} /> : null}
-      {part && <div style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}><PartShape id={id} onSaved={() => { reload(); onDone() }} /></div>}
+      {part && (r.asked.length > 0 || r.read.values?.part_3d) && <div style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}><PartShape headed id={id} onSaved={() => { reload(); onDone() }} /></div>}
       {!r.asked.length && !log && !part && <ReadingTable r={r} />}
       {!r.asked.length && log && <details style={{ marginTop: 8 }}><summary style={{ fontSize: 13, cursor: 'pointer' }}>The bills as read, row by row</summary><ReadingTable r={r} /></details>}
       </div>
