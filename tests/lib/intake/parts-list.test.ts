@@ -106,8 +106,39 @@ describe('a parts list with its prices in plain numbers', () => {
     expect(see(table('Item No.,Part Number,Description,Qty', '1,AB-100,Bolt,4', '2,AB-200,Nut,4', '3,AB-300,Washer,8')).roles).toEqual({ 'Part Number': 'part_number', Qty: 'quantity', Description: 'description' })
   })
   it('levels and a second quantity are said, never guessed at', () => {
-    const { words } = see(table('Level,Part Number,Description,Qty,Total Qty', '1,AB-100,Frame,1,1', '2,AB-200,Tube,4,4', '2,AB-300,Weld,8,8'))
+    const { words } = see(table('Level,Part Number,Description,Qty,Total Qty', '1,AB-100,Frame,1,1', '2,AB-200,Tube,4,4', '2,AB-300,Weld,8,8', '1,AB-400,Door,1,1'))
     expect(words.sure).toMatch(/"Total Qty" also looks like a quantity: check that "Qty" is how many go into one\. "Level" shows parts inside other parts\./)
+  })
+  it('parts inside other parts are said again on the reading, for a list whose columns are already confirmed', async () => {
+    const r = await read(table('Level,Part Number,Description,Qty', '1,AB-100,Frame,1', '2,AB-200,Tube,4', '1,AB-400,Door,1'))
+    expect(r.read.flags.map((f) => f.text)).toEqual(['"Level" shows parts inside other parts. Every line is read as a part of the product itself, so a made part and its own parts are both counted'])
+  })
+  it('a first row alone at the top level is the product itself, not one of its parts', async () => {
+    const own = table('Level,Part Number,Description,Qty,Unit Price', '0,AB-100,Gate,1,', '1,AB-200,Tube,4,2.00', '1,AB-300,Hinge,2,1.50')
+    expect(see(own).words.sure).toMatch(/Row 2 is the whole product, so it is not counted as a part of itself\./)
+    expect(see(own).words.sure).not.toMatch(/parts inside other parts/)
+    // 4 x 2.00 + 2 x 1.50 = 11
+    const r = await read(own)
+    expect([r.read.lines.map((l) => l.fields.description), r.read.totals]).toEqual([['Tube', 'Hinge'], { units: 6, amount: 11 }])
+  })
+  it("a list from a company's own system: a parent's name is the group a line goes into, never the line's own name", async () => {
+    const own = table('level,component_reference,component_name,component_quantity,parent_bom_reference,parent_bom_name', '0,M00100,Control box,1.00,,',
+      '1,M00218,Base,1.00,M00100,Control box', '1,M00219,Cover,1.00,M00100,Control box', '1,M00367,Wired fan,2.00,M00100,Control box', '2,M00400,Fan,2.00,M00367,Wired fan', '2,M00401,Crimp,4.00,M00367,Wired fan')
+    const { kind, roles } = see(own)
+    expect([kind.value, roles]).toEqual(['bom', { component_reference: 'part_number', component_name: 'name', component_quantity: 'quantity', parent_bom_name: 'group' }])
+    const r = await read(own)
+    expect(r.read.lines.map((l) => [l.fields.name, l.fields.quantity, l.fields.group])).toEqual([['Base', 1, ''], ['Cover', 1, ''], ['Wired fan', 2, ''], ['Fan', 2, 'Wired fan'], ['Crimp', 4, 'Wired fan']])
+    // The fan's own parts are still counted beside it, and the reading says so.
+    expect(r.read.flags.map((f) => f.code)).toEqual(['levels'])
+    const m = partsListModel(r, {}, { id: 'box', name: 'Box' })
+    expect(evaluate(m, 'box', { asOf: '2026-12-25' }).operations[0].inputs.map((i) => [i.label, i.quantity])).toEqual([['Base', '1'], ['Cover', '1'], ['Wired fan', '2'], ['Wired fan assembly', '1']])
+  })
+  it('a parent given by number only is still the group, and notes on assembling are not one', () => {
+    expect(see(table('Part number,Description,Qty,Parent part number', '1002,Tube,2,1000', '1003,Rod,2,1000', '1004,Lens,1,1001', '1005,Plate,1,1001')).roles).toEqual({ 'Part number': 'part_number', Description: 'description', Qty: 'quantity', 'Parent part number': 'group' })
+    expect(Object.values(see(table('Part name,Qty,Assembly notes', 'Tube,2,weld first', 'Rod,2,by hand', 'Lens,1,glue', 'Plate,1,last')).roles)).not.toContain('group')
+  })
+  it('"Assembly name" beside the part\'s own name is the group, however many assemblies there are', () => {
+    expect(see(table('Assembly name,Part name,Qty', 'Left arm,Tube,2', 'Right arm,Rod,2', 'Head,Lens,1', 'Base,Plate,1')).roles).toEqual({ 'Assembly name': 'group', 'Part name': 'name', Qty: 'quantity' })
   })
 })
 
@@ -164,5 +195,48 @@ describe("a board's list as drawing tools write it", () => {
   })
   it('"Designation" names the part', () => {
     expect(see(table('Id;Designator;Footprint;Quantity;Designation', '1;C1,C2;C_0402;2;100nF', '2;R1;R_0402;1;10k', '3;U1;QFN-32;1;RP2040')).roles.Designation).toBe('name')
+  })
+})
+
+describe('a list whose cells are not all filled in still makes its product', () => {
+  const made = async (...rows: string[]) => {
+    const r = await read(table(...rows))
+    const m = partsListModel(r, { pack: 'pieces' }, { id: 'board', name: 'Board' })
+    return { r, m, out: evaluate(m, 'board', { asOf: '2026-12-25' }), names: Object.values(m.items).filter((i) => i.category === 'part').map((i) => i.name) }
+  }
+  it('a part with no description goes by its number, then its marks, then its maker\'s number', async () => {
+    const { names, out, r } = await made('Qty,Value,Part No,Designators,Mfr Part No,Description,Unit Price',
+      '2,,,"C1, C2",GRM155,,0.10', '4,,BR-7,D1,1N4148,,0.05', '1,,-,,LM317T,~,0.60', '3,10k,n/a,,,Resistor,0.02')
+    expect(names).toEqual(['C1, C2', 'BR-7', 'LM317T', 'Resistor'])
+    // By hand: 2 x 0.10 + 4 x 0.05 + 1 x 0.60 + 3 x 0.02 = 1.06
+    expect([out.cost, r.asked]).toEqual(['1.06', []])
+  })
+  it('two parts of one name and no number are told apart by their marks, or by their rows', async () => {
+    const marked = await made('Qty,Value,Package,Designators', '2,2u2,0402,"C6, C8"', '1,2u2,0603,C5', '6,100n,0402,"C1, C2, C3, C4, C9, C10"', '1,100n,0603,C11', '1,LED,0603,D1')
+    expect(marked.names).toEqual(['2u2 (C6, C8)', '2u2 (C5)', '100n (C1, C2, C3 and 3 more)', '100n (C11)', 'LED'])
+    expect((await made('Qty,Component,Size', '4,Screw,M3', '2,Screw,M4', '1,Plate,A')).names).toEqual(['Screw (row 2)', 'Screw (row 3)', 'Plate'])
+  })
+  it('"generic" or "n/a" as a part number does not make two parts one', async () => {
+    const { names, out } = await made('Part No,Description,Qty,Unit Price', 'generic,Resistor,2,0.10', 'generic,Fuse,1,0.50', 'N/A,Lead,1,0.30', 'X-1,Case,1,1.00')
+    expect([names, out.cost]).toEqual([['Resistor', 'Fuse', 'Lead', 'Case'], '2'])
+  })
+  it('numbers that differ only in capitals are one part, and one that is the product\'s own name is still a part', async () => {
+    const { m, out } = await made('Part No,Description,Qty,Unit Price', 'ab-1,Bolt,4,0.10', 'AB-1,Bolt,2,0.10', 'board,Bare board,1,0.40')
+    expect([Object.keys(m.items), out.cost]).toEqual([['ab-1', 'a.csv row 4', 'board'], '1'])
+  })
+  it('two groups whose names have no letters in common use stay two', async () => {
+    const { m, out } = await made('Part No,Description,Qty,Group,Unit Price', 'A-1,Bolt,4,部品,0.10', 'A-2,Nut,2,電気,0.05', 'A-3,Pin,1,電気,0.05')
+    // 4 x 0.10 + 2 x 0.05 + 1 x 0.05
+    expect([Object.values(m.items).filter((i) => i.category === 'made').map((i) => i.name), out.cost]).toEqual([['部品 assembly', '電気 assembly', 'Board'], '0.55'])
+  })
+  it('a line that cannot be counted is left out and named, and a number with its word is read', async () => {
+    const { r, out } = await made('Part No,Description,Qty,Unit Price', ...Array.from({ length: 17 }, (_, i) => `P-${i + 1},Pin,1,0.01`), 'B-1,Bolt,2x,0.10', 'B-2,Glue,AR,3.00', 'B-3,Return,-1,0.10', 'B-4,Credit,1,-0.50', 'B-5,Tape,,0.20', 'B-6,Cap,1,0.01')
+    expect(r.read.flags.map((f) => f.text)).toEqual([
+      'a quantity below 0, so the line is left out, on row 21',
+      'no number of parts, so the line is left out, on row 20 ("AR"), row 23',
+      'a price below 0, so the price is not known, on row 22',
+    ])
+    // 17 x 0.01 + 2 x 0.10 + 0.01, the credit's line kept with no price
+    expect([r.read.lines.length, out.cost]).toEqual([20, '0.38'])
   })
 })

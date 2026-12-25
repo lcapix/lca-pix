@@ -9,6 +9,7 @@ import Decimal from 'decimal.js'
 import type { Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
 import type { IntakeResult } from './index'
 import { isPiece } from '@/lib/model/engine'
+import { fewMarks, partName, sameName, told } from './parts-list'
 
 /** A row's source, with a link that opens its file on Records and names the row (doc 17 P1: an amount read from a
  *  file opens that file). The ref is "<file> › <sheet> row <n>", "<file> row <n>" or "<file>: <what>", and may end
@@ -45,23 +46,45 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     if (!groups.has(g)) groups.set(g, [])
     groups.get(g)!.push(l)
   }
+  // Codes are kept without telling capitals apart: "ab-1" and "AB-1" are one part. A code that is the product's own, or
+  // too long to be a code, says nothing of which part it is, so the line goes by its row.
+  const ids = new Map<string, string>()
+  const idOf = (code: string): string => {
+    const k = code.toLowerCase()
+    if (!code || code.length > 100 || k === product.id.toLowerCase()) return ''
+    if (!ids.has(k)) ids.set(k, code)
+    return ids.get(k)!
+  }
+  const twins = new Set(sameName(r.read.lines))
+  for (const l of r.read.lines) idOf(told(l.fields.part_number))
+  /** A group's own id: two groups whose names come down to the same letters (or to none, as 部品 does) stay two. */
+  const groupId = (g: string): string => {
+    const base = `asm-${slug(g) || 'group'}`.slice(0, 100)
+    let id = base
+    for (let n = 2; ids.has(id) || id === product.id; n++) id = `${base}-${n}`
+    ids.set(id, id)
+    return id
+  }
   const inputOf = (l: (typeof r.read.lines)[number], perGroup: Decimal): Input => {
-    const id = String(l.fields.part_number ?? l.ref)
+    // A row that says nothing of the part in one cell says it in another (partName); only a row with no word at all, which
+    // Records asks about first, is called by its row.
+    const code = told(l.fields.part_number), id = idOf(code) || l.ref.slice(-100)
+    const alone = partName(l.fields) || l.ref, called = twins.has(l) ? `${alone} (${fewMarks(l.fields.reference_designators) || l.ref.match(/row \d+$/)?.[0]})` : alone
     const size = l.fields.pack_size ? String(l.fields.pack_size) : null
     const byPack = !!size && answers.pack === 'packs'
     // T3: the line's own unit, when it is not pieces (0.8 m of cable): its price is then per one of that unit.
     const unit = l.fields.quantity_unit ? String(l.fields.quantity_unit) : 'piece'
     if (!items[id]) {
       items[id] = {
-        id, name: String(l.fields.description ?? l.fields.name ?? id), category: 'part',
-        ...(l.fields.part_number ? { code: String(l.fields.part_number) } : {}),
+        id, name: called, category: 'part',
+        ...(code ? { code } : {}),
         perPurchase: size ?? '1',
         prices: l.fields.unit_price !== undefined ? [{ value: String(l.fields.unit_price), perUnit: size ? 'pack' : unit, source: rec(`${l.ref}, price per purchase unit`) }] : [],
         factors: [],
       }
     }
     return {
-      id: `in-${l.ref}`, itemId: id, label: String(l.fields.name ?? l.fields.description ?? id), kind: 'component',
+      id: `in-${l.ref.slice(-180)}`, itemId: id, label: twins.has(l) ? called : told(l.fields.name) || called, kind: 'component',
       quantity: perGroup.toFixed(), unit: size ? (byPack ? 'pack' : 'piece') : unit, source: rec(l.ref),
     }
   }
@@ -75,7 +98,7 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     const counts = new Map<number, number>()
     for (const l of lines) counts.set(Number(l.fields.multiplier), (counts.get(Number(l.fields.multiplier)) ?? 0) + 1)
     const mult = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0]
-    const id = `asm-${slug(g)}`
+    const id = groupId(g)
     items[id] = { id, name: `${g} assembly`, category: 'made', perPurchase: '1', prices: [], factors: [] }
     recipes[`${id}-v1`] = {
       id: `${id}-v1`, itemId: id, version: r.file, baseQuantity: '1', unallocated: [],

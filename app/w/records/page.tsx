@@ -274,7 +274,7 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
               ) : (
                 <Field value={answers[q.code] ?? ''} onChange={(v) => setAnswers({ ...answers, [q.code]: v })} width={360} placeholder={q.proposed} />
               )}
-              <Button size="small" onClick={() => setAnswers({ ...answers, [q.code]: q.proposed })}>Use the proposal</Button>
+              {q.proposed ? <Button size="small" onClick={() => setAnswers({ ...answers, [q.code]: q.proposed })}>Use the proposal</Button> : null}
             </div>
           )}
         </div>

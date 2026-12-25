@@ -13,6 +13,7 @@ import { applyChanges, checkModel, currentFirst, evaluate, explode, factorOf, in
 import type { Change, DatedValue, FactorValue, Input, InputResult, Item, Model, Operation, ProductResult, Recipe, Source } from '@/lib/model/types'
 import { IMPACT_CODES, type ImpactCode } from '@/lib/model/impacts'
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
+import { PART_NAME } from '@/lib/intake/read'
 import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
 import { fileById, statedResult, WorkspaceError } from './files'
 import type { ItacRecord } from './itac'
@@ -208,6 +209,8 @@ export function productFromPartsList(ws: Workspace, opts: { listFileId: string; 
   const packAsked = list.asked.some((q) => q.code === 'pack')
   const pack = listFile.answers.pack ?? (packAsked ? undefined : 'packs')
   if (!pack) throw new WorkspaceError(`${listFile.name} asks whether its quantities count packs or pieces: answer that first`)
+  const unnamed = list.asked.filter((q) => q.code.startsWith(PART_NAME)).map((q) => /row (\d+)$/.exec(q.covers[0])?.[1] ?? q.covers[0])
+  if (unnamed.length) throw new WorkspaceError(`${listFile.name} does not say what the part is on row${unnamed.length > 1 ? 's' : ''} ${unnamed.join(', ')}. Open it on Records and say what each one is called, then make the product`)
   const id = uniqueId(ws, opts.name)
   let model = partsListModel(list, { pack }, { id, name: opts.name })
   const files = [opts.listFileId]

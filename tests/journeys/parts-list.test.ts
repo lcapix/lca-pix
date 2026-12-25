@@ -57,4 +57,30 @@ describe('an ordinary parts list on Records', () => {
     const out = ok(await confirm(id, 'unknown', {}))
     expect([out.result.kind.value, out.result.read.lines.length, out.file.stage]).toEqual(['unknown', 0, 'received'])
   })
+
+  it('a row with no name goes by what else it says, and a row that says nothing is asked about before a product is made', async () => {
+    const head = 'Qty,Value,Part No,Designators,Mfr Part No,Description,Unit Price'
+    const id = await drop('board.csv', head, '2,,,"C1, C2",,,0.10', '4,,BR-7,"D1, D2, D3, D4",,,0.05', '1,,-,-,LM317T,,0.60', '3,10k,n/a,,,Resistor,0.02', '5,,,,,,0.30', '15,,,,,,')
+    const { reading } = await open(id)
+    const read = ok(await confirm(id, reading.kind, reading.roles)).result
+    expect(read.asked.map((q: any) => [q.text, q.proposed])).toEqual([
+      ['Row 6 has a quantity of 5 and does not say what the part is. What is it called?', ''],
+      ['Row 7 has a quantity of 15 and does not say what the part is. What is it called?', 'not a part'],
+    ])
+    const make = (name: string) => call(co, 'POST', '/products', { from: 'parts-list', name, listFileId: id })
+    const early = await make('Board')
+    expect([early.status, early.json.error]).toEqual([400, 'board.csv does not say what the part is on rows 6, 7. Open it on Records and say what each one is called, then make the product'])
+    const say = (answers: Record<string, string>) => call(co, 'POST', `/files/${id}/answers`, { answers }).then(ok)
+    // A blank is no answer: the row is still asked about.
+    expect((await say({ [read.asked[0].code]: ' ' })).result.asked.length).toBe(2)
+    const after = (await say({ [read.asked[0].code]: 'Spacer', [read.asked[1].code]: 'Not a part.' })).result
+    expect([after.asked, after.read.lines.length, after.read.totals.units]).toEqual([[], 5, 15])
+    const page = ok(await call(co, 'GET', `/products/${ok(await make('Board')).products[0].id}`)).answer.saved
+    expect(page.operations[0].inputs.map((i: any) => [i.label, i.quantity])).toEqual([['C1, C2', '2'], ['BR-7', '4'], ['LM317T', '1'], ['10k', '3'], ['Spacer', '5']])
+    // By hand: 2 x 0.10 + 4 x 0.05 + 1 x 0.60 + 3 x 0.02 + 5 x 0.30 = 0.20 + 0.20 + 0.60 + 0.06 + 1.50
+    expect(page.cost).toBe('2.56')
+    // The next board of the same columns has its own part on row 6, so it is asked again.
+    const next = await open(await drop('board-2.csv', head, '1,,,R1,,,0.01', '1,,,R2,,,0.01', '1,,,R3,,,0.01', '1,,,R4,,,0.01', '2,,,,,,0.20'))
+    expect(next.result.asked.map((q: any) => q.text)).toEqual(['Row 6 has a quantity of 2 and does not say what the part is. What is it called?'])
+  })
 })

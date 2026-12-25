@@ -42,7 +42,9 @@ export interface ColumnProfile {
 
 export const toNumber = (v: string | undefined): number | null => {
   if (v == null) return null
-  const t = v.trim().replace(/^\$\s?/, '').replace(/,/g, '')
+  // "0,8" and "12,50" are a decimal comma, as much of Europe writes it: never 8 and 1250. A comma before three digits
+  // groups thousands.
+  const u = v.trim().replace(/^\$\s?/, ''), t = /^-?(\d+,\d{1,2}|0,\d+)$/.test(u) ? u.replace(',', '.') : u.replace(/,/g, '')
   if (!t || !/^-?\d*\.?\d+$/.test(t)) return null
   return Number(t)
 }
@@ -56,11 +58,26 @@ const isoDate = (serial: number): string => {
 }
 const isDateCell = (cell: XLSX.CellObject | undefined) => cell?.t === 'n' && typeof cell.v === 'number' && !!cell.z && XLSX.SSF.is_date(cell.z as string)
 
+/** A spreadsheet file by its first bytes, whatever its name ends in: .xlsx (a zip), or the older .xls. */
+const isBook = (buf: Buffer) => {
+  if (buf[0] === 0x50 && buf[1] === 0x4b) return true
+  if (buf.length < 8 || buf.readUInt32BE(0) !== 0xd0cf11e0) return false
+  try { return XLSX.read(buf, { type: 'buffer', bookSheets: true }).SheetNames.length > 0 } catch { return false }
+}
+/** A text file's words: UTF-8, else UTF-16 when its first two bytes say so (Excel's "Unicode Text"), else Windows-1252 (an
+ *  older program's CSV, where a µ or a ° is one byte). */
+export function textOf(buf: Buffer): string {
+  const say = (label: string, fatal = false) => new TextDecoder(label, { fatal }).decode(buf)
+  if (buf[0] === 0xff && buf[1] === 0xfe) return say('utf-16le')
+  if (buf[0] === 0xfe && buf[1] === 0xff) return say('utf-16be')
+  try { return say('utf-8', true) } catch { return say('windows-1252') }
+}
+
 /** The rows of the first sheet that holds a table: every cell as the text it shows (a number by its value, a date as ISO). */
 export function readRows(buf: Buffer, name: string): { sheet: string; rows: string[][] } {
-  const isCsv = /\.(csv|tsv|txt)$/i.test(name) || !(buf[0] === 0x50 && buf[1] === 0x4b)
+  const isCsv = !isBook(buf)
   const wb = isCsv
-    ? XLSX.read(buf.toString('utf8').replace(/^﻿/, ''), { type: 'string', raw: true })
+    ? XLSX.read(textOf(buf), { type: 'string', raw: true })
     : XLSX.read(buf, { type: 'buffer', cellText: true, cellDates: false, cellNF: true })
   for (const sheet of wb.SheetNames) {
     const ws = wb.Sheets[sheet]
@@ -94,7 +111,7 @@ const csvCell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"
  * (read whole by its own reader).
  */
 export function workbookTabs(buf: Buffer, name: string): Array<{ sheet: string; csv: string }> | null {
-  if (/\.(csv|tsv|txt)$/i.test(name) || !(buf[0] === 0x50 && buf[1] === 0x4b)) return null
+  if (!isBook(buf)) return null
   let wb: XLSX.WorkBook
   try { wb = XLSX.read(buf, { type: 'buffer', cellText: true, cellDates: false, cellNF: true }) } catch { return null }
   if (wb.SheetNames.includes('ASSESS') && wb.SheetNames.includes('RECC')) return null

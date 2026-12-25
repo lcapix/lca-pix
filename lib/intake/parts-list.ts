@@ -9,12 +9,50 @@ import type { ColumnProfile, Table } from './table'
 import { toNumber } from './table'
 
 type Roles = Record<string, Proposal<string>>
-const low = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim()
+const low = (s: string) => s.toLowerCase().replace(/[\s_]+/g, ' ').trim()
 const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] ?? '')
 
 /** The roles a line needs one of, to say which part it is. */
 export const NAMING = ['part_number', 'name', 'description', 'manufacturer_part_number', 'supplier_part_number', 'reference_designators']
+
+/** The row that is the product itself, on a list that gives each line's level: the first, when it alone is at the top. */
+export function wholeProduct(t: Table): number | null {
+  const level = levelColumn(t), ns = level ? t.rows.map((r) => toNumber(r.cells[level])) : []
+  return ns.length > 2 && ns[0] !== null && ns.slice(1).every((n) => n !== null && n > ns[0]!) ? t.rows[0].row : null
+}
+/** What a list that shows parts inside other parts does to its count, in words; null when every line is at one level. */
+export function levelsSaid(t: Table): string | null {
+  const level = levelColumn(t), top = wholeProduct(t)
+  if (!level || new Set(t.rows.filter((r) => r.row !== top).map((r) => r.cells[level]).filter(Boolean)).size < 2) return null
+  return `"${level}" shows parts inside other parts. Every line is read as a part of the product itself, so a made part and its own parts are both counted.`
+}
+const levelColumn = (t: Table) => t.headers.find((h) => /^(bom )?(level|lvl|indent)$/.test(low(h)))
+/** A mark on a board or a drawing, or several: "C1", "C1, C2", "R1-R4". */
+const MARKS = /^[A-Z]{1,4}\d{1,4}([,; -]+[A-Z]{1,4}\d{1,4})*[,; ]*$/
+
+/** What a cell says, or '' when it says nothing: it is blank, holds only marks ("-", "~"), or a word for "not filled in". */
+export function told(v: unknown): string {
+  const s = String(v ?? '').trim()
+  return /[\p{L}\p{N}]/u.test(s) && !/^(n\/?a|none|nil|null|nan|undefined|tbd|tba|tbc|unknown|unspecified|generic|various|any)\.?$/i.test(s) ? s : ''
+}
+/** What to call a line's part, from what its own row says: its description or name, else its part number, else its marks on
+ *  the drawing, else its maker's or seller's number. '' when the row says nothing: then a person is asked, never a name made up. */
+export const partName = (f: Record<string, unknown>): string => told(f.description) || told(f.name) || partMarks(f)
+export const partMarks = (f: Record<string, unknown>): string =>
+  told(f.part_number) || told(f.reference_designators) || told(f.manufacturer_part_number) || told(f.supplier_part_number)
+
+/** The lines that share a name with another line and have no part number to tell them apart. */
+export function sameName<T extends { fields: Record<string, unknown> }>(lines: T[]): T[] {
+  const by = new Map<string, T[]>()
+  for (const l of lines) if (!told(l.fields.part_number) && partName(l.fields)) { const k = partName(l.fields).toLowerCase(); by.set(k, [...(by.get(k) ?? []), l]) }
+  return [...by.values()].filter((ls) => ls.length > 1).flat()
+}
+/** A few marks in words: "C6, C8", or "C7, C9, C12 and 4 more". */
+export function fewMarks(cell: unknown): string {
+  const all = told(cell).split(/[,;\s]+/).filter(Boolean)
+  return all.length > 4 ? `${all.slice(0, 3).join(', ')} and ${all.length - 3} more` : all.join(', ')
+}
 
 /** A column that only numbers its lines: 1, 2, 3 and on down the rows. Never a part number, and never a quantity. */
 export function numbersItsLines(t: Table, header: string): boolean {
@@ -25,6 +63,8 @@ export function numbersItsLines(t: Table, header: string): boolean {
 /** A header whose amounts are not US dollars, the only money the app counts in. */
 export const otherMoney = (h: string) => /\b(eur|euros?|gbp|cad|aud|nzd|inr|cny|rmb|jpy|yen|chf|sek|nok|dkk|pln|czk)\b|[€£¥₹]/i.test(h)
 
+/** "Parent BOM", "Assembly", "Sub-assembly name", "Assembly number": what a line goes into. */
+const INTO = /^parent\b|^(sub[ -]?)?(assembly|assy)( (name|number|no\.?|num|ref|reference|id|code|desc|description|part|part (name|number|no\.?)))?$/
 const QUANTITY = /\b(qty|quantity|quantities|qnty|quant|count|pcs|pieces|req'?d|needed|no\.? off|number)\b/
 const PRICE = /price|cost|\beach\b|\bpp\b|\brate\b/
 const FOR_ONE = /price|unit|each|\bea\b|\bper\b|\bpp\b|\/|\brate\b/
@@ -38,6 +78,13 @@ const OTHER = /\b(dates?|months?|years?|period|due|invoices?|customers?|clients?
 export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles): Roles {
   const out: Roles = { ...given }
   for (const h of Object.keys(out)) if (['unit_price', 'extended_price'].includes(out[h].value) && otherMoney(h)) delete out[h]
+  // A column naming the parent or the assembly says what the line goes into: its group, never the line's own name. How many
+  // of the parent there are, or notes on assembling, are neither.
+  const into = t.headers.filter((h) => INTO.test(low(h)) && !/\b(qty|quantity|quantities|qnty|quant|count|pcs|pieces)\b/.test(low(h)) && profiles.some((p) => p.header === h && p.filled > 0))
+  const own = (h: string) => NAMING.includes(out[h]?.value ?? '')
+  for (const h of into) if (own(h) && (/^parent\b/.test(low(h)) || Object.keys(out).some((o) => own(o) && !into.includes(o)))) delete out[h]
+  const named = into.filter((h) => !out[h])
+  if (named.length && !Object.values(out).some((p) => p.value === 'group')) out[named.find((h) => /name|desc/.test(low(h))) ?? named[0]] = { value: 'group', reason: 'header names the part or assembly each line goes into', sure: false }
   // "Line cost" is what the whole line comes to, never the price of one, whatever its amounts look like.
   const line = Object.keys(out).find((h) => out[h].value === 'unit_price' && LINE_TOTAL.test(low(h)) && !/unit|each|\bper\b|\bpp\b/.test(low(h)))
   if (line) {
@@ -59,12 +106,12 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
     take(fits.find((p) => FOR_ONE.test(low(p.header))) ?? fits[0], 'unit_price', 'header names a price or cost and its values are numbers')
   }
   // A board's marks under a plain word (Parts: "C1, C2"), told by their shape, so they are never taken for part numbers.
-  if (!has('reference_designators')) take(free().find((p) => /^(parts?|ref(s|erences?)?|marks?|positions?|locations?)$/.test(low(p.header)) &&
-    t.rows.filter((r) => /^[A-Z]{1,4}\d{1,4}([,; -]+[A-Z]{1,4}\d{1,4})*[,; ]*$/.test(r.cells[p.header])).length / p.filled >= 0.8), 'reference_designators', 'its values are marks on a board (R1, C3)')
+  if (!has('reference_designators')) take(free().find((p) => /^(parts?|((component|part|item) )?ref(s|erences?)?|marks?|positions?|locations?)$/.test(low(p.header)) &&
+    t.rows.filter((r) => MARKS.test(r.cells[p.header])).length / p.filled >= 0.8), 'reference_designators', 'its values are marks on a board (R1, C3)')
   if (!NAMING.slice(0, 1).concat('manufacturer_part_number', 'supplier_part_number').some(has)) {
     // A maker's code has no spaces and has digits in it; one part can sit on two boards of a list, so some repeat.
     const coded = (p: ColumnProfile) => t.rows.filter((r) => /^\S*\d\S*$/.test(r.cells[p.header]) && r.cells[p.header].length >= 4).length / p.filled >= 0.7 && p.distinct / p.filled >= 0.5
-    take(free().find((p) => /^(mpn|p\/?n|parts?|part ?(no|num|number|code|id|#)\.?|sku|components?|items?|item (code|id)|materials?|material (no|number|code)|model( no| number)?|article( no| number)?|cat(alog(ue)?)? ?(no|num|number|#)\.?|stock (no|number|code)|order code|product code|code)$/.test(low(p.header)) && coded(p) && !numbersItsLines(t, p.header)), 'part_number', 'its values look like part numbers')
+    take(free().find((p) => /^(mpn|p\/?n|parts?|part ?(no|num|number|code|id|#)\.?|sku|components?|items?|item (code|id)|(component|part|item) (no|num|number|code|id|ref|reference|#)\.?|materials?|material (no|number|code)|model( no| number)?|article( no| number)?|cat(alog(ue)?)? ?(no|num|number|#)\.?|stock (no|number|code)|order code|product code|code)$/.test(low(p.header)) && coded(p) && !numbersItsLines(t, p.header)), 'part_number', 'its values look like part numbers')
   }
   if (!has('name')) {
     const words = (p: ColumnProfile) => p.numeric / p.filled < 0.5 && p.url === 0
@@ -108,8 +155,9 @@ export function partsListChecks(t: Table, roles: Record<string, string>): string
   if (!p && !e) said.push('No price is read, so the product\'s cost will show as not known until you add prices.')
   const more = t.headers.filter((h) => h !== q && h !== m && /\b(qty|quantity)\b/.test(low(h)) && t.rows.some((r) => toNumber(r.cells[h]) !== null))
   if (q && more.length) said.push(`${list(more.map((h) => `"${h}"`))} also ${more.length > 1 ? 'look' : 'looks'} like a quantity: check that "${q}" is how many go into one.`)
-  const level = t.headers.find((h) => /^(bom )?(level|lvl|indent)$/.test(low(h)) && new Set(t.rows.map((r) => r.cells[h]).filter(Boolean)).size > 1)
-  if (level) said.push(`"${level}" shows parts inside other parts. Every line is read as a part of the product itself, so a made part and its own parts are both counted.`)
+  const top = wholeProduct(t), levels = levelsSaid(t)
+  if (top) said.push(`Row ${top} is the whole product, so it is not counted as a part of itself.`)
+  if (levels) said.push(levels)
   const left = t.headers.find((h) => /^(dnp|dnf|dni|do not (populate|fit|place)|not fitted)$/.test(low(h)) && t.rows.some((r) => r.cells[h]))
   if (left) said.push(`"${left}" marks parts that are not fitted. They are counted by the quantity on their line.`)
   return said
