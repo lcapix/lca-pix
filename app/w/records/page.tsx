@@ -384,12 +384,19 @@ function ReadingStep({ reading, log, busy, onConfirm }: { reading: any; log: boo
       {as && !nothing && !changing && as.columns.length > 0 && <Table head={['Column in your file', 'What we read it as', value]} rows={as.columns.map((c: any) => [c.column, c.as, c.row1])} />}
       {as && !nothing && !changing && as.unused.length > 0 && <p style={{ fontSize: 13, margin: '6px 0' }}>Not used: {as.unused.join(', ')}.</p>}
       {as && !nothing && changing && (
-        <Table head={['Column in your file', 'It holds', value]} rows={inOrder.map((h) => [h, (
-          <select key={h} aria-label={`What ${h} holds`} className="ds-input" style={{ maxWidth: '100%' }} value={roles[h] ?? ''} onChange={(e) => setRoles({ ...roles, [h]: e.target.value })}>
-            <option value="">not used</option>
-            {as.choices.map((c: any) => <option key={c.role} value={c.role}>{c.words}</option>)}
-          </select>
-        ), reading.cells[h]])} />
+        <ul data-testid="columns-to-change" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          {inOrder.map((h) => (
+            <li key={h} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 3fr)', gap: 10, alignItems: 'center', borderTop: '1px solid var(--ds-border-subtle)', padding: '8px 0' }}>
+              <span style={{ fontSize: 13, overflowWrap: 'anywhere' }}>{h}
+                <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>{reading.cells[h] ? `${reading.row ? `row ${reading.row}` : 'first row'}: ${String(reading.cells[h]).slice(0, 60)}` : 'empty on the first row'}</span>
+              </span>
+              <select aria-label={`What ${h} holds`} className="ds-input" style={{ width: '100%', minWidth: 0 }} value={roles[h] ?? ''} onChange={(e) => setRoles({ ...roles, [h]: e.target.value })}>
+                <option value="">not used</option>
+                {as.choices.map((c: any) => <option key={c.role} value={c.role}>{c.words}</option>)}
+              </select>
+            </li>
+          ))}
+        </ul>
       )}
       {!changed && !needs && !nothing && <p role="note" style={{ fontSize: 13, margin: '6px 0' }}>{as ? as.sure : reading.sure}</p>}
       {nothing && <p role="note" style={{ fontSize: 13, margin: '6px 0' }}>The file is kept as it is. Nothing from it reaches your numbers.</p>}
