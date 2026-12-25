@@ -13,6 +13,7 @@ import { CoProducts, FormulaLine, type Modelling } from '@/components/lcapix/wor
 import { stepName } from '@/lib/ui/format'
 import { TIER_COLOURS, TIER_LABEL } from '@/lib/workspace/tier-layout'
 import { placeOf, RULE_WORDS, type StepEntry } from '@/lib/workspace/step-tree'
+import { known } from '@/lib/workspace/known'
 import type { InputResult } from '@/lib/model/types'
 
 type Edit = (action: string, args: Record<string, unknown>) => void
@@ -145,7 +146,7 @@ export function ProductStepPanel({ entry, op, ops, places, library, per, busy, e
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ fontSize: 12, color: 'var(--ds-text-3)' }}>{TIER_LABEL.operation}{entry?.part ? ` in ${entry.part}` : ''}{where ? <> · at <a className="ds-link" data-testid="step-place-link" href={`/w/site/plant?place=${encodeURIComponent(r!.place!.id)}`}>{where}</a></> : ''}</span>
           <strong style={{ display: 'block', fontSize: 15 }}>{stepName(op)}</strong>
-          {r && <span style={{ display: 'block', fontSize: 13 }} data-testid="step-figures">{usd(r.cost)} and {kgs(r.kg)} per {per}</span>}
+          {r && <span style={{ display: 'block', fontSize: 13 }} data-testid="step-figures">{known('cost', r) ? usd(r.cost) : 'cost not known'} and {known('kg', r) ? kgs(r.kg) : 'carbon not known'} per {per}</span>}
         </span>
         <Button size="small" onClick={onClose}>Close</Button>
       </div>
@@ -156,7 +157,7 @@ export function ProductStepPanel({ entry, op, ops, places, library, per, busy, e
         <div key={m.inputId} className="ws-flow" data-testid="step-made">
           <div className="ws-flow-top"><span className="ws-flow-name">{m.label}</span><span className="ds-mono" style={{ fontSize: 13 }}>{amount(m)}</span></div>
           <div className="ws-source">{TIER_LABEL.subprocess}: made here, its own steps are drawn beside this one.</div>
-          <div className="ws-sum">{usd(m.cost)} and {kgs(m.kg)} for {amount(m)}</div>
+          <div className="ws-sum">{known('cost', m) ? usd(m.cost) : 'cost not known'} and {known('kg', m) ? kgs(m.kg) : 'carbon not known'} for {amount(m)}</div>
         </div>
       ))}
       {unworked.map((i: any) => (

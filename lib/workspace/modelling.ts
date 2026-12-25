@@ -5,12 +5,14 @@
  * same changes as the draft.
  */
 import Decimal from 'decimal.js'
-import { applyChanges, checkModel, evaluate, ModelError, recipeFor } from '@/lib/model/engine'
+import { applyChanges, checkModel, evaluate, isPack, isPiece, ModelError, recipeFor } from '@/lib/model/engine'
 import { apportionExact, D as X } from '@/lib/forecast/changes'
 import { amountOf, FormulaError, nameProblem } from '@/lib/model/formula'
 import { sharesShown, splitProblem } from '@/lib/model/coproducts'
 import { CARBON_METHOD, IMPACTS } from '@/lib/model/impacts'
 import { productVerdict } from '@/lib/checks/verdict'
+import { known } from './known'
+import { unitFamily } from '@/lib/units'
 import type { Change, CoProducts, Input, Model, ProductResult, Recipe } from '@/lib/model/types'
 import { editor, latestModel, productAnswer, saveProductDraft, sharedPartChanges, withSiteShare } from './products'
 import { WorkspaceError } from './files'
@@ -202,7 +204,8 @@ function partsOf(res: ProductResult): { parts: PartKg[]; unknown: string[] } {
           if (i.madeQuantity == null) unknown.add(i.label)
           else out.push(...walk(i.made, new D(i.madeQuantity)))
         } else if (i.kind === 'component' && i.unit !== 'tkm') {
-          if (i.massKg == null) unknown.add(i.label)
+          // A weight is kept for one piece, so a part used by the metre has none to give (said, never guessed).
+          if (i.massKg == null) unknown.add(isPiece(i.unit) || isPack(i.unit) || unitFamily(i.unit) ? i.label : `${i.label} (used by the ${i.unit === 'm' ? 'metre' : i.unit}: a weight is for one piece)`)
           else out.push({ part: i.itemId, label: i.label, kg: new D(i.massKg), cost: i.cost == null ? null : new D(i.cost), carbon: i.kg == null ? null : new D(i.kg) })
         }
       }
@@ -256,7 +259,7 @@ export function afterUse(res: ProductResult, rows: RouteRow[]) {
     kg: { recycling: kg.recycling.toFixed(), landfill: kg.landfill.toFixed(), burning: kg.burning.toFixed() },
     carbon: wholeCarbon?.toFixed() ?? null, why, credit: hasCredit ? credit.toFixed() : null,
     /** Throw the whole away and make another: its cost and carbon again, and the old one after use. */
-    whole: { leftOut: [...new Set(list.filter((x) => x.made == null).map((x) => x.label))], cost: short(res.cost), carbon: wholeCarbon ? new D(res.kg).plus(wholeCarbon).toFixed() : null },
+    whole: { leftOut: [...new Set(list.filter((x) => x.made == null).map((x) => x.label))], cost: known('cost', res) ? short(res.cost) : null, carbon: wholeCarbon ? new D(res.kg).plus(wholeCarbon).toFixed() : null },
     /** Replace one part: the new part, and the old part after use. Fitting it is not counted. */
     replace: list.map((x) => {
       const carbonOne = x.made != null && x.carbon != null ? new D(x.made).plus(x.carbon) : null

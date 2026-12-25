@@ -147,7 +147,13 @@ const titleOf = (r: string[] | undefined) => {
 export function toTable(buf: Buffer, name: string): Table {
   const { sheet, rows } = readRows(buf, name)
   const h = findHeader(rows)
-  const headers = (rows[h] ?? []).map((c, i) => c || `Column ${i + 1}`)
+  // T3: two columns under one header keep their own values: the second is "Total Cost (2)". Before, the later column
+  // wrote over the earlier one, so a parts list's line totals were lost to an empty column of the same name.
+  const times = new Map<string, number>()
+  const headers = (rows[h] ?? []).map((c, i) => c || `Column ${i + 1}`).map((c) => {
+    times.set(c, (times.get(c) ?? 0) + 1)
+    return times.get(c) === 1 ? c : `${c} (${times.get(c)})`
+  })
   const headerKey = (rows[h] ?? []).filter((c) => c).map((c) => c.toLowerCase())
   const isHeaderAgain = (r: string[]) => {
     const filled = r.filter((c) => c).map((c) => c.toLowerCase())

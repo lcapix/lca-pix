@@ -6,6 +6,7 @@
  *    counted, and the one input to improve first: the largest uncounted input if any (its carbon is missing), else the
  *    largest carbon that rests on a figure less specific than the supplier's own.
  */
+import { known } from './known'
 import Decimal from 'decimal.js'
 import type { FactorRule, FactorValue, InputResult, ProductResult } from '@/lib/model/types'
 import { madeCount, notCountedAll } from './products'
@@ -31,7 +32,8 @@ function bought(res: ProductResult, scale = D(1), path: string[] = []): Bought[]
   return out
 }
 
-export interface HotspotRow { name: string; cost: string; costShare: string | null; kg: string; kgShare: string | null }
+/** costKnown and kgKnown are false when no line of the row has the figure: the screen says "not known", never 0. */
+export interface HotspotRow { name: string; cost: string; costShare: string | null; costKnown: boolean; kg: string; kgShare: string | null; kgKnown: boolean }
 
 export function hotspots(res: ProductResult) {
   const all = bought(res)
@@ -40,10 +42,10 @@ export function hotspots(res: ProductResult) {
   for (const b of all) if (!names.has(b.input.itemId)) names.set(b.input.itemId, b.input.label)
   const cost = D(res.cost), kg = D(res.kg)
   const group = (key: (b: Bought) => string): HotspotRow[] => {
-    const m = new Map<string, { cost: Decimal; kg: Decimal }>()
-    for (const b of all) { const k = key(b); const v = m.get(k) ?? { cost: D(0), kg: D(0) }; m.set(k, { cost: v.cost.plus(b.cost), kg: v.kg.plus(b.kg) }) }
+    const m = new Map<string, { cost: Decimal; kg: Decimal; of: InputResult[] }>()
+    for (const b of all) { const k = key(b); const v = m.get(k) ?? { cost: D(0), kg: D(0), of: [] }; m.set(k, { cost: v.cost.plus(b.cost), kg: v.kg.plus(b.kg), of: [...v.of, b.input] }) }
     return [...m.entries()]
-      .map(([name, v]) => ({ name, cost: v.cost.toFixed(4), costShare: cost.gt(0) ? v.cost.div(cost).times(100).toFixed(1) : null, kg: v.kg.toFixed(4), kgShare: kg.gt(0) ? v.kg.div(kg).times(100).toFixed(1) : null }))
+      .map(([name, v]) => ({ name, cost: v.cost.toFixed(4), costShare: cost.gt(0) ? v.cost.div(cost).times(100).toFixed(1) : null, costKnown: known('cost', ...v.of), kg: v.kg.toFixed(4), kgShare: kg.gt(0) ? v.kg.div(kg).times(100).toFixed(1) : null, kgKnown: known('kg', ...v.of) }))
       .sort((a, b) => D(b.kg).comparedTo(a.kg) || D(b.cost).comparedTo(a.cost))
   }
   return {

@@ -10,8 +10,9 @@ import { placesUsed } from '@/lib/plant/places'
 import { HeldReadingError } from '@/lib/intake/map'
 import { productTree } from './canvas'
 import { hotspots, howSure, primaryShare } from './insight'
-import { BILL_LOG_ROLES, readingInWords, roleWords, type ReadingWords } from '@/lib/intake/words'
-import { toTable } from '@/lib/intake/table'
+import { NO_KIND, readingInWords, roleWords, stillNeeds, TABLE_KINDS, type ReadingWords } from '@/lib/intake/words'
+import { proposeRoles, type Kind } from '@/lib/intake/rules'
+import { profile, toTable } from '@/lib/intake/table'
 import { addFile, answerFile, fileById, fileStage, fileState, fileUsers, lineCount, WorkspaceError } from './files'
 import { forecastAnswer, productionMode } from './forecast'
 import type { SiteBooks } from './site-books'
@@ -264,16 +265,28 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const f = fileById(ws, b)
       // UI-6: a table whose layout is new shows its reading in words, from the kept file (nothing stored).
       const q1 = f.result.asked.find((x) => x.code === 'confirm_columns')
-      let reading: (ReadingWords & { kind: string | null; roles: Record<string, string>; choices: Array<{ role: string; words: string }> }) | null = null
+      type AsKind = ReadingWords & { kind: string | null; roles: Record<string, string>; choices: Array<{ role: string; words: string }> }
+      // T3: `kinds` is the same reading for each kind of table a person can say the file is, so picking another shows its
+      // columns at once; `cells` is the first row, so a column not used can still be told by what it holds.
+      let reading: (AsKind & { kinds: Array<AsKind & { words: string }>; cells: Record<string, string> }) | null = null
       if (q1) {
         const buf = await store.getBytes(orgId, f.sha256).catch(() => null)
         if (buf) {
           const proposal = JSON.parse(q1.proposed) as { kind: string | null; roles: Record<string, string> }
-          const log = proposal.kind === 'utility_bill'
-          const readAs: Record<string, string> = { utility_bill: 'a log of bills', bom: 'a parts list', distributor_order: 'an order', production_log: 'a log of production', routing: 'operations (a routing)', recommendations: 'recommended cuts', activity_log: 'a refrigerant, freight or travel log', spend_by_account: 'spend by account', payroll_summary: 'payroll by department', asset_list: 'a fixed-asset list' }
-          const words = readingInWords(toTable(buf, f.name), proposal.roles, readAs[proposal.kind ?? ''] ?? String(proposal.kind ?? 'a table').replace(/_/g, ' '), q1.reason, proposal.kind)
-          const roles = log ? BILL_LOG_ROLES : [...new Set(Object.values(proposal.roles).filter(Boolean))]
-          reading = { ...words, kind: proposal.kind, roles: proposal.roles, choices: roles.map((role) => ({ role, words: roleWords(role, proposal.kind) })) }
+          const t = toTable(buf, f.name), profiles = profile(t)
+          const says = (kind: string | null) => TABLE_KINDS.find((k) => k.kind === kind)?.says ?? (kind === 'recommendations' ? 'recommended cuts' : kind === 'activity_log' ? 'a refrigerant, freight or travel log' : String(kind ?? 'a table').replace(/_/g, ' '))
+          const asKind = (kind: string | null, roles: Record<string, string>, reason: string): AsKind => ({
+            ...readingInWords(t, roles, says(kind), reason, kind), kind, roles,
+            choices: [...new Set([...(TABLE_KINDS.find((k) => k.kind === kind)?.roles ?? []), ...Object.values(roles).filter(Boolean)])].map((role) => ({ role, words: roleWords(role, kind) })),
+          })
+          const own = asKind(proposal.kind, proposal.kind ? proposal.roles : {}, q1.reason)
+          const others = TABLE_KINDS.filter((k) => k.kind !== proposal.kind).map((k) => {
+            const roles = Object.fromEntries(Object.entries(proposeRoles(t, profiles, k.kind as Kind)).filter(([, p]) => k.roles.includes(p.value)).map(([h, p]) => [h, p.value]))
+            return { ...asKind(k.kind, roles, 'you said so'), words: k.pick ?? k.says }
+          })
+          const named = TABLE_KINDS.find((k) => k.kind === proposal.kind)
+          const kinds = proposal.kind ? [{ ...own, words: named?.pick ?? says(proposal.kind) }, ...others] : others
+          reading = { ...own, kinds: [...kinds, { ...asKind(NO_KIND.kind, {}, ''), words: NO_KIND.pick }], cells: t.rows[0]?.cells ?? {} }
         }
       }
       return ok({ file: fileRow(f, productNames(ws), ws), result: f.result, answers: f.answers, reading })
@@ -290,6 +303,13 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     if (b && c === 'answers' && POST) {
       const answers = body.answers
       if (!answers || typeof answers !== 'object') return fail(400, 'answers is an object of question code to answer')
+      // T3: a reading a person changed must still say what its kind cannot be read without, and hold each thing once.
+      const asked = fileById(ws, b).result.asked.find((q) => q.code === 'confirm_columns')
+      const given = answers.confirm_columns === undefined ? undefined : typeof answers.confirm_columns === 'string' ? JSON.parse(answers.confirm_columns) : answers.confirm_columns
+      if (asked && given?.kind && JSON.stringify(given) !== JSON.stringify(JSON.parse(asked.proposed))) {
+        const needs = stillNeeds(String(given.kind), given.roles ?? {})
+        if (needs) return fail(400, needs)
+      }
       const f = await answerFile(ws, store, orgId, b, Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)])))
       return ok({ file: fileRow(f, productNames(ws), ws), result: f.result }, true)
     }

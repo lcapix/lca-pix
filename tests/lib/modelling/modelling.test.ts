@@ -66,6 +66,17 @@ describe('after use (R9b)', () => {
   })
 })
 
+describe('after use of a product with no weights and no prices', () => {
+  it('has no total, says which part and why, and a new one costs "not known", never $0', () => {
+    const m = bracketModel()
+    for (const i of Object.values(m.items)) i.prices = []
+    m.recipes.r.operations = [m.recipes.r.operations[2]]
+    Object.assign(m.recipes.r.operations[0].inputs[0], { label: 'Cable', quantity: '0.35', unit: 'm' })
+    const a = afterUse(evaluate(m, 'BR', { asOf: day }), checkedSplit(null, [{ route: 'landfill', share: '100', factor: '0.02', source: 'made up for a test' }]))
+    expect([a.carbon, a.parts, a.whole.cost, a.why]).toEqual([null, [], null, 'no weight for Cable (used by the metre: a weight is for one piece)'])
+  })
+})
+
 describe('parameters (R9c)', () => {
   const ps = (): Parameter[] => Object.entries({ length: '2.4', width: '0.6', thick: '1.5', density: '7.85', scrap: '0.08', coats: '2' }).map(([name, value]) => ({ name, value, unit: null, source: 'a test' }))
   it('one change moves only what uses it, as one version', () => {

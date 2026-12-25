@@ -101,3 +101,24 @@ describe("a product's primary share (EXP-4)", () => {
     expect(primaryShare(evaluate(m, 'paint', { asOf: '2026-12-02' }))).toBeNull()
   })
 })
+
+describe('a part a product uses by the metre', () => {
+  /** 0.35 m of cable in one lead: $1.00 a metre is $0.35, 0.05 kg CO2e a metre is 0.0175 kg. */
+  const lead = (): Workspace => {
+    const w = ws(), m = w.products[0].versions[0].model
+    m.items.binder = { id: 'binder', name: 'Cable', category: 'part', prices: [], factors: [] }
+    m.recipes.r = { ...m.recipes.r, baseQuantity: '1', unit: undefined, operations: [{ id: 'o', seq: 10, name: 'Fit', inputs: [{ id: 'b', itemId: 'binder', label: 'Cable', kind: 'component', quantity: '0.35', unit: 'm', source: src }] }] }
+    return w
+  }
+  it('takes a price and a factor a metre', () => {
+    const w = lead()
+    setLibraryPrice(w, { itemId: 'binder', value: '1.00', perUnit: 'm', source: 'a price list' })
+    setCitedFactor(w, { ...binderEpd, value: '0.05', perUnit: 'm' })
+    const r = evaluate(latest(w), 'paint', { asOf: '2026-12-25' })
+    expect([r.cost, r.kg, r.notCounted.length]).toEqual(['0.35', '0.0175', 0])
+  })
+  it('still refuses a unit nothing uses it in', () => {
+    expect(() => setLibraryPrice(lead(), { itemId: 'binder', value: '1.00', perUnit: 'reel', source: 'a price list' })).toThrow(/per reel/)
+    expect(() => setCitedFactor(lead(), { ...binderEpd, perUnit: 'reel' })).toThrow(/per reel/)
+  })
+})

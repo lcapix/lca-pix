@@ -4,6 +4,7 @@
 // named lists of changes), Parameters (named amounts its formulas use), After use (where its kilograms go) and a step that
 // also makes something else. Each saves on its own button; Enter never saves.
 
+import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { Button, Callout, ConfirmDialog, EmptyState, Segmented } from '@/components/lcapix/ds'
 import { Field, Num, Section, Table, Why, usd, ws } from '@/components/lcapix/workspace/ws'
@@ -316,24 +317,27 @@ export function AfterUse({ m, per }: { m: Modelling; per: string }) {
   const parts = all ? heavy : heavy.slice(0, 8)
   const more = heavy.length > 8 ? <div style={{ padding: '10px 0' }}><button type="button" className="ds-link" onClick={() => setAll(!all)}>{all ? 'Show the eight heaviest parts' : `Show all ${heavy.length} parts`}</button></div> : null
   const total = Number(a.total)
+  // A light product's kilograms in five places: 0.4 g is never shown as 0.000.
+  const places = total > 0 && total < 0.1 ? 5 : 3
   const shareOf = (kg: string) => (total ? pct(((Number(kg) / total) * 100).toFixed(2)) : '')
   const working = (x: any) => (x.goes ?? []).map((g: any) => `${plain(g.kg)} kg ${g.route} x ${g.factor == null ? 'not known' : plain(g.factor)}`).join(' + ')
   return (
     <div style={{ marginTop: 20 }} data-testid="after-use">
       <Section title="After use" id="after-use-section">
         <Said m={m} />
-        {!some && !open && <EmptyState line={`Where does ${per} go when it is thrown away? Say what share is recycled, put in landfill and burned.`} action={a.parts.length ? <Button onClick={() => setOpen({ part: null, label: 'Every part' })}>Say where it goes</Button> : undefined} />}
+        {!some && !open && !a.parts.length && a.unknown.length > 0 && <EmptyState line={`No part of ${per} has a weight yet, so there are no kilograms to follow: ${a.unknown.slice(0, 6).join('; ')}${a.unknown.length > 6 ? ` and ${a.unknown.length - 6} more` : ''}.`} action={<Link className="ds-link" href="/w/library">Give a part its weight in the Library</Link>} />}
+        {!some && !open && !(!a.parts.length && a.unknown.length > 0) && <EmptyState line={`Where does ${per} go when it is thrown away? Say what share is recycled, put in landfill and burned.`} action={a.parts.length ? <Button onClick={() => setOpen({ part: null, label: 'Every part' })}>Say where it goes</Button> : undefined} />}
         {some && <>
           <Table head={['Where it goes', 'kg', 'Share']} rows={[
-            ...ROUTES.map(([k, words]) => [words, <Num key="k" v={a.kg[k]} dp={3} trace={a.parts.filter((x: any) => x.goes?.some((g: any) => g.route === k)).map((x: any) => `${x.label} ${plain(x.goes.find((g: any) => g.route === k).kg)} kg`).join(' + ')} />, shareOf(a.kg[k])]),
-            [<strong key="t">All of it</strong>, <Num key="k" v={a.routed} dp={3} trace={a.parts.map((x: any) => `${x.label} ${plain(x.kg)} kg`).join(' + ')} />, a.balances ? '100%' : `${plain(a.total)} kg went in`],
+            ...ROUTES.map(([k, words]) => [words, <Num key="k" v={a.kg[k]} dp={places} trace={a.parts.filter((x: any) => x.goes?.some((g: any) => g.route === k)).map((x: any) => `${x.label} ${plain(x.goes.find((g: any) => g.route === k).kg)} kg`).join(' + ')} />, shareOf(a.kg[k])]),
+            [<strong key="t">{a.unknown.length ? 'The parts that have a weight' : 'All of it'}</strong>, <Num key="k" v={a.routed} dp={places} trace={a.parts.map((x: any) => `${x.label} ${plain(x.kg)} kg`).join(' + ')} />, a.balances ? '100%' : `${plain(a.total)} kg went in`],
           ]} />
           <div className="ds-stats" style={{ margin: '14px 0' }}>
             <span className="ds-stat" data-testid="after-use-carbon">{a.carbon == null ? <><strong>No number</strong> <span className="ds-stat-label">for its carbon: {a.why}</span></> : <><Num v={a.carbon} unit="kg CO2e" dp={3} trace={a.parts.map(working).join(' + ')} /> <span className="ds-stat-label">to treat it, per {per}</span></>}</span>
           </div>
           {a.credit != null && <p style={{ margin: '0 0 12px', fontSize: 13 }} data-testid="after-use-credit">Recycling credit: <Num v={a.credit} unit="kg CO2e" dp={3} trace={a.parts.flatMap((x: any) => (x.goes ?? []).filter((g: any) => g.credit != null).map((g: any) => `${x.label} ${plain(g.kg)} kg x ${plain(g.credit)} (${g.creditSource})`)).join(' + ')} /> that may be saved elsewhere, <strong>not in the total</strong>.</p>}
           <Table head={['Part', 'kg', 'Where it goes', 'kg CO2e', '']} rows={parts.map((x: any) => [
-            x.label, <Num key="k" v={x.kg} dp={3} />, x.goes ? x.goes.map((g: any) => `${pct(g.share)} ${g.route}`).join(', ') : 'not said', x.carbon == null ? 'not known' : <Num key="c" v={x.carbon} dp={4} trace={working(x)} />,
+            x.label, <Num key="k" v={x.kg} dp={places} />, x.goes ? x.goes.map((g: any) => `${pct(g.share)} ${g.route}`).join(', ') : 'not said', x.carbon == null ? 'not known' : <Num key="c" v={x.carbon} dp={4} trace={working(x)} />,
             <span key="e" className="ws-flow-links"><button type="button" className="ds-link" onClick={() => setOpen({ part: x.part, label: x.label })}>{x.own ? 'Change' : 'Give it its own split'}</button>{x.own && <button type="button" className="ds-link" disabled={m.busy} onClick={() => m.act('after-use', { part: x.part, clear: true })}>Use the split for every other part</button>}</span>,
           ])} />
           {more}
