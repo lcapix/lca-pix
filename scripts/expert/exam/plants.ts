@@ -13,7 +13,7 @@ import { recordsToAsk } from '@/lib/agent/expert/records'
 
 const text = z.string().max(40).nullable()
 export const ExamPlant = z.object({
-  ID: z.string().regex(/^[A-Z]{2}\d{4}$/), NAICS: text, EC_plant_usage: text, EC_plant_cost: text, ED_plant_usage: text, ED_plant_cost: text, E2_plant_usage: text, E2_plant_cost: text, other_fuel: z.boolean(),
+  ID: z.string().regex(/^[A-Z0-9]{6}$/), NAICS: text, EC_plant_usage: text, EC_plant_cost: text, ED_plant_usage: text, ED_plant_cost: text, E2_plant_usage: text, E2_plant_cost: text, other_fuel: z.boolean(),
 }).strict()
 export type ExamPlant = z.infer<typeof ExamPlant>
 export const ExamFile = z.object({ seed: z.number(), drawn: z.array(ExamPlant), fy2026: z.array(ExamPlant) }).strict()

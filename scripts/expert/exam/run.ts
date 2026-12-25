@@ -30,6 +30,6 @@ it('writes the lists', async () => {
   } else lists = { by: 'the engine, no model', drawn: file.drawn.map(engineList), fy2026: file.fy2026.map(engineList) }
   const text = JSON.stringify(lists)
   writeFileSync(out, text)
-  console.log(`${out}\nsha256 ${createHash('sha256').update(text).digest('hex')}`)
+  writeFileSync(`${out}.sha256`, `${createHash('sha256').update(text).digest('hex')}\n`)
   expect(text.length).toBeGreaterThan(2)
 })
