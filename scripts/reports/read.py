@@ -65,6 +65,7 @@ def sig(v):
 
 def fixed(v, n): return f"{D(str(v)).quantize(D(1).scaleb(-n), ROUND_HALF_UP):,}"
 def pct(v): return format(D(str(v)).quantize(D('0.1'), ROUND_HALF_UP).normalize(), 'f')
+def kilos(v): return 'under 0.001' if 0 < D(str(v)) < D('0.0005') else fixed(v, 3)
 def share_said(): return f"{format(D(str(hand['shareNotCounted']['percent'])).quantize(D('0.01'), ROUND_HALF_UP).normalize(), 'f')}%, estimated by {hand['shareNotCounted']['by']}" if hand['shareNotCounted'] else 'cannot be worked out'
 def share_of(kg):
     p = D(str(kg)) / D(str(hand['kg'])) * 100
@@ -107,7 +108,7 @@ if kind == 'iso14067':
     for m, words in by.items():
         kg = sum((D(str(l['kg'])) for l in hand['lines'] if l['module'] == m and l['kg'] is not None), D(0))
         has = any(l['module'] == m and l['kg'] is not None and D(str(l['kg'])) for l in hand['lines'])
-        same(2, words, st[words][1:], [fixed(kg, 3), pct(kg / D(str(hand['kg'])) * 100)] if has else ['nothing on record', ''])
+        same(2, words, st[words][1:], [kilos(kg), share_of(kg)] if has else ['nothing on record', ''])
     listed = sorted((x[3] for x in rows(5, 'Input')))
     same(2, 'every input counted, one by one', listed, sorted(sig(l['kg']) for l in hand['lines'] if l['kg'] is not None and D(str(l['kg']))))
     for code, item in (('gwp_fossil', 'Fossil carbon on its own'), ('gwp_biogenic', 'Carbon from plants on its own: given off and taken up')):

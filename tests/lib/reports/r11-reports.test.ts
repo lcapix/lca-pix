@@ -143,6 +143,12 @@ describe('what the reading by eye found', () => {
     expect(said[0]).toContain('no factor for')
     expect(said[1]).toContain('no factor for')
   })
+  it('a stage with a little carbon says "under 0.001", never 0.000', () => {
+    // The truck leg at 0.002 kg CO2e per t*km: 0.15 x 0.002 = 0.0003 kg.
+    const { ws, en } = bracketWs((m) => { m.items.truck.factors[0].value = '0.002' }), out = isoReport(ws, 'p', { en, asOf })
+    expect(out.items.find((x) => x.id === 'bystage')!.said).toContain('Bringing them in: under 0.001 kg, under 0.1%.')
+    expect(cells(documentHtml(out.document))).toContainEqual(['Bringing them in', 'under 0.001', 'under 0.1'])
+  })
   it('what a by-product carries away is not named as something in the recipe', () => {
     const { ws, en, values } = bracketWs()
     for (const d of [isoReport(ws, 'p', { en, asOf }).document, epdDraft(ws, 'p', { values, asOf }).document]) expect(documentHtml(d)).not.toContain('Carried by')

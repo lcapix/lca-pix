@@ -140,12 +140,12 @@ export function isoAnswers(ws: Workspace, productId: string, o: { en: MethodView
     timing: () => ({ said: 'Every gas is counted as if released today, over 100 years. Later releases are not discounted.' }),
     use: () => ({ missing: 'Use is not worked out.' }),
     end: () => (treated ? { said: `Not in the total. Of its ${num(treated.total, 3)} kg, ${num(treated.kg.recycling, 3)} kg is taken to be recycled, ${num(treated.kg.landfill, 3)} kg to go to landfill and ${num(treated.kg.burning, 3)} kg to be burned, as set on the product's page.${treated.carbon == null ? ` What treating it gives off is not known${treated.why ? `: ${treated.why}` : ''}.` : ` Treating it gives off ${sig(treated.carbon)} kg CO2e by the factors named there. EPA's are at IPCC AR4, so the two are never added.`}` } : { missing: 'What happens after use has not been set.', fix: { label: 'Say where it goes after use', href: product.href } }),
-    total: () => ({ said: `${num(res.kg, 3)} kg CO2e for ${one}.` }),
-    bystage: () => ({ said: `${stageRows(res, model).map((s) => `${s.words}: ${s.kg == null ? 'nothing on record' : `${num(s.kg, 3)} kg, ${s.share}%`}`).join('. ')}.` }),
+    total: () => ({ said: `${kilos(res.kg)} kg CO2e for ${one}.` }),
+    bystage: () => ({ said: `${stageRows(res, model).map((s) => `${s.words}: ${s.kg == null ? 'nothing on record' : `${kilos(s.kg)} kg, ${s.share}%`}`).join('. ')}.` }),
     fossil: () => split('gwp_fossil', '') ?? { missing: 'No input has a figure that splits it.' },
     biogenic: () => split('gwp_biogenic', 'What was given off less what was taken up: ') ?? { missing: 'No input has a figure that splits it.' },
     landuse: () => split('gwp_luluc', '') ?? { missing: 'None of the emissions in the source data is marked as coming from a change in the use of land.' },
-    aircraft: () => (!legs.length ? { missing: 'No transport is on record.' } : byAir.length ? { said: `${num(byAir.reduce((a, l) => a.plus(D(l.i.kg ?? 0).times(l.scale)), D(0)).toFixed(), 3)} kg CO2e, in the total: ${listed(byAir.map((l) => l.i.label))}.` } : { said: legs.length === 1 ? 'The one transport leg on record is not by air.' : `None of the ${legs.length} transport legs on record is by air.` }),
+    aircraft: () => (!legs.length ? { missing: 'No transport is on record.' } : byAir.length ? { said: `${kilos(byAir.reduce((a, l) => a.plus(D(l.i.kg ?? 0).times(l.scale)), D(0)).toFixed())} kg CO2e, in the total: ${listed(byAir.map((l) => l.i.label))}.` } : { said: legs.length === 1 ? 'The one transport leg on record is not by air.' : `None of the ${legs.length} transport legs on record is by air.` }),
     content: () => ({ missing: 'The records do not say how much of the product is carbon from plants.' }),
     removals: () => ({ said: 'None is counted. No capture or storage of carbon is worked out.' }),
     offsets: () => ({ said: 'No offsets and no avoided emissions are in the figure.' }),
@@ -163,13 +163,17 @@ export function isoAnswers(ws: Workspace, productId: string, o: { en: MethodView
   return { items, res }
 }
 
+/** Kilograms to three decimals. What is there but rounds to nothing says so: 0.000 would read as none. */
+const kilos = (v: string) => (!D(v).isZero() && D(v).abs().lt('0.0005') ? (D(v).gt(0) ? 'under 0.001' : sig(v)) : num(v, 3))
+const shareOf = (x: Decimal) => (!x.isZero() && x.abs().lt('0.1') ? 'under 0.1' : x.toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toFixed())
+
 /** Each stage's exact kilograms for one of the product and its share; together they are the total. Null: nothing on record. */
 export function stageRows(res: ProductResult, model: Parameters<typeof stageOf>[0]) {
   const total = D(res.kg)
   return STAGES.map((s) => {
     const of = carrying(res).filter(({ i }) => stageOf(model, i) === s.id)
     const kg = of.reduce((a, l) => a.plus(D(l.i.kg!).times(l.scale)), D(0))
-    return { ...s, kg: of.length ? kg.toFixed() : null, share: of.length && !total.isZero() ? kg.div(total).times(100).toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toFixed() : null }
+    return { ...s, kg: of.length ? kg.toFixed() : null, share: of.length && !total.isZero() ? shareOf(kg.div(total).times(100)) : null }
   })
 }
 
@@ -205,7 +209,7 @@ export function isoReport(ws: Workspace, productId: string, o: { en: MethodView;
     lede: `${ws.company.name}. Worked out by LCAPIX on ${o.asOf} from the company's own records and published averages. The standard's text is sold, so this list of items was put together from three open sources and written in our own words; each item names where it was read. This is not a certified or verified study, and it does not say that the standard is met.`,
     blocks: [
       { kind: 'stats', items: [
-        { value: `${num(res.kg, 3)} kg CO2e`, label: `for one ${unit}, until it leaves the plant` },
+        { value: `${kilos(res.kg)} kg CO2e`, label: `for one ${unit}, until it leaves the plant` },
         { value: `${stated} of ${items.length}`, label: 'items stated' },
         { value: !left.length ? 'All' : share!.percent == null ? 'Not known' : `${share!.percent}%`, label: !left.length ? 'its inputs have a carbon figure' : share!.percent == null ? `how much is not counted: ${count(left.length, 'input')} have no carbon figure` : `not counted: ${count(left.length, 'input')} with no carbon figure, ${/by mass/.test(share!.said) ? 'by weight' : 'by cost'}` },
       ] },
@@ -216,7 +220,7 @@ export function isoReport(ws: Workspace, productId: string, o: { en: MethodView;
         { kind: 'table' as const, head: ['Item', 'What this report says', 'Where the item was read'], rows: items.filter((x) => x.group === g).map((x) => [x.item, x.stated ? x.said : `${NOT_STATED}. ${x.said}`, isoSourceWords(x.sources)]), widths: [115, 290, 95] },
       ]),
       { kind: 'h', text: 'By stage' },
-      { kind: 'table', head: ['Stage', 'kg CO2e', '% of the total'], rows: [...stageRows(res, model).map((s) => [s.words, s.kg == null ? 'nothing on record' : num(s.kg, 3), s.share ?? '']), ['Total', num(res.kg, 3), D(res.kg).isZero() ? '' : '100']], widths: [260, 130, 110], right: [1, 2] },
+      { kind: 'table', head: ['Stage', 'kg CO2e', '% of the total'], rows: [...stageRows(res, model).map((s) => [s.words, s.kg == null ? 'nothing on record' : kilos(s.kg), s.share ?? '']), ['Total', kilos(res.kg), D(res.kg).isZero() ? '' : '100']], widths: [260, 130, 110], right: [1, 2] },
       { kind: 'h', text: 'Fossil, plant and land carbon' },
       { kind: 'p', text: `By EN 15804+A2, whose list of factors is not the one behind the total: these do not add up to it.${o.en.outside ? ` They are without ${o.en.outside.what}, ${sig(o.en.outside.kg)} kg.` : ''}`, tone: 'muted' },
       { kind: 'table', head: ['Part', 'kg CO2e'], rows: (['gwp_fossil', 'gwp_biogenic', 'gwp_luluc'] as const).map((c, n) => [['Fossil', 'From plants, given off less taken up', 'Change in the use of land'][n], o.en.categories.find((x) => x.code === c)?.value == null ? NOT_STATED : sig(o.en.categories.find((x) => x.code === c)!.value)]), widths: [360, 140], right: [1] },

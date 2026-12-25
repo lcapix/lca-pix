@@ -62,3 +62,39 @@ What makes this file harder than its listing said:
   total is then 1.875392 kg.
 - **The tool is not part of the product.** Its note says it is reusable and outside the unit cost. The file has no column that
   says so in a word the app reads, so counting it as a line is what is expected. A person would take it out.
+
+## What the single run said, on 2026-12-25
+
+**It failed.** The file's amounts were not read, so the product's footprint is wrong against the file: 1.334 kg CO2e, and by hand 1.953.
+
+| | By hand, from the file | On screen and in the reports |
+|---|---|---|
+| Hose clamp, union fitting, end plug, mounting holder | 2 of each | **1 of each** |
+| Braided sleeve, silicone tube | 1 metre of each | **1 piece of each** |
+| Materials and parts (A1) | 1.549 kg CO2e | **0.930** |
+| Making it (A3) | 0.404 | 0.404 |
+| Together | 1.953 | **1.334** |
+| Lines in the ISO 14067 report | 8 of 8 | 8 of 8: 7 counted, the tool named as not counted |
+| Yen | never read as dollars | right: "not in US dollars", and the cost is not known |
+| Said to be simulated | yes | yes, on the first page of each report |
+
+**Why.** The app's file reader left the column "Quantity" out, because its cells hold a number and a unit together ("1 m", "2 pcs").
+It then counted one part for each mark in "Designator". The check screen did list Quantity under "Not used", and the run
+confirmed it, as a hurried person would. A person can set the column by hand. This is the file reader and not the reports, and it is
+not corrected here. The right behaviour is to read the unit in the cell, or to ask, and never to count marks when a column is
+headed "Quantity".
+
+**The reports against the app's own records**, as they came out of the run:
+
+| | Read 1 | Read 2 | By eye |
+|---|---|---|---|
+| Data quality ratings | 6 checks, 0 wrong | 4 checks, 0 wrong | 2 pages, 0 wrong |
+| ISO 14067 report | 14 checks, 0 wrong | 15 checks, 0 wrong | 5 pages, **1 wrong**: "Bringing them in: 0.000 kg, 0%", which is 0.0004 kg |
+| EPD draft | 48 checks, 0 wrong | 161 checks, 0 wrong | 3 pages, 0 wrong |
+
+The 0.000 was put right after the run ("under 0.001 kg, under 0.1%"), and both scripts now look for it. The run's result stays as it was.
+
+**A first try at 08:13 UTC stopped before the file was dropped**: the app allows three sign-ups an hour from one address, and the test
+had used them. No company was made and the app never saw the file. The run was made after the hour had passed.
+
+The file is an open file from now on.
