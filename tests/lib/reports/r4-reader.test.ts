@@ -92,7 +92,7 @@ describe('what the figure rests on (R4, the buyer read)', () => {
     // With no energy anywhere, the boundary's own wording names the bills (and the new sentence does not repeat it).
     const b = pactFootprint(ws(), 'b', { ...said, productCode: 'B-1' }, { asOf: ASOF }).assumptions
     expect(b.join(' ')).not.toMatch(/Not in this figure: the site's own energy bills/)
-    expect(out.doc!.pcf.exemptedEmissionsDescription).toMatch(/^Every input in the saved recipe is counted\. Not in the recipe, so not in the figure: .*consumables.*packaging.*\. Not modelled by LCAPIX/)
+    expect(out.doc!.pcf.exemptedEmissionsDescription).toMatch(/^Every input in the saved recipe is counted\. Not in the recipe, so neither in the figure nor estimated: transport of the inputs to the plant, waste from the operations, .*consumables.*packaging.*\./)
     expect(out.doc!.comment).not.toMatch(/site's bills are characterised/)
   })
 

@@ -116,7 +116,8 @@ if kind == 'iso14067':
     for m, words in by.items():
         kg = sum((D(str(l['kg'])) for l in hand['lines'] if l['module'] == m and l['kg'] is not None), D(0))
         has = any(l['module'] == m and l['kg'] is not None and D(str(l['kg'])) for l in hand['lines'])
-        same(2, words, st[words][1:], [kilos(kg), share_of(kg)] if has else ['nothing on record', ''])
+        lost = any(l['module'] == m and l['kg'] is None for l in hand['lines'])
+        same(2, words, st[words][1:], [kilos(kg), share_of(kg)] if has else ['not known' if lost else 'nothing on record', ''])
     listed = sorted((x[3] for x in rows(5, 'Input')))
     same(2, 'every input counted, one by one', listed, sorted(sig(l['kg']) for l in hand['lines'] if l['kg'] is not None and D(str(l['kg']))))
     for code, item in (('gwp_fossil', 'Fossil carbon on its own'), ('gwp_biogenic', 'Carbon from plants on its own: given off and taken up')):
@@ -164,6 +165,7 @@ def walk(r, path=(), scale=D(1)):
 items_ = page['model']['items']
 library = {x['id']: x for x in page['library']} if isinstance(page.get('library'), list) else {}
 SITE = "the share of the site's bills"
+WASTE = 'waste from the operations'
 KINDS = {'material': 'materials and parts', 'part': 'materials and parts', 'made': 'materials and parts', 'consumable': 'consumables', 'packaging': 'packaging', 'energy': 'energy', 'labour': 'labour', 'charge': 'other charges'}
 
 
@@ -179,7 +181,7 @@ class Line:
         self.full = f'{self.label} (in {self.under})' if self.under else self.label
         self.leg = i.get('carries') is not None or i['unit'].replace(' ', '') in ('tkm', 't*km')
         category = it.get('category') or 'part'
-        self.kind = "the site's energy bills, shared by units made" if site else 'transport' if self.leg else 'rates' if i['kind'] == 'rate' else KINDS[category]
+        self.kind = "the site's energy bills, shared by units made" if site else 'transport' if self.leg else WASTE if i['itemId'].startswith('waste-stream-') else 'rates' if i['kind'] == 'rate' else KINDS[category]
         self.stage = 'A3' if site else 'A2' if self.leg else 'A3' if category in ('energy', 'consumable', 'packaging') else 'A1'
         self.kg = None if i['kg'] is None else D(str(i['kg'])) * scale
         self.why = '; '.join(x for x in i['notCounted'] if not re.match(r'no price for |cost: ', x))
@@ -248,6 +250,11 @@ def listing(what, at, pool, total):
 
 def boundary():
     """The sentence on where the count starts and stops, which the ISO report and the EPD draft share."""
+    # What is not on record is said to be so, and nothing the app can count is said to be what it cannot.
+    held = {l.kind for l in every} | ({'energy'} if any(l.kind.startswith("the site's energy") for l in every) else set())
+    absent = [w for k, w in (('transport', 'transport of the inputs to the plant'), (WASTE, WASTE), ('consumables', 'consumables'), ('packaging', 'packaging'), ('energy', 'energy')) if k not in held]
+    same(1, 'what is not in the recipe', re.findall(r'Not in the recipe, so not in this figure: ([^.(]*?)(?: \(|\.)', text), [', '.join(absent)] if absent else [])
+    same(1, 'nothing is said not to be modelled', re.findall(r'[Nn]ot (?:modelled|worked out) by LCAPIX', text), [])
     for lead, of, by in (('In the recipe, with their carbon: ', [l for l in every if l.kg is not None and l in inputs], 'name'), ('In the recipe, with no carbon counted yet (see the cut-off): ', left, 'label')):
         starts = [m.end() for m in re.finditer(re.escape(lead), text)]
         kinds = {l.kind for l in of}
@@ -255,7 +262,7 @@ def boundary():
         for at in starts:
             met = []
             while True:
-                kind = next((k for k in set(KINDS.values()) | {'transport', "the site's energy bills, shared by units made"} if text.startswith(k + ' (', at)), None)
+                kind = next((k for k in set(KINDS.values()) | {'transport', WASTE, "the site's energy bills, shared by units made"} if text.startswith(k + ' (', at)), None)
                 if not kind: break
                 met.append(kind)
                 here = [l for l in of if l.kind == kind]
@@ -279,10 +286,23 @@ def unread():
 
 
 n, m_ = len(counted), len(left)
-no_weight = [l for l in every if l.component and not l.leg and l.mass is None]
+unweighed = [l for l in every if l.component and not l.leg and l.mass is None]
+no_amount = [l for l in unweighed if l.amount is None]
+one_weight = [l for l in unweighed if l.amount is not None and (items_.get(l.item) or library.get(l.item) or {}).get('weightKg') is not None]
+no_weight = [l for l in unweighed if l.amount is not None and l not in one_weight]
+
+
+def reasons(lines):
+    """Why inputs are not counted, as the EPD draft says it: "3 with no factor", or each reason with its own number."""
+    none, load, factor = sum(l.why.startswith('quantity not known') for l in lines), sum(l.why.startswith('tonne-km not worked out') for l in lines), sum(l.why == '' or re.match(r'no (?:carbon )?factor\b', l.why) is not None for l in lines)
+    return ', '.join(f'{c:,} {w}' for c, w in ((factor, 'with no factor'), (none, 'with no amount on record'), (len(lines) - none - load - factor, f"with an amount {'its factor' if len(lines) - none - load - factor == 1 else 'their factors'} cannot use"), (load, 'carrying a load whose weight is not known')) if c)
+
+
+only_factor = lambda lines: reasons(lines) == f'{len(lines):,} with no factor'
 if kind in ('iso14067', 'epd'):
     boundary()
-    if no_weight: said('parts with no weight', r'What it weighs is not known: (\d[\d,]* parts? ha(?:s|ve)) no weight on record', f"{plural(len(no_weight), 'part')} ha{'s' if len(no_weight) == 1 else 've'}")
+    ha = [f"{plural(len(ls), 'part')} ha{'s' if len(ls) == 1 else 've'} {what}" for ls, what in ((no_weight, 'no weight on record'), (no_amount, 'no amount on record'), (one_weight, 'a weight for one and an amount in another unit')) if ls]
+    if unweighed: said('parts with no weight, and with no amount', r'What it weighs is not known: ((?:(?:, and |, )?\d[\d,]* parts? ha(?:s|ve) (?:no (?:weight|amount) on record|a weight for one and an amount in another unit))+)', ', and '.join(ha) if len(ha) < 3 else ', '.join(ha[:-1]) + ', and ' + ha[-1])
     said('the version', r'(?:from version|Version) (\d+)(?: of the product)?, saved on', page['versions'][-1]['version'])
 sims = [l for l in every if l.simulated]
 if sims:
@@ -336,15 +356,17 @@ if kind == 'epd':
     same(1, 'each indicator not declared is named with why', sorted(without), sorted(k for k, x in table.items() if x[6] == 'not declared'))
     for x in rows(3, 'Stage'):
         if x[0] not in has: continue
-        yes, no, only = sum(l.stage == x[0] and bool(l.dataset) for l in counted), sum(l.stage == x[0] for l in left), sum(l.stage == x[0] and not l.dataset for l in counted)
-        same(1, f'{x[0]}: inputs in the stage', flat(x[2]), f"Declared. {plural(yes, 'input')} counted" + (f', {no:,} with no factor' if no else '') + (f', {only:,} with a carbon figure only' if only else '') + '.')
+        gone = [l for l in left if l.stage == x[0]]
+        yes, no, only = sum(l.stage == x[0] and bool(l.dataset) for l in counted), len(gone), sum(l.stage == x[0] and not l.dataset for l in counted)
+        same(1, f'{x[0]}: inputs in the stage', flat(x[2]), f"Declared. {plural(yes, 'input')} counted" + ('' if not no else f', {no:,} with no factor' if only_factor(gone) else f', {no:,} not counted ({reasons(gone)})') + (f', {only:,} with a carbon figure only' if only else '') + '.')
         at = text.find(flat(x[2]))
         while at >= 0:
             spans.append((at, at + len(flat(x[2]))))
             at = text.find(flat(x[2]), at + 1)
     if left:
-        said('inputs with no factor', r'(\d[\d,]* inputs? ha(?:s|ve)) no factor: ', f"{plural(m_, 'input')} ha{'s' if m_ == 1 else 've'}")
-        lead = re.search(r'\d[\d,]* inputs? ha(?:s|ve) no factor: ', text)
+        want = f"{plural(m_, 'input')} ha{'s' if m_ == 1 else 've'} no factor" if only_factor(left) else f"{plural(m_, 'input')} {'is' if m_ == 1 else 'are'} not counted ({reasons(left)})"
+        said('inputs not counted, with why', r'(\d[\d,]* inputs? (?:ha(?:s|ve) no factor|(?:is|are) not counted \([^)]*\))): ', want)
+        lead = re.search(r'\d[\d,]* inputs? (?:ha(?:s|ve) no factor|(?:is|are) not counted \([^)]*\)): ', text)
         if lead: listing('Not counted', lead.end(), [l.full for l in left], m_)
 
 if kind == 'quality':

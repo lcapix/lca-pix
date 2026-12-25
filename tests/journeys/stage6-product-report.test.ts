@@ -58,7 +58,8 @@ describe('stage 6, TR-4: the product report says only what the recipe holds', ()
     expect(gs.boundary).toMatch(/In the recipe, with no carbon counted yet \(see the cut-off\): materials and parts \(Tab \(steel\)\), packaging \(Packaging tape\)\./)
     expect(gs.boundary).toMatch(/In the recipe for their cost only, as they carry no carbon of their own: labour \(/)
     expect(gs.boundary).not.toMatch(/Not in the recipe, so not in this figure: [^.]*energy/)
-    expect(gs.boundary).toMatch(/Not modelled by LCAPIX yet: transport of the inputs to the plant, and waste from the operations\. Use, end of life and transport to the customer are outside\.$/)
+    // Both can be put on record, so neither is said to be what LCAPIX cannot count (T6-closed-file-3.md).
+    expect(gs.boundary).toMatch(/Not in the recipe, so not in this figure: transport of the inputs to the plant, waste from the operations\. .*Use, end of life and transport to the customer are outside\.$/)
     expect(gs.electricity).toMatch(/^At \S/)
     expect(gs.method).toMatch(/^Each input's quantity per \S+ times its emission factor \(kg CO2e per unit of the input\), added up over the operations; a part made in-house counts by its own recipe\. Of the \d+ factors: /)
     expect(gs.cutOff).toMatch(/^2 inputs are not counted \(listed under interpretation\); .+ states they leave out 0\.5% of the footprint/)
@@ -93,7 +94,7 @@ describe('stage 6, TR-4: the product report says only what the recipe holds', ()
     const gs = ok(await call(ctx, 'GET', `/reports/product/${id}?${said}`)).goalAndScope
     dump('rover', gs)
     expect(gs.boundary).toMatch(/^Cradle to gate, and partial: from making the inputs to one Open Source Rover leaving the plant, counting only what the saved recipe holds\. In the recipe, with their carbon: materials and parts \(/)
-    expect(gs.boundary).toContain("Not in the recipe, so not in this figure: consumables, packaging, energy (no operation records the electricity or fuel it uses, so the plant's energy bills are not in this figure).")
+    expect(gs.boundary).toContain("Not in the recipe, so not in this figure: transport of the inputs to the plant, waste from the operations, consumables, packaging, energy (no operation records the electricity or fuel it uses, so the plant's energy bills are not in this figure).")
     expect(gs.boundary).not.toMatch(/labour/i)
     expect(gs.electricity).toBe('No electricity in the recipe.')
     // Its carbon is all in its assemblies' recipes: the method and the factors read them there.

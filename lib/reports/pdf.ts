@@ -26,6 +26,9 @@ export interface Pdf {
   /** `keep`: the room it asks for, so a heading is not left alone above a table that starts on the next page. */
   h(t: string, keep?: number): void
   p(t: string, opts?: { colour?: string; size?: number }): void
+  /** How tall a paragraph prints, and how much of a table must stand with the heading above it. */
+  tall(t: string): number
+  start(head: string[], rows: Cell[][], widths: number[]): number
   bullets(items: string[]): void
   kv(rows: Array<[string, string]>): void
   table(head: string[], rows: Cell[][], widths: number[], opts?: TableOpts): void
@@ -52,6 +55,15 @@ export function makePdf(info: { title: string; author: string; footer: string; m
   ;(doc as any).text = (t: string, ...a: any[]) => (write as any)(plain(String(t)), ...a)
   ;(doc as any).heightOfString = (t: string, ...a: any[]) => (tall as any)(plain(String(t)), ...a)
   const text = (t: Cell) => String(t ?? '')
+
+  /** A table's columns and row heights. Its last rows go to a new page together, three of them or as many as fill a few lines, so no page holds one row alone. */
+  const lay = (rows: Cell[][], widths: number[], opts: TableOpts) => {
+    const size = opts.size ?? 8, scale = width / widths.reduce((a, b) => a + b, 0), ws = widths.map((w) => w * scale)
+    const height = (cells: Cell[], bold: boolean) => { doc.font(bold ? 'Bold' : 'Body').fontSize(size); return Math.max(...cells.map((c, i) => doc.heightOfString(text(c), { width: ws[i] - 6 })), size + 2) }
+    let tail = rows.length, last = 0
+    while (tail > 0 && rows.length - tail < 3 && last < 60) { tail--; last += height(rows[tail], opts.bold?.(tail) ?? false) + 3 }
+    return { ws, height, tail, last }
+  }
 
   const pdf: Pdf = {
     doc,
@@ -85,6 +97,8 @@ export function makePdf(info: { title: string; author: string; footer: string; m
       doc.moveDown(0.5)
     },
     p(t, opts = {}) { room(20); doc.font('Body').fontSize(opts.size ?? 9).fillColor(opts.colour ?? INK).text(t, left, doc.y, { width }); doc.moveDown(0.35) },
+    tall(t) { doc.font('Body').fontSize(9); return Math.max(20, doc.heightOfString(t, { width }) + 1) },
+    start(head, rows, widths) { const l = lay(rows, widths, {}); return l.height(head, true) + 7 + (l.tail ? l.height(rows[0], false) : l.last) },
     bullets(items) { for (const t of items) { room(16); doc.font('Body').fontSize(9).fillColor(INK).text(`•  ${t}`, left + 6, doc.y, { width: width - 6 }); doc.moveDown(0.15) } doc.moveDown(0.2) },
     kv(rows) {
       for (const [k, v] of rows) {
@@ -102,13 +116,10 @@ export function makePdf(info: { title: string; author: string; footer: string; m
       doc.x = left
     },
     table(head, rows, widths, opts = {}) {
-      const size = opts.size ?? 8
-      const scale = width / widths.reduce((a, b) => a + b, 0)
-      const ws = widths.map((w) => w * scale)
-      const line = (cells: Cell[], bold: boolean, colour: string) => {
-        doc.font(bold ? 'Bold' : 'Body').fontSize(size)
-        const hh = Math.max(...cells.map((c, i) => doc.heightOfString(text(c), { width: ws[i] - 6 })), size + 2)
-        if (doc.y + hh + 4 > bottom()) { doc.addPage(); if (cells !== head) line(head, true, MUTED) }
+      const size = opts.size ?? 8, { ws, height, tail, last } = lay(rows, widths, opts)
+      const line = (cells: Cell[], bold: boolean, colour: string, together = 0) => {
+        const hh = height(cells, bold)
+        if (doc.y + Math.max(hh, together) + 4 > bottom()) { doc.addPage(); if (cells !== head) line(head, true, MUTED) }
         const y = doc.y
         let x = left
         cells.forEach((c, i) => {
@@ -119,9 +130,9 @@ export function makePdf(info: { title: string; author: string; footer: string; m
         doc.y = y + hh + 3
         doc.moveTo(left, doc.y - 1).lineTo(left + width, doc.y - 1).lineWidth(0.3).strokeColor(LINE).stroke()
       }
-      room(30)
+      room(Math.max(30, pdf.start(head, rows, widths)))
       line(head, true, MUTED)
-      rows.forEach((r, i) => line(r, opts.bold?.(i) ?? false, INK))
+      rows.forEach((r, i) => line(r, opts.bold?.(i) ?? false, INK, i === tail ? last : 0))
       doc.moveDown(0.5)
     },
     async done() {

@@ -18,8 +18,12 @@ export function documentPdf(d: ReportDocument): Promise<Buffer> {
   pdf.title(d.title)
   pdf.lede(d.lede)
   for (const [n, b] of d.blocks.entries()) {
-    if (b.kind === 'h') pdf.h(b.text, d.blocks[n + 1]?.kind === 'table' ? 100 : 60)
-    else if (b.kind === 'p') pdf.p(b.text, b.tone ? { colour: b.tone === 'warn' ? RUST : MUTED } : {})
+    if (b.kind === 'h') {
+      // A heading and its paragraphs stay together when they are few, so no page holds the last line of them alone.
+      const own = d.blocks.slice(n + 1), next = own.findIndex((x) => x.kind !== 'p'), few = own.slice(0, next < 0 ? own.length : next).reduce((a, x) => a + (x.kind === 'p' ? pdf.tall(x.text) : 0), 32)
+      const under = own[0]
+      pdf.h(b.text, under?.kind === 'table' ? Math.max(100, 40 + pdf.start(under.head, under.rows, under.widths)) : own[0]?.kind === 'p' && few <= 240 ? few : 60)
+    } else if (b.kind === 'p') pdf.p(b.text, b.tone ? { colour: b.tone === 'warn' ? RUST : MUTED } : {})
     else if (b.kind === 'stats') pdf.stats(b.items.map((x, n) => ({ ...x, colour: b.even ? INK : n ? RUST : GREEN })))
     else if (b.kind === 'kv') pdf.kv(b.rows)
     else pdf.table(b.head, b.rows, b.widths, { right: b.right })

@@ -14,7 +14,7 @@ import Decimal from 'decimal.js'
 import Ajv2020, { type ErrorObject, type ValidateFunction } from 'ajv/dist/2020'
 import pactSchemas from './pact/schemas.json'
 import type { FactorValue, Model, ProductResult } from '@/lib/model/types'
-import { isPiece, isStepTimeBasis, itemOf } from '@/lib/model/engine'
+import { isPiece, isStepTimeBasis, isWasteItem, itemOf } from '@/lib/model/engine'
 import { convertQuantity, normalizeUnit, unitFamily } from '@/lib/units'
 import { WorkspaceError } from './files'
 import { forecastAnswer } from './forecast'
@@ -334,8 +334,8 @@ export function madeParts(res: ProductResult): Array<{ part: string; per: string
   return everyLine(res).filter(({ i }) => i.made).map(({ i, path }) => ({
     part: named(i.label, path),
     per: `per ${i.made!.unit}`,
-    inputs: [...i.made!.operations.flatMap((o) => o.inputs), ...i.made!.unallocated].filter((x) => x.quantity != null || x.kind === 'time')
-      .map((x) => `${x.quantity ?? '?'} ${x.unit} ${x.label}${x.cost != null || x.kg != null ? ` (${[x.cost != null ? `$${D(x.cost).toFixed(4)}` : null, x.kg != null ? `${D(x.kg).toFixed(4)} kg CO2e` : null].filter(Boolean).join(', ')})` : ''}`).join(', '),
+    inputs: [...i.made!.operations.flatMap((o) => o.inputs), ...i.made!.unallocated].filter((x) => x.quantity != null || x.kind === 'time' || x.kind === 'component')
+      .map((x) => x.quantity == null && x.kind === 'component' ? `${x.label} (amount not on record)` : `${x.quantity ?? '?'} ${x.unit} ${x.label}${x.cost != null || x.kg != null ? ` (${[x.cost != null ? `$${D(x.cost).toFixed(4)}` : null, x.kg != null ? `${D(x.kg).toFixed(4)} kg CO2e` : null].filter(Boolean).join(', ')})` : ''}`).join(', '),
     cost: i.made!.cost == null ? null : D(i.made!.cost).toFixed(4),
     kg: i.made!.kg == null ? null : D(i.made!.kg).toFixed(4),
   }))
@@ -481,11 +481,10 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
   assumptions.push('the factors give one cradle-to-gate figure per input, not split into fossil and biogenic: all of it is reported as fossil; the biogenic and land figures are left blank, unknown, as PACT\'s BIO rule asks (including = excluding)')
   if (p.draft.length) assumptions.push(`the saved version ${version} is exported; the open draft is not`)
   // R4: the boundary names what carries carbon (a step's time and a place's rate carry none).
-  // R4: what LCAPIX does not model is never "nothing exempted": it is named, and its share is not estimated.
-  const transportIn = recipeHolds(model, res).some((h) => h.id === 'transport' && (h.counted.length || h.uncounted.length))
-  const notModelledSaid = `Not modelled by LCAPIX, so neither in the figure nor estimated: ${transportIn ? '' : 'transport of the inputs to the plant and '}waste from the operations`
+  // R4: what the recipe does not hold is never "nothing exempted": it is named, and its share is not estimated.
+  const absent = notInRecipe(model, res), absentSaid = absent.length ? `Not in the recipe, so neither in the figure nor estimated: ${absent.join(', ')}. ` : ''
   const ops = res.operations.map((o) => [stepName(o), o.inputs.filter((i) => i.kind !== 'time' && i.kind !== 'rate')] as const).filter(([, ins]) => ins.length)
-    .map(([name, ins]) => (ins.every((i) => i.itemId === SITE_SHARE_ITEM) ? "the share of the site's bills, as above" : `${name}: ${ins.map((i) => `${i.quantity ?? '?'} ${i.unit} ${i.label}`).join(', ')}`)).join('\n')
+    .map(([name, ins]) => (ins.every((i) => i.itemId === SITE_SHARE_ITEM) ? "the share of the site's bills, as above" : `${name}: ${ins.map((i) => (i.quantity == null ? `${i.label} (amount not on record)` : `${i.quantity} ${i.unit} ${i.label}`)).join(', ')}`)).join('\n')
   const state = ws.site.itac && p.unitsPerYear ? String(ws.site.itac.plant.state.value ?? '') : ''
   // R4: where, when the ITAC record names no state: the site's grid region. Every eGRID subregion is in the United
   // States; a region stored as a country code is that country. The site form does not keep the state (doc 14, R4 notes).
@@ -545,7 +544,7 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
       ipccCharacterizationFactors: ipcc!,
       crossSectoralStandards: stated.crossSectoralStandards!,
       exemptedEmissionsPercent: exempted!,
-      exemptedEmissionsDescription: !left.length ? `Every input in the saved recipe is counted. ${notInRecipe(model, res).length ? `Not in the recipe, so not in the figure: ${notInRecipe(model, res).join(', ')}. ` : ''}${siteBillsOutside(model, res) ? `Not in this figure: ${SITE_BILLS_OUTSIDE}. ` : ''}${notModelledSaid}` : `${exemptedWhy}. Not counted: ${left.map((i) => `${i.label}${i.under ? ` (in ${i.under})` : ''}`).join('; ')}; the share is estimated, ${uncountedShare(res).percent != null ? (uncountedShare(res) as { said: string }).said.replace(/^share left out: [\d.]+%, /, '') : ''}` + `. ${notModelledSaid}`,
+      exemptedEmissionsDescription: !left.length ? `Every input in the saved recipe is counted. ${absentSaid}${siteBillsOutside(model, res) ? `Not in this figure: ${SITE_BILLS_OUTSIDE}. ` : ''}`.trim() : `${exemptedWhy}. Not counted: ${left.map((i) => `${i.label}${i.under ? ` (in ${i.under})` : ''}`).join('; ')}; the share is estimated, ${uncountedShare(res).percent != null ? (uncountedShare(res) as { said: string }).said.replace(/^share left out: [\d.]+%, /, '') : ''}` + `. ${absentSaid}`.trimEnd(),
       allocationRulesDescription: `Per ${res.unit}: each step's inputs over the recipe's base quantity, and each place's drivers along the step's time${share != null ? `; the share of the site's ${share} bills that no step carries, ${shareKey(p.siteShare?.keys?.carbon, 'split', p.siteShare?.place)}, then over this product's units made` : ''}.`,
       ...(sources.length ? { secondaryEmissionFactorSources: sources } : {}),
       primaryDataShare: pds.percent,
@@ -593,6 +592,7 @@ const HOLDS = [
   { id: 'packaging', words: 'packaging', of: ['packaging'] },
   { id: 'energy', words: 'energy', of: ['energy'] },
   { id: 'transport', words: 'transport', of: [] as string[] },
+  { id: 'waste', words: 'waste from the operations', of: [] as string[] },
   { id: 'labour', words: 'labour', of: ['labour'] },
   { id: 'charges', words: 'other charges', of: ['charge'] },
   { id: 'rates', words: "the places' rates along each step's time (labour, machine time)", of: [] as string[] },
@@ -614,7 +614,7 @@ export function recipeHolds(model: ReturnType<typeof latestModel>, res: ProductR
       const item = itemOf(model, i.itemId)
       const category = item?.category ?? (i.kind === 'driver' ? 'charge' : 'part')
       // Stage 4: a product made at the site carries its share of the site's bills as one input (scope 1 and 2 by units made).
-      const kind = i.kind === 'rate' ? 'rates' : i.itemId === SITE_SHARE_ITEM ? 'site' : unitFamily(i.unit) === 'transport' ? 'transport' : HOLDS.find((h) => (h.of as readonly string[]).includes(category))?.id ?? 'materials'
+      const kind = i.kind === 'rate' ? 'rates' : i.itemId === SITE_SHARE_ITEM ? 'site' : unitFamily(i.unit) === 'transport' ? 'transport' : isWasteItem(item) ? 'waste' : HOLDS.find((h) => (h.of as readonly string[]).includes(category))?.id ?? 'materials'
       const k = kinds.get(kind) ?? { counted: new Map<string, string>(), uncounted: [] as string[], electricity: new Set<string>() }
       const name = item?.name ?? i.label
       // Counted inputs by their item (one name for the electricity of every operation); uncounted ones by their own label,
@@ -676,13 +676,18 @@ const some = (names: string[]) => {
   return `${first.map(([name, n]) => (n > 1 ? `${name}, ${n} inputs` : name)).join('; ')}${left ? `; and ${left} more` : ''}`
 }
 
-/** R4: the kinds the saved recipe does not hold (consumables, packaging, energy when no step and no bills give it). */
+/**
+ * R4: the kinds the saved recipe does not hold (transport to the plant, a step's waste, consumables, packaging, energy when
+ * no step and no bills give it). Each can be put on record, so none is ever said to be what LCAPIX cannot count
+ * (T6-closed-file-3.md). Energy is last, as the boundary says more of it.
+ */
+const ABSENT: Array<[string, string]> = [['transport', 'transport of the inputs to the plant'], ['waste', 'waste from the operations'], ['consumables', 'consumables'], ['packaging', 'packaging'], ['energy', 'energy']]
 export function notInRecipe(model: ReturnType<typeof latestModel>, res: ProductResult): string[] {
   const holds = recipeHolds(model, res)
   const names = (h: (typeof holds)[number]) => [...h.counted, ...h.uncounted]
   const deep = (r: ProductResult): ProductResult['operations'][number]['inputs'] => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated].flatMap((i) => (i.made ? [i, ...deep(i.made)] : [i]))
   const siteShare = deep(res).some((i) => i.itemId === SITE_SHARE_ITEM)
-  return holds.filter((h) => !names(h).length && ['energy', 'consumables', 'packaging'].includes(h.id) && !(h.id === 'energy' && siteShare)).map((h) => h.words)
+  return ABSENT.filter(([id]) => !names(holds.find((h) => h.id === id)!).length && !(id === 'energy' && siteShare)).map(([, words]) => words)
 }
 /** R4: the site's own energy bills are outside the figure: a step records energy, and the product carries no share of the bills. */
 export function siteBillsOutside(model: ReturnType<typeof latestModel>, res: ProductResult): boolean {
@@ -693,7 +698,7 @@ export const SITE_BILLS_OUTSIDE = "the site's own energy bills (the energy no st
 
 /**
  * TR-4, R4: the system boundary in words, said only from what the saved recipe holds: what carries carbon, what is
- * there for its cost only, what is not in the recipe, and what LCAPIX does not model. The report and the PACT
+ * there for its cost only, and what is not in the recipe. The report and the PACT
  * footprint both say this one text, so a buyer reading both reads one boundary.
  */
 
@@ -704,20 +709,16 @@ export function boundaryWords(name: string, model: ReturnType<typeof latestModel
   const withCarbon = holds.filter((h) => !byNature.includes(h.id) && h.counted.length)
   const uncountedKinds = holds.filter((h) => !byNature.includes(h.id) && h.uncounted.length)
   const costOnly = holds.filter((h) => byNature.includes(h.id) && names(h).length)
-  const deep = (r: ProductResult): ProductResult['operations'][number]['inputs'] => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated].flatMap((i) => (i.made ? [i, ...deep(i.made)] : [i]))
-  const siteShare = deep(res).some((i) => i.itemId === SITE_SHARE_ITEM)
   // The site's bills are its energy: with a share of them, energy is in the figure.
-  const absent = holds.filter((h) => !names(h).length && ['energy', 'consumables', 'packaging'].includes(h.id) && !(h.id === 'energy' && siteShare))
-  const energyAbsent = absent.some((h) => h.id === 'energy')
+  const absent = notInRecipe(model, res), energyAbsent = absent.includes('energy')
   return [
     `Cradle to gate, and partial: from making the inputs to one ${isPiece(res.unit) ? '' : `${res.unit} of `}${name} leaving the plant, counting only what the saved recipe holds.`,
     withCarbon.length ? `In the recipe, with their carbon: ${withCarbon.map((h) => `${h.words} (${some(h.counted)})`).join(', ')}.` : 'Nothing in the recipe carries carbon yet.',
     uncountedKinds.length ? `In the recipe, with no carbon counted yet (see the cut-off): ${uncountedKinds.map((h) => `${h.words} (${some(h.uncounted)})`).join(', ')}.` : null,
     costOnly.length ? `In the recipe for their cost only, as they carry no carbon of their own: ${costOnly.map((h) => `${h.words} (${some([...new Set(names(h))])})`).join(', ')}.` : null,
-    absent.length ? `Not in the recipe, so not in this figure: ${absent.map((h) => h.words).join(', ')}${energyAbsent ? " (no operation records the electricity or fuel it uses, so the plant's energy bills are not in this figure)" : ''}.` : null,
+    absent.length ? `Not in the recipe, so not in this figure: ${absent.join(', ')}${energyAbsent ? " (no operation records the electricity or fuel it uses, so the plant's energy bills are not in this figure)" : ''}.` : null,
     // R4: with no share of the site's bills, the plant's own energy (what no step records) is not in the figure.
     siteBillsOutside(model, res) ? `Not in this figure: ${SITE_BILLS_OUTSIDE}.` : null,
-    `Not modelled by LCAPIX yet: ${names(holds.find((h) => h.id === 'transport')!).length ? '' : 'transport of the inputs to the plant, and '}waste from the operations.`,
     'Use, end of life and transport to the customer are outside.',
   ].filter(Boolean).join(' ')
 }

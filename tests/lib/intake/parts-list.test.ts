@@ -52,17 +52,17 @@ describe('a parts list with no price and no part numbers', () => {
     expect(r.read.lines.map((l) => [l.fields.quantity, l.fields.quantity_unit ?? 'pieces'])).toEqual([[0.75, 'm'], [2, 'pieces'], [0, 'pieces']])
     expect(r.read.totals).toEqual({ units: 2 })
     expect(r.read.notes).toEqual(['1 line is in its own unit, so not in the count of parts: a.tsv row 2 (0.75 m)'])
-    expect(r.read.flags).toEqual([{ code: 'zero_quantity', text: 'a quantity of 0, so nothing is counted, on row 4' }])
+    expect(r.read.flags).toEqual([{ code: 'zero_quantity', text: 'a quantity of 0, so not a part of this product, on row 4' }])
   })
 
   it('makes a product whose parts have no price: each is not counted, by name, and none is $0', async () => {
     const m = partsListModel(await read(LEAD, 'a.tsv'), { pack: 'packs' }, { id: 'lead', name: 'Mains lead' })
     const inputs = m.recipes['lead-v1'].operations[0].inputs
-    expect(inputs.map((i) => [i.label, i.quantity, i.unit])).toEqual([['Cable, 3 core', '0.75', 'm'], ['Plug, 3 pins', '2', 'piece'], ['Label', '0', 'piece']])
+    expect(inputs.map((i) => [i.label, i.quantity, i.unit])).toEqual([['Cable, 3 core', '0.75', 'm'], ['Plug, 3 pins', '2', 'piece']]) // the label is 0, so it is not in this lead (T6-closed-file-3.md)
     expect(Object.values(m.items).every((i) => i.prices.length === 0)).toBe(true)
     const a = evaluate(m, 'lead', { asOf: '2026-12-25' })
-    expect(a.operations[0].inputs.map((i) => i.cost)).toEqual([null, null, null])
-    expect(a.notCounted.map((n) => n.notCounted[0])).toEqual(['Cable, 3 core', 'Plug, 3 pins', 'Label'].map((x) => `no price for ${x} on 2026-12-25`))
+    expect(a.operations[0].inputs.map((i) => i.cost)).toEqual([null, null])
+    expect(a.notCounted.map((n) => n.notCounted[0])).toEqual(['Cable, 3 core', 'Plug, 3 pins'].map((x) => `no price for ${x} on 2026-12-25`))
   })
 
   it('a price given per metre is multiplied by the metres', async () => {
@@ -229,15 +229,15 @@ describe('a list whose cells are not all filled in still makes its product', () 
     // 4 x 0.10 + 2 x 0.05 + 1 x 0.05
     expect([Object.values(m.items).filter((i) => i.category === 'made').map((i) => i.name), out.cost]).toEqual([['部品 assembly', '電気 assembly', 'Board'], '0.55'])
   })
-  it('a line that cannot be counted is left out and named, and a number with its word is read', async () => {
+  it('a line whose amount is not given is kept with none and named, one below 0 is left out, and a number with its word is read', async () => {
     const { r, out } = await made('Part No,Description,Qty,Unit Price', ...Array.from({ length: 17 }, (_, i) => `P-${i + 1},Pin,1,0.01`), 'B-1,Bolt,2x,0.10', 'B-2,Glue,AR,3.00', 'B-3,Return,-1,0.10', 'B-4,Credit,1,-0.50', 'B-5,Tape,,0.20', 'B-6,Cap,1,0.01')
     expect(r.read.flags.map((f) => f.text)).toEqual([
       'a quantity below 0, so the line is left out, on row 21',
-      'no number of parts, so the line is left out, on row 20 ("AR"), row 23',
+      'no amount in the file, so kept in the product as not known, and not counted, on row 20 ("AR"), row 23',
       'a price below 0, so the price is not known, on row 22',
     ])
     // 17 x 0.01 + 2 x 0.10 + 0.01, the credit's line kept with no price
-    expect([r.read.lines.length, out.cost]).toEqual([20, '0.38'])
+    expect([r.read.lines.length, out.cost]).toEqual([22, '0.38'])
   })
 })
 
@@ -269,13 +269,13 @@ describe('amounts written with their unit in the cell', () => {
   })
   it('a Quantity column is never left out for the marks: what cannot be read is named, not counted as one', async () => {
     const r = await read(table('Designator,Component,Quantity', '"R1, R2",Resistor,as needed', 'C1,Capacitor,4 pcs', 'U1,Chip,1', 'J1,Plug,see note'))
-    expect(r.read.lines.map((l) => [l.fields.name, l.fields.quantity])).toEqual([['Capacitor', 4], ['Chip', 1]])
-    expect(r.read.flags.map((f) => f.text)).toEqual(['no number of parts, so the line is left out, on row 2 ("as needed"), row 5 ("see note")'])
+    expect(r.read.lines.map((l) => [l.fields.name, l.fields.quantity])).toEqual([['Resistor', undefined], ['Capacitor', 4], ['Chip', 1], ['Plug', undefined]])
+    expect(r.read.flags.map((f) => f.text)).toEqual(['no amount in the file, so kept in the product as not known, and not counted, on row 2 ("as needed"), row 5 ("see note")'])
   })
   it('a row whose Quantity is empty is named, never dropped in silence', async () => {
     const r = await read(table('Designator,Component,Quantity', '"R1, R2",Resistor,', 'C1,Capacitor,3', 'U1,Chip,1', 'J1,Plug,2'))
-    expect(r.read.lines.map((l) => [l.fields.name, l.fields.quantity])).toEqual([['Capacitor', 3], ['Chip', 1], ['Plug', 2]])
-    expect(r.read.flags.map((f) => f.text)).toEqual(['no number of parts, so the line is left out, on row 2'])
+    expect(r.read.lines.map((l) => [l.fields.name, l.fields.quantity])).toEqual([['Resistor', undefined], ['Capacitor', 3], ['Chip', 1], ['Plug', 2]])
+    expect(r.read.flags.map((f) => f.text)).toEqual(['no amount in the file, so kept in the product as not known, and not counted, on row 2'])
   })
   it('the unit column, when there is one, is still the unit', async () => {
     const r = await read(table('Component,Qty,Unit', 'Cable,2 pcs,m', 'Plug,2,pcs', 'Case,1 pc,'))

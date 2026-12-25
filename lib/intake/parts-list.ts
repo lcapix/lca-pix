@@ -61,12 +61,17 @@ const PIECES = /^(x|pcs?|pces?|pieces?|ea|each|off|nos?|units?|stk)\.?$/i
 /** Words beside a number that say it is an amount of something else: a length, an area, a weight, a volume, or what it comes in. */
 const AMOUNTS = /^(mm|cm|dm|m|metres?|meters?|mtrs?|in|inch(es)?|ft|feet|foot|yd|yards?|m2|m²|sq ?(m|ft|in)|ft2|ft²|mg|g|gr|grams?|kg|kgs|lbs?|oz|t|ml|cl|l|ltrs?|lit(er|re)s?|gal(lons?)?|qt|pt|fl ?oz|cc|cm3|cm³|m3|m³|rolls?|reels?|spools?|sheets?|sets?|pairs?|packs?|bags?|box(es)?|bottles?|tubes?|cans?|lengths?|strips?|bars?|rods?)\.?$/i
 
+const LENGTH = '(mm|cm|dm|m|met(?:re|er)s?|in|inch(?:es)?|ft|feet|foot|yd|yards?)'
+/** A length that says it is one: "325.4mm L", "2 m long", "L=40 mm". */
+const LONG = new RegExp(`^(-?[\\d.,]+) ?${LENGTH}\\.? (?:l|lg|long|length|in length)\\.?$`, 'i'), L_FIRST = new RegExp(`^(?:l|length) ?[=:]? ?([\\d.,]+) ?${LENGTH}\\.?$`, 'i')
+
 /**
- * An amount as a parts list writes it: a number alone ("2"), or with its unit in the same cell ("2 pcs", "x4", "1.5 m").
- * The unit is '' for parts that are counted. Null when the cell is not an amount ("as needed", "2 or 3", "M3").
+ * An amount as a parts list writes it: a number alone ("2"), or with its unit in the same cell ("2 pcs", "x4", "1.5 m",
+ * "325.4mm L"). The unit is '' for parts that are counted. Null when the cell is not an amount ("as needed", "2 or 3", "M3").
  */
 export function amountIn(cell: string | undefined): { n: number; unit: string } | null {
-  const s = (cell ?? '').trim(), bare = toNumber(s)
+  const s = (cell ?? '').trim(), bare = toNumber(s), long = LONG.exec(s) ?? L_FIRST.exec(s)
+  if (long && toNumber(long[1]) !== null) return { n: toNumber(long[1])!, unit: long[2] }
   if (bare !== null) return { n: bare, unit: '' }
   const times = /^[x×] ?([\d.,]+)$/i.exec(s)
   const m = times ? null : /^(-?[\d.,]+) ?([\p{L}×][\p{L}\d²³ ]*\.?)$/u.exec(s)
@@ -125,7 +130,7 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
     const fits = free().filter((p) => numbers(p) && p.money === 0 && p.filled >= t.rows.length / 2 && QUANTITY.test(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && !numbersItsLines(t, p.header))
     take(fits.find((p) => /qty|quantity|quant/.test(low(p.header))) ?? fits[0], 'quantity', 'header names a quantity and its values are numbers')
     // With units in its cells, or words in some of them, it is still how many: marks are never counted in its place. A
-    // cell that is no amount is named on the reading, and its line left out.
+    // cell that is no amount is named on the reading, and its line kept with no amount.
     if (!has('quantity')) take(free().filter((p) => headed(p.header) && t.rows.some((r) => amountIn(r.cells[p.header]))).sort((a, b) => b.filled - a.filled)[0], 'quantity', 'header names a quantity, and its values are amounts with their units')
   }
   if (!has('extended_price')) take(free().find((p) => numbers(p) && LINE_TOTAL.test(low(p.header)) && /price|cost|total|amount/.test(low(p.header)) && !QUANTITY.test(low(p.header)) && !otherMoney(p.header)), 'extended_price', 'header says total and its values are amounts')
@@ -150,6 +155,22 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   const notes = Object.keys(out).find((h) => out[h].value === 'description' && /^(foot ?)?(notes?|remarks?)$/.test(low(h)))
   if (notes && has('name')) delete out[notes]
   return out
+}
+
+/** A cell in the amount's place that says there is none of the part here, or nothing at all: "", "-", "n/a". */
+export const noneHere = (cell: string) => !/[\p{L}\p{N}]/u.test(cell) || /^(n\/?a|none|nil)\.?$/i.test(cell)
+/** Columns of numbers that are no other product's amounts: what is in stock, a size, a price, the least that can be ordered. */
+const NO_AMOUNT = /\b(stock|hand|moq|min|max|minimum|order(ed)?|lead|days|weeks|weight|length|width|height|depth|size|thickness|dia(meter)?|volts?|voltage|amps?|watts?|pack|level|lvl|rev|revision|year|tolerance|value|temp|page|line|row|item|pos|position|id|spares?)\b/
+/**
+ * The other columns that say how many, on a list that gives several products a column each (one headed "Small" and one
+ * headed "Large"). A part that is blank for this product, with a number for another, is not in this one.
+ */
+export function otherAmounts(t: Table, taken: string[], q: string): string[] {
+  return t.headers.filter((h) => {
+    if (h === q || taken.includes(h) || PRICE.test(low(h)) || LINE_TOTAL.test(low(h)) || NO_AMOUNT.test(low(h)) || numbersItsLines(t, h)) return false
+    const said = t.rows.map((r) => (r.cells[h] ?? '').trim()).filter((v) => /[\p{L}\p{N}]/u.test(v)), whole = said.filter((v) => { const a = amountIn(v); return !!a && a.n >= 0 && (a.unit !== '' || Number.isInteger(a.n)) })
+    return said.length >= t.rows.length / 4 && whole.length / said.length >= 0.5
+  })
 }
 
 /** Whether a table no other rule knew is a parts list: how many, of what, and no sign that it records something else. */

@@ -9,7 +9,7 @@
 import { clip } from '@/lib/text/clip'
 import Decimal from 'decimal.js'
 import { countsAs } from '@/lib/workspace/shares'
-import { applyChanges, checkModel, currentFirst, evaluate, explode, factorOf, inForce, isPack, isPiece, isStepTimeBasis, ModelError, modelOf } from '@/lib/model/engine'
+import { applyChanges, checkModel, currentFirst, evaluate, explode, factorOf, inForce, isPack, isPiece, isStepTimeBasis, itemsUsed, ModelError, modelOf } from '@/lib/model/engine'
 import type { Change, DatedValue, FactorValue, Input, InputResult, Item, Model, Operation, ProductResult, Recipe, Source } from '@/lib/model/types'
 import { IMPACT_CODES, type ImpactCode } from '@/lib/model/impacts'
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
@@ -175,15 +175,19 @@ export function productExplosion(p: Product, asOf = today(), library: Record<str
   // 2026-12-10: a product built by clicks uses Library items its own model does not list (the page said "cannot be
   // exploded" for every such product); each is read from the Library. A transport leg is no component (it is on Drivers).
   const itemOf = (id: string) => model.items[id] ?? library[id] ?? null
-  const rows = Object.entries(ex.items).filter(([id, v]) => { const c = itemOf(id)?.category; return !NOT_A_COMPONENT.has(c as any) && unitFamily(v.unit) !== 'transport' }).map(([id, v]) => {
+  // A part whose amount no record gives is a component too: it is listed with none, and adds nothing to the pieces.
+  const used = itemsUsed(model, p.itemId, asOf)
+  const component = (id: string, unit: string) => !NOT_A_COMPONENT.has(itemOf(id)?.category as any) && unitFamily(unit) !== 'transport'
+  const rows = Object.entries(ex.items).filter(([id, v]) => component(id, v.unit)).map(([id, v]) => {
     const it = itemOf(id) ?? { name: id, category: 'unknown', code: null, perPurchase: null }
     // Pieces however the records spell them (piece, pc, Units, each); a pack by its pieces per pack.
     const counted = isPack(v.unit) || isPiece(v.unit)
     const per = isPack(v.unit) ? it.perPurchase ?? null : isPiece(v.unit) ? '1' : null
     if (counted) purchases = purchases.plus(v.quantity)
     if (per) pieces = pieces.plus(new Decimal(v.quantity).times(per))
-    return { itemId: id, name: it.name, code: it.code ?? null, quantity: String(v.quantity), unit: v.unit, piecesPerPurchase: per, byQuantity: !counted }
+    return { itemId: id, name: it.name, code: it.code ?? null, quantity: String(v.quantity) as string | null, unit: v.unit, piecesPerPurchase: per, byQuantity: !counted, moreNotKnown: used.get(id)?.noAmount ?? false }
   })
+  for (const [id, u] of used) if (!ex.items[id] && component(id, u.unit)) rows.push({ itemId: id, name: itemOf(id)?.name ?? id, code: itemOf(id)?.code ?? null, quantity: null, unit: u.unit, piecesPerPurchase: null, byQuantity: false, moreNotKnown: true })
   const recipe = model.recipes[model.items[p.itemId].recipeId ?? '']
   // Levels: the product's own BOM is one; each made part inside adds its own below it.
   const depth = (itemId: string, seen: string[]): number => {
@@ -212,6 +216,7 @@ export function productFromPartsList(ws: Workspace, opts: { listFileId: string; 
   if (!pack) throw new WorkspaceError(`${listFile.name} asks whether its quantities count packs or pieces: answer that first`)
   const unnamed = list.asked.filter((q) => q.code.startsWith(PART_NAME)).map((q) => /row (\d+)$/.exec(q.covers[0])?.[1] ?? q.covers[0])
   if (unnamed.length) throw new WorkspaceError(`${listFile.name} does not say what the part is on row${unnamed.length > 1 ? 's' : ''} ${unnamed.join(', ')}. Open it on Records and say what each one is called, then make the product`)
+  if (list.read.lines.every((l) => l.fields.purchase_units !== undefined && Number(l.fields.purchase_units) === 0)) throw new WorkspaceError(`${listFile.name} gives 0 of every part: check which column says how many go into one, on Records`)
   const id = uniqueId(ws, opts.name)
   let model = partsListModel(list, { pack }, { id, name: opts.name })
   const files = [opts.listFileId]
@@ -332,9 +337,9 @@ export function setLibraryPrice(ws: Workspace, o: { itemId: string; value: strin
   return { price, products: touched }
 }
 
-/** Whether a product consumes an item, anywhere down its recipes (a model may hold items it does not use). */
+/** Whether a product consumes an item, anywhere down its recipes, its amount known or not (a model may hold items it does not use). */
 export function consumes(p: Product, itemId: string, asOf = today()): boolean {
-  try { return explode(latestModel(p), p.itemId, asOf).items[itemId] != null } catch { return false }
+  try { return itemsUsed(latestModel(p), p.itemId, asOf).has(itemId) } catch { return false }
 }
 
 /**

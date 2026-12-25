@@ -13,7 +13,7 @@ import { num, sig } from '@/lib/reports/pdf'
 import { CARBON_METHOD } from '@/lib/model/impacts'
 import { sourceWords, stepName } from '@/lib/ui/format'
 import { unitWords } from '@/lib/intake/rules'
-import { isPiece } from '@/lib/model/engine'
+import { isPiece, itemOf } from '@/lib/model/engine'
 import type { ProductResult } from '@/lib/model/types'
 import { unitFamily } from '@/lib/units'
 import { SHARE_OPERATION } from './canvas'
@@ -115,13 +115,13 @@ export function isoAnswers(ws: Workspace, productId: string, o: { en: MethodView
     standards: () => ({ said: `Laid out by the items ISO 14067 asks for, as open sources describe them. Whether the standard is met was not checked. The climate factors are ${CARBON_METHOD}; the data quality scores follow the PACT Methodology 3.0.` }),
     rules: () => ({ missing: 'No product category rules were chosen or followed.' }),
     unit: () => ({ said: `One ${unit}. It is counted until it leaves the plant, so this is a declared unit and not what the product does in use.` }),
-    flow: () => ({ said: `One ${unit}${weight ? `, weighing ${weight}` : `. ${weightNotKnown(res)}`}.` }),
+    flow: () => ({ said: `One ${unit}${weight ? `, weighing ${weight}` : `. ${weightNotKnown(res, model)}`}.` }),
     boundary: () => ({ said: boundaryWords(p.name, model, res) }),
     stages: () => ({ said: `${stages.map((s) => `${s.words} (${s.holds}): ${s.n || s.not ? `${count(s.n, 'input')} counted${s.not ? `, ${s.not} not` : ''}` : 'nothing on record'}`).join('. ')}. Delivery to the customer, use and the end of its life are not counted.` }),
     excluded: () => ({ said: [
       left.length ? `${count(left.length, 'input')} with no carbon counted, and why: ${left.slice(0, 5).map((i) => `${i.label} (${i.why})`).join('; ')}${left.length > 5 ? `; and ${left.length - 5} more, listed at the end` : ''}.` : null,
       absent.length ? `Not in the recipe: ${absent.join(', ')}.` : null, outside ? `Not in the figure: ${SITE_BILLS_OUTSIDE}.` : null,
-      `Not worked out by LCAPIX: ${legs.length ? '' : 'transport of the inputs, and '}waste from the operations. Delivery, use and the end of its life are outside a footprint that stops at the plant.`,
+      `Delivery, use and the end of its life are outside a footprint that stops at the plant.`,
     ].filter(Boolean).join(' ') }),
     cutoff: () => ({ said: left.length ? `No cut-off rule was used to leave anything out. ${count(left.length, 'input')} could not be counted. ${shareSaid(share!)}` : 'No cut-off rule was used. Every input in the recipe is counted.' }),
     period: () => ({ said: `${period.year ? `The footprint is for ${period.year}, the year of ${period.from === 'bills' ? "the site's bills" : 'the plant record it is built from'}.` : `The recipe took effect on ${recipe.validFrom ?? v.savedAt.slice(0, 10)}, and the footprint runs to ${period.end}.`} ${end(gs.dataPeriod)}` }),
@@ -142,7 +142,7 @@ export function isoAnswers(ws: Workspace, productId: string, o: { en: MethodView
     use: () => ({ missing: 'Use is not worked out.' }),
     end: () => (treated ? { said: `Not in the total. Of the ${num(treated.total, 3)} kg on record for its parts, ${some(treated.kg.recycling)} is taken to be recycled, ${some(treated.kg.landfill)} to go to landfill and ${some(treated.kg.burning)} to be burned, as set on the product's page.${treated.carbon == null ? ` What treating it gives off is not known${treated.why ? `: ${treated.why}` : ''}.` : ` Treating it gives off ${sig(treated.carbon)} kg CO2e by the factors named there. EPA's are at IPCC AR4, so the two are never added.`}` } : { missing: 'What happens after use has not been set.', fix: { label: 'Say where it goes after use', href: product.href } }),
     total: () => ({ said: `${kilos(res.kg)} kg CO2e for ${one}.` }),
-    bystage: () => ({ said: `${stageRows(res, model).map((s) => `${s.words}: ${s.kg == null ? 'nothing on record' : `${kilos(s.kg)} kg, ${s.share}%`}`).join('. ')}.` }),
+    bystage: () => ({ said: `${stageRows(res, model).map((s) => `${s.words}: ${s.kg == null ? (s.not ? `not known, as ${s.not === 1 ? 'its one input is' : `none of its ${s.not} inputs is`} not counted` : 'nothing on record') : `${kilos(s.kg)} kg, ${s.share}%`}`).join('. ')}.` }),
     fossil: () => split('gwp_fossil', '') ?? { missing: 'No input has a figure that splits it.' },
     biogenic: () => split('gwp_biogenic', 'What was given off less what was taken up: ') ?? { missing: 'No input has a figure that splits it.' },
     landuse: () => split('gwp_luluc', '') ?? { missing: 'None of the emissions in the source data is marked as coming from a change in the use of land.' },
@@ -169,23 +169,27 @@ const kilos = (v: string) => (!D(v).isZero() && D(v).abs().lt('0.0005') ? (D(v).
 const some = (v: string) => (D(v).isZero() ? 'none' : `${kilos(v)} kg`)
 const shareOf = (x: Decimal) => (!x.isZero() && x.abs().lt('0.1') ? 'under 0.1' : x.toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toFixed())
 
-/** Each stage's exact kilograms for one of the product and its share; together they are the total. Null: nothing on record. */
+/** Each stage's exact kilograms for one of the product and its share; together they are the total. Null: nothing on record, or none of it counted (`not`: how many of its inputs are not). */
 export function stageRows(res: ProductResult, model: Parameters<typeof stageOf>[0]) {
   const total = D(res.kg)
   return STAGES.map((s) => {
     const of = carrying(res).filter(({ i }) => stageOf(model, i) === s.id)
     const kg = of.reduce((a, l) => a.plus(D(l.i.kg!).times(l.scale)), D(0))
-    return { ...s, kg: of.length ? kg.toFixed() : null, share: of.length && !total.isZero() ? shareOf(kg.div(total).times(100)) : null }
+    const not = leaves(res).filter(({ i }) => i.kg == null && stageOf(model, i) === s.id).length
+    return { ...s, not, kg: of.length ? kg.toFixed() : null, share: of.length && !total.isZero() ? shareOf(kg.div(total).times(100)) : null }
   })
 }
 
 /** The inputs one by one, exact kilograms, largest first. */
 /** Every step, with those of the parts made for it. The share of the site's bills is shown as one more, and is not a step. */
 const steps = (r: ProductResult): number => r.operations.filter((o) => o.operationId !== SHARE_OPERATION).reduce((n, o) => n + 1 + o.inputs.reduce((m, i) => m + (i.made && i.madeQuantity != null ? steps(i.made) : 0), 0), 0)
-/** Why there is no weight to say: how many of the parts have none on record. */
-export const weightNotKnown = (res: ProductResult) => {
-  const without = leaves(res).filter(({ i }) => i.kind === 'component' && unitFamily(i.unit) !== 'transport' && i.massKg == null).length
-  return `What it weighs is not known${without ? `: ${count(without, 'part')} ${without === 1 ? 'has' : 'have'} no weight on record` : ''}`
+/** Why there is no weight to say: how many of the parts have none on record, and how many have no amount to weigh. */
+export const weightNotKnown = (res: ProductResult, model: Parameters<typeof itemOf>[0]) => {
+  const unweighed = leaves(res).filter(({ i }) => i.kind === 'component' && unitFamily(i.unit) !== 'transport' && i.massKg == null)
+  // A weight for one piece is on record, and the amount is a length: neither is missing, and one cannot weigh the other.
+  const none = unweighed.filter(({ i }) => i.quantity == null).length, other = unweighed.filter(({ i }) => i.quantity != null && itemOf(model, i.itemId)?.weightKg != null).length
+  const says = ([[unweighed.length - none - other, 'no weight on record'], [none, 'no amount on record'], [other, 'a weight for one and an amount in another unit']] as Array<[number, string]>).filter(([n]) => n).map(([n, what]) => `${count(n, 'part')} ${n === 1 ? 'has' : 'have'} ${what}`)
+  return `What it weighs is not known${says.length ? `: ${says.length < 3 ? says.join(', and ') : `${says.slice(0, -1).join(', ')}, and ${says.at(-1)}`}` : ''}`
 }
 const sentence = (s: string) => s[0].toUpperCase() + s.slice(1)
 /** The share left out, without what the inputs cost: the report may go outside the company. */
@@ -221,16 +225,16 @@ export function isoReport(ws: Workspace, productId: string, o: { en: MethodView;
         { kind: 'h' as const, text: g },
         { kind: 'table' as const, head: ['Item', 'What this report says', 'Where the item was read'], rows: items.filter((x) => x.group === g).map((x) => [x.item, x.stated ? x.said : `${NOT_STATED}. ${x.said}`, isoSourceWords(x.sources)]), widths: [115, 290, 95] },
       ]),
+      { kind: 'h', text: 'Where the list of items was read' },
+      ...Object.values(ISO_SOURCES).map((s) => ({ kind: 'p' as const, text: `${s.short}: ${s.name}. ${s.url}` })),
       { kind: 'h', text: 'By stage' },
-      { kind: 'table', head: ['Stage', 'kg CO2e', '% of the total'], rows: [...stageRows(res, model).map((s) => [s.words, s.kg == null ? 'nothing on record' : kilos(s.kg), s.share ?? '']), ['Total', kilos(res.kg), D(res.kg).isZero() ? '' : '100']], widths: [260, 130, 110], right: [1, 2] },
+      { kind: 'table', head: ['Stage', 'kg CO2e', '% of the total'], rows: [...stageRows(res, model).map((s) => [s.words, s.kg == null ? (s.not ? 'not known' : 'nothing on record') : kilos(s.kg), s.share ?? '']), ['Total', kilos(res.kg), D(res.kg).isZero() ? '' : '100']], widths: [260, 130, 110], right: [1, 2] },
       { kind: 'h', text: 'Fossil, plant and land carbon' },
       { kind: 'p', text: `By EN 15804+A2, whose list of factors is not the one behind the total: these do not add up to it.${o.en.outside ? ` They are without ${o.en.outside.what}, ${sig(o.en.outside.kg)} kg.` : ''}`, tone: 'muted' },
       { kind: 'table', head: ['Part', 'kg CO2e'], rows: (['gwp_fossil', 'gwp_biogenic', 'gwp_luluc'] as const).map((c, n) => [['Fossil', 'From plants, given off less taken up', 'Change in the use of land'][n], o.en.categories.find((x) => x.code === c)?.value == null ? NOT_STATED : sig(o.en.categories.find((x) => x.code === c)!.value)]), widths: [360, 140], right: [1] },
       { kind: 'h', text: 'Every input counted' },
       { kind: 'table', head: ['Input', 'Stage', 'Amount', 'kg CO2e', 'Source of the carbon figure'], rows: inputRows(res, model).map((x) => [x.label, x.stage, x.amount, sig(x.kg), x.source]), widths: [140, 70, 60, 55, 175], right: [2, 3] },
       ...(left.length ? [{ kind: 'h' as const, text: 'Every input not counted' }, { kind: 'table' as const, head: ['Input', 'Why'], rows: left.map((i) => [i.under ? `${i.label} (in ${i.under})` : i.label, i.why]), widths: [250, 250] }] : []),
-      { kind: 'h', text: 'Where the list of items was read' },
-      ...Object.values(ISO_SOURCES).map((s) => ({ kind: 'p' as const, text: `${s.short}: ${s.name}. ${s.url}` })),
     ],
   }
   return { document, items, stated }

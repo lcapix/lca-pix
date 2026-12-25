@@ -364,7 +364,7 @@ function Recipe({ ex, name, notes }: { ex: any; name: string; notes: string[] })
     <>
       {facts.length > 0 && <Table head={['', '']} rows={facts.map(([k, v]) => [k, v])} />}
       <p style={{ fontSize: 14 }}>One {b?.unit && b.unit !== 'piece' ? `${b.unit} of ` : ''}{name}: <strong>{Number(ex.pieces).toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong> pieces in <strong>{Number(ex.purchases).toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong> purchases{ex.byQuantity ? `, and ${ex.byQuantity} component${ex.byQuantity === 1 ? '' : 's'} by weight, length or volume` : ''}.</p>
-      <Table head={['Component', 'Code', 'Quantity', 'Unit', 'Pieces per purchase']} rows={ex.rows.map((r: any) => [r.name, r.code ?? '', Number(r.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 }), r.unit, r.byQuantity ? '' : r.piecesPerPurchase ?? 'not known'])} />
+      <Table head={['Component', 'Code', 'Quantity', 'Unit', 'Pieces per purchase']} rows={ex.rows.map((r: any) => [r.name, r.code ?? '', r.quantity == null ? 'not known' : `${Number(r.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 })}${r.moreNotKnown ? ', and more not known' : ''}`, r.unit, r.byQuantity || r.quantity == null ? '' : r.piecesPerPurchase ?? 'not known'])} />
       {notes.length > 0 && (
         <div style={{ marginTop: 16 }} data-testid="sap-notes">
           <strong style={{ fontSize: 14 }}>What the SAP records said</strong>

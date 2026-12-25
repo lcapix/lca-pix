@@ -71,6 +71,8 @@ def kept(recipe, seq):
 
 
 def pieces(item, n, unit):
+    if n is None:
+        return None
     it = items[item]
     if it['purchase_unit'] and unit == it['purchase_unit']:
         return n * D(it['per'])
@@ -78,6 +80,8 @@ def pieces(item, n, unit):
 
 
 def mass(item, n, unit):
+    if n is None:
+        return None
     if unit in TO_KG:
         return n * TO_KG[unit]
     p = pieces(item, n, unit)
@@ -85,6 +89,8 @@ def mass(item, n, unit):
 
 
 def in_unit(item, n, unit, want):
+    if n is None:
+        return None
     if unit == want:
         return n
     if want in TO_KG:
@@ -107,14 +113,14 @@ def walk(item, n, path):
     for i in inputs.get(int(rec['recipe_id']), []):
         if not i['item_id'] and i['kind'] == 'time':
             continue                      # a step's time: what it draws is in PLANT.json
-        child, amount = int(i['item_id']) if i['item_id'] else None, D(i['q'] or 0) * n / D(rec['base']) * kept(int(rec['recipe_id']), i['seq'])
-        if child in recipes:
+        child, amount = int(i['item_id']) if i['item_id'] else None, None if i['q'] is None and not i['km'] else D(i['q'] or 0) * n / D(rec['base']) * kept(int(rec['recipe_id']), i['seq'])
+        if child in recipes and amount is not None:
             walk(child, pieces(child, amount, i['unit']), path + [i['label']])
             continue
         f = sorted(factors.get(child, []), key=lambda x: RULES.index(x['rule']))
         if i['km']:
-            kg = mass(int(i['carries']), *next((D(x['q']) * n / D(rec['base']) * kept(int(rec['recipe_id']), i['seq']), x['unit']) for x in inputs[int(rec['recipe_id'])] if x['item_id'] == i['carries'] and not x['km']))
-            amount, unit = kg / 1000 * D(i['km']), 't*km'
+            kg = mass(int(i['carries']), *next((None if x['q'] is None else D(x['q']) * n / D(rec['base']) * kept(int(rec['recipe_id']), i['seq']), x['unit']) for x in inputs[int(rec['recipe_id'])] if x['item_id'] == i['carries'] and not x['km']))
+            amount, unit = None if kg is None else kg / 1000 * D(i['km']), 't*km'
         else:
             unit = i['unit']
         line = {'label': ' / '.join(path + [i['label']]), 'item': child, 'module': 'A2' if i['km'] else 'A3' if items[child]['category'] in ('energy', 'consumable', 'packaging') else 'A1',
@@ -122,7 +128,9 @@ def walk(item, n, path):
         pay = prices.get(child)
         paid = in_unit(child, amount, unit, pay['u']) if pay else None
         line['cost'] = None if paid is None else paid * D(pay['p'])
-        if not f:
+        if amount is None:
+            line['why'] = 'no amount'      # not known is not 0: nothing can be worked out from it
+        elif not f:
             line['why'] = 'no factor'
         else:
             x = f[0]

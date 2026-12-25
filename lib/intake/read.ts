@@ -8,7 +8,7 @@ import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { amountIn, levelsSaid, partName, sameName, told, wholeProduct } from './parts-list'
+import { amountIn, levelsSaid, noneHere, otherAmounts, partName, sameName, told, wholeProduct } from './parts-list'
 import type { LedgerCheck } from './ledger'
 
 export interface Line {
@@ -97,6 +97,16 @@ export function packSize(...texts: string[]): number | null {
   return m ? Number(m[1]) : null
 }
 
+/** "row 3, row 5" for a few, and the numbers alone, runs as runs, for many: "49 rows: 18, 29, 41 to 60". */
+const rowsSaid = (rows: string[]): string => {
+  if (rows.length < 6) return rows.join(', ')
+  const runs: number[][] = []
+  for (const n of rows.map((r) => Number(r.replace(/\D/g, '')))) { const last = runs[runs.length - 1]; if (last && n === last[1] + 1) last[1] = n; else runs.push([n, n]) }
+  return `${rows.length} rows: ${runs.map(([a, b]) => (a === b ? `${a}` : b === a + 1 ? `${a}, ${b}` : `${a} to ${b}`)).join(', ')}`
+}
+/** A row that is no part, by its name: it adds the others up ("Estimated total"), or is a charge ("Shipping"). */
+const NO_PART = /\b(sub-? ?)?totals?\b|^(shipping|postage|freight|delivery|handling|(sales )?tax|vat|gst|discount)( (and|&) \w+)?( (costs?|charges?|fees?))?:?$/i
+
 /** The question about a row that does not say what its part is, and the answer that leaves the row out. */
 export const PART_NAME = 'part_name:'
 export const NOT_A_PART = 'not a part'
@@ -109,7 +119,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   // T3, a parts list only (an order is read as it was): the unit each quantity is in, and the line total, which gives the
   // price of one when no column does.
   const unitCol = order ? undefined : column(roles, 'unit'), ext = order ? undefined : column(roles, 'extended_price')
-  const zero: string[] = [], totals: number[] = [], worked: string[] = [], untied: string[] = [], uncounted: string[] = [], below: string[] = [], credit: string[] = []
+  const zero: string[] = [], totals: number[] = [], worked: string[] = [], untied: string[] = [], below: string[] = [], credit: string[] = []
   const texts = ['name', 'description', 'url'].map((r) => column(roles, r)).filter(Boolean) as string[]
   // No quantity column but a reference-designator one (C2.10, JLCPCB's layout, held-out batch 6): one part for each
   // designator in the cell. A quantity column, when there is one, is always the count.
@@ -131,6 +141,14 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const top = whole ? t.rows.find((r) => r.row === whole)! : null
   const product = new Set(top ? ['name', 'description', 'part_number'].map((k) => column(roles, k)).map((c) => (c ? told(top.cells[c]).toLowerCase() : '')).filter(Boolean) : [])
   const nameless: Array<{ line: Line; row: number; others: string[] }> = []
+  // What a row calls its part, and which of its cells are a code for it.
+  const roleCols = (...rs: string[]) => rs.map((x) => column(roles, x)).filter(Boolean) as string[]
+  const naming = roleCols('description', 'name'), codes = roleCols('part_number', 'reference_designators', 'manufacturer_part_number', 'supplier_part_number')
+  const called = (cells: Record<string, string>) => [...naming, ...codes].map((c) => told(cells[c])).find(Boolean) ?? ''
+  const others = order || !q ? [] : otherAmounts(t, Object.keys(roles).filter((h) => roles[h].value), q)
+  // A column with no amount anywhere in it is the wrong column, and nothing is read from it.
+  const countable = t.rows.some((r) => (q ? amountIn(r.cells[q]) !== null : d ? designators(r.cells[d]).length > 0 : false))
+  const unknown: string[] = [], elsewhere: string[] = [], nameOnly: string[] = [], nameNone: string[] = []
   for (const r of t.rows) {
     if (r.section !== lastSection) { lastSection = r.section; current = r.section }
     if (r.row === whole) continue
@@ -142,14 +160,22 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     if (qty === null) {
       const head = (r.cells[first] ?? '').trim()
       const rest = t.headers.slice(1).map((h) => (r.cells[h] ?? '').trim()).filter(Boolean)
-      if (/^[A-Z][A-Z0-9 &/-]{2,}$/.test(head) && /[A-Z]{3}/.test(head) && rest.every((v) => toNumber(v) !== null)) current = head
-      else if (!order && q && cell !== q && (cell || (part && told(r.cells[part])) || (marked && told(r.cells[marked])))) uncounted.push(`row ${r.row}${cell ? ` ("${cell}")` : ''}`)
-      continue
+      if (/^[A-Z][A-Z0-9 &/-]{2,}$/.test(head) && /[A-Z]{3}/.test(head) && rest.every((v) => toNumber(v) !== null)) { current = head; continue }
+      // A part whose amount the file does not give ("TBD", "see drawing", a blank) is still a part of the product. It is
+      // kept with no amount, so that the product and every report name it as not counted, and never dropped or made 0 or 1
+      // (T6-closed-file-3.md). What is no part of this product is left out, and named here.
+      if (order || !countable || (q && cell === q) || !t.headers.some((h) => told(r.cells[h]))) continue
+      const at = `row ${r.row}`, name = called(r.cells), words = q && !noneHere(cell)
+      if (!name) { if (words || (marked && told(r.cells[marked]))) nameNone.push(`${at}${cell ? ` ("${cell}")` : ''}`); continue }
+      if (/^(none|nil)\.?$/i.test(cell)) { zero.push(at); continue }
+      if (!words && others.some((h) => (amountIn(r.cells[h])?.n ?? 0) > 0)) { elsewhere.push(`${at} (${name})`); continue }
+      if (!words && (NO_PART.test(name) || !codes.some((c) => told(r.cells[c])) && !t.headers.some((h) => !naming.includes(h) && h !== q && told(r.cells[h]) && toNumber(r.cells[h]) === null))) { nameOnly.push(`${at} (${name})`); continue }
+      unknown.push(`${at}${words ? ` ("${cell}")` : ''}`)
     }
-    if (!order && qty < 0) { below.push(`row ${r.row}`); continue }
+    if (!order && qty !== null && qty < 0) { below.push(`row ${r.row}`); continue }
     // The list's own total row ("Total", 167) is not a part.
     if (!order && t.headers.some((h) => /^(grand |sub-? ?)?totals?:?$/i.test((r.cells[h] ?? '').trim()))) { totals.push(r.row); continue }
-    if (d) byDesignator++
+    if (d && qty !== null) byDesignator++
     // C2.12: a name ending in a unit on its own ("2020 Aluminum extrusion mm", not "M3 bolt 8mm") gives the quantity a
     // length: kept with its unit, never counted as parts (the contact printer, held-out batch 5).
     const nameCol = column(roles, 'name') ?? column(roles, 'description')
@@ -160,20 +186,21 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     let price = p ? toNumber(r.cells[p]) : null
     const ref = `${file} row ${r.row}`
     const lineTotal = ext ? toNumber(r.cells[ext]) : null
-    if (lineTotal !== null && price !== null && Math.abs(qty * price - lineTotal) >= 0.011 && Math.abs(qty * mult * price - lineTotal) >= 0.011) untied.push(`row ${r.row}`)
-    if (lineTotal !== null && !p && !m && qty > 0) { price = Number((lineTotal / qty).toPrecision(12)); worked.push(ref) }
+    if (qty !== null && lineTotal !== null && price !== null && Math.abs(qty * price - lineTotal) >= 0.011 && Math.abs(qty * mult * price - lineTotal) >= 0.011) untied.push(`row ${r.row}`)
+    if (qty !== null && lineTotal !== null && !p && !m && qty > 0) { price = Number((lineTotal / qty).toPrecision(12)); worked.push(ref) }
     if (!order && qty === 0) zero.push(`row ${r.row}`)
     if (!order && price !== null && price < 0) { credit.push(`row ${r.row}`); price = null }
-    const line: Line = { ref, fields: { quantity: qty, multiplier: mult, purchase_units: qty * mult } }
-    if (lengthUnit) { line.fields.quantity_unit = lengthUnit.toLowerCase(); lengths.push(`${ref} (${qty} ${lengthUnit.toLowerCase()})`) }
+    const line: Line = { ref, fields: { ...(qty === null ? {} : { quantity: qty }), multiplier: mult, ...(qty === null ? {} : { purchase_units: qty * mult }) } }
+    if (lengthUnit && qty === null) line.fields.quantity_unit = lengthUnit.toLowerCase()
+    else if (lengthUnit) { line.fields.quantity_unit = lengthUnit.toLowerCase(); lengths.push(`${ref} (${qty} ${lengthUnit.toLowerCase()})`) }
     const measured = said !== '' && !isPiece(said) && !/^(no|nos|pce|pces|x|-)\.?$/i.test(said)
-    if (measured) { line.fields.quantity_unit = said; lengths.push(`${ref} (${qty} ${said})`) }
+    if (measured) { line.fields.quantity_unit = said; if (qty !== null) lengths.push(`${ref} (${qty} ${said})`) }
     if (part && (order || r.cells[part])) line.fields.part_number = r.cells[part]
     if (d) line.fields.reference_designators = r.cells[d]
     // What goes straight into the product itself is in no group.
     if (g) { const into = product.has(r.cells[g].toLowerCase()) ? '' : r.cells[g]; line.fields.group = into; groups.add(into) }
     else if (current) { line.fields.group = current; groups.add(current) }
-    if (price !== null) { line.fields.unit_price = price; amount += qty * mult * price }
+    if (price !== null) { line.fields.unit_price = price; if (qty !== null) amount += qty * mult * price }
     for (const c of texts) line.fields[roles[c].value] = r.cells[c]
     if (!order && !partName(line.fields)) {
       // No name, description or number in this row: its marks on the drawing, or its maker's or seller's number, say which
@@ -184,10 +211,10 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       }
       if (!partName(line.fields)) nameless.push({ line, row: r.row, others: t.headers.filter((h) => told(r.cells[h]) && h !== q && h !== m && h !== p && h !== ext).map((h) => `${h}: ${r.cells[h]}`) })
     }
-    if (!lengthUnit && !measured) units += qty * mult
+    if (!lengthUnit && !measured && qty !== null) units += qty * mult
     out.lines.push(line)
     const size = packSize(...texts.map((c) => r.cells[c]))
-    if (size && size > 1) {
+    if (size && size > 1 && qty !== null) {
       packs.push({ ref, size })
       line.fields.pack_size = size
     }
@@ -204,11 +231,14 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   if (p || worked.length) out.totals.amount = cents(amount)
   if (worked.length) (out.notes ??= []).push(`no column gives the price of one: worked out as "${ext}" over the quantity on ${worked.length} line${worked.length > 1 ? 's' : ''}`)
   if (totals.length) (out.notes ??= []).push(`left out, a total and not a part: row${totals.length > 1 ? 's' : ''} ${totals.join(', ')}`)
-  if (zero.length) out.flags.push({ code: 'zero_quantity', text: `a quantity of 0, so nothing is counted, on ${zero.join(', ')}` })
+  if (zero.length) out.flags.push({ code: 'zero_quantity', text: order ? `a quantity of 0, so nothing is counted, on ${zero.join(', ')}` : `a quantity of 0, so not a part of this product, on ${rowsSaid(zero)}` })
   const levels = order ? null : levelsSaid(t)
   if (levels) out.flags.push({ code: 'levels', text: levels.replace(/\.$/, '') })
   if (below.length) out.flags.push({ code: 'below_zero', text: `a quantity below 0, so the line is left out, on ${below.join(', ')}` })
-  if (uncounted.length) out.flags.push({ code: 'no_quantity', text: `no number of parts, so the line is left out, on ${uncounted.join(', ')}` })
+  if (unknown.length) out.flags.push({ code: 'no_quantity', text: `no amount in the file, so kept in the product as not known, and not counted, on ${unknown.join(', ')}` })
+  if (elsewhere.length) out.flags.push({ code: 'other_product', text: `blank here while another column gives a number, so left out as not in this product, on ${elsewhere.join(', ')}` })
+  if (nameOnly.length) out.flags.push({ code: 'no_part', text: `no amount and nothing but a name, so left out as no part, on ${nameOnly.join(', ')}` })
+  if (nameNone.length) out.flags.push({ code: 'no_name', text: `no amount we can read and no name, so left out, on ${nameNone.join(', ')}` })
   if (credit.length) out.flags.push({ code: 'price_below_zero', text: `a price below 0, so the price is not known, on ${credit.join(', ')}` })
   if (untied.length) out.flags.push({ code: 'totals_do_not_tie', text: `quantity x unit price is not the line total on ${untied.join(', ')}` })
   if (g || groups.size) out.values.groups = groups.size
@@ -268,7 +298,9 @@ export function readOrder(t: Table, roles: Roles, file: string): Read {
 /** Odoo's BOM export: a BOM's first line sits on its header row; the rest follow with the BOM columns blank. */
 export function readOdooBoms(t: Table, roles: Roles, file: string): Read {
   const out = empty()
-  const prod = column(roles, 'product')!, base = column(roles, 'product_quantity'), comp = column(roles, 'name')
+  const prod = column(roles, 'product')!, base = column(roles, 'product_quantity')
+  // What a line calls its part: its name, else its description, else its number, by whichever columns the list has.
+  const naming = ['name', 'description', 'part_number', 'manufacturer_part_number', 'supplier_part_number'].map((x) => column(roles, x)).filter(Boolean) as string[]
   const qty = column(roles, 'quantity'), op = column(roles, 'operation'), refCol = column(roles, 'reference')
   // Odoo's "BoM Type" (Manufacture this product, Kit, Subcontracting), kept on each line as printed: a kit is sold as a
   // set of parts and not made here (the plant map reads it, lib/agent/names.ts).
@@ -282,7 +314,7 @@ export function readOdooBoms(t: Table, roles: Roles, file: string): Read {
   // unit columns are both 'unit' gives the BOM's as the one that is not the lines'.
   const baseUnit = column(roles, 'product_unit') ?? (units.length > 1 ? units.find((h) => h !== unit) : undefined)
   const boms: Array<{ product: string; reference: string; ref: string; base: string; baseUnit: string; type: string; lines: Array<{ ref: string; component: string; op: string }> }> = []
-  const noQuantity: string[] = []
+  const noQuantity: string[] = [], zero: string[] = []
   for (const r of t.rows) {
     // Odoo writes the product on a BOM's first row only; a sheet kept by hand repeats it on every row. A row that names
     // the product of the BOM above (and no other BOM reference) is one more line of it, not a second BOM.
@@ -292,15 +324,18 @@ export function readOdooBoms(t: Table, roles: Roles, file: string): Read {
       boms.push({ product: r.cells[prod], reference, ref: `${file} row ${r.row}`, base: base ? r.cells[base] || '1' : '1', baseUnit: baseUnit ? r.cells[baseUnit] ?? '' : '', type: typeCol ? (r.cells[typeCol] ?? '').trim() : '', lines: [] })
     }
     const bom = boms[boms.length - 1]
-    const q = qty ? toNumber(r.cells[qty]) : null
-    if (!bom || !comp || !r.cells[comp]) continue
+    const amount = qty ? amountIn(r.cells[qty]) : null, q = amount?.n ?? null, component = naming.map((c) => (c === naming[0] ? r.cells[c] : told(r.cells[c]))).find(Boolean)
+    if (!bom || !component) continue
     const ref = `${file} row ${r.row}`
     // A component whose quantity is not a number (a formulation's "adjust", a blank) is kept with no quantity and named,
     // never dropped: its cost and carbon are not counted, and every answer says so.
-    if (q === null) noQuantity.push(`${ref}: ${r.cells[comp]}${qty && r.cells[qty] ? ` ("${r.cells[qty]}")` : ''}`)
-    bom.lines.push({ ref, component: r.cells[comp], op: op ? r.cells[op] : '' })
-    out.lines.push({ ref, fields: { product: bom.product, bom: bom.ref, component: r.cells[comp], ...(q !== null ? { quantity: q } : {}), base: bom.base, ...(bom.baseUnit ? { base_unit: bom.baseUnit } : {}), operation: op ? r.cells[op] : '', ...(unit && r.cells[unit] ? { unit: r.cells[unit] } : {}), ...(bom.type ? { bom_type: bom.type } : {}) } })
+    if (q === null) noQuantity.push(`${ref}: ${component}${qty && r.cells[qty] ? ` ("${r.cells[qty]}")` : ''}`)
+    if (q === 0) zero.push(`row ${r.row} (${component})`)
+    const lineUnit = (unit && r.cells[unit]) || amount?.unit
+    bom.lines.push({ ref, component, op: op ? r.cells[op] : '' })
+    out.lines.push({ ref, fields: { product: bom.product, bom: bom.ref, component, ...(q !== null ? { quantity: q } : {}), base: bom.base, ...(bom.baseUnit ? { base_unit: bom.baseUnit } : {}), operation: op ? r.cells[op] : '', ...(lineUnit ? { unit: lineUnit } : {}), ...(bom.type ? { bom_type: bom.type } : {}) } })
   }
+  if (zero.length) out.flags.push({ code: 'zero_quantity', text: `a quantity of 0, so not a part of the product, on ${zero.join(', ')}` })
   if (noQuantity.length) out.flags.push({ code: 'no_quantity', text: `no quantity stated, so not counted: ${noQuantity.join('; ')}` })
   out.products = productsOf(out.lines)
   out.values.boms = boms.length

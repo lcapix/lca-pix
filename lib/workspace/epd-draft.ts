@@ -16,7 +16,7 @@ import { num, sig } from '@/lib/reports/pdf'
 import { sourceWords } from '@/lib/ui/format'
 import { unitWords } from '@/lib/intake/rules'
 import type { ProductResult } from '@/lib/model/types'
-import { leaves, named, withoutMoney } from './leaves'
+import { carbonWhy, leaves, named, withoutMoney } from './leaves'
 import { methodView, type MethodValues, type MethodView, usesOf } from './method-view'
 import { shareSaid, weightNotKnown } from './iso14067'
 import { latestModel, productAnswer, productById } from './products'
@@ -55,18 +55,26 @@ const LATER: Array<[string, string]> = [
   ['C1', 'Taking it down'], ['C2', 'Transport of the waste'], ['C3', 'Treating the waste'], ['C4', 'Disposal'], ['D', 'What reuse and recycling could save later'],
 ]
 
-export interface EpdStage { id: Stage; words: string; view: MethodView | null; why: string | null; counted: string[]; without: string[]; missing: string[] }
+export interface EpdStage { id: Stage; words: string; view: MethodView | null; why: string | null; counted: string[]; without: string[]; missing: string[]; /** Why each of `missing` is not counted, in the same order. */ whys: string[] }
 export interface EpdRow extends Indicator { values: Record<Stage, string | null>; total: string | null; reason: string | null }
+
+const noFactorFor = (why: string) => !why || /^no (carbon )?factor\b/.test(why)
+/** "1 with no factor, 2 with no amount on record": why inputs are not counted, never one reason given for all (T6-closed-file-3.md). */
+const whysSaid = (whys: string[]) => {
+  const none = whys.filter((w) => /^quantity not known/.test(w)).length, factor = whys.filter(noFactorFor).length, load = whys.filter((w) => /^tonne-km not worked out/.test(w)).length, unit = whys.length - none - factor - load
+  return [[factor, 'with no factor'], [none, 'with no amount on record'], [unit, `with an amount ${unit === 1 ? 'its factor' : 'their factors'} cannot use`], [load, 'carrying a load whose weight is not known']].filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(', ')
+}
 
 /** Each stage read alone, and the page's own reading of the whole. */
 export function epdRows(res: ProductResult, model: Parameters<typeof stageOf>[0], values: MethodValues): { stages: EpdStage[]; rows: EpdRow[]; whole: MethodView } {
   const whole = methodView(res, 'EN 15804+A2', values), uses = usesOf(res), lines = leaves(res)
   const stages = STAGES.map((s): EpdStage => {
     const here = uses.filter((u) => stageOf(model, u) === s.id), has = here.filter((u) => u.dataset && u.quantity && values.has(u.dataset))
-    const without = [...new Set(here.filter((u) => u.carbon && !has.includes(u)).map((u) => (u.site ? "the share of the site's bills" : u.label)))]
-    const missing = lines.filter(({ i }) => stageOf(model, i) === s.id && i.kg == null).map((l) => named(l.i.label, l.path))
+    // Inputs, not names: two parts that share a name are two.
+    const without = here.filter((u) => u.carbon && !has.includes(u)).map((u) => (u.site ? "the share of the site's bills" : u.label))
+    const lost = lines.filter(({ i }) => stageOf(model, i) === s.id && i.kg == null), missing = lost.map((l) => named(l.i.label, l.path)), whys = lost.map((l) => carbonWhy(l.i))
     const view = has.length ? methodView(res, 'EN 15804+A2', values, (u) => stageOf(model, u) === s.id) : null
-    return { id: s.id, words: s.words, view, counted: [...new Set(has.map((u) => u.label))], without, missing, why: view ? null : without.length ? `${without.length === 1 ? `${without[0]} has` : `${without.length} inputs have`} a carbon figure only` : missing.length ? 'nothing in it has a factor' : 'nothing is on record' }
+    return { id: s.id, words: s.words, view, counted: has.map((u) => u.label), without, missing, whys, why: view ? null : without.length ? `${without.length === 1 ? `${without[0]} has` : `${without.length} inputs have`} a carbon figure only` : missing.length ? (whys.every(noFactorFor) ? 'nothing in it has a factor' : `none of its inputs is counted (${whysSaid(whys)})`) : 'nothing is on record' }
   })
   const at = (v: MethodView | null, c: string | null) => (v && c ? v.categories.find((x) => x.code === c)?.value ?? null : null)
   const rows = EPD_INDICATORS.map((x): EpdRow => {
@@ -104,15 +112,15 @@ export function epdDraft(ws: Workspace, productId: string, o: { values: MethodVa
       { kind: 'h', text: 'The product' },
       { kind: 'kv', rows: [
         ['Company', ws.company.name], ['Product', `${p.name}${code ? `, code ${code}` : ''}`],
-        ['Declared unit', `One ${unit}${r.impact.massKg && D(r.impact.massKg).gt(0) ? `, weighing ${num(r.impact.massKg, 3)} kg${r.impact.massFrom === 'parts' ? ', as its parts weigh' : ''}` : `. ${weightNotKnown(res)}`}`],
+        ['Declared unit', `One ${unit}${r.impact.massKg && D(r.impact.massKg).gt(0) ? `, weighing ${num(r.impact.massKg, 3)} kg${r.impact.massFrom === 'parts' ? ', as its parts weigh' : ''}` : `. ${weightNotKnown(res, model)}`}`],
         ['Version', `Version ${v.version}, saved on ${v.savedAt.slice(0, 10)}`], ['What is counted', boundaryWords(p.name, model, res)],
         ['Product rules', 'None chosen. A declaration has to follow the rules written for its kind of product.'],
-        ['Not counted', left.length ? `${left.length} input${left.length === 1 ? ' has' : 's have'} no factor: ${names(left.map((i) => (i.under ? `${i.label} (in ${i.under})` : i.label)))}. ${shareSaid(share!)}` : 'Nothing: every input in the recipe has a carbon figure.'],
+        ['Not counted', left.length ? `${left.length} input${left.every((i) => noFactorFor(i.why)) ? `${left.length === 1 ? ' has' : 's have'} no factor` : `${left.length === 1 ? ' is' : 's are'} not counted (${whysSaid(left.map((i) => i.why))})`}: ${names(left.map((i) => (i.under ? `${i.label} (in ${i.under})` : i.label)))}. ${shareSaid(share!)}` : 'Nothing: every input in the recipe has a carbon figure.'],
         ...(only.length ? [['Carbon figure only', `${names(only)}: ${sig(whole.outside!.kg)} kg CO2e, not in any figure below, because ${only.length === 1 ? 'its source gives' : 'their sources give'} no results by EN 15804+A2.`] as [string, string]] : []),
       ] },
       { kind: 'h', text: 'Stages' },
       { kind: 'table', head: ['Stage', '', 'State'], widths: [40, 170, 290], rows: [
-        ...stages.map((s) => [s.id, s.words, s.view ? `Declared. ${s.counted.length} input${s.counted.length === 1 ? '' : 's'} counted${s.missing.length ? `, ${s.missing.length} with no factor` : ''}${s.without.length ? `, ${s.without.length} with a carbon figure only` : ''}.` : `Not declared: ${s.why}.`]),
+        ...stages.map((s) => [s.id, s.words, s.view ? `Declared. ${s.counted.length} input${s.counted.length === 1 ? '' : 's'} counted${!s.missing.length ? '' : s.whys.every(noFactorFor) ? `, ${s.missing.length} with no factor` : `, ${s.missing.length} not counted (${whysSaid(s.whys)})`}${s.without.length ? `, ${s.without.length} with a carbon figure only` : ''}.` : `Not declared: ${s.why}.`]),
         ...LATER.map(([id, words]) => [id, words, 'Not declared: not worked out.']),
       ] },
       ...groups.flatMap((g) => [

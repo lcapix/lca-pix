@@ -840,6 +840,33 @@ export function explode(model: Model, itemId: string, asOf: string): Explosion {
   }
 }
 
+/**
+ * The items a product uses, all the way down, whether or not it is known how much: a part whose amount no record gives is
+ * still a part of it, and can be weighed and given a factor. `noAmount`: at least one of its lines has none.
+ */
+export function itemsUsed(model: Model, itemId: string, asOf: string): Map<string, { unit: string; noAmount: boolean }> {
+  const out = new Map<string, { unit: string; noAmount: boolean }>()
+  const walk = (id: string, path: string[]) => {
+    const r = recipeFor(model, id, asOf)
+    if (path.includes(r.id)) throw new ModelError(`recipe ${r.id} makes itself`)
+    const visit = (i: Input, unallocated: boolean, own?: Item) => {
+      if (i.kind === 'time') return
+      const item = own ?? model.items[i.itemId]
+      if (item && isMade(model, item) && !unallocated) return walk(item.id, [...path, r.id])
+      const cur = out.get(i.itemId)
+      out.set(i.itemId, { unit: cur?.unit ?? i.unit, noAmount: (cur?.noAmount ?? false) || i.quantity == null })
+    }
+    for (const op of r.operations) {
+      for (const i of op.inputs) visit(i, false)
+      const place = op.placeId ? model.places?.[op.placeId] : undefined
+      if (place) for (const l of placeLines(place, op, new D(r.baseQuantity), stepHours(op, model.items))) if ('input' in l && l.input) visit(l.input, false, l.driver.item)
+    }
+    for (const i of r.unallocated) visit(i, true)
+  }
+  walk(itemId, [])
+  return out
+}
+
 /** Cost and carbon of one unit of an item, as of a date, with a change list applied on top of the base. */
 export function evaluate(model: Model, itemId: string, opts: { asOf: string; changes?: Change[] }): ProductResult {
   checkModel(model)

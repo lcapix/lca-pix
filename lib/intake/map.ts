@@ -42,6 +42,8 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
   const recipes: Record<string, Recipe> = {}
   const groups = new Map<string, Array<(typeof r.read.lines)[number]>>()
   for (const l of r.read.lines) {
+    // A part with 0 of it is not in this product (a list for several models gives a 0 for each part a model has none of).
+    if (l.fields.purchase_units !== undefined && Number(l.fields.purchase_units) === 0) continue
     const g = String(l.fields.group ?? '')
     if (!groups.has(g)) groups.set(g, [])
     groups.get(g)!.push(l)
@@ -65,7 +67,7 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     ids.set(id, id)
     return id
   }
-  const inputOf = (l: (typeof r.read.lines)[number], perGroup: Decimal): Input => {
+  const inputOf = (l: (typeof r.read.lines)[number], perGroup: Decimal | null): Input => {
     // A row that says nothing of the part in one cell says it in another (partName); only a row with no word at all, which
     // Records asks about first, is called by its row.
     const code = told(l.fields.part_number), id = idOf(code) || l.ref.slice(-100)
@@ -85,13 +87,15 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     }
     return {
       id: `in-${l.ref.slice(-180)}`, itemId: id, label: twins.has(l) ? called : told(l.fields.name) || called, kind: 'component',
-      quantity: perGroup.toFixed(), unit: size ? (byPack ? 'pack' : 'piece') : unit, source: rec(l.ref),
+      quantity: perGroup?.toFixed() ?? null, unit: size ? (byPack ? 'pack' : 'piece') : unit, source: rec(l.ref),
     }
   }
+  /** How many the product takes; null when its list does not say. */
+  const amount = (l: (typeof r.read.lines)[number]) => (l.fields.purchase_units === undefined ? null : new Decimal(String(l.fields.purchase_units)))
   const top: Input[] = []
   for (const [g, lines] of groups) {
     if (!g) {
-      for (const l of lines) top.push(inputOf(l, new Decimal(String(l.fields.purchase_units))))
+      for (const l of lines) top.push(inputOf(l, amount(l)))
       continue
     }
     // The group's multiplier: the one most of its lines carry; a line with another one keeps its total.
@@ -102,7 +106,7 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     items[id] = { id, name: `${g} assembly`, category: 'made', perPurchase: '1', prices: [], factors: [] }
     recipes[`${id}-v1`] = {
       id: `${id}-v1`, itemId: id, version: r.file, baseQuantity: '1', unallocated: [],
-      operations: [{ id: `${id}-op`, seq: 10, name: `Assemble ${g}`, group: g, inputs: lines.map((l) => inputOf(l, new Decimal(String(l.fields.purchase_units)).div(mult))) }],
+      operations: [{ id: `${id}-op`, seq: 10, name: `Assemble ${g}`, group: g, inputs: lines.map((l) => inputOf(l, amount(l)?.div(mult) ?? null)) }],
     }
     top.push({ id: `use-${id}`, itemId: id, label: `${g} assembly`, kind: 'component', quantity: String(mult), unit: 'piece', source: rec(`${r.file}: ${g} multiplier`) })
   }
@@ -182,6 +186,7 @@ export function odooModel(set: { boms: IntakeResult; operations?: IntakeResult; 
     const first = [...operations].sort((a, b) => a.seq - b.seq)[0]
     const unallocated: Input[] = []
     for (const l of bom.lines) {
+      if (l.fields.quantity !== undefined && Number(l.fields.quantity) === 0) continue // none of it is in this product
       const named = l.fields.operation ? operations.find((o) => o.name === l.fields.operation) : undefined
       const input: Input = {
         id: `${rid}-${l.ref}`, itemId: itemFor(String(l.fields.component)).id, label: String(l.fields.component), kind: 'component',
