@@ -47,3 +47,47 @@ quotes and not facts about Opulo's parts.
 
 After use: a part bought by the metre has no weight the app can hold (a weight is for one piece), so the total must stay
 not known and name what has no weight. It must not show a total of the connectors alone.
+
+## What the reader did, before and after
+
+| | Before | After |
+|---|---|---|
+| Real parts lists read, of the ten above | 2: JPL's and Odoo's | 10. Every line, part and amount count equals the hand count |
+| 134 open tables on this machine | | 121 read the same in every way. The 13 that differ are the 8 new parts lists, and 5 factor or statistics tables that are still not recognised and from which nothing is read |
+| Older answer set, stage C1 | 19 pass | 19 pass |
+| Older answer sets, documents and matching | 14 pass, 7 fail | the same 14 and the same 7: they need the text-reading service, which was not running |
+| Bill logs, production log, distributor order, purchases ledger, spend file, payroll, assets, routing | 12 guard tests written first | the same 12 pass, unchanged |
+
+One amount is rounded: the HardwareX sheet's $650.195 shows as $650.20.
+
+## Opulo's list, by clicks
+
+Dropped on Records, confirmed as proposed, made into a product.
+
+| Check | Hand answer | On screen |
+|---|---|---|
+| As dropped: cost and carbon | not known | not known on Products and on every tab. Four tabs showed $0.00 or 0 at first: corrected |
+| With the what-if prices | $3.44, 0.2235 kg | $3.44, 0.224 kg |
+| Shorter red wire | $3.11, 0.2015 kg | $3.11, 0.202 kg |
+| Dearer cable | $3.58, 0.2235 kg | $3.58, 0.224 kg |
+| No XH connector | $3.34, 0.2135 kg | $3.34, 0.214 kg |
+| Slack 0.10, then 0.20 | $3.475 and 0.22525 kg, then $3.51 and 0.227 kg | $3.48 and 0.225 kg, then $3.51 and 0.227 kg |
+| After use | not known, naming the cable and wires | no number, naming the cable and the three wires |
+
+Two faults were found and corrected on the way: a price or a carbon figure a metre was refused, and After use called the
+kilograms of the two connectors "All of it".
+
+After use cannot give a total for this list. A weight is kept for one piece, and four of its six parts are used by the
+metre. A weight a metre needs a new column on the parts table, which is Shreya's to approve.
+
+## The sealed business file, chosen from its listing
+
+| | |
+|---|---|
+| File | `electronics/trezor_one/trezor_v1.1_BOM.csv`, 1,043 bytes |
+| Issuer | Trezor (SatoshiLabs), which sells the Trezor One |
+| Source | [github.com/trezor/trezor-hardware](https://github.com/trezor/trezor-hardware), commit `d99ad42320a19875c124445195fa56f0dbaff6db` |
+| Licence | CERN Open Hardware Licence version 2, strongly reciprocal. Not committed here |
+| sha256 | `81cc8beacce39ef21e8d998dd29a6587b3e75ebce7c101b0cf21e9b92a0a8fd2` |
+
+Only the repository's file names and its licence were read. The file itself was not opened before this was committed.
