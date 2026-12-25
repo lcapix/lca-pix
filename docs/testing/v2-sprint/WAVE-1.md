@@ -49,6 +49,8 @@ What it found:
 
 - Site called the company's sales, $50,074.00, the cost of making. A whole ledger adds up to zero, so its unplaced accounts
   always add up to the sales. The same on 9ef1e09. By hand the only cost account is Expenses, $622.27.
+  Now Site says the cost is not known yet and that 6 accounts wait; placed as proposed, it says $622.27. The journey test
+  held $50,074.00 as the expected figure, which was the fault itself; it now expects "not known", then $622.27.
 - Carbon opened with six figures of 0.0 t where nothing was counted. It now says "none counted".
 
 ## Screens at three sizes
