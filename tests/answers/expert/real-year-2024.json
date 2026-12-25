@@ -17,6 +17,10 @@
  "grid": "EPA hub, January 2025, Table 6, NYCW: (974.656 + 0.025 x 27 + 0.003 x 273) lb a MWh = 0.4427741919755 kg CO2e a kWh",
  "hand": {
   "year": 2024,
+  "daysBilled": {
+   "electricity": 366,
+   "gas": 366
+  },
   "kWh": "848665.92",
   "usdByTheKwh": "44472.44",
   "usdElectricBills": "141334.69",

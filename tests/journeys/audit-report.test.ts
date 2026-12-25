@@ -16,6 +16,7 @@ const TABLE: Row[] = [
   [170, [78, 'Fit a new air handler'], [329, 'ECM3'], [396, '$9,000'], [454, '$900'], [521, '10.0']],
   [190, [78, 'Fit low flow taps'], [329, 'WCM1'], [396, '$200'], [454, '$250'], [521, '0.8']],
   [210, [78, 'Buy a better boiler'], [329, 'ECM4'], [396, '$5,000'], [454, '$500'], [521, '10.0']],
+  [230, [78, 'Set the thermostats'], [329, 'ECM5'], [396, '$0'], [454, '$150'], [521, '0.0']],
 ]
 const units = (y: number, cost: string, saves: string, years: string, kwh: string, therms: string, gallons: string): Row[] => [
   [y, [280, '(kWh)'], [342, '(therms)'], [401, '(gallons/year)']], [y + 20, [86, cost], [154, saves], [225, years], [282, kwh], [345, therms], [405, gallons]],
@@ -50,7 +51,7 @@ describe('an energy audit report dropped on Records', () => {
     const f = ok(await call(ctx, 'GET', `/files/${id}`))
     expect(f.result.kind.value).toBe('recommendations')
     expect(f.result.read.lines.map((l: any) => [l.fields.ref, l.fields.cost, l.fields.saved, l.fields.kwh ?? null, l.fields.mmbtu ?? null])).toEqual([
-      ['ECM1', 1000, 400, 5000, 0], ['ECM2', 600, 300, 0, 52], ['ECM3', 9000, 900, 4000, 20], ['WCM1', 200, 250, 0, 10], ['ECM4', 5000, 500, null, null],
+      ['ECM1', 1000, 400, 5000, 0], ['ECM2', 600, 300, 0, 52], ['ECM3', 9000, 900, 4000, 20], ['WCM1', 200, 250, 0, 10], ['ECM4', 5000, 500, null, null], ['ECM5', 0, 150, null, null],
     ])
     expect((f.result.asked as any[]).map((x) => x.code)).toEqual(['confirm_reading'])
     expect((await call(ctx, 'POST', `/files/${id}/post`, {})).status).toBeGreaterThanOrEqual(400)
@@ -67,9 +68,10 @@ describe('an energy audit report dropped on Records', () => {
       ['Fit a new air handler', 'U1', null, 900], ['Fit a new air handler', 'E2', 20, 0], ['Fit a new air handler', 'EC', 4000, 0],
       ['Fit low flow taps', 'U1', null, 250], ['Fit low flow taps', 'E2', 10, 0],
       ['Buy a better boiler', 'U1', null, 500],
+      ['Set the thermostats', 'U1', null, 150],
     ])
     await call(ctx, 'POST', `/files/${id}/post`, {})
-    expect((await query(ctx, `SELECT count(*)::int AS n FROM initiatives WHERE org_id = ?`, [ctx.orgId]))[0].n).toBe(5)
+    expect((await query(ctx, `SELECT count(*)::int AS n FROM initiatives WHERE org_id = ?`, [ctx.orgId]))[0].n).toBe(6)
   })
 
   it('Plan shows each with the report\'s page, and carbon "not known" with its reason where no energy is printed', async () => {
@@ -80,6 +82,7 @@ describe('an energy audit report dropped on Records', () => {
     // 52 MMBtu x 53.1143 kg CO2e an MMBtu (EPA hub, AR6) = 2,761.944 kg.
     expect(Number(by('Seal the oven doors').avoidsKgPerYear)).toBeCloseTo(2761.944, 1)
     expect([by('Buy a better boiler').savesPerYear, by('Buy a better boiler').carbonWhy]).toEqual(['500.00', 'the report gives its $ but not the kWh or gas saved'])
+    expect([by('Set the thermostats').cost, by('Set the thermostats').savesPerYear]).toEqual(['0.00', '150.00'])
     expect(by('Fit low flow taps').carbonWhy).toBeUndefined()
   })
 })

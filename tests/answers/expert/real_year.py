@@ -23,12 +23,19 @@ def part(row):
     days = [a + dt.timedelta(i) for i in range((b - a).days)]
     return D(sum(d.year == year for d in days)) / D(len(days))
 kwh = usd_kwh = all_usd = therms = usd_gas = kw = usd_kw = D(0)
+def covered(path):
+    """Days of the year some bill covers. A year with holes has no figure a year: read this before the figures below."""
+    days = set()
+    for x in csv.DictReader(open(path)):
+        a, b = (dt.date.fromisoformat(x[k][:10]) for k in ('service_start_date', 'service_end_date'))
+        days |= {d for i in range((b - a).days) for d in [a + dt.timedelta(i)] if d.year == year}
+    return len(days)
 for x in csv.DictReader(open(electric)):
     p = part(x); kwh += p * D(x['consumption_kwh']); usd_kwh += p * D(x['kwh_charges']); all_usd += p * D(x['current_charges']); kw += p * D(x['consumption_kw']); usd_kw += p * D(x['kw_charges'])
 for x in csv.DictReader(open(gas)):
     p = part(x); therms += p * D(x['consumption_therms']); usd_gas += p * D(x['current_charges'])
 site = {'EC': (kwh, usd_kwh, 'kWh', grid), 'E2': (therms / 10, usd_gas, 'MMBtu', D('53.1143')), 'ED': (kw, usd_kw, 'kW-month', None)}
-out = {'year': year, 'kWh': r(kwh, 2), 'usdByTheKwh': r(usd_kwh, 2), 'usdElectricBills': r(all_usd, 2), 'kWMonths': r(kw, 4), 'usdByTheKw': r(usd_kw, 2), 'MMBtu': r(therms / 10, 4), 'usdGas': r(usd_gas, 2)}
+out = {'year': year, 'daysBilled': {'electricity': covered(electric), 'gas': covered(gas)}, 'kWh': r(kwh, 2), 'usdByTheKwh': r(usd_kwh, 2), 'usdElectricBills': r(all_usd, 2), 'kWMonths': r(kw, 4), 'usdByTheKw': r(usd_kw, 2), 'MMBtu': r(therms / 10, 4), 'usdGas': r(usd_gas, 2)}
 
 def q(v, p):
     v = sorted(v); k = (len(v) - 1) * p; i = int(k); return v[i] + (v[min(i + 1, len(v) - 1)] - v[i]) * (k - i)

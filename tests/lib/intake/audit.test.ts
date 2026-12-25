@@ -76,6 +76,29 @@ describe('an energy audit report', () => {
     expect([pays(847, 412, '2.1'), pays(847, 412, '2.0'), pays(225, 31, '7.6'), pays(0, 10, '0'), pays(100, 0, '1')]).toEqual([true, false, false, false, false])
   })
 
+  it('reads a change that costs nothing, and gives two measures with the same figures their own units', () => {
+    // Found on 2026-12-25 on a real report, in its single closed run: the free one was left out, the twin lost its kWh.
+    const head: [number, ...Cell[]] = [100, [330, 'ID'], [380, 'First Cost ($)'], [450, 'Savings ($)'], [520, 'Payback (yrs)']]
+    const detail = (y: number, title: string, cost: string, saves: string, years: string, kwh: string, therms: string): Array<[number, ...Cell[]]> => [
+      [y, [72, title]], [y + 20, [280, '(kWh)'], [342, '(therms)']], [y + 40, [86, cost], [154, saves], [225, years], [282, kwh], [345, therms]],
+    ]
+    const table = page(2, [head,
+      [130, [78, 'Change the yard lamps'], [329, 'ECM1'], [396, '$1,800'], [454, '$545'], [521, '3.3']],
+      [150, [78, 'Change the exit signs'], [329, 'ECM2'], [396, '$1,800'], [454, '$545'], [521, '3.3']],
+      [170, [78, 'Set the thermostats'], [329, 'ECM3'], [396, '$0'], [454, '$980'], [521, '0.0']],
+      [190, [298, 'Totals'], [396, '$3,600'], [454, '$2,070'], [521, '1.7']],
+    ])
+    const front = page(1, [[80, [200, 'Energy Audit Report']]])
+    const said = (d: PdfText) => auditRows(d).measures.map((m) => [m.ref, m.cost, m.saves, m.kwh, m.mmbtu])
+    expect(said(doc(front, table, page(3, detail(100, '9.1 ECM 1 - Yard lamps', '$1,800', '$545', '3.3', '4,885', '0')), page(4, detail(100, '9.2 ECM2 - Exit signs', '$1,800', '$545', '3.3', '4,888', '0')), page(5, detail(100, '9.3 ECM3 - Thermostats', '$0', '$980', '0', '3,172', '810'))))).toEqual([
+      ['ECM1', 1800, 545, 4885, 0], ['ECM2', 1800, 545, 4888, 0], ['ECM3', 0, 980, 3172, 81],
+    ])
+    // No number above the twins' rows: their units stay unread, never guessed. A free row with no number is no measure.
+    expect(said(doc(front, table, page(3, detail(100, 'Lamps', '$1,800', '$545', '3.3', '4,885', '0')), page(4, detail(100, 'Not a measure', '$0', '$75', '0', '12', '0'))))).toEqual([
+      ['ECM1', 1800, 545, null, null], ['ECM2', 1800, 545, null, null], ['ECM3', 0, 980, null, null],
+    ])
+  })
+
   it('a person\'s correction lands on the measure Plan reads', () => {
     const { lines } = readAudit(numbered, 'made-up.pdf')
     const fixed = correctMeasure(correctMeasure(lines, 'cost:ECM1', '1100'), 'measure:WCM1', null)

@@ -54,7 +54,7 @@ export function pays(cost: number, saves: number, payback: string): boolean {
   return (cost - 0.5) / (saves + 0.5) <= figure(payback) + half && (cost + 0.5) / Math.max(saves - 0.5, 0.1) >= figure(payback) - half
 }
 
-interface Found { cost: Frag; saves: Frag; payback: Frag; rest: Frag[] }
+interface Found { cost: Frag; saves: Frag; payback: Frag; rest: Frag[]; free?: boolean }
 /** The one set of cost, saving and years in a row whose arithmetic holds; null when none does, or more than one. */
 function rowFigures(cs: Frag[]): Found | null {
   const money = cs.filter((c) => MONEY.test(c.s.trim())), plain = cs.filter((c) => PLAIN.test(c.s.trim()))
@@ -64,7 +64,11 @@ function rowFigures(cs: Frag[]): Found | null {
     if (payback.x < Math.min(cost.x, saves.x) || !(figure(payback.s) > 0) || figure(payback.s) > 100) continue
     if (pays(figure(cost.s), figure(saves.s), payback.s.trim())) found.push({ cost, saves, payback, rest: plain.filter((p) => p !== payback) })
   }
-  return found.length === 1 ? found[0] : null
+  if (found.length) return found.length === 1 ? found[0] : null
+  // A change that costs nothing: "$0", one saving, and 0 years after them. Taken only by its number (auditRows).
+  const paid = money.filter((m) => figure(m.s) > 0), cost = money.find((m) => figure(m.s) === 0), saves = paid[0]
+  const payback = paid.length === 1 && cost ? plain.find((p) => p.x > Math.max(cost.x, saves.x)) : null
+  return payback && figure(payback.s) === 0 ? { cost: cost!, saves, payback, rest: plain.filter((p) => p !== payback), free: true } : null
 }
 
 const UNITS: Array<{ re: RegExp; to: 'kwh' | 'mmbtu' | 'volume'; times: number }> = [
@@ -119,12 +123,20 @@ export function auditRows(doc: PdfText): { measures: Measure[]; off: Array<{ ref
       }
       const has = units.kwh !== null || units.mmbtu !== null
       // The same measure on another page: its cost, saving and years again. It adds the units, never a second measure.
-      const same = out.find((m) => m.cost === cost && m.saves === saves && m.payback === payback && (!ref || !m.ref || m.ref === ref))
-      if (same) {
+      const alike = out.filter((m) => m.cost === cost && m.saves === saves && m.payback === payback && (!ref || !m.ref || m.ref === ref))
+      // Two measures with the same figures: the one whose number stands above this row on its page; if that does not say,
+      // the units are left unread, never guessed.
+      const above = rows.filter((x) => x.y < r.y).map((x) => x.text.toUpperCase().replace(/[\s#]+(?=\d)/g, ''))
+      const said = alike.length > 1 ? alike.filter((m) => m.ref && above.some((t) => new RegExp(`${m.ref.replace(/[.]/g, '\\.')}(?![\\d.]*\\d)`).test(t))) : alike
+      const same = said.length === 1 ? said[0] : null
+      if (alike.length) {
+        if (!same) continue
         if (has && same.unitsPage === null) Object.assign(same, units, { unitsPage: page.page })
         if (!same.name && name) same.name = name
         continue
       }
+      // Free, with no number of its own: it could be any row that starts with $0.
+      if (f.free && !ref) continue
       // A total, or a line of a calculation (its left side is itself full of numbers), is not a measure.
       if (TOTAL.test(name) || cs.filter((c) => c.x < left && PLAIN.test(c.s.trim())).length > 1) continue
       out.push({ ref: ref ?? '', name, cost, saves, payback, page: page.page, ...units, unitsPage: has ? page.page : null })
