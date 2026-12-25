@@ -180,7 +180,7 @@ export function carbonLeftOut(res: ProductResult, under: string[] = []): Array<{
   for (const o of res.operations) for (const i of o.inputs) {
     // R4: a step's time is the basis its place's drivers act on (an hour of the machine's kWh), not an input: it carries
     // nothing itself, so it is never left out.
-    if (i.kind === 'time') continue
+    if (i.kind === 'time' || i.coProduct) continue
     if (i.made && i.madeQuantity == null) out.push({ label: i.label, under: at, why: carbonWhy(i) || 'not in its own unit' })
     else if (i.made) out.push(...carbonLeftOut(i.made, [...under, i.label]))
     else if (i.kg == null) out.push({ label: i.label, under: at, why: carbonWhy(i) || 'no carbon factor' })
@@ -569,7 +569,8 @@ export function recipeHolds(model: ReturnType<typeof latestModel>, res: ProductR
   const kinds = new Map<string, { counted: Set<string>; uncounted: Set<string>; electricity: Set<string> }>()
   const walk = (r: ProductResult) => {
     for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
-      if (i.kind === 'time') continue
+      // What a by-product carries away is the sharing of the step, not something the recipe holds.
+      if (i.kind === 'time' || i.coProduct) continue
       // T6: a part made here is said by what goes into it, not a second time by its own name.
       if (i.made) { walk(i.made); continue }
       const item = itemOf(model, i.itemId)
