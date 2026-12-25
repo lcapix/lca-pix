@@ -76,7 +76,7 @@ Worked by `scripts/reports/closed.py` from the file alone. It has 42 lines and 1
 What makes this file harder than its listing said:
 
 - **One line has no description** (line 35, one piece). Its two other columns name it SN65HVD232D. It must be an input under that name, or be asked about.
-- **Three lines are no part at all**: 4 fiducials and 12 holes in the board are marks on the drawing. They are lines of the file, so
+- **Two lines are no part at all**: 4 fiducials and 12 holes in the board are marks on the drawing. They are lines of the file, so
   they are expected as inputs. A person would take them out.
 - **It is not in UTF-8.** The micro, degree and plus-minus signs are in an older encoding. They must read as those signs, or at least not stop the file.
 - **Its designators and its quantities say the same thing**, so counting marks would not show here as a wrong amount.
