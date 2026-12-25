@@ -56,7 +56,7 @@ function goes(p: ExpertPayload) {
     ...p.energy.map((e) => `${e.what[0].toUpperCase()}${e.what.slice(1)}: ${n(e.used, ` ${e.unit ?? ''}`)}, ${cost(e.cost)}, ${e.share_of_energy_cost ?? 'share not known'} of the energy cost, ${n(e.kg_co2e, ' kg CO2e')}, bills for ${e.bill_days} days${e.demand_cost ? `, demand ${cost(e.demand_cost)}` : ''}`),
     ...p.steps.map((s) => `A step of ${s.kind}: ${n(s.hours, ' hours')}, ${n(s.kwh, ' kWh')}`),
     ...p.chemicals.map((c) => `${c.what[0].toUpperCase()}${c.what.slice(1)} ${c.flow}: ${n(c.kg, ' kg')}, ${cost(c.cost)}, ${n(c.kg_co2e, ' kg CO2e')}`),
-    `The engine's list of ${p.changes.length} possible changes, with its $ and kg for each`,
+    `The engine's list of ${p.changes.length} possible changes, with its $ and kg where they could be worked`,
     `${p.missing_records.length ? `The ${p.missing_records.length} ${p.missing_records.length === 1 ? 'kind' : 'kinds'} of record missing` : 'That no record is missing'}, and which kinds you have`,
   ]
 }
