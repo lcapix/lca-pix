@@ -9,6 +9,7 @@ import { apiRequest } from '@/lib/api-client'
 import { PostActivity } from '@/components/lcapix/site/post-activity'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { LedgerCheck } from '@/components/lcapix/records/ledger-check'
 import { roleWords } from '@/lib/intake/words'
 import { planDrop, roomWords, type Room } from '@/lib/uploads/limits'
 
@@ -250,7 +251,7 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
       </div>
       <div className="insp-body">
       <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>
-        <Stage stage={data.file.stage ?? data.file.state} /> Read as {log ? (/\.pdf$/i.test(String(data.file.name)) ? 'a utility bill' : 'a log of bills') : kindWords(r.kind.value)}{data.file.stageSaid ? `: ${data.file.stageSaid}` : ''}. {r.message}
+        <Stage stage={data.file.stage ?? data.file.state} /> Read as {log ? (/\.pdf$/i.test(String(data.file.name)) ? 'a utility bill' : 'a log of bills') : r.read.ledger ? 'a general ledger, by account' : kindWords(r.kind.value)}{data.file.stageSaid ? `: ${data.file.stageSaid}` : ''}. {r.message}
       </p>
       {log && <Steps at={step} />}
       <Problem error={error} onClose={() => setError(null)} />
@@ -536,7 +537,9 @@ const totalWords = (k: string): string => {
 
 function ReadingTable({ r }: { r: any }) {
   const vals = Object.entries(r.read.values ?? {})
-  const totals = Object.entries(r.read.totals ?? {})
+  // T9: a ledger's debits, credits and difference are said by its own section, not again as a total and a flag.
+  const totals = r.read.ledger ? [] : Object.entries(r.read.totals ?? {})
+  const flags: any[] = (r.read.flags ?? []).filter((f: any) => f.code !== 'does_not_balance')
   // The lines' columns in words, as the reading step names them (a production log's quantity is how much was made).
   const kind = r.read.values?.production_log ? 'production_log' : r.kind?.value
   // Doc 14 item 3: every column any line has (a bill's fee lines have no quantity, its usage lines do), less those the
@@ -550,7 +553,8 @@ function ReadingTable({ r }: { r: any }) {
     <>
       {vals.length > 0 && <Table head={['Value', 'Read', 'Where']} rows={vals.map(([k, v]) => [keyWords(k, kind), shown(k, v), r.read.refs?.[k] ?? ''])} />}
       {totals.length > 0 && <Table head={['Total', 'Read', 'Where']} rows={totals.map(([k, v]) => [totalWords(k), shown('total', v), r.read.refs?.[`total:${k}`] ?? 'the lines added up'])} />}
-      {(r.read.flags ?? []).length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-flags">Flags: {r.read.flags.map((f: any) => f.text).join('; ')}</p>}
+      {r.read.ledger && <LedgerCheck check={r.read.ledger} />}
+      {flags.length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-flags">Flags: {flags.map((f: any) => f.text).join('; ')}</p>}
       {(r.read.notes ?? []).length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-notes">Notes: {r.read.notes.join('; ')}</p>}
       {lines.length > 0 && (
         <Table head={['Line', ...cols.map((k) => roleWords(k, kind))]} rows={lines.slice(0, 50).map((l: any) => [l.ref, ...cols.map((k) => shown(k, l.fields[k] ?? ''))])} />

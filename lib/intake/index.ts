@@ -25,6 +25,7 @@ import { ocrPdf } from '@/lib/services/client'
 import { readSpecRecords, specRecords } from './specs'
 import { emptiesSaid, parseOData, readSapDocument, SAP_ENTITIES, sapDocument } from '@/lib/connectors/sap/odata'
 import { pactFootprints, readPact } from '@/lib/connectors/pact'
+import { isLedger, readLedger } from './ledger'
 import { isOdooFormat, isOdooJournal, proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
 import {
   readBillLog, readItems, readOdooBoms, readOperations, readOrder, readOrders, readAssets, readPartsList, readPayroll, readActivityLog, readProduction, readPurchases, readRecommendations, readSpend, readTimeLogs, readWorkCentres,
@@ -480,7 +481,7 @@ function readTable(t: Table, kind: Kind, roles: Record<string, Proposal<string>>
   if (kind === 'utility_bill') return readBillLog(t, roles, file)
   if (kind === 'production_log') return readProduction(t, roles, file)
   if (kind === 'activity_log') return readActivityLog(t, roles, file)
-  if (kind === 'spend_by_account') return readSpend(t, roles, file)
+  if (kind === 'spend_by_account') return isLedger(t, roles) ? readLedger(t, roles, file) : readSpend(t, roles, file)
   if (kind === 'payroll_summary') return readPayroll(t, roles, file)
   if (kind === 'asset_list') return readAssets(t, roles, file)
   if (kind === 'recommendations') return readRecommendations(t, roles, file)

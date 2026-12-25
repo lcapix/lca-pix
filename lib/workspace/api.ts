@@ -11,6 +11,7 @@ import { HeldReadingError } from '@/lib/intake/map'
 import { productTree } from './canvas'
 import { hotspots, howSure, primaryShare } from './insight'
 import { BILL_LOG_ROLES, readingInWords, roleWords, type ReadingWords } from '@/lib/intake/words'
+import { isLedger, LEDGER_ROLES } from '@/lib/intake/ledger'
 import { toTable } from '@/lib/intake/table'
 import { addFile, answerFile, fileById, fileStage, fileState, fileUsers, lineCount, WorkspaceError } from './files'
 import { forecastAnswer, productionMode } from './forecast'
@@ -274,8 +275,11 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
           const proposal = JSON.parse(q1.proposed) as { kind: string | null; roles: Record<string, string> }
           const log = proposal.kind === 'utility_bill'
           const readAs: Record<string, string> = { utility_bill: 'a log of bills', bom: 'a parts list', distributor_order: 'an order', production_log: 'a log of production', routing: 'operations (a routing)', recommendations: 'recommended cuts', activity_log: 'a refrigerant, freight or travel log', spend_by_account: 'spend by account', payroll_summary: 'payroll by department', asset_list: 'a fixed-asset list' }
-          const words = readingInWords(toTable(buf, f.name), proposal.roles, readAs[proposal.kind ?? ''] ?? String(proposal.kind ?? 'a table').replace(/_/g, ' '), q1.reason, proposal.kind)
-          const roles = log ? BILL_LOG_ROLES : [...new Set(Object.values(proposal.roles).filter(Boolean))]
+          const table = toTable(buf, f.name)
+          // T9: a ledger offers every column a ledger can have, so a fund or an account read wrongly can be named.
+          const ledger = proposal.kind === 'spend_by_account' && isLedger(table, Object.fromEntries(Object.entries(proposal.roles).map(([h, value]) => [h, { value }])))
+          const words = readingInWords(table, proposal.roles, ledger ? 'a general ledger' : readAs[proposal.kind ?? ''] ?? String(proposal.kind ?? 'a table').replace(/_/g, ' '), q1.reason, proposal.kind)
+          const roles = log ? BILL_LOG_ROLES : ledger ? LEDGER_ROLES : [...new Set(Object.values(proposal.roles).filter(Boolean))]
           reading = { ...words, kind: proposal.kind, roles: proposal.roles, choices: roles.map((role) => ({ role, words: roleWords(role, proposal.kind) })) }
         }
       }

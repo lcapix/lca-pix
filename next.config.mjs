@@ -111,4 +111,9 @@ const nextConfig = {
     : {}),
 }
 
+// T9: a request that passes middleware keeps only its first 10 MB unless told otherwise, so a file of 10 to 40 MB on
+// Records was refused as unreadable. The one file limit (FILE_MAX_BYTES and UPLOAD_OVERHEAD_BYTES in
+// lib/uploads/limits.ts) is said here too; tests/lib/uploads/body-limit.test.ts holds the two together.
+nextConfig.experimental = { ...nextConfig.experimental, middlewareClientMaxBodySize: 40 * 1024 * 1024 + 64 * 1024 }
+
 export default nextConfig
