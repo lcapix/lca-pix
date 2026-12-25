@@ -11,7 +11,8 @@
  * $101,150.00, first with no product to carry them (all named as not placed), then with the site's one product.
  *
  * The Odoo demo (R5a's second company, corpus/erp-odoo): its own journal and no bills. Site shows the ledger from the
- * journal alone (Shreya, 2026-12-10) and keeps its empty state for the bills: $622.27 = the products $622.27.
+ * journal alone (Shreya, 2026-12-10) and keeps its empty state for the bills: $622.27 = the products $622.27. Until a
+ * person places it no cost is known, and Site says so (T9): the $50,074.00 it showed before was the company's sales.
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -127,6 +128,30 @@ describe('Site ledger, the second company: WV0661 from its DOE ITAC record (no p
     ties(l)
     expect([l.base.amount, landing(l, 'products'), landing(l, 'unused'), landing(l, 'materials'), landing(l, 'notPlaced'), l.notPlaced.lines]).toEqual(['101150.00', '101150.00', '0.00', '0.00', '0.00', []])
     expect(l.products.rows.map((r: any) => [r.part, r.total])).toEqual([[false, '101150.00']])
+
+    // T9: a whole ledger with no account types, SIMULATED here (its sales $900,000.00). None of its accounts is known to be a
+    // cost, so Site still follows the bills and says why, and Home's spend stays the bills'. Then one account placed: $9,000.00.
+    const before = ok(await call(ctx, 'GET', '/home')).spend
+    const tb = 'SIMULATED: a made-up trial balance for a test, fiscal year 2024\nAccount,Account name,Debit,Credit\n1000,Cash,891000.00,\n4000,Sales,,900000.00\n6000,Rent,9000.00,\n'
+    const tbId = ok(await request(ctx, { method: 'POST', path: ['files'], file: { buf: Buffer.from(tb), name: 'trial-balance.csv' } })).file.id
+    const asked = ok(await call(ctx, 'GET', `/files/${tbId}`)).result.asked as any[]
+    if (asked.length) ok(await call(ctx, 'POST', `/files/${tbId}/answers`, { answers: Object.fromEntries(asked.map((q) => [q.code, q.proposed])) }))
+    let site = ok(await call(ctx, 'GET', '/site'))
+    ties(site.ledger)
+    const waits = 'trial-balance.csv does not say which accounts are costs, so 2 accounts wait and are not counted. Say where each goes on the Plant map, under Pools.'
+    expect([site.ledger.headline, site.ledger.base.from, site.ledger.base.amount]).toEqual(["Where the $101,150.00 of the site's bills in 2024 went", 'bills', '101150.00'])
+    expect(site.ledger.base.said).toBe(`What it cost to make things in 2024 is not known yet, so this follows the site's bills. ${waits}`)
+    expect(site.costOpen).toMatchObject({ accounts: 2, said: waits, where: 'map' })
+    const home = ok(await call(ctx, 'GET', '/home'))
+    expect(home.spend).toEqual(before)
+    expect(home.missing.map((x: any) => x.what)).toContain('2 accounts to place')
+    expect(JSON.stringify([site.ledger, home])).not.toMatch(/9[01]0,?000|891,?000/)
+
+    const f = (await withBooks(ctx.userId, ctx.orgId, (conn) => poolsState(conn, ctx.orgId))).files.find((x) => x.name === 'trial-balance.csv')!
+    await onMap(ctx, (conn) => confirmProposals(conn, ctx.orgId, ctx.userId, f.documentId))
+    site = ok(await call(ctx, 'GET', '/site'))
+    ties(site.ledger)
+    expect([site.ledger.base.from, site.ledger.base.amount, site.costOpen]).toEqual(['accounts', '9000.00', undefined])
   })
 })
 
@@ -161,24 +186,32 @@ describe('Site ledger, the second company with accounts: the Odoo demo from its 
     const EMPTY = "Drop the site's utility bills (or a DOE ITAC workbook) on Records and post them."
     expect(site).toEqual({ question: 'What does this site cost and emit, and what are we missing?', empty: EMPTY })
 
-    // 2. The journal read, nothing placed: still no bills, so the empty state stays beside the ledger; every line of the
-    // journal but its sales is in making until a person places it, and each is named as not placed.
+    // 2. The journal read, nothing placed: a whole ledger with no account types, so no cost is known. There is no ledger
+    // to show (its bank, debts and tax beside its one cost always add up to its sales, $50,074.00); Site and Home say its 6
+    // accounts wait and where.
     await drop('journal_items.csv')
     site = ok(await call(ctx, 'GET', '/site'))
-    let l = site.ledger
-    ties(l)
-    expect([site.empty, l.base.from, l.year, l.base.amount, landing(l, 'products'), landing(l, 'notPlaced')]).toEqual([EMPTY, 'accounts', 2026, '50074.00', '0.00', '50074.00'])
-    expect(l.notPlaced.lines.map((x: any) => x.what).sort()).toEqual([...ODOO_OUTSIDE, 'Expenses'].sort())
-    expect(l.pots).toEqual([])
+    const waits = 'journal_items.csv does not say which accounts are costs, so 6 accounts wait and are not counted. Say where each goes on the Plant map, under Pools.'
+    expect(site).toEqual({
+      question: 'What does this site cost and emit, and what are we missing?', empty: EMPTY,
+      costOpen: { headline: 'What it cost to make things in 2026 is not known yet', what: '6 accounts to place', said: waits, accounts: 6, where: 'map' },
+    })
+    let home = ok(await call(ctx, 'GET', '/home'))
+    expect(home.missing[0]).toEqual({ what: '6 accounts to place', why: `What it cost to make things in 2026 is not known yet. ${waits}`, where: '/w/site/plant', place: 'Plant map' })
+    expect(JSON.stringify([site, home])).not.toMatch(/50,?074/)
 
     // 3. Placed as Pools proposes (R5a): Expenses at the site's rest, every other account outside making. The tie:
     // $622.27 = the products $622.27 + unused $0.00 + materials $0.00 + not placed $0.00, shared as R5a's hand work.
     const pools = await withBooks(ctx.userId, ctx.orgId, (conn) => poolsState(conn, ctx.orgId))
-    await onMap(ctx, (conn) => confirmProposals(conn, ctx.orgId, ctx.userId, pools.files.find((f) => f.name === 'journal_items.csv')!.documentId))
+    const journal = pools.files.find((f) => f.name === 'journal_items.csv')!
+    expect(journal.lines.filter((x) => x.proposal.placed !== 'outside').map((x) => [x.name, x.amount])).toEqual([['Expenses', '622.27']])
+    await onMap(ctx, (conn) => confirmProposals(conn, ctx.orgId, ctx.userId, journal.documentId))
     site = ok(await call(ctx, 'GET', '/site'))
-    l = site.ledger
+    const l = site.ledger
     ties(l)
-    expect(site.empty).toBe(EMPTY)
+    expect([site.empty, site.costOpen]).toEqual([EMPTY, undefined])
+    home = ok(await call(ctx, 'GET', '/home'))
+    expect(home.missing.filter((x: any) => /to place/.test(x.what))).toEqual([])
     expect(l.headline).toBe('Where the $622.27 it cost to make things in 2026 went')
     expect(l.landings.map((x: any) => [x.label, x.amount, x.share])).toEqual([
       ['In the products', '622.27', '100.0'], ['Unused capacity', '0.00', '0.0'], ['Materials', '0.00', '0.0'], ['Not placed yet', '0.00', '0.0'],

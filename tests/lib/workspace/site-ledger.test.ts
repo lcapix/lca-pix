@@ -6,7 +6,7 @@
 import Decimal from 'decimal.js'
 import { describe, expect, it } from 'vitest'
 import { siteLedger, type LedgerFlows, type LedgerPlace } from '@/lib/workspace/ledger'
-import type { BooksYear } from '@/lib/workspace/books-year'
+import { costOpen, type BooksYear } from '@/lib/workspace/books-year'
 
 const sum = (xs: string[]) => xs.reduce((a, x) => a.plus(x), new Decimal(0)).toFixed(2)
 const landing = (l: any, k: string) => l.landings.find((x: any) => x.key === k).amount
@@ -128,6 +128,42 @@ describe('siteLedger', () => {
     const l = siteLedger(ws(), odooish, bills, flows())!
     expect(l.notPlaced.lines.map((x) => [x.what, x.amount])).toEqual([["The site's rest", '-50.00'], ['Rent', '50.00']])
     expect(l.base.said).toMatch(/ Sales of \$2,000\.00 are not a cost\.$/)
+  })
+
+  // T9: a whole ledger (a journal, a trial balance): what waits to be placed is no part of the base, and with no known cost
+  // there is no base at all.
+  const waits = (making: string | null, lines: BooksYear['lines']): BooksYear => ({ ...books(), files: ['tb.csv'], ledger: true, making, sales: '-2000.00', outside: { amount: '0.00', names: [] }, waiting: { accounts: 2, files: ['tb.csv'] }, lines })
+  const wait = (name: string, amount: string) => ({ ref: name, name, amount, group: 'waiting' as const, placed: null, placeId: null, place: null })
+  const sold = { ref: 'Sales', name: 'Sales', amount: '-2000.00', group: 'sales' as const, placed: null, placeId: null, place: null }
+
+  it('with no known cost it follows the bills and says why; with no bills either there is no ledger, so no figure', () => {
+    const none = waits(null, [sold, wait('Bank', '1500.00'), wait('Expenses', '500.00')])
+    expect(siteLedger(ws(), none, null, flows())).toBeNull()
+    const alone = flows({ others: [], places: [], carried: [] })
+    const l = siteLedger(ws([]), none, { records: '100.00', lines: [{ product: 'A', total: '100.00' }] }, alone)!
+    expect([l.headline, l.base.from, l.base.amount, l.tied]).toEqual(["Where the $100.00 of the site's bills in 2023 went", 'bills', '100.00', true])
+    expect(l.base.said).toBe("What it cost to make things in 2023 is not known yet, so this follows the site's bills. " + costOpen(none)!.said)
+    expect(JSON.stringify(l)).not.toMatch(/2,?000\.00|1500\.00/)
+  })
+
+  it('with some placed, those are the base; the accounts that wait are listed and land nowhere', () => {
+    const l = siteLedger(ws([]), waits('500.00', [sold, wait('Bank', '1500.00'), { ref: 'Expenses', name: 'Expenses', amount: '500.00', group: 'overhead', placed: 'rest', placeId: null, place: null }]), null, flows({ others: [], places: [], carried: [] }))!
+    expect([l.headline, l.base.whole, l.tied]).toEqual(['Where the $500.00 it cost to make things in 2023 went', true, true])
+    expect(l.lines.map((x) => [x.name, x.inMaking, x.goesTo, x.landsIn])).toEqual([
+      ['Sales', false, 'sales', 'not a cost'], ['Bank', false, 'not placed yet', 'not counted until it is placed'], ['Expenses', true, "the site's rest", 'not placed yet (nothing made to share it by)'],
+    ])
+    expect(sum(l.landings.map((x) => x.amount))).toBe('500.00')
+  })
+
+  it("an account that is not a cost by its type, still held by the site's rest or a pool from before, is named and set against it", () => {
+    const b: BooksYear = { ...books(), misplaced: [{ ref: '1000', name: 'Cash', amount: '30.00', placed: 'rest', placeId: null }, { ref: '1400', name: 'Machinery', amount: '70.00', placed: 'place', placeId: '2' }] }
+    // The share run shared the $30.00 too (A 200, B 100), and M's pool holds the $70.00.
+    const shared = run({ spendCost: '230.00', lines: [{ name: 'A', itemId: 1, reason: null, keyQuantity: '10', keyUnit: 'pieces', cost: '200.00', kg: '0' }, { name: 'B', itemId: 2, reason: null, keyQuantity: '5', keyUnit: 'pieces', cost: '100.00', kg: '0' }] })
+    const l = siteLedger(ws([shared]), b, bills, flows({ places: [place({ pool: '470.00', usedCost: '282.00', unusedCost: '188.00' })] }))!
+    expect([l.base.amount, l.tied]).toEqual(['1000.00', true])
+    expect(l.notPlaced.lines.map((x) => [x.what, x.amount])).toEqual([['1400 Machinery', '-70.00'], ['1000 Cash', '-30.00']])
+    expect(l.notPlaced.lines[1].why).toBe("its type in the file says it is not a cost, but it is placed at the site's rest: place it outside on the Plant map (Pools)")
+    expect(sum(l.landings.map((x) => x.amount))).toBe('1000.00')
   })
 
   // Doc 14 item 1: the purchases (read only) price part X at $2.50 a kg; A uses 1 kg a piece (10 made), B 0.4 kg (5 made),

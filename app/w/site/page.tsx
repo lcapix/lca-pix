@@ -164,12 +164,12 @@ export default function SitePage() {
   const { data, error } = useWs<any>(picked ? `/site?site=${picked.id}` : '/site')
   if (!data) return <Pad><Problem error={error} /></Pad>
   // No bills: with the year's profit and loss, the ledger leads and the bills wait below it; with neither, the empty state.
-  if (data.empty && data.ledger) return (
+  if (data.empty && (data.ledger || data.costOpen)) return (
     <>
       <Question q={data.question} />
       <div className="v2-body v2-body--one">
         <div className="v2-col">
-          <SiteLedger l={data.ledger} />
+          <SiteLedger l={data.ledger} costOpen={data.costOpen} />
           <p className="stat-note" data-testid="site-waits-for-bills">Energy and carbon wait for the site&apos;s bills. {data.empty} <Link className="ds-link" href="/w/records">Go to Records</Link></p>
         </div>
       </div>
@@ -187,7 +187,7 @@ export default function SitePage() {
       <div className={held ? 'v2-body v2-body--one' : 'v2-body v2-body--wide'}>
       <div className="v2-col">
         {/* The screen leads with where the money goes (the ledger); a failing verdict holds it back with the rest. */}
-        {held ? null : <SiteLedger l={data.ledger} />}
+        {held ? null : <SiteLedger l={data.ledger} costOpen={data.costOpen} />}
         <div className="stat-row">
           {/* CHK-1: a failing site verdict (the same bill twice) holds the year's numbers back until it is fixed. */}
           {held ? <div className="stat"><span className="stat-label">for energy, cost or carbon: {held.short} (below)</span><span className="ds-big-word">No number</span>{plant ? <span className="stat-note">{plant}</span> : null}</div>

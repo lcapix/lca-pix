@@ -9,6 +9,8 @@
  *     (doc 14 item 1, the pricing half: each such part's quantity a piece x its purchase price x units made lands in
  *     the products; what is left is each part bought less used, what was bought by the dollar, and any line beyond);
  *   - not placed yet, each part named with why.
+ * Accounts of a whole ledger that nothing says are costs are listed and wait, outside the base; when no cost is known the
+ * ledger follows the bills, or there is none (lib/workspace/books-year.ts costOpen says why).
  * A dollar the ledger cannot name is a line of its own ("no line yet"), never hidden; the ledger ties when there is none.
  * Every figure is in cents as the map and the share run keep it; a split by product is apportioned (largest remainder),
  * so the products add up to their total exactly.
@@ -18,7 +20,7 @@
  */
 import Decimal from 'decimal.js'
 import { purchaseLabelPrefix, usd as usdWords, type PurchasedItem } from '@/lib/items/purchase-lines'
-import type { BooksYear } from './books-year'
+import { costOpen, inMaking, type BooksYear } from './books-year'
 import type { ProductResult } from '@/lib/model/types'
 import { productAnswer } from './products'
 import { apportion, REST_KEY_WORDS, type SharesRun } from './shares'
@@ -107,7 +109,8 @@ export interface LedgerLine {
 export interface LedgerPot { pot: string; in: string; products: string; unused: string; notPlaced: string; how: string }
 export interface Ledger {
   year: number
-  base: { from: 'accounts' | 'bills'; amount: string; files: string[]; simulated: boolean; sales: string | null; outside: string; said: string }
+  /** whole: the accounts are a whole ledger's, not a profit and loss's. */
+  base: { from: 'accounts' | 'bills'; amount: string; files: string[]; simulated: boolean; sales: string | null; outside: string; said: string; whole?: boolean }
   headline: string
   landings: Array<{ key: Landing; label: string; amount: string; share: string | null }>
   /** Every dollar has a named line: nothing is left that the ledger cannot say where it went. */
@@ -146,9 +149,11 @@ const lineName = (ref: string | null | undefined, name: string) => (ref && key(r
  * (the product page's own), for the parts it uses at the purchases' prices.
  */
 export function siteLedger(
-  ws: Workspace, books: BooksYear | null, bills: LedgerBills | null, flows: LedgerFlows | null,
+  ws: Workspace, accounts: BooksYear | null, bills: LedgerBills | null, flows: LedgerFlows | null,
   answerOf: (p: Workspace['products'][number]) => Pick<ProductResult, 'operations' | 'unallocated'> = (p) => productAnswer(p).saved,
 ): Ledger | null {
+  // T9: accounts none of which is known to be a cost give no base: the bills do, as with no accounts read.
+  const books = accounts?.making != null ? { ...accounts, making: accounts.making } : null
   if (!flows || (!books && !bills)) return null
   const year = books?.year ?? ws.site.year ?? flows.year
   if (year == null) return null
@@ -163,7 +168,7 @@ export function siteLedger(
 
   // The base, and the lines that make it up.
   const plLines = (books?.lines ?? []).map((l) => ({ ...l, file: books!.files.join(', ') }))
-  const making = (l: { group: string }) => l.group !== 'sales' && l.group !== 'outside'
+  const making = (l: { group: string }) => inMaking(l.group)
   const base = books ? D(books.making) : B.plus(sum(otherLines.filter((l) => l.placed !== 'outside').map((l) => D(l.amount))))
   // Every line that feeds a pot: the profit and loss's own and its other files' (a file split is where they come from).
   type Fed = { file: string; ref: string; name: string; amount: Decimal; placed: string | null; placeId: string | null; place: string | null; other: boolean }
@@ -186,6 +191,13 @@ export function siteLedger(
   const exactly = (whole: Decimal, weights: Decimal[]) => { const t = sum(weights); return weights.map((w) => (t.gt(0) ? whole.times(w).div(t) : D(0))) }
   const names = new Map<string, string>()
   const named = (n: string) => { if (!names.has(key(n))) names.set(key(n), n); return n }
+  // T9: what the pools hold of accounts whose type says they are not costs: named, so it can be placed outside.
+  const wrong = accounts?.misplaced ?? []
+  const wrongAt = (placeId: string | null) => {
+    const of = wrong.filter((l) => (placeId ? l.placed === 'place' && l.placeId === placeId : l.placed === 'rest'))
+    for (const l of of) miss(lineName(l.ref, l.name), D(l.amount).neg(), `its type in the file says it is not a cost, but it is placed at ${placeId ? "a place's pool" : "the site's rest"}: place it outside on the Plant map (Pools)`)
+    return sum(of.map((l) => D(l.amount)))
+  }
   const pots: LedgerPot[] = []
   const unusedPlaces: Ledger['unused']['places'] = []
   let toProducts = D(0), unused = D(0)
@@ -218,7 +230,8 @@ export function siteLedger(
       if (!used.isZero()) { const r = row(named('The steps (not split by product)')); r.places.set(name, { hours: D(p.usedHours ?? 0), amount: used }); r.exact = r.exact.plus(used) }
     }
     const gap = into.minus(pool)
-    if (!gap.isZero()) miss(`${name}'s pool`, gap, `${year}'s lines placed there come to ${usd(into)} and its pool holds ${usd(pool)}: the pool holds lines of other years, or lines placed since`)
+    const known = gap.plus(wrongAt(id))
+    if (!known.isZero()) miss(`${name}'s pool`, known, `${year}'s lines placed there come to ${usd(into)} and its pool holds ${usd(pool)}: the pool holds lines of other years, or lines placed since`)
     unusedPlaces.push({ place: name, pool: pool.toFixed(2), hours: p.hours, usedHours: p.usedHours, usedShare: p.hours && D(p.hours).gt(0) ? pct(D(p.usedHours ?? 0), D(p.hours)) : null, amount: left.toFixed(2) })
     pots.push({ pot: `${name}'s pool`, in: into.toFixed(2), products: used.toFixed(2), unused: left.toFixed(2), notPlaced: gap.toFixed(2), how: `${hoursWords(p.usedHours ?? 0)} of ${hoursWords(p.hours ?? 0)} practical hours used, at $${p.rateValue}/h (its pool over its practical hours)` })
   }
@@ -251,7 +264,7 @@ export function siteLedger(
     const sharedNamed = sum(shares.flatMap((r) => r.lines.filter((l) => l.name != null).map((l) => D(l.cost))))
     const sharedLeft = sum(shares.flatMap((r) => r.lines.filter((l) => l.name == null).map((l) => D(l.cost))))
     toProducts = toProducts.plus(carried).plus(sharedNamed)
-    miss("The site's rest", spendPlaced.minus(spendRun), `${usd(spendPlaced)} of spend is placed at the site's rest for ${year}, and the last share run shared ${usd(spendRun)}: it is shared again after the next change on the Plant map`)
+    miss("The site's rest", spendPlaced.plus(wrongAt(null)).minus(spendRun), `${usd(spendPlaced)} of spend is placed at the site's rest for ${year}, and the last share run shared ${usd(spendRun)}: it is shared again after the next change on the Plant map`)
     const keyOf = shares.find((r) => r.keys)?.keys?.cost.kind
     const keyWords = keyOf ? REST_KEY_WORDS[keyOf] : 'units made'
     if (bills || !carried.isZero()) pots.push({ pot: 'The bills: what the steps carry', in: carried.toFixed(2), products: carried.toFixed(2), unused: '0.00', notPlaced: '0.00', how: "each step's energy at its place on the Plant map, at the Library's price" })
@@ -381,11 +394,13 @@ export function siteLedger(
   const keyOf = shares.find((r) => r.keys)?.keys?.cost.kind
   const goesTo = (placed: string | null, group: string, place: string | null): string => {
     if (group === 'sales') return 'sales'
+    if (group === 'held') return 'what the company has or owes'
     if (placed == null) return 'not placed yet'
     return ({ place: `${place ?? 'a place'}'s pool`, rest: "the site's rest", bills: 'the bills', parts: 'the parts', file: others.length ? others.map((f) => f.name).join(', ') : 'another file', outside: 'outside making' } as Record<string, string>)[placed] ?? placed
   }
   const landsIn = (placed: string | null, group: string, placeId: string | null, inMaking: boolean): string => {
-    if (group === 'sales') return 'not a cost'
+    if (group === 'sales' || group === 'held') return 'not a cost'
+    if (group === 'waiting') return 'not counted until it is placed'
     if (placed === 'outside') return inMaking ? 'not placed yet (outside making there, in making here)' : 'not a cost of making'
     if (placed == null) return 'not placed yet'
     if (placed === 'parts') return buys.length ? 'the products, as their parts at the purchases\' prices; the rest stays in materials' : 'materials'
@@ -424,9 +439,10 @@ export function siteLedger(
     year,
     base: {
       from: books ? 'accounts' : 'bills', amount: base.toFixed(2), files: books ? books.files : [], simulated: !!books?.simulated || others.some((f) => f.simulated),
-      sales: books?.sales ?? null, outside: books?.outside.amount ?? '0.00',
+      sales: books?.sales ?? null, outside: books?.outside.amount ?? '0.00', ...(books?.ledger ? { whole: true } : {}),
       said: books
         ? `From ${books.files.join(', ')}${books.simulated ? ' (simulated)' : ''}: every cost line of ${year} less ${usd(books.outside.amount)} placed outside making${books.outside.names.length ? ` (${books.outside.names.join(', ')})` : ''}.${books.sales ? ` Sales of ${usd(D(books.sales).abs())} are not a cost.` : ''}`
+        : accounts ? `${costOpen(accounts)!.headline}, so this follows the site's bills. ${costOpen(accounts)!.said}`
         : `No profit and loss is read for ${year}, so this follows the site's bills. Drop the profit and loss on Records to follow every dollar the plant spends.`,
     },
     headline: books ? `Where the ${usd(base)} it cost to make things in ${year} went` : `Where the ${usd(base)} of the site's bills in ${year} went`,

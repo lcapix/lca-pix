@@ -525,7 +525,7 @@ function PoolsPanel({ plant, busy, act }: { plant: PlantModel; busy: boolean; ac
         <div key={f.fileId} style={{ marginTop: 12 }} data-testid="pool-file">
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
             <div style={{ fontSize: 13, fontWeight: 600 }}>{f.name}{f.simulated ? <span style={{ fontWeight: 400, color: 'var(--ds-rust, #a0522d)' }}> (simulated)</span> : null}</div>
-            <span style={{ fontSize: 12, color: 'var(--ds-text-2)' }} data-testid="pool-tie">placed <Num v={f.placed} unit="$" dp={2} /> + not placed <Num v={f.notPlaced} unit="$" dp={2} /> = the file <Num v={f.total} unit="$" dp={2} /></span>
+            <span style={{ fontSize: 12, color: 'var(--ds-text-2)' }} data-testid="pool-tie">{f.whole ? `${f.lines.filter((l: any) => l.rows.length && Number(l.amount) !== 0).length} of ${f.lines.filter((l: any) => Number(l.amount) !== 0).length} accounts placed` : <>placed <Num v={f.placed} unit="$" dp={2} /> + not placed <Num v={f.notPlaced} unit="$" dp={2} /> = the file <Num v={f.total} unit="$" dp={2} /></>}</span>
             {f.lines.some((l: any) => !l.rows.length && Number(l.amount) !== 0) && (
               <Button size="small" busy={busy} onClick={() => after(`/pools/${f.documentId}/confirm`, {}, `${f.name}: proposals confirmed.`)}>Confirm the proposals</Button>
             )}
@@ -547,13 +547,13 @@ function PoolsPanel({ plant, busy, act }: { plant: PlantModel; busy: boolean; ac
 }
 
 function PlaceLine({ f, l, places, busy, after }: { f: any; l: any; places: any[]; busy: boolean; after: (path: string, body: Record<string, unknown>, said: string) => Promise<void> }) {
-  const [placed, setPlaced] = useState<string>(l.rows[0]?.placed ?? l.proposal.placed)
+  const [placed, setPlaced] = useState<string>(l.notCost ? 'outside' : l.rows[0]?.placed ?? l.proposal.placed)
   const [placeId, setPlaceId] = useState<string>(l.rows[0]?.placeId ?? l.proposal.placeId ?? '')
   const targets = places.filter((p: any) => p.kind !== 'site')
   return (
     <span style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
       <select className="ds-input" aria-label={`Where ${l.name} goes`} style={{ width: 150 }} value={placed} onChange={(e) => setPlaced(e.target.value)}>
-        {Object.entries(PLACED_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
+        {Object.entries(PLACED_WORDS).filter(([k]) => !l.notCost || k === 'outside').map(([k, w]) => <option key={k} value={k}>{w}</option>)}
       </select>
       {placed === 'place' && (
         <select className="ds-input" aria-label={`The place ${l.name} goes to`} style={{ width: 140 }} value={placeId} onChange={(e) => setPlaceId(e.target.value)}>

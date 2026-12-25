@@ -249,7 +249,7 @@ function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissio
   // F1: the plant's accounts (a spend-by-account file placed on Pools) give its sales, labour and materials for the year.
   const books = ws.site.booksYear && ws.site.booksYear.year === year ? ws.site.booksYear : null
   const fromBooks = books ? `${books.files.join(', ')}${books.simulated ? ' (simulated)' : ''}` : ''
-  const sales = Number(rec.plant.salesCents.value ?? 0) > 0 || !!(books?.sales && Number(books.sales) > 0)
+  const sales = Number(rec.plant.salesCents.value ?? 0) > 0 || !!(books?.sales && !new Decimal(books.sales).isZero())
   const made = (ws.site.made ?? []).filter((m) => Number(m.quantity) > 0 && m.year === year)
   const level = Number(rec.plant.productionLevel.value ?? 0) > 0
   const madeFrom = made.length
@@ -260,7 +260,7 @@ function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissio
     if (madeFrom) out.push({ what: 'Production', status: 'yes', from: madeFrom })
     else out.push({ what: 'Production', status: 'missing', blocks: 'the costs per unit' })
     if (!sales) out.push({ what: 'Sales', status: 'missing', blocks: 'energy as a share of sales' })
-    else if (books?.sales && !(Number(rec.plant.salesCents.value ?? 0) > 0)) out.push({ what: 'Sales', status: 'yes', from: `${fromBooks}: ${usdWords(books.sales)}` })
+    else if (books?.sales && !(Number(rec.plant.salesCents.value ?? 0) > 0)) out.push({ what: 'Sales', status: 'yes', from: `${fromBooks}: ${usdWords(new Decimal(books.sales).abs().toFixed(2))}` })
   }
   if ((em?.uncounted ?? []).length) {
     // One line per reason, not one per bill line: "11 electricity bill lines: the facility has no grid region ...".

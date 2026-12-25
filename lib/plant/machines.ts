@@ -20,6 +20,7 @@ import Decimal from 'decimal.js'
 import type { PoolConnection } from '@/lib/db'
 import type { Workspace } from '@/lib/workspace/types'
 import { fileState, linesLoaded } from '@/lib/workspace/files'
+import { notACost } from '@/lib/workspace/account-kind'
 import type { Placement, PlaceForPool } from './pools'
 import type { Item } from '@/lib/model/types'
 import { PlaceError, setDriver } from './edit'
@@ -386,9 +387,11 @@ export async function machinesState(conn: Conn, orgId: number, ws: Workspace, pl
   const machines = machinesOf(assets, rows, all, year, stored)
   const listTotal = assets.reduce((a, f) => a.plus(f.lines.reduce((b, l) => b.plus(l.fields.depreciation ?? 0), D(0))), D(0))
   // The accounts' depreciation lines the list splits: placed as split in another file, or proposed so (not placed yet).
-  const depLines = accounts.flatMap((f) => f.lines.filter((l) => isDepreciation(String(l.fields.name ?? ''))).map((l) => ({ f, l })))
+  // T9: never what a ledger holds as a balance ("Accumulated depreciation"), only a year's cost.
+  const cost = (l: { fields: Record<string, any> }) => !notACost(l.fields.type, String(l.fields.name ?? ''))
+  const depLines = accounts.flatMap((f) => f.lines.filter((l) => isDepreciation(String(l.fields.name ?? '')) && cost(l)).map((l) => ({ f, l })))
   const accDep = depLines.reduce((a, x) => a.plus(x.l.fields.amount ?? 0), D(0))
-  const repairsLines = accounts.flatMap((f) => f.lines.filter((l) => isMachineRepairs(String(l.fields.name ?? ''))).map((l) => ({ f, l })))
+  const repairsLines = accounts.flatMap((f) => f.lines.filter((l) => isMachineRepairs(String(l.fields.name ?? '')) && cost(l)).map((l) => ({ f, l })))
   const repairRows = rows.filter((r) => repairsLines.some((x) => x.f.documentId === r.documentId && String(x.l.fields.account ?? x.l.fields.name ?? '').trim() === r.ref))
   const assetRows = rows.filter((r) => assets.some((f) => f.documentId === r.documentId))
   const groups = new Map<string, Machine[]>()
