@@ -1,0 +1,26 @@
+{
+ "about": "20 made-up plants, each lacking one record (V2 sprint T7). Written before the code. asks: the one record the expert must ask for. unlocks: words the ask must say.",
+ "cases": [
+  { "n": 1, "lacks": "every electricity bill", "asks": "electricity_bills", "unlocks": "electricity" },
+  { "n": 2, "lacks": "gas bills, though one step is a gas-fired oven", "asks": "fuel_bills", "unlocks": "heat" },
+  { "n": 3, "lacks": "four months of electricity bills", "asks": "missing_months", "unlocks": "whole year" },
+  { "n": 4, "lacks": "the kWh on the electricity bills (only dollars)", "asks": "billed_quantity", "unlocks": "carbon" },
+  { "n": 5, "lacks": "the dollars on the electricity bills (only kWh)", "asks": "billed_cost", "unlocks": "$" },
+  { "n": 6, "lacks": "the demand (kW) lines of the electricity bills", "asks": "demand_lines", "unlocks": "demand" },
+  { "n": 7, "lacks": "the site's industry code (NAICS)", "asks": "industry", "unlocks": "same trade" },
+  { "n": 8, "lacks": "the site's grid region", "asks": "grid_region", "unlocks": "carbon" },
+  { "n": 9, "lacks": "a count of what was made", "asks": "units_made", "unlocks": "unit made" },
+  { "n": 10, "lacks": "the steps and their times", "asks": "routing", "unlocks": "step" },
+  { "n": 11, "lacks": "a list of machines", "asks": "asset_list", "unlocks": "machine" },
+  { "n": 12, "lacks": "the machines' power (kW)", "asks": "machine_power", "unlocks": "machine" },
+  { "n": 13, "lacks": "the hours the machines run", "asks": "machine_hours", "unlocks": "hours" },
+  { "n": 14, "lacks": "waste manifests, though a waste hauler was paid", "asks": "waste_manifests", "unlocks": "thrown away" },
+  { "n": 15, "lacks": "the hauler's invoices for the waste on its manifests", "asks": "hauler_invoices", "unlocks": "$" },
+  { "n": 16, "lacks": "the density of a waste shipped by the gallon", "asks": "waste_density", "unlocks": "weight" },
+  { "n": 17, "lacks": "any purchase of the solvent it throws away", "asks": "chemical_purchases", "unlocks": "buying" },
+  { "n": 18, "lacks": "the price on the solvent's purchase line", "asks": "chemical_price", "unlocks": "$" },
+  { "n": 19, "lacks": "a carbon factor for the solvent it buys", "asks": "chemical_factor", "unlocks": "carbon" },
+  { "n": 20, "lacks": "how much of its spent acid can be used again (no published figure)", "asks": "recovery_share", "unlocks": "reuse" }
+ ],
+ "complete": "The same plant with nothing missing asks for nothing."
+}

@@ -1,0 +1,63 @@
+{
+ "cc0015Solvent": {
+  "gallons": "1870",
+  "thrownAwayKg": "5521.4016",
+  "haulerPaid": "51030.00",
+  "thrownAwayKgCo2e": "48424.278",
+  "saves": "20412.00",
+  "savesAtMost": "50519.70",
+  "kgCo2e": "19369.711",
+  "kgCo2eAtMost": "47940.035",
+  "boughtAgain": null,
+  "why": "no purchase of this solvent is in the plant's records",
+  "simulated": true
+ },
+ "madeUpShop": {
+  "comesBackKg": "400.00",
+  "thrownAway": {
+   "saves": "1600.00",
+   "kgCo2e": "2000.000"
+  },
+  "boughtAgain": {
+   "saves": "1200.00",
+   "kgCo2e": "800.000"
+  },
+  "saves": "2800.00",
+  "kgCo2e": "2800.000"
+ },
+ "madeUpShopBuysLess": {
+  "boughtAgain": {
+   "saves": "900.00",
+   "kgCo2e": "600.000"
+  },
+  "saves": "2500.00",
+  "kgCo2e": "2600.000"
+ },
+ "pastPlants": 5342,
+ "cc0015 2.4236": {
+  "pastPlantsOfItsSize": 846,
+  "share": [
+   "0.00640786",
+   "0.0128206",
+   "0.0243542"
+  ],
+  "units": "24688.4628",
+  "unit": "kWh",
+  "saves": "1795.50",
+  "savesFrom": "897.41",
+  "savesTo": "3410.76"
+ },
+ "cc0015 2.2511": {
+  "pastPlantsOfItsSize": 86,
+  "share": [
+   "0.00768098",
+   "0.0156148",
+   "0.0373406"
+  ],
+  "units": "130.0244",
+  "unit": "MMBtu",
+  "saves": "1594.74",
+  "savesFrom": "784.46",
+  "savesTo": "3813.60"
+ }
+}
