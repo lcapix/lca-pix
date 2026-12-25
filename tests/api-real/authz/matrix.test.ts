@@ -123,9 +123,10 @@ describe('permissions matrix (docs/flows/flows.yaml)', () => {
   // Doc 18 (2026-12-14): V1's study routes left, and their 61 rows (59 route x method pairs) with them.
   // T9 (v2 sprint): the ledger's screens came back, and with them 27 of the rows R6.1 parked.
   // T5 adds eleven: a supplier's link, Suppliers, Connections and the PACT exchange (R275 to R285).
-  it('has 208 rows covering 207 route x method pairs', () => {
-    expect(rows).toHaveLength(208);
-    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(207);
+  // T7 adds two: Suggestions on Plan, read and write (R320, R321).
+  it('has 210 rows covering 209 route x method pairs', () => {
+    expect(rows).toHaveLength(210);
+    expect(new Set(rows.map((r) => `${r.method} ${r.path.split('?')[0]}`)).size).toBe(209);
   });
 
   let booksSetUp = false;

@@ -671,6 +671,10 @@ permissions:
   # reads their own company's map, as R249.
   - {id: R252, method: GET, path: '/api/w/plant-map/[[...path]]', rule: 'books roles, own company', expect: *A200, note: "the empty path is the caller's own plant map; places/{id}/history and pools read the same books"}
   - {id: R253, method: POST, path: '/api/w/plant-map/[[...path]]', rule: 'books roles, own company', body: {}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, note: 'the empty path takes no write (404); propose, save and the place edits are paths under it'}
+  # Suggestions on Plan (T7, migrate-307): the engine's list, the expert's, and what a person decided on each. Who may
+  # decide and who may ask is in tests/api-real/security/expert.test.ts.
+  - {id: R320, method: GET, path: '/api/w/expert/[[...path]]', rule: 'books roles, own company', expect: *A200, note: "the empty path is the caller's own suggestions, and exactly what would be sent"}
+  - {id: R321, method: POST, path: '/api/w/expert/[[...path]]', rule: 'books roles, own company', body: {}, expect: {anon: 401, nonmem: 404, viewer: 404, editor: 404, adminm: 404, owner: 404, padmin: 404}, note: 'the empty path takes no write (404); work-out, ask and save are paths under it'}
   # Suppliers and the PACT exchange (T5, migrate-301). What each link, partner and company sees is in
   # tests/api-real/security/suppliers.test.ts and pact.test.ts.
   - {id: R275, method: POST, path: /api/supplier/open, rule: public, body: {token: 'not-a-real-link-token'}, expect: *PUB400, assert: 'unknown, expired, withdrawn and used links answer the same 400 link_dead for every caller'}
