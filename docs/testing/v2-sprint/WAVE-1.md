@@ -27,3 +27,32 @@ What the promise checks found after the merge, and what was changed:
 - The checks press Library's "Use the first match for all 3 items whose material is stated", the button's new wording. They
   still ask for exactly three.
 - A long dollar figure on Home ran into the next tile; it is now drawn smaller.
+
+## A second company, by clicks
+
+Odoo's demo company: its seven exports dropped on Records of an empty account, each reading confirmed, the products made from
+them. Run on df507957. The answers were worked by hand before the run. A demo company, so it is never level 2.
+
+| What | By hand | On the screen |
+|---|---|---|
+| Desk Combination | $278.00 | $278.00 |
+| Drawer (two lists of the same parts, counted once) | $179.91 | $179.91 |
+| Plastic Laminate | $10.00 | $10.00 |
+| Table (its top opened down to the ply) | $223.68 | $223.68 |
+| Table Kit | $42.00 | $42.00 |
+| Carbon of each | none, no item has a factor | "no number, no carbon counted" |
+| Journal | 67 rows, $233,541.74 each side, 28 entries balance | the same |
+
+The same five costs came out on 9ef1e09, so the sprint moved none of them. No server or page error on any screen opened.
+
+What it found:
+
+- Site called the company's sales, $50,074.00, the cost of making. A whole ledger adds up to zero, so its unplaced accounts
+  always add up to the sales. The same on 9ef1e09. By hand the only cost account is Expenses, $622.27.
+- Carbon opened with six figures of 0.0 t where nothing was counted. It now says "none counted".
+
+## Screens at three sizes
+
+35 screens at 1440x900, 1024x768 and 390x844, on 9ef1e09 and on df507957. The three addresses missing before are the new
+screens. After: all 105 open, none scrolls sideways. On a phone the new Scenarios tab had pushed a product's History tab out of
+reach; the row now scrolls. Library's one yes for many items ran off a phone's screen; it now wraps.
