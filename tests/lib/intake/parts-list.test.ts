@@ -152,3 +152,17 @@ describe('a person puts a reading right', () => {
     expect([r.kind.value, r.status, r.read.lines.length]).toEqual(['unknown', 'stated', 0])
   })
 })
+
+describe("a board's list as drawing tools write it", () => {
+  it('marks under "Parts" are marks, never part numbers', () => {
+    const { kind, roles } = see(table('Qty;Value;Device;Package;Parts', '2;100n;C-0402;C0402;C10, C11', '1;10k;R-0402;R0402;R101', '1;Crystal;XT-3225;3225;Y100'))
+    expect([kind.value, roles.Qty, roles.Parts, roles.Value]).toEqual(['bom', 'quantity', 'reference_designators', 'name'])
+  })
+  it('real part numbers under "Part" stay part numbers', () => {
+    const { roles } = see(table('Item,Quantity,Part,Description', '1,2,BRKT-001,Bracket', '2,8,M4X12-SS,Screw', '3,1,608ZZ,Bearing'))
+    expect([roles.Quantity, roles.Part, roles.Description]).toEqual(['quantity', 'part_number', 'description'])
+  })
+  it('"Designation" names the part', () => {
+    expect(see(table('Id;Designator;Footprint;Quantity;Designation', '1;C1,C2;C_0402;2;100nF', '2;R1;R_0402;1;10k', '3;U1;QFN-32;1;RP2040')).roles.Designation).toBe('name')
+  })
+})
