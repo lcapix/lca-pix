@@ -58,6 +58,9 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
     const fits = free().filter((p) => numbers(p) && PRICE.test(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && !/ship|labou?r|set-?up/.test(low(p.header)) && !otherMoney(p.header))
     take(fits.find((p) => FOR_ONE.test(low(p.header))) ?? fits[0], 'unit_price', 'header names a price or cost and its values are numbers')
   }
+  // A board's marks under a plain word (Parts: "C1, C2"), told by their shape, so they are never taken for part numbers.
+  if (!has('reference_designators')) take(free().find((p) => /^(parts?|ref(s|erences?)?|marks?|positions?|locations?)$/.test(low(p.header)) &&
+    t.rows.filter((r) => /^[A-Z]{1,4}\d{1,4}([,; -]+[A-Z]{1,4}\d{1,4})*[,; ]*$/.test(r.cells[p.header])).length / p.filled >= 0.8), 'reference_designators', 'its values are marks on a board (R1, C3)')
   if (!NAMING.slice(0, 1).concat('manufacturer_part_number', 'supplier_part_number').some(has)) {
     // A maker's code has no spaces and has digits in it; one part can sit on two boards of a list, so some repeat.
     const coded = (p: ColumnProfile) => t.rows.filter((r) => /^\S*\d\S*$/.test(r.cells[p.header]) && r.cells[p.header].length >= 4).length / p.filled >= 0.7 && p.distinct / p.filled >= 0.5
@@ -65,7 +68,7 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   }
   if (!has('name')) {
     const words = (p: ColumnProfile) => p.numeric / p.filled < 0.5 && p.url === 0
-    take(free().find((p) => /^(names?|parts?|part name|components?|component name|items?|item name|materials?|material name|ingredients?|comment|value|title)$/.test(low(p.header)) && words(p)) ??
+    take(free().find((p) => /^(names?|parts?|part name|components?|component name|items?|item name|materials?|material name|ingredients?|comment|value|designation|title)$/.test(low(p.header)) && words(p)) ??
       (NAMING.some(has) ? undefined : free().filter((p) => words(p) && p.numeric === 0).length === 1 ? free().find((p) => words(p) && p.numeric === 0) : undefined), 'name', 'its values name the part')
   }
   return out

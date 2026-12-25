@@ -32,11 +32,11 @@ describe('an ordinary parts list on Records', () => {
 
   it('a file the app could not tell is asked about: nothing is proposed, and the person says what it is and what each column holds', async () => {
     const id = await drop('stueckliste.csv', 'Bezeichnung,Anzahl,Preis', 'Schraube,4,0.10', 'Mutter,2,0.05')
-    const { reading, file } = await open(id)
+    const { reading, kinds, file } = await open(id)
     expect([reading.kind, reading.columns, reading.unused]).toEqual([null, [], ['Bezeichnung', 'Anzahl', 'Preis']])
     expect(reading.sure).toBe('We could not tell what this file is. Say what it is, then check each column.')
     expect(file.stage).toBe('needs you')
-    const bom = reading.kinds.find((k: any) => k.kind === 'bom')
+    const bom = kinds.find((k: any) => k.kind === 'bom')
     expect(bom.words).toBe('a parts list')
     const short = await confirm(id, 'bom', { Bezeichnung: 'name' })
     expect([short.status, short.json.error]).toEqual([400, 'Say which column holds how many of the part go into one.'])

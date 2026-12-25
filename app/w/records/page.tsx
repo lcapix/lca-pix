@@ -254,7 +254,7 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
       </p>
       {log && <Steps at={step} />}
       <Problem error={error} onClose={() => setError(null)} />
-      {columnsQ && data.reading && <ReadingStep reading={data.reading} log={log} busy={saving} onConfirm={(kind, roles) => send({ confirm_columns: JSON.stringify({ kind, roles }) })} />}
+      {columnsQ && data.reading && <ReadingStep reading={data.reading} kinds={data.kinds} log={log} busy={saving} onConfirm={(kind, roles) => send({ confirm_columns: JSON.stringify({ kind, roles }) })} />}
       {others.map((q: any) => (
         <div key={q.code} style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}>
           <p style={{ margin: '0 0 6px', fontWeight: 600 }}>{q.text}</p>
@@ -355,11 +355,11 @@ function WhichItem({ documentId, onDone }: { documentId: number; onDone: () => v
  * never saves). T3: the kind can be changed, and is asked when no rule knew the file; a column read wrongly is changed by
  * picking what it holds, from everything a file of that kind can hold, with its first value beside it.
  */
-function ReadingStep({ reading, log, busy, onConfirm }: { reading: any; log: boolean; busy: boolean; onConfirm: (kind: string, roles: Record<string, string>) => void }) {
+function ReadingStep({ reading, kinds, log, busy, onConfirm }: { reading: any; kinds: any[]; log: boolean; busy: boolean; onConfirm: (kind: string, roles: Record<string, string>) => void }) {
   const [kind, setKind] = useState<string>(reading.kind ?? '')
   const [changing, setChanging] = useState(false)
   const [roles, setRoles] = useState<Record<string, string>>(reading.roles)
-  const as = reading.kinds.find((k: any) => k.kind === kind)
+  const as = kinds.find((k: any) => k.kind === kind)
   const nothing = kind === 'unknown'
   const all: string[] = as ? [...as.columns.map((c: any) => c.column), ...as.unused] : []
   // In the file's own order, so the list to change reads like the sheet.
@@ -368,7 +368,7 @@ function ReadingStep({ reading, log, busy, onConfirm }: { reading: any; log: boo
   // As the app proposed it, a reading stands; one a person changed must say what its kind cannot be read without.
   const needs = as && !nothing && (changed || kind !== reading.kind) ? stillNeeds(kind, roles) : null
   const pick = (k: string) => {
-    const next = reading.kinds.find((x: any) => x.kind === k)
+    const next = kinds.find((x: any) => x.kind === k)
     setKind(k)
     setRoles(next?.roles ?? {})
     setChanging(!!next && k !== 'unknown' && !!stillNeeds(k, next.roles))
@@ -381,7 +381,7 @@ function ReadingStep({ reading, log, busy, onConfirm }: { reading: any; log: boo
         This file is
         <select className="ds-input" style={{ maxWidth: '100%' }} value={kind} onChange={(e) => pick(e.target.value)}>
           {!reading.kind && <option value="">Choose what it is</option>}
-          {reading.kinds.map((k: any) => <option key={k.kind} value={k.kind}>{k.words}</option>)}
+          {kinds.map((k: any) => <option key={k.kind} value={k.kind}>{k.words}</option>)}
         </select>
       </label>
       {as && !nothing && !changing && as.columns.length > 0 && <Table head={['Column in your file', 'What we read it as', value]} rows={as.columns.map((c: any) => [c.column, c.as, c.row1])} />}

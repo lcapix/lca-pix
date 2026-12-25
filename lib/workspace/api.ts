@@ -266,9 +266,10 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       // UI-6: a table whose layout is new shows its reading in words, from the kept file (nothing stored).
       const q1 = f.result.asked.find((x) => x.code === 'confirm_columns')
       type AsKind = ReadingWords & { kind: string | null; roles: Record<string, string>; choices: Array<{ role: string; words: string }> }
-      // T3: `kinds` is the same reading for each kind of table a person can say the file is, so picking another shows its
-      // columns at once; `cells` is the first row, so a column not used can still be told by what it holds.
-      let reading: (AsKind & { kinds: Array<AsKind & { words: string }>; cells: Record<string, string> }) | null = null
+      // T3: `kinds`, beside the reading and no part of it, is how the file would read as each kind of table a person can
+      // say it is, so picking another shows its columns at once; `cells` is the first row, so a column not used can
+      // still be told by what it holds.
+      let reading: (AsKind & { cells: Record<string, string> }) | null = null, kinds: Array<AsKind & { words: string }> = []
       if (q1) {
         const buf = await store.getBytes(orgId, f.sha256).catch(() => null)
         if (buf) {
@@ -285,11 +286,11 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
             return { ...asKind(k.kind, roles, 'you said so'), words: k.pick ?? k.says }
           })
           const named = TABLE_KINDS.find((k) => k.kind === proposal.kind)
-          const kinds = proposal.kind ? [{ ...own, words: named?.pick ?? says(proposal.kind) }, ...others] : others
-          reading = { ...own, kinds: [...kinds, { ...asKind(NO_KIND.kind, {}, ''), words: NO_KIND.pick }], cells: t.rows[0]?.cells ?? {} }
+          kinds = [...(proposal.kind ? [{ ...own, words: named?.pick ?? says(proposal.kind) }] : []), ...others, { ...asKind(NO_KIND.kind, {}, ''), words: NO_KIND.pick }]
+          reading = { ...own, cells: t.rows[0]?.cells ?? {} }
         }
       }
-      return ok({ file: fileRow(f, productNames(ws), ws), result: f.result, answers: f.answers, reading })
+      return ok({ file: fileRow(f, productNames(ws), ws), result: f.result, answers: f.answers, reading, kinds })
     }
     // A bill, credit memo or utility bill the books hold: approved, it is posted by V2's own code (approveDraft).
     if (b && c === 'post' && POST) {
