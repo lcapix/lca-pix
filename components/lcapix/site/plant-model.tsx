@@ -547,13 +547,13 @@ function PoolsPanel({ plant, busy, act }: { plant: PlantModel; busy: boolean; ac
 }
 
 function PlaceLine({ f, l, places, busy, after }: { f: any; l: any; places: any[]; busy: boolean; after: (path: string, body: Record<string, unknown>, said: string) => Promise<void> }) {
-  const [placed, setPlaced] = useState<string>(l.rows[0]?.placed ?? l.proposal.placed)
+  const [placed, setPlaced] = useState<string>(l.notCost ? 'outside' : l.rows[0]?.placed ?? l.proposal.placed)
   const [placeId, setPlaceId] = useState<string>(l.rows[0]?.placeId ?? l.proposal.placeId ?? '')
   const targets = places.filter((p: any) => p.kind !== 'site')
   return (
     <span style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
       <select className="ds-input" aria-label={`Where ${l.name} goes`} style={{ width: 150 }} value={placed} onChange={(e) => setPlaced(e.target.value)}>
-        {Object.entries(PLACED_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
+        {Object.entries(PLACED_WORDS).filter(([k]) => !l.notCost || k === 'outside').map(([k, w]) => <option key={k} value={k}>{w}</option>)}
       </select>
       {placed === 'place' && (
         <select className="ds-input" aria-label={`The place ${l.name} goes to`} style={{ width: 140 }} value={placeId} onChange={(e) => setPlaceId(e.target.value)}>

@@ -11,11 +11,17 @@
  *   - not placed yet: counted whole, named apart.
  * Income lines (the file's type says income or revenue) are sales, never a cost. A line counts when it falls in the
  * year or gives no period (the rule the site's rest uses, lib/workspace/shares.ts restSpend). Exact to the cent.
+ *
+ * T9: a whole ledger (a journal, a trial balance) also holds what the company has and owes, and adds up to zero, so what
+ * is left of it beside the sales is the sales again. There an account counts as a cost only when the file's own type says
+ * it is one or a person placed it; one whose type says it is held or owed never does, and one nothing is known of waits,
+ * counted by how many and never by how much (lib/workspace/account-kind.ts).
  */
 import Decimal from 'decimal.js'
 import type { PoolConnection } from '@/lib/db'
 import type { WsFile } from '@/lib/workspace/types'
 import { fileState } from '@/lib/workspace/files'
+import { accountKind, signedAmounts, wholeLedger } from './account-kind'
 
 type Conn = PoolConnection
 const D = (x: Decimal.Value) => new Decimal(x)
@@ -41,8 +47,8 @@ export interface BooksYear {
   year: number
   /** Income lines: what the plant sold. */
   sales: string | null
-  /** Every cost line less those placed outside: what making cost the plant in the year. */
-  making: string
+  /** Every cost line less those placed outside: what making cost the plant in the year. Null: no line is known to be a cost. */
+  making: string | null
   groups: Record<BooksGroup, string>
   /** Cost lines placed outside (selling, advertising), with their names. */
   outside: { amount: string; names: string[] }
@@ -50,10 +56,35 @@ export interface BooksYear {
    * The lines that make up each group, by name, for the trace. The Site ledger reads where each went: the line's
    * account (ref), the placement a person chose on Pools (none for sales and the part not placed) and its place.
    */
-  lines: Array<{ name: string; amount: string; group: BooksGroup | 'outside' | 'sales'; ref?: string; placed?: string | null; placeId?: string | null; place?: string | null }>
+  lines: Array<{ name: string; amount: string; group: BooksGroup | BooksAside; ref?: string; placed?: string | null; placeId?: string | null; place?: string | null }>
+  /** A whole ledger is among the files, not only a profit and loss. */
+  ledger?: boolean
+  /** Accounts of a whole ledger that nothing says are costs or not: they wait to be placed, and count as nothing. */
+  waiting?: { accounts: number; files: string[] }
+  /** Accounts the file's type says are not costs, placed as one on Pools before that was refused: what the pools hold of them. */
+  misplaced?: Array<{ ref: string; name: string; amount: string; placed: string; placeId: string | null }>
 }
+/** Lines that are no cost of making: placed outside, sales, what the company has or owes, and what waits (not known). */
+export type BooksAside = 'outside' | 'sales' | 'held' | 'waiting'
+export const inMaking = (group: string) => !['outside', 'sales', 'held', 'waiting'].includes(group)
 
-export const income = (type: unknown, name: string) => (type != null && String(type).trim() !== '' ? /\b(income|revenue)\b/i.test(String(type)) : /\b(sales|revenue|turnover)\b/i.test(name))
+const andWords = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+/**
+ * What the year's accounts leave open: accounts that wait to be placed, or no known cost at all. Null when neither.
+ * headline: given only when no cost is known, so no screen shows a figure for it.
+ */
+export function costOpen(b: BooksYear | null | undefined): { headline: string | null; what: string; said: string; accounts: number; where: 'map' | 'records' } | null {
+  if (!b) return null
+  const n = b.waiting?.accounts ?? 0
+  if (!n && b.making != null) return null
+  const headline = b.making == null ? `What it cost to make things in ${b.year} is not known yet` : null
+  if (!n) return { headline, what: 'What making cost', accounts: 0, where: 'records', said: `No account in ${andWords(b.files)} is a cost of making in ${b.year}. Drop the year's profit and loss on Records.` }
+  const from = b.waiting!.files
+  return {
+    headline, what: `${n.toLocaleString('en-US')} account${n === 1 ? '' : 's'} to place`, accounts: n, where: 'map',
+    said: `${andWords(from)} ${from.length === 1 ? 'does' : 'do'} not say which accounts are costs, so ${n.toLocaleString('en-US')} ${n === 1 ? 'account waits and is' : 'accounts wait and are'} not counted. Say where ${n === 1 ? 'it goes' : 'each goes'} on the Plant map, under Pools.`,
+  }
+}
 const lineRef = (f: Record<string, unknown>) => String(f.account ?? f.department ?? f.description ?? '').trim()
 const lineName = (f: Record<string, unknown>) => String(f.name ?? f.department ?? f.description ?? '').trim()
 
@@ -68,19 +99,31 @@ export interface BooksLine { ref: string; name: string; type: unknown; amount: s
 export interface BooksPlaced { documentId: number; ref: string; amount: string; placed: string; periodStart: string | null; periodEnd: string | null; placeId?: string | null; place?: string | null }
 
 /** The year from the files' lines and what is placed of them (pure: the loader below reads both). */
-export function booksYear(files: Array<{ documentId: number; name: string; simulated: boolean; lines: BooksLine[] }>, placed: BooksPlaced[], year: number): BooksYear | null {
+export function booksYear(files: Array<{ documentId: number; name: string; simulated: boolean; lines: BooksLine[]; ledger?: boolean }>, placed: BooksPlaced[], year: number): BooksYear | null {
   if (!files.length) return null
   const groups: Record<BooksGroup, Decimal> = { energy: D(0), people: D(0), materials: D(0), overhead: D(0), notPlaced: D(0) }
   let sales: Decimal | null = null
   const outside = { amount: D(0), names: [] as string[] }
   const lines: BooksYear['lines'] = []
+  const waiting = { accounts: 0, files: [] as string[] }
+  const misplaced: NonNullable<BooksYear['misplaced']> = []
+  let ledger = false
   for (const f of files) {
+    const file = { whole: wholeLedger(f.lines, !!f.ledger), signed: signedAmounts(f.lines) }
+    ledger ||= file.whole
     for (const l of f.lines) {
       if (!inYear(l.periodStart, l.periodEnd, year)) continue
       const amount = D(l.amount || 0)
       if (amount.isZero()) continue
-      if (income(l.type, l.name)) { sales = (sales ?? D(0)).plus(amount); lines.push({ name: l.name, amount: amount.toFixed(2), group: 'sales', ref: l.ref, placed: null, placeId: null, place: null }); continue }
+      const kind = accountKind(l, file)
+      const aside = (group: BooksAside, a = amount) => lines.push({ name: l.name, amount: a.toFixed(2), group, ref: l.ref, placed: null, placeId: null, place: null })
+      if (kind === 'income') { sales = (sales ?? D(0)).plus(amount); aside('sales'); continue }
       const rows = placed.filter((p) => p.documentId === f.documentId && p.ref === l.ref && inYear(p.periodStart, p.periodEnd, year))
+      if (kind === 'balance') {
+        aside('held')
+        for (const r of rows) if (r.placed === 'rest' || r.placed === 'place') misplaced.push({ ref: l.ref, name: l.name, amount: D(r.amount).toFixed(2), placed: r.placed, placeId: r.placeId ?? null })
+        continue
+      }
       let left = amount
       for (const r of rows) {
         const g = BY_PLACEMENT[r.placed] ?? 'notPlaced'
@@ -90,22 +133,24 @@ export function booksYear(files: Array<{ documentId: number; name: string; simul
         else groups[g] = groups[g].plus(a)
         lines.push({ name: l.name, amount: a.toFixed(2), group: g, ref: l.ref, placed: r.placed, placeId: r.placeId ?? null, place: r.place ?? null })
       }
-      if (!left.isZero()) { groups.notPlaced = groups.notPlaced.plus(left); lines.push({ name: l.name, amount: left.toFixed(2), group: 'notPlaced', ref: l.ref, placed: null, placeId: null, place: null }) }
+      if (left.isZero()) continue
+      if (kind == null) { aside('waiting', left); waiting.accounts++; if (!waiting.files.includes(f.name)) waiting.files.push(f.name) }
+      else { groups.notPlaced = groups.notPlaced.plus(left); lines.push({ name: l.name, amount: left.toFixed(2), group: 'notPlaced', ref: l.ref, placed: null, placeId: null, place: null }) }
     }
   }
-  const making = Object.values(groups).reduce((a, x) => a.plus(x), D(0))
+  const making = lines.some((l) => inMaking(l.group)) ? Object.values(groups).reduce((a, x) => a.plus(x), D(0)) : null
   return {
     files: files.map((f) => f.name), simulated: files.some((f) => f.simulated), year,
     sales: sales == null ? null : sales.toFixed(2),
-    making: making.toFixed(2),
+    making: making?.toFixed(2) ?? null,
     groups: Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, v.toFixed(2)])) as Record<BooksGroup, string>,
     outside: { amount: outside.amount.toFixed(2), names: outside.names },
-    lines,
+    lines, ...(ledger ? { ledger } : {}), ...(waiting.accounts ? { waiting } : {}), ...(misplaced.length ? { misplaced } : {}),
   }
 }
 
 /** A spend file as read (its lines), for the year's accounts and the Site ledger. */
-export interface SpendRead { documentId: number; name: string; kind: string; simulated: boolean; lines: BooksLine[] }
+export interface SpendRead { documentId: number; name: string; kind: string; simulated: boolean; lines: BooksLine[]; ledger?: boolean }
 
 /**
  * The stated spend files of the given kinds with their read lines (from each file's reading, whatever the request
@@ -120,7 +165,7 @@ export async function readSpendFiles(conn: Conn, orgId: number, files: WsFile[],
     read.set(Number(r.draft_id), typeof r.lines === 'string' ? JSON.parse(r.lines) : r.lines ?? [])
   }
   return spend.map((f) => ({
-    documentId: Number(f.id.replace(/^d/, '')), name: f.name, kind: String(f.result.kind.value), simulated: f.result.read.values?.simulated === 'yes',
+    documentId: Number(f.id.replace(/^d/, '')), name: f.name, kind: String(f.result.kind.value), simulated: f.result.read.values?.simulated === 'yes', ledger: !!f.result.read.ledger,
     lines: (read.get(draftOf(f.id) ?? -1) ?? []).map((l: any) => {
       const fl = l.fields ?? {}
       return { ref: lineRef(fl), name: lineName(fl), type: fl.type, amount: String(fl.amount ?? 0), periodStart: fl.period_start, periodEnd: fl.period_end }

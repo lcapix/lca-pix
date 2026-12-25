@@ -14,6 +14,7 @@ import Decimal from 'decimal.js'
 import type { PoolConnection } from '@/lib/db'
 import type { Workspace, WsFile } from '@/lib/workspace/types'
 import { fileState } from '@/lib/workspace/files'
+import { notOffered, signedAmounts, typedNotCost, wholeLedger } from '@/lib/workspace/account-kind'
 import { POOL_RATE, PlaceError, setDriver } from './edit'
 import { isMachineRepairs, locationPlace, machinesOf, repairsSplit } from './machines'
 import { listTag, type ListRow } from './asset-rows'
@@ -53,6 +54,8 @@ export interface SpendLine {
   periodEnd: string | null
   rows: PoolRow[]
   proposal: Proposal
+  /** T9: the file's own type says it is not a cost (income, or what the company has or owes): it can only go outside. */
+  notCost?: boolean
 }
 export interface SpendFile {
   fileId: string
@@ -75,8 +78,10 @@ const words = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `
  * Where a line most likely goes, from its own words, as a proposal a person confirms (never placed by itself). Wages
  * a payroll file splits go to that file; a payroll department named like a place goes to it; machinery's depreciation
  * and repairs go to the one place that runs machines (draws energy by the hour), when there is exactly one.
+ * T9: an account that is income or a balance, by its type, a plain name or its side in a whole ledger (`file`), is
+ * proposed outside the plant's cost, before anything else its name says ("Accumulated depreciation").
  */
-export function propose(kind: string, f: Record<string, string | number>, places: PlaceForPool[], payrollFile: string | null, assetFile: string | null = null): Proposal {
+export function propose(kind: string, f: Record<string, string | number>, places: PlaceForPool[], payrollFile: string | null, assetFile: string | null = null, file: { whole: boolean; signed: boolean } = { whole: false, signed: false }): Proposal {
   const name = lineName(f), type = String(f.type ?? ''), w = words(`${name} ${type}`)
   const named = places.find((p) => p.kind !== 'site' && p.name.trim().toLowerCase() === name.toLowerCase())
   const machines = places.filter((p) => p.machine)
@@ -91,6 +96,8 @@ export function propose(kind: string, f: Record<string, string | number>, places
     if (named) return { placed: 'place', placeId: named.id, reason: `the department is named as the place ${named.name}` }
     return { placed: 'rest', placeId: null, reason: 'a department no place on the map is named for: shared as the site\'s rest' }
   }
+  const not = kind === 'spend_by_account' ? notOffered({ name, type: f.type, amount: f.amount ?? 0 }, file) : null
+  if (not) return { placed: 'outside', placeId: null, reason: not }
   if (/ (income|revenue|sales|receivable|payable|bank|cash|suspense|equity|retained|loan|tax received|tax paid|vat|gst) /.test(w)) {
     return { placed: 'outside', placeId: null, reason: 'income or a balance-sheet account: not a cost of making' }
   }
@@ -162,16 +169,20 @@ export function spendFiles(ws: Workspace, rows: Awaited<ReturnType<typeof poolRo
     const documentId = Number(f.id.replace(/^d/, ''))
     const kind = String(f.result.kind.value)
     const mine = rows.filter((r) => r.documentId === documentId)
+    const accounts = kind === 'spend_by_account' ? f.result.read.lines.map((l) => ({ name: lineName(l.fields), type: l.fields.type, amount: l.fields.amount ?? 0 })) : []
+    const file = { whole: wholeLedger(accounts, !!f.result.read.ledger), signed: signedAmounts(accounts) }
     const lines: SpendLine[] = f.result.read.lines.map((l) => {
       const fl = l.fields
       const ref = lineRef(fl)
+      const notCost = kind === 'spend_by_account' && typedNotCost(fl.type)
       return {
         ref, name: lineName(fl), type: fl.type == null ? null : String(fl.type), amount: D(fl.amount ?? 0).toFixed(2),
         hours: fl.hours == null ? null : String(fl.hours), periodStart: fl.period_start == null ? null : String(fl.period_start), periodEnd: fl.period_end == null ? null : String(fl.period_end),
         rows: mine.filter((r) => r.ref === ref).map(({ id, amount, placed, placeId, place, note, at }) => ({ id, amount, placed, placeId, place, note, at })),
-        proposal: (kind === 'spend_by_account' && isMachineRepairs(lineName(fl)) && repairsProposal(D(fl.amount ?? 0), machines, places, assets))
+        ...(notCost ? { notCost } : {}),
+        proposal: (kind === 'spend_by_account' && !notCost && isMachineRepairs(lineName(fl)) && repairsProposal(D(fl.amount ?? 0), machines, places, assets))
           || (kind === 'asset_list' && rowProposal(documentId, l.ref))
-          || propose(kind, fl, places, kind === 'payroll_summary' ? null : payroll, kind === 'spend_by_account' ? assets : null),
+          || propose(kind, fl, places, kind === 'payroll_summary' ? null : payroll, kind === 'spend_by_account' ? assets : null, file),
       }
     })
     const total = lines.reduce((a, l) => a.plus(l.amount), D(0))
@@ -201,6 +212,7 @@ export async function placeLine(conn: Conn, orgId: number, userId: number, file:
     if (!amount.isFinite() || amount.decimalPlaces() > 2) throw new PlaceError('An amount is in dollars and cents')
     const placeId = placed === 'place' ? Number(p.placeId) : null
     if (placed === 'place' && !Number.isInteger(placeId)) throw new PlaceError('Say which place on the map it goes to')
+    if (line.notCost && placed !== 'outside') throw new PlaceError(`${file.name} says ${line.name} is ${line.type}: that is not a cost, so it can only go ${PLACEMENT_WORDS.outside}`)
     return { amount, placed, placeId, note: p.note == null ? null : String(p.note).trim().slice(0, 500) || null }
   })
   const sum = clean.reduce((a, p) => a.plus(p.amount), D(0))

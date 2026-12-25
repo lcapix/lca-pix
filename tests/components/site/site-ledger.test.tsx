@@ -7,6 +7,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { SiteLedger } from '@/components/lcapix/site/site-ledger'
+import { costOpen } from '@/lib/workspace/books-year'
 import { siteLedger } from '@/lib/workspace/ledger'
 import SitePage from '@/app/w/site/page'
 
@@ -70,5 +71,26 @@ describe('SiteLedger', () => {
     render(<SitePage />)
     expect([screen.queryByTestId('site-ledger-landings'), screen.queryByTestId('site-waits-for-bills')]).toEqual([null, null])
     expect(screen.getByText(EMPTY)).toBeTruthy()
+  })
+
+  it('with no known cost it says so, how many accounts wait and where, and shows no dollar figure', () => {
+    const EMPTY = "Drop the site's utility bills (or a DOE ITAC workbook) on Records and post them."
+    const waiting = { ...books, making: null, ledger: true, waiting: { accounts: 6, files: ['journal.csv'] } } as any
+    site.answer = { question: 'What does this site cost and emit, and what are we missing?', empty: EMPTY, costOpen: costOpen(waiting) }
+    const { container } = render(<SitePage />)
+    expect(screen.getByRole('heading', { name: 'What it cost to make things in 2023 is not known yet' })).toBeTruthy()
+    expect(screen.getByTestId('site-cost-open').textContent).toBe('journal.csv does not say which accounts are costs, so 6 accounts wait and are not counted. Say where each goes on the Plant map, under Pools.')
+    expect(screen.getByRole('link', { name: 'Open the Plant map' }).getAttribute('href')).toBe('/w/site/plant')
+    expect(screen.getByTestId('site-waits-for-bills')).toBeTruthy()
+    expect(container.textContent).not.toMatch(/\$/)
+  })
+
+  it("under a ledger's figure, the accounts that still wait are said; it is called a ledger, not a profit and loss", () => {
+    const some = { ...books, ledger: true, waiting: { accounts: 1, files: ['journal.csv'] } } as any
+    render(<SiteLedger l={siteLedger(ws, some, { records: '100.00', lines: [] }, flows)} costOpen={costOpen(some)} />)
+    expect(screen.getByRole('heading', { name: 'Where the $1,000.00 it cost to make things in 2023 went' })).toBeTruthy()
+    expect(screen.getByText('from the ledger (simulated)')).toBeTruthy()
+    expect(screen.getByText('Each account of the ledger')).toBeTruthy()
+    expect(screen.getByTestId('site-cost-open').textContent).toMatch(/^journal\.csv does not say which accounts are costs, so 1 account waits and is not counted\./)
   })
 })

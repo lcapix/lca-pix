@@ -14,7 +14,7 @@ import type { Workspace } from '@/lib/workspace/types'
 import type { YearTrace } from '@/lib/reports/trace'
 import { packAnswer } from '@/lib/reports/pack'
 import { unitWords } from '@/lib/intake/rules'
-import { BOOKS_GROUP_WORDS, type BooksGroup } from '@/lib/workspace/books-year'
+import { BOOKS_GROUP_WORDS, costOpen, type BooksGroup } from '@/lib/workspace/books-year'
 
 const D = (x: Decimal.Value) => new Decimal(x)
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -46,7 +46,9 @@ export function startSteps(ws: Workspace): Array<{ step: string; where: string; 
  */
 export function booksSpend(ws: Workspace, year: number, billsEnergy: Decimal | null) {
   const b = ws.site.booksYear
-  if (!b || b.year !== year || !D(b.making).gt(0)) return null
+  if (!b || b.year !== year || b.making == null || !D(b.making).gt(0)) return null
+  // A ledger keeps income as a credit, below zero: what was sold is said without the sign.
+  const sales = b.sales == null ? null : D(b.sales).abs().toFixed(2)
   const groups = (Object.keys(BOOKS_GROUP_WORDS) as BooksGroup[]).filter((g) => !D(b.groups[g]).isZero()).map((g) => ({ group: g, what: BOOKS_GROUP_WORDS[g], amount: b.groups[g] }))
   const diff = billsEnergy == null ? null : D(b.groups.energy).minus(billsEnergy)
   // F7, the parts check (the bills check's rule: the gap is shown, never spread): the accounts' materials and bought-in
@@ -61,14 +63,14 @@ export function booksSpend(ws: Workspace, year: number, billsEnergy: Decimal | n
   } : null
   return {
     partsCheck,
-    making: b.making, sales: b.sales, groups, files: b.files, simulated: b.simulated,
+    making: b.making, waiting: b.waiting?.accounts ?? 0, sales, groups, files: b.files, simulated: b.simulated,
     outside: D(b.outside.amount).gt(0) ? { amount: b.outside.amount, names: b.outside.names } : null,
     energyCheck: billsEnergy == null ? null
       : diff!.isZero() ? `the accounts' energy lines match the utility bills (${usdText(billsEnergy)})`
         : `the accounts' energy lines (${usdText(b.groups.energy)}) differ from the utility bills (${usdText(billsEnergy)}) by ${usdText(diff!.abs())}`,
     said: `from ${b.files.join(', ')}${b.simulated ? ' (simulated)' : ''}, as placed on the Plant map: ${groups.map((g) => `${g.what} ${usdText(g.amount)}`).join(', ')}`
       + `${D(b.outside.amount).gt(0) ? `; ${b.outside.names.join(' and ').toLowerCase()} (${usdText(b.outside.amount)}) placed outside, not a cost of making` : ''}`
-      + `${b.sales ? `; sales ${usdText(b.sales)}` : ''}`,
+      + `${sales ? `; sales ${usdText(sales)}` : ''}`,
   }
 }
 /** F7: what the products' priced parts (materials, parts, packaging, consumables) come to in the year, and which have no price. */
@@ -102,12 +104,17 @@ export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
   const waitingLine: HomeMissing[] = waiting.length
     ? [{ what: `${plural(waiting.length, 'file')} wait${waiting.length === 1 ? 's' : ''} for you`, why: waiting.slice(0, 3).map((f) => f.name).join(', ') + (waiting.length > 3 ? ', ...' : ''), where: '/w/records', place: 'Records' }]
     : []
+  // T9: accounts of a whole ledger that wait to be placed, or none known to be a cost.
+  const openLine = (year: number | null): HomeMissing[] => {
+    const o = ws.site.booksYear && ws.site.booksYear.year === year ? costOpen(ws.site.booksYear) : null
+    return o ? [{ what: o.what, why: `${o.headline ? `${o.headline}. ` : ''}${o.said}`, ...(o.where === 'map' ? { where: '/w/site/plant', place: 'Plant map' } : { where: '/w/records', place: 'Records' }) }] : []
+  }
   const site = siteAnswer(ws)
   if (!site || !trace) {
     return {
       question, year: ws.period?.chosen ?? ws.period?.year ?? null, empty: true as const,
       start: startSteps(ws),
-      missing: waitingLine,
+      missing: [...openLine(ws.period?.year ?? null), ...waitingLine],
     }
   }
   const year = trace.year
@@ -170,6 +177,7 @@ export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
   const late = lateNow(ws)
   const missing: HomeMissing[] = [
     ...(late ? [{ ...late, where: '/w/records', place: 'Records' }] : []),
+    ...openLine(year),
     ...site.check.findings.filter((f) => f.verdict !== 'passes').map((f) => ({ what: f.short, why: f.said, where: '/w/site', place: 'Site' })),
     ...site.coverage.filter((c) => c.status !== 'yes' && !/day by day/.test(c.what)).map((c) => ({ c, g: gap(c.what, [c.from, c.blocks].filter(Boolean).join(': ')) })).map(({ c, g: [what, why] }) => ({ what, why, ...((c as { where?: string }).where === 'map'
       // R6.14 item 3: waste the manifests ship that no step carries waits on the Plant map, where a person places it.

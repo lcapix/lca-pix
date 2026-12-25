@@ -57,7 +57,7 @@ export default function HomePage() {
       <Question q={data.question}>
         <div className="ds-answer-eyebrow">{data.site}, {data.year}</div>
         <div className="ds-tiles ds-tiles--in" data-testid="home-figures">
-          <Tile label={spend.books ? `Spent on making in ${data.year}` : `Spent in ${data.year}`} note={spend.withheld ?? (spend.books ? `from the accounts${spend.books.simulated ? ' (simulated)' : ''}` : null) ?? [spend.energy != null ? `energy ${usd(spend.energy)} (${spend.energySaid})` : null, spend.purchases != null ? `purchases ${usd(spend.purchases)} (${spend.purchasesSaid})` : spend.purchasesSaid].filter(Boolean).join('; ')}>
+          <Tile label={spend.books ? `Spent on making in ${data.year}` : `Spent in ${data.year}`} note={spend.withheld ?? (spend.books ? `from the accounts${spend.books.simulated ? ' (simulated)' : ''}${spend.books.waiting ? `; ${spend.books.waiting === 1 ? '1 account is' : `${spend.books.waiting} accounts are`} not placed yet and not counted` : ''}` : null) ?? [spend.energy != null ? `energy ${usd(spend.energy)} (${spend.energySaid})` : null, spend.purchases != null ? `purchases ${usd(spend.purchases)} (${spend.purchasesSaid})` : spend.purchasesSaid].filter(Boolean).join('; ')}>
             {spend.total == null ? <span style={{ color: 'var(--ds-text-2)' }}>held back</span> : <Num v={spend.total} unit="$" dp={2} big trace={spend.books ? `${spend.books.files.join(', ')}${spend.books.simulated ? ' (simulated)' : ''}, as placed on the Plant map` : null} />}
           </Tile>
           <Tile label={`Emitted in ${data.year}`} note={null}>

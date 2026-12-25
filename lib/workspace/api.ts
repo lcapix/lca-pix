@@ -34,6 +34,7 @@ import { costReady, costWorkbook } from '@/lib/reports/cost-xlsx'
 import { productReportPdf, productReportPptx } from './report-files'
 import { siteAnswer, siteWhatIf } from './site'
 import { siteLedger, type LedgerFlows } from './ledger'
+import { costOpen } from './books-year'
 import { coverageGrid, recordedCosts, recordedFor, ties } from './records'
 import { productCheck, productVerdict, itemVerdicts, type ProductVerdict } from '@/lib/checks/verdict'
 import type { WorkspaceStore } from './store'
@@ -531,14 +532,17 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const year = ws.period?.year ?? null
       const books = year != null && ws.site.booksYear && ws.site.booksYear.year === year ? ws.site.booksYear : null
       const ledger = books && ctx.books?.ledgerFlows ? siteLedger(ws, books, null, await ctx.books.ledgerFlows()) : null
-      return ok({ question: 'What does this site cost and emit, and what are we missing?', empty: siteEmpty(ws), ...(ledger ? { ledger } : {}) })
+      // T9: accounts that wait to be placed, or none known to be a cost: said in place of a figure, or under it.
+      const open = costOpen(books)
+      return ok({ question: 'What does this site cost and emit, and what are we missing?', empty: siteEmpty(ws), ...(ledger ? { ledger } : {}), ...(open ? { costOpen: open } : {}) })
     }
     // The ledger: where every dollar of the year's cost of making lands (lib/workspace/ledger.ts), beside the bills' tie.
     const year = Number(ws.site.year ?? site.plant.fiscalYear.value)
     const books = ws.site.booksYear && ws.site.booksYear.year === year ? ws.site.booksYear : null
     const flows = ctx.books?.ledgerFlows ? await ctx.books.ledgerFlows() : null
     // A failing site verdict that holds back the spend (the same bill twice) holds the ledger back too.
-    return ok({ ...site, ledger: site.withheld.includes('spend') ? null : siteLedger(ws, books, site.reconciliation, flows) })
+    const open = costOpen(books)
+    return ok({ ...site, ledger: site.withheld.includes('spend') ? null : siteLedger(ws, books, site.reconciliation, flows), ...(open ? { costOpen: open } : {}) })
   }
   if (a === 'plan' && b === 'targets') {
     if (!ctx.books?.targets || !ctx.books.saveTarget) return fail(400, 'targets are kept in the books')

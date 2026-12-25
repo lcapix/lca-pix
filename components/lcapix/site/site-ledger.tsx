@@ -7,16 +7,27 @@
  * the products one by one (with their parts at the purchases' prices), the materials (what the products used of each
  * part bought, and what is left, with why) and what is not placed, with why.
  */
+import Link from 'next/link'
 import { useState } from 'react'
+import { EmptyState } from '@/components/lcapix/ds/states'
 import { Num, Section, Table, Why } from '@/components/lcapix/workspace/ws'
+import type { costOpen } from '@/lib/workspace/books-year'
 import type { Ledger } from '@/lib/workspace/ledger'
 
 const usd = (x: string) => <Num v={x} unit="$" dp={2} />
 const hrs = (x: string | null) => (x == null ? '' : `${Number(x).toLocaleString('en-US', { maximumFractionDigits: 1 })} h`)
 
-export function SiteLedger({ l }: { l: Ledger | null | undefined }) {
+/** T9: what the accounts leave open: how many wait to be placed and where, or that no cost is known, never a figure. */
+type Open = ReturnType<typeof costOpen>
+const place = (o: NonNullable<Open>) => (o.where === 'map' ? { href: '/w/site/plant', label: 'Open the Plant map' } : { href: '/w/records', label: 'Open Records' })
+
+export function SiteLedger({ l, costOpen: o }: { l: Ledger | null | undefined; costOpen?: Open }) {
   const [open, setOpen] = useState(false)
-  if (!l) return null
+  if (!l) return o?.headline ? (
+    <Section id="site-ledger" title={o.headline}>
+      <EmptyState line={<span data-testid="site-cost-open">{o.said}</span>} action={<Link className="ds-btn ds-btn--primary" href={place(o).href}>{place(o).label}</Link>} />
+    </Section>
+  ) : null
   const pl = l.lines.filter((x) => x.file === l.base.files.join(', '))
   const withParts = l.materials.parts.length > 0
   const others = [...new Set<string>(l.lines.filter((x) => x.file !== l.base.files.join(', ')).map((x) => x.file))]
@@ -25,7 +36,7 @@ export function SiteLedger({ l }: { l: Ledger | null | undefined }) {
     usd(x.amount), x.goesTo, x.landsIn,
   ])
   return (
-    <Section id="site-ledger" title={l.headline} aside={l.base.from === 'accounts' ? `from the profit and loss${l.base.simulated ? ' (simulated)' : ''}` : 'from the bills'}>
+    <Section id="site-ledger" title={l.headline} aside={l.base.from === 'accounts' ? `from the ${l.base.whole ? 'ledger' : 'profit and loss'}${l.base.simulated ? ' (simulated)' : ''}` : 'from the bills'}>
       <ul className="ds-builds" data-testid="site-ledger-landings">
         {l.landings.map((x) => (
           <li key={x.key} className="ds-build">
@@ -37,6 +48,7 @@ export function SiteLedger({ l }: { l: Ledger | null | undefined }) {
           </li>
         ))}
       </ul>
+      {o ? <p style={{ margin: '14px 0 0', fontSize: 13 }} data-testid="site-cost-open">{o.headline ? `${o.headline}. ` : ''}{o.said} <Link className="ds-link" href={place(o).href}>{place(o).label}</Link></p> : null}
       <div className="ds-summary-line" style={{ marginTop: 14 }}>
         <p style={{ margin: 0, fontSize: 13 }} role={l.tied ? undefined : 'alert'}>{l.said}</p>
         <button type="button" className="ds-opener" aria-expanded={open} aria-controls="site-ledger-lines" onClick={() => setOpen((x) => !x)}>See every line</button>
@@ -49,7 +61,7 @@ export function SiteLedger({ l }: { l: Ledger | null | undefined }) {
       <div id="site-ledger-lines" data-testid="site-ledger-lines" hidden={!open} style={{ marginTop: 14 }}>
         <p style={{ fontSize: 13, margin: '0 0 6px' }}>{l.base.said}</p>
         {pl.length ? (<>
-          <h3 className="ds-sec-title" style={{ fontSize: 14, margin: '12px 0 6px' }}>Each line of the profit and loss</h3>
+          <h3 className="ds-sec-title" style={{ fontSize: 14, margin: '12px 0 6px' }}>Each {l.base.whole ? 'account of the ledger' : 'line of the profit and loss'}</h3>
           <Table head={['Line', '$', 'Goes to', 'Lands in']} rows={[...lineRows(pl), [<strong key="t">What making cost</strong>, usd(l.base.amount), '', '']]} />
         </>) : null}
         {others.map((f) => (
