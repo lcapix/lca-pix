@@ -132,3 +132,34 @@ description when the line has one, and an empty description was taken as one, so
 product was refused. It is one line in `lib/intake/map.ts` (`partsListModel`). The message is also not one a person can act on.
 
 Nothing was changed after the run. The file has now been seen and cannot be the sealed file again.
+
+This result stays on record as a failed sealed run. From here on the Trezor list is an open file, used to check the fix.
+
+## What was changed after it
+
+A part is named from what its row does say: the description, then the name, the part number, the marks on the board, the
+maker's number, the seller's number. Words such as `n/a` or `generic` name nothing. A row that says nothing is asked about on
+Records ("Row 7 has a quantity of 2 and does not say what the part is. What is it called?"), and no product is made until
+it is answered. Two parts with one name and no number carry their marks, so Trezor's two `2u2` show as `2u2 (C6, C8)` and
+`2u2 (C5)`.
+
+Also changed, each a general rule with a test in `tests/lib/intake/parts-list.test.ts` or `table-text.test.ts`:
+
+- A column naming the parent or the assembly is the group a line goes into, never the part's own name.
+- A first row alone at the top level is the product itself and is not counted as one of its own parts.
+- A row with a negative or empty quantity is left out, and a negative price is not used. Both are said.
+- Text saved as UTF-16 or by an older Windows program, decimal commas, and a workbook with a `.csv` name are read.
+
+## The third sealed file, chosen from its listing
+
+| | |
+|---|---|
+| File | `BW1098OAK_USB3C/Docs/Assembly Outputs/BOM/BOM-BW1098OAK(Production).xlsx`, 16,729 bytes |
+| Issuer | Luxonis, which sells the board in its OAK-D camera |
+| Source | [github.com/luxonis/depthai-hardware](https://github.com/luxonis/depthai-hardware), commit `0df22b26389f14305365ea69a5eaf1f9565bb56a` |
+| Licence | MIT. Not committed here |
+| sha256 | `405f0664dd25297f3a51a322dc34e8a3b81c287f2400dad6b8fe7e601a81a8a3` |
+
+Chosen because, of the four unused issuers attached for this run (Luxonis, Ultimaker, mjbots, Prusa), it is the only one whose
+listing shows a parts list as a spreadsheet. Only the listing, the front page and the licence were read. The file was
+downloaded closed. Its hand answers are written below, after the code is committed and before the drop.
