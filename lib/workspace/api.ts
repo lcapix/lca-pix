@@ -28,6 +28,10 @@ import type { CatalogueRow, SuggestionRecord, SuggestionStatus } from '@/lib/fac
 import { isPiece } from '@/lib/model/engine'
 import { unitFamily as unitFamilyOf } from '@/lib/units'
 import { productQuality } from './quality'
+import { qualityReport } from './quality-report'
+import { isoReport } from './iso14067'
+import { epdDraft } from './epd-draft'
+import { documentHtml, documentPdf } from '@/lib/reports/document'
 import { pactFootprint, productReport, productReportCsv, productReportHtml, reportCatalogue, tableCsv, type PactStated, reportNeeds } from './reports'
 import { pactPdf } from '@/lib/reports/pact-pdf'
 import { packPdf } from '@/lib/reports/pack-pdf'
@@ -656,6 +660,20 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       if (!out.doc) return fail(400, `the footprint is not ready: ${out.needs.map((n) => n.why).join('; ')}`)
       if (out.errors.length) return fail(400, `the footprint breaks PACT: ${out.errors.join('; ')}`)
       return download(await pactPdf(out), 'application/pdf', `${c}-pact.pdf`)
+    }
+    // V2 sprint, R11: the ratings, the ISO 14067 report and the EPD draft. JSON is the preview: the same blocks the page and the PDF are made from.
+    if ((b === 'quality' || b === 'iso14067' || b === 'epd') && c && GET) {
+      const entry = reportCatalogue({ ...ws, products: [productById(ws, c)] }).find((e) => e.id === `${b}:${c}`)
+      if (!entry?.ready) return fail(400, `this report still needs ${entry?.needs.join('; ')}`)
+      const p = productById(ws, c), res = productAnswer({ ...p, draft: [] }, asOf).saved, short = (x?: string) => x?.trim().slice(0, 500) || undefined
+      const values = b === 'quality' || !ctx.books ? new Map() : await ctx.books.methodValues('EN 15804+A2', datasetsOf(res))
+      const beside = b === 'iso14067' && ctx.books?.modelling ? await ctx.books.modelling(c, null, {}, asOf) as any : null
+      const out = b === 'quality' ? qualityReport(ws, c, { asOf }) : b === 'epd' ? epdDraft(ws, c, { values, asOf })
+        : isoReport(ws, c, { en: methodView(res, 'EN 15804+A2', values), stated: { contact: short(q.contact), purpose: short(q.purpose) }, beside: beside ? { afterUse: beside.afterUse, scenarios: beside.scenarios.columns } : {}, asOf })
+      const name = `${c}-${b === 'quality' ? 'data-quality' : b === 'epd' ? 'epd-draft' : 'footprint-iso14067'}`
+      if (q.format === 'html') return download(documentHtml(out.document), 'text/html; charset=utf-8', `${name}.html`)
+      if (q.format === 'pdf') return download(await documentPdf(out.document), 'application/pdf', `${name}.pdf`)
+      return ok({ document: out.document, ...('items' in out ? { stated: out.stated, of: out.items.length, notStated: out.items.filter((x) => !x.stated).map(({ id, item, said, fix }) => ({ id, item, said, fix })) } : {}) })
     }
     if ((b === 'site' || b === 'plan' || b === 'forecast') && GET) {
       // The plan's report from the company's own initiatives or an ITAC record, as the Plan screen answers (Stage Z part 2).

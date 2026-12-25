@@ -164,7 +164,8 @@ export function timeScore(dataEnd: string, pcfEnd: string): number {
 }
 const known = (dataEnd: string, said: string, end: string): Score => {
   const days = Math.abs(dayOf(end) - dayOf(dataEnd)) / DAY
-  return { score: timeScore(dataEnd, end), why: `${said}. The footprint runs to ${inWords(end)}, ${days.toLocaleString('en-US')} days ${dataEnd > end ? 'before' : 'after'}.` }
+  const gap = days === 0 ? 'as the footprint is' : `${days.toLocaleString('en-US')} day${days === 1 ? '' : 's'} ${dataEnd > end ? 'after' : 'before'} the footprint's last day, ${inWords(end)}`
+  return { score: timeScore(dataEnd, end), why: `${said}, ${gap}.` }
 }
 /** Only when it was published is kept: its data are no newer than that, which is enough for a 5 and for nothing else. */
 const published = (latest: string, said: string, end: string): Score =>

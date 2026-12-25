@@ -23,7 +23,8 @@ export interface Pdf {
   title(t: string): void
   lede(t: string): void
   stats(items: Array<{ value: string; label: string; colour?: string }>): void
-  h(t: string): void
+  /** `keep`: the room it asks for, so a heading is not left alone above a table that starts on the next page. */
+  h(t: string, keep?: number): void
   p(t: string, opts?: { colour?: string; size?: number }): void
   bullets(items: string[]): void
   kv(rows: Array<[string, string]>): void
@@ -31,8 +32,8 @@ export interface Pdf {
   done(): Promise<Buffer>
 }
 
-/** A report PDF: A4, 48 pt margins; `footer` names the report and the company on every page. */
-export function makePdf(info: { title: string; author: string; footer: string }): Pdf {
+/** A report PDF: A4, 48 pt margins; `footer` names the report and the company on every page; `mark` stands at the top of every page (a draft's). */
+export function makePdf(info: { title: string; author: string; footer: string; mark?: string }): Pdf {
   const doc = new PDFDocument({ size: 'A4', margin: 48, bufferPages: true, info: { Title: info.title, Author: info.author, Creator: 'LCAPIX' } })
   doc.registerFont('Body', Buffer.from(GEIST_REGULAR, 'base64'))
   doc.registerFont('Bold', Buffer.from(GEIST_BOLD, 'base64'))
@@ -69,8 +70,8 @@ export function makePdf(info: { title: string; author: string; footer: string })
       doc.moveTo(left, doc.y).lineTo(left + width, doc.y).lineWidth(0.5).strokeColor(LINE).stroke()
       doc.moveDown(0.6)
     },
-    h(t) {
-      room(40)
+    h(t, keep = 40) {
+      room(keep)
       doc.moveDown(0.5)
       doc.font('Bold').fontSize(12).fillColor(INK).text(t, left, doc.y, { width })
       doc.moveTo(left, doc.y + 2).lineTo(left + width, doc.y + 2).lineWidth(0.5).strokeColor(LINE).stroke()
@@ -123,8 +124,13 @@ export function makePdf(info: { title: string; author: string; footer: string })
         const keep = doc.page.margins.bottom
         doc.page.margins.bottom = 0
         doc.font('Body').fontSize(7).fillColor(MUTED)
-        doc.text(`${info.footer}  ·  page ${i - range.start + 1} of ${range.count}`, left, doc.page.height - 32, { width, align: 'left', lineBreak: false })
+        // A long name is cut with an ellipsis, so the page number always stays on the page.
+        const page = `  ·  page ${i - range.start + 1} of ${range.count}`
+        let name = info.footer
+        if (doc.widthOfString(name + page) > width) { while (name.length > 1 && doc.widthOfString(`${name}…${page}`) > width) name = name.slice(0, -1); name = `${name.trimEnd()}…` }
+        doc.text(name + page, left, doc.page.height - 32, { width, align: 'left', lineBreak: false })
         doc.page.margins.bottom = keep
+        if (info.mark) doc.font('Bold').fontSize(9).fillColor(RUST).text(info.mark, left, 24, { width, align: 'left', lineBreak: false })
       }
       doc.end()
       return ended

@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto'
 import Decimal from 'decimal.js'
 import Ajv2020, { type ErrorObject, type ValidateFunction } from 'ajv/dist/2020'
 import pactSchemas from './pact/schemas.json'
-import type { FactorValue, ProductResult } from '@/lib/model/types'
+import type { FactorValue, Model, ProductResult } from '@/lib/model/types'
 import { isPiece, isStepTimeBasis, itemOf } from '@/lib/model/engine'
 import { convertQuantity, normalizeUnit, unitFamily } from '@/lib/units'
 import { WorkspaceError } from './files'
@@ -25,7 +25,7 @@ import { siteAnswer } from './site'
 import { unitWords } from '@/lib/intake/rules'
 import { EGRID_2023 } from '@/lib/carbon/factors'
 import { CARBON_METHOD, IMPACTS, IMPACT_METHOD } from '@/lib/model/impacts'
-import type { MethodView } from './method-view'
+import { datasetsOf, type MethodView } from './method-view'
 import { grouped, sourceWords, stepName } from '@/lib/ui/format'
 import { carrying, leaves, named } from './leaves'
 import { INDICATORS, pcfPeriod, productQuality, QUALITY_SOURCE, sameFigure } from './quality'
@@ -309,7 +309,7 @@ export function madeParts(res: ProductResult): Array<{ part: string; per: string
  * report; a USLCI catalogue dataset, at AR6 by construction (lib/factors/materials.ts); the site's bills, at AR6
  * (GWP_AR6). Null when a factor says none (a supplier's figure), so the person states it.
  */
-function reportsOf(res: ProductResult): string[] | null {
+export function reportsOf(res: ProductResult): string[] | null {
   const ins = carrying(res)
   if (!ins.length) return null
   const ars = ins.map(({ i }) => (i.itemId === SITE_SHARE_ITEM ? 'AR6' : !i.factor ? null : /\bAR(\d)\b/.exec(i.factor.source.label)?.[0] ?? (i.factor.dataset ? 'AR6' : null)))
@@ -458,8 +458,7 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
   // R4, Methodology 3.3.1.1: packaging, by the recipe's packaging items that carry carbon.
   const packaging = carrying(res).filter(({ i }) => itemOf(model, i.itemId)?.category === 'packaging')
   // Methodology 4.2.2 and 4.1.3.2: the primary data share, and the secondary sources with their versions.
-  const quantities = new Map(Object.values(model.recipes).flatMap((r) => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]).map((i) => [i.id, i.source?.kind as string | undefined]))
-  const pds = primaryDataShare(res, ws.supplierShares, (id) => quantities.get(id))
+  const pds = productPrimaryShare(ws, res, model)
   const sources = secondarySources(ws, res)
   assumptions.push(`primary data share ${pds.percent}%: PACT counts an input as primary only when both its quantity and its emission factor are the company's or its supplier's own (Methodology Table 9, 4.2.2); ${pds.components.every((c) => D(c.pds).isZero()) ? 'every factor here is a published average, or a supplier figure whose own share is not known' : 'see each component'}`)
   // The reference period starts at the earliest activity data (the schema's referencePeriodStart): the site's bills'
@@ -524,6 +523,12 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
 }
 
 // ── The product report (ISO 14044 section 5 order) ──────────────────────────
+
+/** A saved product's primary data share, each quantity's source read from its recipe. */
+export function productPrimaryShare(ws: Workspace, res: ProductResult, model: Model) {
+  const quantities = new Map(Object.values(model.recipes).flatMap((r) => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]).map((i) => [i.id, i.source?.kind as string | undefined]))
+  return primaryDataShare(res, ws.supplierShares, (id) => quantities.get(id))
+}
 
 /** What the person states about inputs left out of a report (TR-1): the share and why. */
 export interface ReportStated { leftOut?: string; why?: string }
@@ -814,7 +819,23 @@ export function productReportCsv(r: ReturnType<typeof productReport>): string {
 // ── The catalogue ────────────────────────────────────────────────────────────
 
 /** stateable: not ready, but what it waits on is the person's to state at export (the share left out, a code). */
-export interface CatalogueEntry { id: string; title: string; about: string; formats: string[]; ready: boolean; needs: string[]; productId?: string; warnings?: string[]; stateable?: boolean; verdict?: 'passes' | 'warns' | 'fails' }
+export interface CatalogueEntry { id: string; title: string; about: string; formats: string[]; ready: boolean; needs: string[]; productId?: string; warnings?: string[]; stateable?: boolean; verdict?: 'passes' | 'warns' | 'fails'; /** Where what it needs is put right. */ fix?: { label: string; href: string } }
+
+/**
+ * V2 sprint, R11: the ratings, the ISO 14067 report and the EPD draft of a product. Each previews on the page and then
+ * exports; it needs a product that can be computed with some carbon in it, and the EPD at least one catalogue factor.
+ */
+function draftEntries(p: Product, computed: { res: ProductResult; held: string | null } | string): CatalogueEntry[] {
+  const fix = { label: 'Open the product', href: `/w/products/${p.id}` }
+  const need = typeof computed === 'string' ? `it cannot be computed: ${computed}` : computed.held ?? (carrying(computed.res).length ? null : 'a carbon factor for at least one of its inputs')
+  const epd = need ?? (typeof computed !== 'string' && datasetsOf(computed.res).length ? null : 'an input with a catalogue factor: a carbon figure alone gives no other result')
+  const entry = (id: string, title: string, about: string, n: string | null): CatalogueEntry => ({ id: `${id}:${p.id}`, productId: p.id, title: `${p.name}: ${title}`, about, formats: ['html', 'pdf'], ready: !n, needs: n ? [n] : [], ...(n ? { fix } : {}) })
+  return [
+    entry('quality', 'data quality ratings', 'How well the data behind each input fit the product: technology, place and time, by the PACT methodology', need),
+    entry('iso14067', 'ISO 14067 footprint report', 'The carbon footprint by the items ISO 14067 asks for, each stated or marked not stated; not certified or verified', need),
+    entry('epd', 'EPD draft', 'The results EN 15804+A2 asks for, by stage; a draft, not verified, for your own use', epd),
+  ]
+}
 
 export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
   const out: CatalogueEntry[] = []
@@ -822,7 +843,7 @@ export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
     // A product that cannot be computed is listed with why, not ready; the catalogue goes on.
     const why = savedOrWhy(p).why
     if (why) {
-      out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: screening LCA and cost`, about: 'Goal and scope, inventory, every impact category and interpretation (ISO 14044 section 5 order); a screening LCA, not verified', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: false, needs: [`it cannot be computed: ${why}`] })
+      out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: screening LCA and cost`, about: 'Goal and scope, inventory, every impact category and interpretation (ISO 14044 section 5 order); a screening LCA, not verified', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: false, needs: [`it cannot be computed: ${why}`] }, ...draftEntries(p, why))
       continue
     }
     // CHK-1: the product's verdict. One that fails is not ready and nothing can be stated past it; TR-1: one with inputs
@@ -838,6 +859,7 @@ export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
     const needs = pact ? pact.needs.filter((n) => !['fossilCarbonContent', 'crossSectoralStandards', 'ipccCharacterizationFactors', 'exemptedWhy'].includes(n.field)) : []
     const blocking = pact ? needs.filter((n) => !STATED_AT_EXPORT.includes(n.field)).map((n) => n.why) : ['the product cannot be evaluated']
     out.push({ id: `pact:${p.id}`, productId: p.id, title: `${p.name}: PACT v${PACT_SPEC.version} footprint`, about: 'The product footprint a customer\'s system reads (PACT data exchange), and the same as a PDF for the person who receives it; asks what only you can state', formats: ['json', 'pdf'], ready: needs.length === 0 && !!pact, needs: pact ? needs.map((n) => n.why) : blocking, stateable: !!pact && blocking.length === 0 && needs.length > 0 })
+    out.push(...draftEntries(p, { res: productAnswer({ ...p, draft: [] }).saved, held: withheld(verdict, 'carbon')?.said ?? null }))
   }
   // R4: cost per product (Excel), every product that can be computed, for the plant's own accountant.
   const computable = ws.products.filter((p) => !savedOrWhy(p).why)

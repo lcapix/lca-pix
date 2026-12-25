@@ -37,7 +37,7 @@ export function ProductQuality({ q, act, busy }: { q: any; act: (path: string, b
   return (
     <>
       <p className="ds-howsure" data-testid="quality-said" style={{ margin: '6px 0 0' }}>{q.said}</p>
-      {q.rows.length > 0 && <Why id="quality-why" label="Why?">
+      {q.rows.length > 0 && <Why id="quality-why" label="Why these scores?">
         <Beside side={form && row ? (
           <SideCard key={form.key} title={`Change a score: ${row.label}`} onClose={() => setForm(null)}>
             <ChooseBox label="Which score" value={form.indicator} onChange={(v) => setForm({ ...form, indicator: v as Indicator, score: '' })} options={NAMES.map(([k, n]) => [k, n] as const)} hint={NAMES.find(([k]) => k === form.indicator)![2]} />
