@@ -214,6 +214,8 @@
   background: #fff; color: var(--ds-text); border: 1px solid var(--ds-line-strong);
   text-decoration: none;
 }
+/* A sentence on a button wraps where the screen is narrower than it (Library's one yes for many items). */
+.ds-btn-long .ds-btn { height: auto; min-height: 40px; padding: 8px 14px; white-space: normal; text-align: left; }
 .ds-btn:hover { background: var(--ds-row-hover); }
 .ds-btn--primary { background: var(--ds-green); border-color: var(--ds-green); color: #fff; font-weight: 600; padding: 0 16px; }
 .ds-btn--primary:hover { background: var(--ds-green-hover); border-color: var(--ds-green-hover); }
