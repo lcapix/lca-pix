@@ -779,13 +779,13 @@ export function scopeRows(gs: ReturnType<typeof productReport>['goalAndScope']):
 export type ProductReport = ReturnType<typeof productReport> & { alsoBy?: MethodView | null }
 /** What the added section says under its table: the method, what is left out of it, and what it has no factor for. */
 export const methodSays = (v: MethodView): string[] => [
-  `${v.method}: version ${v.version}. ${v.publisher}. Its categories, units and factors are its own: never added to or compared with the figures above.`,
+  `${v.method}: version ${v.version}. ${v.publisher}.${v.climateAt ? ` Climate at ${v.climateAt}.` : ''} Its categories, units and factors are its own: never added to or compared with the figures above.`,
   v.leftOut.length ? `Not in these figures, because the factor in use has no result by this method: ${v.leftOut.join('; ')}.` : 'Every input with carbon is in these figures.',
   `${v.inNone} of the ${v.emissions} emissions and resources behind the product have no factor in any of its categories and count for nothing.`,
   ...v.categories.filter((c) => c.warn).map((c) => `${c.label}: ${c.warn}`),
   ...[v.note, v.acknowledgement].filter((x): x is string => !!x),
 ]
-export const methodRows = (v: MethodView): string[][] => v.categories.map((c) => [c.label, c.value ?? 'not known', c.unit, String(c.noFactor)])
+export const methodRows = (v: MethodView): string[][] => v.categories.map((c) => [c.code === 'gwp' && v.beside ? `${c.label}, ${v.beside}` : c.label, c.value ?? 'not known', c.unit, String(c.noFactor)])
 
 export function productReportHtml(r: ProductReport): string {
   const table = (head: string[], rows: unknown[][]) => `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`

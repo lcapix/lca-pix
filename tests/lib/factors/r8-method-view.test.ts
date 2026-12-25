@@ -4,7 +4,8 @@ import { CATALOGUE_METHODS } from '@/lib/factors/impact-methods'
 import { noFactor } from '@/lib/factors/method-gaps'
 import { PICKED } from '@/lib/factors/uslci-picked'
 import { evaluate } from '@/lib/model/engine'
-import { methodView, refuseMixed, usesOf, VIEW_METHODS } from '@/lib/workspace/method-view'
+import { methodView, refuseMixed, USUAL, usesOf, VIEW_METHODS } from '@/lib/workspace/method-view'
+import { withSiteShare } from '@/lib/workspace/products'
 import { bracketModel } from '../modelling/bracket'
 
 const factor = (dataset: string | null, label = 'USLCI') => ({ value: '1', perUnit: 'kg', rule: 'industry', source: { label }, validFrom: '2020-01-01', dataset })
@@ -31,6 +32,23 @@ describe('a product by another method', () => {
     m.recipes.r.operations[0].coProducts = { basis: 'mass', reason: 'offcuts are the same steel', outputs: [{ label: 'Painted bracket', massKg: '1.2' }, { label: 'Offcuts', massKg: '0.3' }] }
     const r = evaluate(m, 'BR', { asOf: '2026-12-01' })
     expect([r.kg, methodView(r, 'EF 3.1', values).categories[0].value]).toEqual(['3.084', '3.084'])
+  })
+  // A bracket of 3.084 kg CO2e that also carries 7.5 kg of its site's bills ($1,000 and 750 kg over 100 made): 10.584 in the
+  // usual figures. The bills are kg CO2e and no dataset, so another method's climate is 3.084, and the 7.5 stands beside it.
+  it("the site's bills are not in another method's climate, and the kilograms and the reason stand beside the figure", () => {
+    const picks = Object.values(PICKED).map((p) => p.id), values = new Map<string, Record<string, string>>()
+    const m = bracketModel()
+    Object.values(m.items).forEach((item: any) => item.factors.forEach((f: any) => { f.dataset = picks[values.size]; values.set(f.dataset, flat(f.value)) }))
+    m.recipes.r.operations[0].coProducts = { basis: 'mass', reason: 'offcuts are the same steel', outputs: [{ label: 'Painted bracket', massKg: '1.2' }, { label: 'Offcuts', massKg: '0.3' }] }
+    const share: any = { place: 'Plant', year: 2026, cost: '1000', kg: '750', billsCost: '1000', billsKg: '750', units: '100', unit: 'piece', perUnitCost: '10', perUnitKg: '7.5', why: null }
+    const r = withSiteShare(evaluate(m, 'BR', { asOf: '2026-12-01' }), share), v = methodView(r, 'EF 3.1', values)
+    expect([r.kg, v.categories[0].value, v.outside]).toEqual(['10.584', '3.084', { kg: '7.5', what: "the site's bills" }])
+    expect(v.beside).toBe("without 7.5 kg CO2e of the site's bills: carbon only, no result by this method")
+    expect(methodView(r, USUAL, values).beside).toBeNull()
+  })
+  it('an input with carbon only is named beside the climate figure too, through made parts: 3 covers x 1 kg of ABS, and 1 kg of paint', () => {
+    expect(methodView(res, 'EF 3.1', new Map([[steel, flat('10')]])).outside).toEqual({ kg: '4', what: 'Cover: ABS and Paint (EPD)' })
+    expect(methodView(result([input('Steel', '2', factor(steel))]), 'EF 3.1', new Map([[steel, flat('10')]])).outside).toBeNull()
   })
   it('a dataset whose results are missing is left out by name, never counted as 0', () => {
     const v = methodView(res, 'EF 3.1', new Map([[steel, flat('10')]]))
