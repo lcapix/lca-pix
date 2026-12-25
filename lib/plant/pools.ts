@@ -67,6 +67,8 @@ export interface SpendFile {
   placed: string
   notPlaced: string
   lines: SpendLine[]
+  /** T9: a whole ledger adds up to zero, so how many of its accounts are placed says more than their dollars. */
+  whole?: boolean
 }
 export interface PlaceForPool { id: string; name: string; kind: string; machine: boolean }
 
@@ -189,7 +191,7 @@ export function spendFiles(ws: Workspace, rows: Awaited<ReturnType<typeof poolRo
     const placed = lines.reduce((a, l) => a.plus(l.rows.reduce((b, r) => b.plus(r.amount), D(0))), D(0))
     return {
       fileId: f.id, documentId, name: f.name, kind, simulated: f.result.read.values.simulated === 'yes',
-      total: total.toFixed(2), placed: placed.toFixed(2), notPlaced: total.minus(placed).toFixed(2), lines,
+      total: total.toFixed(2), placed: placed.toFixed(2), notPlaced: total.minus(placed).toFixed(2), lines, ...(file.whole ? { whole: true } : {}),
     }
   })
 }
