@@ -163,3 +163,37 @@ Also changed, each a general rule with a test in `tests/lib/intake/parts-list.te
 Chosen because, of the four unused issuers attached for this run (Luxonis, Ultimaker, mjbots, Prusa), it is the only one whose
 listing shows a parts list as a spreadsheet. Only the listing, the front page and the licence were read. The file was
 downloaded closed. Its hand answers are written below, after the code is committed and before the drop.
+
+### Its hand answers, written after the code was committed at `ffc1fcee` and before the drop
+
+Counted by a script that shares no code with the app: one sheet with 37 lines and 112 parts, and two empty sheets. On every
+line the quantity equals the number of marks on the board.
+
+| Column | What it is |
+|---|---|
+| `Quantity` | how many go into one board |
+| `Description` | the part's description |
+| `Comment` | a short name for the part |
+| `Designator` | the marks on the board |
+| `Manufacturer Part Number 1` | the maker's part number |
+| `Manufacturer 1`, `Footprint`, `DesignItemId`, `LibRef` | nothing the app needs |
+
+There is no price, no unit and no weight. As dropped, cost, carbon and kilograms after use must be not known.
+
+The what-ifs typed for the test: line n costs $0.01 x n, carries 0.001 x n kg CO2e and weighs 0.1 g x n. None is a fact
+about the board.
+
+| Check | Cost | kg CO2e |
+|---|---|---|
+| The product | $14.63 | 1.463 |
+| Scenario: line 36 (BNO085) at $0.05 | $14.32 | 1.463 |
+| Scenario: 15 of line 2 (10uF 0603), not 19 | $14.55 | 1.455 |
+| Scenario: line 15 (the barrel jack) left out | $14.48 | 1.448 |
+| Parameter: line 1 (0.1uF 0402) is `12+spare`, spare 1 | $14.64 | 1.464 |
+| The same, spare 2 | $14.65 | 1.465 |
+
+After use, 60% recycled and 40% landfill at EPA's figures for mixed metals: 0.1463 kg in all, 0.08778 and 0.05852 kg,
+0.023545 kg CO2e to treat it.
+
+It passes only if the file is read with no help beyond the one confirmation, the product is made, and every figure above is on
+screen to the cent and the gram.
