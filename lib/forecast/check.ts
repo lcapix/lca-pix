@@ -29,8 +29,13 @@ export interface BillCheck {
   run: { id: number; madeAt: string } | null
 }
 
+/** Whether another bill of the meter covers any of the same days: one of several physical meters kept as one. */
+export const sharesDays = (s: Stream, b: StreamBill) => (s.bills ?? []).some((o) => o.id !== b.id && o.start < b.end && o.end > b.start)
+
 /** A bill against the last forecast kept before it, else against the bills of a year before; null when neither covers it. */
 export function billCheck(s: Stream, b: StreamBill, x: CheckInputs): BillCheck | null {
+  // The forecast is the whole meter's; one of two bills for the same days is not.
+  if (sharesDays(s, b)) return null
   const parts = b.months.map((p) => ({ t: tOf(p.month), days: p.days }))
   const run = [...x.runs].filter((r) => r.madeAt < b.keptAt).sort((p, q) => q.madeAt.localeCompare(p.madeAt) || q.id - p.id)
     .map((r) => ({ r, by: new Map(r.months.filter((m) => m.meterId === s.meterId).map((m) => [m.t, m])) })).find(({ by }) => parts.every((p) => by.has(p.t)))
@@ -85,7 +90,9 @@ export function lateBills(base: ForecastBase): Array<{ service: string; since: s
   return base.streams.flatMap((s) => {
     const bills = s.bills ?? []
     if (bills.length < 3 || s.yearly) return []
-    const gaps = bills.slice(1).map((b, i) => Math.round((at(b.end) - at(bills[i].end)) / DAY)).filter((d) => d > 0)
+    // Bills that end within a few days of each other are one round of bills (several physical meters kept as one).
+    const ends = bills.reduce<number[]>((a, b) => (a.length && at(b.end) - a[a.length - 1] < 10 * DAY ? a : [...a, at(b.end)]), [])
+    const gaps = ends.slice(1).map((e, i) => Math.round((e - ends[i]) / DAY))
     if (gaps.length < 2) return []
     const since = bills[bills.length - 1].end, lag = Math.max(0, middle(bills.map((b) => Math.round((at(b.date) - at(b.end)) / DAY))))
     const due = new Date(at(since) + (middle(gaps) + lag) * DAY).toISOString().slice(0, 10)

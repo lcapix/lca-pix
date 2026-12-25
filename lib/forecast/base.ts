@@ -2,7 +2,7 @@
  * Stage 5: what the forecast and the plan read from the books, loaded once a request (lib/workspace/sql.ts): the site's
  * grid region; the factor the emission run would pick for each saved resource, today (the forecast's) and in the
  * reporting year (the site's); and every metered bill as activity (lib/activity/bills.ts), its lines' exact shares
- * gathered by calendar month for each meter: the days its bills cover in that month (whatever the year), and the
+ * gathered by calendar month for each meter: the days its bills cover in that month, each day once (whatever the year), and the
  * quantity and dollars of those days. Nothing is rounded here.
  */
 import type { PoolConnection } from '@/lib/db'
@@ -78,6 +78,16 @@ export async function forecastBase(conn: Conn, orgId: number, opts: { asOf: stri
   const bills = new Set<number>()
   const kept = new Map(((await conn.query(`SELECT bill_id, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS kept_at FROM bills WHERE org_id = ? AND meter_id IS NOT NULL AND NOT is_void`, [orgId]))[0] as any[]).map((r) => [Number(r.bill_id), String(r.kept_at)]))
   const each = new Map<number, StreamBill>()
+  // A day two bills cover (two physical meters kept as one, or a credit over a bill) is one day: the daily average is what
+  // the whole meter took that day, never half of it.
+  const covered = new Map<number, Set<number>>()
+  const DAY = 86_400_000, dayNo = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / DAY
+  const fresh = (m: number, start: string, p: { month: string; days: number }) => {
+    const seen = covered.get(m) ?? covered.set(m, new Set()).get(m)!, first = dayNo(`${p.month.slice(0, 7)}-01`), a = start.slice(0, 7) === p.month.slice(0, 7) ? dayNo(start) : first
+    let n = 0
+    for (let d = a; d < a + p.days; d++) if (!seen.has(d)) { seen.add(d); n++ }
+    return n
+  }
   for (const l of lines) {
     const m = l.meter_id!
     if (!byMeter.has(m)) byMeter.set(m, { meterId: m, service: l.service_kind ?? 'other', unit: null, factor: { reason: 'no quantity on the bills' }, months: {}, days: 0, quantity: '0', amount: '0', yearly: null, seen: new Set() })
@@ -94,12 +104,13 @@ export async function forecastBase(conn: Conn, orgId: number, opts: { asOf: stri
       for (const p of l.months) {
         const k = p.month.slice(5, 7)
         s.months[k] ??= { days: 0, quantity: '0', amount: '0', byYear: {}, years: {} }
-        s.months[k].days += p.days
-        s.months[k].byYear[p.month.slice(0, 4)] = (s.months[k].byYear[p.month.slice(0, 4)] ?? 0) + p.days
+        const days = fresh(m, l.service_start ?? `${p.month.slice(0, 7)}-01`, p)
+        s.months[k].days += days
+        s.months[k].byYear[p.month.slice(0, 4)] = (s.months[k].byYear[p.month.slice(0, 4)] ?? 0) + days
+        s.days += days
         const y = (s.months[k].years[p.month.slice(0, 4)] ??= { days: 0, quantity: '0', amount: '0' })
-        y.days += p.days
+        y.days += days
       }
-      s.days += of
       if (!l.credit) {
         const b: StreamBill = { id: l.bill_id, number: l.bill_number, start, end, date: l.bill_date, keptAt: kept.get(l.bill_id) ?? '', days: of, quantity: null, amount: '0', months: l.months.map((p) => ({ month: p.month.slice(0, 7), days: p.days })) }
         each.set(l.bill_id, b); (s.bills ??= []).push(b)

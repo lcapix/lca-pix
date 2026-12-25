@@ -58,6 +58,18 @@ describe('a kept forecast and the bill after it', () => {
       .toEqual([{ answer: 'new_machine', rest: '248.00', kept: 1, current: 0 }, { answer: 'other', rest: '248.00', kept: 1, current: 1 }])
   }, 120_000)
 
+  it('adds two physical meters kept as one, never averages them, and does not set one of their bills against both', async () => {
+    const co = await company('T1 two meters')
+    await put(co, 'simulated-a.csv', file(T(2024, 1), 24, () => 100))
+    // The same months again with other bill numbers, 40 a day: 140 a day in all, 365 x 140 x $0.20 = $10,220.00 a year.
+    const second = Buffer.from(file(T(2024, 1), 24, () => 40).toString().replace(/,S(\d+),/g, ',Q$1,').replace(/BLD 01/g, 'BLD 02'))
+    await put(co, 'simulated-b.csv', second)
+    const f = await get(co, 'forecast')
+    expect(f.next.cost).toBe('10220.00')
+    expect(f.past).toEqual([])
+    expect((await get(co, 'home')).bills[0]).toMatchObject({ expected: null, why: 'Another bill covers some of the same days, so this one alone cannot be set against the forecast of the whole.' })
+  }, 120_000)
+
   it('gives a figure and no range under two years of bills', async () => {
     const co = await company('T1 short')
     await put(co, 'simulated-short.csv', file(T(2025, 1), 12, () => 100))

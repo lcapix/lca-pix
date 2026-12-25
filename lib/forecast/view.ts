@@ -3,7 +3,7 @@
  * did", Home's "This month's bill" and its late bill. Figures are rounded here, once; the working is in next.ts and check.ts.
  */
 import type { Workspace } from '@/lib/workspace/types'
-import { billCheck, lateBills, usual, type CheckInputs } from './check'
+import { billCheck, lateBills, sharesDays, usual, type CheckInputs } from './check'
 import { D, cutIn, monthShare, type Cut } from './changes'
 import { nextTwelve, serviceWords } from './next'
 
@@ -59,7 +59,7 @@ export function billsNow(ws: Workspace): BillNow[] {
     if (!b) return []
     const what = serviceWords(s.service), span = spanWords(b.start, b.end), actual = D(b.amount).toFixed(2)
     const c = s.yearly ? null : billCheck(s, b, x)
-    if (!c) return [{ bill: b.id, what, span, actual, expected: null, why: s.yearly ? 'It covers a whole year, so there is no month to compare.' : 'There is no bill from a year before to compare it with.' }]
+    if (!c) return [{ bill: b.id, what, span, actual, expected: null, why: s.yearly ? 'It covers a whole year, so there is no month to compare.' : sharesDays(s, b) ? 'Another bill covers some of the same days, so this one alone cannot be set against the forecast of the whole.' : 'There is no bill from a year before to compare it with.' }]
     const u = usual(s, b, x.units), answer = x.answers.find((a) => a.billId === b.id) ?? null
     return [{
       bill: b.id, what, span, actual, expected: c.expected, gap: c.gap, price: c.price, units: c.units, rest: c.rest, unit: s.unit,
