@@ -15,6 +15,7 @@ import { sourceWords, stepName } from '@/lib/ui/format'
 import { unitWords } from '@/lib/intake/rules'
 import { isPiece } from '@/lib/model/engine'
 import type { ProductResult } from '@/lib/model/types'
+import { unitFamily } from '@/lib/units'
 import { carrying, leaves, named, withoutMoney } from './leaves'
 import type { MethodView } from './method-view'
 import { latestModel, productAnswer, productById } from './products'
@@ -72,7 +73,7 @@ export const isoSourceWords = (codes: string): string => codes.split(';').map((c
 /** What only the person knows, typed when the report is made: it goes into the report and is not saved. */
 export interface IsoStated { contact?: string; purpose?: string }
 /** What the product's page works out beside its footprint (lib/workspace/modelling.ts), when it was asked for. */
-export interface IsoBeside { afterUse?: { carbon: string | null; kg: Record<string, string>; total: string; parts: Array<{ goes: unknown[] | null }> } | null; scenarios?: Array<{ name: string; carbon: string | null }> }
+export interface IsoBeside { afterUse?: { carbon: string | null; why?: string | null; kg: Record<string, string>; total: string; parts: Array<{ goes: unknown[] | null }> } | null; scenarios?: Array<{ name: string; carbon: string | null }> }
 export interface IsoFix { label: string; href: string }
 export interface IsoAnswer extends IsoItem { stated: boolean; said: string; fix?: IsoFix }
 
@@ -138,13 +139,13 @@ export function isoAnswers(ws: Workspace, productId: string, o: { en: MethodView
     electricity: () => ({ said: `${end(gs.electricity)}${/^No electricity/.test(gs.electricity) ? '' : ' These are grid averages. No contract for green power is counted.'}` }),
     timing: () => ({ said: 'Every gas is counted as if released today, over 100 years. Later releases are not discounted.' }),
     use: () => ({ missing: 'Use is not worked out.' }),
-    end: () => (treated ? { said: `Not in the total. Of its ${num(treated.total, 3)} kg, ${num(treated.kg.recycling, 3)} kg is taken to be recycled, ${num(treated.kg.landfill, 3)} kg to go to landfill and ${num(treated.kg.burning, 3)} kg to be burned, as set on the product's page.${treated.carbon == null ? '' : ` Treating it gives off ${sig(treated.carbon)} kg CO2e by the factors named there. EPA's are at IPCC AR4, so the two are never added.`}` } : { missing: 'What happens after use has not been set.', fix: { label: 'Say where it goes after use', href: product.href } }),
+    end: () => (treated ? { said: `Not in the total. Of its ${num(treated.total, 3)} kg, ${num(treated.kg.recycling, 3)} kg is taken to be recycled, ${num(treated.kg.landfill, 3)} kg to go to landfill and ${num(treated.kg.burning, 3)} kg to be burned, as set on the product's page.${treated.carbon == null ? ` What treating it gives off is not known${treated.why ? `: ${treated.why}` : ''}.` : ` Treating it gives off ${sig(treated.carbon)} kg CO2e by the factors named there. EPA's are at IPCC AR4, so the two are never added.`}` } : { missing: 'What happens after use has not been set.', fix: { label: 'Say where it goes after use', href: product.href } }),
     total: () => ({ said: `${num(res.kg, 3)} kg CO2e for ${one}. With every digit kept: ${D(res.kg).toFixed()} kg.` }),
     bystage: () => ({ said: `${stageRows(res, model).map((s) => `${s.words}: ${s.kg == null ? 'nothing on record' : `${num(s.kg, 3)} kg, ${s.share}%`}`).join('. ')}.` }),
     fossil: () => split('gwp_fossil', '') ?? { missing: 'No input has a figure that splits it.' },
     biogenic: () => split('gwp_biogenic', 'What was given off less what was taken up: ') ?? { missing: 'No input has a figure that splits it.' },
     landuse: () => split('gwp_luluc', '') ?? { missing: 'None of the emissions in the source data is marked as coming from a change in the use of land.' },
-    aircraft: () => (!legs.length ? { missing: 'No transport is on record.' } : byAir.length ? { said: `${num(byAir.reduce((a, l) => a.plus(D(l.i.kg ?? 0).times(l.scale)), D(0)).toFixed(), 3)} kg CO2e, in the total: ${listed(byAir.map((l) => l.i.label))}.` } : { said: `None of the ${count(legs.length, 'transport leg')} on record is by air.` }),
+    aircraft: () => (!legs.length ? { missing: 'No transport is on record.' } : byAir.length ? { said: `${num(byAir.reduce((a, l) => a.plus(D(l.i.kg ?? 0).times(l.scale)), D(0)).toFixed(), 3)} kg CO2e, in the total: ${listed(byAir.map((l) => l.i.label))}.` } : { said: legs.length === 1 ? 'The one transport leg on record is not by air.' : `None of the ${legs.length} transport legs on record is by air.` }),
     content: () => ({ missing: 'The records do not say how much of the product is carbon from plants.' }),
     removals: () => ({ said: 'None is counted. No capture or storage of carbon is worked out.' }),
     offsets: () => ({ said: 'No offsets and no avoided emissions are in the figure.' }),
@@ -177,7 +178,7 @@ export function stageRows(res: ProductResult, model: Parameters<typeof stageOf>[
 const steps = (r: ProductResult): number => r.operations.reduce((n, o) => n + 1 + o.inputs.reduce((m, i) => m + (i.made && i.madeQuantity != null ? steps(i.made) : 0), 0), 0)
 /** Why there is no weight to say: how many of the parts have none on record. */
 export const weightNotKnown = (res: ProductResult) => {
-  const without = leaves(res).filter(({ i }) => i.kind === 'component' && i.massKg == null).length
+  const without = leaves(res).filter(({ i }) => i.kind === 'component' && unitFamily(i.unit) !== 'transport' && i.massKg == null).length
   return `What it weighs is not known${without ? `: ${count(without, 'part')} ${without === 1 ? 'has' : 'have'} no weight on record` : ''}`
 }
 const sentence = (s: string) => s[0].toUpperCase() + s.slice(1)

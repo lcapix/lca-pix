@@ -203,7 +203,7 @@ export function uncountedShare(res: ProductResult): { percent: string; said: str
   type Leaf = { label: string; component: boolean; counted: boolean; kg: Decimal | null; cost: Decimal | null; noQuantity: boolean }
   // T6: what a by-product takes away is no part of this product, so each input counts at the share that stays (./leaves).
   const said = (i: ProductResult['unallocated'][number], scale: Decimal, inTotal: boolean): Leaf => ({
-    label: i.label, component: i.kind === 'component', counted: inTotal && i.kg != null,
+    label: i.label, component: i.kind === 'component' && unitFamily(i.unit) !== 'transport', counted: inTotal && i.kg != null,
     kg: i.massKg != null ? D(i.massKg).times(scale) : null, cost: inTotal && i.cost != null ? D(i.cost).times(scale) : null,
     noQuantity: i.quantity == null,
   })

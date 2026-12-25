@@ -31,7 +31,7 @@ const src = { label: 'made up for a test', kind: 'typed' as const }
 function bracketWs(change: (m: any) => void = () => {}, name = 'Painted bracket') {
   const m: any = bracketModel(), values = new Map<string, Record<string, string>>(), ids = Object.values(PICKED).map((x) => x.id)
   m.items.truck = { id: 'truck', name: 'Truck', category: 'material', prices: [], factors: [{ value: '0.2', perUnit: 'tkm', source: src, rule: 'industry' }] }
-  m.recipes.r.operations[0].inputs.push({ id: 'l-leg', itemId: 'truck', label: 'Steel by truck', kind: 'driver', quantity: '0.15', unit: 'tkm', source: src })
+  m.recipes.r.operations[0].inputs.push({ id: 'l-leg', itemId: 'truck', label: 'Steel by truck', kind: 'component', quantity: '0.15', unit: 'tkm', source: src })
   m.recipes.r.operations[2].inputs.push(m.recipes.r.operations[0].inputs.pop())
   m.recipes.r.operations[0].coProducts = { basis: 'mass', reason: 'offcuts are the same steel', outputs: [{ label: 'Painted bracket', massKg: '1.2' }, { label: 'Offcuts', massKg: '0.3' }] }
   change(m)
@@ -63,7 +63,7 @@ describe('the ISO 14067 report', () => {
     expect(said.bystage).toBe('Materials and parts: 2.860 kg, 91.8%. Bringing them in: 0.030 kg, 1%. Making it: 0.224 kg, 7.2%.')
     expect([said.contact, said.purpose].join(' ')).toMatch(/The plant office.*For a customer who asked/)
     expect(said.sensitivity).toMatch(/Lighter sheet, 2\.600 kg; against|Lighter sheet, 2\.600 kg, against/)
-    expect(said.aircraft).toBe('None of the 1 transport leg on record is by air.')
+    expect(said.aircraft).toBe('The one transport leg on record is not by air.')
     expect(said.allocation).toContain('80% of the carbon up to there stays with this product')
   })
   it('says what share is not counted when an input has no factor', () => {

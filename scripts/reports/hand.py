@@ -26,6 +26,8 @@ def q(sql):
     return json.loads(out.stdout, parse_float=D, parse_int=D)
 
 
+# IPCC AR6 (WG1, Table 7.15), 100 years: methane from burning, whose own CO2 is already counted, and nitrous oxide.
+GWP_CH4, GWP_N2O = D('27.0'), D('273')
 TO_KG = {'kg': D(1), 'g': D('0.001'), 't': D(1000), 'lb': D('0.45359237')}
 ENERGY = {'kWh': D('3.6'), 'MJ': D(1), 'MMBtu': D('1055.05585262')}
 PIECE = {'piece', 'pieces', 'each', 'ea', 'unit', 'units', 'item(s)'}
@@ -37,6 +39,13 @@ for r in q(f"""select f.item_id, f.rule, g.co2e_kg::text v, g.unit, g.lci_datase
       from item_factors f join ghg_factors g using (factor_id) left join lci_datasets d on d.dataset_id = g.lci_dataset_id where f.org_id = {org}"""):
     factors.setdefault(int(r['item_id']), []).append(r)
 prices = {int(r['item_id']): r for r in q(f"select distinct on (item_id) item_id, price::text p, per_unit u from item_prices where org_id = {org} and valid_to is null order by item_id, price_id")}
+# The site's grid takes the place of the country's average for electricity: eGRID's own three gases, at IPCC AR6 over 100 years.
+if grid:
+    g = q(f"select co2_kg::text co2, ch4_kg::text ch4, n2o_kg::text n2o, source, extract(year from valid_from)::int y from ghg_factors where region_code = '{grid}' and unit = 'kWh' and basis = 'location' and source like 'EPA eGRID%' limit 1")
+    if g:
+        at_grid = {'rule': 'industry', 'v': str(D(g[0]['co2']) + D(g[0]['ch4']) * GWP_CH4 + D(g[0]['n2o']) * GWP_N2O), 'unit': 'kWh', 'ds': 'egrid2023:' + grid, 'region': grid, 'source': g[0]['source'], 'kind': 'published', 'y': g[0]['y'], 'dy': None, 'location': None}
+        for f in factors.values():
+            f[:] = [at_grid if x['unit'] == 'kWh' and x['region'] == 'US' else x for x in f]
 recipes = {}
 for r in q(f'select recipe_id, item_id, base_quantity::text base from recipes where org_id = {org} and valid_to is null order by recipe_id'):
     recipes[int(r['item_id'])] = r
@@ -80,7 +89,7 @@ lines = []
 def walk(item, n, path):
     rec = recipes[item]
     for i in inputs.get(int(rec['recipe_id']), []):
-        child, amount = int(i['item_id']) if i['item_id'] else None, D(i['q']) * n / D(rec['base'])
+        child, amount = int(i['item_id']) if i['item_id'] else None, D(i['q'] or 0) * n / D(rec['base'])
         if child in recipes:
             walk(child, pieces(child, amount, i['unit']), path + [i['label']])
             continue
