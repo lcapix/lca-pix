@@ -6,7 +6,8 @@
 //
 // With T8_LIST (part, grams published, material published, tab separated) and T8_FILES (a folder with one folder a part)
 // it then does the same for real parts (scripts/shapes/fetch-parts.sh fetches the thirty), and writes what the page said
-// beside what the maker publishes to T8_OUT.
+// beside what the maker publishes to T8_OUT. T8_TAKEN adds what a published word is taken as (the start of its line in the
+// list, or a name, density and source to type), and T8_BODIES what a body whose own name starts so is made of.
 import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, dropFiles, go, newCred, openFile, pick, saveSite, screenText, settle, signUp, words } from '../lib/browser.mjs'
@@ -16,6 +17,8 @@ import { RULES } from './p6.mjs'
 const SHAPES = path.join(ROOT, 'tests', 'fixtures', 'shapes')
 /** What a published word is taken as (docs/testing/v2-sprint/T8-choice.md), by the start of its line in the list. */
 const TAKEN = { Aluminum: 'aluminum 6061', Steel: 'low carbon steel 1008', 'Stainless Steel': 'stainless steel 304', 'ABS Plastic': 'ABS', ...JSON.parse(process.env.T8_TAKEN || '{}') }
+
+const BODIES = JSON.parse(process.env.T8_BODIES || '{}')
 
 const card = (page) => page.getByTestId('shape-card')
 const panel = (page) => page.getByTestId('part-shape')
@@ -37,6 +40,14 @@ async function dropOn3d(page, file) {
 async function libraryWeight(page, name) {
   const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) }).filter({ hasText: /kg a piece|Weigh it from/ }).first()
   return words(await row.innerText().catch(() => ''))
+}
+/** A material picked in the list, or one of the person's own typed. */
+async function sayMaterial(page, box, said) {
+  if (typeof said === 'string') return pick(box, said)
+  await pick(box, 'Another material')
+  await panel(page).getByLabel('Its name').fill(said.name)
+  await panel(page).getByLabel('Density, in g/cm³').fill(said.density)
+  await panel(page).getByLabel('Where the density comes from').fill(said.source)
 }
 const kgIn = (t) => t.match(/([\d.]+) kg a piece/)?.[1] ?? null
 
@@ -80,7 +91,7 @@ async function simple(page, r) {
   await panel(page).getByRole('radio', { name: 'Not all the same' }).click()
   const bodies = panel(page).locator('select').filter({ has: page.locator('option', { hasText: 'Choose the material' }) }), n = await bodies.count()
   for (let i = 0; i < n; i++) {
-    const label = words(await bodies.nth(i).evaluate((e) => e.closest('label').textContent))
+    const label = words(await bodies.nth(i).evaluate((e) => e.closest('label').firstChild.textContent))
     await pick(bodies.nth(i), / 24 cm³/.test(label) ? 'aluminum 6061' : 'low carbon steel 1008')
   }
   // The plate 24 cm3 x 2.70 = 64.80 g; three pins pi x 3^2 x 20 = 1.6965 cm3 x 7.872 = 13.35 g; 78.15 g.
@@ -134,7 +145,15 @@ async function list(page, r) {
       else if (!(await panel(page).getByLabel('Which item is this?').count())) said = words(await panel(page).innerText())
       else {
         await panel(page).getByLabel('Which item is this?').selectOption({ label: `Part ${part}` })
-        await pick(panel(page).getByLabel('What is it made of?'), TAKEN[material])
+        const each = panel(page).getByRole('radio', { name: 'Not all the same' })
+        if (Object.keys(BODIES).length && (await each.count())) {
+          await each.click()
+          const boxes = panel(page).locator('select').filter({ has: page.locator('option', { hasText: 'Choose the material' }) })
+          for (let i = 0; i < (await boxes.count()); i++) {
+            const label = await boxes.nth(i).evaluate((e) => e.closest('label').firstChild.textContent)
+            await pick(boxes.nth(i), BODIES[Object.keys(BODIES).find((k) => label.includes(`, ${k}`))] ?? TAKEN[material])
+          }
+        } else await sayMaterial(page, panel(page).getByLabel('What is it made of?'), TAKEN[material])
         await panel(page).getByRole('button', { name: 'Save this weight' }).click()
         await panel(page).getByRole('status').filter({ hasText: `Part ${part} weighs` }).waitFor({ timeout: 60000 }); await settle(page, 300)
         said = await libraryWeight(page, `Part ${part}`)
@@ -143,7 +162,7 @@ async function list(page, r) {
     } catch (e) { said = `the click path broke: ${words(String(e.message)).slice(0, 200)}`; await go(page, '/w/library') }
     const diff = page_g == null ? null : (page_g / Number(published) - 1) * 100
     if (diff != null && Math.abs(diff) <= 5) within++
-    out.push([part, material, TAKEN[material], published, page_g == null ? 'none' : page_g.toFixed(3), diff == null ? '' : diff.toFixed(1), said].join('\t'))
+    out.push([part, material, TAKEN[material].name ?? TAKEN[material], published, page_g == null ? 'none' : page_g.toFixed(3), diff == null ? '' : diff.toFixed(1), said].join('\t'))
     r.log(`${part}: ${published} g published, ${page_g == null ? `no weight (${said.slice(0, 120)})` : `${page_g.toFixed(2)} g on the page, ${diff.toFixed(1)}%`}`)
     if (process.env.T8_OUT) fs.writeFileSync(process.env.T8_OUT, out.join('\n') + '\n')
   }

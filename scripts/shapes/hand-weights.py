@@ -2,6 +2,7 @@
 word the maker publishes, beside the maker's own weight. No code of the app is used.
 
     <ocp-venv>/bin/python -I scripts/shapes/hand-weights.py <folder of step/<part>/ folders> > docs/testing/v2-sprint/T8-hand.tsv
+    ... <folder of the second issuer's parts> <out.tsv> scripts/shapes/second-parts.tsv
 """
 import importlib.util
 import sys
@@ -14,9 +15,11 @@ occ = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(occ)
 
 # Decided before any volume was worked out (docs/testing/v2-sprint/T8-choice.md), g/cm3.
-DENSITY = {'Aluminum': '2.70', 'Steel': '7.872', 'Stainless Steel': '8.03', 'ABS Plastic': '1.06'}
+DENSITY = {'Aluminum': '2.70', 'Steel': '7.872', 'Stainless Steel': '8.03', 'ABS Plastic': '1.06',
+           # The second issuer's (docs/testing/v2-sprint/T8-second-choice.md), decided the same way.
+           'aluminum 7075': '2.81', 'Accura Extreme Gray': '1.19', 'PC-ABS': '1.10'}
 # The order of T8-choice.md: part, the maker's weight for one in grams, the maker's word for the material.
-PARTS = [l.split('\t') for l in (here / 'parts.tsv').read_text().strip().split('\n')[1:]]
+PARTS = [l.split('\t') for l in (Path(sys.argv[3]) if len(sys.argv) > 3 else here / 'parts.tsv').read_text().strip().split('\n')[1:]]
 
 out = open(sys.argv[2], 'w') if len(sys.argv) > 2 else sys.stderr
 print('place\tpart\tmaterial published\tg/cm3\tbodies\tmm3 by Open CASCADE\tg worked out\tg published\tdifference %', file=out, flush=True)
