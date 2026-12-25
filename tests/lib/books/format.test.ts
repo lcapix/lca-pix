@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { booksDate, booksMoney, booksNumber, booksRate, booksShare, booksTonnes, isZeroText, sumText } from '@/lib/books/format'
+import { booksDate, booksMoney, booksNumber, booksRate, booksShare, booksTonnes, isZeroText, sumText, tonnesCounted } from '@/lib/books/format'
 
 describe('books money and dates', () => {
   it('shows exact text grouped, with its currency, never through a float', () => {
@@ -46,5 +46,12 @@ describe('books money and dates', () => {
     expect(sumText(['0.10', '0.20'])).toBe('0.30')
     expect(sumText(['-120.00', '24.00', null])).toBe('-96.00')
     expect(sumText(['1.005'], 2)).toBe('1.00')
+  })
+  it('a year with nothing counted has no tonnes, and never reads as zero', () => {
+    expect(tonnesCounted('0.000', 0)).toBeNull()
+    expect(tonnesCounted(null, 0)).toBeNull()
+    expect(tonnesCounted('0.000', 2)).toBe('0.0') // two lines that add up to nothing are a counted zero
+    expect(tonnesCounted('204224.484', 3)).toBe('204.2')
+    expect(tonnesCounted('5000', 0)).toBe('5.0') // a figure is always shown, lines listed or not
   })
 })

@@ -13,7 +13,7 @@ import { useMemo, useState } from 'react'
 import Decimal from 'decimal.js'
 import { BigValue, Button, Callout, ErrorCard, SavedLine } from '@/components/lcapix/ds'
 import { changed, Why } from '@/components/lcapix/workspace/ws'
-import { booksDate, booksMoney, booksNumber, booksTonnes } from '@/lib/books/format'
+import { booksDate, booksMoney, booksNumber, tonnesCounted } from '@/lib/books/format'
 import { RefrigerantSection, TransportSection } from '@/components/lcapix/site/activity-sections'
 import { useSitePick } from '@/components/lcapix/workspace/site-pick'
 import { ActionForm } from './action-form'
@@ -42,7 +42,7 @@ type Inventory = {
     category_5_waste: { kg_co2e: string }
     activity?: Array<{ kg_co2e: string }>
   }
-  by_activity: Array<{ facility_id: number; scope: number; activity: string; quantity: string; unit: string; kg_co2e: string }>
+  by_activity: Array<{ facility_id: number; scope: number; scope3_category?: number | null; activity: string; quantity: string; unit: string; kg_co2e: string }>
   uncounted: Array<{ what: string; quantity: string | null; unit: string | null; reason: string }>
   /** Years counted at the nearest factor edition loaded, none being in force then (her rule, 2026-12-11). */
   nearest_edition?: string[]
@@ -78,6 +78,17 @@ const activity = (a: string) => {
   return ACTIVITY[a] ?? s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+/** One scope's tonnes, or "none counted": nothing counted yet is not zero. */
+function Tonnes({ label, kg, lines }: { label: string; kg: string; lines: number }) {
+  const t = tonnesCounted(kg, lines)
+  return (
+    <div className="ds-tile">
+      <div className="ds-tile-label">{label}</div>
+      {t === null ? <div className="ds-big-value"><span className="ds-big-value-unit">none counted</span></div> : <BigValue value={t} unit="t CO2e" />}
+    </div>
+  )
+}
+
 export function CarbonPage() {
   const runs = useBooksApi<{ runs: Run[] }>('/api/books/emission-runs')
   const runYears = useMemo(() => (runs.data?.runs ?? []).map((r) => r.period_to.slice(0, 4)), [runs.data])
@@ -98,6 +109,7 @@ export function CarbonPage() {
   const action = useBooksAction<{ run: Run }>()
   const [done, setDone] = useState<string | null>(null)
   const i = inv.data?.inventory
+  const linesOf = (scope: number, category?: number) => (i?.by_activity ?? []).filter((a) => a.scope === scope && (category === undefined || a.scope3_category === category)).length
 
   const run = async () => {
     setDone(null)
@@ -123,34 +135,13 @@ export function CarbonPage() {
         <>
           <div className="ds-card ds-tiles">
             {/* The year in all, as Site states it: scope 1 and location-based scope 2 (T4, 2026-12-11). */}
-            <div className="ds-tile">
-              <div className="ds-tile-label">Scopes 1 and 2, location-based</div>
-              <BigValue value={booksTonnes(new Decimal(i.scope_1.kg_co2e).plus(i.scope_2_location_based.kg_co2e).toString())} unit="t CO2e" />
-            </div>
-            <div className="ds-tile">
-              <div className="ds-tile-label">Scope 1</div>
-              <BigValue value={booksTonnes(i.scope_1.kg_co2e)} unit="t CO2e" />
-            </div>
-            <div className="ds-tile">
-              <div className="ds-tile-label">Scope 2, location-based</div>
-              <BigValue value={booksTonnes(i.scope_2_location_based.kg_co2e)} unit="t CO2e" />
-            </div>
-            <div className="ds-tile">
-              <div className="ds-tile-label">Scope 2, market-based</div>
-              <BigValue value={booksTonnes(i.scope_2_market_based.kg_co2e)} unit="t CO2e" />
-            </div>
-            <div className="ds-tile">
-              <div className="ds-tile-label">Scope 3, purchased goods</div>
-              <BigValue value={booksTonnes(i.scope_3.category_1_purchased_goods.kg_co2e)} unit="t CO2e" />
-            </div>
-            <div className="ds-tile">
-              <div className="ds-tile-label">Scope 3, waste</div>
-              <BigValue value={booksTonnes(i.scope_3.category_5_waste.kg_co2e)} unit="t CO2e" />
-            </div>
-            {i.scope_3.activity?.length ? <div className="ds-tile">
-              <div className="ds-tile-label">Scope 3, travel and freight</div>
-              <BigValue value={booksTonnes(i.scope_3.activity.reduce((a, x) => a.plus(x.kg_co2e), new Decimal(0)).toString())} unit="t CO2e" />
-            </div> : null}
+            <Tonnes label="Scopes 1 and 2, location-based" kg={new Decimal(i.scope_1.kg_co2e).plus(i.scope_2_location_based.kg_co2e).toString()} lines={linesOf(1) + linesOf(2)} />
+            <Tonnes label="Scope 1" kg={i.scope_1.kg_co2e} lines={linesOf(1)} />
+            <Tonnes label="Scope 2, location-based" kg={i.scope_2_location_based.kg_co2e} lines={linesOf(2)} />
+            <Tonnes label="Scope 2, market-based" kg={i.scope_2_market_based.kg_co2e} lines={i.scope_2_market_based.by_facility.length} />
+            <Tonnes label="Scope 3, purchased goods" kg={i.scope_3.category_1_purchased_goods.kg_co2e} lines={linesOf(3, 1)} />
+            <Tonnes label="Scope 3, waste" kg={i.scope_3.category_5_waste.kg_co2e} lines={linesOf(3, 5)} />
+            {i.scope_3.activity?.length ? <Tonnes label="Scope 3, travel and freight" kg={i.scope_3.activity.reduce((a, x) => a.plus(x.kg_co2e), new Decimal(0)).toString()} lines={i.scope_3.activity.length} /> : null}
           </div>
           {(i.nearest_edition?.length ?? 0) > 0 && <p className="stat-note" data-testid="carbon-nearest-edition">{i.nearest_edition!.join('; ')}.</p>}
           {i.scope_2_market_based.by_facility.length > 0 && <Why id="carbon-market-why" label="How market-based is counted">
