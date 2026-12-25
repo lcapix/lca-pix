@@ -10,7 +10,7 @@ import { workbookTabs } from '@/lib/intake/table'
 import type { WsFile } from '@/lib/workspace/types'
 
 export const ODOO_BOOK = 'odoo-demo-exports-as-tabs.xlsx'
-export const corpus = (...p: string[]) => path.resolve(__dirname, '../../../../corpus', ...p)
+export const corpus = (...p: string[]) => path.resolve(process.env.ANSWERS_CORPUS_DIR ?? path.resolve(__dirname, '../../../../corpus'), ...p)
 
 export async function odooFiles(opts: { answerQuestions?: boolean } = {}): Promise<WsFile[]> {
   const buf = readFileSync(corpus('erp-odoo', ODOO_BOOK))
