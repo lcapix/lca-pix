@@ -9,6 +9,7 @@ import { Fragment, useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { stepName } from '@/lib/ui/format'
 import { TIER_COLOURS, TIER_LABEL } from '@/lib/workspace/tier-layout'
+import { known } from '@/lib/workspace/known'
 import { placeOf, stepEntries } from '@/lib/workspace/step-tree'
 import { carbonLine, costLine } from '@/components/lcapix/workspace/product-step-panel'
 import type { InputResult, ProductResult } from '@/lib/model/types'
@@ -113,7 +114,7 @@ export function ProductInventory({ result, lines, per, busy, edit, onOpenStep }:
                     <span style={{ display: 'flex', gap: 12, alignItems: 'baseline', flexWrap: 'wrap' }}>
                       <button type="button" className="ds-link" onClick={() => onOpenStep(e.key)}>{stepName(e.op)}</button>
                       <span style={{ fontWeight: 400, color: 'var(--ds-text-2)' }}>{e.part ? `in ${e.part}` : ''}{placeOf(e.op) ? `${e.part ? ', ' : ''}at ${placeOf(e.op)}` : ''}</span>
-                      <span className="ds-mono" style={{ marginLeft: 'auto', fontWeight: 600 }}>{usd(e.op.cost)} · {kgs(e.op.kg)} CO2e</span>
+                      <span className="ds-mono" style={{ marginLeft: 'auto', fontWeight: 600 }}>{known('cost', e.op) ? usd(e.op.cost) : 'cost not known'} · {known('kg', e.op) ? `${kgs(e.op.kg)} CO2e` : 'carbon not known'}</span>
                     </span>
                   </th>
                 </tr>
@@ -122,8 +123,8 @@ export function ProductInventory({ result, lines, per, busy, edit, onOpenStep }:
                   <tr key={m.inputId} data-testid="inv-made">
                     <td>{m.label}<span className="ws-inv-math ws-inv-muted">{TIER_LABEL.subprocess}, made here: its own steps are listed above</span></td>
                     <td><span className="ds-mono">{amount(m)}</span></td>
-                    <td><span className="ws-inv-math">{kgs(m.kg)} CO2e from its steps</span></td>
-                    <td><span className="ws-inv-math">{usd(m.cost)} from its steps</span></td>
+                    <td><span className="ws-inv-math">{known('kg', m) ? `${kgs(m.kg)} CO2e from its steps` : 'carbon not known'}</span></td>
+                    <td><span className="ws-inv-math">{known('cost', m) ? `${usd(m.cost)} from its steps` : 'cost not known'}</span></td>
                     <td />
                   </tr>
                 ))}

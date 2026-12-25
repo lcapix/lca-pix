@@ -9,7 +9,7 @@ import { apiRequest } from '@/lib/api-client'
 import { PostActivity } from '@/components/lcapix/site/post-activity'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
-import { roleWords } from '@/lib/intake/words'
+import { roleWords, stillNeeds } from '@/lib/intake/words'
 import { planDrop, roomWords, type Room } from '@/lib/uploads/limits'
 
 /** What each kind of record is, in words (UI-3). */
@@ -254,7 +254,7 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
       </p>
       {log && <Steps at={step} />}
       <Problem error={error} onClose={() => setError(null)} />
-      {columnsQ && data.reading && <ReadingStep reading={data.reading} log={log} busy={saving} onConfirm={(roles) => send({ confirm_columns: JSON.stringify({ kind: data.reading.kind, roles }) })} />}
+      {columnsQ && data.reading && <ReadingStep reading={data.reading} kinds={data.kinds} log={log} busy={saving} onConfirm={(kind, roles) => send({ confirm_columns: JSON.stringify({ kind, roles }) })} />}
       {others.map((q: any) => (
         <div key={q.code} style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}>
           <p style={{ margin: '0 0 6px', fontWeight: 600 }}>{q.text}</p>
@@ -350,35 +350,64 @@ function WhichItem({ documentId, onDone }: { documentId: number; onDone: () => v
 }
 
 /**
- * UI-6, and a bill log's step 1: the reading in plain words. Each column of the file, what it is read as and its value on
- * the first row; the columns not used, by name; how sure, in one sentence. Confirmed with its button (Enter never saves);
- * a column read wrongly is changed by picking what it holds, in words.
+ * UI-6, and a bill log's step 1: the reading in plain words. What kind of file it is, each column, what it is read as and
+ * its value on the first row; the columns not used, by name; how sure, in one sentence. Confirmed with its button (Enter
+ * never saves). T3: the kind can be changed, and is asked when no rule knew the file; a column read wrongly is changed by
+ * picking what it holds, from everything a file of that kind can hold, with its first value beside it.
  */
-function ReadingStep({ reading, log, busy, onConfirm }: { reading: any; log: boolean; busy: boolean; onConfirm: (roles: Record<string, string>) => void }) {
+function ReadingStep({ reading, kinds, log, busy, onConfirm }: { reading: any; kinds: any[]; log: boolean; busy: boolean; onConfirm: (kind: string, roles: Record<string, string>) => void }) {
+  const [kind, setKind] = useState<string>(reading.kind ?? '')
   const [changing, setChanging] = useState(false)
   const [roles, setRoles] = useState<Record<string, string>>(reading.roles)
-  const all: string[] = [...reading.columns.map((c: any) => c.column), ...reading.unused]
-  const changed = all.some((h) => (roles[h] ?? '') !== (reading.roles[h] ?? ''))
+  const as = kinds.find((k: any) => k.kind === kind)
+  const nothing = kind === 'unknown'
+  const all: string[] = as ? [...as.columns.map((c: any) => c.column), ...as.unused] : []
+  // In the file's own order, so the list to change reads like the sheet.
+  const inOrder = Object.keys(reading.cells).filter((h) => all.includes(h))
+  const changed = !!as && all.some((h) => (roles[h] ?? '') !== (as.roles[h] ?? ''))
+  // As the app proposed it, a reading stands; one a person changed must say what its kind cannot be read without.
+  const needs = as && !nothing && (changed || kind !== reading.kind) ? stillNeeds(kind, roles) : null
+  const pick = (k: string) => {
+    const next = kinds.find((x: any) => x.kind === k)
+    setKind(k)
+    setRoles(next?.roles ?? {})
+    setChanging(!!next && k !== 'unknown' && !!stillNeeds(k, next.roles))
+  }
+  const value = reading.row ? `Row ${reading.row}'s value` : 'First value'
   return (
     <div style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }} data-testid="reading-step">
-      <p style={{ margin: '0 0 8px', fontWeight: 600 }}>{log ? '1 of 3: check how we read your file' : 'Check how we read your file'}</p>
-      <Table head={['Column in your file', 'What we read it as', reading.row ? `Row ${reading.row}'s value` : 'First value']} rows={reading.columns.map((c: any) => [c.column, c.as, c.row1])} />
-      {reading.unused.length > 0 && <p style={{ fontSize: 13, margin: '6px 0' }}>Not used: {reading.unused.join(', ')}.</p>}
-      <p role="note" style={{ fontSize: 13, margin: '6px 0' }}>{reading.sure}</p>
-      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-        <Button variant="primary" busy={busy} onClick={() => onConfirm(changing ? roles : reading.roles)}>{changing && changed ? 'Confirm with my changes' : 'Confirm the reading'}</Button>
-        <Button onClick={() => { setChanging(!changing); setRoles(reading.roles) }}>{changing ? 'Keep the reading as proposed' : 'Change a column'}</Button>
-      </div>
-      {changing && (
-        <div style={{ marginTop: 10 }}>
-          <Table head={['Column in your file', 'It holds']} rows={all.map((h) => [h, (
-            <select key={h} aria-label={`What ${h} holds`} className="ds-input" value={roles[h] ?? ''} onChange={(e) => setRoles({ ...roles, [h]: e.target.value })}>
-              <option value="">not used</option>
-              {reading.choices.map((c: any) => <option key={c.role} value={c.role}>{c.words}</option>)}
-            </select>
-          )])} />
-        </div>
+      <p style={{ margin: '0 0 8px', fontWeight: 600 }}>{log && kind === 'utility_bill' ? '1 of 3: check how we read your file' : 'Check how we read your file'}</p>
+      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)', margin: '0 0 10px' }}>
+        This file is
+        <select className="ds-input" style={{ maxWidth: '100%' }} value={kind} onChange={(e) => pick(e.target.value)}>
+          {!reading.kind && <option value="">Choose what it is</option>}
+          {kinds.map((k: any) => <option key={k.kind} value={k.kind}>{k.words}</option>)}
+        </select>
+      </label>
+      {as && !nothing && !changing && as.columns.length > 0 && <Table head={['Column in your file', 'What we read it as', value]} rows={as.columns.map((c: any) => [c.column, c.as, c.row1])} />}
+      {as && !nothing && !changing && as.unused.length > 0 && <p style={{ fontSize: 13, margin: '6px 0' }}>Not used: {as.unused.join(', ')}.</p>}
+      {as && !nothing && changing && (
+        <ul data-testid="columns-to-change" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          {inOrder.map((h) => (
+            <li key={h} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 3fr)', gap: 10, alignItems: 'center', borderTop: '1px solid var(--ds-border-subtle)', padding: '8px 0' }}>
+              <span style={{ fontSize: 13, overflowWrap: 'anywhere' }}>{h}
+                <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>{reading.cells[h] ? `${reading.row ? `row ${reading.row}` : 'first row'}: ${String(reading.cells[h]).slice(0, 60)}` : 'empty on the first row'}</span>
+              </span>
+              <select aria-label={`What ${h} holds`} className="ds-input" style={{ width: '100%', minWidth: 0 }} value={roles[h] ?? ''} onChange={(e) => setRoles({ ...roles, [h]: e.target.value })}>
+                <option value="">not used</option>
+                {as.choices.map((c: any) => <option key={c.role} value={c.role}>{c.words}</option>)}
+              </select>
+            </li>
+          ))}
+        </ul>
       )}
+      {!changed && !needs && !nothing && <p role="note" style={{ fontSize: 13, margin: '6px 0' }}>{as ? as.sure : reading.sure}</p>}
+      {nothing && <p role="note" style={{ fontSize: 13, margin: '6px 0' }}>The file is kept as it is. Nothing from it reaches your numbers.</p>}
+      {needs && <p role="alert" style={{ fontSize: 13, margin: '6px 0' }}>{needs}</p>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+        <Button variant="primary" busy={busy} disabled={!as || !!needs} onClick={() => onConfirm(kind, roles)}>{nothing ? 'Keep the file' : changed ? 'Confirm with my changes' : 'Confirm the reading'}</Button>
+        {as && !nothing && <Button onClick={() => { setChanging(!changing); setRoles(as.roles) }}>{changing ? 'Keep the reading as proposed' : 'Change a column'}</Button>}
+      </div>
     </div>
   )
 }

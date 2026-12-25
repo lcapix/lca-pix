@@ -7,9 +7,70 @@
  */
 import type { Table } from './table'
 import { ITAC_PRODUCTION_UNITS, unitWords } from './rules'
+import { NAMING, partsListChecks } from './parts-list'
 
 /** What a column of a bill log can be (lib/intake/rules.ts billLogRoles), in the order a bill reads. */
 export const BILL_LOG_ROLES = ['vendor', 'bill_number', 'service', 'year', 'bill_date', 'period_start', 'period_end', 'meter_number', 'quantity', 'unit', 'energy_amount', 'demand_kw', 'demand_amount', 'other_amount', 'amount', 'estimated']
+
+/**
+ * The kinds of table a person can say a file is (T3), each with every column its reader uses, in the order the kind reads,
+ * and what it cannot be read without. `says` names the kind in "Read as ... because"; `pick` in the list, where it needs
+ * more words. Roles are the reader's own names, shown only through roleWords.
+ */
+export const TABLE_KINDS: Array<{ kind: string; says: string; pick?: string; roles: string[]; needs: Array<{ one: string[]; words: string }> }> = [
+  {
+    kind: 'bom', says: 'a parts list',
+    roles: ['part_number', 'name', 'description', 'quantity', 'unit', 'unit_price', 'extended_price', 'group', 'group_multiplier', 'reference_designators', 'manufacturer_part_number', 'supplier_part_number', 'url', 'product', 'operation'],
+    needs: [{ one: ['quantity', 'reference_designators'], words: 'how many of the part go into one' }, { one: NAMING, words: 'which part it is (its number, name or description)' }],
+  },
+  {
+    kind: 'distributor_order', says: 'an order', pick: 'an order from a supplier',
+    roles: ['manufacturer_part_number', 'supplier_part_number', 'part_number', 'name', 'description', 'quantity', 'unit_price', 'extended_price', 'url'],
+    needs: [{ one: ['quantity'], words: 'how many were ordered' }],
+  },
+  {
+    kind: 'purchases', says: 'a purchases ledger', roles: ['date', 'bill_number', 'vendor', 'account', 'account_name', 'item', 'description', 'quantity', 'unit', 'unit_price', 'amount'],
+    needs: [{ one: ['vendor'], words: 'the supplier' }, { one: ['amount'], words: "the line's amount" }, { one: ['item', 'account'], words: 'what was bought, or its account' }],
+  },
+  {
+    kind: 'utility_bill', says: 'a log of bills', pick: 'a log of utility bills', roles: BILL_LOG_ROLES,
+    needs: [{ one: ['quantity'], words: 'energy used' }, { one: ['period_end', 'bill_date', 'year'], words: 'the end of the service period, the bill date or the year' }],
+  },
+  {
+    kind: 'production_log', says: 'a log of production', roles: ['product', 'quantity', 'unit', 'year', 'start', 'end', 'hours', 'place'],
+    needs: [{ one: ['product'], words: 'the product' }, { one: ['quantity'], words: 'how much was made' }, { one: ['year', 'start'], words: 'when it was made' }],
+  },
+  {
+    kind: 'routing', says: 'operations (a routing)', roles: ['product', 'sequence', 'operation', 'work_centre', 'minutes', 'depends_on'],
+    needs: [{ one: ['product'], words: 'the product' }, { one: ['operation'], words: 'the operation' }, { one: ['minutes'], words: 'minutes per run' }],
+  },
+  {
+    kind: 'spend_by_account', says: 'spend by account', roles: ['account', 'account_name', 'type', 'amount', 'debit', 'credit', 'date', 'entry', 'label'],
+    needs: [{ one: ['account', 'account_name'], words: 'the account' }, { one: ['amount', 'debit'], words: 'the amount' }],
+  },
+  {
+    kind: 'payroll_summary', says: 'payroll by department', roles: ['department', 'employees', 'hours', 'wages', 'benefits'],
+    needs: [{ one: ['department'], words: 'the department' }, { one: ['wages'], words: 'the gross wages' }],
+  },
+  {
+    kind: 'asset_list', says: 'a fixed-asset list',
+    roles: ['description', 'place', 'placed', 'basis', 'recovery', 'method', 'convention', 'depreciation', 'power_kw', 'load_factor', 'hours_share', 'maintenance_plan', 'maintenance_year'],
+    needs: [{ one: ['description'], words: 'the asset' }, { one: ['basis', 'depreciation'], words: "its basis or this year's depreciation" }],
+  },
+]
+/** Kept as it is, and nothing read from it: the kind a person picks for a file that is none of these. */
+export const NO_KIND = { kind: 'unknown', pick: 'something else: keep the file, read nothing from it' }
+
+/** What a kind still needs before its columns can be confirmed, in one sentence; null when it has all of it. */
+export function stillNeeds(kind: string, roles: Record<string, string>): string | null {
+  const k = TABLE_KINDS.find((x) => x.kind === kind)
+  if (!k) return null
+  const held = Object.values(roles).filter(Boolean)
+  const missing = k.needs.filter((n) => !n.one.some((r) => held.includes(r))).map((n) => n.words)
+  if (missing.length) return `Say which column holds ${missing.join(', and which holds ')}.`
+  const twice = [...new Set(held.filter((r, i) => held.indexOf(r) !== i))][0]
+  return twice ? `Two columns are both "${roleWords(twice, kind)}". Keep one of them.` : null
+}
 
 /** A column's role in words; a role with no entry reads as its name with spaces. */
 const ROLE_WORDS: Record<string, string> = {
@@ -42,6 +103,8 @@ const ROLE_WORDS: Record<string, string> = {
   basis: 'its basis for depreciation', recovery: 'its recovery period', method: 'the depreciation method', convention: 'the convention',
   depreciation: "this year's depreciation",
   item: 'what was bought', service_said: 'the charge, as the bill says it', service_kind: 'what it is for', charge: 'the kind of charge',
+  place: 'where it is', power_kw: 'its rated power, in kW', load_factor: 'its load factor', hours_share: "its share of its place's hours",
+  maintenance_plan: 'its maintenance plan', maintenance_year: 'its planned maintenance a year', depends_on: 'the step it waits for',
   waste_code: 'the federal waste code', litres: 'litres', waste: 'the waste',
 }
 /**
@@ -50,7 +113,7 @@ const ROLE_WORDS: Record<string, string> = {
  */
 const KIND_WORDS: Record<string, Record<string, string>> = {
   // A parts list's quantity is how many of the part the product takes; an order's is how many were bought.
-  bom: { quantity: 'how many of the part go into one', unit: "the part's unit" },
+  bom: { quantity: 'how many of the part go into one', unit: "the unit that quantity is in", product: 'the product the part goes into', operation: 'the operation the part is used at', name: "the part's name", description: "the part's description" },
   distributor_order: { quantity: 'how many were ordered', unit: 'the unit ordered in' },
   spend_by_account: { amount: 'the amount (debit less credit)', type: 'what kind of account (income, cost of goods sold, expense)' },
   payroll_summary: { hours: 'the hours paid' },
@@ -155,8 +218,12 @@ export function readingInWords(t: Table, roles: Record<string, string>, kindWord
     sure = tied === t.rows.length
       ? `On all ${t.rows.length} rows "${total}" is ${named} added up (${usd(Math.round(sum * 100) / 100)} in all), so the charges are read as proposed. The layout is new to this company, so you check it once.`
       : `"${total}" is ${named} added up on ${tied} of ${t.rows.length} rows only: check which column holds the bill total before confirming.`
+  } else if (kind === null || kind === 'unknown') {
+    sure = 'We could not tell what this file is. Say what it is, then check each column.'
   } else {
     sure = `Read as ${kindWords} because ${reason.replace(/, but not surely$/, '')}. The layout is new to this company, so you check it once.`
+    // T3: what the rows themselves say about a parts list, before a person confirms it.
+    if (kind === 'bom' && !Object.values(roles).includes('product')) sure = [sure, ...partsListChecks(t, roles)].join(' ')
   }
   return { columns, unused, sure, row: first?.row ?? null }
 }

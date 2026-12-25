@@ -61,13 +61,13 @@ function OneMethod({ id, view, against }: { id: string; view: any; against?: { n
     <Panel>
       <div data-testid={`method-${view.method}`}>
         <strong style={{ fontSize: 13 }}>{view.method}</strong>
-        <p style={{ margin: '4px 0', fontSize: 13, color: 'var(--ds-text-2)' }}>Version {view.version}. {view.publisher}.</p>
+        <p style={{ margin: '4px 0', fontSize: 13, color: 'var(--ds-text-2)' }}>Version {view.version}. {view.publisher}.{view.climateAt ? ` Climate at ${view.climateAt}.` : ''}</p>
         <Table
           head={['Category', 'Per one', ...(against ? [against.name] : []), 'Unit', 'Emissions with no factor']}
           rows={view.categories.map((c: any, n: number) => [
             `${c.label}${c.warn ? ' *' : ''}`,
-            c.code === 'gwp' && view.method === USUAL ? <Num key="v" v={c.value} dp={4} /> : <span key="v">{four(c.value)}</span>,
-            ...(against ? [<span key="w">{four(against.view.categories[n].value)}</span>] : []),
+            c.code === 'gwp' && view.method === USUAL ? <Num key="v" v={c.value} dp={4} /> : <span key="v">{four(c.value)}{c.code === 'gwp' && <Beside view={view} />}</span>,
+            ...(against ? [<span key="w">{four(against.view.categories[n].value)}{c.code === 'gwp' && <Beside view={against.view} />}</span>] : []),
             c.unit, many(c.noFactor),
           ])}
         />
@@ -79,6 +79,11 @@ function OneMethod({ id, view, against }: { id: string; view: any; against?: { n
       </div>
     </Panel>
   )
+}
+
+/** Carbon the climate figure leaves out, in a few words under the figure itself: 4.8 beside 12.2 must not read as an error. */
+function Beside({ view }: { view: any }) {
+  return view.beside ? <span data-testid="climate-beside" style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)', minWidth: 130, maxWidth: 220, whiteSpace: 'normal' }}>{view.beside}</span> : null
 }
 
 /** How many emissions a method has no factor for, and which: they count for nothing in its figures. */

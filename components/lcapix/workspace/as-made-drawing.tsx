@@ -16,12 +16,12 @@ import { useState } from 'react'
 import { Segmented } from '@/components/lcapix/ds'
 import { TIER_COLOURS, TIER_LABEL, TIERS, type Tier } from '@/lib/workspace/tier-layout'
 import { stepName } from '@/lib/ui/format'
-import { asMadeRows } from '@/lib/workspace/as-made'
+import { asMadeRows, type Drawn } from '@/lib/workspace/as-made'
 import type { InputResult, ProductResult } from '@/lib/model/types'
 
 const SHARE = 'site-share'
-const usd = (x: number) => `$${x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-const kgs = (x: number) => `${x.toLocaleString('en-US', { maximumFractionDigits: 3 })} kg`
+const usd = (x: string | null) => x == null ? 'not known' : `$${Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const kgs = (x: string | null) => x == null ? 'not known' : `${Number(x).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg`
 type View = 'carbon' | 'cost'
 const tier = (t: Tier) => ({ background: TIER_COLOURS[t].fill, borderColor: TIER_COLOURS[t].border, color: TIER_COLOURS[t].ink })
 
@@ -58,7 +58,7 @@ function uses(o: { chips: InputResult[]; rates: InputResult[]; made: InputResult
 
 function Stack({ r, path, total, view, selected, onSelect }: { r: ProductResult; path: string; total: ProductResult; view: View; selected: string | null; onSelect: (id: string) => void }) {
   const { frames } = asMadeRows(r)
-  const fig = (x: { cost: string; kg: string }) => (view === 'cost' ? usd(Number(x.cost)) : kgs(Number(x.kg)))
+  const fig = (x: Drawn) => (view === 'cost' ? usd(x.cost) : kgs(x.kg))
   const share = (x: { cost: string; kg: string }) => {
     const whole = Number(view === 'cost' ? total.cost : total.kg)
     return whole > 0 ? `${Math.round((Number(view === 'cost' ? x.cost : x.kg) / whole) * 1000) / 10}%` : ''
@@ -101,8 +101,8 @@ function Stack({ r, path, total, view, selected, onSelect }: { r: ProductResult;
                     <div className="am-kicker">{TIER_LABEL.operation}{o.place ? ` at ${o.place.name}` : ''}</div>
                     <div className="am-name">{stepName(o)}</div>
                     <div className="am-sub">{uses(o)}</div>
-                    <div className="am-fig">{fig(o)} <span className="am-share">{share(o)}</span></div>
-                    <div className="am-fig am-fig--run">so far {fig(o.run)}</div>
+                    <div className="am-fig">{fig(o.draw.own)} <span className="am-share">{share(o)}</span></div>
+                    <div className="am-fig am-fig--run">so far {fig(o.draw.run)}</div>
                   </button>
                   {!first && <div className="am-up" aria-hidden>↑</div>}
                 </div>
@@ -117,11 +117,11 @@ function Stack({ r, path, total, view, selected, onSelect }: { r: ProductResult;
 }
 
 export function AsMadeDrawing({ name, result, selected, onSelect }: Props) {
-  const { share, steps, loose } = asMadeRows(result)
+  const { share, draw: { whole, steps, loose } } = asMadeRows(result)
   const here = tiersIn(result)
   const shareId = `${result.itemId}/${SHARE}`
   const [view, setView] = useState<View>('cost')
-  const fig = (x: { cost: string; kg: string }) => (view === 'cost' ? usd(Number(x.cost)) : kgs(Number(x.kg)))
+  const fig = (x: Drawn) => (view === 'cost' ? usd(x.cost) : kgs(x.kg))
   return (
     <div className="am-wrap" data-testid="as-made-drawing">
       <style>{CSS}</style>
@@ -144,7 +144,7 @@ export function AsMadeDrawing({ name, result, selected, onSelect }: Props) {
             <div className="am-card am-card--product" style={tier('product')}>
               <div className="am-kicker">{TIER_LABEL.product}, one made</div>
               <div className="am-name">{name}</div>
-              <div className="am-fig am-fig--big">{usd(Number(result.cost))} · {kgs(Number(result.kg))}</div>
+              <div className="am-fig am-fig--big">{whole.cost == null && whole.kg == null ? 'not known' : `${whole.cost == null ? 'cost not known' : usd(whole.cost)} · ${whole.kg == null ? 'carbon not known' : kgs(whole.kg)}`}</div>
               <div className="am-fig">steps {fig(steps)}{loose ? ` + not at a step ${fig(loose)}` : ''}{share ? ` + site's share ${fig(share)}` : ''}</div>
             </div>
             <div className="am-up am-up--top" aria-hidden>↑</div>

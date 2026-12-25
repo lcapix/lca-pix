@@ -7,6 +7,7 @@
  */
 import { activityLogOf, activityRoles } from './activity'
 import type { ColumnProfile, Table } from './table'
+import { fillPartsList, numbersItsLines, ordinaryPartsList } from './parts-list'
 
 export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time' | 'production_log'
@@ -291,7 +292,7 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
   if (made.has('product') && made.has('quantity') && (made.has('year') || made.has('start')) && !billish) {
     return { value: 'production_log', reason: 'a production log: what was made, how much, and when, on every row', sure: false }
   }
-  const roles = proposeRoles(t, profiles, 'bom')
+  const roles = namedRoles(t, profiles, 'bom')
   const named = new Set(Object.values(roles).map((r) => r.value))
   if (named.has('part_number') && named.has('quantity')) {
     return { value: 'bom', reason: 'a parts list: a part-number column and a quantity column on every line', sure: named.has('unit_price') || named.has('group') }
@@ -304,6 +305,9 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
   if ((bill.has('period_end') || bill.has('bill_date') || bill.has('year')) && bill.has('quantity') && (bill.has('amount') || bill.has('energy_amount'))) {
     return { value: 'utility_bill', reason: 'a log of bills: a service period or bill date, a quantity and charges on every row', sure: false }
   }
+  // T3: last, so nothing the rules above know changes: how many of each part, with or without a price or part numbers.
+  const ordinary = ordinaryPartsList(t, profiles, fillPartsList(t, profiles, roles))
+  if (ordinary) return { value: 'bom', reason: ordinary, sure: false }
   return { value: 'unknown', reason: 'no rule recognised this table', sure: false }
 }
 
@@ -354,6 +358,13 @@ export function serviceOf(text: string): { service_kind: string; charge: 'energy
 
 /** Each column's role, with the reason; columns no rule names are left out (kept as data). */
 export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<string, Proposal<string>> {
+  const roles = namedRoles(t, profiles, kind)
+  // A parts list for one product: the columns the rules left alone, by their words and values (T3). A sheet with a
+  // product column, and Odoo's own export, keep what their rules gave.
+  return kind === 'bom' && profiles.length && !isOdooExport(t) && !Object.values(roles).some((r) => r.value === 'product') ? fillPartsList(t, profiles, roles) : roles
+}
+
+function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<string, Proposal<string>> {
   if (kind === 'utility_bill') return billLogRoles(t.headers)
   if (kind === 'production_log') return productionRoles(t.headers)
   if (kind === 'recommendations') return recommendationRoles(t.headers)
@@ -393,7 +404,8 @@ export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): R
   // R5: a sheet with a product column lists parts for several products; there a "Part" of names is each line's part
   // (its name, below), not a key. A one-product list keeps "Part" as its key, codes or names, as before.
   const byProduct = t.headers.some((h) => /^(product|product name|finished (good|product)|item made|made item|parent( item)?)$/.test(low(h)))
-  const part = find((h, p) => (/part|sku|item/.test(h) && /#|no\b|num|number|code|^sku$/.test(h)) || (h === 'part' && !byProduct) || (/^part/.test(h) && share(p, p.code) > 0.8))
+  // Never the column that only numbers the lines ("Item no." 1, 2, 3), which hid the real part number beside it.
+  const part = find((h, p) => !numbersItsLines(t, p.header) && ((/part|sku|item/.test(h) && /#|no\b|num|number|code|^sku$/.test(h)) || (h === 'part' && !byProduct) || (/^part/.test(h) && share(p, p.code) > 0.8)))
   if (part) {
     const seller = maker && byHeader.get(part)!.samples.some((s) => /-ND$/i.test(s))
     const coded = share(byHeader.get(part)!, byHeader.get(part)!.code) > 0.5
@@ -415,7 +427,7 @@ export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): R
   const minCol = find((h, p) => /\bmin(ute)?s?\b|cycle time|run time/.test(h) && !/setup|set-up|clean/.test(h) && share(p, p.numeric) === 1)
   if (minCol) take(minCol, 'minutes', 'header names minutes, and every value is a number')
   const unitCol = find((h, p) => /^(unit|units|uom|u\/m|unit of measure)$/.test(h) && text(p))
-  const ext = find((h, p) => /extended|ext\b|line total|total/.test(h) && share(p, p.numeric) > 0.9)
+  const ext = find((h, p) => /extended|ext\b|line total|total/.test(h) && !/qty|quantity/.test(h) && share(p, p.numeric) > 0.9)
   if (ext) take(ext, 'extended_price', 'header says extended or total and its values are amounts')
   // A multiplier only beside a quantity: a sheet whose one number column is "Qty per unit" gives each part's quantity
   // (R6.14 item 5: renamed from "Quantity per piece", it was read as a multiplier with no quantity, so no kind at all).
@@ -426,7 +438,7 @@ export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): R
   // A price column: the header says price (any precision, as distributors quote 0.16400), or cost/each/pp with money values.
   const price = find((h, p) => share(p, p.numeric) > 0.9 && (/price/.test(h) || (/cost|\bpp\b|each/.test(h) && share(p, p.money) > 0.5)))
   if (price) take(price, 'unit_price', 'header names a price or cost and its values are amounts')
-  const qty = find((h, p) => /qty|quantity|req|count|#|number of/.test(h) && share(p, p.numeric) === 1)
+  const qty = find((h, p) => /qty|quantity|req|count|#|number of/.test(h) && share(p, p.numeric) === 1 && (/qty|quantity/.test(h) || !numbersItsLines(t, p.header)))
   if (qty) take(qty, 'quantity', share(byHeader.get(qty)!, byHeader.get(qty)!.fractionLt1) > 0 ? 'header names a quantity; some are fractions of a purchase unit (0.5)' : 'header names a quantity and every value is a number')
   if (unitCol && free.has(unitCol)) take(unitCol, 'unit', "header names the unit each quantity is in")
   // A column of reference designators (C2.10): "Designator", "Reference", "Ref", "RefDes". It is never a name or a

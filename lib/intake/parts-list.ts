@@ -1,0 +1,116 @@
+/**
+ * An ordinary parts list (T3, 2026-12-25): a table that says how many of each part, with or without a price and with or
+ * without part numbers (a wiring list's Id, Description, Qty, Unit, Designators; a board's Comment, Designator, Quantity).
+ * It is recognised from its columns' words and values alone, never from the file's name or who issued it, and only once
+ * every other kind's own rule has said no. It is always proposed, never sure: the person confirms it.
+ */
+import type { Proposal } from './rules'
+import type { ColumnProfile, Table } from './table'
+import { toNumber } from './table'
+
+type Roles = Record<string, Proposal<string>>
+const low = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim()
+const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] ?? '')
+
+/** The roles a line needs one of, to say which part it is. */
+export const NAMING = ['part_number', 'name', 'description', 'manufacturer_part_number', 'supplier_part_number', 'reference_designators']
+
+/** A column that only numbers its lines: 1, 2, 3 and on down the rows. Never a part number, and never a quantity. */
+export function numbersItsLines(t: Table, header: string): boolean {
+  const ns = t.rows.map((r) => r.cells[header]).filter((v) => v !== '').map(toNumber)
+  return ns.length >= 3 && ns.every((n, i) => n !== null && n === ns[0]! + i) && ns[0]! <= 1
+}
+
+/** A header whose amounts are not US dollars, the only money the app counts in. */
+export const otherMoney = (h: string) => /\b(eur|euros?|gbp|cad|aud|nzd|inr|cny|rmb|jpy|yen|chf|sek|nok|dkk|pln|czk)\b|[€£¥₹]/i.test(h)
+
+const QUANTITY = /\b(qty|quantity|quantities|qnty|quant|count|pcs|pieces|req'?d|needed|no\.? off|number)\b/
+const PRICE = /price|cost|\beach\b|\bpp\b|\brate\b/
+const FOR_ONE = /price|unit|each|\bea\b|\bper\b|\bpp\b|\/|\brate\b/
+const LINE_TOTAL = /total|extended|\bext\b|\bline\b|\bsum\b/
+/** Words a parts list's headers use, and few other tables do. */
+const PARTS = /\b(parts?|components?|materials?|ingredients?|bom|assembly|assy|designators?|ref ?des|footprint|package|mpn|manufacturer|mfr|items?|fasteners?)\b/
+/** Words that say a table records something else (when, for whom, what it used, what is on the shelf): then the person says which. */
+const OTHER = /\b(dates?|months?|years?|period|due|invoices?|customers?|clients?|sold|accounts?|debit|credit|balance|meter|kwh|mwh|therms?|mmbtu|wages?|salary|employees?|hours?|minutes?|co2e?|emissions?|gwp|factors?|on hand|in stock|reorder|warehouse|inventory|revenue|sales)\b/
+
+/** The columns the older rules left alone, given a parts list's role from their words and values. What they took stays. */
+export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles): Roles {
+  const out: Roles = { ...given }
+  for (const h of Object.keys(out)) if (['unit_price', 'extended_price'].includes(out[h].value) && otherMoney(h)) delete out[h]
+  // "Line cost" is what the whole line comes to, never the price of one, whatever its amounts look like.
+  const line = Object.keys(out).find((h) => out[h].value === 'unit_price' && LINE_TOTAL.test(low(h)) && !/unit|each|\bper\b|\bpp\b/.test(low(h)))
+  if (line) {
+    delete out[line]
+    if (!Object.values(out).some((p) => p.value === 'extended_price')) out[line] = { value: 'extended_price', reason: 'header says it is for the whole line', sure: false }
+  }
+  const has = (role: string) => Object.values(out).some((p) => p.value === role)
+  const free = () => profiles.filter((p) => !out[p.header] && p.filled > 0)
+  const numbers = (p: ColumnProfile) => p.numeric / p.filled >= 0.9
+  const take = (p: ColumnProfile | undefined, value: string, reason: string) => { if (p) out[p.header] = { value, reason, sure: false } }
+
+  if (!has('quantity')) {
+    const fits = free().filter((p) => numbers(p) && p.money === 0 && p.filled >= t.rows.length / 2 && QUANTITY.test(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && !numbersItsLines(t, p.header))
+    take(fits.find((p) => /qty|quantity|quant/.test(low(p.header))) ?? fits[0], 'quantity', 'header names a quantity and its values are numbers')
+  }
+  if (!has('extended_price')) take(free().find((p) => numbers(p) && LINE_TOTAL.test(low(p.header)) && /price|cost|total|amount/.test(low(p.header)) && !QUANTITY.test(low(p.header)) && !otherMoney(p.header)), 'extended_price', 'header says total and its values are amounts')
+  if (!has('unit_price')) {
+    const fits = free().filter((p) => numbers(p) && PRICE.test(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && !/ship|labou?r|set-?up/.test(low(p.header)) && !otherMoney(p.header))
+    take(fits.find((p) => FOR_ONE.test(low(p.header))) ?? fits[0], 'unit_price', 'header names a price or cost and its values are numbers')
+  }
+  // A board's marks under a plain word (Parts: "C1, C2"), told by their shape, so they are never taken for part numbers.
+  if (!has('reference_designators')) take(free().find((p) => /^(parts?|ref(s|erences?)?|marks?|positions?|locations?)$/.test(low(p.header)) &&
+    t.rows.filter((r) => /^[A-Z]{1,4}\d{1,4}([,; -]+[A-Z]{1,4}\d{1,4})*[,; ]*$/.test(r.cells[p.header])).length / p.filled >= 0.8), 'reference_designators', 'its values are marks on a board (R1, C3)')
+  if (!NAMING.slice(0, 1).concat('manufacturer_part_number', 'supplier_part_number').some(has)) {
+    // A maker's code has no spaces and has digits in it; one part can sit on two boards of a list, so some repeat.
+    const coded = (p: ColumnProfile) => t.rows.filter((r) => /^\S*\d\S*$/.test(r.cells[p.header]) && r.cells[p.header].length >= 4).length / p.filled >= 0.7 && p.distinct / p.filled >= 0.5
+    take(free().find((p) => /^(mpn|p\/?n|parts?|part ?(no|num|number|code|id|#)\.?|sku|components?|items?|item (code|id)|materials?|material (no|number|code)|model( no| number)?|article( no| number)?|cat(alog(ue)?)? ?(no|num|number|#)\.?|stock (no|number|code)|order code|product code|code)$/.test(low(p.header)) && coded(p) && !numbersItsLines(t, p.header)), 'part_number', 'its values look like part numbers')
+  }
+  if (!has('name')) {
+    const words = (p: ColumnProfile) => p.numeric / p.filled < 0.5 && p.url === 0
+    take(free().find((p) => /^(names?|parts?|part name|components?|component name|items?|item name|materials?|material name|ingredients?|comment|value|designation|title)$/.test(low(p.header)) && words(p)) ??
+      (NAMING.some(has) ? undefined : free().filter((p) => words(p) && p.numeric === 0).length === 1 ? free().find((p) => words(p) && p.numeric === 0) : undefined), 'name', 'its values name the part')
+  }
+  return out
+}
+
+/** Whether a table no other rule knew is a parts list: how many, of what, and no sign that it records something else. */
+export function ordinaryPartsList(t: Table, profiles: ColumnProfile[], roles: Roles): string | null {
+  const col = (role: string) => Object.keys(roles).find((h) => roles[h].value === role)
+  const count = col('quantity') ?? col('reference_designators'), what = NAMING.map(col).find((h) => h && h !== count)
+  const headers = t.headers.map(low)
+  if (!count || !what || !t.rows.length) return null
+  if (!headers.some((h) => PARTS.test(h)) || headers.some((h) => OTHER.test(h))) return null
+  return col('quantity') ? `"${count}" says how many and "${what}" says which part` : `"${count}" gives a mark for each part and "${what}" says which part`
+}
+
+/**
+ * What a person should know before confirming a parts list, from its own rows: whether its line totals are its prices
+ * times its quantities, a price that may not be for one, no price at all, a second quantity, other money, parts inside parts.
+ */
+export function partsListChecks(t: Table, roles: Record<string, string>): string[] {
+  const col = (role: string) => t.headers.find((h) => roles[h] === role)
+  const q = col('quantity'), p = col('unit_price'), e = col('extended_price'), m = col('group_multiplier')
+  const said: string[] = []
+  const foreign = t.headers.filter((h) => otherMoney(h) && PRICE.test(low(h)))
+  if (q && p && e) {
+    let tied = 0, both = 0, sum = 0
+    for (const r of t.rows) {
+      const n = toNumber(r.cells[q]), one = toNumber(r.cells[p]), all = toNumber(r.cells[e])
+      if (n === null || one === null || all === null) continue
+      both++; sum += all
+      if (Math.abs(n * one - all) < 0.011 || Math.abs(n * one * ((m ? toNumber(r.cells[m]) : 1) ?? 1) - all) < 0.011) tied++
+    }
+    if (both) said.push(tied === both ? `On all ${both} lines "${e}" is "${q}" times "${p}" (${usd(sum)} in all).` : `"${e}" is "${q}" times "${p}" on ${tied} of ${both} lines only: check which column holds the price of one.`)
+  } else if (p && !FOR_ONE.test(low(p))) said.push(`"${p}" does not say whether it is for one or for the whole line. It is read as the price of one.`)
+  else if (!p && e) said.push(`No column gives the price of one, so it is worked out: "${e}" over the quantity.`)
+  if (foreign.length) said.push(`${list(foreign.map((h) => `"${h}"`))} ${foreign.length > 1 ? 'are' : 'is'} not in US dollars, and money here is in US dollars.`)
+  if (!p && !e) said.push('No price is read, so the product\'s cost will show as not known until you add prices.')
+  const more = t.headers.filter((h) => h !== q && h !== m && /\b(qty|quantity)\b/.test(low(h)) && t.rows.some((r) => toNumber(r.cells[h]) !== null))
+  if (q && more.length) said.push(`${list(more.map((h) => `"${h}"`))} also ${more.length > 1 ? 'look' : 'looks'} like a quantity: check that "${q}" is how many go into one.`)
+  const level = t.headers.find((h) => /^(bom )?(level|lvl|indent)$/.test(low(h)) && new Set(t.rows.map((r) => r.cells[h]).filter(Boolean)).size > 1)
+  if (level) said.push(`"${level}" shows parts inside other parts. Every line is read as a part of the product itself, so a made part and its own parts are both counted.`)
+  const left = t.headers.find((h) => /^(dnp|dnf|dni|do not (populate|fit|place)|not fitted)$/.test(low(h)) && t.rows.some((r) => r.cells[h]))
+  if (left) said.push(`"${left}" marks parts that are not fitted. They are counted by the quantity on their line.`)
+  return said
+}

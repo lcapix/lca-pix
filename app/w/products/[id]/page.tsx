@@ -14,6 +14,7 @@ import { ProductStepPanel } from '@/components/lcapix/workspace/product-step-pan
 import { ProductInventory } from '@/components/lcapix/workspace/product-inventory'
 import { AfterUse, Parameters, Scenarios, useModelling, type Modelling } from '@/components/lcapix/workspace/product-modelling'
 import { stepEntries } from '@/lib/workspace/step-tree'
+import { known } from '@/lib/workspace/known'
 import { Field, Num, Pad, Panel, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { MethodResults } from '@/components/lcapix/workspace/method-results'
 import { oneUnit, stepName } from '@/lib/ui/format'
@@ -123,7 +124,7 @@ export default function ProductPage() {
           {tab === 'history' && <Panel><Table head={['Version', 'Saved', `Cost per ${per}`, `kg CO2e per ${per}`, 'What changed']} rows={[...data.versions].reverse().map((v: any, i: number) => {
             // The version in force shows today's figure, as the header does (the plant's places, pools and bills as they
             // stand now); the figure kept when it was saved shows under it when the two differ (doc 17 P1).
-            const now = i === 0 ? { cost: saved.cost, kg: saved.kg } : null
+            const now = i === 0 ? { cost: known('cost', saved) ? saved.cost : null, kg: known('kg', saved) ? saved.kg : null } : null
             const fig = (k: 'cost' | 'kg', unit?: string, dp?: number) => {
               const v0 = now ? now[k] : v[k]
               if (v0 == null) return <span key={k} data-testid={k === 'cost' ? 'version-no-cost' : 'version-no-carbon'}>no number</span>
@@ -270,7 +271,7 @@ function Hotspots({ h }: { h: any }) {
         <Segmented<'bySteps' | 'byItems' | 'byCentres'> label="Hotspots by" value={by} onChange={setBy} options={[{ value: 'byItems', label: 'Items' }, { value: 'bySteps', label: 'Steps' }, { value: 'byCentres', label: 'Lines' }]} />
       </div>
       <div className="ds-sec-body ds-sec-body--flush">
-      <Table head={['', 'kg CO2e', '% of carbon', 'Cost $', '% of cost']} rows={h[by].slice(0, 15).map((r: any) => [r.name, <Num key="k" v={r.kg} dp={4} />, r.kgShare ?? '', <Num key="c" v={r.cost} dp={4} />, r.costShare ?? ''])} />
+      <Table head={['', 'kg CO2e', '% of carbon', 'Cost $', '% of cost']} rows={h[by].slice(0, 15).map((r: any) => [r.name, <Num key="k" v={r.kgKnown === false ? null : r.kg} dp={4} />, r.kgShare ?? '', <Num key="c" v={r.costKnown === false ? null : r.cost} dp={4} />, r.costShare ?? ''])} />
       {h[by].length > 15 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{h[by].length - 15} more, each smaller.</p>}
       <Why id="hotspots-why"><p style={{ margin: 0 }}>{h.note}</p></Why>
       </div>
@@ -281,7 +282,7 @@ function Hotspots({ h }: { h: any }) {
 function Results({ r, notCounted, id, unsaved }: { r: any; notCounted: any[]; id: string; unsaved: boolean }) {
   return (
     <div style={{ display: 'grid', gap: 20 }}>
-      <Panel><Table head={['Operation', 'Cost $', 'kg CO2e']} rows={r.operations.map((o: any) => [stepName(o), <Num key="c" v={o.cost} dp={4} />, <Num key="k" v={o.kg} dp={4} />])} /></Panel>
+      <Panel><Table head={['Operation', 'Cost $', 'kg CO2e']} rows={r.operations.map((o: any) => [stepName(o), <Num key="c" v={known('cost', o) ? o.cost : null} dp={4} />, <Num key="k" v={known('kg', o) ? o.kg : null} dp={4} />])} /></Panel>
       <Why id="results-rules-why" label="By factor rule and cost category">
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
         <Panel><Table head={['Factor rule', 'kg CO2e']} rows={[...(r.kgFromSiteRecords ? [["the site's own records (its energy bills)", r.kgFromSiteRecords]] : []), ...Object.entries(r.kgByRule).map(([k, v]) => [RULE_WORDS[k] ?? k, v])].map(([k, v]) => [k, <Num key="k" v={v as string} dp={4} />])} /></Panel>
@@ -337,8 +338,8 @@ function Impacts({ r }: { r: any }) {
       <Table
         head={['Category', 'Per one', 'Unit']}
         rows={[
-          ['Climate change', <Num key="k" v={r.kg} dp={4} />, 'kg CO2e'],
-          ...IMPACTS.map((i) => [`${i.label}${i.indicative ? ' (indicative)' : ''}`, <span key={i.code}>{sci(r.impacts[i.code])}</span>, i.unit]),
+          ['Climate change', <Num key="k" v={known('kg', r) ? r.kg : null} dp={4} />, 'kg CO2e'],
+          ...IMPACTS.map((i) => [`${i.label}${i.indicative ? ' (indicative)' : ''}`, <span key={i.code}>{known('kg', r) ? sci(r.impacts[i.code]) : 'not known'}</span>, i.unit]),
         ]}
       />
     </Panel>

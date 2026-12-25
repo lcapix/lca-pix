@@ -1,0 +1,168 @@
+/**
+ * T3: an ordinary parts list, read from its columns alone. The tables are made here (a mains lead, a small board) with
+ * their totals worked out by hand; the real lists they stand for are measured in docs/testing/v2-sprint/T3-parts-lists.md.
+ */
+import { describe, expect, it } from 'vitest'
+import { answer, intake, type IntakeContext } from '@/lib/intake'
+import { partsListModel } from '@/lib/intake/map'
+import { profile, toTable } from '@/lib/intake/table'
+import { proposeKind, proposeRoles } from '@/lib/intake/rules'
+import { readingInWords, roleWords, stillNeeds, TABLE_KINDS } from '@/lib/intake/words'
+import { evaluate } from '@/lib/model/engine'
+
+const context = (): IntakeContext => {
+  const mem = new Map<string, string>()
+  return { company: 'c', kept: new Set(), memory: { get: (c, l, q) => mem.get(`${c}|${l}|${q}`), set: (c, l, q, a) => void mem.set(`${c}|${l}|${q}`, a) } }
+}
+const table = (...rows: string[]) => Buffer.from(rows.join('\n'))
+const see = (buf: Buffer, name = 'a.csv') => {
+  const t = toTable(buf, name), ps = profile(t), kind = proposeKind(t, ps)
+  const roles = Object.fromEntries(Object.entries(proposeRoles(t, ps, kind.value === 'unknown' ? 'bom' : kind.value)).map(([h, p]) => [h, p.value]))
+  return { t, kind, roles, words: readingInWords(t, roles, 'a parts list', kind.reason, kind.value) }
+}
+/** Read with these columns confirmed (the proposal, unless others are given). */
+async function read(buf: Buffer, name = 'a.csv', given?: { kind: string; roles: Record<string, string> }) {
+  const ctx = context(), first = await intake(buf, name, ctx)
+  expect(first.status).toBe('held')
+  answer(ctx, first, { confirm_columns: given ? JSON.stringify(given) : first.asked[0].proposed })
+  return intake(buf, name, { ...ctx, kept: new Set() })
+}
+
+/** 0.75 m of cable, 2 plugs, a label that is on the list and not used. */
+const LEAD = table('Id\tDescription\tQty\tUnit\tDesignators', '1\t"Cable, 3 core"\t0.75\tm\tW1', '2\t"Plug, 3 pins"\t2\t\tP1, P2', '3\tLabel\t0\tpcs\tL1')
+
+describe('a parts list with no price and no part numbers', () => {
+  it('is proposed from its columns, never sure, and says it has no price', () => {
+    const { kind, roles, words } = see(LEAD, 'a.tsv')
+    expect([kind.value, kind.sure]).toEqual(['bom', false])
+    expect(roles).toEqual({ Description: 'description', Qty: 'quantity', Unit: 'unit', Designators: 'reference_designators' })
+    expect(words.columns.map((c) => [c.column, c.as, c.row1])).toEqual([
+      ['Description', "the part's description", 'Cable, 3 core'], ['Qty', 'how many of the part go into one', '0.75'], ['Unit', 'the unit that quantity is in', 'm'], ['Designators', 'the reference designators (R1, C3)', 'W1'],
+    ])
+    expect(words.unused).toEqual(['Id'])
+    expect(words.sure).toBe('Read as a parts list because "Qty" says how many and "Description" says which part. The layout is new to this company, so you check it once. No price is read, so the product\'s cost will show as not known until you add prices.')
+  })
+
+  it('its file name changes nothing', () => {
+    expect(see(LEAD, 'electricity-bills-2024.tsv').kind).toEqual(see(LEAD, 'bom.tsv').kind)
+  })
+
+  it('metres stay metres, pieces are counted, and a quantity of 0 is said', async () => {
+    const r = await read(LEAD, 'a.tsv')
+    expect(r.read.lines.map((l) => [l.fields.quantity, l.fields.quantity_unit ?? 'pieces'])).toEqual([[0.75, 'm'], [2, 'pieces'], [0, 'pieces']])
+    expect(r.read.totals).toEqual({ units: 2 })
+    expect(r.read.notes).toEqual(['1 line is in its own unit, so not in the count of parts: a.tsv row 2 (0.75 m)'])
+    expect(r.read.flags).toEqual([{ code: 'zero_quantity', text: 'a quantity of 0, so nothing is counted, on row 4' }])
+  })
+
+  it('makes a product whose parts have no price: each is not counted, by name, and none is $0', async () => {
+    const m = partsListModel(await read(LEAD, 'a.tsv'), { pack: 'packs' }, { id: 'lead', name: 'Mains lead' })
+    const inputs = m.recipes['lead-v1'].operations[0].inputs
+    expect(inputs.map((i) => [i.label, i.quantity, i.unit])).toEqual([['Cable, 3 core', '0.75', 'm'], ['Plug, 3 pins', '2', 'piece'], ['Label', '0', 'piece']])
+    expect(Object.values(m.items).every((i) => i.prices.length === 0)).toBe(true)
+    const a = evaluate(m, 'lead', { asOf: '2026-12-25' })
+    expect(a.operations[0].inputs.map((i) => i.cost)).toEqual([null, null, null])
+    expect(a.notCounted.map((n) => n.notCounted[0])).toEqual(['Cable, 3 core', 'Plug, 3 pins', 'Label'].map((x) => `no price for ${x} on 2026-12-25`))
+  })
+
+  it('a price given per metre is multiplied by the metres', async () => {
+    const m = partsListModel(await read(table('Part,Qty,Unit,Unit price', 'Cable,0.75,m,1.20', 'Plug,2,pcs,0.50')), { pack: 'packs' }, { id: 'lead', name: 'Mains lead' })
+    // 0.75 x 1.20 + 2 x 0.50 = 1.90
+    expect(evaluate(m, 'lead', { asOf: '2026-12-25' }).cost).toBe('1.9')
+  })
+})
+
+describe('a parts list with its prices in plain numbers', () => {
+  // 3 x 0.7 + 2 x 0.036 + 1 x 12 = 2.1 + 0.072 + 12 = 14.172
+  const BOARD = table('Designator,Component,Number,Cost/Unit,Total Cost,Notes,Total Cost', 'MAIN BOARD', '"C1, C2, C3",TLJR47,3,0.7,2.1,,', '"R1, R2",RC0402,2,0.036,0.072,,', 'SOCKET BOARD', 'U1,MCP6S91,1,12,12,,')
+  it('its number, price and total columns are told apart, and two columns of one name keep their own values', async () => {
+    const { roles, words } = see(BOARD)
+    expect(roles).toEqual({ Designator: 'reference_designators', Component: 'part_number', Number: 'quantity', 'Cost/Unit': 'unit_price', 'Total Cost': 'extended_price' })
+    expect(words.unused).toEqual(['Notes', 'Total Cost (2)'])
+    expect(words.sure).toMatch(/On all 3 lines "Total Cost" is "Number" times "Cost\/Unit" \(\$14\.17 in all\)\.$/)
+    const r = await read(BOARD)
+    expect([r.read.lines.length, r.read.totals, r.read.flags]).toEqual([3, { units: 6, amount: 14.17 }, []])
+    expect(r.read.lines.map((l) => l.fields.group)).toEqual(['MAIN BOARD', 'MAIN BOARD', 'SOCKET BOARD'])
+  })
+  it('a line total that is not the quantity times the price is said, before and after', async () => {
+    const bad = Buffer.from(BOARD.toString().replace('12,12', '12,13'))
+    expect(see(bad).words.sure).toMatch(/on 2 of 3 lines only: check which column holds the price of one\.$/)
+    expect((await read(bad)).read.flags).toEqual([{ code: 'totals_do_not_tie', text: 'quantity x unit price is not the line total on row 6' }])
+  })
+  it('a price that does not say what it is for is questioned; a line total alone gives the price of one; a total row is no part', async () => {
+    expect(see(table('Part,Qty,Cost', 'Bolt,4,0.10', 'Nut,4,0.05')).words.sure).toMatch(/"Cost" does not say whether it is for one or for the whole line\. It is read as the price of one\.$/)
+    const r = await read(table('Component,Qty,Line cost', 'Bolt,4,0.40', 'Nut,2,0.10', 'Total,6,0.50'))
+    // 0.40 / 4 = 0.10 and 0.10 / 2 = 0.05: 0.50 in all, over 6 parts.
+    expect(r.read.lines.map((l) => l.fields.unit_price)).toEqual([0.1, 0.05])
+    expect(r.read.totals).toEqual({ units: 6, amount: 0.5 })
+    expect(r.read.notes).toEqual(['no column gives the price of one: worked out as "Line cost" over the quantity on 2 lines', 'left out, a total and not a part: row 4'])
+  })
+  it('money that is not dollars is never read as dollars', () => {
+    const { roles, words } = see(table('Component,Qty,Price (EUR)', 'Bolt,4,0.10', 'Nut,2,0.05'))
+    expect(roles).toEqual({ Component: 'name', Qty: 'quantity' })
+    expect(words.sure).toMatch(/"Price \(EUR\)" is not in US dollars, and money here is in US dollars\. No price is read/)
+  })
+  it('a column that only numbers the lines is never the part number', () => {
+    expect(see(table('Item No.,Part Number,Description,Qty', '1,AB-100,Bolt,4', '2,AB-200,Nut,4', '3,AB-300,Washer,8')).roles).toEqual({ 'Part Number': 'part_number', Qty: 'quantity', Description: 'description' })
+  })
+  it('levels and a second quantity are said, never guessed at', () => {
+    const { words } = see(table('Level,Part Number,Description,Qty,Total Qty', '1,AB-100,Frame,1,1', '2,AB-200,Tube,4,4', '2,AB-300,Weld,8,8'))
+    expect(words.sure).toMatch(/"Total Qty" also looks like a quantity: check that "Qty" is how many go into one\. "Level" shows parts inside other parts\./)
+  })
+})
+
+describe('what is not a parts list is not called one', () => {
+  for (const [what, rows] of Object.entries({
+    'a stock count': ['Item,Warehouse,Qty on hand', 'Bolt,A,400', 'Nut,B,900'],
+    'a sales invoice listing': ['Invoice,Customer,Item,Qty,Price', '1001,Acme,Bolt,4,0.10', '1002,Acme,Nut,4,0.05'],
+    'a table of factors': ['Material,Quantity,kg CO2e', 'Steel,1,2.1', 'Paint,1,3.2'],
+    'a table with no word of parts': ['Name,Count', 'Red,4', 'Blue,5'],
+    'names with no quantity': ['Part,Material', 'Bolt,Steel', 'Nut,Steel'],
+  })) it(`${what}: the person is asked what it is`, () => {
+    const { kind, words } = see(table(...rows))
+    expect(kind.value).toBe('unknown')
+    expect(words.sure).toBe('We could not tell what this file is. Say what it is, then check each column.')
+  })
+})
+
+describe('a person puts a reading right', () => {
+  it('a parts list offers every role it can hold, each in words, and "energy used" is never one', () => {
+    const bom = TABLE_KINDS.find((k) => k.kind === 'bom')!
+    for (const r of ['quantity', 'unit', 'unit_price', 'extended_price', 'part_number', 'group']) expect(bom.roles).toContain(r)
+    const said = bom.roles.map((r) => roleWords(r, 'bom'))
+    expect(new Set(said).size).toBe(said.length)
+    expect(said.join(' ')).not.toMatch(/energy|_/)
+    for (const k of TABLE_KINDS) for (const r of k.roles) expect(roleWords(r, k.kind), `${k.kind} ${r}`).not.toMatch(/_|\bkw\b/)
+  })
+  it('what is missing, or said twice, is named', () => {
+    expect(stillNeeds('bom', {})).toBe('Say which column holds how many of the part go into one, and which holds which part it is (its number, name or description).')
+    expect(stillNeeds('bom', { A: 'quantity', B: 'name', C: '' })).toBeNull()
+    expect(stillNeeds('bom', { A: 'quantity', B: 'name', C: 'quantity' })).toBe('Two columns are both "how many of the part go into one". Keep one of them.')
+    expect(stillNeeds('unknown', {})).toBeNull()
+  })
+  it('a table no rule knew is read once the person says what it is and which column is which', async () => {
+    const odd = table('Bezeichnung,Anzahl,Preis', 'Schraube,4,0.10', 'Mutter,2,0.05')
+    expect(see(odd).kind.value).toBe('unknown')
+    const r = await read(odd, 'a.csv', { kind: 'bom', roles: { Bezeichnung: 'name', Anzahl: 'quantity', Preis: 'unit_price' } })
+    // 4 x 0.10 + 2 x 0.05 = 0.50
+    expect([r.kind.value, r.status, r.read.lines.length, r.read.totals]).toEqual(['bom', 'stated', 2, { units: 6, amount: 0.5 }])
+  })
+  it('a file that is none of these is kept, and nothing is read from it', async () => {
+    const r = await read(table('Name,Count', 'Red,4', 'Blue,5'), 'a.csv', { kind: 'unknown', roles: {} })
+    expect([r.kind.value, r.status, r.read.lines.length]).toEqual(['unknown', 'stated', 0])
+  })
+})
+
+describe("a board's list as drawing tools write it", () => {
+  it('marks under "Parts" are marks, never part numbers', () => {
+    const { kind, roles } = see(table('Qty;Value;Device;Package;Parts', '2;100n;C-0402;C0402;C10, C11', '1;10k;R-0402;R0402;R101', '1;Crystal;XT-3225;3225;Y100'))
+    expect([kind.value, roles.Qty, roles.Parts, roles.Value]).toEqual(['bom', 'quantity', 'reference_designators', 'name'])
+  })
+  it('real part numbers under "Part" stay part numbers', () => {
+    const { roles } = see(table('Item,Quantity,Part,Description', '1,2,BRKT-001,Bracket', '2,8,M4X12-SS,Screw', '3,1,608ZZ,Bearing'))
+    expect([roles.Quantity, roles.Part, roles.Description]).toEqual(['quantity', 'part_number', 'description'])
+  })
+  it('"Designation" names the part', () => {
+    expect(see(table('Id;Designator;Footprint;Quantity;Designation', '1;C1,C2;C_0402;2;100nF', '2;R1;R_0402;1;10k', '3;U1;QFN-32;1;RP2040')).roles.Designation).toBe('name')
+  })
+})
