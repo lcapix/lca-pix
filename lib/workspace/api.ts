@@ -268,7 +268,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const f = fileById(ws, b)
       // UI-6: a table whose layout is new shows its reading in words, from the kept file (nothing stored).
       const q1 = f.result.asked.find((x) => x.code === 'confirm_columns')
-      let reading: (ReadingWords & { kind: string | null; roles: Record<string, string>; choices: Array<{ role: string; words: string }> }) | null = null
+      let reading: (ReadingWords & { ledger?: boolean; kind: string | null; roles: Record<string, string>; choices: Array<{ role: string; words: string }> }) | null = null
       if (q1) {
         const buf = await store.getBytes(orgId, f.sha256).catch(() => null)
         if (buf) {
@@ -280,7 +280,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
           const ledger = proposal.kind === 'spend_by_account' && isLedger(table, Object.fromEntries(Object.entries(proposal.roles).map(([h, value]) => [h, { value }])))
           const words = readingInWords(table, proposal.roles, ledger ? 'a general ledger' : readAs[proposal.kind ?? ''] ?? String(proposal.kind ?? 'a table').replace(/_/g, ' '), q1.reason, proposal.kind)
           const roles = log ? BILL_LOG_ROLES : ledger ? LEDGER_ROLES : [...new Set(Object.values(proposal.roles).filter(Boolean))]
-          reading = { ...words, kind: proposal.kind, roles: proposal.roles, choices: roles.map((role) => ({ role, words: roleWords(role, proposal.kind) })) }
+          reading = { ...words, ...(ledger ? { ledger } : {}), kind: proposal.kind, roles: proposal.roles, choices: roles.map((role) => ({ role, words: roleWords(role, proposal.kind) })) }
         }
       }
       return ok({ file: fileRow(f, productNames(ws), ws), result: f.result, answers: f.answers, reading })

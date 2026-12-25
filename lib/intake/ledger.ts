@@ -26,6 +26,8 @@ export interface LedgerCheck {
   by: Array<{ what: string; count: number; out: number; list: LedgerOut[] }>
   /** Rows whose amount is the whole difference (its other side may be missing) or half of it (it may be on the wrong side). */
   hints: Array<{ row: number; account: string; amount: string; half: boolean }>
+  /** The file's own totals of everything, each against its rows (one signed amount: `debits` is the net, `credits` empty). */
+  stated: Array<{ row: number; label: string; debits: string; credits: string; ties: boolean }>
   /** Rows with an amount that does not read as one: left out, never guessed. */
   unread: Array<{ row: number; said: string }>
   /** Rows with an amount and no account: counted in the debits and credits, in no account. */
@@ -52,7 +54,7 @@ const RULES: Array<[string, RegExp, string]> = [
   ['entity_name', new RegExp(`^${ENTITY}${NAME}$`), 'header names the company or agency'],
   ['entity', new RegExp(`^${ENTITY}${CODE}$`), "header names the company or agency's number"],
   ['amount', /^(?:(?:posted|total|net|period|transaction|functional|local|base|gl|ending) )*(?:amount|amt|balance)$|^net$/, 'header names the amount'],
-  ['year', /^(?:(?:fiscal|calendar|accounting|budget) )?(?:year|yr)$|^fy$/, 'header names the year'],
+  ['year', /^(?:(?:fiscal|calendar|accounting|budget) ?)?(?:year|yr)$|^fy$/, 'header names the year'],
   ['date', /^(?:(?:posting|posted|entry|accounting|effective|journal|gl|transaction) )?date$/, 'header names when'],
   ['entry', /^(?:journal )?entry(?: (?:no|number|id|#))?$|^journal(?: (?:id|no|number|#))?$|^je(?: (?:no|number|#))?$|^voucher(?: (?:no|number|#))?$/, 'header names the entry'],
   ['label', /^(?:label|memo|narration|description|line description)$/, 'header names what the line was for'],
@@ -225,8 +227,8 @@ export function readLedger(t: Table, roles: Record<string, { value: string }>, f
   const flags: Read['flags'] = []
   const usd = (m: Money) => dollarText(text(m.abs()))
   if (off) flags.push({ code: 'does_not_balance', text: `Debits are ${usd(debits)} and credits ${usd(credits)}: ${usd(difference)} ${difference.isNegative() ? 'more credits' : 'more debits'}.` })
-  for (const s of stated.filter((x) => GRAND.test(x.label))) {
-    if (signed ? s.d.minus(s.c).minus(difference).toDecimalPlaces(2).isZero() : s.d.minus(debits).toDecimalPlaces(2).isZero() && s.c.minus(credits).toDecimalPlaces(2).isZero()) continue
+  const grand = stated.filter((x) => GRAND.test(x.label)).map((s) => ({ ...s, ties: signed ? s.d.minus(s.c).minus(difference).toDecimalPlaces(2).isZero() : s.d.minus(debits).toDecimalPlaces(2).isZero() && s.c.minus(credits).toDecimalPlaces(2).isZero() }))
+  for (const s of grand.filter((x) => !x.ties)) {
     flags.push({ code: 'total_off', text: signed
       ? `The total on row ${s.row} is ${text(s.d.minus(s.c))}; the rows come to ${text(difference)}.`
       : `The total on row ${s.row} gives debits ${usd(s.d)} and credits ${usd(s.c)}; the rows come to ${usd(debits)} and ${usd(credits)}.` })
@@ -249,14 +251,16 @@ export function readLedger(t: Table, roles: Record<string, { value: string }>, f
   const out: Read & { ledger: LedgerCheck } = {
     lines, totals: { amount: difference.toDecimalPlaces(2).toNumber() }, values: { spend: 'yes' }, questions: [], flags,
     ...(date && !signed ? { notes: [`${t.rows.length} journal items summed by account into ${lines.length} accounts.`] }
-      : several ? { notes: [`${many(rows)} ledger rows summed by account into ${many(lines.length)} accounts.`] } : {}),
-    ledger: { rows, debits: text(debits), credits: text(credits), difference: text(difference), signed, by, hints, unread: unread.slice(0, OUT_KEPT), noAccount: noAccount.slice(0, OUT_KEPT) },
+      : several ? { notes: [`${many(rows)} ledger rows summed by account into ${many(lines.length)} accounts`] } : {}),
+    ledger: { rows, debits: text(debits), credits: text(credits), difference: text(difference), signed, by, hints,
+      stated: grand.map((s) => ({ row: s.row, label: s.label, debits: text(signed ? s.d.minus(s.c) : s.d), credits: signed ? '' : text(s.c), ties: s.ties })),
+      unread: unread.slice(0, OUT_KEPT), noAccount: noAccount.slice(0, OUT_KEPT) },
   }
   simulatedTag(t, out)
   if (year && out.values.year == null) {
     out.values.year = Number(year)
     for (const l of lines) Object.assign(l.fields, { period_start: `${year}-01-01`, period_end: `${year}-12-31` })
-    if (/fiscal|budget|^fy$/.test(words(yearCol!))) out.notes = [...(out.notes ?? []), `The file gives a fiscal year, ${year}, and no dates, so its rows are put in ${year}.`]
+    if (/fiscal|budget|^fy$/.test(words(yearCol!))) out.notes = [...(out.notes ?? []), `The file gives a fiscal year, ${year}, and no dates, so its rows are put in ${year}`]
   }
   out.values.accounts = lines.length
   return out

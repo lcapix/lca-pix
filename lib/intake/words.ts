@@ -135,7 +135,8 @@ export function readingInWords(t: Table, roles: Record<string, string>, kindWord
     }
     if (produced && role === 'unit') return { column: h, as: roleWords(role, kind), row1: made!.cell }
     const unit = role === 'quantity' ? headerUnit(h) : null
-    return { column: h, as: unit ? `${roleWords(role, kind)}, in ${unit}` : roleWords(role, kind), row1: cell }
+    // T9: a number a database wrote with a long tail of zeros ("2022.000000000") is shown without it.
+    return { column: h, as: unit ? `${roleWords(role, kind)}, in ${unit}` : roleWords(role, kind), row1: /^-?\d+\.\d*0{6,}$/.test(cell) ? cell.replace(/\.?0+$/, '') : cell }
   })
   const unused = t.headers.filter((h) => !roles[h])
   const col = (role: string) => Object.keys(roles).find((h) => roles[h] === role)

@@ -15,9 +15,23 @@ function Outs({ what, list }: { what: string; list: LedgerOut[] }) {
   const named = (o: LedgerOut) => [o.code, o.name].filter(Boolean).join(' ') || `none named (first on row ${count(o.row)})`
   return (
     <Table
-      head={[`${what[0].toUpperCase()}${what.slice(1)}`, 'Rows', 'Debits', 'Credits', 'Out by']}
-      rows={list.map((o) => [named(o), count(o.rows), dollarText(o.debits), dollarText(o.credits), away(o.difference)])}
+      head={[`${what[0].toUpperCase()}${what.slice(1)}`, 'Out by', 'Debits', 'Credits', 'Rows']}
+      rows={list.map((o) => [named(o), away(o.difference), dollarText(o.debits), dollarText(o.credits), count(o.rows)])}
     />
+  )
+}
+
+const FIRST_ACCOUNTS = 25
+/** The accounts, each with its amount (debit less credit): the first few, and every other one under a fold. */
+export function LedgerAccounts({ lines }: { lines: Array<{ fields: Record<string, string | number> }> }) {
+  const name = (f: Record<string, string | number>) => (f.account === f.name ? String(f.name) : `${f.account} ${f.name}`)
+  const table = (part: typeof lines) => <Table head={['Account', 'Debit less credit', 'Rows']} rows={part.map(({ fields: f }) => [name(f), dollarText(Number(f.amount).toFixed(2)), count(Number(f.rows ?? 1))])} />
+  return (
+    <section data-testid="ledger-accounts">
+      <p style={{ fontSize: 13, margin: '10px 0 4px', fontWeight: 600 }}>{count(lines.length)} accounts</p>
+      {table(lines.slice(0, FIRST_ACCOUNTS))}
+      {lines.length > FIRST_ACCOUNTS && <Why label={`The other ${count(lines.length - FIRST_ACCOUNTS)}`}>{table(lines.slice(FIRST_ACCOUNTS))}</Why>}
+    </section>
   )
 }
 
@@ -28,7 +42,7 @@ export function LedgerCheck({ check }: { check: Check }) {
   return (
     <section data-testid="ledger-check" style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}>
       <h3 style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 600 }}>{balances ? 'Debits equal credits' : `It does not balance: ${away(check.difference)}`}</h3>
-      <Table head={['Rows', 'Debits', 'Credits', 'Out by']} rows={[[count(check.rows), dollarText(check.debits), dollarText(check.credits), balances ? '$0.00' : away(check.difference)]]} />
+      <Table head={['Debits', 'Credits', 'Rows']} rows={[[dollarText(check.debits), dollarText(check.credits), count(check.rows)]]} />
       {check.hints.map((h) => (
         <p key={h.row} style={{ fontSize: 13, margin: '6px 0' }}>
           Row {count(h.row)}, {h.account}, {dollarText(h.amount)}: {h.half ? 'half of what it is out by, so it may be on the wrong side.' : 'exactly what it is out by, so its other side may be missing.'}

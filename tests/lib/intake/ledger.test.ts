@@ -63,7 +63,7 @@ describe('a ledger of signed amounts', () => {
       { what: 'business unit', count: 2, out: 1, list: [{ code: '100', name: '', rows: 4, debits: '580.35', credits: '575.10', difference: '5.25', row: 2 }] },
     ])
     expect(r.read.flags).toEqual([{ code: 'does_not_balance', text: 'Debits are $620.35 and credits $615.10: $5.25 more debits.' }])
-    expect(r.read.notes).toEqual(['6 ledger rows summed by account into 3 accounts.', 'The file gives a fiscal year, 2024, and no dates, so its rows are put in 2024.'])
+    expect(r.read.notes).toEqual(['6 ledger rows summed by account into 3 accounts', 'The file gives a fiscal year, 2024, and no dates, so its rows are put in 2024'])
   })
   it('says so when the whole balances and a fund does not', async () => {
     const { r } = await csv(SIGNED.replace('80.25000', '75.00000').replace('30,Water,5000,Gravel,40.0', '31,Sewer,5000,Gravel,40.0'))
