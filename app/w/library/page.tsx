@@ -135,7 +135,7 @@ export default function LibraryPage() {
             <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '4px 0 8px' }}>Up to three matches each, read from the item&apos;s spec sheet or its name, never its price. Nothing is counted until you use one. Results are a screening LCA, not a verified one.</p>
             {(() => {
               const open = suggestions.filter((s: any) => s.dataset && s.status === 'held').map((s: any) => s.itemId)
-              return open.length > 1 ? <div style={{ marginBottom: 8 }}><Button onClick={() => useAll(open)}>Use the first match for all {open.length} items whose material is stated</Button></div> : null
+              return open.length > 1 ? <div className="ds-btn-long" style={{ marginBottom: 8 }}><Button onClick={() => useAll(open)}>Use the first match for all {open.length} items whose material is stated</Button></div> : null
             })()}
             <Table
               head={['Item', 'Used by', 'Read from', 'Match', 'kg CO2e per unit', 'Why it is offered', '']}

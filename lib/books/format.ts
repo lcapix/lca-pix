@@ -63,6 +63,14 @@ export function booksTonnes(kgText: string | null | undefined, places = 1): stri
   return booksNumber(`${m[1]}${int.slice(0, -3)}.${int.slice(-3)}${m[3] ?? ''}`, places)
 }
 
+/**
+ * A year's tonnes for a tile, or null when no line was counted: a year with nothing counted is not a year of zero.
+ * A zero that lines add up to stays a zero.
+ */
+export function tonnesCounted(kgText: string | null | undefined, lines: number): string | null {
+  return lines === 0 && (!kgText || isZeroText(kgText)) ? null : booksTonnes(kgText)
+}
+
 /** The exact sum of decimal texts at `places` ("25.00" x 12 -> "300.00"). Blank and null count as zero. */
 export function sumText(texts: Array<string | null | undefined>, places = 2): string {
   let total = ZERO

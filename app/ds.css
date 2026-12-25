@@ -214,6 +214,8 @@
   background: #fff; color: var(--ds-text); border: 1px solid var(--ds-line-strong);
   text-decoration: none;
 }
+/* A sentence on a button wraps where the screen is narrower than it (Library's one yes for many items). */
+.ds-btn-long .ds-btn { height: auto; min-height: 40px; padding: 8px 14px; white-space: normal; text-align: left; }
 .ds-btn:hover { background: var(--ds-row-hover); }
 .ds-btn--primary { background: var(--ds-green); border-color: var(--ds-green); color: #fff; font-weight: 600; padding: 0 16px; }
 .ds-btn--primary:hover { background: var(--ds-green-hover); border-color: var(--ds-green-hover); }
@@ -352,6 +354,12 @@
   font: inherit; font-size: 15px; font-weight: 500; color: var(--ds-text-2); border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 0;
 }
 .ds-tabs [role='tab'][aria-selected='true'] { color: var(--ds-text); font-weight: 600; border-bottom-color: var(--ds-green); }
+/* On a phone the row scrolls sideways: the last tab is reached, never cut off by the shell. */
+@media (max-width: 767px) {
+  .ds-tabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .ds-tabs [role='tablist'] { flex: none; }
+  .ds-tabs [role='tab'] { flex: none; white-space: nowrap; }
+}
 
 /* ── Dialog ─────────────────────────────────────────────────────────────── */
 .ds-scrim { position: fixed; inset: 0; background: rgba(20, 28, 24, 0.32); display: flex; align-items: center; justify-content: center; z-index: 80; padding: 16px; }
