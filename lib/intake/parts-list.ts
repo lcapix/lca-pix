@@ -16,6 +16,17 @@ const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} a
 /** The roles a line needs one of, to say which part it is. */
 export const NAMING = ['part_number', 'name', 'description', 'manufacturer_part_number', 'supplier_part_number', 'reference_designators']
 
+/** What a cell says, or '' when it says nothing: it is blank, holds only marks ("-", "~"), or a word for "not filled in". */
+export function told(v: unknown): string {
+  const s = String(v ?? '').trim()
+  return /[\p{L}\p{N}]/u.test(s) && !/^(n\/?a|none|nil|null|nan|undefined|tbd|tba|tbc|unknown|unspecified|generic|various|any)\.?$/i.test(s) ? s : ''
+}
+/** What to call a line's part, from what its own row says: its description or name, else its part number, else its marks on
+ *  the drawing, else its maker's or seller's number. '' when the row says nothing: then a person is asked, never a name made up. */
+export const partName = (f: Record<string, unknown>): string => told(f.description) || told(f.name) || partMarks(f)
+export const partMarks = (f: Record<string, unknown>): string =>
+  told(f.part_number) || told(f.reference_designators) || told(f.manufacturer_part_number) || told(f.supplier_part_number)
+
 /** A column that only numbers its lines: 1, 2, 3 and on down the rows. Never a part number, and never a quantity. */
 export function numbersItsLines(t: Table, header: string): boolean {
   const ns = t.rows.map((r) => r.cells[header]).filter((v) => v !== '').map(toNumber)

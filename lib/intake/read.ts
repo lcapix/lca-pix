@@ -7,6 +7,7 @@
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
+import { partName, told } from './parts-list'
 
 export interface Line {
   /** Where the line is: "parts_list.csv row 5", "ASSESS!P22871", "InvoiceLine 2". */
@@ -92,6 +93,10 @@ export function packSize(...texts: string[]): number | null {
   return m ? Number(m[1]) : null
 }
 
+/** The question about a row that does not say what its part is, and the answer that leaves the row out. */
+export const PART_NAME = 'part_name:'
+export const NOT_A_PART = 'not a part'
+
 /** A parts list: one line per part, optionally grouped into assemblies with a multiplier. */
 export function readPartsList(t: Table, roles: Roles, file: string, order = false): Read {
   const out = empty()
@@ -100,7 +105,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   // T3, a parts list only (an order is read as it was): the unit each quantity is in, and the line total, which gives the
   // price of one when no column does.
   const unitCol = order ? undefined : column(roles, 'unit'), ext = order ? undefined : column(roles, 'extended_price')
-  const zero: string[] = [], totals: number[] = [], worked: string[] = [], untied: string[] = []
+  const zero: string[] = [], totals: number[] = [], worked: string[] = [], untied: string[] = [], uncounted: string[] = [], below: string[] = [], credit: string[] = []
   const texts = ['name', 'description', 'url'].map((r) => column(roles, r)).filter(Boolean) as string[]
   // No quantity column but a reference-designator one (C2.10, JLCPCB's layout, held-out batch 6): one part for each
   // designator in the cell. A quantity column, when there is one, is always the count.
@@ -116,16 +121,22 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   let current: string | undefined
   let lastSection: string | undefined
   const lengths: string[] = []
+  const nameless: Array<{ line: Line; row: number; others: string[] }> = []
   for (const r of t.rows) {
     if (r.section !== lastSection) { lastSection = r.section; current = r.section }
     const counted = d ? designators(r.cells[d]).length : 0
-    const qty = q ? toNumber(r.cells[q]) : counted > 0 ? counted : null
+    let qty = q ? toNumber(r.cells[q]) : counted > 0 ? counted : null
+    const cell = q ? (r.cells[q] ?? '').trim() : ''
+    // "2x" or "4 pcs" is a number of parts with its word beside it.
+    if (qty === null && !order) qty = toNumber(/^(\d+(?:\.\d+)?) ?(x|pcs?|pieces?|ea|each|off)\.?$/i.exec(cell)?.[1] ?? '')
     if (qty === null) {
       const head = (r.cells[first] ?? '').trim()
       const rest = t.headers.slice(1).map((h) => (r.cells[h] ?? '').trim()).filter(Boolean)
       if (/^[A-Z][A-Z0-9 &/-]{2,}$/.test(head) && /[A-Z]{3}/.test(head) && rest.every((v) => toNumber(v) !== null)) current = head
+      else if (!order && q && cell !== q && (cell || (part && told(r.cells[part])))) uncounted.push(`row ${r.row}${cell ? ` ("${cell}")` : ''}`)
       continue
     }
+    if (!order && qty < 0) { below.push(`row ${r.row}`); continue }
     // The list's own total row ("Total", 167) is not a part.
     if (!order && t.headers.some((h) => /^(grand |sub-? ?)?totals?:?$/i.test((r.cells[h] ?? '').trim()))) { totals.push(r.row); continue }
     if (d) byDesignator++
@@ -142,6 +153,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     if (lineTotal !== null && price !== null && Math.abs(qty * price - lineTotal) >= 0.011 && Math.abs(qty * mult * price - lineTotal) >= 0.011) untied.push(`row ${r.row}`)
     if (lineTotal !== null && !p && !m && qty > 0) { price = Number((lineTotal / qty).toPrecision(12)); worked.push(ref) }
     if (!order && qty === 0) zero.push(`row ${r.row}`)
+    if (!order && price !== null && price < 0) { credit.push(`row ${r.row}`); price = null }
     const line: Line = { ref, fields: { quantity: qty, multiplier: mult, purchase_units: qty * mult } }
     if (lengthUnit) { line.fields.quantity_unit = lengthUnit.toLowerCase(); lengths.push(`${ref} (${qty} ${lengthUnit.toLowerCase()})`) }
     const measured = said !== '' && !isPiece(said) && !/^(no|nos|pce|pces|x|-)\.?$/i.test(said)
@@ -152,6 +164,15 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     else if (current) { line.fields.group = current; groups.add(current) }
     if (price !== null) { line.fields.unit_price = price; amount += qty * mult * price }
     for (const c of texts) line.fields[roles[c].value] = r.cells[c]
+    if (!order && !partName(line.fields)) {
+      // No name, description or number in this row: its marks on the drawing, or its maker's or seller's number, say which
+      // part it is. With none of them either, the person is asked.
+      for (const role of ['reference_designators', 'manufacturer_part_number', 'supplier_part_number']) {
+        const c = column(roles, role)
+        if (c && told(r.cells[c])) line.fields[role] = r.cells[c]
+      }
+      if (!partName(line.fields)) nameless.push({ line, row: r.row, others: t.headers.filter((h) => told(r.cells[h]) && h !== q && h !== m && h !== p && h !== ext).map((h) => `${h}: ${r.cells[h]}`) })
+    }
     if (!lengthUnit && !measured) units += qty * mult
     out.lines.push(line)
     const size = packSize(...texts.map((c) => r.cells[c]))
@@ -169,8 +190,23 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   if (worked.length) (out.notes ??= []).push(`no column gives the price of one: worked out as "${ext}" over the quantity on ${worked.length} line${worked.length > 1 ? 's' : ''}`)
   if (totals.length) (out.notes ??= []).push(`left out, a total and not a part: row${totals.length > 1 ? 's' : ''} ${totals.join(', ')}`)
   if (zero.length) out.flags.push({ code: 'zero_quantity', text: `a quantity of 0, so nothing is counted, on ${zero.join(', ')}` })
+  if (below.length) out.flags.push({ code: 'below_zero', text: `a quantity below 0, so the line is left out, on ${below.join(', ')}` })
+  if (uncounted.length) out.flags.push({ code: 'no_quantity', text: `no number of parts, so the line is left out, on ${uncounted.join(', ')}` })
+  if (credit.length) out.flags.push({ code: 'price_below_zero', text: `a price below 0, so the price is not known, on ${credit.join(', ')}` })
   if (untied.length) out.flags.push({ code: 'totals_do_not_tie', text: `quantity x unit price is not the line total on ${untied.join(', ')}` })
   if (g || groups.size) out.values.groups = groups.size
+  for (const { line, row, others } of nameless) {
+    const qty = Number(line.fields.purchase_units), rest = units - qty
+    // A quantity that is all the other rows' added up is a total with no word beside it.
+    const total = out.lines.length > 2 && Math.abs(rest - qty) < 1e-6
+    out.questions.push({
+      code: `${PART_NAME}${row}`,
+      text: `Row ${row} has a quantity of ${line.fields.quantity} and does not say what the part is. What is it called?`,
+      covers: [line.ref],
+      proposed: total ? NOT_A_PART : '',
+      reason: `${total ? 'Its quantity is the other rows added up, as a total would be. ' : ''}${others.length ? `The rest of the row says ${others.join('; ')}.` : 'The rest of the row is empty.'} Type "${NOT_A_PART}" to leave the row out.`,
+    })
+  }
   if (packs.length) {
     const sizes = [...new Set(packs.map((x) => x.size))].sort((a, b) => a - b)
     out.questions.push({

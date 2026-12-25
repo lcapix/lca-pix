@@ -28,8 +28,9 @@ import { pactFootprints, readPact } from '@/lib/connectors/pact'
 import { isOdooFormat, isOdooJournal, proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
 import {
   readBillLog, readItems, readOdooBoms, readOperations, readOrder, readOrders, readAssets, readPartsList, readPayroll, readProduction, readPurchases, readRecommendations, readSpend, readTimeLogs, readWorkCentres,
-  type Flag, type Line, type Question, type Read,
+  NOT_A_PART, PART_NAME, type Flag, type Line, type Question, type Read,
 } from './read'
+import { told } from './parts-list'
 
 export type { Kind, Proposal, Question, Flag, Line, Read }
 
@@ -403,6 +404,22 @@ function applyGiven(read: Read, given: Array<{ question: Question; answer: strin
       read.notes = [...(read.notes ?? []), `Row ${row}${what ? `, ${what},` : ''} ${free ? 'was free, as the person said' : `cost ${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}, as the person gave it`} (the file left its amount blank): the lines now come to ${read.totals.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`]
       continue
     }
+    if (question.code.startsWith(PART_NAME)) {
+      // A parts list's row that did not say what its part is: the name the person gave, or the row left out.
+      const at = read.lines.findIndex((l) => l.ref === question.covers[0]), line = read.lines[at], row = /row (\d+)$/.exec(question.covers[0] ?? '')?.[1] ?? '?'
+      if (!line) continue
+      if (said.toLowerCase().replace(/\.$/, '') === NOT_A_PART) {
+        read.lines.splice(at, 1)
+        const n = Number(line.fields.purchase_units)
+        if (!line.fields.quantity_unit) read.totals.units = Math.round((read.totals.units - n) * 1e6) / 1e6
+        if (line.fields.unit_price !== undefined) read.totals.amount = Math.round((read.totals.amount - n * Number(line.fields.unit_price)) * 100) / 100
+        read.notes = [...(read.notes ?? []), `Row ${row} is left out: not a part, as the person said`]
+      } else {
+        line.fields.name = said
+        read.notes = [...(read.notes ?? []), `Row ${row} is ${said}, as the person said (the row does not say)`]
+      }
+      continue
+    }
     if (question.code.startsWith('missing_months:')) {
       const when = /covers (.+?):/.exec(question.text)?.[1] ?? question.code.split(':').slice(2).join(':')
       read.notes = [...(read.notes ?? []), `No bill in the file for ${when}; asked, and the person said: "${said}". Nothing is counted for ${when} until a bill for it is added.`]
@@ -642,7 +659,11 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
   const asked: Question[] = []
   const remembered: Array<{ question: Question; answer: string }> = []
   for (const q of read.questions) {
-    const answer = staleConfirm && q.code === 'confirm_columns' ? undefined : ctx.memory.get(ctx.company, layout, q.code)
+    // A row's part is that file's own: the next file of the layout has another part on that row, and is asked again.
+    const own = q.code.startsWith(PART_NAME)
+    if (own) q.code = `${q.code}:${sha256.slice(0, 12)}`
+    const kept = staleConfirm && q.code === 'confirm_columns' ? undefined : ctx.memory.get(ctx.company, layout, q.code)
+    const answer = own && !told(kept) ? undefined : kept
     if (answer !== undefined) remembered.push({ question: q, answer })
     else asked.push(q)
   }

@@ -166,3 +166,41 @@ describe("a board's list as drawing tools write it", () => {
     expect(see(table('Id;Designator;Footprint;Quantity;Designation', '1;C1,C2;C_0402;2;100nF', '2;R1;R_0402;1;10k', '3;U1;QFN-32;1;RP2040')).roles.Designation).toBe('name')
   })
 })
+
+describe('a list whose cells are not all filled in still makes its product', () => {
+  const made = async (...rows: string[]) => {
+    const r = await read(table(...rows))
+    const m = partsListModel(r, { pack: 'pieces' }, { id: 'board', name: 'Board' })
+    return { r, m, out: evaluate(m, 'board', { asOf: '2026-12-25' }), names: Object.values(m.items).filter((i) => i.category === 'part').map((i) => i.name) }
+  }
+  it('a part with no description goes by its number, then its marks, then its maker\'s number', async () => {
+    const { names, out, r } = await made('Qty,Value,Part No,Designators,Mfr Part No,Description,Unit Price',
+      '2,,,"C1, C2",GRM155,,0.10', '4,,BR-7,D1,1N4148,,0.05', '1,,-,,LM317T,~,0.60', '3,10k,n/a,,,Resistor,0.02')
+    expect(names).toEqual(['C1, C2', 'BR-7', 'LM317T', 'Resistor'])
+    // By hand: 2 x 0.10 + 4 x 0.05 + 1 x 0.60 + 3 x 0.02 = 1.06
+    expect([out.cost, r.asked]).toEqual(['1.06', []])
+  })
+  it('"generic" or "n/a" as a part number does not make two parts one', async () => {
+    const { names, out } = await made('Part No,Description,Qty,Unit Price', 'generic,Resistor,2,0.10', 'generic,Fuse,1,0.50', 'N/A,Lead,1,0.30', 'X-1,Case,1,1.00')
+    expect([names, out.cost]).toEqual([['Resistor', 'Fuse', 'Lead', 'Case'], '2'])
+  })
+  it('numbers that differ only in capitals are one part, and one that is the product\'s own name is still a part', async () => {
+    const { m, out } = await made('Part No,Description,Qty,Unit Price', 'ab-1,Bolt,4,0.10', 'AB-1,Bolt,2,0.10', 'board,Bare board,1,0.40')
+    expect([Object.keys(m.items), out.cost]).toEqual([['ab-1', 'a.csv row 4', 'board'], '1'])
+  })
+  it('two groups whose names have no letters in common use stay two', async () => {
+    const { m, out } = await made('Part No,Description,Qty,Group,Unit Price', 'A-1,Bolt,4,部品,0.10', 'A-2,Nut,2,電気,0.05', 'A-3,Pin,1,電気,0.05')
+    // 4 x 0.10 + 2 x 0.05 + 1 x 0.05
+    expect([Object.values(m.items).filter((i) => i.category === 'made').map((i) => i.name), out.cost]).toEqual([['部品 assembly', '電気 assembly', 'Board'], '0.55'])
+  })
+  it('a line that cannot be counted is left out and named, and a number with its word is read', async () => {
+    const { r, out } = await made('Part No,Description,Qty,Unit Price', ...Array.from({ length: 17 }, (_, i) => `P-${i + 1},Pin,1,0.01`), 'B-1,Bolt,2x,0.10', 'B-2,Glue,AR,3.00', 'B-3,Return,-1,0.10', 'B-4,Credit,1,-0.50', 'B-5,Tape,,0.20', 'B-6,Cap,1,0.01')
+    expect(r.read.flags.map((f) => f.text)).toEqual([
+      'a quantity below 0, so the line is left out, on row 21',
+      'no number of parts, so the line is left out, on row 20 ("AR"), row 23',
+      'a price below 0, so the price is not known, on row 22',
+    ])
+    // 17 x 0.01 + 2 x 0.10 + 0.01, the credit's line kept with no price
+    expect([r.read.lines.length, out.cost]).toEqual([20, '0.38'])
+  })
+})
