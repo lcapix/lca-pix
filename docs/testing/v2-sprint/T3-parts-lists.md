@@ -91,3 +91,26 @@ metre. A weight a metre needs a new column on the parts table, which is Shreya's
 | sha256 | `81cc8beacce39ef21e8d998dd29a6587b3e75ebce7c101b0cf21e9b92a0a8fd2` |
 
 Only the repository's file names and its licence were read. The file itself was not opened before this was committed.
+
+### Its hand answers, written after the code was committed at `a6ae7bd3` and before the drop
+
+Counted by a script that shares no code with the app: 23 lines, 37 parts. The quantity column is `Qty`, the value column
+names the part, `Parts` holds the marks on the board. There is no price, no unit and no weight. Two lines have the same
+value, `2u2`, in two different packages: they are two parts.
+
+As dropped, cost, carbon and kilograms after use must be not known.
+
+The what-ifs typed for the test: line n of the list costs $0.01 x n, carries 0.001 x n kg CO2e and weighs 0.1 g x n. None
+is a fact about the Trezor.
+
+| Check | Cost | kg CO2e |
+|---|---|---|
+| The product | $3.54 | 0.354 |
+| Scenario: a cheaper main chip, $0.05 | $3.39 | 0.354 |
+| Scenario: three `1u`, not five | $3.42 | 0.342 |
+| Scenario: no `SWD` connector | $3.33 | 0.333 |
+| Parameter: `100n` is `7+spare`, spare 1 | $3.55 | 0.355 |
+| The same, spare 2 | $3.56 | 0.356 |
+
+After use, 60% recycled and 40% landfill at EPA's figures for mixed metals: 0.0354 kg in all, 0.02124 and 0.01416 kg,
+0.005697 kg CO2e to treat it.
