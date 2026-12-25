@@ -25,6 +25,7 @@
 // year's statements then include the old months, and forecasting and the
 // allocation pools leave the opening entry out.
 
+import { OPENING_ROWS } from './opening-limits'
 import { z } from 'zod'
 import { money, sum, toDb, type Money } from '@/lib/exact-money'
 import { BooksError, fiscalYearOf, listPeriods, openFiscalYear, postEntry, trialBalance, type Conn, type LineInput } from './books'
@@ -92,10 +93,10 @@ export const OpeningBody = z
           .strict(),
       )
       .min(1)
-      .max(2000),
-    open_bills: z.array(OpenBill).max(5000).optional(),
-    open_invoices: z.array(OpenInvoice).max(5000).optional(),
-    assets: z.array(OpeningAssetBody).max(2000).optional(),
+      .max(OPENING_ROWS.accounts),
+    open_bills: z.array(OpenBill).max(OPENING_ROWS.bills).optional(),
+    open_invoices: z.array(OpenInvoice).max(OPENING_ROWS.invoices).optional(),
+    assets: z.array(OpeningAssetBody).max(OPENING_ROWS.assets).optional(),
     stock: z
       .array(
         z
@@ -184,7 +185,7 @@ async function prepare(conn: Conn, orgId: number, b: OpeningInput): Promise<Plan
   const [settings] = await rowsOf(conn, `SELECT currency, payable_account_id, receivable_account_id FROM org_settings WHERE org_id = ?`, [orgId])
   const currency = String(settings?.currency ?? 'USD')
 
-  if (!isMonthEnd(b.as_of)) throw new BooksError(`as_of: the old books' last day, a month end (${b.as_of} is not).`)
+  if (!isMonthEnd(b.as_of)) throw new BooksError(`Choose the last day of the old books, a month end (${b.as_of} is not).`)
   const [existing] = await rowsOf(conn, `SELECT as_of::text AS as_of FROM opening_balances WHERE org_id = ?`, [orgId])
   checks.push({
     check: 'one_opening',

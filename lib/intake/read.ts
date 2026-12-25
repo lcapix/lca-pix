@@ -8,6 +8,7 @@ import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
+import type { LedgerCheck } from './ledger'
 
 export interface Line {
   /** Where the line is: "parts_list.csv row 5", "ASSESS!P22871", "InvoiceLine 2". */
@@ -61,6 +62,8 @@ export interface Read {
    * (which a request may not load) so the check across a workbook's tabs (lib/intake/across.ts) runs without them.
    */
   products?: Record<string, string>
+  /** T9: a ledger's debits against its credits, whole and by fund, company and entry (lib/intake/ledger.ts). */
+  ledger?: LedgerCheck
 }
 
 /**
@@ -802,7 +805,7 @@ export function readRecommendations(t: Table, roles: Roles, file: string): Read 
 
 
 /** R5a (D1): a file whose own first words say it is simulated is read as simulated, never as a record. */
-const simulatedTag = (t: Table, out: Read) => {
+export const simulatedTag = (t: Table, out: Read) => {
   if (t.preamble?.some((x) => /^SIMULATED\b/.test(x))) out.values.simulated = 'yes'
   // A file whose title names its year ("fiscal year 2023", "FY 2023") and whose rows give no dates: each line is that year.
   const year = t.preamble?.map((x) => /\b(?:fiscal year|FY|year)\s*(\d{4})\b/i.exec(x)?.[1]).find(Boolean)

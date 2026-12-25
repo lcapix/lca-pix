@@ -17,7 +17,7 @@ import { coverage } from '@/lib/books/coverage'
 import { cashFlow } from '@/lib/ledger/cash-flow'
 import { ageing } from '@/lib/ledger/ageing'
 import { listSetAside, maybeLate, setAside, takeBack } from '@/lib/ledger/accruals'
-import { closeYear, reopenYear } from '@/lib/ledger/year-close'
+import { closeYear, previewYearClose, reopenYear } from '@/lib/ledger/year-close'
 
 type Conn = Awaited<ReturnType<typeof connect>>
 let conn: Conn
@@ -217,6 +217,21 @@ describe('February and the year', () => {
     await bill('Valley Power', 'E-0125', '2025-02-06', '2025-03-08', '5200', '2317.45')
     const [p] = await inBooks((c) => profitAndLoss(c, orgId, '2025-02-01', '2025-02-28'))
     expect([p.total_expense, p.net_income]).toEqual(['77.45', '-77.45'])
+  })
+  it.each([1, 7])('a year asks for the years before it first, never for itself (years starting in month %i)', async (month) => {
+    const { org } = await newOrg(`t9-year-${month}`)
+    await inBooks(async (c) => {
+      await c.query(`UPDATE org_settings SET fiscal_year_start_month = ? WHERE org_id = ?`, [month, org])
+      await seedChart(c, org)
+      await seedSite(c, org)
+      for (const y of [2024, 2025]) await openFiscalYear(c, org, y)
+      const [cash] = await rows(c, `SELECT account_id FROM gl_accounts WHERE org_id = ? AND account_number = '1000'`, [org])
+      const [sales] = await rows(c, `SELECT account_id FROM gl_accounts WHERE org_id = ? AND account_number = '4000'`, [org])
+      const last = month === 1 ? '2024-12-31' : '2025-06-30', next = month === 1 ? '2025-01-01' : '2025-07-01'
+      for (const d of [last, next]) await postEntry(c, org, { postingDate: d, memo: 'Sale', lines: [{ accountId: Number(cash.account_id), debit: '5.00', credit: '0' }, { accountId: Number(sales.account_id), debit: '0', credit: '5.00' }] })
+    }, org)
+    const first = async (y: number) => (await inBooks((c) => previewYearClose(c, org, y), org)).blockers.filter((b) => / first\.$/.test(b))
+    expect([await first(2024), await first(2025)]).toEqual([[], ['Close 2024 first.']])
   })
   it('closed, reopened and closed again: the same balances', async () => {
     const closeAll = () => inBooks((c) => c.query(`UPDATE fiscal_periods SET is_closed = true WHERE org_id = ? AND ends_on <= '2025-12-31' AND NOT is_closed`, [orgId]))

@@ -11,6 +11,7 @@ import { HeldReadingError } from '@/lib/intake/map'
 import { productTree } from './canvas'
 import { hotspots, howSure, primaryShare } from './insight'
 import { NO_KIND, readingInWords, roleWords, stillNeeds, TABLE_KINDS, type ReadingWords } from '@/lib/intake/words'
+import { isLedger, LEDGER_ROLES } from '@/lib/intake/ledger'
 import { proposeRoles, type Kind } from '@/lib/intake/rules'
 import { profile, toTable } from '@/lib/intake/table'
 import { addFile, answerFile, fileById, fileStage, fileState, fileUsers, lineCount, WorkspaceError } from './files'
@@ -268,7 +269,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const f = fileById(ws, b)
       // UI-6: a table whose layout is new shows its reading in words, from the kept file (nothing stored).
       const q1 = f.result.asked.find((x) => x.code === 'confirm_columns')
-      type AsKind = ReadingWords & { kind: string | null; roles: Record<string, string>; choices: Array<{ role: string; words: string }> }
+      type AsKind = ReadingWords & { ledger?: boolean; kind: string | null; roles: Record<string, string>; choices: Array<{ role: string; words: string }> }
       // T3: `kinds`, beside the reading and no part of it, is how the file would read as each kind of table a person can
       // say it is, so picking another shows its columns at once; `cells` is the first row, so a column not used can
       // still be told by what it holds.
@@ -279,13 +280,18 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
           const proposal = JSON.parse(q1.proposed) as { kind: string | null; roles: Record<string, string> }
           const t = toTable(buf, f.name), profiles = profile(t)
           const says = (kind: string | null) => TABLE_KINDS.find((k) => k.kind === kind)?.says ?? (kind === 'recommendations' ? 'recommended cuts' : kind === 'activity_log' ? 'a refrigerant, freight or travel log' : String(kind ?? 'a table').replace(/_/g, ' '))
-          const asKind = (kind: string | null, roles: Record<string, string>, reason: string): AsKind => ({
-            ...readingInWords(t, roles, says(kind), reason, kind), kind, roles,
-            choices: [...new Set([...(TABLE_KINDS.find((k) => k.kind === kind)?.roles ?? []), ...Object.values(roles).filter(Boolean)])].map((role) => ({ role, words: roleWords(role, kind) })),
-          })
+          const asKind = (kind: string | null, roles: Record<string, string>, reason: string): AsKind => {
+            // T9: a ledger offers every column a ledger can have, so a fund or an account read wrongly can be named.
+            const ledger = kind === 'spend_by_account' && isLedger(t, Object.fromEntries(Object.entries(roles).map(([h, value]) => [h, { value }])))
+            const can = ledger ? LEDGER_ROLES : TABLE_KINDS.find((k) => k.kind === kind)?.roles ?? []
+            return {
+              ...readingInWords(t, roles, ledger ? 'a general ledger' : says(kind), reason, kind), ...(ledger ? { ledger } : {}), kind, roles,
+              choices: [...new Set([...can, ...Object.values(roles).filter(Boolean)])].map((role) => ({ role, words: roleWords(role, kind) })),
+            }
+          }
           const own = asKind(proposal.kind, proposal.kind ? proposal.roles : {}, q1.reason)
           const others = TABLE_KINDS.filter((k) => k.kind !== proposal.kind).map((k) => {
-            const roles = Object.fromEntries(Object.entries(proposeRoles(t, profiles, k.kind as Kind)).filter(([, p]) => k.roles.includes(p.value)).map(([h, p]) => [h, p.value]))
+            const roles = Object.fromEntries(Object.entries(proposeRoles(t, profiles, k.kind as Kind)).filter(([, p]) => k.roles.includes(p.value) || (k.kind === 'spend_by_account' && LEDGER_ROLES.includes(p.value))).map(([h, p]) => [h, p.value]))
             return { ...asKind(k.kind, roles, 'you said so'), words: k.pick ?? k.says }
           })
           const named = TABLE_KINDS.find((k) => k.kind === proposal.kind)

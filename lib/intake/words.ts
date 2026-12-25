@@ -98,6 +98,7 @@ const ROLE_WORDS: Record<string, string> = {
   description: 'the description', group: 'the assembly the line belongs to',
   // R5a: spend files (accounts, payroll by department, a fixed-asset list), read only.
   account: 'the account', account_name: "the account's name", type: 'what kind of account', debit: 'the debit', credit: 'the credit',
+  fund: 'the fund', fund_name: "the fund's name", entity: 'the company or agency', entity_name: "the company or agency's name",
   date: 'the date', entry: 'the journal entry', label: 'what the line was for', department: 'the department', employees: 'how many people',
   hours: 'the hours', wages: 'the gross wages', benefits: "the employer's costs on wages (benefits, payroll taxes)", placed: 'when it was placed in service',
   basis: 'its basis for depreciation', recovery: 'its recovery period', method: 'the depreciation method', convention: 'the convention',
@@ -115,7 +116,7 @@ const KIND_WORDS: Record<string, Record<string, string>> = {
   // A parts list's quantity is how many of the part the product takes; an order's is how many were bought.
   bom: { quantity: 'how many of the part go into one', unit: "the unit that quantity is in", product: 'the product the part goes into', operation: 'the operation the part is used at', name: "the part's name", description: "the part's description" },
   distributor_order: { quantity: 'how many were ordered', unit: 'the unit ordered in' },
-  spend_by_account: { amount: 'the amount (debit less credit)', type: 'what kind of account (income, cost of goods sold, expense)' },
+  spend_by_account: { amount: 'the amount (debit less credit)', type: 'what kind of account (income, cost of goods sold, expense)', year: 'the year', rows: 'rows in the file' },
   payroll_summary: { hours: 'the hours paid' },
   asset_list: { description: 'the asset' },
   // Doc 14 item 3: a purchases ledger, one row a supplier bill line.
@@ -197,7 +198,8 @@ export function readingInWords(t: Table, roles: Record<string, string>, kindWord
     }
     if (produced && role === 'unit') return { column: h, as: roleWords(role, kind), row1: made!.cell }
     const unit = role === 'quantity' ? headerUnit(h) : null
-    return { column: h, as: unit ? `${roleWords(role, kind)}, in ${unit}` : roleWords(role, kind), row1: cell }
+    // T9: a number a database wrote with a long tail of zeros ("2022.000000000") is shown without it.
+    return { column: h, as: unit ? `${roleWords(role, kind)}, in ${unit}` : roleWords(role, kind), row1: /^-?\d+\.\d*0{6,}$/.test(cell) ? cell.replace(/\.?0+$/, '') : cell }
   })
   const unused = t.headers.filter((h) => !roles[h])
   const col = (role: string) => Object.keys(roles).find((h) => roles[h] === role)

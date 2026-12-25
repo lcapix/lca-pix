@@ -1,0 +1,583 @@
+ACCOUNT,ACCTDESCR,rows,debits,credits,difference
+101000,Cash - Combining Trial Balance,2522,1587608981.81,1054356747.32,533252234.49
+400000,Clearing Account TBD,145,60192153.57,263493691.85,-203301538.28
+411101,Alcohol Bev Excise Tax,3,3163071.49,3163071.49,0.00
+411102,Mixed Beverage Gross Rects Tax,2,7349726.84,7349726.84,0.00
+411201,Cigarette Tax,14,17680000.93,19788276.63,-2108275.70
+411210,Tobacco Products Tax,12,4486365.47,4486365.47,0.00
+411219,Tribal Compact InLieu Tax Pmts,11,8807955.23,8807955.23,0.00
+412101,Gross Production Tax - Gas,2,74476049.61,74476049.61,0.00
+412102,Gross Production Tax - Oil,3,57491101.85,57491101.85,0.00
+412105,Petroleum Excise Tax,4,2532143.52,2532143.52,0.00
+412122,Coin Operators Device Decal,2,10167.00,10167.00,0.00
+412133,Franchise Tax,2,3846765.82,3846765.82,0.00
+412144,Corporate Income Tax,6,64443863.27,64443863.27,0.00
+412155,Occupational Health/Safety Tax,2,99859.46,99859.46,0.00
+412161,Charity Games Tax,2,1614.69,1614.69,0.00
+412163,Bingo Tax,2,2785.86,2785.86,0.00
+412170,Horse Track Gaming,3,1118332.65,1118332.65,0.00
+412175,Business Activity Tax,5,25.00,25.00,0.00
+412180,Medical Marijuana Excise Tax,4,5190412.77,5190412.77,0.00
+413101,Insurance Premium Tax,4,0.00,11071187.67,-11071187.67
+413105,Assessment-Workers Comp Awards,2,179212.84,179212.84,0.00
+413111,Workers Comp Insur Premium Tax,3,522727.27,522727.27,0.00
+414101,City Sales Tax,2,899460.11,899460.11,0.00
+414105,County Sales Tax,2,151951.34,151951.34,0.00
+414107,County Use Tax,2,26807.08,26807.08,0.00
+414108,Collects/Deposits City Use Tax,2,138820.79,138820.79,0.00
+414109,County Lodging Tax,3,21583.72,21583.72,0.00
+414110,City Lodging Tax,2,1084.46,1084.46,0.00
+415125,Tag Agent Remittance,52,38718610.46,38871961.87,-153351.41
+415181,Vehicle Revenue Tax Stamps,2,3196.55,3196.55,0.00
+415185,Farm Implement Tax Stamps,2,562.32,562.32,0.00
+415501,Special Fuel Use Tax,4,1151.72,1151.72,0.00
+415503,Special Fuel Decal,2,300.00,300.00,0.00
+415505,Diesel Fuel Excise Tax,5,9170354.12,9170354.12,0.00
+415509,Gasoline Excise Tax,7,13790945.76,13790945.76,0.00
+416101,Personal Income Tax,35,297584638.08,297584638.08,0.00
+417101,Sales Tax,8,238141890.38,238142474.32,-583.94
+417121,Documentary Stamp Tax,5,2349712.06,2349712.06,0.00
+417141,Use Tax,5,40668025.98,40668025.98,0.00
+417171,Aircraft Excise Tax,2,338566.98,338566.98,0.00
+418101,Pari-Mutuel Taxes,2,27744.87,27744.87,0.00
+418105,Pari-Mutuel Pick/Fix Tax,2,2198.52,2198.52,0.00
+419125,Freight Car Tax,2,1007808.31,1007808.31,0.00
+419151,Rural Electric Cooperative Tax,2,228923.91,228923.91,0.00
+419155,Telephone Surcharge Tax,2,1375.01,1375.01,0.00
+419171,Unclaimed Property Tax,3,0.00,145430.05,-145430.05
+419199,Other Taxes,2,0.00,1040757.36,-1040757.36
+420101,Licenses/Permits/Fees-General,1,0.00,1600.00,-1600.00
+420515,"Chemical License, Permit  Fee",4,0.00,9071.00,-9071.00
+420522,Plant Industry Lic/Per/Fee,21,0.00,261688.00,-261688.00
+420529,Market Inspection Lic/Per/Fee,1,0.00,40.00,-40.00
+420541,Animal Indust Insp/Lic/Per/Fee,1,0.00,25.00,-25.00
+420542,Water Quality Swine Fee,2,0.00,1986.00,-1986.00
+420555,Reg Bds FeesAsmts Commod Sale,2,0.00,279099.02,-279099.02
+420915,Cigarette Licenses,2,4560.00,4560.00,0.00
+420921,Tobacco Product Licenses,2,6260.00,6260.00,0.00
+421381,Securities Agents Fees,1,0.00,30750.00,-30750.00
+421382,Securities Dealers Fees,1,0.00,7800.00,-7800.00
+421384,Securities Issuer Fees,2,0.00,109200.00,-109200.00
+421385,Securities Examiners Fees,1,0.00,40800.00,-40800.00
+422142,Alarm Industry License,1,0.00,51240.00,-51240.00
+422228,PDES Fee,1,0.00,1077.90,-1077.90
+422231,Plan Review Fee,1,0.00,1750.61,-1750.61
+422248,SARA Title III Fee,1,0.00,990.00,-990.00
+422258,Water and Sewage Operator,1,0.00,1550.00,-1550.00
+422521,Annual Assessment State Bank,2,0.00,67973.71,-67973.71
+422531,Other Bankng Fee  Exam,7,0.00,20735.26,-20735.26
+423437,Motor Fuel Special Assessment,3,2189692.91,2189692.91,0.00
+423445,Transport. Reclamation Permit,2,2990.00,2990.00,0.00
+423450,Alt Fuels Compression Trn Cert,1,0.00,3250.00,-3250.00
+423457,Altern Fuels Installer Permit,1,0.00,400.00,-400.00
+423458,Altrn.Fuel Techn.-Certif.Test,1,0.00,1685.00,-1685.00
+423611,Court Filing Fee,1,0.00,5116.12,-5116.12
+423615,Litigatn Fee-State Industl.Ct,7,0.00,23295.00,-23295.00
+423912,General Education Fee,1,0.00,1410.00,-1410.00
+423918,Special Testing Fee,4,0.00,47325.84,-47325.84
+424208,911 Fees-Wireless and VoIP,4,2850127.79,2850127.79,0.00
+424228,Private School License,1,0.00,1248.00,-1248.00
+424238,Safety Fee,5,0.00,293030.00,-293030.00
+424245,Professional Sporting Tkt Fees,2,97903.00,97903.00,0.00
+424251,Sales Vendor List,1,0.00,2075.00,-2075.00
+424252,Contract Management Fee,3,0.00,164483.46,-164483.46
+424253,Sales Tax Permit,2,68430.00,68430.00,0.00
+424259,Waste Tire Recycling Fee,4,309318.76,309318.76,0.00
+424261,SOER Fee,3,95470.16,95470.16,0.00
+424262,Energy Resources Assessment,3,2672042.87,2672042.87,0.00
+424267,Handicapped Contract Fee,1,0.00,25565.73,-25565.73
+424271,Lottery Retail Application Fee,1,0.00,7155.00,-7155.00
+424601,Insurance Agent License,1,0.00,97506.00,-97506.00
+425411,Chiropractic Examiner LicFee,3,11678.50,12908.50,-1230.00
+425421,"Dental Regis, Exam  Other Fee",7,0.00,9725.00,-9725.00
+425426,EmbalmersFuneral Dir.Lic/Fee,3,11545.00,6395.00,5150.00
+425436,Physicians License  Fee,1,0.00,9496.07,-9496.07
+425441,Nurse Registration License/Fee,1,0.00,1673.12,-1673.12
+425466,Veterinary License/Fee/Charge,3,6694.65,22479.65,-15785.00
+425806,Architect Board License/Fee,2,0.00,12500.00,-12500.00
+425807,Cosmetology License/Fee,1,0.00,25565.00,-25565.00
+425818,Audit Report Filing Fee,1,0.00,13600.00,-13600.00
+425832,Licensed Social Worker Fee,1,0.00,4910.00,-4910.00
+425848,Hosp  Nurs Home Pymt Prog Fee,1,0.00,13382096.29,-13382096.29
+425849,Polygraph Examiner Lic  Fee,1,0.00,100.00,-100.00
+425863,Teacher Certificate,2,0.00,6245.00,-6245.00
+425888,Priv Invest/Sec Guard License,1,0.00,32494.00,-32494.00
+428101,Aircraft License Fee,3,18912.55,18912.55,0.00
+428103,Canine License Fee,1,0.00,400.00,-400.00
+428121,Payroll Deduction/Assessmt Fee,3,2936.39,8138.28,-5201.89
+428131,Loan Application  Closing Fee,1,0.00,500.00,-500.00
+428151,"Licenses, Fees  Other Charges",2,0.00,38140.00,-38140.00
+428161,Liquefied Petroleum PermitFee,54,21328.05,53860.65,-32532.60
+428174,Stop Payment Processing Fee,1,0.00,210.00,-210.00
+428199,"Other Licenses, Permits  Fees",16,4540773.65,7750062.18,-3209288.53
+431103,Breakage/Unclmd Ticket Forfeit,1,0.00,40368.78,-40368.78
+432101,Crime Victim Compenstn.Assesmt,1,0.00,203798.60,-203798.60
+433103,Parking Fine,1,0.00,525.00,-525.00
+433113,Workers Compen.Compliance Fine,1,0.00,1630.25,-1630.25
+433144,Late Payment Fines  Penalties,3,0.00,29806.88,-29806.88
+433147,Returned Check Charge,2,1471.43,1471.43,0.00
+433161,CLEET Penalty Assessment Fee,3,0.00,337523.72,-337523.72
+433162,OSBI Laboratory Analysis Fee,1,0.00,2592.88,-2592.88
+433163,OSBI AFIS Fee,1,0.00,13785.86,-13785.86
+433164,OSBI Forensic Fee,1,0.00,14687.53,-14687.53
+433165,OSBI Expungement Fee,1,0.00,7350.00,-7350.00
+433199,"Other Fines,Forfeits,Penalties",8,0.00,1752868.67,-1752868.67
+441105,Interest on Investments,280,2633873.21,3363167.77,-729294.56
+442101,Premiums on Sale of Bond,1,0.00,221243.45,-221243.45
+443101,Rent from Land,1,0.00,11963.83,-11963.83
+443103,Rent from Buildings,5,25917.99,31087.66,-5169.67
+443105,Rent from Equipment,3,0.00,518896.79,-518896.79
+444105,Royalties from Gas,4,583.78,3437.01,-2853.23
+444141,Roy.from OilGasOther Mineral,3,0.00,1631428.57,-1631428.57
+444158,"Roy.-Publicatns, Patents, etc.",1,0.00,340375.66,-340375.66
+445103,"Int.,Other Chgs on Studnt Loan",2,0.00,2875.33,-2875.33
+445199,Other Income From Money Prop.,1,0.00,450000.00,-450000.00
+451101,Ins.Oth.Reimb.for Damgd.Prop.,1,0.00,19428.75,-19428.75
+451111,Deficiency Judgements,1,0.00,300.00,-300.00
+452001,Reimb for Personal Services,2,0.00,119641.50,-119641.50
+452071,Reimb. for Personal Services,3,2448.95,6198.95,-3750.00
+452075,Reimb. for Administrative Expe,9,0.00,1341268.19,-1341268.19
+452117,Reimb for Data Processing Exp,2,0.00,1472.19,-1472.19
+453081,Reimbursements for Personal Se,1,0.00,60.00,-60.00
+453083,Reimbursements for Travel Expe,1,0.00,137.76,-137.76
+453085,Reimbursements for Administrat,2,0.00,693349.50,-693349.50
+454101,Co-Operative Projects,7,0.00,62105.34,-62105.34
+454102,Reimbursement of Funds Spent,1,0.00,2652.80,-2652.80
+454103,Payment for Services,7,0.00,418891.25,-418891.25
+454104,Local Court Funds,17,0.00,38849.33,-38849.33
+454106,Refund of Federal Grants,2,153.00,153.00,0.00
+455101,Federal Grants-In-Aid,2607,17583.28,199698483.00,-199680899.72
+455102,Reimbursement of Indirect Cost,1,0.00,6922.73,-6922.73
+455201,Federal Reimbursements,37,0.00,31113307.15,-31113307.15
+455202,Reimbursement of Indirect Cost,3,0.00,43382.25,-43382.25
+455301,Federal Appropriations,1,0.00,1826407.50,-1826407.50
+455601,Fed.Fds from Other State Ags.,14,0.00,1063251.22,-1063251.22
+455602,Reimbursement of Indirect Cost,1,0.00,69257.68,-69257.68
+455701,CARES Grants-In-Aid,1,0.00,322751.34,-322751.34
+455702,CARES Federal Reimbursements,26,0.00,510545.19,-510545.19
+455703,CARES Interagency Receipts,1,0.00,528969.47,-528969.47
+456001,Inter Agency Grants - Non-Fed.,5,0.00,188129.29,-188129.29
+456101,Private GrantsDonat.for Opns,9,9665.00,3279806.13,-3270141.13
+458101,Refnded Mony Prev.Disb-GdsSvc,25,0.00,3980176.01,-3980176.01
+458103,Cost Recovery,6,0.00,4198.18,-4198.18
+458105,Reimbursement for Fds Expended,12,27.28,3766004.15,-3765976.87
+459120,Repayment of Loans,1,0.00,28362.00,-28362.00
+459121,Repayment of Loans,7,2319.70,188011.46,-185691.76
+459151,Pharmaceutical Rebate,2,0.00,24311450.47,-24311450.47
+459191,Special Distributions,1,0.00,36442.85,-36442.85
+459199,"Other Grnts,RefundsReimbsmnts",18,0.00,6458629.76,-6458629.76
+461101,General Enrollment Fee,8,0.00,14285601.30,-14285601.30
+461105,Non-Resident Tuition Fee,1,0.00,1871.25,-1871.25
+461125,Remedial Course Fee,2,0.00,711.95,-711.95
+461199,Special Instruction Fee,1,0.00,14861.01,-14861.01
+463638,"Instruction Fac,EquipMatl Use",4,0.00,56752.87,-56752.87
+463641,Application for Admission Fee,4,0.00,6915.00,-6915.00
+463663,Special Testing Fee,2,0.00,6762.63,-6762.63
+463667,Specl Enrollmt Fee-Processing,2,0.00,4831.16,-4831.16
+463677,Student Activity Fees,5,0.00,512033.69,-512033.69
+463678,Student Fee for Centers,4,0.00,56994.32,-56994.32
+463681,Graduation Fees,1,0.00,600.00,-600.00
+463683,Student Assessment Fee,2,0.00,7053.07,-7053.07
+463684,Student Technology Service Fee,3,0.00,20739.83,-20739.83
+463699,Other Student Fees,8,0.00,27539.28,-27539.28
+471122,Farm Products General,2,0.00,6936.67,-6936.67
+472101,Application Deposits,4,0.00,21526.00,-21526.00
+472301,Lottery Tickets Revenue,1,0.00,11217247.99,-11217247.99
+473101,Clerical Services V.A.,1,0.00,55.00,-55.00
+473102,Criminal Record Search,6,0.00,296667.50,-296667.50
+473105,Charge for Services,5,3322.50,11162.50,-7840.00
+473110,Parking Revenues- Hlth Sc Ctr,1,0.00,480.00,-480.00
+473111,Parking Revenue - Other,1,0.00,1848.65,-1848.65
+473127,Advertising Services,5,0.00,26875.77,-26875.77
+473199,Sale of Service,9,0.00,7894.02,-7894.02
+473333,Telecommunications,2,0.00,226460.82,-226460.82
+473375,Systems Services,1,0.01,0.00,0.01
+473376,Inter-Agency Portal Services,1,1.00,0.00,1.00
+474105,Copies of Other Documents,4,1746.00,2326.50,-580.50
+474122,Food  Beverage Sales,7,0.00,801307.86,-801307.86
+474124,Commissary  Concession Income,21,0.00,30885.49,-30885.49
+474131,Manufactured Product Sales,1,0.00,14911.64,-14911.64
+474135,Merchandise Sales,44,0.00,40051.78,-40051.78
+474137,Taxes Collected,3,0.00,461.22,-461.22
+474141,Printing Incl.Sale of Publctns,7,0.00,181094.67,-181094.67
+475103,Hospital Services,7,0.00,173071.92,-173071.92
+475105,Out-patient Hlth ServiceSales,17,0.00,120886.03,-120886.03
+475107,Institutional Care,2,0.00,980837.78,-980837.78
+475122,Professional Fees-Patient Care,9,10846.12,1025241.13,-1014395.01
+476101,Use of Recr.Equip. Facilities,37,0.00,375846.89,-375846.89
+476105,Motor Vehicles,6,0.00,527871.75,-527871.75
+476131,Housing Student  Faculty,4,0.00,780545.16,-780545.16
+476135,Housing Transient,22,1320.33,161056.69,-159736.36
+477101,Ins.Prems-Non Gov,4,0.00,2496.80,-2496.80
+477111,Insurance Premiums - Local Gov,2,0.00,255758.66,-255758.66
+477115,Other Insurance Prems,2,0.00,3002634.31,-3002634.31
+478105,Registration Fees,7,0.00,5867.12,-5867.12
+479199,Other Sales  Services,12,0.00,3000818.23,-3000818.23
+481103,Contributions-Common Schools,2,6820.00,6820.00,0.00
+481108,Contributions-CASA,2,7035.00,7035.00,0.00
+481109,Contributions-Pet Overpopulati,2,4293.00,4293.00,0.00
+481113,Cont-OK Silver Haired Leg Prog,2,437.00,437.00,0.00
+481115,Contrib-Nongm Wildlife Imprvmt,2,4818.00,4818.00,0.00
+481116,Contributions - Other,7,1222.00,27864320.89,-27863098.89
+481117,Contributions -Organ Donor Act,4,5281.81,5281.81,0.00
+481120,Contributions-Regional Food Ba,2,13719.00,13719.00,0.00
+481121,Court Awarded Judgements,5,444892.12,10180765.52,-9735873.40
+481155,Seized Cash - State Judgements,3,0.00,84640.00,-84640.00
+482101,Deposits By Patients  Inmates,42,569.00,807238.81,-806669.81
+482110,Employees Deferred Comp.Plan,2,0.00,412434.25,-412434.25
+482115,Escrow Deposit,5,0.00,5934930.70,-5934930.70
+482125,Employee Defined Contrib Plan,2,0.00,117902.32,-117902.32
+483101,Sale of Bonds-State or Agency,1,0.00,17601259.58,-17601259.58
+483105,Proceeds of Notes Issued,1,0.00,191016.70,-191016.70
+483110,Sale-Investmt Secs-Not CapGain,1,0.00,3369882.44,-3369882.44
+483111,Sale-Investmt Secs-Federal Fds,1,0.00,8713.16,-8713.16
+483115,Receipt/Funds Master Custodian,2,0.00,21338919.71,-21338919.71
+483605,Sale of Surplus Property,3,0.00,28995.35,-28995.35
+483607,Sale of Salvage,1,0.00,15.50,-15.50
+483612,Sale of Land and/or Land Impro,1,0.00,387404.75,-387404.75
+483631,"Sale-Mot.Vehs,MachineryEquip.",1,0.00,91998.41,-91998.41
+484121,LocGov-Employee Retirement Pln,1,0.00,8141.99,-8141.99
+484131,Employee-Employee Retiremt Pln,1,0.00,74625.97,-74625.97
+484177,State Contr Def Sav Incntv Pln,2,0.00,76860.46,-76860.46
+484178,State Contr Defined Contrib,2,0.00,570330.60,-570330.60
+484214,Direct Employee Pmts for Bens.,1,0.00,3953708.43,-3953708.43
+484272,Employee Contr-St Retire Plan,2,0.00,38870.04,-38870.04
+484273,Employee Contr-St Hlth Ins Pln,1,4895924.93,0.00,4895924.93
+484277,OSF Only-FICA Cont-Sp.Ins Bens,2,24172.42,24172.42,0.00
+485060,Payroll Payable,22,0.00,5737615.72,-5737615.72
+485110,Federal Income Tax W/H,19,0.00,418189.17,-418189.17
+485120,FICA-ER Share,21,0.00,338816.35,-338816.35
+485125,FICA-EE Share,21,0.00,338820.11,-338820.11
+485130,MQFE-ER Share,21,0.00,80109.76,-80109.76
+485135,MQFE-EE Share,21,0.00,80448.15,-80448.15
+485140,State Income Tax W/H,21,0.00,172693.17,-172693.17
+485230,OLERS-ER Share,1,0.00,4509.50,-4509.50
+485235,OLERS-EE Share,1,0.00,3279.65,-3279.65
+485315,W/H-Other Insurance-No Fee,3,0.00,3972.59,-3972.59
+485325,W/H-Other Retirement-No Fee,17,0.00,637020.32,-637020.32
+485330,W/H-Credit Union and Banks,2,0.00,32762.83,-32762.83
+485350,W/H-Cafeteria,7,0.00,1209767.48,-1209767.48
+485360,W/H-457 Tax Def Retirement,3,0.00,11229.84,-11229.84
+485370,W/H-403b Tax Def Retirement,7,0.00,110676.08,-110676.08
+485385,W/H-401a Tax Def Retirement,3,0.00,150068.35,-150068.35
+485390,"W/H-Other (Garnish,levies,etc)",10,0.00,88580.21,-88580.21
+485400,Unemployment Tax - ER Share,3,0.00,508.18,-508.18
+485999,3rd Party Admin Liabilities,1,0.00,75092.98,-75092.98
+488121,Intra Xfer frm Treasury Fund,3,0.00,1508879.41,-1508879.41
+488171,Legis.Inter Xfer frm Optg Fd.,1,0.00,23918.83,-23918.83
+488172,Other Inter Xfer frm Optg Fd.,2,0.00,1500000.00,-1500000.00
+488181,Intra Xfer frm Optg Fund,8,32748179.98,48464372.96,-15716192.98
+488184,Intra Xfer frm Special Account,14,96852111.62,105183665.77,-8331554.15
+489199,Other Non-Revenue Receipts,21,1555.58,109239973.86,-109238418.28
+511110,Sals-Regular Pay,5517,17485402.04,1088990.72,16396411.32
+511119,Sals-Regular Pay COVID19,623,186455.57,375.32,186080.25
+511130,Sals-Non-Reg Pay,541,1163008.63,38135.89,1124872.74
+511140,Sals-H.Ed Teaching Pay,9,284732.67,0.00,284732.67
+511150,Sals-H.Ed Prof.(Non-Teach) Pay,34,918552.38,0.00,918552.38
+511160,Sals-H.Ed Non-Prof. Pay,46,1361881.40,0.00,1361881.40
+511161,Sals-HEd NonProf-Student Wages,11,305241.47,0.00,305241.47
+511162,Sals-HEd NonProf-FedWorkStudy,7,116060.42,52966.29,63094.13
+511170,Sals-H.Ed Other Teach Pay,19,586024.09,0.00,586024.09
+511210,Longevity Pay-State Employees,250,229305.48,12064.00,217241.48
+511230,Individ.Incent.Pay-Safety Awds,1,1000.00,0.00,1000.00
+511270,Overtime Wages,236,820644.03,59.32,820584.71
+511280,Holiday Pay - Payroll Only,22,166115.15,0.00,166115.15
+511290,Pay Differential,191,160600.58,831.13,159769.45
+511310,Terminal Leave,104,442953.53,329.64,442623.89
+511390,Cafeteria Plan - Other,20,3657278.16,0.00,3657278.16
+511400,Compensation - Brd-Com Members,5,1784.00,0.00,1784.00
+511420,Excess Benefit Allowance,1461,217779.65,17648.88,200130.77
+511430,Employee Exp.Allow-Reportable,6,902.50,0.00,902.50
+511440,Signing Incent.Pln Pmts Non DP,1,2500.00,0.00,2500.00
+511450,Cont.Svc.Incentive Plan Pmts,2,300.00,0.00,300.00
+512110,Insur.Prem-Hlth-Life-State Pln,1976,3897847.92,355648.46,3542199.46
+512120,Insur.Prem-Hlth-Life-Other,15,316175.48,0.00,316175.48
+512130,Insur.Prem-Retirees Hlth-HEd,11,308132.75,0.00,308132.75
+512150,Insur.Prem-Retirees Life-HEd,1,659.99,0.00,659.99
+512210,Unemployment Compen.-Payroll,460,21779.79,40.80,21738.99
+512310,Insur.Prem-Workers Comp.,33,944943.85,197.00,944746.85
+512330,Workers Comp Med.Clms. Deduct.,8,39625.74,0.00,39625.74
+513110,Employer Share-FICA,2486,1386944.95,95981.32,1290963.63
+513120,Employer Share-MQFE/FICA,2483,326548.85,17999.12,308549.73
+513230,Employer Share OPERS,1742,1665183.00,199292.91,1465890.09
+513240,Employer Share-OtherAuthRetSys,91,574651.45,2088.45,572563.00
+513250,St Retmt Pmts for Local Gov.,2,520.61,520.61,0.00
+513280,Employer Match-AdFeeSt.Annuity,1480,40944.41,4421.10,36523.31
+513290,St.Match-Ad Fee-Def Contr,1305,388292.45,19525.49,368766.96
+513300,Ret.Savings-Def Contr Plan,1303,600322.88,28928.92,571393.96
+513320,Supplemental Retmt Plans-HEd,10,189270.84,0.00,189270.84
+514360,SIP CLAIMS PYMT/REIMB TO TPA,3,979944.39,0.00,979944.39
+514370,SIP - REINSURANCE,1,11139.60,0.00,11139.60
+515010,Offices Of Lawyers,38,669731.73,18965.29,650766.44
+515030,Other Legal Services,8,41620.69,0.00,41620.69
+515060,"Acctg,Tax,Books,Payroll Svc",64,196103.39,6144.60,189958.79
+515090,Contract Correctional Services,3,866826.35,866826.35,0.00
+515220,Architectural Services,12,1301639.21,0.00,1301639.21
+515240,Engineering Services,31,2825823.79,0.00,2825823.79
+515250,Drafting Services,1,5000.00,0.00,5000.00
+515260,Building Inspection Services,8,3700.13,0.00,3700.13
+515280,Surveying And Mapping-Other,2,6647.30,0.00,6647.30
+515290,Testing Laboratories,24,35191.38,3801.38,31390.00
+515320,Graphic Design Services,6,7950.20,0.00,7950.20
+515330,Other Specialized Design Svc,2,7402.25,0.00,7402.25
+515350,Custom Computer Program Svc,15,436551.57,0.00,436551.57
+515360,Computer Systems Design Svc,28,1114601.70,0.00,1114601.70
+515370,Computer Facilities Mgmt Svc,6,266894.03,0.00,266894.03
+515380,Other Computer Related Svc,127,1649895.37,0.00,1649895.37
+515400,Admin Mgmt-Gen.Mgmt Consulting,31,993767.35,0.00,993767.35
+515410,HR-Exec. Search Consulting Svc,4,49395.60,0.00,49395.60
+515420,Marketing Consulting Services,3,8825.00,0.00,8825.00
+515440,Other Mgmt Consulting Services,15,156031.90,0.00,156031.90
+515450,Environmental Consulting Svc,13,759573.80,0.00,759573.80
+515460,Other Scientific-Tech.Cons.Svc,7,95839.48,0.00,95839.48
+515470,"RD-Physical, Eng., Life Sci",6,155747.88,0.00,155747.88
+515480,RD-Social Sc. Humanities,5,32570.92,0.00,32570.92
+515490,Advertising And Related Svcs,20,548133.10,85.03,548048.07
+515500,"Mktg,Res.,Public Opinion Polls",3,20875.56,0.00,20875.56
+515510,Photographic Services,9,11900.71,0.00,11900.71
+515520,Translation-Interpreting Svcs,19,10990.05,534.68,10455.37
+515530,Veterinary Services,7,3903.82,0.00,3903.82
+515540,"Other Prof, Sc.  Tech.Svc",58,4121390.25,0.00,4121390.25
+515550,Mgmt of Companies-Enterprises,1,8208.67,0.00,8208.67
+515560,Office Administrative Services,42,2592973.69,65.16,2592908.53
+515570,Employment Placement Services,78,1436850.19,0.00,1436850.19
+515580,Business Support Services,50,1327875.36,53.08,1327822.28
+515590,Document Preparation Services,10,617499.45,0.00,617499.45
+515600,Telephone Call Centers,7,1268794.61,0.00,1268794.61
+515610,Business Service Centers,44,31688.53,18.20,31670.33
+515620,Collection Agencies,11,563913.75,0.00,563913.75
+515630,Credit Bureaus,2,0.00,179.40,-179.40
+515640,Other Business Support Svcs,18,157498.15,0.00,157498.15
+515650,Investigation-Security Svcs,70,118481.77,0.00,118481.77
+515660,Educational Services,74,1105289.42,33300.00,1071989.42
+515700,Physcians-exc.Mental Hlth Spec,13,124902.18,0.00,124902.18
+515710,"Physicians, Mental Hlth Spec",16,270718.53,0.00,270718.53
+515720,Dentists,4,7074.00,0.00,7074.00
+515730,Chiropractors,1,675.00,0.00,675.00
+515740,Optometrists,2,100.00,0.00,100.00
+515750,Men.Hlth Practitioner-exc.Phys,16,68506.65,0.00,68506.65
+515760,"Phys,Occup,Speech Therap,Audi",8,52572.41,0.00,52572.41
+515780,Other Misc Hlth Practitioners,27,289705.54,0.00,289705.54
+515790,Family Planning Centers,1,61985.76,0.00,61985.76
+515800,Outpat.Men.Hlth-Subst.Ab.Ctrs,9,67631.31,0.00,67631.31
+515810,Other Outpatient Care Centers,1,826.54,0.00,826.54
+515820,Medical  Diagnostic Labs,17,155426.10,0.00,155426.10
+515840,Ambulance Services,1,250.00,0.00,250.00
+515860,Gen.Medical-Surgical Hospitals,7,7127.18,40.00,7087.18
+515910,Resid.Men.Hlth-SubstAbuse Fac.,2,2890.00,0.00,2890.00
+515940,Individual And Family Services,4,86199.76,0.00,86199.76
+515950,"Food,Housing,Emer,Relief Svc",1,12810.00,0.00,12810.00
+515960,Vocational Rehab Services,2,19082.33,0.00,19082.33
+515980,"Arts,Entertainment,Recreation",27,155617.23,1053.31,154563.92
+515990,Other Svcs-exc.Pub.Admin.,63,871573.99,0.00,871573.99
+519130,Flexible Benefits-Adminis.,507,86662.81,3908.02,82754.79
+521110,In-State Mileage-Motor Vehicle,223,295606.33,917.14,294689.19
+521120,In-State Meals-Subsistence Exp,141,185998.73,345.62,185653.11
+521130,In-State Public Transp.Charges,2,291.96,0.00,291.96
+521140,In-State Miscellaneous Charges,102,9536.78,2.20,9534.58
+521150,In-State Lodging,44,12450.83,0.00,12450.83
+521210,Out of State Mileage-Priv.Veh.,38,13683.39,0.00,13683.39
+521220,Out-of-State Transp.Charges,23,16892.62,0.00,16892.62
+521230,Out-of-State Meals-Subsistence,66,60735.78,0.00,60735.78
+521240,Out-of-State Local Transp.,32,10890.84,0.00,10890.84
+521250,Out-of-State Misc.Charges,41,23281.52,0.00,23281.52
+521260,Out-of-State Lodging,31,62894.90,0.00,62894.90
+521310,Travel Reimb.-Non-State Empls.,36,53488.31,0.00,53488.31
+522110,OutofSt Pur Trans Cst Agcy Dir,78,118807.07,1360.44,117446.63
+522111,In-State Pur Tran Cst Agcy Dir,5,18305.20,0.00,18305.20
+522112,OutofSt PurTollCollFeesAgDir,4,92.75,0.00,92.75
+522113,InStPurPikePassCollFeesAgcyDir,28,7580.45,0.00,7580.45
+522114,OutofSt Pur Local TransAgcyDir,3,559.52,0.00,559.52
+522115,InState Pur Local Trans AgcyDr,2,330.75,269.57,61.18
+522120,Trav.Exp-Student Groups-Wards,40,481151.99,0.00,481151.99
+522130,OutofSt Pur Food Ldg Agcy Dir,80,132351.21,257.79,132093.42
+522131,In-State Pur Food Ldg Agcy Dir,132,80251.99,6727.75,73524.24
+522140,OutofSt Misc Charges AgencyDir,3,333.59,0.00,333.59
+522141,In State Misc Charges Agcy Dir,4,200.09,0.00,200.09
+522150,Registration - Agency Direct,101,205193.78,558.00,204635.78
+531110,Freight Expenses,95,261174.45,325.00,260849.45
+531120,Postage,56,162753.10,0.00,162753.10
+531130,Telecommunication Services,427,1163426.31,626.82,1162799.49
+531150,Printing  Binding Contrs,86,168809.06,0.00,168809.06
+531160,Advertising,69,212527.21,438.10,212089.11
+531170,Informational Service,122,492080.51,2464.22,489616.29
+531180,Bank Service Charges,97,151294.93,0.00,151294.93
+531190,"Exhibitions,Shows,Spec.Events",34,75569.73,0.00,75569.73
+531200,Convenience Fees-Portal,3,2841.20,0.00,2841.20
+531210,Data Center Charges - Portal,7,50706.46,0.00,50706.46
+531230,ERP System Services,8,178340.96,0.00,178340.96
+531250,"Licenses, Permits, etc.",95,102175.79,0.00,102175.79
+531260,Membership in Organizations,47,147416.48,0.00,147416.48
+531270,Building Assoc Maint Fees,18,88087.00,0.00,88087.00
+531280,Late-Pmt Interest-Penalty Chgs,5,1894.21,0.00,1894.21
+531310,Prem-Property or Liab.Insur.,2,94.37,94.37,0.00
+531320,Evidence Fund Expenses,4,9747.90,0.00,9747.90
+531350,Utility Charge-Other Utilities,140,506180.51,0.00,506180.51
+531360,Utility Charge Natural Gas,105,351603.86,0.00,351603.86
+531370,Utility Charge-Electrictiy,143,1371668.87,0.00,1371668.87
+531380,Inter-Govermental Payments,1,4901.50,0.00,4901.50
+531390,Photographic Supplies,7,1987.37,0.00,1987.37
+531410,Tuition-Trade/Vo-Tech Schools,17,6971.02,0.00,6971.02
+531420,Tuition-Hed.Colleges/Univer.,5,5263.02,0.00,5263.02
+531470,Third Party Admin-IRS Sect.125,2,108805.16,0.00,108805.16
+531500,Moving Expenses-General,7,23440.50,0.00,23440.50
+531520,"Prem-Property,Liab.Ins.-Hed",6,192971.28,0.00,192971.28
+531600,Misc.Administrative Fee,44,2765252.66,525.00,2764727.66
+531650,Process Serving Fees,2,277.00,0.00,277.00
+532110,Rent of Office Space,264,1889242.54,0.00,1889242.54
+532120,Rent of Land,4,86612.97,0.00,86612.97
+532130,Rent of Other Building Space,71,322832.27,0.00,322832.27
+532140,Rent-Equipment And Machinery,154,258838.37,151.00,258687.37
+532141,Rent of Motor Vehicles,34,33084.64,0.00,33084.64
+532142,Lease of Motor Vehicles,34,102415.47,0.00,102415.47
+532150,Rent-Telecommunication Equip.,5,118732.96,0.00,118732.96
+532160,Rent-Elec Data Processing Eq.,236,672481.53,0.09,672481.44
+532170,Rent-Data Processing Software,69,379295.24,2246.04,377049.20
+532190,Other Rents,58,54898.62,0.00,54898.62
+533100,Mtce-Rep.Oth Items Outside Vnd,13,10501.69,0.00,10501.69
+533110,Mtce-Rep.-Bldgs-grnds-Vendor,351,1988074.01,0.00,1988074.01
+533120,Mtce-Rep.-Equipment-Vendors,172,491449.90,1125.17,490324.73
+533130,Mtce-Rep.-Tel.Equip-Vendor,72,420918.62,7935.00,412983.62
+533140,Mtce-Rep.-DP Equip-Vendor,196,122624.68,495.83,122128.85
+533150,Mtce-Rep.-Dp Software-Vendors,26,377669.98,10332.00,367337.98
+533180,"Housekpg/Janit./Sanit.Sup,Mat",160,328410.43,821.45,327588.98
+533190,Employee Mtce Exp Allow Reimb,11,9698.23,0.00,9698.23
+533210,Mtce-Rep.-Bldgs-Grnds In-house,267,656072.26,321.60,655750.66
+533220,Mtce-Rep.-non-MV Eq. In-house,159,185185.45,433.50,184751.95
+533230,Mtce-Rep.-Tele.Equip. In-house,4,4568.75,0.00,4568.75
+533240,Mtce-Rep.-DP Equip In-house,3,1312.64,0.00,1312.64
+534110,"Food,Other Kitchen Sup.,Mat'ls",109,782336.40,11.88,782324.52
+534160,"Printing Supplies,Materials",28,41030.02,0.00,41030.02
+534220,"Rec.Supplies,Mat'ls-Students",51,49136.12,0.00,49136.12
+534240,"Pers.-Sups-Inmates, Pat.,Wards",27,29705.25,0.00,29705.25
+534250,Instit.Supplied Pers.Effects,9,19218.52,0.00,19218.52
+534260,Medical Supplies And Materials,123,1136635.00,11413.53,1125221.47
+534290,Motor Fuels-Common,126,459760.27,680.20,459080.07
+534310,Motor Fuels-Special,12,8954.24,0.00,8954.24
+535120,"Uniform,Clothing,Accessories",89,109189.01,16669.38,92519.63
+535180,Safety and Security Supplies,68,86712.80,751.17,85961.63
+535210,"Shop Supplies,Matls-Production",24,62520.56,513.68,62006.88
+536110,Meeting Refreshments,57,264624.49,0.00,264624.49
+536130,Office Supplies Non-Expendable,239,157655.72,26293.59,131362.13
+536140,Office Supplies (Expendable),347,582026.03,3796.59,578229.44
+536150,Data Processing Supplies,64,92973.24,0.00,92973.24
+536170,Food and Catering Service,80,499435.76,123.50,499312.26
+536190,Educational Supplies,83,195398.40,47.07,195351.33
+536210,Rec.Activity Pmts Students,16,28637.71,0.00,28637.71
+536230,Examinations,16,19956.58,0.00,19956.58
+536250,Revenue and Tax Stamps,2,278369.90,0.00,278369.90
+536270,Lottery Gaming System,1,100443.00,0.00,100443.00
+537150,Shop Supplies - Non-Production,118,88963.50,0.00,88963.50
+537160,Agricultural-Veterinary Sup,33,84509.33,279.90,84229.43
+537170,Wildlife Research Supplies,5,11989.23,0.00,11989.23
+537190,"Lab,Medical Supplies-Materials",64,544446.40,317.51,544128.89
+537210,Laboratory Services,30,87060.43,0.00,87060.43
+537290,Motor Veh.Supplies-Expendable,49,23002.22,66.04,22936.18
+537310,"Motor Veh.Parts,Supp.-Non-Exp",43,112466.10,677.63,111788.47
+541110,Office Furniture  Equipment,45,1885593.94,0.00,1885593.94
+541120,Data Processing Equipment,107,619515.48,832.32,618683.16
+541130,Data Processing Software,33,311907.89,0.00,311907.89
+541150,Equip-Furn-Residential Educ.,56,1160273.46,15676.66,1144596.80
+541160,Equip-Medical,14,85686.52,0.00,85686.52
+541170,Equip-Manufacturing-Production,3,6076.01,0.00,6076.01
+541180,Equip-Shop,13,49499.06,0.00,49499.06
+541190,Equip-Construction,4,119695.95,0.00,119695.95
+541220,"Equip-Fire,Safety,Law Enf.",10,24843.24,0.00,24843.24
+541230,Equip-Telecommunications,18,249893.62,0.00,249893.62
+541240,Equip-Agriculture,7,25637.23,0.00,25637.23
+541250,Equip-Lab,16,278832.71,13141.17,265691.54
+541270,Equip-MV-Mounted or Attached,4,39195.60,0.00,39195.60
+541280,"Equip-MV-Comm.Trucks,Buses",2,54872.02,0.00,54872.02
+541290,Equip-MV-Passenger Cars,6,241801.00,12777.29,229023.71
+542110,Equipment-Library,1,0.00,3.88,-3.88
+542120,Library Resources-Textbooks,36,2121247.55,0.00,2121247.55
+543110,"Lease Purchase-Furniture,Equip",3,20252.91,0.00,20252.91
+543120,Lease Purchase-DP Equipment,64,21344.26,0.00,21344.26
+543140,"Lease Purchase-Land,Buildings",1,164295.26,0.00,164295.26
+543150,Lease Purchase-Telecomm,1,154.08,0.00,154.08
+543160,Interest Pymts-Capital Leases,1,99147.91,0.00,99147.91
+545110,Purchase of Land Improvements,4,67190.23,0.00,67190.23
+545120,Right-of-Way Purchase,22,2894260.39,0.00,2894260.39
+545999,Pass Thru Assets,2,607794.33,0.00,607794.33
+546110,"Buildings,Structures-Purchase",2,140579.99,0.00,140579.99
+546210,"Bldgs,Struct.-Constr.-Renov.",36,3104702.58,0.00,3104702.58
+546220,"Major Mtce,Repair of Equipment",1,14531.20,0.00,14531.20
+547110,"Hghwy,Bridge Constr.-Contracts",9,19759444.18,0.00,19759444.18
+547120,"Mtce.,Repairs-Highways,Bridges",14,937169.71,0.00,937169.71
+548110,Principal Payments-Bond Debt,30,2035753.10,0.00,2035753.10
+548120,Interest Payments-Bond Debt,19,295730.95,0.00,295730.95
+548130,Other Expenses-Bond Debt,29,236592.88,0.00,236592.88
+551110,Assistance Payments,36,48022944.99,0.00,48022944.99
+551120,Assistance-Misc. Medical,4,1155097.97,0.00,1155097.97
+551140,Assistance-Child Welfare,8,2521.51,0.00,2521.51
+551150,Assistance-Day Care,3,3977138.95,0.00,3977138.95
+551160,Assistance-Vocational Rehab.,8,321361.81,0.00,321361.81
+551230,Med.Svc.-Outpatient (Non-DHS),2,11679.47,0.00,11679.47
+551250,OthHlth Svc.-(Non-DHS),18,38590.50,0.00,38590.50
+551260,Assistance to Vets.  Families,1,500.00,0.00,500.00
+551270,Pmts to Patients  Wards,1,440.00,0.00,440.00
+551280,Bonuses  Other Pmts-Inmates,19,42047.00,0.00,42047.00
+551290,"Rec.Pmts-Wards,Inmates,Patient",3,4012.24,0.00,4012.24
+552100,Stipends - Other,6,30988.71,0.00,30988.71
+552110,Scholarships-Students,47,4729443.71,600.00,4728843.71
+552140,Incentive Awards,14,8044.40,37.00,8007.40
+552170,Incentive Pmts-OK Film Enh Reb,2,196651.91,0.00,196651.91
+553140,Collections for Other States,1,0.00,37.52,-37.52
+553150,"Indemnities,Restitn.,Settlmts",16,1135864.60,0.00,1135864.60
+553160,Legal Setlmts Reportable-IRS,1,264468.15,0.00,264468.15
+553170,Royalties,2,64487.28,0.00,64487.28
+553190,Refunds-Overpayment Charges,34,4421726.50,0.00,4421726.50
+553220,"Oth IRS Rept Indem, Rest, Setl",11,94873.62,0.00,94873.62
+553250,Pmts-Collects-Other Jurisdic.,1,2282.10,0.00,2282.10
+554110,Withdrawals Agcy/Trust Monies,33,754351.90,31.86,754320.04
+554120,Approved Program Reimbursement,84,7169800.96,0.00,7169800.96
+554170,Dist.Atty Cncl Appr.Legal Exp,1,250.00,0.00,250.00
+554220,PH Prep  Resp - Pmt  Reimb,24,244070.00,0.00,244070.00
+554230,Reimbursement  Repayment -Oth,12,4858607.35,0.00,4858607.35
+555110,Pmts-Local Gov't-Gen Govt,49,1079409.73,0.00,1079409.73
+555120,Pmts-Local Gov't-Pub Sch Ed,3,124071.03,0.00,124071.03
+555130,"Pmts-Local Gov't-VoTech, Rehab",20,245309.93,0.00,245309.93
+555140,"Pmts-Local Gov't-Hlth,Soc Svc",82,4109896.94,0.00,4109896.94
+555150,"Pmts-Local Gov't-Law Enf,Saf.",8,498962.55,0.00,498962.55
+555160,"Pmts-Local Gov't-Sts,Rds,Hwys",3,374882.99,0.00,374882.99
+555170,Pmts-Local Gov't-Nat.Resources,13,182671.73,0.00,182671.73
+555180,Pmts-Local Gov't-Const.Pub.Fac,4,1149768.06,0.00,1149768.06
+559110,Assistance Pymts to Agencies,31,524720.76,0.00,524720.76
+561130,Employee Reimb.-Non-Travel,6,640.19,0.00,640.19
+561140,Pollution Remediation,3,977698.13,0.00,977698.13
+561170,Loans,1,400.00,0.00,400.00
+561180,"Taxes,Fees-Remit.to Fed Gov",2,26321.59,0.00,26321.59
+561210,Taxes Remitted to OK Tax Comm,9,199334.15,0.00,199334.15
+561220,Taxes Remitted by State Agenci,1,640.09,0.00,640.09
+561230,Purchase of Sec  Other Invest,1,15634.64,0.00,15634.64
+561250,OCAST Program Award Payments,11,256824.26,0.00,256824.26
+562120,Trsf to Treasury Fund-ONUS,7,1025887.69,0.00,1025887.69
+562130,Transfer to Special Acct Fds,57,19335097.41,1578228.44,17756868.97
+562140,Transfer to Clearing Acct Fds,1,14.80,0.00,14.80
+562190,Imprest-Petty Cash,2,1700.00,0.00,1700.00
+564110,"Mdse-Resale-Raw Mat.,Stk/Supp.",91,3418953.49,2485.90,3416467.59
+585060,Payroll Payable,24,5738160.21,0.00,5738160.21
+585110,Federal Income Tax W/H,17,3433777.15,531.59,3433245.56
+585120,FICA-ER Share,16,1374508.31,0.00,1374508.31
+585125,FICA-EE Share,16,1374508.31,0.00,1374508.31
+585130,MQFE-ER Share,16,344794.89,0.00,344794.89
+585135,MQFE-EE Share,16,348172.87,0.00,348172.87
+585140,State Income Tax W/H,13,3837430.46,259.53,3837170.93
+585200,OPERS-ER Share,1,892.31,0.00,892.31
+585205,OPERS-EE Share,1,189.28,0.00,189.28
+585220,Def Comp-ER Match,1,13.51,0.00,13.51
+585225,Def Comp-EE Share,1,48.75,0.00,48.75
+585315,W/H-Other Insurance-No Fee,3,3437.08,0.00,3437.08
+585320,W/H-Other Insurance-1%,1,873266.64,0.00,873266.64
+585325,W/H-Other Retirement-No Fee,5,3814636.76,0.00,3814636.76
+585330,W/H-Credit Union and Banks,2,195677.36,0.00,195677.36
+585340,W/H-Empl Tax Shelter Annuity,1,500.00,0.00,500.00
+585350,W/H-Cafeteria,12,6570466.60,0.00,6570466.60
+585360,W/H-457 Tax Def Retirement,4,463995.19,0.00,463995.19
+585370,W/H-403b Tax Def Retirement,4,580138.35,0.00,580138.35
+585380,W/H-401k Tax Def Retirement,1,839.14,0.00,839.14
+585385,W/H-401a Tax Def Retirement,1,992526.14,0.00,992526.14
+585390,"W/H-Other (Garnish,levies,etc)",14,271376.54,1621.76,269754.78
+585999,3rd Party Admin Liabilities,1,75029.09,0.00,75029.09
+621000,Appropriated Transfers Out,14,121730237.32,0.00,121730237.32
+631100,Appropriated Transfers In,20,0.00,121730237.32,-121730237.32
