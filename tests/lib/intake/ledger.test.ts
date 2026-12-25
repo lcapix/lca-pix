@@ -106,6 +106,11 @@ describe('a trial balance and a journal with debit and credit columns', () => {
     expect(r.read.ledger).toMatchObject({ unread: [{ row: 6, said: '12 or so' }], noAccount: [7], difference: '0.00' })
     expect(r.read.flags.map((f) => f.code)).toEqual(['amount_not_read', 'no_account'])
   })
+  it('names a row whose one signed amount does not read', async () => {
+    const { r } = await csv(`${SIGNED}\n100,ACTUALS,2024.000,10,General,4000,Fees,about 9`)
+    expect(r.read.ledger!.unread).toEqual([{ row: SIGNED.split('\n').length + 1, said: 'about 9' }])
+    expect(r.read.flags.map((f) => f.code)).toContain('amount_not_read')
+  })
   it('names the journal entry that does not balance, its rows under it with the entry said once', async () => {
     const { r } = await csv(['Date,Journal ID,Account,Debit,Credit', '2024-03-01,JE-1,Rent,90.00,', ',,Cash,,90.00', '2024-03-02,JE-2,Wages,50.00,', ',,Cash,,49.00'].join('\n'))
     expect(r.read.ledger!.by).toEqual([{ what: 'journal entry', count: 2, out: 1, list: [{ code: 'JE-2', name: '', rows: 2, debits: '50.00', credits: '49.00', difference: '1.00', row: 4 }] }])

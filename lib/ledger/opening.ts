@@ -185,7 +185,7 @@ async function prepare(conn: Conn, orgId: number, b: OpeningInput): Promise<Plan
   const [settings] = await rowsOf(conn, `SELECT currency, payable_account_id, receivable_account_id FROM org_settings WHERE org_id = ?`, [orgId])
   const currency = String(settings?.currency ?? 'USD')
 
-  if (!isMonthEnd(b.as_of)) throw new BooksError(`as_of: the old books' last day, a month end (${b.as_of} is not).`)
+  if (!isMonthEnd(b.as_of)) throw new BooksError(`Choose the last day of the old books, a month end (${b.as_of} is not).`)
   const [existing] = await rowsOf(conn, `SELECT as_of::text AS as_of FROM opening_balances WHERE org_id = ?`, [orgId])
   checks.push({
     check: 'one_opening',
