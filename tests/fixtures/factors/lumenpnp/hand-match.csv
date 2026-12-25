@@ -1,0 +1,141 @@
+line,set,name,notes,quantity,right,basis,grams_each,weight_basis
+1,scored,discard-bin-mount,,1,pla,the maker's folder src/FDM (3D printed); the notes of its other printed parts say PLA; this line itself names no material,3.757,maker's model volume x density
+2,scored,discard-bin,,1,pla,the maker's folder src/FDM (3D printed); the notes of its other printed parts say PLA; this line itself names no material,5.43,maker's model volume x density
+3,kept back,staging-plate-offcenter,A36 powdercoated steel,1,steel_plate|steel_hrc,the note says A36 powdercoated steel,1595.678,maker's model volume x density
+4,kept back,bottom-vision-cable-clamp,,1,pla,the maker's folder src/FDM (3D printed); the notes of its other printed parts say PLA; this line itself names no material,12.521,maker's model volume x density
+5,scored,bottom-vision-cover,,1,pla,the maker's folder src/FDM (3D printed); the notes of its other printed parts say PLA; this line itself names no material,91.095,maker's model volume x density
+6,scored,cal-fid-mount,,1,pla,the maker's folder src/FDM (3D printed); the notes of its other printed parts say PLA; this line itself names no material,25.311,maker's model volume x density
+7,kept back,cal-fid,,1,,a circuit board: USLCI has none,,not known
+8,scored,ftp,,1,,a circuit board: USLCI has none,,not known
+9,scored,front-left-leg,FDM PLA,1,pla,the note says PLA,180.995,maker's model volume x density
+10,scored,nozzle-rack,FDM PLA,1,pla,the note says PLA,46.558,maker's model volume x density
+11,scored,peek-cable-clamp,FDM PLA,3,pla,the note says PLA,3.921,maker's model volume x density
+12,scored,extrusion-cable-clip,FDM PLA,16,pla,the note says PLA,2.22,maker's model volume x density
+13,scored,belt-tension-arm,FDM PLA,3,pla,the note says PLA,12.504,maker's model volume x density
+14,kept back,bottom-camera-mount,FDM PLA,1,pla,the note says PLA,39.391,maker's model volume x density
+15,scored,bottom-light-mount,"Print in white filament. This part is used as a light diffuser. Print in small layer height, under 0.18mm.",1,pla,the note says print in white filament; PLA like the other printed parts,34.112,maker's model volume x density
+16,kept back,back-leg,FDM PLA,2,pla,the note says PLA,226.512,maker's model volume x density
+17,scored,front-right-leg,FDM PLA,1,pla,the note says PLA,185.654,maker's model volume x density
+18,scored,x-gantry-front,FDM PLA,1,pla,the note says PLA,105.38,maker's model volume x density
+19,scored,belt-clamp,FDM PLA,6,pla,the note says PLA,2.86,maker's model volume x density
+20,scored,z-gantry-backplate-left,Print in red PLA,1,pla,the note says PLA,4.59,maker's model volume x density
+21,scored,x-idler-mount,FDM PLA,1,pla,the note says PLA,89.894,maker's model volume x density
+22,scored,x-motor-mount,FDM PLA,1,pla,the note says PLA,102.185,maker's model volume x density
+23,kept back,z-gantry,FDM PLA,2,pla,the note says PLA,18.87,maker's model volume x density
+24,scored,y-gantry-left,FDM PLA,1,pla,the note says PLA,75.038,maker's model volume x density
+25,kept back,z-gantry-backplate-right,Print in blue PLA,1,pla,the note says PLA,7.157,maker's model volume x density
+26,scored,x-gantry-back,FDM PLA,1,pla,the note says PLA,132.846,maker's model volume x density
+27,scored,back-leg-extension,FDM PLA,2,pla,the note says PLA,95.891,maker's model volume x density
+28,scored,front-leg-extension,FDM PLA,2,pla,the note says PLA,48.349,maker's model volume x density
+29,scored,top-light-mount,"Print in white filament. This part is used as a light diffuser. Print in small layer height, under 0.18mm.",1,pla,the note says print in white filament; PLA like the other printed parts,22.232,maker's model volume x density
+30,scored,control-box,FDM PLA,1,pla,the note says PLA,15.102,maker's model volume x density
+31,scored,control-box-lid,FDM PLA,1,pla,the note says PLA,91.067,maker's model volume x density
+32,scored,y-gantry-right,FDM PLA,1,pla,the note says PLA,75.038,maker's model volume x density
+33,kept back,squaring-bracket,For use with aligning the front and rear feeder rails to staging plates.,1,pla,the maker's folder src/FDM (3D printed); the notes of its other printed parts say PLA; this line itself names no material,37.834,maker's model volume x density
+34,scored,nozzle-camera-mask,FDM PLA. This part can be pressed onto a nozzle holder to prevent any bright objects above the machine from interfering with bottom vision. Should be printed in a dark color.,2,pla,the note says PLA,8.023,maker's model volume x density
+35,scored,y-limit-striker,FDM PLA,1,pla,the note says PLA,20.458,maker's model volume x density
+36,kept back,blade12,FDM PLA,2,pla,the note says PLA,73.917,maker's model volume x density
+37,kept back,blade13,FDM PLA,2,pla,the note says PLA,80.786,maker's model volume x density
+38,kept back,cable-splay,,1,pla,the maker's folder src/FDM (3D printed); the notes of its other printed parts say PLA; this line itself names no material,69.416,maker's model volume x density
+39,scored,board-support,This part is meant to help support a PCB mounted on a staging plage. Print in PLA.,8,pla,the note says PLA,1.351,maker's model volume x density
+40,scored,board-mount-static,This part is meant to help hold a PCB on the staging plate. Use 1x M3x10mm hex head screw and 1x M3 wing nut for each one. Print in PLA.,4,pla,the note says PLA,4.278,maker's model volume x density
+41,scored,board-mount-dynamic,This part is meant to help hold a PCB on the staging plate. Use 1x M3x10mm hex head screw and 1x M3 wing nut for each one. Print in PETG.,4,pet,"the note says PETG, a PET with glycol: PET resin is the nearest USLCI has",2.621,maker's model volume x density
+42,scored,board-mount-flap,FDM PLA,4,pla,the note says PLA,1.133,maker's model volume x density
+43,scored,8mm-strip-feeder,This part can be mounted to the staging plate and hold 8mm tape. Use 2x M3x10mm-ultra-low-profile-button-head screws and 2x M3 wing nuts to attach it.,1,pla,the maker's folder src/FDM (3D printed); the notes of its other printed parts say PLA; this line itself names no material,24.015,maker's model volume x density
+44,scored,12mm-strip-feeder,This part can be mounted to the staging plate and hold 12mm tape. Use 2x M3x10mm-ultra-low-profile-button-head screws and 2x M3 wing nuts to attach it.,1,pla,the maker's folder src/FDM (3D printed); the notes of its other printed parts say PLA; this line itself names no material,26.46,maker's model volume x density
+45,kept back,16mm-strip-feeder,This part can be mounted to the staging plate and hold 16mm tape. Use 2x M3x10mm-ultra-low-profile-button-head screws and 2x M3 wing nuts to attach it.,1,pla,the maker's folder src/FDM (3D printed); the notes of its other printed parts say PLA; this line itself names no material,21.156,maker's model volume x density
+46,kept back,24mm-strip-feeder,This part can be mounted to the staging plate and hold 24mm tape. Use 2x M3x10mm-ultra-low-profile-button-head screws and 2x M3 wing nuts to attach it.,1,pla,the maker's folder src/FDM (3D printed); the notes of its other printed parts say PLA; this line itself names no material,11.144,maker's model volume x density
+47,scored,32mm-strip-feeder,This part can be mounted to the staging plate and hold 32mm tape. Use 2x M3x10mm-ultra-low-profile-button-head screws and 2x M3 wing nuts to attach it.,1,pla,the maker's folder src/FDM (3D printed); the notes of its other printed parts say PLA; this line itself names no material,12.512,maker's model volume x density
+48,kept back,adj-strip-feeder-left,This 2-piece part can be mounted to the staging plate and adjusted to hold varying widths of tape (32mm+). Each side uses 2x M3x10mm-ultra-low-profile-button-head screws and 2x M3 wing nuts for attachment.,1,pla,the maker's folder src/FDM (3D printed); the notes of its other printed parts say PLA; this line itself names no material,4.797,maker's model volume x density
+49,kept back,adj-strip-feeder-right,This 2-piece part can be mounted to the staging plate and adjusted to hold varying widths of tape (32mm+). Each side uses 2x M3x10mm-ultra-low-profile-button-head screws and 2x M3 wing nuts for attachment.,1,pla,the maker's folder src/FDM (3D printed); the notes of its other printed parts say PLA; this line itself names no material,5.448,maker's model volume x density
+50,scored,m5-thumb-screw,,1,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,a screw (maker's folder src/FST); screws of this kind are steel,10.948,maker's model volume x density
+51,kept back,M3x8-ULP-BHCS,,2,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,a screw (maker's folder src/FST); screws of this kind are steel,0.698,maker's model volume x density
+52,kept back,525mm-MGN12H,Each rail includes 1pcs MGN12H-linear-rail-carriage,1,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,a hardened steel linear rail with its carriage,394,estimate
+53,scored,550mm-MGN12H,Each rail includes 1pcs MGN12H-linear-rail-carriage,2,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,a hardened steel linear rail with its carriage,411,estimate
+54,scored,m3_t-nut_bar-525mm,This is custom made for Opulo. Individuals self-sourcing their machine can instead use 36x m3-t-nut.,3,steel_hdg|steel_hrc|steel_crc,the maker's model says Zinc Plated Steel,136.987,maker's model volume x density
+55,scored,n40-nozzle,,1,,a pick-up nozzle: material not stated anywhere in the files,,not known
+56,scored,n24-nozzle,,1,,a pick-up nozzle: material not stated anywhere in the files,,not known
+57,kept back,n08-nozzle,,1,,a pick-up nozzle: material not stated anywhere in the files,,not known
+58,scored,n75-nozzle,,1,,a pick-up nozzle: material not stated anywhere in the files,,not known
+59,scored,n14-nozzle,,1,,a pick-up nozzle: material not stated anywhere in the files,,not known
+60,kept back,n045-nozzle,,1,,a pick-up nozzle: material not stated anywhere in the files,,not known
+61,kept back,z-belt-loop,"6mm wide, 260mm length, 130 teeth, GT2 profile.",1,,a toothed belt (rubber on fibre cord): USLCI has none,,not known
+62,scored,nozzle-holder-inner-body,,2,,the maker's model says BRASS: USLCI has none,,not known
+63,scored,nozzle-holder-outer-body,Click link above to download source - for use with building 2x nozzle-holder from scratch,2,,the maker's model says BRASS: USLCI has none,,not known
+64,scored,nozzle-holder-spring,Click link above to download source - for use with building 2x nozzle-holder from scratch,2,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,a compression spring from a spring maker: spring steel,0.123,maker's model volume x density
+65,scored,4mmIDx0.6mmCS-o-ring,Click link above to download source - for use with building 2x nozzle-holder from scratch,4,,nitrile rubber: USLCI has none,,not known
+66,scored,NEMA11-hollow-shaft-stepper,,2,,a stepper motor: USLCI has none,110,estimate
+67,scored,rotary-pneumatic-adapter,,2,,"a machined adapter or holder: material not stated, or brass",,not known
+68,scored,solenoid-valve,,2,,a valve or pump: USLCI has none,40,estimate
+69,scored,vacuum-pump,,2,,a valve or pump: USLCI has none,200,estimate
+70,scored,mobo,,1,,a circuit board: USLCI has none,120,estimate
+71,scored,drag-chain-link,15mm x 30mm drag chain middle links,64,,"a drag chain link: moulded nylon as a rule, not stated; USLCI has none",,not known
+72,scored,x-cable-chain-support,Click link above to download source,1,,a circuit board: USLCI has none,,not known
+73,scored,linear-rail-100mm,Each rail includes 1pcs MGN9C-linear-rail-carriage,2,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,a hardened steel linear rail with its carriage,46,estimate
+74,scored,ringLight,,2,,a circuit board: USLCI has none,,not known
+75,scored,xy-limit,,1,,a circuit board: USLCI has none,,not known
+76,kept back,z-limit,,1,,a circuit board: USLCI has none,,not known
+77,scored,top-camera,,1,,a camera: USLCI has none,20,estimate
+78,scored,bottom-camera,,1,,a camera: USLCI has none,20,estimate
+79,kept back,build-plate,,2,,the maker's model names no metal and the line has no note: not known,,not known
+80,scored,blade12,,2,,a circuit board: USLCI has none,,not known
+81,scored,blade13,,2,,a circuit board: USLCI has none,,not known
+82,scored,nozzle-cal-token,,1,,a circuit board: USLCI has none,,not known
+83,scored,m3x10-thumb-screw,This is a custom part designed by Opulo. Generic M3x10 bolts can be used instead if prefered.,2,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,a screw (maker's folder src/FST); screws of this kind are steel,7.269,maker's model volume x density
+84,scored,DIN315 Nut M3 Wingnut,"DIN315 - for mounting universal-PCB-fixture components (8), nozzle-rack (2), and 8mm-strip-feeder (2) to a staging-plate",12,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",1.2,estimate
+85,scored,DIN557 Nut M5,Square nut,7,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",3.5,estimate
+86,kept back,DIN562 Nut M3,Square nut,1,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",0.6,estimate
+87,scored,DIN985 Nut M5,Lock nut,8,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",1.2,estimate
+88,kept back,M3x12mm-self-tapping-flat-head,"Flat head, self tapping - for installing top-light-mount (2) and xy-limit-switch (2). Listed source requires a T8 torx driver.",4,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",0.6,estimate
+89,kept back,ISO10642 Screw M3x16,"Flat head, machine screw - for use with adjusting z-limit-switch actuation point on z-gantry-backplate-right",1,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",0.9,estimate
+90,scored,M3x8mm-self-tapping-flat-head,"Flat head, self tapping - for installing blade13-PCB and blade12-PCB onto 3D prints",20,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",0.45,estimate
+91,scored,ISO10642 Screw M5x16,"Flat head, machine screw",8,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",2.6,estimate
+92,kept back,ISO4017 Screw M3x10,"Hex head, machine screw - for mounting universal-PCB-fixture components (8), nozzle-rack (2), and 8mm-strip-feeder (2) to a staging-plate",10,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",0.8,estimate
+93,scored,ISO4032 Nut M3,,16,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",0.38,estimate
+94,kept back,ISO4032 Nut M5,,31,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",1.2,estimate
+95,scored,ISO4762 Screw M2.5,Socket head,12,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",0.5,estimate
+96,scored,ISO4762 Screw M3x16,Socket head,15,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",1.2,estimate
+97,kept back,ISO4762 Screw M3x30,Socket head,2,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",1.9,estimate
+98,scored,ISO4762 Screw M5x10,Socket head,54,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",2.6,estimate
+99,kept back,ISO4762 Screw M5x16,Socket head,9,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",3.3,estimate
+100,scored,ISO4762 Screw M5x25,Socket head,7,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",4.4,estimate
+101,scored,ISO4762 Screw M5x40,Socket head,7,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",6.6,estimate
+102,kept back,M3x12mm-self-tapping-button-head,"Button head, self tapping - for installing limit switch and linear rails onto x-gantry-front (8), and motherboard-rev05 onto mobo-mount (4).",12,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",0.7,estimate
+103,scored,ISO7380-1 Screw M3x14,Button head - used for installing peek-cable-clamp (3) and aux-staging-plate-foot (1),4,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",0.8,estimate
+104,scored,ISO7380-1 Screw M3x8,Button head,48,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",0.55,estimate
+105,kept back,ISO7380-1 Screw M5x8,Button head,20,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",1.7,estimate
+106,scored,M5-tslot-nut,,60,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",1.11,maker's model volume x density
+107,scored,M3-cap-nut,,3,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,"a screw or nut to a DIN or ISO steel fastener standard, or sold as one",0.737,maker's model volume x density
+108,scored,PLA-filament,,1.75,pla,the line says PLA filament,1000,estimate
+109,scored,GT2-idler,,4,al_ingot_mix|al_extrusion|al_casting,the line's own source says aluminum,2.313,maker's model volume x density
+110,scored,GT2-pulley,,4,al_ingot_mix|al_extrusion|al_casting,the line's own source says aluminum,5.117,maker's model volume x density
+111,scored,gt2-timing-belt,Units in meters.,5,,a toothed belt (rubber on fibre cord): USLCI has none,9,estimate
+112,scored,NEMA17-stepper,,4,,a stepper motor: USLCI has none,280,estimate
+113,kept back,nozzle-holder,,2,,"a machined adapter or holder: material not stated, or brass",,not known
+114,kept back,2mm-pin,ISO 2338-H8 undersized 2mm dowel pin - for use with building 2x nozzle-holder from scratch,2,steel_hrc|steel_crc|steel_hdg|steel_phrc|steel_billets,a dowel pin: steel,0.09,maker's model volume x density
+115,scored,lubricant-packet,"Lubricant is required for the O-rings on the nozzle holder. Before use, apply lubricant to the end of the nozzle holder and insert into every nozzle tip until the lubricant has coated the inside of the tip and the resistance decreases. Do NOT use white lithium grease for this; it can damage the O-rings.",1,,a grease: USLCI has none,,not known
+116,scored,reducing-union-tee-4-6-4,,2,,a push-in tube fitting: plastic not stated,,not known
+117,kept back,pump1-harness,,1,,a cable or harness: USLCI has none,,not known
+118,scored,pump2-harness,,1,,a cable or harness: USLCI has none,,not known
+119,scored,soft-pvc-tubing-6x4-red,Units in meters. Used for left side pnumatics.,0.15,pvc,the line says PVC,21,estimate
+120,kept back,soft-pvc-tubing-6x4-blue,Units in meters. Used for right side pnumatics.,0.15,pvc,the line says PVC,21,estimate
+121,kept back,usb-b-to-usb-a-cable,We recommend a 2m long cable.,1,,a cable or harness: USLCI has none,60,estimate
+122,kept back,drag-chain-end,15mm x 30mm drag chain end link with 2x M5 mounting holes,4,,"a drag chain link: moulded nylon as a rule, not stated; USLCI has none",,not known
+123,kept back,x-harness,,1,,a cable or harness: USLCI has none,,not known
+124,kept back,head-harness,,1,,a cable or harness: USLCI has none,,not known
+125,scored,top-camera-cable,,1,,a cable or harness: USLCI has none,,not known
+126,scored,pu-tube-4x2.5-red,Unit in meters.,2,,polyurethane: USLCI has only its polyols,9.6,estimate
+127,scored,pu-tube-4x2.5-blue,Unit in meters.,2,,polyurethane: USLCI has only its polyols,9.6,estimate
+128,scored,y1-motor-harness,,1,,a cable or harness: USLCI has none,,not known
+129,scored,y2-motor-harness,,1,,a cable or harness: USLCI has none,,not known
+130,scored,bottom-light-harness,,1,,a cable or harness: USLCI has none,,not known
+131,scored,bottom-camera-cable,,1,,a cable or harness: USLCI has none,,not known
+132,scored,mobo-blade1-harness,,1,,a cable or harness: USLCI has none,,not known
+133,scored,blade2-blade3-harness,,1,,a cable or harness: USLCI has none,,not known
+134,scored,blade-jumper-harness,,2,,a cable or harness: USLCI has none,,not known
+135,kept back,24v-power-supply,A power supply that can output at least 6A @ 24v DC is recommended. Assumed that requisite AC power cord is included.,1,,a power supply: USLCI has none,450,estimate
+136,scored,zip-tie,Zip ties that are approx 200mm in length are recommended.,2,,a zip tie: nylon; USLCI has none,,not known
+137,scored,rubber-band,It's best to use silicone rubber bands that do not dry out.,4,,rubber: USLCI has none for these,,not known
+138,scored,rubber-feet,"10mm dia adhesive-backed rubber feet for use on the front-left-leg, front-right-leg, and 2x back-leg",8,,rubber: USLCI has none for these,,not known
+139,scored,vslot-extrusion-20mmx20mmx600mm,,7,al_extrusion,v-slot extrusion; the maker's DESIGN_DECISIONS.md says aluminum extrusion,246.962,maker's model volume x density
+140,scored,corner-bracket,,6,al_ingot_mix|al_extrusion|al_casting,the maker's DESIGN_DECISIONS.md says aluminum brackets,8.017,maker's model volume x density

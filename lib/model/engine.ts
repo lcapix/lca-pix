@@ -574,6 +574,7 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
             if (f.question) ask(f.question)
           } else {
             c.kg = f.value.times(new D(factor.value))
+            res.factorQuantity = f.value.toFixed()
             c.byRule[factor.rule] = c.kg
             const m = `${fmt(f.value, 6)} ${factor.perUnit} x ${factor.value} kg/${factor.perUnit} = ${fmt(c.kg, 4)} kg`
             res.math = { ...res.math, kg: m }
@@ -711,7 +712,7 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
       }
       return {
         operationId: op.id, seq: op.seq, name: op.name, group: op.group,
-        ...(op.coProducts ? { coProducts: { massKept: massKept(op.coProducts) } } : {}),
+        ...(op.coProducts ? { coProducts: { kept: fractions(op.coProducts)[0].toFixed(), massKept: massKept(op.coProducts) } } : {}),
         ...(place ? { place: { id: place.id, name: place.name, kind: place.kind, path: place.path } } : {}),
         ...(hours !== undefined ? { hours: hours == null ? null : fmt(hours.div(base), 8) } : {}),
         cost: fmt(cost), kg: fmt(kg), inputs,

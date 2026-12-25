@@ -4,12 +4,12 @@
  */
 import PptxGenJS from 'pptxgenjs'
 import Decimal from 'decimal.js'
-import { scopeRows, type productReport } from './reports'
+import { methodRows, methodSays, scopeRows, type ProductReport } from './reports'
 import { GREEN, RUST, makePdf, num, sig } from '@/lib/reports/pdf'
 import { isStepTimeBasis } from '@/lib/model/engine'
 import { oneUnit } from '@/lib/ui/format'
 
-type Report = ReturnType<typeof productReport>
+type Report = ProductReport
 /** As the product page rounds money: cents, or four places under a dollar. */
 const cents = (v: unknown) => (v != null && Math.abs(Number(v)) < 1 ? 4 : 2)
 /** A quantity and its unit, one of a unit in the singular ("1 piece", not "1 pieces"). */
@@ -55,6 +55,12 @@ export function productReportPdf(r: Report, company = ''): Promise<Buffer> {
   if (r.carbonOnly.length) pdf.p(`Counted for climate change only, left out of the other categories: ${r.carbonOnly.join('; ')}.`)
   pdf.p('The factors', { size: 9 })
   pdf.table(['Factor for', 'Value', 'Per', 'Rule', 'Source', 'Year'], r.factors.map((f) => [f.item, String(Number(Number(f.value).toPrecision(6))), f.perUnit, f.rule, f.source, f.year ?? '']), [80, 55, 35, 45, 220, 35], { right: [1] })
+  // R8: one more method, asked for at export, in its own section.
+  if (r.alsoBy) {
+    pdf.h(`Also by ${r.alsoBy.method}`)
+    pdf.table(['Category', 'Per one', 'Unit', 'Emissions with no factor'], methodRows(r.alsoBy).map(([l, v, u, n]) => [l, v === 'not known' ? v : sig(v), u, n]), [190, 90, 120, 100], { right: [1, 3] })
+    methodSays(r.alsoBy).forEach((t) => pdf.p(t))
+  }
   pdf.h('4. Interpretation')
   pdf.table(['Step', 'kg CO₂e', 'Share of climate change %'], r.interpretation.contributions.map((c) => [c.operation, num(c.kg, 4), c.note ? `${c.share ?? ''} (${c.note})` : c.share ?? '']), [260, 100, 140], { right: [1, 2] })
   pdf.kv([
@@ -80,6 +86,11 @@ export async function productReportPptx(r: Report): Promise<Buffer> {
   const s3 = pptx.addSlide(); title(s3, 'Inventory')
   s3.addTable([[cell('Operation'), cell('Input'), cell('Quantity'), cell('Cost $'), cell('kg CO2e')], ...r.inventory.slice(0, 14).map((i) => [cell(i.operation), cell(i.input), cell(`${i.quantity ?? 'not known'} ${i.unit}`), cell(i.cost ?? ''), cell(i.kg ?? '')])], { x: 0.6, y: 1.4, w: 12.1, colW: [3.2, 3.6, 2.1, 1.6, 1.6], border: { type: 'solid', color: 'CFD8D2', pt: 0.5 } })
   if (r.inventory.length > 14) s3.addText(`${r.inventory.length - 14} more lines in the PDF and CSV`, { x: 0.6, y: 6.8, w: 12, h: 0.4, fontSize: 10, color: '5B6B61' })
+  if (r.alsoBy) {
+    const by = r.alsoBy, m = pptx.addSlide(); title(m, `Also by ${by.method}`)
+    m.addTable([['Category', 'Per one', 'Unit', 'Emissions with no factor'].map(cell), ...methodRows(by).map(([l, v, u, n]) => [cell(l), cell(v === 'not known' ? v : sig(v)), cell(u), cell(n)])], { x: 0.6, y: 1.2, w: 12.1, colW: [5, 2.2, 2.7, 2.2], border: { type: 'solid', color: 'CFD8D2' }, rowH: 0.24 })
+    m.addText(methodSays(by).slice(0, 2).join(' '), { x: 0.6, y: 6.5, w: 12.1, h: 0.7, fontSize: 9, color: '5B6B61', fontFace: 'Arial' })
+  }
   const s4 = pptx.addSlide(); title(s4, 'Scope and limits')
   const lines = [r.goalAndScope.standard, `Boundary: ${r.goalAndScope.boundary}`, `Method: ${r.goalAndScope.method}`, `Cut-off: ${r.goalAndScope.cutOff}`, `Not counted: ${r.interpretation.notCounted.map((n) => n.input).join(', ') || 'none; every input in the recipe is counted'}`, `Data quality: ${r.interpretation.dataQuality}`, ...r.interpretation.limitations]
   s4.addText(lines.map((t) => ({ text: t, options: { bullet: true } })), { x: 0.6, y: 1.4, w: 12.1, h: 5, fontSize: 14, fontFace: 'Arial', valign: 'top' })

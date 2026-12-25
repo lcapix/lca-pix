@@ -25,6 +25,7 @@ import { siteAnswer } from './site'
 import { unitWords } from '@/lib/intake/rules'
 import { EGRID_2023 } from '@/lib/carbon/factors'
 import { CARBON_METHOD, IMPACTS, IMPACT_METHOD } from '@/lib/model/impacts'
+import type { MethodView } from './method-view'
 import { grouped, sourceWords, stepName } from '@/lib/ui/format'
 import type { Product, SiteShare, Workspace } from './types'
 
@@ -774,7 +775,19 @@ export function scopeRows(gs: ReturnType<typeof productReport>['goalAndScope']):
   return [['Standard', gs.standard], ['Goal', gs.goal], ['Declared unit', gs.declaredUnit], ['System boundary', gs.boundary], ['Method', gs.method], ['Cut-off', gs.cutOff], ['Allocation', gs.allocation], ['Impact category', gs.impactCategory], ['Electricity', gs.electricity], ['Data period', gs.dataPeriod]]
 }
 
-export function productReportHtml(r: ReturnType<typeof productReport>): string {
+/** R8: a report with one more method beside its usual figures, in its own section. */
+export type ProductReport = ReturnType<typeof productReport> & { alsoBy?: MethodView | null }
+/** What the added section says under its table: the method, what is left out of it, and what it has no factor for. */
+export const methodSays = (v: MethodView): string[] => [
+  `${v.method}: version ${v.version}. ${v.publisher}. Its categories, units and factors are its own: never added to or compared with the figures above.`,
+  v.leftOut.length ? `Not in these figures, because the factor in use has no result by this method: ${v.leftOut.join('; ')}.` : 'Every input with carbon is in these figures.',
+  `${v.inNone} of the ${v.emissions} emissions and resources behind the product have no factor in any of its categories and count for nothing.`,
+  ...v.categories.filter((c) => c.warn).map((c) => `${c.label}: ${c.warn}`),
+  ...[v.note, v.acknowledgement].filter((x): x is string => !!x),
+]
+export const methodRows = (v: MethodView): string[][] => v.categories.map((c) => [c.label, c.value ?? 'not known', c.unit, String(c.noFactor)])
+
+export function productReportHtml(r: ProductReport): string {
   const table = (head: string[], rows: unknown[][]) => `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
   const gs = r.goalAndScope
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.title)}</title><style>
@@ -788,7 +801,8 @@ table{border-collapse:collapse;width:100%;font-size:12px}th,td{border-bottom:1px
 <h2>3. Impact assessment</h2>${table(['Category', 'Per one', 'Unit', 'Method'], r.categories.map((c) => [`${c.label}${c.indicative ? ' (indicative)' : ''}`, c.value, c.unit, c.method]))}
 ${r.carbonOnly.length ? `<p>Counted for climate change only, left out of the other categories: ${esc(r.carbonOnly.join('; '))}.</p>` : ''}
 ${table(['Factor for', 'Value', 'Per', 'Rule', 'Source', 'Year'], r.factors.map((f) => [f.item, f.value, f.perUnit, f.rule, f.source, f.year ?? '']))}
-<h2>4. Interpretation</h2>${table(['Operation', 'kg CO2e', 'Share %'], r.interpretation.contributions.map((c) => [c.operation, c.kg, c.share ?? '']))}
+${r.alsoBy ? `<h2>Also by ${esc(r.alsoBy.method)}</h2>${table(['Category', 'Per one', 'Unit', 'Emissions with no factor'], methodRows(r.alsoBy))}${methodSays(r.alsoBy).map((t) => `<p>${esc(t)}</p>`).join('')}
+` : ''}<h2>4. Interpretation</h2>${table(['Operation', 'kg CO2e', 'Share %'], r.interpretation.contributions.map((c) => [c.operation, c.kg, c.share ?? '']))}
 <p>Not counted: ${r.interpretation.notCounted.length ? r.interpretation.notCounted.map((n) => `${esc(n.input)} (${esc(n.why)})`).join('; ') : 'none; every input in the recipe is counted'}.</p>
 <p>Not priced: ${r.notPriced.length ? r.notPriced.map((n) => `${esc(n.input)} (${esc(n.why)})`).join('; ') : 'none; every input has a price or a rate'}.</p>
 <p>Data quality: ${esc(r.interpretation.dataQuality)}.</p><ul>${r.interpretation.limitations.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>

@@ -51,6 +51,9 @@ const RULES: { test: RegExp; pick: PickKey; why: string }[] = [
   R(/\bldpe\b|low[- ]density polyethylene|poly bag|polybag/, 'ldpe', 'low-density polyethylene (LDPE)'),
   R(/polyethylene terephthalate|\bpete?\b/, 'pet', 'PET'),
   R(/polyethylene|\bpe\b/, 'hdpe', 'polyethylene; the grade is not stated, so HDPE'),
+  // PETG is PET made with a second glycol: PET resin is the nearest USLCI has.
+  R(/\bpet-?g\b/, 'pet', 'PETG, a kind of PET (read as PET, the nearest USLCI has)'),
+  R(/\bpla\b|polylactide|polylactic/, 'pla', 'PLA plastic'),
   R(/\bpp\b|polypropylene/, 'pp', 'polypropylene (PP)'),
   R(/\bpvc\b|polyvinyl chloride|\bvinyl\b/, 'pvc', 'PVC'),
   R(/\bhips\b|high[- ]impact polystyrene/, 'hips', 'high-impact polystyrene (HIPS)'),
@@ -85,7 +88,10 @@ const NONE: { test: RegExp; material: string }[] = [
   { test: /\bargon\b/, material: 'argon' },
   { test: /\bnitrogen\b/, material: 'nitrogen' },
   { test: /silicone/, material: 'silicone' },
-  { test: /^(?!.*butadiene).*(\brubber\b|\bepdm\b|neoprene)/, material: 'rubber' },
+  { test: /polyurethane|\bpu\b|\btpu\b/, material: 'polyurethane' },
+  { test: /titanium/, material: 'titanium' },
+  { test: /\bptfe\b|teflon/, material: 'PTFE' },
+  { test: /^(?!.*butadiene).*(\brubber\b|\bepdm\b|neoprene|\bnitrile\b)/, material: 'rubber' },
   { test: /powder coat|\bpaint\b|lacquer|primer/, material: 'paint or powder coating' },
 ]
 

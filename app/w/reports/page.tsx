@@ -14,6 +14,8 @@ export default function ReportsPage() {
   const { data, error, setError } = useWs<any>('/reports')
   const [leftOut, setLeftOut] = useState<string | null>(null)
   const [pact, setPact] = useState<string | null>(null)
+  // R8: one more impact method for a product report, beside its usual figures.
+  const [by, setBy] = useState('')
   if (!data) return <Pad><Problem error={error} /></Pad>
   const get = (path: string, name: string) => ws.download(path, name).catch((e) => setError(e.message))
   const reports: any[] = data.reports
@@ -25,13 +27,17 @@ export default function ReportsPage() {
         {/* Stage 6: what the first user hands a customer who asked for its carbon, first. */}
         <CarbonPack />
         <Section title="Every report" flush>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '0 0 10px', fontSize: 13, color: 'var(--ds-text-2)' }}>Product reports use TRACI 2.1 with IPCC AR6. Add a section by
+          <select className="ds-input" aria-label="Add a section by another impact method" value={by} onChange={(e) => setBy(e.target.value)}><option value="">no other method</option>{(data.methods ?? []).slice(1).map((m: string) => <option key={m} value={m}>{m}</option>)}</select>
+          (HTML, PDF, PowerPoint and JSON; the CSV holds the inputs only)
+        </label>
         <Table
           head={['Report', 'State', 'Make it']}
           rows={reports.map((r) => [
             <span key="t" title={r.about}>{r.title}</span>, r.ready ? (r.warnings?.length ? <span key="s" title={r.warnings.join('; ')}>ready, with a warning</span> : 'ready') : `not yet: ${r.needs.join('; ')}`,
             <span key="m" style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
               {r.id.startsWith('pact:') ? <Button size="small" disabled={!r.ready && !r.stateable} onClick={() => setPact(r.productId)}>Export</Button>
-                : r.id.startsWith('product:') ? (r.ready ? r.formats.map((f: string) => <Button key={f} size="small" onClick={() => get(`/reports/product/${r.productId}?format=${f}`, `${r.productId}.${f}`)}>{f.toUpperCase()}</Button>)
+                : r.id.startsWith('product:') ? (r.ready ? r.formats.map((f: string) => <Button key={f} size="small" onClick={() => get(`/reports/product/${r.productId}?format=${f}${by ? `&method=${encodeURIComponent(by)}` : ''}`, `${r.productId}.${f}`)}>{f.toUpperCase()}</Button>)
                   : r.stateable ? <Button size="small" onClick={() => setLeftOut(r.productId)}>State what is left out</Button> : null)
                 : r.ready ? r.formats.map((f: string) => <Button key={f} size="small" onClick={() => get(`/reports/${r.id}?format=${f}`, `${r.id}.${f}`)}>{f.toUpperCase()}</Button>) : null}
             </span>,
@@ -55,7 +61,7 @@ export default function ReportsPage() {
           </Section>
         )}
         {pact && <PactExport productId={pact} key={pact} />}
-        {leftOut && <LeftOutReport productId={leftOut} key={leftOut} get={get} />}
+        {leftOut && <LeftOutReport productId={leftOut} key={leftOut} get={get} by={by} />}
       </Pad>
     </>
   )
@@ -114,11 +120,11 @@ function PactExport({ productId }: { productId: string }) {
  * A product report with inputs left out (TR-1): the person states the share of the footprint they leave out and why,
  * written into the report's cut-off; nothing is pre-filled.
  */
-function LeftOutReport({ productId, get }: { productId: string; get: (path: string, name: string) => void }) {
+function LeftOutReport({ productId, get, by }: { productId: string; by: string; get: (path: string, name: string) => void }) {
   const [share, setShare] = useState('')
   const [why, setWhy] = useState('')
   const ok = /^\d+(\.\d+)?$/.test(share.trim()) && Number(share) <= 100 && why.trim().length > 0
-  const qs = `leftOut=${encodeURIComponent(share.trim())}&why=${encodeURIComponent(why.trim())}`
+  const qs = `leftOut=${encodeURIComponent(share.trim())}&why=${encodeURIComponent(why.trim())}${by ? `&method=${encodeURIComponent(by)}` : ''}`
   return (
     <div className="ds-card ds-card-pad ds-headed" data-testid="left-out-report">
       <h2 className="ds-sec-title ds-headed-title">Some inputs are not counted: say what they leave out</h2>

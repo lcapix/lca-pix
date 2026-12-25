@@ -309,6 +309,10 @@ def read_methods(z: zipfile.ZipFile, unit_cf, flow_fp, flow_ref_fp) -> dict[str,
                 continue
             cf = {}
             for x in c.get('impactFactors', []):
+                # A factor for one place (TRACI 2.2 eutrophication, by state and county) is not the general one: openLCA
+                # leaves it out of a result that is not worked out place by place, and so does this.
+                if x.get('location'):
+                    continue
                 fid = x['flow']['@id']
                 u = (x.get('unit') or {}).get('@id')
                 fpid = (x.get('flowProperty') or {}).get('@id') or flow_ref_fp.get(fid)
