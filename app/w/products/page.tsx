@@ -92,7 +92,8 @@ export default function ProductsPage() {
             // Money in cents, four places only for a per-piece amount under a dollar (LANG-4).
             // CHK-1: a product whose verdict holds its numbers back (the mass check fails) shows no number until its rows
             // are fixed; a figure that covers part of the product says how much, beside it.
-            p.cost == null && p.check ? <span key="c" style={{ color: 'var(--ds-text-2)' }}>no number<Covers what={p.check.figures?.cost.verdict === 'fails' ? p.check.figures.cost.said : null} /></span> : <span key="c"><Num v={p.cost} unit="$" dp={p.cost != null && Math.abs(Number(p.cost)) < 1 ? 4 : 2} /><Covers what={p.check?.coversShort?.cost} quiet={!!p.notCounted} /></span>,
+            p.cost == null && p.check?.figures?.cost.said === 'no cost counted' ? <span key="c" style={{ color: 'var(--ds-text-2)' }} title={p.check.said}>not known</span>
+              : p.cost == null && p.check ? <span key="c" style={{ color: 'var(--ds-text-2)' }}>no number<Covers what={p.check.figures?.cost.verdict === 'fails' ? p.check.figures.cost.said : null} /></span> : <span key="c"><Num v={p.cost} unit="$" dp={p.cost != null && Math.abs(Number(p.cost)) < 1 ? 4 : 2} /><Covers what={p.check?.coversShort?.cost} quiet={!!p.notCounted} /></span>,
             // Never a silent zero (TR-2): carbon with inputs left out says so instead of a 0.000 that reads as none.
             p.kg == null && p.check ? <span key="k" style={{ color: 'var(--ds-text-2)' }}>no number<Covers what={p.check.figures?.carbon.verdict === 'fails' ? p.check.figures.carbon.said : null} /></span>
               : p.notCounted && (p.kg == null || Number(p.kg) === 0) ? <span key="k" style={{ color: 'var(--ds-text-2)' }}>not counted</span> : <span key="k"><Num v={p.kg} dp={3} /><Covers what={p.check?.coversShort?.carbon} /></span>,

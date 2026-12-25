@@ -49,18 +49,20 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     const id = String(l.fields.part_number ?? l.ref)
     const size = l.fields.pack_size ? String(l.fields.pack_size) : null
     const byPack = !!size && answers.pack === 'packs'
+    // T3: the line's own unit, when it is not pieces (0.8 m of cable): its price is then per one of that unit.
+    const unit = l.fields.quantity_unit ? String(l.fields.quantity_unit) : 'piece'
     if (!items[id]) {
       items[id] = {
         id, name: String(l.fields.description ?? l.fields.name ?? id), category: 'part',
         ...(l.fields.part_number ? { code: String(l.fields.part_number) } : {}),
         perPurchase: size ?? '1',
-        prices: l.fields.unit_price !== undefined ? [{ value: String(l.fields.unit_price), perUnit: size ? 'pack' : 'piece', source: rec(`${l.ref}, price per purchase unit`) }] : [],
+        prices: l.fields.unit_price !== undefined ? [{ value: String(l.fields.unit_price), perUnit: size ? 'pack' : unit, source: rec(`${l.ref}, price per purchase unit`) }] : [],
         factors: [],
       }
     }
     return {
       id: `in-${l.ref}`, itemId: id, label: String(l.fields.name ?? l.fields.description ?? id), kind: 'component',
-      quantity: perGroup.toFixed(), unit: size ? (byPack ? 'pack' : 'piece') : 'piece', source: rec(l.ref),
+      quantity: perGroup.toFixed(), unit: size ? (byPack ? 'pack' : 'piece') : unit, source: rec(l.ref),
     }
   }
   const top: Input[] = []
