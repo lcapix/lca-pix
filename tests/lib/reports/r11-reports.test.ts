@@ -138,14 +138,14 @@ describe('in Every report', () => {
 describe('what the reading by eye found', () => {
   it('a part with no price and no factor is not counted for its factor alone: the price is about the cost', () => {
     const { ws, en, values } = bracketWs((m) => { m.items.paint.prices = []; m.items.paint.factors = [] })
-    const said = [qualityReport(ws, 'p', { asOf }).document, isoReport(ws, 'p', { en, asOf }).document, epdDraft(ws, 'p', { en, values, asOf }).document].map(documentHtml)
+    const said = [qualityReport(ws, 'p', { asOf }).document, isoReport(ws, 'p', { en, asOf }).document, epdDraft(ws, 'p', { values, asOf }).document].map(documentHtml)
     for (const html of said) expect(html).not.toContain('no price for')
     expect(said[0]).toContain('no factor for')
     expect(said[1]).toContain('no factor for')
   })
   it('what a by-product carries away is not named as something in the recipe', () => {
     const { ws, en, values } = bracketWs()
-    for (const d of [isoReport(ws, 'p', { en, asOf }).document, epdDraft(ws, 'p', { en, values, asOf }).document]) expect(documentHtml(d)).not.toContain('Carried by')
+    for (const d of [isoReport(ws, 'p', { en, asOf }).document, epdDraft(ws, 'p', { values, asOf }).document]) expect(documentHtml(d)).not.toContain('Carried by')
   })
   it('the lines a simulated weight carries include the truck that brings the part', () => {
     // 4 parts at 0.5 kg, a weight made up for a test: 2 kg x 2 = 4 kg CO2e; 100 km by truck: 0.2 t*km x 0.5 = 0.1. All of it rests on that weight.
