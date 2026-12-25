@@ -26,12 +26,12 @@ function Bar({ label, v, most }: { label: string; v: string | null; most: number
   )
 }
 
-export function Bill({ b }: { b: any }) {
+export function Bill({ b, onSaved }: { b: any; onSaved: () => void }) {
   const [answer, setAnswer] = useState<string>(b.answer?.answer ?? '')
   const [note, setNote] = useState<string>(b.answer?.note ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const save = () => { setBusy(true); setError(null); ws.post('/home/bill', { bill: b.bill, answer, note }).catch((e) => setError(e.message)).finally(() => setBusy(false)) }
+  const save = () => { setBusy(true); setError(null); ws.post('/home/bill', { bill: b.bill, answer, note }).then(onSaved).catch((e) => setError(e.message)).finally(() => setBusy(false)) }
   const changed = answer !== (b.answer?.answer ?? '') || note !== (b.answer?.note ?? '')
   const most = Math.max(...[b.units, b.price, b.rest].map((x) => Math.abs(Number(x ?? 0))))
   return (

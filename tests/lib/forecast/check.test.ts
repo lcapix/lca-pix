@@ -36,6 +36,12 @@ describe('a bill beside its forecast', () => {
     const c = billCheck(s, b, { ...none, runs: [run(1, '2025-01-02T00:00:00.000000Z', '210'), run(2, '2025-02-02T00:00:00.000000Z', '999')] })
     expect(c).toMatchObject({ expected: '210.00', run: { id: 1 } })
   })
+  it('a bill read mid-month takes its first days from last year and the rest from the kept forecast', () => {
+    // 10 days of January at last year's $200 / 31, 18 of February at the kept $280 / 28: 64.52 + 180.00 = 244.52.
+    const x: StreamBill = { ...b, id: 9, start: '2025-01-22', end: '2025-02-18', days: 28, months: [{ month: '2025-01', days: 10 }, { month: '2025-02', days: 18 }] }
+    const kept = [{ id: 3, madeAt: '2025-01-20T00:00:00.000000Z', months: [{ meterId: 1, t: T(2025, 2), quantity: '1000', amount: '280' }] }]
+    expect(billCheck({ ...s, bills: [s.bills![0], x] }, { ...x, keptAt: '2025-02-20T00:00:00.000000Z' }, { ...none, runs: kept })).toMatchObject({ expected: '244.52', run: { id: 3 } })
+  })
   it('the parts add to the gap on every bill of an awkward history', () => {
     const x = meter(2022, 2025, (y, m) => [1000 + ((y * 37 + m * 91) % 713), Number((150 + ((y * 53 + m * 17) % 97) / 7).toFixed(2))])
     let n = 0

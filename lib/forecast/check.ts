@@ -38,7 +38,12 @@ export function billCheck(s: Stream, b: StreamBill, x: CheckInputs): BillCheck |
   if (sharesDays(s, b)) return null
   const parts = b.months.map((p) => ({ t: tOf(p.month), days: p.days }))
   const run = [...x.runs].filter((r) => r.madeAt < b.keptAt).sort((p, q) => q.madeAt.localeCompare(p.madeAt) || q.id - p.id)
-    .map((r) => ({ r, by: new Map(r.months.filter((m) => m.meterId === s.meterId).map((m) => [m.t, m])) })).find(({ by }) => parts.every((p) => by.has(p.t)))
+    .map((r) => ({ r, by: new Map(r.months.filter((m) => m.meterId === s.meterId).map((m) => [m.t, m])) })).find(({ by }) => {
+      // A bill read mid-month begins in a month the bills had already covered most of when the forecast was made: those
+      // days are last year's, as the rule has them; the rest are the kept forecast's.
+      const begins = Math.min(...by.keys())
+      return parts.some((p) => by.has(p.t)) && parts.every((p) => by.has(p.t) || p.t < begins)
+    })
   let amount = D(0), quantity: Exact | null = D(0)
   for (const p of parts) {
     const y = Math.floor(p.t / 12), m = (p.t % 12) + 1
