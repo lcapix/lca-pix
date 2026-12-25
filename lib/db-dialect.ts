@@ -59,6 +59,8 @@ export const IDENTITY: Readonly<Record<string, string>> = {
   activity_records: 'activity_record_id',
   regulatory_thresholds: 'threshold_id',
   carbon_targets: 'carbon_target_id',
+  forecast_runs: 'run_id',
+  bill_checks: 'check_id',
   scenarios: 'scenario_id',
   scenario_overrides: 'override_id',
   opening_balances: 'opening_id',

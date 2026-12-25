@@ -6,6 +6,7 @@
 
 import type { ReactNode } from 'react'
 import Link from 'next/link'
+import { Bill } from '@/components/lcapix/workspace/bill-check'
 import { Num, Pad, Problem, Question, Section, Table, Why, useWs, usd } from '@/components/lcapix/workspace/ws'
 
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
@@ -26,7 +27,7 @@ function Tile({ label, children, note }: { label: string; children: ReactNode; n
 const tonnes = (t: string | null, note: string | null) => (t == null ? <span style={{ color: 'var(--ds-text-2)' }}>not counted</span> : <Num v={t} unit="t CO2e" dp={3} big trace={note} />)
 
 export default function HomePage() {
-  const { data, error } = useWs<any>('/home')
+  const { data, error, reload } = useWs<any>('/home')
   if (!data) return <Pad><Problem error={error} /></Pad>
   if (data.empty) {
     return (
@@ -79,6 +80,8 @@ export default function HomePage() {
             </Why>
           </Section>
         )}
+        {data.bills?.length > 0 && <Section title="This month&apos;s bill" id="home-bill">{data.bills.map((b: any) => <Bill key={`${b.bill}${b.answer?.on ?? ''}${b.answer?.answer ?? ''}`} b={b} onSaved={reload} />)}</Section>}
+
         <Section title="The products that matter most" flush>
         {products.rows.length > 0 && (
           <div data-testid="home-products"><Table

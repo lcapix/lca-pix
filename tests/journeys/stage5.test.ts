@@ -32,7 +32,9 @@ const confirm = async (ctx: Company, id: string) => {
 const kg = (o: any) => new Decimal(o.avoidsKgPerYear).toDecimalPlaces(3).toFixed(3)
 
 describe("answer 5: the 12-month forecast from NYCHA's bill log (a company that keeps its books elsewhere)", () => {
-  it('each month the daily average of its bill days times its days in 2026: 1,665,517.96 kWh, $272,145.29, 737,481.610 kg', async () => {
+  // S2 (2026-12-24): each month is last year's same month, not every year's together. January is 2025's 22 days alone, worked
+  // by hand from the file: 88,519.59 kWh and $13,732.57 over 22 days x 31; the other eleven months are as they were.
+  it('each month last year\'s same month at its days in 2026: 1,666,652.42 kWh, $272,321.55, 737,983.942 kg', async () => {
     const ctx = await company('Stage 5 forecast company')
     expect(ok(await call(ctx, 'GET', `/forecast?asOf=${AS_OF}`)).empty).toMatch(/made from the site's utility bills/)
     const id = await drop(ctx, path.join(CORPUS, 'bills', 'nycha-electric-bills-holmes-towers-2024.csv'))
@@ -43,15 +45,15 @@ describe("answer 5: the 12-month forecast from NYCHA's bill log (a company that 
     expect([f.year, f.rests]).toEqual([2026, 'From bills of 2024-01-23 to 2025-01-23; none since (12 bills).'])
     // The answer set's step 2 table, month by month (kWh, $, kg CO2e), each rounded once.
     expect(f.months.map((m: any) => [m.month, m.kwh, m.cost, m.kg])).toEqual([
-      ['Jan', '123597.69', '19174.18', '54728.333'], ['Feb', '109145.07', '17365.27', '48328.798'], ['Mar', '121289.95', '19816.43', '53706.482'],
+      ['Jan', '124732.15', '19350.44', '55230.665'], ['Feb', '109145.07', '17365.27', '48328.798'], ['Mar', '121289.95', '19816.43', '53706.482'],
       ['Apr', '118971.18', '19289.26', '52679.744'], ['May', '136883.72', '24712.50', '60611.311'], ['Jun', '171183.90', '28936.27', '75799.230'],
       ['Jul', '202987.79', '33851.13', '89881.806'], ['Aug', '177214.04', '29093.32', '78469.341'], ['Sep', '135785.65', '22149.20', '60125.091'],
       ['Oct', '123672.86', '18574.43', '54761.621'], ['Nov', '120973.40', '18848.12', '53566.313'], ['Dec', '123812.70', '20335.18', '54823.540'],
     ])
-    expect(f.months[0].from).toBe('31 bill days (9 in 2024, 22 in 2025)')
-    expect([f.total.kwh, f.total.cost, f.total.kg, f.total.carbonT, f.missing]).toEqual(['1665517.96', '272145.29', '737481.610', '737.482', []])
+    expect(f.months[0].from).toBe('22 bill days (22 in 2025)')
+    expect([f.total.kwh, f.total.cost, f.total.kg, f.total.carbonT, f.missing]).toEqual(['1666652.42', '272321.55', '737983.942', '737.984', []])
     // The forecast's first year is the same figure on its years table, and its export.
-    expect([f.rows[0].year, f.rows[0].kwh, f.rows[0].cost.reference, f.rows[0].kg]).toEqual([2026, '1665517.96', '272145.29', '737481.610'])
+    expect([f.rows[0].year, f.rows[0].kwh, f.rows[0].cost.reference, f.rows[0].kg]).toEqual([2026, '1666652.42', '272321.55', '737983.942'])
     const csv = await call(ctx, 'GET', `/reports/forecast?format=csv&asOf=${AS_OF}`)
     expect(csv.status).toBe(200)
     expect(String(csv.body).split('\n')[0]).toBe('year,kwh,mmbtu,cost,costLow,costHigh,carbonT,withPlanCost,withPlanCarbonT')

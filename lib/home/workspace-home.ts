@@ -4,6 +4,7 @@
  * most with their process one click away, and what is missing. Every figure is Site's or the pack's (the same answer,
  * the same trace), never a copy worked out here.
  */
+import { billsNow, lateNow } from '@/lib/forecast/view'
 import Decimal from 'decimal.js'
 import { productCheck } from '@/lib/checks/verdict'
 import { siteAnswer } from '@/lib/workspace/site'
@@ -166,7 +167,9 @@ export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
   // Site's coverage names sales and production apart (fault 4, doc 14 R0), so Home shows its gaps as they are.
   const gap = (what: string, why: string): [string, string] => [what, why]
   // What is missing: the site's coverage gaps and the checks that warn or fail, then the files that wait.
+  const late = lateNow(ws)
   const missing: HomeMissing[] = [
+    ...(late ? [{ ...late, where: '/w/records', place: 'Records' }] : []),
     ...site.check.findings.filter((f) => f.verdict !== 'passes').map((f) => ({ what: f.short, why: f.said, where: '/w/site', place: 'Site' })),
     ...site.coverage.filter((c) => c.status !== 'yes' && !/day by day/.test(c.what)).map((c) => ({ c, g: gap(c.what, [c.from, c.blocks].filter(Boolean).join(': ')) })).map(({ c, g: [what, why] }) => ({ what, why, ...((c as { where?: string }).where === 'map'
       // R6.14 item 3: waste the manifests ship that no step carries waits on the Plant map, where a person places it.
@@ -178,7 +181,7 @@ export function homeAnswer(ws: Workspace, trace: YearTrace | null) {
   return {
     question, year, empty: false as const,
     site: ws.facility?.name ?? site.plant.id,
-    spend, emissions,
+    spend, emissions, bills: billsNow(ws),
     products: {
       rows: products.slice(0, 5),
       more: Math.max(0, products.length - 5),

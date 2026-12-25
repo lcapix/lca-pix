@@ -148,7 +148,7 @@ export default function PlanPage() {
         // 2026-12-11 writing cut: the columns a person acts on stay; each cut's effect and source sit behind "Why?".
         const full = data.options.map((o: any) => [
             o.number ?? '', o.nameSource ? <span key="n"><a href={o.nameSource} target="_blank" rel="noreferrer">{o.name}</a></span> : o.name,
-            <StatusPick key={`s${o.id}${o.status}`} o={o} onSave={status} />,
+            <span key={`s${o.id}${o.status}`}><StatusPick o={o} onSave={status} />{o.seen && <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }} title={o.seen.why} data-testid={`plan-seen-${o.id}`}>{o.seen.verdict}</span>}</span>,
             <InService key={`d${o.id}${o.inService}`} o={o} onSet={inService} />,
             o.cost == null ? <span key="c" style={{ color: 'var(--ds-text-2)' }} title="Its source gives no implementation cost: left out of the budget choice and NPV; its carbon is counted">not given</span> : <Num key="c" v={o.cost} dp={0} />,
             <span key="s2"><Num v={o.savesPerYear} dp={2} trace={o.lines.map((l: any) => `${l.words}: ${l.quantity != null ? `${Number(l.quantity).toLocaleString('en-US')} ${l.unit}, ` : ''}$${Number(l.saved).toLocaleString('en-US')} ${l.code === 'R6' ? 'once' : 'a year'} (${l.method})`).join('; ')} />{o.oneTime != null && <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>plus <Num v={o.oneTime} unit="$" dp={0} /> once (one-time revenue or avoided cost)</span>}</span>,
@@ -170,6 +170,7 @@ export default function PlanPage() {
           <Table head={['#', 'Cut', 'Status', 'In service from', 'Cost $', 'Saves $ a year', 't CO2e a year', 'Payback (years)']} rows={full.map((r: any[]) => r.slice(0, 8))} />
           <Why id="plan-effects-why" label="What each cut does to Site, Forecast and products">
             <Table head={['Cut', 'NPV $', '$ per t CO2e', 'Site, its year (t)', 'Forecast, its year (t)', 'Product (kg per unit made)', 'Read from']} rows={full.map((r: any[], i: number) => [nameOf(data.options[i]), ...r.slice(8)])} />
+            {data.options.filter((o: any) => o.seen).map((o: any) => <p key={o.id} style={{ margin: '6px 0 0' }}>{nameOf(o)}: {o.seen.verdict.toLowerCase()}. {o.seen.why}</p>)}
             {data.productNote && <p style={{ margin: '6px 0 0' }}>On products: {data.productNote}.</p>}
             {data.notCounted && <p style={{ margin: '6px 0 0' }}>Not counted as carbon: {data.notCounted.join('; ')}.</p>}
           </Why>

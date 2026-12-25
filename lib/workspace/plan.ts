@@ -13,6 +13,7 @@ import { bestSet } from '@/lib/forecast/choose'
 import { D as X, cutIn, cutKg, isOnce, lineCarbon, yearShare, type Exact } from '@/lib/forecast/changes'
 import { arcLabel } from '@/lib/forecast/itac-codes'
 import { unitWords } from '@/lib/intake/rules'
+import { cutVerdict, type CutVerdict } from '@/lib/forecast/check'
 import { WorkspaceError } from './files'
 import { forecastCuts, forecastYear, optionId } from './forecast'
 import type { PlanStatus, Workspace } from './types'
@@ -57,6 +58,8 @@ export interface PlanOption {
   lines: Array<{ code: string; words: string; quantity: string | null; unit: string | null; saved: string; method: string; kg: string | null; trace: string }>
   /** What one cut moves, by the same kg: the site's reporting year and the forecast's first year (in service from its date). */
   effect: { site: { year: number; before: string; after: string } | null; forecast: { year: number; before: string; after: string } | null; product: ProductEffect[] }
+  /** T1: whether the bills since it went into service show it; null when it is not in service. */
+  seen?: CutVerdict | null
   /** What the books hold against it: actuals posted and open purchase orders (V2's initiative summary). */
   spent?: string
   committed?: string
@@ -186,6 +189,7 @@ export function planOptions(ws: Workspace): PlanOption[] {
         forecast: fyKg && fyAfter && base ? { year: base.year, before: fix(fyKg, 3), after: fix(fyAfter, 3) } : null,
         product: productEffect(ws, atSite),
       },
+      seen: base && ['approved', 'in_progress', 'completed'].includes(c.status) ? cutVerdict(base, c) : null,
       spent: X(i.actual?.total ?? 0).toFixed(2), committed: X(i.committed ?? 0).toFixed(2),
     }
   })
