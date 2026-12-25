@@ -89,7 +89,7 @@ async function byClicks(page, log) {
   await page.getByRole('button', { name: 'Save the factor' }).click()
   await said(page, `Factor ${GAS_FACTOR.value} kg CO2e per MMBtu set`)
   await settle(page, 800)
-  await page.getByRole('button', { name: 'Use all 3 suggested datasets' }).click()
+  await page.getByRole('button', { name: 'Use the first match for all 3 items whose material is stated' }).click()
   await said(page, '3 suggested datasets used')
   await settle(page, 1000)
   log('library: two prices, the gas factor and the three suggested datasets, by its buttons')

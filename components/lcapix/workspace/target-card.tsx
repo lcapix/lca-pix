@@ -41,7 +41,8 @@ export function TargetCard() {
   const form = <Form sites={data.sites} now={data.year} onSaved={(d) => { setData(d); setSaved(true) }} />
   if (!data.targets.length) return (
     <Section title="Carbon target" id="plan-target">
-      <p style={{ fontSize: 13, margin: '0 0 8px' }}>No target yet. Set one to see how far the accepted cuts take you.</p>{form}
+      <p style={{ fontSize: 13, margin: '0 0 8px' }}>No target yet.</p>
+      <Why id="target-set" label="Set a target"><p style={{ margin: '0 0 8px' }}>Set one to see how far the accepted cuts take you.</p>{form}</Why>
     </Section>
   )
   return (

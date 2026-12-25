@@ -300,7 +300,7 @@ function quality(f: { rule: string; region?: string | null; source: { year?: num
 // R5: a factor in the item tables at 6 significant figures: what a person typed (53.1143) shows as typed, a stored
 // dataset or grid figure (0.35163523784851) without its float tail. The calculation keeps the stored value.
 const sig6 = (v: string | number) => { const n = Number(v); return n === 0 ? '0' : Math.abs(n) >= 0.001 && Math.abs(n) < 1e6 ? String(Number(n.toPrecision(6))) : n.toExponential(5) }
-const sig = (v: string | number) => { const n = Number(v); return n === 0 ? '0' : Math.abs(n) >= 0.001 && Math.abs(n) < 1e6 ? String(Number(n.toPrecision(4))) : n.toExponential(3) }
+const sig = (v: string | number) => { const n = Number(v); return n === 0 ? '0' : Math.abs(n) >= 0.001 && Math.abs(n) < 1e6 ? n.toLocaleString('en-US', { maximumSignificantDigits: 4 }) : n.toExponential(3) }
 
 /**
  * R1: a factor's other TRACI 2.1 categories per its unit, each with its own source where it is not the factor's (an EPD

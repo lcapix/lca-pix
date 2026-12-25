@@ -190,6 +190,7 @@
   padding: 22px 24px; display: flex; flex-direction: column; gap: 8px; min-width: 0; box-shadow: 1px 0 0 var(--ds-line), 0 1px 0 var(--ds-line); } /* hairlines at any wrap; the card clips the outer ones */
 .ds-tile-label { font-family: var(--ds-mono); font-size: 12px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ds-text-2); }
 .ds-tile-fig .ds-num-big { font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -0.03em; font-family: inherit; }
+.ds-tile-fig .ds-num-big.ds-num-long { font-size: 21px; } /* $26,135,881.93 stays in its own cell */
 .ds-tile-fig .ds-num-big .ds-num-unit { font-family: var(--ds-mono); font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--ds-text-2); }
 .ds-tile-note { font-size: 12px; line-height: 17px; color: var(--ds-text-2); }
 

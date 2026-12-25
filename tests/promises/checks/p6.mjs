@@ -28,6 +28,8 @@ const ALLOW = [
   // Read on 2026-12-10, first run at 1b3b261. Each is a person's word or a cited source's own name, not builder talk.
   { rule: 'unformatted number', around: /\$[\d,.]+ \d{6} [A-Z][a-z]/, why: 'a 2017 NAICS industry code, printed beside its industry name (Carbon, purchases from spend)' },
   { rule: 'unformatted number', around: /ISO 14044/, why: 'the standard ISO 14044' },
+  // Read on 2026-12-25: Reports names the impact methods a pack can be given in.
+  { rule: 'unformatted number', around: /EN 15804\+A2/, why: 'the standard EN 15804+A2, one of the impact methods to pick' },
   { rule: 'builder: case', around: /(High|Low) Oil and Gas Supply case/, why: "EIA's Annual Energy Outlook names its cases so" },
   { rule: 'builder: project', around: /Nothing to project:/, why: 'the verb, not a builder word' },
   { rule: 'builder: ITAC', around: /the DOE ITAC workbook/, why: 'the public dataset a person may drop, by its name' },

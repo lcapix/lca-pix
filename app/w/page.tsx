@@ -47,6 +47,11 @@ export default function HomePage() {
     )
   }
   const { spend, emissions, products } = data
+  // A bill nothing can be set against is not a check yet: it waits under "What is missing", with its figure and why.
+  const bills: any[] = data.bills ?? []
+  const checked = bills.some((b) => b.expected != null)
+  const missing: any[] = [...data.missing, ...(bills.length && !checked ? [{ what: 'Bill check', where: '/w/records', place: 'Records',
+    why: bills.map((b) => `${b.what}, ${b.span}, ${usd(b.actual)}. ${b.why}`).join(' ') }] : [])]
   return (
     <>
       <Question q={data.question}>
@@ -80,7 +85,7 @@ export default function HomePage() {
             </Why>
           </Section>
         )}
-        {data.bills?.length > 0 && <Section title="This month&apos;s bill" id="home-bill">{data.bills.map((b: any) => <Bill key={`${b.bill}${b.answer?.on ?? ''}${b.answer?.answer ?? ''}`} b={b} onSaved={reload} />)}</Section>}
+        {checked && <Section title="This month&apos;s bill" id="home-bill">{bills.map((b: any) => <Bill key={`${b.bill}${b.answer?.on ?? ''}${b.answer?.answer ?? ''}`} b={b} onSaved={reload} />)}</Section>}
 
         <Section title="The products that matter most" flush>
         {products.rows.length > 0 && (
@@ -103,10 +108,10 @@ export default function HomePage() {
         <Section title="What is missing" flush>
         <Table
           head={['What', 'Where']}
-          rows={data.missing.map((m: any) => [<span key="w" title={m.why}>{cap(m.what)}</span>, <Link key="l" className="ds-link" href={m.where}>{m.place}</Link>])}
+          rows={missing.map((m: any) => [<span key="w" title={m.why}>{cap(m.what)}</span>, <Link key="l" className="ds-link" href={m.where}>{m.place}</Link>])}
           empty="Nothing: every record the year needs is in."
         />
-        {data.missing.length > 0 && <Why id="home-missing-why">{data.missing.map((m: any, i: number) => <p key={i} style={{ margin: i ? '4px 0 0' : 0 }}>{cap(m.what)}: {m.why}</p>)}</Why>}
+        {missing.length > 0 && <Why id="home-missing-why">{missing.map((m: any, i: number) => <p key={i} style={{ margin: i ? '4px 0 0' : 0 }}>{cap(m.what)}: {m.why}</p>)}</Why>}
         </Section>
       </Pad>
     </>

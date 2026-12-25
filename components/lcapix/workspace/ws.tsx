@@ -368,7 +368,7 @@ export function Num({ v, unit, dp, trace, big }: { v: string | number | null | u
     : n.toLocaleString('en-US', Math.abs(n) >= 1 || n === 0 ? { maximumFractionDigits: 3 } : { maximumSignificantDigits: 4 })
   return (
     <span style={{ position: 'relative', whiteSpace: 'nowrap' }}>
-      <span className={big ? 'ds-num ds-num-big' : 'ds-num'} title={trace ?? undefined} onClick={() => trace && setOpen((o) => !o)}>
+      <span className={big ? `ds-num ds-num-big${shown.length > 11 ? ' ds-num-long' : ''}` : 'ds-num'} title={trace ?? undefined} onClick={() => trace && setOpen((o) => !o)}>
         {unit === '$' ? (shown.startsWith('-') ? `-$${shown.slice(1)}` : `$${shown}`) : shown}{unit && unit !== '$' ? <span className="ds-num-unit"> {unit}</span> : null}
       </span>
       {open && trace && <span className="ds-popover" style={{ position: 'absolute', top: '100%', left: 0, zIndex: 20, width: 360, whiteSpace: 'normal', padding: 10, fontSize: 12 }}>{trace}</span>}

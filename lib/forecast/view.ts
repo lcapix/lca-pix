@@ -80,7 +80,8 @@ export function lateNow(ws: Workspace): { what: string; why: string } | null {
   if (!late.length) return null
   const names = late.map((l) => serviceWords(l.service)).filter((n, i, a) => a.indexOf(n) === i)
   return {
-    what: `${names.join(' and ')} bill${late.length === 1 ? ' is' : 's are'} late`,
+    // Several services in three words; which, and since when, is in the why.
+    what: names.length > 1 ? 'late utility bills' : `${names[0]} bill${late.length === 1 ? ' is' : 's are'} late`,
     why: late.map((l) => `the last ${serviceWords(l.service)} bill ends ${dayWords(l.since)}; the next was due about ${dayWords(l.due)}`).join('; '),
   }
 }
