@@ -114,3 +114,21 @@ is a fact about the Trezor.
 
 After use, 60% recycled and 40% landfill at EPA's figures for mixed metals: 0.0354 kg in all, 0.02124 and 0.01416 kg,
 0.005697 kg CO2e to treat it.
+
+### The sealed result: failed
+
+Dropped once on Records, by clicks, on the built app at `a6ae7bd3`, in a new company.
+
+| Step | Result |
+|---|---|
+| Recognised as a parts list, with no help | pass |
+| Columns: quantity, name, marks, description | pass, all four as the hand answer has them |
+| 23 lines, 37 parts, no price | pass, and the page says the cost will show as not known |
+| Make the product | **failed**: "A value broke a rule of the stock items (stock_items_item_name_check)." |
+| Scenarios, after use, parameters | not reached: there is no product |
+
+The cause: the list has a `Description` column that is empty on 18 of its 23 lines. A part takes its name from its
+description when the line has one, and an empty description was taken as one, so the part had no name and the whole
+product was refused. It is one line in `lib/intake/map.ts` (`partsListModel`). The message is also not one a person can act on.
+
+Nothing was changed after the run. The file has now been seen and cannot be the sealed file again.
