@@ -134,3 +134,24 @@ describe('in Every report', () => {
     expect(text).toContain('Not rated.')
   })
 })
+
+describe('what the reading by eye found', () => {
+  it('a part with no price and no factor is not counted for its factor alone: the price is about the cost', () => {
+    const { ws, en, values } = bracketWs((m) => { m.items.paint.prices = []; m.items.paint.factors = [] })
+    const said = [qualityReport(ws, 'p', { asOf }).document, isoReport(ws, 'p', { en, asOf }).document, epdDraft(ws, 'p', { en, values, asOf }).document].map(documentHtml)
+    for (const html of said) expect(html).not.toContain('no price for')
+    expect(said[0]).toContain('no factor for')
+    expect(said[1]).toContain('no factor for')
+  })
+  it('the lines a simulated weight carries include the truck that brings the part', () => {
+    // 4 parts at 0.5 kg, a weight made up for a test: 2 kg x 2 = 4 kg CO2e; 100 km by truck: 0.2 t*km x 0.5 = 0.1. All of it rests on that weight.
+    const { ws } = bracketWs((m) => {
+      m.items.nut = { id: 'nut', name: 'Nut', category: 'part', weightKg: '0.5', weightSource: { label: 'made up for a test', kind: 'simulated' }, prices: [], factors: [{ value: '2', perUnit: 'kg', source: src, rule: 'industry' }] }
+      m.items.truck.factors = [{ value: '0.5', perUnit: 'tkm', source: src, rule: 'industry' }]
+      m.recipes.r.operations = [{ ...m.recipes.r.operations[0], coProducts: undefined, inputs: [
+        { id: 'n', itemId: 'nut', label: 'Nut', kind: 'component', quantity: '4', unit: 'piece', source: src },
+        { id: 'leg', itemId: 'truck', label: 'Nut carried 100 km', kind: 'component', quantity: null, unit: 'tkm', leg: { carries: 'nut', distanceKm: '100' }, source: src }] }]
+    })
+    expect(documentHtml(qualityReport(ws, 'p', { asOf }).document)).toContain('the lines resting on them carry 4.100 of the 4.100 kg CO2e (100.0%)')
+  })
+})

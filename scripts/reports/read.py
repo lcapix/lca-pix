@@ -137,6 +137,7 @@ if kind == 'quality':
     same(2, "each input's share", sorted(x[1] for x in table), sorted(share_of(l['kg']) for l in hand['grouped']))
 
 if kind != 'quality': same(1, 'nothing about money, as it may go outside', '$' in text, False)
+same(1, 'a missing price is not given as why carbon is missing', 'no price for' in text, False)
 pdf = subprocess.run(['pdftotext', '-raw', base + '.pdf', '-'], capture_output=True, text=True).stdout.split('\f')[:-1]
 mark = {'epd': 'Draft, not verified.', 'iso14067': 'Not certified, not verified.', 'quality': 'Not verified.'}[kind]
 for n, t in enumerate(pdf):

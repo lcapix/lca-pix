@@ -17,7 +17,7 @@ import Decimal from 'decimal.js'
 import { convertQuantity } from '@/lib/units'
 import { EGRID_2023 } from '@/lib/carbon/factors'
 import type { InputResult, Model, ProductResult, Recipe } from '@/lib/model/types'
-import { carrying, leaves, named } from './leaves'
+import { carbonWhy, carrying, leaves, named } from './leaves'
 import type { Product, Workspace } from './types'
 import { WorkspaceError } from './files'
 
@@ -241,7 +241,7 @@ export function qualityOf(ws: Workspace, o: QualityGiven): Quality {
   const without = new Map<string, { label: string; why: string }>()
   for (const { i, scale, path } of leaves(o.res)) {
     const label = i.itemId === SITE_SHARE ? "The share of the site's bills" : i.label
-    if (i.kg == null || D(i.kg).isZero()) { without.set(i.itemId || `${label}|${path.join('|')}`, { label: named(label, path), why: i.kg == null ? i.notCounted[0] ?? 'no carbon factor' : 'it carries no carbon' }); continue }
+    if (i.kg == null || D(i.kg).isZero()) { without.set(i.itemId || `${label}|${path.join('|')}`, { label: named(label, path), why: i.kg == null ? carbonWhy(i) || 'no carbon factor' : 'it carries no carbon' }); continue }
     const had = byItem.get(i.itemId), kg = D(i.kg).times(scale).abs()
     if (had) had.kg = had.kg.plus(kg)
     else byItem.set(i.itemId, { i, label, kg })

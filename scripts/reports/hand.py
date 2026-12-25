@@ -53,8 +53,20 @@ for r in q(f'select recipe_id, item_id, base_quantity::text base from recipes wh
 inputs = {}
 for r in q(f'select i.recipe_id, i.item_id, i.label, i.kind, i.quantity::text q, i.unit, i.carries_item_id carries, i.distance_km::text km, i.input_key, o.seq, o.operation_id op from recipe_inputs i left join operations o using (operation_id) where i.org_id = {org} order by o.seq, i.input_id'):
     inputs.setdefault(int(r['recipe_id']), []).append(r)
-if q(f'select 1 from recipe_outputs where org_id = {org}'):
-    print('note: this company has co-products; a product with them is not worked here', file=sys.stderr)
+# A step that also makes something else shares everything made up to and with it, by the figure its record splits by.
+splits = {}
+for r in q(f"select t.recipe_id, o.seq, t.operation_id op, t.is_product own, (case t.basis when 'mass' then t.mass_kg when 'energy' then t.energy_mj else t.value_usd end)::text v from recipe_outputs t join operations o using (operation_id) where t.org_id = {org}"):
+    s = splits.setdefault(int(r['recipe_id']), {}).setdefault(int(r['op']), {'seq': r['seq'], 'own': D(0), 'all': D(0)})
+    s['all'] += D(r['v'])
+    s['own'] += D(r['v']) if r['own'] else 0
+
+
+def kept(recipe, seq):
+    out = D(1)
+    for s in splits.get(recipe, {}).values():
+        if seq is None or seq <= s['seq']:
+            out *= s['own'] / s['all']
+    return out
 
 
 def pieces(item, n, unit):
@@ -92,13 +104,13 @@ lines = []
 def walk(item, n, path):
     rec = recipes[item]
     for i in inputs.get(int(rec['recipe_id']), []):
-        child, amount = int(i['item_id']) if i['item_id'] else None, D(i['q'] or 0) * n / D(rec['base'])
+        child, amount = int(i['item_id']) if i['item_id'] else None, D(i['q'] or 0) * n / D(rec['base']) * kept(int(rec['recipe_id']), i['seq'])
         if child in recipes:
             walk(child, pieces(child, amount, i['unit']), path + [i['label']])
             continue
         f = sorted(factors.get(child, []), key=lambda x: RULES.index(x['rule']))
         if i['km']:
-            kg = mass(int(i['carries']), *next((D(x['q']) * n / D(rec['base']), x['unit']) for x in inputs[int(rec['recipe_id'])] if x['item_id'] == i['carries'] and not x['km']))
+            kg = mass(int(i['carries']), *next((D(x['q']) * n / D(rec['base']) * kept(int(rec['recipe_id']), i['seq']), x['unit']) for x in inputs[int(rec['recipe_id'])] if x['item_id'] == i['carries'] and not x['km']))
             amount, unit = kg / 1000 * D(i['km']), 't*km'
         else:
             unit = i['unit']

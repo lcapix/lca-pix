@@ -30,6 +30,8 @@ export function leaves(res: ProductResult, scale = new Decimal(1), path: string[
   }
   return out
 }
+/** Why a line's carbon is not counted: only its carbon's reasons. That it has no price is about the cost. */
+export const carbonWhy = (i: Pick<InputResult, 'notCounted'>): string => i.notCounted.filter((r) => !/^(no price for |cost: )/.test(r)).join('; ')
 /** The inputs whose carbon is in the figure (not zero by nature, as a rate or labour line is). */
 export const carrying = (res: ProductResult) => leaves(res).filter(({ i }) => i.kg != null && !new Decimal(i.kg).isZero())
 /** R4: a line's name with the made parts it sits in ("Bench power (in Table Top)"), so two lines of one name read apart. */

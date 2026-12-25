@@ -27,7 +27,7 @@ import { EGRID_2023 } from '@/lib/carbon/factors'
 import { CARBON_METHOD, IMPACTS, IMPACT_METHOD } from '@/lib/model/impacts'
 import { datasetsOf, type MethodView } from './method-view'
 import { grouped, sourceWords, stepName } from '@/lib/ui/format'
-import { carrying, leaves, named } from './leaves'
+import { carbonWhy, carrying, leaves, named } from './leaves'
 import { INDICATORS, pcfPeriod, productQuality, QUALITY_SOURCE, sameFigure } from './quality'
 import type { Product, SiteShare, Workspace } from './types'
 
@@ -181,11 +181,11 @@ export function carbonLeftOut(res: ProductResult, under: string[] = []): Array<{
     // R4: a step's time is the basis its place's drivers act on (an hour of the machine's kWh), not an input: it carries
     // nothing itself, so it is never left out.
     if (i.kind === 'time') continue
-    if (i.made && i.madeQuantity == null) out.push({ label: i.label, under: at, why: i.notCounted.join('; ') || 'not in its own unit' })
+    if (i.made && i.madeQuantity == null) out.push({ label: i.label, under: at, why: carbonWhy(i) || 'not in its own unit' })
     else if (i.made) out.push(...carbonLeftOut(i.made, [...under, i.label]))
-    else if (i.kg == null) out.push({ label: i.label, under: at, why: i.notCounted.join('; ') || 'no carbon factor' })
+    else if (i.kg == null) out.push({ label: i.label, under: at, why: carbonWhy(i) || 'no carbon factor' })
   }
-  for (const i of res.unallocated) if (i.kg == null) out.push({ label: i.label, under: at, why: i.notCounted.join('; ') || 'not allocated to an operation' })
+  for (const i of res.unallocated) if (i.kg == null) out.push({ label: i.label, under: at, why: carbonWhy(i) || 'not allocated to an operation' })
   return out
 }
 const listed = (xs: Array<{ label: string; under: string | null }>) => `${xs.slice(0, 3).map((x) => (x.under ? `${x.label} in ${x.under}` : x.label)).join(', ')}${xs.length > 3 ? `, and ${xs.length - 3} more` : ''}`
@@ -269,7 +269,9 @@ export const simulatedSaid = (res: ProductResult): string | null => {
   // R4: how much of the figure the simulated lines carry, and the share of the site's bills, which is what the bills
   // leave after the steps' quantities (so it moves with them, while the two add to the same total).
   const isSim = (x: { kind?: string } | null | undefined) => x?.kind === 'simulated'
-  const lines = carrying(res).filter(({ i }) => [i.weight?.source, i.quantitySource, i.price?.source, i.factor?.source].some(isSim))
+  // A transport leg rests on the weight of what it carries.
+  const weighed = new Set(everyLine(res).filter(({ i }) => isSim(i.weight?.source)).map(({ i }) => i.itemId))
+  const lines = carrying(res).filter(({ i }) => [i.weight?.source, i.quantitySource, i.price?.source, i.factor?.source].some(isSim) || (i.carries != null && weighed.has(i.carries)))
   const kg = lines.reduce((a, { i, scale }) => a.plus(D(i.kg!).times(scale)), D(0))
   const total = D(res.kg)
   const share = carrying(res).some(({ i }) => i.itemId === SITE_SHARE_ITEM)

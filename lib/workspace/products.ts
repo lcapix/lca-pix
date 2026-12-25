@@ -21,6 +21,7 @@ import { siteFactors } from './site'
 import { unitFamily } from '@/lib/units'
 import { unitWords } from '@/lib/intake/rules'
 import { SOURCE_KINDS, grouped } from '@/lib/ui/format'
+import { carbonWhy } from './leaves'
 import type { Product, SiteShare, Workspace } from './types'
 
 export const today = () => new Date().toISOString().slice(0, 10)
@@ -146,7 +147,7 @@ export function notCountedAll(res: ProductResult, under: string[] = [], scale = 
   const out: Array<{ label: string; why: string; under: string | null; massKg: string | null }> = []
   // R4: 'carbon' is the inputs whose carbon is not counted, with only their carbon reasons: a missing price is the cost's,
   // and a step's time carries no carbon of its own (the rates along it are priced, LANG-7).
-  const why = (i: ProductResult['unallocated'][number]) => (figure === 'carbon' ? i.notCounted.filter((r) => !/^(no price for |cost: )/.test(r)) : i.notCounted)
+  const why = (i: ProductResult['unallocated'][number]) => (figure === 'carbon' ? [carbonWhy(i)].filter(Boolean) : i.notCounted)
   const missing = (i: ProductResult['unallocated'][number]) => (isStepTimeBasis(i) ? false : figure === 'carbon' && i.kind !== 'time' ? i.kg == null : i.notCounted.length > 0)
   const add = (i: ProductResult['unallocated'][number]) => out.push({ label: i.label, why: why(i).join('; ') || 'no factor', under: under.length ? under.join(' > ') : null, massKg: i.massKg == null ? null : new Decimal(i.massKg).times(scale).toFixed() })
   for (const o of res.operations) for (const i of o.inputs) {
