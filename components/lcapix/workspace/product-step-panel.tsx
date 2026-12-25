@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { Field } from '@/components/lcapix/workspace/ws'
+import { CoProducts, FormulaLine, type Modelling } from '@/components/lcapix/workspace/product-modelling'
 import { stepName } from '@/lib/ui/format'
 import { TIER_COLOURS, TIER_LABEL } from '@/lib/workspace/tier-layout'
 import { placeOf, RULE_WORDS, type StepEntry } from '@/lib/workspace/step-tree'
@@ -47,7 +48,7 @@ function Sources({ i }: { i: InputResult }) {
 }
 
 /** One input of the step: its amount (editable when it is a recipe line), its carbon and cost workings, its sources. */
-function FlowRow({ f, line, stepOps, opId, per, busy, edit }: { f: InputResult; line: any | null; stepOps: any[]; opId: string; per: string; busy: boolean; edit: Edit }) {
+function FlowRow({ f, line, stepOps, opId, per, busy, edit, modelling, draft }: { modelling?: Modelling; draft?: boolean; f: InputResult; line: any | null; stepOps: any[]; opId: string; per: string; busy: boolean; edit: Edit }) {
   const was = f.quantity ?? ''
   const [value, setValue] = useState(was)
   const [moving, setMoving] = useState(false)
@@ -79,6 +80,7 @@ function FlowRow({ f, line, stepOps, opId, per, busy, edit }: { f: InputResult; 
           <button type="button" className="ds-link" onClick={() => setValue(was)}>Cancel</button>
         </div>
       )}
+      {modelling?.data?.lines.some((l: any) => l.id === f.inputId) && editable && !dirty && <FormulaLine m={modelling} inputId={f.inputId} label={f.label} unit={line.unit} formula={line.formula ?? null} draft={!!draft} />}
       {line?.leg && <div className="ws-source">Carries {line.leg.carriesLabel ?? 'a part'} {Number(line.leg.distanceKm).toLocaleString('en-US')} km: its tonne-km are the part&apos;s kg per {per} times the km.</div>}
       {f.math?.place && <div className="ws-source">From its place: {f.math.place} (set on the plant map)</div>}
       <div className="ws-sum">{carbonLine(f)}</div>
@@ -101,7 +103,10 @@ function FlowRow({ f, line, stepOps, opId, per, busy, edit }: { f: InputResult; 
   )
 }
 
-export function ProductStepPanel({ entry, op, ops, places, library, per, busy, edit, onClose }: {
+export function ProductStepPanel({ entry, op, ops, places, library, per, busy, edit, onClose, modelling, draft }: {
+  /** R9: formulas and what else the step makes; absent where the product's modelling is not loaded. */
+  modelling?: Modelling
+  draft?: boolean
   entry: StepEntry | null
   /** The step as the model holds it (its recipe lines, by id, for editing). */
   op: any
@@ -146,7 +151,7 @@ export function ProductStepPanel({ entry, op, ops, places, library, per, busy, e
       </div>
 
       <div className="ws-panel-section" style={{ paddingBottom: 4 }}><span className="ds-section-label">What it uses</span></div>
-      {(entry?.flows ?? []).map((f) => <FlowRow key={f.inputId} f={f} line={withCarries(lines.get(f.inputId) ?? null)} stepOps={ops} opId={op.id} per={per} busy={busy} edit={edit} />)}
+      {(entry?.flows ?? []).map((f) => <FlowRow key={f.inputId} f={f} line={withCarries(lines.get(f.inputId) ?? null)} stepOps={ops} opId={op.id} per={per} busy={busy} edit={edit} modelling={modelling} draft={draft} />)}
       {(entry?.made ?? []).map((m) => (
         <div key={m.inputId} className="ws-flow" data-testid="step-made">
           <div className="ws-flow-top"><span className="ws-flow-name">{m.label}</span><span className="ds-mono" style={{ fontSize: 13 }}>{amount(m)}</span></div>
@@ -174,12 +179,13 @@ export function ProductStepPanel({ entry, op, ops, places, library, per, busy, e
           <div key={i.inputId} style={{ marginTop: 8 }} data-testid="step-rate">
             <div style={{ fontSize: 13, fontWeight: 600 }}>{i.label}</div>
             <div className="ws-sum">{costLine(i)}</div>
+            {i.coProduct && <div className="ws-sum">{carbonLine(i)}</div>}
             {i.math?.place && <div className="ws-source">{i.math.place} (set on the plant map)</div>}
             <Sources i={i} />
             {i.notCounted.length ? <div className="ws-noimpact">{i.notCounted.join('; ')}</div> : null}
           </div>
         ))}
-        {entry && !entry.rates.length && <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '6px 0 0' }}>{r?.place ? `${r.place.name} has no rate yet: give it a pool or an hourly rate on the plant map.` : 'Give it a place on the map (Step details) and its place\'s rates apply here.'}</p>}
+        {entry && !entry.rates.some((i) => !i.coProduct) && <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '6px 0 0' }}>{r?.place ? `${r.place.name} has no rate yet: give it a pool or an hourly rate on the plant map.` : 'Give it a place on the map (Step details) and its place\'s rates apply here.'}</p>}
         {entry?.time?.notCounted.length ? <div className="ws-noimpact">{entry.time.notCounted.join('; ')}</div> : null}
       </div>
 
@@ -219,6 +225,8 @@ export function ProductStepPanel({ entry, op, ops, places, library, per, busy, e
           </div>
         )}
       </div>
+
+      {modelling && <CoProducts m={modelling} operationId={op.id} stepName={op.name} per={per} draft={!!draft} />}
 
       <details className="ws-panel-section" data-testid="step-details">
         <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>Step details</summary>

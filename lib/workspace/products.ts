@@ -69,7 +69,7 @@ export function shareKey(k: NonNullable<SiteShare['keys']>['cost'] | undefined, 
  * per one of what it made: one operation, "Share of the site's energy", beside its own recipe. When the records give no
  * unit for what was made, the share is not divided: it is named as not counted per unit, with why, never a guess.
  */
-function withSiteShare(res: ProductResult, share: SiteShare | undefined): ProductResult {
+export function withSiteShare(res: ProductResult, share: SiteShare | undefined): ProductResult {
   if (!share) return res
   const operationId = 'site-share'
   // Thousands grouped, as every other screen shows them ("$396,500.00 and 1,207,256.899 kg").

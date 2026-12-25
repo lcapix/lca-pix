@@ -60,14 +60,20 @@ export interface WalkedInput { input: InputResult; scale: Decimal; kg: Decimal |
 export function walkInputs(res: ProductResult, model: Model): WalkedInput[] {
   const out: WalkedInput[] = []
   const walk = (r: ProductResult, scale: Decimal) => {
+    // R9e: a step that also makes something else: the kilograms up to it stay in the product only by its share of the masses.
+    let kept = D(1)
+    const keptAt = new Map<string, Decimal>()
+    for (const o of [...r.operations].sort((a, b) => b.seq - a.seq)) { if (o.coProducts?.massKept) kept = kept.times(o.coProducts.massKept); keptAt.set(o.operationId, kept) }
     for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
+      if (i.coProduct) continue
+      const stays = keptAt.get(i.operationId) ?? D(1)
       if (i.made && i.madeQuantity != null && !i.notCounted.length) { walk(i.made, scale.times(i.madeQuantity)); continue }
       const packaging = itemOf(model, i.itemId)?.category === 'packaging'
       const why = i.massKg != null ? undefined
         : i.made ? (i.notCounted.join('; ') || 'not in its own unit')
         : i.quantity == null ? 'no quantity stated' : 'no density or weight for it'
       const delivery = unitFamily(i.unit) === 'transport'
-      out.push({ input: i, scale, kg: i.massKg != null ? D(i.massKg).times(scale) : null, ...(why ? { why } : {}), packaging, delivery })
+      out.push({ input: i, scale, kg: i.massKg != null ? D(i.massKg).times(scale).times(stays) : null, ...(why ? { why } : {}), packaging, delivery })
     }
   }
   walk(res, D(1))

@@ -39,6 +39,8 @@ export const RESOURCES: Readonly<Record<string, { words: string; unit: string; a
   E11: { words: 'other gas', unit: 'MMBtu', activity: null },
   E12: { words: 'other energy', unit: 'MMBtu', activity: null },
   R1: { words: 'personnel changes', unit: '$', activity: null },
+  // V2 sprint, R9a: a product scenario put in the plan: its dollars a year on materials, parts and energy together.
+  M1: { words: 'cost of making a product', unit: '$', activity: null },
   R6: { words: 'one-time revenue or avoided cost', unit: '$', activity: null, once: true },
 }
 /** A one-time amount (R6): not a saving a year, so it is kept out of every yearly figure and shown as once. */

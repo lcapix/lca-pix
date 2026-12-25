@@ -41,7 +41,7 @@ import { enterUtilityBill } from '@/lib/ledger/utility-bills'
 import { SERVICE_KINDS } from '@/lib/ledger/sites'
 import { seedSite } from '@/lib/ledger/sites'
 import { OPEN_START } from '@/lib/model/store'
-import type { Change, DatedValue, FactorValue, Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
+import type { Change, CoProducts, DatedValue, FactorValue, Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
 import { IMPACT_CODES, IMPACT_METHOD, impactOf, isImpactCode, type ImpactCode } from '@/lib/model/impacts'
 import { handle, versionFigures, type ApiRequest, type ApiResponse, type BooksHooks } from './api'
 import { recordedCosts, recordedFor } from './records'
@@ -128,8 +128,10 @@ const scalarsKey = (i: Item) =>
     num(i.densityKgPerL ?? null), i.densitySource ?? null])
 /** A recipe's content: its structure, not its label or dates (those are the store's). */
 const recipeKey = (r: Recipe) =>
-  JSON.stringify([num(r.baseQuantity), r.unit ?? 'piece', r.madeAt ?? null, r.operations.map((o) => [o.id, o.seq, o.name, o.workCentre ?? null, o.group ?? null, o.outputs ?? null, o.remark ?? null, o.inputs.map(inputKey)]), r.unallocated.map(inputKey)])
-const inputKey = (i: Input) => [i.id, i.itemId, i.label, i.kind, num(i.quantity), i.unit, i.source, i.placed ?? null]
+  JSON.stringify([num(r.baseQuantity), r.unit ?? 'piece', r.madeAt ?? null, r.operations.map((o) => [o.id, o.seq, o.name, o.workCentre ?? null, o.group ?? null, o.outputs ?? null, o.remark ?? null, coKey(o.coProducts), o.inputs.map(inputKey)]), r.unallocated.map(inputKey)])
+// R9e: what else a step makes; its amounts as numbers, so a stored 1.200000000 is a typed 1.2.
+const coKey = (c: Operation['coProducts']) => (c ? [c.basis, c.reason, c.outputs.map((o) => [o.label, num(o.massKg ?? null), num(o.energyMj ?? null), num(o.valueUsd ?? null)])] : null)
+const inputKey = (i: Input) => [i.id, i.itemId, i.label, i.kind, num(i.quantity), i.unit, i.source, i.placed ?? null, i.formula ?? null]
 
 const KIND_DOC: Record<string, string> = { utility_bill: 'utility_bill', bank_statement: 'bank_statement', waste_manifest: 'manifest' }
 
@@ -289,6 +291,8 @@ interface RecipesLoaded {
   inputs: Map<number, any[]>
   /** Each item's recipe rows, by its key, in the order read. */
   byItem: Map<string, any[]>
+  /** R9e: what else a step makes, by its operation. */
+  outputs: Map<number, CoProducts>
 }
 
 async function loadRecipes(conn: Conn, orgId: number): Promise<RecipesLoaded> {
@@ -322,7 +326,13 @@ async function loadRecipes(conn: Conn, orgId: number): Promise<RecipesLoaded> {
   )) (inputs.get(Number(i.recipe_id)) ?? inputs.set(Number(i.recipe_id), []).get(Number(i.recipe_id))!).push(i)
   const byItem = new Map<string, any[]>()
   for (const r of rows) (byItem.get(String(r.item_key)) ?? byItem.set(String(r.item_key), []).get(String(r.item_key))!).push(r)
-  return { rows, ops, inputs, byItem }
+  // R9e: what else a step makes, by its operation.
+  const outputs = new Map<number, CoProducts>()
+  for (const o of await q(conn, `SELECT operation_id, label, mass_kg, energy_mj, value_usd, basis, reason FROM recipe_outputs WHERE org_id = ? ORDER BY operation_id, seq`, [orgId])) {
+    const c = outputs.get(Number(o.operation_id)) ?? outputs.set(Number(o.operation_id), { basis: o.basis, reason: String(o.reason), outputs: [] }).get(Number(o.operation_id))!
+    c.outputs.push({ label: String(o.label), massKg: num(o.mass_kg), energyMj: num(o.energy_mj), valueUsd: num(o.value_usd) })
+  }
+  return { rows, ops, inputs, byItem, outputs }
 }
 
 /** A recipe row as the model's recipe, its items' keys read through `local` (a product's own keys without the product). */
@@ -332,6 +342,7 @@ function recipeOf(pick: any, recipes: RecipesLoaded, local: (k: string) => strin
     source: sourceOf(i.source, i.source_kind, i.source_url, i.source_year), ...(i.placed === 'first-operation' ? { placed: 'first-operation' as const } : {}),
     // R5a: a transport leg (the part it carries, by its key in this product, and the km).
     ...(i.carries_item_key ? { leg: { carries: local(i.carries_item_key), distanceKm: num(i.distance_km)! } } : {}),
+    ...(i.formula ? { formula: String(i.formula) } : {}),
   })
   const ins = recipes.inputs.get(Number(pick.recipe_id)) ?? []
   const operations: Operation[] = (recipes.ops.get(Number(pick.recipe_id)) ?? []).map((o) => ({
@@ -341,6 +352,7 @@ function recipeOf(pick: any, recipes: RecipesLoaded, local: (k: string) => strin
     ...(o.group_label ? { group: o.group_label } : {}),
     ...(o.outputs ? { outputs: o.outputs } : {}),
     ...(o.remark ? { remark: o.remark } : {}),
+    ...(recipes.outputs.has(Number(o.operation_id)) ? { coProducts: recipes.outputs.get(Number(o.operation_id))! } : {}),
     inputs: ins.filter((i) => Number(i.operation_id) === Number(o.operation_id)).map(toInput),
   }))
   return {
@@ -650,7 +662,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
 
 const PATCHABLE = { name: 'op_name', seq: 'op_seq', group: 'group_label', workCentre: 'work_centre', remark: 'remark' } as const
 
-function changeOf(c: any, library: Record<string, Item>): Change {
+export function changeOf(c: any, library: Record<string, Item>): Change {
   const source = (): Source => sourceOf(c.source_label, c.source_kind, c.source_url, c.source_year)
   const dated = (): DatedValue => ({ value: num(c.value)!, perUnit: c.per_unit, ...(c.vf ? { validFrom: c.vf } : {}), ...(c.vt ? { validTo: c.vt } : {}), source: source() })
   const note = c.note as string
@@ -687,7 +699,7 @@ function changeOf(c: any, library: Record<string, Item>): Change {
 }
 
 /** The typed columns of one change, in the order of CHANGE_COLUMNS. */
-function changeRow(c: Change): Record<string, unknown> {
+export function changeRow(c: Change): Record<string, unknown> {
   const src = (s: Source) => ({ source_label: clip(s.label, 255), source_kind: s.kind, source_url: s.url?.slice(0, 500) ?? null, source_year: s.year ?? null })
   const dated = (v: DatedValue) => ({ value: v.value, per_unit: v.perUnit, valid_from: v.validFrom ?? null, valid_to: v.validTo ?? null, ...src(v.source) })
   switch (c.kind) {
@@ -717,9 +729,11 @@ function changeRow(c: Change): Record<string, unknown> {
     case 'item.density': throw new WorkspaceError('a density is stated on the Library and saved at once, never kept in a draft')
     case 'item.weight': throw new WorkspaceError('a weight is stated on the Library and saved at once, never kept in a draft')
     case 'recipe.madeAt': throw new WorkspaceError('where a product is made is set on its page and saved at once, never kept in a draft')
+    case 'input.formula': throw new WorkspaceError('a formula is saved at once, never kept in a draft')
+    case 'operation.coProducts': throw new WorkspaceError('what else a step makes is saved at once, never kept in a draft')
   }
 }
-const CHANGE_COLUMNS = [
+export const CHANGE_COLUMNS = [
   'input_ref', 'operation_ref', 'item_ref', 'recipe_ref', 'new_ref', 'quantity', 'unit', 'label', 'input_kind', 'placed', 'value', 'per_unit',
   'valid_from', 'valid_to', 'rule', 'source_label', 'source_kind', 'source_url', 'source_year', 'op_name', 'op_seq', 'group_label', 'work_centre',
   'remark', 'patched', 'carries_ref', 'distance_km',
@@ -1056,10 +1070,10 @@ async function workCentreId(conn: Conn, orgId: number, name: string): Promise<nu
 
 async function writeRecipeBody(conn: Conn, orgId: number, recipeId: number, r: Recipe, itemIds: (key: string) => number) {
   const saveInput = (i: Input, opId: number | null) => conn.query(
-    `INSERT INTO recipe_inputs (org_id, recipe_id, operation_id, item_id, label, kind, quantity, unit, placed, source, source_url, source_kind, source_year, input_key, carries_item_id, distance_km)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO recipe_inputs (org_id, recipe_id, operation_id, item_id, label, kind, quantity, unit, placed, source, source_url, source_kind, source_year, input_key, carries_item_id, distance_km, formula)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [orgId, recipeId, opId, i.kind === 'time' ? null : itemIds(i.itemId), i.label.slice(0, 200), i.kind, i.quantity, i.unit.slice(0, 20), i.placed ?? 'named', ...sourceCols(i.source), i.id.slice(0, 200),
-      i.leg ? itemIds(i.leg.carries) : null, i.leg?.distanceKm ?? null],
+      i.leg ? itemIds(i.leg.carries) : null, i.leg?.distanceKm ?? null, i.formula ?? null],
   )
   for (const op of r.operations) {
     const wc = op.workCentre ? await workCentreId(conn, orgId, op.workCentre) : null
@@ -1069,6 +1083,12 @@ async function writeRecipeBody(conn: Conn, orgId: number, recipeId: number, r: R
       [orgId, recipeId, op.seq, op.name.slice(0, 160), wc, op.group?.slice(0, 120) ?? null, op.outputs?.slice(0, 255) ?? null, op.remark?.slice(0, 255) ?? null, op.id.slice(0, 200)],
     )
     for (const i of op.inputs) await saveInput(i, opId)
+    for (const [n, o] of (op.coProducts?.outputs ?? []).entries()) {
+      await conn.query(
+        `INSERT INTO recipe_outputs (org_id, recipe_id, operation_id, seq, label, is_product, mass_kg, energy_mj, value_usd, basis, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [orgId, recipeId, opId, n, o.label.slice(0, 200), n === 0, o.massKg ?? null, o.energyMj ?? null, o.valueUsd ?? null, op.coProducts!.basis, op.coProducts!.reason.slice(0, 500)],
+      )
+    }
   }
   for (const i of r.unallocated) await saveInput(i, null)
 }
@@ -1835,6 +1855,11 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
     decideSuggestion: (s, status) => decideSuggestion(conn, orgId, userId, s, status),
     async names() {
       return waitingNames(conn as any, orgId)
+    },
+    // V2 sprint, R9: scenarios, parameters, after use and co-products (lib/workspace/modelling-sql.ts), loaded late as the map is.
+    async modelling(productId, action, body, asOf) {
+      const { serveModelling } = await import('@/lib/workspace/modelling-sql')
+      return serveModelling(conn, orgId, userId, ws, (id) => meta.products.get(id)?.itemId, { productId, action, body, asOf })
     },
     async trace(year) {
       return yearTrace(conn as any, orgId, year)

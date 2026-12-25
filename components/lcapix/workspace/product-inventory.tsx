@@ -18,7 +18,7 @@ const COLS = 5
 import { Why } from '@/components/lcapix/workspace/ws'
 const usd = (v: string | null | undefined) => (v == null ? 'not counted' : `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(Number(v)) < 1 ? 4 : 2 })}`)
 const kgs = (v: string | null | undefined) => (v == null ? 'not counted' : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg`)
-const amount = (i: InputResult) => (i.quantity == null ? 'not known' : `${Number(i.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 })} ${i.unit === 'tkm' ? 't*km' : i.unit}`)
+const amount = (i: InputResult) => (i.coProduct ? `${Number(i.coProduct.share)}% by ${i.coProduct.basis}` : i.quantity == null ? 'not known' : `${Number(i.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 })} ${i.unit === 'tkm' ? 't*km' : i.unit}`)
 // Each source opens its record where it has one, as the Drivers tab's did (parity, 2026-12-10).
 type Src = { label: string; url?: string | null }
 const link = (s: Src) => (s.url ? <a className="ds-link" href={s.url} title="Open the record this was read from">{s.label}</a> : <>{s.label}</>)
@@ -39,7 +39,7 @@ function Row({ i, line, per, busy, edit, own }: { i: InputResult; line: any | nu
   const editable = line && !line.leg && !i.made
   return (
     <tr className={own ? 'ws-inv-costrow' : undefined} data-testid={own ? 'inv-own-cost' : 'inv-flow'}>
-      <td>{i.label}{i.notCounted.length ? <span className="ws-noimpact">{i.notCounted.join('; ')}</span> : null}</td>
+      <td>{i.label}{line?.formula ? <span className="ws-inv-math ws-inv-muted">worked out: {line.formula}</span> : null}{i.notCounted.length ? <span className="ws-noimpact">{i.notCounted.join('; ')}</span> : null}</td>
       <td>
         {editable ? (
           <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
