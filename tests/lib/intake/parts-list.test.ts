@@ -121,9 +121,24 @@ describe('a parts list with its prices in plain numbers', () => {
     const r = await read(own)
     expect([r.read.lines.map((l) => l.fields.description), r.read.totals]).toEqual([['Tube', 'Hinge'], { units: 6, amount: 11 }])
   })
-  it("a list kept by a company's own system: names with underscores, and each line's parent", () => {
-    const { kind, roles } = see(table('level,component_reference,component_name,component_quantity,parent_bom_reference,parent_bom_name', '0,M00100,Control box,1.00,,', '1,M00218,Base,1.00,M00100,Control box', '1,M00219,Cover,1.00,M00100,Control box', '1,M00367,Controller,2.00,M00100,Control box'))
-    expect([kind.value, roles]).toEqual(['bom', { component_reference: 'part_number', component_name: 'name', component_quantity: 'quantity' }])
+  it("a list from a company's own system: a parent's name is the group a line goes into, never the line's own name", async () => {
+    const own = table('level,component_reference,component_name,component_quantity,parent_bom_reference,parent_bom_name', '0,M00100,Control box,1.00,,',
+      '1,M00218,Base,1.00,M00100,Control box', '1,M00219,Cover,1.00,M00100,Control box', '1,M00367,Wired fan,2.00,M00100,Control box', '2,M00400,Fan,2.00,M00367,Wired fan', '2,M00401,Crimp,4.00,M00367,Wired fan')
+    const { kind, roles } = see(own)
+    expect([kind.value, roles]).toEqual(['bom', { component_reference: 'part_number', component_name: 'name', component_quantity: 'quantity', parent_bom_name: 'group' }])
+    const r = await read(own)
+    expect(r.read.lines.map((l) => [l.fields.name, l.fields.quantity, l.fields.group])).toEqual([['Base', 1, ''], ['Cover', 1, ''], ['Wired fan', 2, ''], ['Fan', 2, 'Wired fan'], ['Crimp', 4, 'Wired fan']])
+    // The fan's own parts are still counted beside it, and the reading says so.
+    expect(r.read.flags.map((f) => f.code)).toEqual(['levels'])
+    const m = partsListModel(r, {}, { id: 'box', name: 'Box' })
+    expect(evaluate(m, 'box', { asOf: '2026-12-25' }).operations[0].inputs.map((i) => [i.label, i.quantity])).toEqual([['Base', '1'], ['Cover', '1'], ['Wired fan', '2'], ['Wired fan assembly', '1']])
+  })
+  it('a parent given by number only is still the group, and notes on assembling are not one', () => {
+    expect(see(table('Part number,Description,Qty,Parent part number', '1002,Tube,2,1000', '1003,Rod,2,1000', '1004,Lens,1,1001', '1005,Plate,1,1001')).roles).toEqual({ 'Part number': 'part_number', Description: 'description', Qty: 'quantity', 'Parent part number': 'group' })
+    expect(Object.values(see(table('Part name,Qty,Assembly notes', 'Tube,2,weld first', 'Rod,2,by hand', 'Lens,1,glue', 'Plate,1,last')).roles)).not.toContain('group')
+  })
+  it('"Assembly name" beside the part\'s own name is the group, however many assemblies there are', () => {
+    expect(see(table('Assembly name,Part name,Qty', 'Left arm,Tube,2', 'Right arm,Rod,2', 'Head,Lens,1', 'Base,Plate,1')).roles).toEqual({ 'Assembly name': 'group', 'Part name': 'name', Qty: 'quantity' })
   })
 })
 

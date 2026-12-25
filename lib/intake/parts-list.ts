@@ -63,6 +63,8 @@ export function numbersItsLines(t: Table, header: string): boolean {
 /** A header whose amounts are not US dollars, the only money the app counts in. */
 export const otherMoney = (h: string) => /\b(eur|euros?|gbp|cad|aud|nzd|inr|cny|rmb|jpy|yen|chf|sek|nok|dkk|pln|czk)\b|[€£¥₹]/i.test(h)
 
+/** "Parent BOM", "Assembly", "Sub-assembly name", "Assembly number": what a line goes into. */
+const INTO = /^parent\b|^(sub[ -]?)?(assembly|assy)( (name|number|no\.?|num|ref|reference|id|code|desc|description|part|part (name|number|no\.?)))?$/
 const QUANTITY = /\b(qty|quantity|quantities|qnty|quant|count|pcs|pieces|req'?d|needed|no\.? off|number)\b/
 const PRICE = /price|cost|\beach\b|\bpp\b|\brate\b/
 const FOR_ONE = /price|unit|each|\bea\b|\bper\b|\bpp\b|\/|\brate\b/
@@ -76,8 +78,13 @@ const OTHER = /\b(dates?|months?|years?|period|due|invoices?|customers?|clients?
 export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles): Roles {
   const out: Roles = { ...given }
   for (const h of Object.keys(out)) if (['unit_price', 'extended_price'].includes(out[h].value) && otherMoney(h)) delete out[h]
-  // A line's parent is the made part it goes into, never the line's own name.
-  for (const h of Object.keys(out)) if (/^parent\b/.test(low(h)) && ['name', 'description', 'part_number'].includes(out[h].value)) delete out[h]
+  // A column naming the parent or the assembly says what the line goes into: its group, never the line's own name. How many
+  // of the parent there are, or notes on assembling, are neither.
+  const into = t.headers.filter((h) => INTO.test(low(h)) && !/\b(qty|quantity|quantities|qnty|quant|count|pcs|pieces)\b/.test(low(h)) && profiles.some((p) => p.header === h && p.filled > 0))
+  const own = (h: string) => NAMING.includes(out[h]?.value ?? '')
+  for (const h of into) if (own(h) && (/^parent\b/.test(low(h)) || Object.keys(out).some((o) => own(o) && !into.includes(o)))) delete out[h]
+  const named = into.filter((h) => !out[h])
+  if (named.length && !Object.values(out).some((p) => p.value === 'group')) out[named.find((h) => /name|desc/.test(low(h))) ?? named[0]] = { value: 'group', reason: 'header names the part or assembly each line goes into', sure: false }
   // "Line cost" is what the whole line comes to, never the price of one, whatever its amounts look like.
   const line = Object.keys(out).find((h) => out[h].value === 'unit_price' && LINE_TOTAL.test(low(h)) && !/unit|each|\bper\b|\bpp\b/.test(low(h)))
   if (line) {

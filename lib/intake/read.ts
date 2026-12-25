@@ -127,6 +127,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const lengths: string[] = []
   const whole = order ? null : wholeProduct(t)
   if (whole) (out.notes ??= []).push(`row ${whole} is the whole product, by its level, so it is not counted as a part of itself`)
+  const top = whole ? t.rows.find((r) => r.row === whole)! : null
+  const product = new Set(top ? ['name', 'description', 'part_number'].map((k) => column(roles, k)).map((c) => (c ? told(top.cells[c]).toLowerCase() : '')).filter(Boolean) : [])
   const nameless: Array<{ line: Line; row: number; others: string[] }> = []
   for (const r of t.rows) {
     if (r.section !== lastSection) { lastSection = r.section; current = r.section }
@@ -167,7 +169,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     if (measured) { line.fields.quantity_unit = said; lengths.push(`${ref} (${qty} ${said})`) }
     if (part && (order || r.cells[part])) line.fields.part_number = r.cells[part]
     if (d) line.fields.reference_designators = r.cells[d]
-    if (g) { line.fields.group = r.cells[g]; groups.add(r.cells[g]) }
+    // What goes straight into the product itself is in no group.
+    if (g) { const into = product.has(r.cells[g].toLowerCase()) ? '' : r.cells[g]; line.fields.group = into; groups.add(into) }
     else if (current) { line.fields.group = current; groups.add(current) }
     if (price !== null) { line.fields.unit_price = price; amount += qty * mult * price }
     for (const c of texts) line.fields[roles[c].value] = r.cells[c]
