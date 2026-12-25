@@ -45,6 +45,7 @@ export function cutsOf(ws: Workspace): Array<Cut & { i: any }> {
 export async function postRecommendations(conn: Conn, orgId: number, userId: number, file: WsFile, documentId: number) {
   const lines = file.result.read.lines
   if (!lines.length) throw new WorkspaceError(`${file.name} has no cuts read`)
+  if (file.result.read.values.report) return postAudit(conn, orgId, userId, file, documentId)
   const known = new Set((await q(conn, `SELECT itac_ref FROM initiatives WHERE org_id = ? AND itac_ref IS NOT NULL`, [orgId])).map((r) => String(r.itac_ref)))
   const already: string[] = [], refused: string[] = []
   const recs: any[] = []
@@ -78,6 +79,32 @@ export async function postRecommendations(conn: Conn, orgId: number, userId: num
       [`${recs[k].row}`.slice(0, 500), `${file.name}, DOE ITAC recommendation ${m.itac_ref}`.slice(0, 255), orgId, m.initiative_id])
   }
   return { postedId: made[0].initiative_id, becomes: 'plan', posted: made.length, already, refused, documentId }
+}
+
+/**
+ * An energy audit report's measures (V2 sprint T7, lib/intake/audit.ts): each a cut named as the report names it, with the
+ * report's cost and $ a year. The kWh or gas goes with it when the report prints them; its $ is put on that energy only
+ * when the measure saves one energy and nothing else, for the report gives one $ and does not split it.
+ */
+async function postAudit(conn: Conn, orgId: number, userId: number, file: WsFile, documentId: number) {
+  const known = new Set((await q(conn, `SELECT source FROM initiatives WHERE org_id = ?`, [orgId])).map((r) => String(r.source)))
+  const already: string[] = [], refused: string[] = [], made: number[] = []
+  for (const l of file.result.read.lines) {
+    const f = l.fields as Record<string, any>, source = `${file.name}, ${f.ref}`.slice(0, 255)
+    if (known.has(source)) { already.push(`${f.ref} (${l.ref})`); continue }
+    if (!f.name || typeof f.saved !== 'number') { refused.push(`${l.ref}: no ${f.name ? '$ a year' : 'name'}`); continue }
+    const id = await addInitiative(conn as any, orgId, userId, { initiative_name: String(f.name).slice(0, 200), kind: 'improvement', source, description: l.ref.slice(0, 500) })
+    if (typeof f.cost === 'number') await addBudget(conn as any, orgId, userId, id, { capital: D(f.cost).toFixed(2), other: '0', source: `${l.ref}: the report's first cost`.slice(0, 255) })
+    const energy = ([['EC', f.kwh, 'kWh'], ['E2', f.mmbtu, 'MMBtu']] as const).filter(([, v]) => typeof v === 'number' && v > 0)
+    const one = energy.length === 1 && !f.also, saved = D(f.saved).toFixed(2), method = `${l.ref}: the report's own estimate, at its prices`.slice(0, 255)
+    if (!one) await addSaving(conn as any, orgId, userId, id, { kind: 'planned', resource: 'U1', quantity: null, unit: null, amount_per_year: saved, method })
+    for (const [resource, quantity, unit] of energy) {
+      await addSaving(conn as any, orgId, userId, id, { kind: 'planned', resource, quantity: Number(quantity), unit, amount_per_year: one ? saved : '0', method: one ? method : `${l.ref}: the units only. Its $ is in the line for all the bills, which the report does not split`.slice(0, 255) })
+    }
+    made.push(id)
+  }
+  if (!made.length) throw new WorkspaceError(already.length ? `every measure in ${file.name} is in the plan already` : `no measure in ${file.name} could be put in the plan: ${refused.slice(0, 3).join('; ')}`)
+  return { postedId: made[0], becomes: 'plan', posted: made.length, already, refused, documentId }
 }
 
 // ── a cut typed in plain units ─────────────────────────────────────────────

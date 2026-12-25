@@ -310,6 +310,22 @@
   .ds-nf-fig { display: none; }
 }
 
+/* ---- Plan's suggestions (V2 sprint T7): dashed while a draft, solid once decided. ---- */
+.sg-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; align-items: start; }
+.sg-card { border: 1.5px dashed var(--ds-text-3); border-radius: 12px; padding: 14px; display: grid; gap: 10px; min-width: 0; }
+.sg-card:not([data-status='draft']) { border: 1px solid var(--ds-line-strong); }
+.sg-top { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; }
+.sg-name { margin: 0; font-size: 15px; line-height: 20px; font-weight: 700; overflow-wrap: anywhere; }
+.sg-tag { font-size: 12px; color: var(--ds-text-2); white-space: nowrap; }
+.sg-note { margin: 0; font-size: 12px; font-weight: 600; color: var(--ds-warn); }
+.sg-figures { display: flex; gap: 4px 18px; flex-wrap: wrap; font-weight: 600; }
+.sg-card .ds-why-body { overflow-wrap: anywhere; }
+.sg-decide, .sg-save { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+.sg-save { align-items: center; }
+.sg-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; }
+.sg-list { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.sg-exact { margin: 0; max-height: 320px; overflow: auto; font-size: 11px; line-height: 16px; background: #f6f8f6; border: 1px solid var(--ds-line); border-radius: 8px; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* ---- The plant map as V1's editable map (step 3): bands on a dotted canvas, tier-tinted nodes, a floating toolbar,
    the side panel, the step menu, the Tiers chip, the keyboard hint and the minimap. On a phone, the outline. ---- */
 /* The head's grey line under the question (V1's line under a case's name). */

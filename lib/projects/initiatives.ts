@@ -455,8 +455,10 @@ export async function initiativeSummary(conn: Conn, orgId: number, initiativeId:
 
 export async function listInitiatives(conn: Conn, orgId: number, asOf?: string | null) {
   const ids = await rowsOf(conn, `SELECT initiative_id FROM initiatives WHERE org_id = ? ORDER BY initiative_id`, [orgId])
-  const out = []
-  for (const r of ids) out.push(await initiativeSummary(conn, orgId, Number(r.initiative_id), asOf))
+  // V2 sprint, T7: a cut that came from a suggestion keeps the kg the engine worked for it, or why it is not known.
+  const from = new Map((await rowsOf(conn, `SELECT initiative_id, kg_per_year::text AS kg, question FROM agent_proposals WHERE org_id = ? AND initiative_id IS NOT NULL`, [orgId])).map((r) => [Number(r.initiative_id), { kg: r.kg ?? null, why: r.question ?? null }]))
+  const out: any[] = []
+  for (const r of ids) out.push({ ...(await initiativeSummary(conn, orgId, Number(r.initiative_id), asOf)), suggested: from.get(Number(r.initiative_id)) ?? null })
   return out
 }
 

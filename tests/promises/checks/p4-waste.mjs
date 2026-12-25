@@ -47,7 +47,7 @@ const POSTS = /^(Post\b|Put .* in the books|Record the manifest|Approve)/
 
 /** A manifest's steps by its buttons: the density answered as asked (Save answers). Returns whether its pane then
  * offers a way to put it in the books, and what it says. */
-async function workManifest(page, r, name) {
+export async function workManifest(page, r, name) {
   let pane = await openFile(page, name)
   let said = words(await pane.innerText())
   r.log(`${name}: the pane says "${said.slice(0, 200)}"; buttons ${(await buttonsIn(pane)).join(', ')}`)
@@ -70,7 +70,7 @@ async function workManifest(page, r, name) {
 
 /** A supplier invoice's steps by its buttons: Confirm as read on Records, then the Review queue's own review (the
  * vendor added, each line's account set, Save, Approve and post). Returns what the review said when it was done. */
-async function workInvoice(page, r, name, account) {
+export async function workInvoice(page, r, name, account) {
   let pane = await openFile(page, name)
   const asRead = pane.getByRole('button', { name: 'Confirm as read' })
   if ((await asRead.count()) && !(await asRead.first().isDisabled())) {

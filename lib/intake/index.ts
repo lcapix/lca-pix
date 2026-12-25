@@ -21,6 +21,7 @@ import { profile, toTable, layoutKey, type Table } from './table'
 import { readPdfText, ocrToPdfText, toRows, type PdfText } from './pdf'
 import { classifyDocument, compareLayers, readDocument } from './documents'
 import { proposeValues, type Chooser } from './propose'
+import { correctMeasure, isAudit } from './audit'
 import { ocrPdf } from '@/lib/services/client'
 import { readSpecRecords, specRecords } from './specs'
 import { emptiesSaid, parseOData, readSapDocument, SAP_ENTITIES, sapDocument } from '@/lib/connectors/sap/odata'
@@ -175,7 +176,7 @@ function confirmReadingQuestion(read: Read, kind: Kind, file: string): Question 
   if (read.lines.length) proposals[`${file}: lines`] = { value: String(read.lines.length), reason: read.lines.slice(0, 3).map((l) => l.ref).join('; ') + (read.lines.length > 3 ? '; ...' : '') }
   for (const f of read.flags.filter((x) => !READER_FLAGS.includes(x.code))) proposals[`${file}: finding ${f.code}`] = { value: f.text, reason: 'found by the checks on the values above' }
   if (!Object.keys(proposals).length) return null
-  const what = kind === 'epd' ? 'EPD' : kind === 'sds' ? 'safety data sheet' : kind === 'unknown' ? 'file' : kind.replace(/_/g, ' ')
+  const what = kind === 'epd' ? 'EPD' : kind === 'sds' ? 'safety data sheet' : kind === 'unknown' ? 'file' : read.values.report ? 'energy audit' : kind.replace(/_/g, ' ')
   return {
     code: 'confirm_reading',
     text: `This ${what}'s layout is new: check what was read, each value beside where it was read, and confirm it or correct any value. Nothing from this file is used until you do.`,
@@ -207,9 +208,11 @@ export function confirmReading(result: IntakeResult, answer: string, ctx?: Intak
     ctx.memory.set(ctx.company, layoutsKey(result.kind.value), 'documents', JSON.stringify(kept))
   }
   const values = { ...result.read.values }
-  const lines = result.read.lines.map((l) => ({ ...l, fields: { ...l.fields } }))
+  let lines = result.read.lines.map((l) => ({ ...l, fields: { ...l.fields } }))
   const refs = { ...(result.read.refs ?? {}) }
   for (const [k, v] of Object.entries(corrections)) {
+    // An audit's measure: the correction is made on its line, which is what Plan reads.
+    if (result.read.values.report) lines = correctMeasure(lines, k, v)
     if (v === null) { delete values[k]; delete refs[k]; continue }
     values[k] = v
     refs[k] = 'given by the person confirming the reading'
@@ -446,7 +449,8 @@ async function readDocumentPdf(buf: Buffer, file: string): Promise<{ kind: Propo
   const layer = await readPdfText(buf)
   const scanned = layer.pages.filter((p) => p.scanned)
   let text: PdfText = layer
-  if (scanned.length) {
+  // T7: an energy audit is read from its own text: its appendix of scanned sheets needs no OCR, and is said to be unread.
+  if (scanned.length && !isAudit(layer)) {
     const ocr = ocrToPdfText(await ocrPdf(buf, { lastPage: Math.min(layer.pages.length, 30) }), layer.restricted)
     text = { ...layer, pages: layer.pages.map((p) => (p.scanned ? ocr.pages.find((o) => o.page === p.page) ?? p : p)) }
   }
@@ -461,7 +465,7 @@ async function readDocumentPdf(buf: Buffer, file: string): Promise<{ kind: Propo
       covers: [file], proposed: 'keep as a file only', reason: 'no rule recognised it; nothing was read from it',
     })
   }
-  if (scanned.length) {
+  if (scanned.length && text !== layer) {
     // "Check this page" only where something was taken from it (C2.10): a page with no text layer that gave nothing
     // (AENOR's back cover, held-out batch 6) is noted, not flagged. If any value says no page, every page is flagged.
     const refs = [...Object.values(read.refs ?? {}), ...read.lines.map((l) => l.ref)]

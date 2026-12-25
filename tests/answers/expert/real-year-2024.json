@@ -1,0 +1,105 @@
+{
+ "what": "A real site's 2024: NYC Housing Authority, Saratoga Village, Brooklyn. Electricity bills from the New York Power Authority, gas bills from National Grid. A housing site, not a factory.",
+ "sources": [
+  {
+   "file": "nycha-electric-bills-saratoga-village-2024.csv",
+   "url": "https://data.cityofnewyork.us/resource/jr24-e7cr.csv?$where=development_name='SARATOGA VILLAGE' and service_end_date > '2024-01-01' and service_start_date < '2025-01-01'&$order=service_start_date",
+   "sha256": "d34f2e2303e1cb56b4f6ce45158ae9fb1b9a6a672da77a95633cbc70d9c4e4e2",
+   "read": "2026-12-25"
+  },
+  {
+   "file": "nycha-gas-bills-saratoga-village-2024.csv",
+   "url": "https://data.cityofnewyork.us/resource/it56-eyq4.csv?$where=development_name='SARATOGA VILLAGE' and service_end_date > '2024-01-01' and service_start_date < '2025-01-01'&$order=service_start_date",
+   "sha256": "2b4b35eb5b6bbca736c2b40f458d6833dadad0b2ddfa3dbba956923ea8e26587",
+   "read": "2026-12-25"
+  }
+ ],
+ "grid": "EPA hub, January 2025, Table 6, NYCW: (974.656 + 0.025 x 27 + 0.003 x 273) lb a MWh = 0.4427741919755 kg CO2e a kWh",
+ "hand": {
+  "year": 2024,
+  "daysBilled": {
+   "electricity": 366,
+   "gas": 366
+  },
+  "kWh": "848665.92",
+  "usdByTheKwh": "44472.44",
+  "usdElectricBills": "141334.69",
+  "kWMonths": "1720.9131",
+  "usdByTheKw": "19035.09",
+  "MMBtu": "14595.7891",
+  "usdGas": "79031.47",
+  "2.4236": {
+   "plantsOfItsSize": 773,
+   "units": "18279.585",
+   "unit": "kWh",
+   "saves": "957.90",
+   "savesFrom": "424.57",
+   "savesTo": "1850.99",
+   "kgCo2e": "8093.728",
+   "demand": {
+    "plantsOfItsSize": 470,
+    "units": "27.723",
+    "unit": "kW-month",
+    "saves": "306.64",
+    "savesFrom": "144.60",
+    "savesTo": "674.96"
+   },
+   "savesWithDemand": "1264.54"
+  },
+  "2.2511": {
+   "plantsOfItsSize": 193,
+   "units": "182.263",
+   "unit": "MMBtu",
+   "saves": "986.90",
+   "savesFrom": "357.20",
+   "savesTo": "2338.74",
+   "kgCo2e": "9680.796"
+  },
+  "2.7142": {
+   "plantsOfItsSize": 1303,
+   "units": "23581.201",
+   "unit": "kWh",
+   "saves": "1235.72",
+   "savesFrom": "452.10",
+   "savesTo": "3155.81",
+   "kgCo2e": "10441.147",
+   "demand": {
+    "plantsOfItsSize": 996,
+    "units": "45.803",
+    "unit": "kW-month",
+    "saves": "506.63",
+    "savesFrom": "132.42",
+    "savesTo": "1294.95"
+   },
+   "savesWithDemand": "1742.35"
+  },
+  "2.7135": {
+   "plantsOfItsSize": 536,
+   "units": "8598.683",
+   "unit": "kWh",
+   "saves": "450.59",
+   "savesFrom": "218.25",
+   "savesTo": "988.36",
+   "kgCo2e": "3807.275"
+  },
+  "2.4146": {
+   "plantsOfItsSize": 306,
+   "units": "39917.426",
+   "unit": "kWh",
+   "saves": "2091.78",
+   "savesFrom": "832.70",
+   "savesTo": "3911.73",
+   "kgCo2e": "17674.406"
+  },
+  "2.2437": {
+   "plantsOfItsSize": 214,
+   "units": "547.487",
+   "unit": "MMBtu",
+   "saves": "2964.46",
+   "savesFrom": "1411.94",
+   "savesTo": "6636.42",
+   "kgCo2e": "29079.367"
+  }
+ },
+ "note": "First worked on 2026-12-25 before the app read the bills, with the kWh and gas halves only. The demand halves and savesWithDemand were added the same day after the screen showed one; no first figure changed."
+}

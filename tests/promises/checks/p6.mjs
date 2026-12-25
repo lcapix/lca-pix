@@ -18,7 +18,7 @@ const OTHER_TIERS = /\b(main process|sub-process|sub process|unit process|elemen
 const withoutTiers = (t) => FIVE.reduce((x, n) => x.replace(new RegExp(n.replace('/', '\\s*/\\s*'), 'gi'), ' '), t)
 
 // The words scan's rules (scripts/demo/screen-words-scan.mjs), kept as they are.
-const RULES = [
+export const RULES = [
   ['builder: V2', /\bV2\b/g], ['builder: case', /\b[Cc]ases?\b/g], ['builder: project', /\b(LCA )?[Pp]rojects?\b/g], ['builder: ITAC', /\bITAC\b/g],
   ['builder: version replaced', /\b[a-z]+\.[a-z]+ (replaced|added|removed)\b/g], ['raw kind', /\b[a-z]+_[a-z_]+\b/g],
   ['float noise', /\d+\.\d*?(\d)\1{5,}\d*|\d+\.\d{7,}/g], ['unformatted number', /(?<![\d,.\-/:A-Za-z])\d{5,}(?![\d,.\-/:])/g], ['money to 4 places', /\$[\d,]*\d{2,}\.\d{4}\b/g], ['1900 date', /\b1900\b/g],
@@ -33,6 +33,8 @@ const ALLOW = [
   { rule: 'builder: case', around: /(High|Low) Oil and Gas Supply case/, why: "EIA's Annual Energy Outlook names its cases so" },
   { rule: 'builder: project', around: /Nothing to project:/, why: 'the verb, not a builder word' },
   { rule: 'builder: ITAC', around: /the DOE ITAC workbook/, why: 'the public dataset a person may drop, by its name' },
+  // Read on 2026-12-25: Plan's "What stays here" names the plant's own suppliers; this one was typed by the check itself.
+  { rule: 'builder: ITAC', around: /Suppliers: Utility \(the ITAC record does not name it\)/, why: "the supplier's name as the check types it (lib/browser.mjs, VENDOR)" },
   { rule: 'builder: project', around: /Project Gigaton|its projects as tonnes|Projects, avoided a year|no reduction project is approved/, why: "a retailer programme's own name and its own word for a reduction" },
   // Not allowed, on purpose: Reports' "add one under Plan, Projects" names a screen parked at R6.1.
 ]

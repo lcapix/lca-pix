@@ -40,10 +40,11 @@ export function agentRequest(payload: AgentPayload) {
   }
 }
 
-export async function askAgent(payload: AgentPayload, client = new Anthropic()): Promise<AgentAnswer> {
+/** One request and its answer as JSON, or AgentFailed in plain words. The expert (lib/agent/expert) asks through it too. */
+export async function callModel(request: ReturnType<typeof agentRequest>, client = new Anthropic()): Promise<{ json: unknown; servedBy: string; tokensIn: number; tokensOut: number }> {
   let msg: Anthropic.Beta.BetaMessage
   try {
-    msg = await client.beta.messages.stream(agentRequest(payload)).finalMessage()
+    msg = await client.beta.messages.stream(request).finalMessage()
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) throw new AgentFailed('The agent could not sign in to the API: the key was refused')
     if (e instanceof Anthropic.RateLimitError) throw new AgentFailed('The API is busy (rate limit): try again in a minute')
@@ -59,9 +60,14 @@ export async function askAgent(payload: AgentPayload, client = new Anthropic()):
   const text = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
   let json: unknown
   try { json = JSON.parse(text) } catch { throw new AgentFailed('The answer was not in the agreed form', tokensIn, tokensOut, msg.model) }
+  return { json, servedBy: msg.model, tokensIn, tokensOut }
+}
+
+export async function askAgent(payload: AgentPayload, client = new Anthropic()): Promise<AgentAnswer> {
+  const { json, servedBy, tokensIn, tokensOut } = await callModel(agentRequest(payload), client)
   const parsed = AgentOutput.safeParse(json)
-  if (!parsed.success) throw new AgentFailed('The answer did not match the agreed form', tokensIn, tokensOut, msg.model)
-  return { output: parsed.data, servedBy: msg.model, tokensIn, tokensOut }
+  if (!parsed.success) throw new AgentFailed('The answer did not match the agreed form', tokensIn, tokensOut, servedBy)
+  return { output: parsed.data, servedBy, tokensIn, tokensOut }
 }
 
 /** Opus 5.5 on the Claude API: $4 per million tokens in, $20 per million out (claude-api skill, cached 2026-11-03). */
