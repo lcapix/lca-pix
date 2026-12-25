@@ -164,7 +164,7 @@ function AsMade({ data, shown, busy, edit, act, selected, setSelected, modelling
   const nextSeq = (Math.max(0, ...ops.map((o) => o.seq)) + 10).toString()
   const canvasKey = useMemo(() => JSON.stringify(data.canvas.flat.map((n: any) => n.id)), [data.canvas])
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 380px', gap: 16 }}>
+    <div className="as-made-cols">
       <div className="ds-canvas-frame" style={{ position: 'relative', height: 560 }}>
         {/* F9: bottom up, as made (the first step at the bottom, the product at the top, the site's share beside it). */}
         <AsMadeDrawing key={canvasKey} name={data.product.name} result={shown} items={data.model.items} selected={selected} onSelect={setSelected} />

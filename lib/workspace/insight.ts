@@ -104,7 +104,7 @@ export function howSure(res: ProductResult) {
     const weak = bought(res).filter((b) => b.input.factor && b.input.factor.rule !== 'supplier').sort((a, b) => b.kg.comparedTo(a.kg))[0]
     if (weak && weak.kg.gt(0)) {
       const f = weak.input.factor!
-      improveFirst = { input: weak.input.label, under: weak.path.length ? weak.path.join(' > ') : null, why: `${kg.gt(0) ? weak.kg.div(kg).times(100).toFixed(1) : '?'}% of the footprint rests on a ${f.rule} figure (${f.source.label}); the supplier's own figure (an EPD or its product footprint) would make it surer` }
+      improveFirst = { input: weak.input.label, under: weak.path.length ? weak.path.join(' > ') : null, why: `${kg.gt(0) ? weak.kg.div(kg).times(100).toFixed(1) : '?'}% of the footprint rests on ${f.rule === 'industry' ? 'an' : 'a'} ${f.rule} figure (${f.source.label}); the supplier's own figure (an EPD or its product footprint) would make it surer` }
     }
   }
   return {

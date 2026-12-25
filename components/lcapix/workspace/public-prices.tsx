@@ -61,7 +61,7 @@ function Lookup({ title, children, run, items }: { title: string; children: Reac
   const [busy, setBusy] = useState(false)
   const go = async () => { setBusy(true); setError(null); setRate(null); try { setRate(await run()) } catch (e: any) { setError(e.message) } finally { setBusy(false) } }
   return (
-    <form className="ds-card ds-card-pad" onSubmit={(e) => e.preventDefault()} style={{ display: 'grid', gap: 8 }}>
+    <form className="ds-card ds-card-pad" onSubmit={(e) => e.preventDefault()} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
       <strong>{title}</strong>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>{children}<Button busy={busy} onClick={go}>Look up</Button></div>
       {error ? <span role="alert" style={{ color: 'var(--ds-red, #b42318)' }}>{error}</span> : null}
@@ -84,7 +84,7 @@ export function PublicPricesPage() {
       <Question q="What do public sources say energy, metals and labour cost, and which Library rates should take it?">
         <h1 className="ds-h1" style={{ margin: 0 }}>Public prices</h1>
       </Question>
-      <div className="ds-content" style={{ display: 'grid', gap: 16 }}>
+      <div className="ds-content" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16 }}>
         {error ? <ErrorCard title="The Library did not load" cause={error} /> : null}
         <Lookup title="Energy (US EIA)" items={items} run={() => lookup('/api/integrations/eia/fetch-energy-price', { fuel, state: state.trim().toUpperCase(), sector: fuel === 'electricity' ? sector : undefined })}>
           <select className="ds-input" value={fuel} onChange={(e) => setFuel(e.target.value)}><option value="electricity">Electricity</option><option value="natural_gas">Natural gas</option></select>

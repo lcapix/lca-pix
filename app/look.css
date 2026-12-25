@@ -566,6 +566,8 @@
 }
 @media (max-width: 767px) {
   .ds-main, .ws-body, .ws-body:has(> .v2-body) { overflow: visible; }
+  /* The body takes its content's height, so the page grows and scrolls; at a basis of 0 it stayed one screen tall and the rest was cut off. */
+  .ws-body, .ws-body:has(> .v2-body) { flex: 1 0 auto; }
   .rn-head { padding: 8px 16px 0; }
   .rn-head:not(:has(.ds-placetabs)) { padding-bottom: 12px; }
   .rn-title { font-size: 22px; line-height: 28px; }
@@ -574,6 +576,12 @@
   .v2-col { overflow: visible; margin: 0; padding: 0; }
   .ds-company-card { display: none; }
 }
+
+/* A product as made: the drawing beside its panel, one above the other on a phone (the panel's 380 px left the drawing none). */
+.as-made-cols { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; }
+/* Plant: the places beside the one picked, which goes under them on a phone. */
+.place-cols { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(320px, 2fr); gap: 20px; align-items: start; }
+@media (max-width: 767px) { .as-made-cols, .place-cols { grid-template-columns: minmax(0, 1fr); } }
 
 /* Pass 2: the pages. Site: separate stat cards, the builds as rows, the what-if in its own column. */
 .v2-body--one { grid-template-columns: minmax(0, 1fr); }

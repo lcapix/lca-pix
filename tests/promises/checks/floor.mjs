@@ -53,6 +53,34 @@ function badWords(text, where) {
   return found
 }
 
+/**
+ * On a phone the page scrolls as a whole, so the end of every screen can be brought above the bar along the bottom.
+ * Found on 2026-12-25: since the design of 2026-12-04 no screen scrolled on a phone, and a picture of the first view did not show it.
+ */
+async function phoneEnd(page) {
+  const was = page.viewportSize()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(250)
+  await page.mouse.move(195, 420)
+  for (let i = 0, y = -1; i < 60; i++) {
+    await page.mouse.wheel(0, 4000)
+    await page.waitForTimeout(60)
+    const now = await page.evaluate(() => scrollY)
+    if (now === y) break
+    y = now
+  }
+  const got = await page.evaluate(() => {
+    const parts = [...document.querySelectorAll('.ws-body > *')].map((e) => e.getBoundingClientRect()).filter((r) => r.height > 0)
+    const bar = document.querySelector('.ds-tabbar')?.getBoundingClientRect()
+    scrollTo(0, 0)
+    // Nothing may stick out sideways either: the shell hides it, so it would be cut off without a word.
+    const shell = document.querySelector('.ds-shell')
+    return parts.length && bar?.height ? { end: Math.round(Math.max(...parts.map((r) => r.bottom))), bar: Math.round(bar.top), out: shell ? shell.scrollWidth - shell.clientWidth : 0 } : null
+  })
+  if (was) await page.setViewportSize(was)
+  return got
+}
+
 export default async function floor({ page, w, r, base }) {
   const onDisk = screensOnDisk(base)
   const queue = [...onDisk]
@@ -87,6 +115,8 @@ export default async function floor({ page, w, r, base }) {
     })
     for (const f of found.filter((x) => x.allowed)) r.log(`allowed on ${url}: "${f.word}" in "${f.sentence}" (${f.allowed})`)
     if (!pass) await r.shot(page, `floor${url}`)
+    const phone = await phoneEnd(page)
+    if (phone) r.check(`${url} scrolls to its end on a phone`, phone.end <= phone.bar && phone.out <= 0, { screen: `ends at ${phone.end}, the bar starts at ${phone.bar}, ${phone.out} px cut off at the side` })
     // Every /w link the screen shows, without its query, is a screen a person can reach.
     const links = await page.$$eval('a[href]', (as) => as.map((a) => a.getAttribute('href')))
     for (const h of links) {

@@ -73,7 +73,7 @@ export function PlantModelPanel({ plant, picked, onPick, onState, mayShape = tru
   const grid = plant.site.grid
 
   return (
-    <div ref={root} style={{ display: 'grid', gap: 16, marginBottom: 16 }}>
+    <div ref={root} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16, marginBottom: 16 }}>
       <div className="ds-card ds-card-pad" data-testid="plant-places">
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap', marginBottom: 4 }}>
           <h2 style={{ fontSize: 15, margin: 0 }}>Places and what they carry</h2>
@@ -88,7 +88,7 @@ export function PlantModelPanel({ plant, picked, onPick, onState, mayShape = tru
         <Problem error={error} onClose={() => setError(null)} />
         {note && <p role="status" style={{ fontSize: 13, color: 'var(--ds-green-ink)', margin: '0 0 8px' }}>{note}</p>}
         {moved}
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 1fr) minmax(320px, 2fr)', gap: 20, alignItems: 'start' }}>
+        <div className="place-cols">
           <div>
             <ul style={{ listStyle: 'none', padding: 0, margin: 0 }} aria-label="Places on the map">
               {site && (
