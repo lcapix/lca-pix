@@ -8,8 +8,14 @@ KIND is quality, iso14067 or epd. FILE_BASE.html and FILE_BASE.pdf are the two e
 product's own page is given ({page, en}); HAND.json is what scripts/reports/hand.py worked from the records.
 First read: the file against the product page. Second read: the file against the hand figures. Also: the PDF says word for
 word what the web page says, and the mark is on every page.
+
+Every count written in a sentence is read too ("30 inputs", "14 of 43", "and 26 more"). Each is worked again from the inputs
+the product's page lists: the names a sentence gives and its "and N more" must come to all of them, two inputs with one name
+being two. A count this script has no check for is reported as wrong, never passed over.
 """
 import json, re, subprocess, sys, unicodedata
+from collections import Counter
+from datetime import date, datetime
 from decimal import Decimal as D, ROUND_HALF_UP
 from html.parser import HTMLParser
 
@@ -21,11 +27,12 @@ res, product = page['answer']['saved'], page['product']
 class Read(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.rows, self.cell, self.text, self.skip, self.stats, self.tag, self.kv, self.key = [], None, [], 0, [], '', {}, None
+        self.rows, self.tables, self.cell, self.text, self.skip, self.stats, self.tag, self.kv, self.key = [], [], None, [], 0, [], '', {}, None
 
     def handle_starttag(self, tag, a):
         if tag in ('style', 'title', 'script'): self.skip += 1
-        if tag == 'tr': self.rows.append([])
+        if tag == 'table': self.tables.append([])
+        if tag == 'tr': self.rows.append([]); self.tables[-1].append(self.rows[-1])
         if tag in ('td', 'th', 'dt', 'dd'): self.cell = []
 
     def handle_endtag(self, tag):
@@ -72,6 +79,7 @@ def share_of(kg):
     return 'under 0.1' if abs(p) < D('0.1') else pct(p)
 
 def rows(n, head): return [x for x in r.rows if len(x) == n and x[0] != head]
+def table_of(*head): return [x for t in r.tables if t and [c.lower() for c in t[0]] == [h.lower() for h in head] for x in t[1:]]
 
 
 if kind == 'epd':
@@ -136,6 +144,218 @@ if kind == 'quality':
     table = rows(5, 'Input')
     same(1, 'each input rated', [(x[1], *(c.split('.')[0] for c in x[2:])) for x in table], [(q['share'], *(str(q['ratings'][k]['score']) if q['ratings'][k]['score'] else 'Not rated' for k in ('technology', 'place', 'time'))) for q in page['quality']['rows']])
     same(2, "each input's share", sorted(x[1] for x in table), sorted(share_of(l['kg']) for l in hand['grouped']))
+
+# ── Every count in a sentence, against the inputs the product's own page lists ──────────────────────────────────────────
+def flat(s): return ' '.join(str(s).split())
+
+
+def walk(r, path=(), scale=D(1)):
+    """Each input of the page's answer, made parts opened: a step's time and what a by-product carries off are no inputs."""
+    for o in r['operations']:
+        kept = D(str(o['coProducts']['kept'])) if o.get('coProducts') else D(1)
+        for i in o['inputs']:
+            if i['kind'] == 'time' or i.get('coProduct'): continue
+            if i.get('made') and i.get('madeQuantity') is not None: yield from walk(i['made'], path + (i['label'],), scale * D(str(i['madeQuantity'])) * kept)
+            else: yield i, path, scale * kept
+    for i in r['unallocated']:
+        if i['kind'] != 'time': yield i, path, scale
+
+
+items_ = page['model']['items']
+library = {x['id']: x for x in page['library']} if isinstance(page.get('library'), list) else {}
+SITE = "the share of the site's bills"
+KINDS = {'material': 'materials and parts', 'part': 'materials and parts', 'made': 'materials and parts', 'consumable': 'consumables', 'packaging': 'packaging', 'energy': 'energy', 'labour': 'labour', 'charge': 'other charges'}
+
+
+only = {flat(x['label'] if isinstance(x, dict) else x) for x in en['leftOut']}
+
+
+class Line:
+    def __init__(self, i, path, scale):
+        site = i['itemId'] == 'site-energy'
+        it = items_.get(i['itemId']) or library.get(i['itemId']) or {}
+        self.item, self.label, self.name = i['itemId'], SITE if site else flat(i['label']), SITE if site else flat(it.get('name') or i['label'])
+        self.under = ' > '.join(flat(x) for x in path)
+        self.full = f'{self.label} (in {self.under})' if self.under else self.label
+        self.leg = i.get('carries') is not None or i['unit'].replace(' ', '') in ('tkm', 't*km')
+        category = it.get('category') or 'part'
+        self.kind = "the site's energy bills, shared by units made" if site else 'transport' if self.leg else 'rates' if i['kind'] == 'rate' else KINDS[category]
+        self.stage = 'A3' if site else 'A2' if self.leg else 'A3' if category in ('energy', 'consumable', 'packaging') else 'A1'
+        self.kg = None if i['kg'] is None else D(str(i['kg'])) * scale
+        self.why = '; '.join(x for x in i['notCounted'] if not re.match(r'no price for |cost: ', x))
+        self.amount = None if i['quantity'] is None or site else D(str(i['quantity'])) * scale
+        self.unit, self.mass, self.component = i['unit'], i.get('massKg'), i['kind'] == 'component'
+        self.simulated = ((i.get('weight') or {}).get('source') or {}).get('kind') == 'simulated'
+        # By EN 15804+A2 an input has results or a carbon figure only: the page lists the second kind.
+        self.carries, self.dataset = i.get('carries'), i['itemId'] != 'site-energy' and self.label not in only and self.name not in only
+
+
+every = [Line(*x) for x in walk(res)]
+inputs = [l for l in every if l.kind not in ('labour', 'other charges', 'rates')]   # what carries no carbon by nature is a cost only
+counted, left = [l for l in inputs if l.kg is not None and l.kg], [l for l in inputs if l.kg is None]
+spans = []                                                                          # what a check has read, so nothing is passed over
+
+
+def said(what, pattern, want, least=1):
+    """Every place the sentence stands: its figures, as written, are what the page's inputs come to."""
+    found = [m for m in re.finditer(pattern, text)]
+    spans.extend(m.span() for m in found)
+    if len(found) < least: same(1, f'{what}: the sentence is there', len(found), least)
+    want = tuple(f'{x:,}' if isinstance(x, int) else x for x in (want if isinstance(want, tuple) else (want,)))
+    for m in found: same(1, what, m.groups(), want)
+
+
+def plural(n, one, many=None): return f'{n:,} {one if n == 1 else many or one + "s"}'
+
+
+def listing(what, at, pool, total):
+    """
+    A list of names from `at` on ("A; B, 2 inputs; and 26 more"). Every name is one of the pool's, and the names and the
+    "more" come to `total`. Without a "more" every name of the pool is there. Gives back where the list ends.
+    """
+    start, names, seen, more, full = at, 0, [], None, Counter(pool)
+    while True:
+        name = max((n for n in full if text.startswith(n, at)), key=len, default=None)
+        if name is None:
+            wrong.append(f'read 1: {what}: a name the product page does not have, at {text[at:at + 60]!r}')
+            checked[0] += 1
+            break
+        at += len(name)
+        k = re.match(r', (\d[\d,]*) inputs(?=[;).,]| and )', text[at:])
+        if k:
+            same(1, f'{what}: how many inputs are called {name!r}', k[1], f'{full[name]:,}')
+            at += k.end()
+        names += int(k[1].replace(',', '')) if k else 1
+        seen.append(name)
+        m = re.match(r'(?:;|,)? and (\d[\d,]*) more\b', text[at:])
+        if m:
+            more = int(m[1].replace(',', ''))
+            at += m.end()
+            break
+        n = re.match(r'[;,] ', text[at:])
+        if not n or not any(text.startswith(x, at + 2) for x in full): break
+        at += 2
+    spans.append((start, at))
+    if more is None and len(seen) == len(set(seen)):
+        same(1, f'{what}: every name is given', sorted(set(seen)), sorted(full))
+    else:
+        checked[0] += 1
+        if names + (more or 0) != total:
+            wrong.append(f"read 1: {what}: {names} named and {more or 0} more make {names + (more or 0)}; the product page has {total}, so it should say {total - names} more"
+                         + (f" (it counts {len(full)} different names)" if names + (more or 0) == len(full) else ''))
+    return at
+
+
+def boundary():
+    """The sentence on where the count starts and stops, which the ISO report and the EPD draft share."""
+    for lead, of, by in (('In the recipe, with their carbon: ', [l for l in every if l.kg is not None and l in inputs], 'name'), ('In the recipe, with no carbon counted yet (see the cut-off): ', left, 'label')):
+        starts = [m.end() for m in re.finditer(re.escape(lead), text)]
+        kinds = {l.kind for l in of}
+        same(1, f'{lead.strip()} is said', len(starts), 1 if kinds else 0)
+        for at in starts:
+            met = []
+            while True:
+                kind = next((k for k in set(KINDS.values()) | {'transport', "the site's energy bills, shared by units made"} if text.startswith(k + ' (', at)), None)
+                if not kind: break
+                met.append(kind)
+                here = [l for l in of if l.kind == kind]
+                at = listing(f'{lead.strip()} {kind}', at + len(kind) + 2, [getattr(l, by) for l in here], len(here))
+                if text[at:at + 3] != '), ': break
+                at += 3
+            same(1, f'{lead.strip()} the kinds of input', sorted(met), sorted(kinds))
+
+
+def unread():
+    """A figure beside a word that counts things, which no check above has read, is said to be wrong: nothing is passed over."""
+    words = r'(?:(?:different|counted|uncounted|earlier|other|transport|data quality|carbon) )?(?:more|inputs?|parts?|items?|steps?|stages?|versions?|legs?|changes?|scores?|names?|lines?|records?|files?|suppliers?|products?|indicators?|emissions|factors?|datasets?|materials?|days?|sources?|others?|weights?|pieces?)\b'
+    known = {n for l in every for n in (l.label, l.name)} | {flat(v['note']) for v in page['versions'] if v.get('note')} | {flat(product['name'])}
+    known |= {flat(f['source']['label']) for it in items_.values() for f in it.get('factors', []) if f.get('source')}
+    for n in known:
+        for m in re.finditer(re.escape(n), text): spans.append(m.span())
+    for m in re.finditer(r'(?<![\w.,:/+-])\d[\d,]*(?: of (?:the )?\d[\d,]*)? (?:' + words + r'|not\b|with (?:no|a)\b|of (?:the )?\d)|\b[Nn]one of the \d+', text):
+        if not any(a <= m.start() and m.end() <= b for a, b in spans):
+            checked[0] += 1
+            wrong.append(f'read 1: a count no check reads: {text[max(0, m.start() - 40):m.end() + 30]!r}')
+
+
+n, m_ = len(counted), len(left)
+no_weight = [l for l in every if l.component and not l.leg and l.mass is None]
+if kind in ('iso14067', 'epd'):
+    boundary()
+    if no_weight: said('parts with no weight', r'What it weighs is not known: (\d[\d,]* parts? ha(?:s|ve)) no weight on record', f"{plural(len(no_weight), 'part')} ha{'s' if len(no_weight) == 1 else 've'}")
+    said('the version', r'(?:from version|Version) (\d+)(?: of the product)?, saved on', page['versions'][-1]['version'])
+sims = [l for l in every if l.simulated]
+if sims:
+    kg = sum((l.kg for l in counted if l.simulated or (l.carries and l.carries in {x.item for x in sims})), D(0))
+    all_ = D(str(res['kg']))
+    said('the carbon that rests on what is simulated', r'the lines resting on them carry ([\d.]+) of the ([\d.]+) kg CO2e \(([\d.]+)%\)', (f"{kg.quantize(D('0.001'), ROUND_HALF_UP)}", f"{all_.quantize(D('0.001'), ROUND_HALF_UP)}", f"{(kg / all_ * 100).quantize(D('0.1'), ROUND_HALF_UP)}"))
+    first = text.find('SIMULATED, not from'), text.find('A figure resting on them')
+    same(1, 'every simulated weight is named', [l.full for l in sims if f'the weight of {l.full}' not in text[first[0]:first[1]]], [])
+
+if kind == 'iso14067':
+    says = {k: flat(v) for k, v in items.items()}
+    stated = [k for k, v in says.items() if not v.startswith('Not stated')]
+    said('items stated', r'(\d+ of \d+) items stated', f'{len(stated)} of {len(says)}')
+    same(1, 'the items it cannot state', sorted(x[0] for x in table_of('Item', 'Why not')), sorted(set(says) - set(stated)))
+    if left:
+        said('inputs with no carbon figure, at the top', r'how much is not counted: (\d[\d,]* inputs? ha(?:s|ve)) no carbon figure|not counted: (\d[\d,]* inputs?) with no carbon figure', (f"{plural(m_, 'input')} ha{'s' if m_ == 1 else 've'}", None) if 'how much is not counted:' in text else (None, plural(m_, 'input')))
+        said('inputs left out, at the cut-off', r'(\d[\d,]* inputs?) could not be counted', plural(m_, 'input'))
+        said('inputs left out, at the limits', r'(\d[\d,]* inputs?) not counted, so the true figure', plural(m_, 'input'))
+        lead = re.search(r'(\d[\d,]* inputs?) with no carbon counted, and why: ', text)
+        said('inputs left out, with why', r'(\d[\d,]* inputs?) with no carbon counted, and why: ', plural(m_, 'input'))
+        if lead: listing('What is left out and why', lead.end(), [f'{l.label} ({l.why})' for l in left], m_)
+    said('different inputs', r'Made of (\d[\d,]* different inputs?)', plural(len({l.item for l in inputs}), 'different input'))
+    said('inputs counted', r'(\d[\d,]* steps?) and (\d[\d,]* counted inputs?), listed at the end', (plural(int(hand['operations']), 'step'), plural(n, 'counted input')))
+    for code, words in (('A1', 'Materials and parts'), ('A2', 'Bringing them in'), ('A3', 'Making it')):
+        yes, no = sum(l.stage == code for l in counted), sum(l.stage == code for l in left)
+        want = f"{plural(yes, 'input')} counted" + (f', {no:,} not' if no else '') if yes or no else 'nothing on record'
+        said(f'{words}: inputs in the stage', words + r' \([^)]*\): (\d[\d,]* inputs? counted(?:, \d[\d,]* not)?|nothing on record)', want)
+    if len(page['versions']) > 1: said('earlier versions', r'(\d+ earlier versions?): version', plural(len(page['versions']) - 1, 'earlier version'))
+    legs = sum(l.leg for l in every)
+    if legs > 1: said('transport legs', r'None of the (\d+) transport legs on record|kg CO2e, in the total: ()', legs, 0)
+    said("makers' own figures", r"Makers' own figures: (\d+ inputs?)\.", plural(sum(1 for i, *_ in walk(res) if (i.get('factor') or {}).get('rule') == 'supplier' and i['kg']), 'input'), 0)
+    said('stand-ins', r'a stand-in \((\d+ inputs?) here\)', plural(sum(1 for i, *_ in walk(res) if (i.get('factor') or {}).get('rule') == 'proxy' and i['kg']), 'input'), 0)
+    tried = sum(1 for x in ((answer.get('after') or {}).get('scenarios') or {}).get('columns', []) if x.get('carbon') is not None)
+    said('changes tried', r'Tried with (\d+ changes?):', plural(tried, 'change'), 0)
+    said('scores a person changed', r'A person changed (\d+ data quality scores?):', plural(page['quality']['changed'], 'data quality score'), 0)
+    piece = lambda l: '' if l.amount is None else f"{sig(l.amount)} {l.unit + 's' if l.unit in ('piece', 'pack') and sig(l.amount) != '1' else l.unit}"
+    table = table_of('Input', 'Stage', 'Amount', 'kg CO2e', 'Source of the carbon figure')
+    same(1, 'every input counted, with its amount', sorted((flat(x[0]).lower(), flat(x[2])) for x in table), sorted((l.full.lower(), piece(l)) for l in counted))
+    same(1, 'every input not counted, with why', sorted((flat(x[0]), flat(x[1])) for x in table_of('Input', 'Why')), sorted((l.full, flat(l.why)) for l in left))
+    spans.extend(m.span() for l in counted for m in re.finditer(re.escape(piece(l)), text) if piece(l))
+    main = '; '.join(f"{flat(q['label'])}, {q['share']}%" for q in page['quality']['rows'][:3])
+    same(1, 'what matters most', says['What matters most'].startswith(main + ' of the carbon counted.'), True)
+
+if kind == 'epd':
+    table = {x[0]: x for x in rows(7, 'Indicator')}
+    has = [m for m in ('A1', 'A2', 'A3') if any(l.stage == m and l.dataset for l in counted)]
+    said('stages declared', r'(\d+) of 17 stages declared: ((?:A\d(?:, )?)+)', (len(has), ', '.join(has)))
+    said('indicators declared', r'(\d+ of \d+) indicators declared', f"{sum(x[6] != 'not declared' for x in table.values())} of {len(table)}")
+    said('emissions with no factor', r'(\d[\d,]*) of the (\d[\d,]*) emissions and resources', (int(en['inNone']), int(en['emissions'])))
+    without = [c for m in re.finditer(r'Not declared, as [^:]*: ([^.]*)\.', text) for c in m[1].split(', ')]
+    same(1, 'each indicator not declared is named with why', sorted(without), sorted(k for k, x in table.items() if x[6] == 'not declared'))
+    for x in rows(3, 'Stage'):
+        if x[0] not in has: continue
+        yes, no, only = sum(l.stage == x[0] and bool(l.dataset) for l in counted), sum(l.stage == x[0] for l in left), sum(l.stage == x[0] and not l.dataset for l in counted)
+        same(1, f'{x[0]}: inputs in the stage', flat(x[2]), f"Declared. {plural(yes, 'input')} counted" + (f', {no:,} with no factor' if no else '') + (f', {only:,} with a carbon figure only' if only else '') + '.')
+        at = text.find(flat(x[2]))
+        while at >= 0:
+            spans.append((at, at + len(flat(x[2]))))
+            at = text.find(flat(x[2]), at + 1)
+    if left:
+        said('inputs with no factor', r'(\d[\d,]* inputs? ha(?:s|ve)) no factor: ', f"{plural(m_, 'input')} ha{'s' if m_ == 1 else 've'}")
+        lead = re.search(r'\d[\d,]* inputs? ha(?:s|ve) no factor: ', text)
+        if lead: listing('Not counted', lead.end(), [l.full for l in left], m_)
+
+if kind == 'quality':
+    table = rows(5, 'Input')
+    same(1, 'each input rated is named', [flat(x[0]).startswith(flat(q['label']) + '.') for x, q in zip(table, page['quality']['rows'])], [True] * len(page['quality']['rows']))
+    same(1, 'each input not rated, with why', [(flat(x[0]), flat(x[1])) for x in table_of('Input', 'Why')], [(flat(x['label']), flat(x['why'])) for x in page['quality']['without']])
+    said('scores a person changed', r'A person changed (\d+ scores?);', plural(page['quality']['changed'], 'score'), 0)
+    for m in re.finditer(r"Its data are for (\d{4}), (\d[\d,]*) days before the footprint's last day, (\w{3} \d+, \d{4})", text):
+        spans.append(m.span())
+        same(1, 'days between the data and the footprint', m[2], f"{(datetime.strptime(m[3], '%b %d, %Y').date() - date(int(m[1]), 12, 31)).days:,}")
+unread()
 
 if kind != 'quality': same(1, 'nothing about money, as it may go outside', '$' in text, False)
 same(1, 'a missing price is not given as why carbon is missing', 'no price for' in text, False)
