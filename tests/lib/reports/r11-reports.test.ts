@@ -143,6 +143,16 @@ describe('what the reading by eye found', () => {
     expect(said[0]).toContain('no factor for')
     expect(said[1]).toContain('no factor for')
   })
+  it("the share of the site's bills is not counted as a step", () => {
+    const { ws, en } = bracketWs(), said = () => isoReport(ws, 'p', { en, asOf }).items.find((x) => x.id === 'steps')!.said
+    expect(said()).toMatch(/^3 steps and 5 counted inputs/)
+    ws.products[0].siteShare = { place: 'Plant', year: 2023, cost: '1000', kg: '750', billsCost: '1000', billsKg: '750', units: '100', unit: 'piece', perUnitCost: '10', perUnitKg: '7.5', why: null }
+    expect(said()).toMatch(/^3 steps and 6 counted inputs/)
+  })
+  it('after use speaks of the parts with a weight, and says none where nothing goes', () => {
+    const { ws, en } = bracketWs(), afterUse = { total: '8.872', kg: { recycling: '5.3232', landfill: '3.5488', burning: '0' }, carbon: null, why: 'no weight for M4 washers', parts: [{ goes: [{}] }] }
+    expect(isoReport(ws, 'p', { en, asOf, beside: { afterUse } }).items.find((x) => x.id === 'end')!.said).toBe("Not in the total. Of the 8.872 kg on record for its parts, 5.323 kg is taken to be recycled, 3.549 kg to go to landfill and none to be burned, as set on the product's page. What treating it gives off is not known: no weight for M4 washers.")
+  })
   it('a stage with a little carbon says "under 0.001", never 0.000', () => {
     // The truck leg at 0.002 kg CO2e per t*km: 0.15 x 0.002 = 0.0003 kg.
     const { ws, en } = bracketWs((m) => { m.items.truck.factors[0].value = '0.002' }), out = isoReport(ws, 'p', { en, asOf })

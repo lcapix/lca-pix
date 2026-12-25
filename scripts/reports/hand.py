@@ -2,12 +2,13 @@
 """
 A product's figures for the three reports (R11), worked again from the company's records with no code of the app.
 
-  python3 -I scripts/reports/hand.py DATABASE ORG_ID PRODUCT_KEY PERIOD_END [GRID] > hand.json
+  python3 -I scripts/reports/hand.py DATABASE ORG_ID PRODUCT_KEY PERIOD_END [GRID] [PLANT.json] > hand.json
 
 It reads the tables themselves (PSQL, by default the local container's psql), and works out: the kilograms, the carbon as
 every page shows it, how much of the inputs has no factor, the ratings' weighted figures (PACT Methodology 3.0, 4.2.3), and
 every EN 15804+A2 result by module (A1 what is bought, A2 its transport, A3 what the site uses).
-Only what is needed is read; a record this script does not understand stops it, and nothing is guessed.
+PLANT.json holds what a product made at a metered plant takes besides its recipe, worked by hand from the plant's bills and
+machine hours: a list of {label, item, amount, unit} or {label, kg, year}. Only what is needed is read; a record this script does not understand stops it, and nothing is guessed.
 """
 import json, os, subprocess, sys
 from datetime import date
@@ -104,6 +105,8 @@ lines = []
 def walk(item, n, path):
     rec = recipes[item]
     for i in inputs.get(int(rec['recipe_id']), []):
+        if not i['item_id'] and i['kind'] == 'time':
+            continue                      # a step's time: what it draws is in PLANT.json
         child, amount = int(i['item_id']) if i['item_id'] else None, D(i['q'] or 0) * n / D(rec['base']) * kept(int(rec['recipe_id']), i['seq'])
         if child in recipes:
             walk(child, pieces(child, amount, i['unit']), path + [i['label']])
@@ -134,6 +137,15 @@ def walk(item, n, path):
 root = [int(r['item_id']) for r in q(f"select item_id from products where org_id = {org} and product_key = '{key}'")][0]
 walk(root, D(1), [])
 
+for x in json.load(open(sys.argv[6]), parse_float=D, parse_int=D) if len(sys.argv) > 6 else []:
+    line = {'label': x['label'], 'module': 'A3', 'mass': None, 'cost': None, 'why': None, 'item': x['label'], 'category': 'energy', 'none': False}
+    if 'kg' in x:
+        line.update(kg=x['kg'], ds=None, rule='industry', region='US', source=x['label'], year=None)
+    else:
+        item = next(k for k, v in items.items() if v['item_key'] == x['item'])
+        f = factors[item][0]
+        line.update(item=item, kg=x['amount'] * D(f['v']), per=x['amount'], ds=f['ds'], rule=f['rule'], region=f['region'], source=f['source'], year=f['dy'] or f['y'])
+    lines.append(line)
 counted = [l for l in lines if l['kg'] is not None]
 total = sum((l['kg'] for l in counted), D(0))
 ids = sorted({l['ds'] for l in counted if l['ds']})
@@ -177,7 +189,7 @@ typed = {(r['input_key'], r['indicator']): r for r in q(f"select input_key, indi
 
 def scored(name, rule):
     def f(l):
-        t = typed.get((items[l['item']]['item_key'], name))
+        t = typed.get((items[l['item']]['item_key'], name)) if l['item'] in items else None
         return int(t['score']) if t and (t['factor_said'] == l['source'] or l['source'] in t['factor_said']) else rule(l)
     return f
 

@@ -16,6 +16,7 @@ import { unitWords } from '@/lib/intake/rules'
 import { isPiece } from '@/lib/model/engine'
 import type { ProductResult } from '@/lib/model/types'
 import { unitFamily } from '@/lib/units'
+import { SHARE_OPERATION } from './canvas'
 import { carrying, leaves, named, withoutMoney } from './leaves'
 import type { MethodView } from './method-view'
 import { latestModel, productAnswer, productById } from './products'
@@ -139,7 +140,7 @@ export function isoAnswers(ws: Workspace, productId: string, o: { en: MethodView
     electricity: () => ({ said: `${end(gs.electricity)}${/^No electricity/.test(gs.electricity) ? '' : ' These are grid averages. No contract for green power is counted.'}` }),
     timing: () => ({ said: 'Every gas is counted as if released today, over 100 years. Later releases are not discounted.' }),
     use: () => ({ missing: 'Use is not worked out.' }),
-    end: () => (treated ? { said: `Not in the total. Of its ${num(treated.total, 3)} kg, ${num(treated.kg.recycling, 3)} kg is taken to be recycled, ${num(treated.kg.landfill, 3)} kg to go to landfill and ${num(treated.kg.burning, 3)} kg to be burned, as set on the product's page.${treated.carbon == null ? ` What treating it gives off is not known${treated.why ? `: ${treated.why}` : ''}.` : ` Treating it gives off ${sig(treated.carbon)} kg CO2e by the factors named there. EPA's are at IPCC AR4, so the two are never added.`}` } : { missing: 'What happens after use has not been set.', fix: { label: 'Say where it goes after use', href: product.href } }),
+    end: () => (treated ? { said: `Not in the total. Of the ${num(treated.total, 3)} kg on record for its parts, ${some(treated.kg.recycling)} is taken to be recycled, ${some(treated.kg.landfill)} to go to landfill and ${some(treated.kg.burning)} to be burned, as set on the product's page.${treated.carbon == null ? ` What treating it gives off is not known${treated.why ? `: ${treated.why}` : ''}.` : ` Treating it gives off ${sig(treated.carbon)} kg CO2e by the factors named there. EPA's are at IPCC AR4, so the two are never added.`}` } : { missing: 'What happens after use has not been set.', fix: { label: 'Say where it goes after use', href: product.href } }),
     total: () => ({ said: `${kilos(res.kg)} kg CO2e for ${one}.` }),
     bystage: () => ({ said: `${stageRows(res, model).map((s) => `${s.words}: ${s.kg == null ? 'nothing on record' : `${kilos(s.kg)} kg, ${s.share}%`}`).join('. ')}.` }),
     fossil: () => split('gwp_fossil', '') ?? { missing: 'No input has a figure that splits it.' },
@@ -165,6 +166,7 @@ export function isoAnswers(ws: Workspace, productId: string, o: { en: MethodView
 
 /** Kilograms to three decimals. What is there but rounds to nothing says so: 0.000 would read as none. */
 const kilos = (v: string) => (!D(v).isZero() && D(v).abs().lt('0.0005') ? (D(v).gt(0) ? 'under 0.001' : sig(v)) : num(v, 3))
+const some = (v: string) => (D(v).isZero() ? 'none' : `${kilos(v)} kg`)
 const shareOf = (x: Decimal) => (!x.isZero() && x.abs().lt('0.1') ? 'under 0.1' : x.toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toFixed())
 
 /** Each stage's exact kilograms for one of the product and its share; together they are the total. Null: nothing on record. */
@@ -178,8 +180,8 @@ export function stageRows(res: ProductResult, model: Parameters<typeof stageOf>[
 }
 
 /** The inputs one by one, exact kilograms, largest first. */
-/** Every step, with those of the parts made for it. */
-const steps = (r: ProductResult): number => r.operations.reduce((n, o) => n + 1 + o.inputs.reduce((m, i) => m + (i.made && i.madeQuantity != null ? steps(i.made) : 0), 0), 0)
+/** Every step, with those of the parts made for it. The share of the site's bills is shown as one more, and is not a step. */
+const steps = (r: ProductResult): number => r.operations.filter((o) => o.operationId !== SHARE_OPERATION).reduce((n, o) => n + 1 + o.inputs.reduce((m, i) => m + (i.made && i.madeQuantity != null ? steps(i.made) : 0), 0), 0)
 /** Why there is no weight to say: how many of the parts have none on record. */
 export const weightNotKnown = (res: ProductResult) => {
   const without = leaves(res).filter(({ i }) => i.kind === 'component' && unitFamily(i.unit) !== 'transport' && i.massKg == null).length
