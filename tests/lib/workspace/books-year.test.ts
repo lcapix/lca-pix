@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { booksSpend } from '@/lib/home/workspace-home'
 import { answer, intake, MemoryAnswers } from '@/lib/intake'
 import { PLACEMENT_WORDS, placeLine, spendFiles, type SpendFile } from '@/lib/plant/pools'
-import { accountKind, heldName, kindOfType, notACost, wholeLedger } from '@/lib/workspace/account-kind'
+import { accountKind, heldName, kindOfType, notACost, notOffered, wholeLedger } from '@/lib/workspace/account-kind'
 import { booksYear, costOpen, type BooksPlaced, type BooksYear } from '@/lib/workspace/books-year'
 
 const places = [{ id: '1', name: 'Plant', kind: 'site', machine: false }, { id: '7', name: 'Machining', kind: 'operation', machine: true }]
@@ -135,6 +135,10 @@ describe('what an account is', () => {
     const kind = (name: string, amount: string) => accountKind({ name, amount }, { whole: true, signed: true })
     expect([kind('Product Sales', '-10'), kind('Sales tax payable', '-10'), kind('Cost of sales', '10'), kind('Sales salaries', '10'), kind('Deferred revenue', '-10'), kind('Revenue and Tax Stamps', '10')]).toEqual(['income', null, null, null, null, null])
     expect([notACost('Expense', 'Depreciation'), notACost(undefined, 'Accumulated depreciation'), notACost('Fixed Asset', 'Depreciation'), notACost('Expense', 'Accumulated depreciation of the year')]).toEqual([false, true, true, false])
+  })
+  it("an unnamed account of a ledger is offered as a cost only on a cost's side, the debit", () => {
+    const offer = (amount: string, whole = true) => notOffered({ name: 'Tag agent remittance', amount }, { whole, signed: true })
+    expect([offer('-153351.41'), offer('153351.41'), offer('-153351.41', false)]).toEqual(['its balance is a credit, as income and debts have, and a cost is a debit', null, null])
   })
   it('a profit and loss stays one: stock in its cost of goods sold, or one line that names the bank, does not make it a ledger', () => {
     const l = (name: string, type?: string) => ({ name, type, amount: '1.00' })
