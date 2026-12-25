@@ -197,3 +197,55 @@ After use, 60% recycled and 40% landfill at EPA's figures for mixed metals: 0.14
 
 It passes only if the file is read with no help beyond the one confirmation, the product is made, and every figure above is on
 screen to the cent and the gram.
+
+### The sealed result: passed
+
+Dropped once on Records, by clicks, in a new company, on the built app at `ffc1fcee`. Nothing was changed after the run.
+
+| Step | Hand answer | On screen |
+|---|---|---|
+| Recognised as a parts list, with no help | yes | yes, after the one confirmation a new layout asks for |
+| Columns | the five above | the same five, and the other four not used |
+| Lines and parts | 37 and 112 | 37 inputs and 112 |
+| The product, as dropped | not known | made; cost and carbon not known, no $0 on any tab |
+| With the what-ifs | $14.63, 1.463 kg | $14.63, 1.463 kg |
+| Line 36 at $0.05 | $14.32, 1.463 kg | $14.32, 1.463 kg |
+| 15 of line 2, not 19 | $14.55, 1.455 kg | $14.55, 1.455 kg |
+| Line 15 left out | $14.48, 1.448 kg | $14.48, 1.448 kg |
+| After use | 0.1463 kg; 0.08778 and 0.05852; 0.023545 kg CO2e | 0.146 kg; 0.088 and 0.059; 0.024 kg CO2e, shown to the gram |
+| Spare 1, then spare 2 | $14.64 and 1.464 kg, then $14.65 and 1.465 kg | the same |
+
+What this pass does not show:
+
+- The file gives the parts and how many. The prices, carbon figures, weights, split, scenarios and formula were typed for the test.
+- This list is tidier than Trezor's. Every row has a description, so it does not test the fix for an empty one. Trezor's list
+  does, as an open file.
+- It is one board of small parts, all counted by the piece.
+
+## Every open list, by clicks, on the changed reader
+
+Run at `210f366d` in a new company, before the third sealed file was opened. Each list was dropped, confirmed and made into a
+product, and every tab was searched for a $0.
+
+| List | Inputs | Cost |
+|---|---|---|
+| JPL rover | 60 | $1,330.38, the hand answer |
+| Opulo, six lists | 2 to 6 | not known |
+| Dartmouth, front end | 51 | not known |
+| Dartmouth, HardwareX | 57 | $650.20, the hand answer is $650.195 |
+| Trezor One | 23 | not known |
+| Jubilee | 128 | not known |
+| Mekanika, four machines | 50, 214, 215 and 214 | not known |
+| Odoo | 6 products made from its 8 lists; the other two are inputs of these | not known |
+
+No tab showed a $0. Trezor's list was then taken through its hand answers above: $3.54, $3.39, $3.42, $3.33, $3.55 and $3.56,
+the carbon beside each, and 0.03540, 0.02124 and 0.01416 kg after use. All are equal. The 0.005697 kg CO2e to treat it shows as 0.006.
+
+## Limits found, not corrected
+
+- A list that shows parts inside other parts (Mekanika's) is read flat. A made part and its own parts are both counted, and what
+  goes into two of something is counted once. The page says that both are counted.
+- A layout confirmed while its price or unit column was empty is remembered without that column. A later file of the same
+  columns with prices in it shows the cost as not known, and does not say why.
+- A list whose every quantity is 0 makes a product with a cost of 0.
+- A part with both a name and a description shows its description on Library and its name on the product's own page.
