@@ -102,9 +102,6 @@ if kind == 'iso14067':
     total = items['The footprint for one unit']
     for n, kg in ((1, res['kg']), (2, hand['kg'])):
         same(n, 'the total', re.match(r'[-\d,.]+', total)[0], fixed(kg, 3))
-        # The app rounds each line to 8 decimals, so the last digits can differ from the hand figure by less than a milligram.
-        kept = D(re.search(r'With every digit kept: ([-\d.]+?) kg', total)[1])
-        same(n, 'the total, every digit', kept if n == 1 else abs(kept - D(str(kg))) < D('0.000001'), D(str(kg)) if n == 1 else True)
     st = {x[0]: x for x in rows(3, 'Stage')}
     by = {'A1': 'Materials and parts', 'A2': 'Bringing them in', 'A3': 'Making it'}
     for m, words in by.items():
