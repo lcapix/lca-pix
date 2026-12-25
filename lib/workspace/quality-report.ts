@@ -14,7 +14,7 @@ export function qualityReport(ws: Workspace, productId: string, o: { asOf: strin
     footer: `Not verified. ${ws.company.name}, ${o.asOf}. ${p.name}: data quality ratings`,
     lede: `${ws.company.name}. How well the data behind the footprint of ${p.name} fit it, worked out by LCAPIX on ${o.asOf}. Scores run from 1, the best, to 5.`,
     blocks: [
-      ...(q.figures ? [{ kind: 'stats' as const, items: INDICATORS.map((k) => ({ value: q.figures![k].score, label: `${INDICATOR_WORDS[k].toLowerCase()}${q.figures![k].notRated === '0' ? '' : `; ${q.figures![k].notRated}% of the carbon is not rated and counts as 5`}` })) }] : []),
+      ...(q.figures ? [{ kind: 'stats' as const, even: true, items: INDICATORS.map((k) => ({ value: q.figures![k].score, label: `${INDICATOR_WORDS[k].toLowerCase()}${q.figures![k].notRated === '0' ? '' : `; ${q.figures![k].notRated}% of the carbon is not rated and counts as 5`}` })) }] : []),
       ...(simulated ? [{ kind: 'p' as const, text: simulated, tone: 'warn' as const }] : []),
       { kind: 'p', text: q.said },
       ...(q.rows.length ? [{ kind: 'h' as const, text: 'Each input' }, { kind: 'table' as const, head: ['Input', '% of carbon', 'Technology', 'Place', 'Time'], rows: q.rows.map((r) => [`${r.label}. ${r.from ?? ''}`.trim(), r.share, ...INDICATORS.map((k) => scoreSaid(r.ratings[k]))]), widths: [140, 48, 104, 104, 104], right: [1] }] : []),

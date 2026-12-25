@@ -2,12 +2,12 @@
  * V2 sprint, R11: a report held once and shown three ways: on the screen, as a web page and as a PDF. All three are made
  * from the same blocks, so a figure cannot differ between them. `mark` is what every page must say (a draft's).
  */
-import { GREEN, makePdf, MUTED, RUST } from './pdf'
+import { GREEN, INK, makePdf, MUTED, RUST } from './pdf'
 
 export type Block =
   | { kind: 'h'; text: string }
   | { kind: 'p'; text: string; tone?: 'muted' | 'warn' }
-  | { kind: 'stats'; items: Array<{ value: string; label: string }> }
+  | { kind: 'stats'; items: Array<{ value: string; label: string }>; /** Scores side by side: one plain colour, as none is the headline. */ even?: boolean }
   | { kind: 'kv'; rows: Array<[string, string]> }
   | { kind: 'table'; head: string[]; rows: string[][]; widths: number[]; right?: number[] }
 export interface ReportDocument { title: string; eyebrow: string; lede: string; company: string; footer: string; mark: string | null; blocks: Block[] }
@@ -20,7 +20,7 @@ export function documentPdf(d: ReportDocument): Promise<Buffer> {
   for (const [n, b] of d.blocks.entries()) {
     if (b.kind === 'h') pdf.h(b.text, d.blocks[n + 1]?.kind === 'table' ? 100 : undefined)
     else if (b.kind === 'p') pdf.p(b.text, b.tone ? { colour: b.tone === 'warn' ? RUST : MUTED } : {})
-    else if (b.kind === 'stats') pdf.stats(b.items.map((x, n) => ({ ...x, colour: n ? RUST : GREEN })))
+    else if (b.kind === 'stats') pdf.stats(b.items.map((x, n) => ({ ...x, colour: b.even ? INK : n ? RUST : GREEN })))
     else if (b.kind === 'kv') pdf.kv(b.rows)
     else pdf.table(b.head, b.rows, b.widths, { right: b.right })
   }

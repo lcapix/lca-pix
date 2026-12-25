@@ -159,10 +159,22 @@ def score_time(l):
     return next((s for lim, s in ((366, 1), (731, 2), (1096, 3), (1461, 4)) if days <= lim), 5)
 
 
+# A score a person gave stands in the rule's place while the input still has the factor it was given for.
+typed = {(r['input_key'], r['indicator']): r for r in q(f"select input_key, indicator, score, factor_said from input_quality_ratings where org_id = {org} and item_id = {root} and ended_at is null")}
+
+
+def scored(name, rule):
+    def f(l):
+        t = typed.get((items[l['item']]['item_key'], name))
+        return int(t['score']) if t and (t['factor_said'] == l['source'] or l['source'] in t['factor_said']) else rule(l)
+    return f
+
+
 dqr = {}
 if total:
     absolute = sum(abs(l['kg']) for l in counted)
-    for name, f in (('technology', lambda l: 4 if l['rule'] == 'proxy' else 3), ('place', score_place), ('time', score_time)):
+    for name, rule in (('technology', lambda l: 4 if l['rule'] == 'proxy' else 3), ('place', score_place), ('time', score_time)):
+        f = scored(name, rule)
         dqr[name] = {'score': sum(abs(l['kg']) * (f(l) or 5) for l in counted) / absolute, 'notRatedPct': sum((abs(l['kg']) for l in counted if f(l) is None), D(0)) / absolute * 100}
 
 # One row on the ratings for each bought item and factor, however many steps use it.
