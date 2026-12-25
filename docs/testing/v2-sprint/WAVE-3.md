@@ -3,7 +3,8 @@
 T8 merged into `v2-sprint` and run on 2026-12-25 on the machine of BASELINE.md, on commit c553067d. The track's hand answers, sources
 and limits are in [T8.md](T8.md); how the 30 parts were chosen is in [T8-choice.md](T8-choice.md).
 
-**The wave's one pass mark is not met: 25 of 30, against 27.**
+**The wave's one pass mark is not met: 25 of 30, against 27.** The owner saw the five misses and accepted 25 of 30 on 2026-12-25. The
+mark was not changed, and the check still shows red on the 30.
 
 **Left out: green building credits.** The owner took them out of this sprint on 2026-12-25. The rating system's licence, as far as it
 could be read, does not allow commercial use without permission. Nothing was built for them and nothing from that system is here.
