@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { isStep, readShape, type Reading } from '@/lib/shapes'
-import { cylinder, ellipse, frame, line, plane } from '@/lib/shapes/geometry'
+import { cylinder, ellipse, frame, fullKnots, line, plane, splineSurface, type V3 } from '@/lib/shapes/geometry'
 import { shellVolume } from '@/lib/shapes/solid'
 
 const DIR = join(process.cwd(), 'tests/fixtures/shapes')
@@ -53,6 +53,23 @@ describe('volumes worked on paper', () => {
     expect(isStep(Buffer.from('\r\n  ISO-10303-21;\r\nHEADER;'))).toBe(true)
     expect(isStep(Buffer.from('solid cube\nfacet normal 0 0 1'))).toBe(false)
     expect(isStep(Buffer.from('PK\u0003\u0004'))).toBe(false)
+  })
+})
+
+describe('a point found again on a screw thread', () => {
+  it('lands on its own turn, not the next one', () => {
+    // A strip half a millimetre wide wound forty times round, a turn 0.7 mm above the last, as threads are written.
+    const spans = 320, at = (i: number, r: number): V3 => [r * Math.cos(i * Math.PI / 4), r * Math.sin(i * Math.PI / 4), 0.7 * i / 8 + (2 - r)]
+    const points = [2, 1.5].map((r) => Array.from({ length: spans + 3 }, (_, i) => at(i, r)))
+    const inner = Array.from({ length: spans + 1 }, (_, i) => i / spans)
+    const s = splineSurface(1, 3, points, null, fullKnots([0, 1], [2, 2], 2, 1), fullKnots(inner, inner.map((_, i) => (i === 0 || i === spans ? 4 : 1)), spans + 3, 3))
+    for (let k = 1; k < 60; k++) {
+      const u = (k * 0.37) % 1, v = (k * 0.618) % 1, [fu, fv] = s.find(s.at(u, v).s, null)
+      expect(Math.abs(fu - u)).toBeLessThan(1e-7)
+      expect(Math.abs(fv - v)).toBeLessThan(1e-7)
+      // From a near point a few pieces away, too.
+      expect(Math.abs(s.find(s.at(u, v).s, [u, Math.min(1, v + 0.004)])[1] - v)).toBeLessThan(1e-7)
+    }
   })
 })
 

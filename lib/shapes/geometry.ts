@@ -362,19 +362,6 @@ export function splineSurface(pu: number, pv: number, points: V3[][], weights: n
   const tipsV = [va, vb].filter((_, k) => all(nu, (i) => gap([0, k ? nv : 0], [i, k ? nv : 0]) <= tiny))
   const tipsU = [ua, ub].filter((_, k) => all(nv, (j) => gap([k ? nu : 0, 0], [k ? nu : 0, j]) <= tiny))
   const breaksU = distinct(U, ua, ub), breaksV = distinct(V, va, vb)
-  // The row of points that counts at one u, blended once: the sums along v all use it.
-  let atU = NaN
-  const row = new Float64Array(w * 4), rowD = new Float64Array(w * 4)
-  const blend = (u: number) => {
-    if (u === atU) return
-    atU = u
-    bu.set(u)
-    row.fill(0); rowD.fill(0)
-    for (let a = 0; a <= pu; a++) {
-      const base = (bu.span - pu + a) * w * 4, N = bu.N[a], D = bu.D[a]
-      for (let k = 0; k < w * 4; k++) { row[k] += N * net[base + k]; rowD[k] += D * net[base + k] }
-    }
-  }
   const patch = (X: number, Y: number, Z: number, W: number, XU: number, YU: number, ZU: number, WU: number, XV: number, YV: number, ZV: number, WV: number): Patch => {
     if (!weights) return { s: [X, Y, Z], u: [XU, YU, ZU], v: [XV, YV, ZV] }
     const s: V3 = [X / W, Y / W, Z / W]
@@ -383,19 +370,6 @@ export function splineSurface(pu: number, pv: number, points: V3[][], weights: n
   const clampU = (u: number) => (periodU ? wrapInto(u, [ua, ub], periodU) : u < ua ? ua : u > ub ? ub : u)
   const clampV = (v: number) => (periodV ? wrapInto(v, [va, vb], periodV) : v < va ? va : v > vb ? vb : v)
   const at = (u0: number, v0: number): Patch => {
-    blend(clampU(u0))
-    bv.set(clampV(v0))
-    let X = 0, Y = 0, Z = 0, W = 0, XU = 0, YU = 0, ZU = 0, WU = 0, XV = 0, YV = 0, ZV = 0, WV = 0
-    for (let b = 0; b <= pv; b++) {
-      const k = (bv.span - pv + b) * 4, N = bv.N[b], D = bv.D[b]
-      X += N * row[k]; Y += N * row[k + 1]; Z += N * row[k + 2]; W += N * row[k + 3]
-      XU += N * rowD[k]; YU += N * rowD[k + 1]; ZU += N * rowD[k + 2]; WU += N * rowD[k + 3]
-      XV += D * row[k]; YV += D * row[k + 1]; ZV += D * row[k + 2]; WV += D * row[k + 3]
-    }
-    return patch(X, Y, Z, W, XU, YU, ZU, WU, XV, YV, ZV, WV)
-  }
-  // Without the row kept: for steps where u changes each time.
-  const single = (u0: number, v0: number): Patch => {
     bu.set(clampU(u0)); bv.set(clampV(v0))
     let X = 0, Y = 0, Z = 0, W = 0, XU = 0, YU = 0, ZU = 0, WU = 0, XV = 0, YV = 0, ZV = 0, WV = 0
     for (let a = 0; a <= pu; a++) {
@@ -413,59 +387,65 @@ export function splineSurface(pu: number, pv: number, points: V3[][], weights: n
     }
     return patch(X, Y, Z, W, XU, YU, ZU, WU, XV, YV, ZV, WV)
   }
-  // A coarse net of points on the surface, made once: where a search starts when there is no near point.
-  let coarse: { u: number; v: number; s: V3 }[] | null = null
+  // A net of points on the surface, made once: where a search starts when there is no near point. A screw thread is one
+  // long strip wound many times, so each of its pieces gets points of its own.
+  let coarse: { u: number; v: number; s: V3; piece: number }[] | null = null
   const grid = () => {
     if (coarse) return coarse
     coarse = []
-    const us = samples(breaksU, 64), vs = samples(breaksV, 64)
-    for (const u of us) for (const v of vs) coarse.push({ u, v, s: single(u, v).s })
+    const us = samples(breaksU, 512), vs = samples(breaksV, 512)
+    for (const [i, u] of us.entries()) for (const [j, v] of vs.entries()) coarse.push({ u, v, s: at(u, v).s, piece: (i >> 2) * 1024 + (j >> 2) })
     return coarse
   }
+  const pieceU = (ub - ua) / (breaksU.length - 1), pieceV = (vb - va) / (breaksV.length - 1)
+  /** Newton's steps to the nearest point, never longer than a piece, and never taken when they lead away. */
   const step = (p: V3, u: number, v: number): { u: number; v: number; d: number } => {
-    let best = { u, v, d: Infinity }
-    for (let k = 0; k < 40; k++) {
-      const q = single(u, v), r = sub(q.s, p), d = len(r)
-      if (d < best.d) best = { u, v, d }
-      if (d <= 1e-12 * (size || 1)) break
-      const a = dot(q.u, q.u), b = dot(q.u, q.v), c = dot(q.v, q.v), e = dot(r, q.u), f = dot(r, q.v)
-      const det = a * c - b * b
+    let q = at(u, v), r = sub(q.s, p), d = len(r)
+    for (let k = 0; k < 60; k++) {
+      if (d <= 1e-13 * (size || 1)) break
+      const a = dot(q.u, q.u), b = dot(q.u, q.v), c = dot(q.v, q.v), e = dot(r, q.u), f = dot(r, q.v), det = a * c - b * b
       let du: number, dv: number
       if (det > 1e-14 * a * c && a > 0 && c > 0) { du = -(c * e - b * f) / det; dv = -(a * f - b * e) / det }
       else { du = a > 0 ? -e / a : 0; dv = c > 0 ? -f / c : 0 }
-      const mu = (ub - ua) / 4, mv = (vb - va) / 4
-      du = Math.max(-mu, Math.min(mu, du)); dv = Math.max(-mv, Math.min(mv, dv))
-      let nu2 = u + du, nv2 = v + dv
-      if (!periodU) nu2 = Math.max(ua, Math.min(ub, nu2))
-      if (!periodV) nv2 = Math.max(va, Math.min(vb, nv2))
-      // At the edge of the surface only the free direction moves.
-      if (!periodU && (nu2 === ua || nu2 === ub) && nu2 === u && c > 0) nv2 = periodV ? v - f / c : Math.max(va, Math.min(vb, v - f / c))
-      else if (!periodV && (nv2 === va || nv2 === vb) && nv2 === v && a > 0) nu2 = periodU ? u - e / a : Math.max(ua, Math.min(ub, u - e / a))
-      if (Math.abs(nu2 - u) <= 1e-14 * (ub - ua) && Math.abs(nv2 - v) <= 1e-14 * (vb - va)) break
-      u = nu2; v = nv2
+      // Held at the surface's own end, the other direction goes on alone.
+      if (!periodU && (u + du < ua || u + du > ub)) { du = (u + du < ua ? ua : ub) - u; if (c > 0) dv = -(f + b * du) / c }
+      if (!periodV && (v + dv < va || v + dv > vb)) { dv = (v + dv < va ? va : vb) - v; if (a > 0) du = -(e + b * dv) / a }
+      if (!periodU) du = Math.max(ua - u, Math.min(ub - u, du))
+      const long = Math.max(Math.abs(du) / pieceU, Math.abs(dv) / pieceV, 1)
+      du /= long; dv /= long
+      let better = false
+      for (let h = 0; h < 12; h++) {
+        const q2 = at(u + du, v + dv), r2 = sub(q2.s, p), d2 = len(r2)
+        if (d2 < d) { better = d - d2 > 1e-15 * (size || 1); u += du; v += dv; q = q2; r = r2; d = d2; break }
+        du /= 2; dv /= 2
+      }
+      if (!better) break
     }
-    return best
+    return { u, v, d }
   }
   return {
     kind: 'spline', at, periodU, periodV, rangeU: [ua, ub], rangeV: [va, vb], breaksU, breaksV, nodesU: Math.min(12, weights ? pu + 5 : Math.ceil(1.5 * pu) + 1), nodesV: Math.min(12, weights ? pv + 5 : Math.ceil(1.5 * pv) + 1), tipsV, tipsU,
     find: (p, near) => {
       let best = near ? step(p, near[0], near[1]) : { u: 0, v: 0, d: Infinity }
       if (best.d > 1e-5 * (size || 1)) {
-        const starts = grid().map((g) => ({ g, d: dist(g.s, p) })).sort((a, b) => a.d - b.d).slice(0, 6)
-        for (const { g } of starts) { const r = step(p, g.u, g.v); if (r.d < best.d) best = r; if (best.d <= 1e-7 * (size || 1)) break }
+        // The nearest point of each piece, then the nearest few of those.
+        const by = new Map<number, { u: number; v: number; d: number }>()
+        for (const g of grid()) { const d = dist(g.s, p), was = by.get(g.piece); if (!was || d < was.d) by.set(g.piece, { u: g.u, v: g.v, d }) }
+        for (const g of [...by.values()].sort((x, y) => x.d - y.d).slice(0, 6)) {
+          const r = step(p, g.u, g.v)
+          if (r.d < 0.9 * best.d) best = r
+          if (best.d <= 1e-7 * (size || 1)) break
+        }
       }
       return [best.u, best.v]
     },
   }
 }
 
-/** Points along a pieced range: a few in each piece, at most about `most` in all. */
+/** Points along a pieced range: four in each piece, or fewer when that would be more than `most`. */
 function samples(breaks: number[], most: number): number[] {
-  const pieces = breaks.length - 1
-  const each = Math.max(1, Math.min(6, Math.floor(most / pieces)))
-  const skip = Math.max(1, Math.ceil(pieces / most))
-  const out: number[] = []
-  for (let i = 0; i < pieces; i += skip) for (let k = 0; k < each; k++) out.push(breaks[i] + (breaks[Math.min(pieces, i + skip)] - breaks[i]) * (k / each))
+  const pieces = breaks.length - 1, each = Math.max(1, Math.min(4, Math.floor(most / pieces))), out: number[] = []
+  for (let i = 0; i < pieces; i++) for (let k = 0; k < each; k++) out.push(breaks[i] + (breaks[i + 1] - breaks[i]) * (k / each))
   out.push(breaks[pieces])
   return out
 }
