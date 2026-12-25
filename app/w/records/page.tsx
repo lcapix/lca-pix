@@ -9,6 +9,7 @@ import { apiRequest } from '@/lib/api-client'
 import { PostActivity } from '@/components/lcapix/site/post-activity'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { PartShape } from '@/components/lcapix/records/part-shape'
 import { LedgerAccounts, LedgerCheck } from '@/components/lcapix/records/ledger-check'
 import { roleWords, stillNeeds } from '@/lib/intake/words'
 import { planDrop, roomWords, type Room } from '@/lib/uploads/limits'
@@ -20,7 +21,7 @@ const KIND: Record<string, string> = {
   invoice: 'supplier invoice', credit_note: 'credit note', bank_statement: 'bank statement', waste_manifest: 'waste manifest', epd: 'EPD',
   supplier_pcf: 'supplier footprint (PACT)', sds: 'safety data sheet', spec_sheet: 'spec sheet', workbook: 'workbook', unknown: 'not known yet',
   spend_by_account: 'spend by account', payroll_summary: 'payroll by department', asset_list: 'fixed-asset list', purchases: 'purchases ledger',
-  activity_log: 'refrigerant, freight or travel log',
+  activity_log: 'refrigerant, freight or travel log', part_3d: '3D part (STEP)',
 }
 const kindWords = (k: string | null | undefined) => (k ? KIND[k] ?? k.replace(/_/g, ' ') : 'not known yet')
 
@@ -121,12 +122,12 @@ export default function RecordsPage() {
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); drop(e.dataTransfer.files) }}
           className="ds-drop"
-          title="Parts lists, spec records, EPDs, supplier footprints (PACT), bills, Odoo exports, SAP extracts, the DOE ITAC workbook"
+          title="Parts lists, spec records, EPDs, supplier footprints (PACT), bills, 3D parts (STEP), Odoo exports, SAP extracts, the DOE ITAC workbook"
         >
           <input type="file" multiple hidden onChange={(e) => drop(e.target.files)} data-testid="drop-input" />
           {busy ? 'Reading...' : 'Drop files here, or click.'}
         </label>
-        {data?.room ? <Why id="records-room-why" label="Limits"><p data-testid="records-room" style={{ margin: 0 }}>Parts lists, spec records, EPDs, supplier footprints (PACT), bills, Odoo exports, SAP extracts, the DOE ITAC workbook. {roomWords(data.room as Room)}</p></Why> : null}
+        {data?.room ? <Why id="records-room-why" label="Limits"><p data-testid="records-room" style={{ margin: 0 }}>Parts lists, spec records, EPDs, supplier footprints (PACT), bills, 3D parts (STEP, not zipped), Odoo exports, SAP extracts, the DOE ITAC workbook. {roomWords(data.room as Room)}</p></Why> : null}
         <Problem error={error} onClose={() => setError(null)} />
         {pulled ? <p role="status" style={{ fontSize: 13, color: 'var(--ds-text-2)' }}>{pulled}</p> : null}
         <section className="ds-card ds-sec rec-files" data-testid="records-files">
@@ -142,8 +143,8 @@ export default function RecordsPage() {
               <FileName key="n" name={f.name} under={[
                 kindWords(f.kind),
                 // A workbook is read as its tabs (their rows below): its own count of values says nothing.
-                f.kind === 'workbook' ? null : f.lines ? `${Number(f.lines).toLocaleString('en-US')} line${f.lines === 1 ? '' : 's'}` : f.values ? `${Number(f.values).toLocaleString('en-US')} value${f.values === 1 ? '' : 's'}` : f.kind === 'workbook' ? 'read as its tabs, below' : 'nothing read',
-                `used by ${usedWords(f.usedBy) || (f.stage === 'in the numbers' && f.books ? 'Site' : 'nothing yet')}`,
+                f.kind === 'workbook' ? null : f.kind === 'part_3d' ? (f.lines ? `${f.lines} ${f.lines === 1 ? 'body' : 'bodies'}` : 'no volume read') : f.lines ? `${Number(f.lines).toLocaleString('en-US')} line${f.lines === 1 ? '' : 's'}` : f.values ? `${Number(f.values).toLocaleString('en-US')} value${f.values === 1 ? '' : 's'}` : f.kind === 'workbook' ? 'read as its tabs, below' : 'nothing read',
+                f.kind === 'part_3d' ? `weighs ${f.usedBy.join(', ') || 'nothing yet'}` : `used by ${usedWords(f.usedBy) || (f.stage === 'in the numbers' && f.books ? 'Site' : 'nothing yet')}`,
               ].filter(Boolean).join(' · ')} />,
               <Stage key="s" stage={f.stage ?? f.state} said={f.stageSaid} />,
               <Button key="o" size="small" onClick={() => setOpen(open === f.id ? null : f.id)}>{open === f.id ? 'Close' : (f.stage ?? f.state) === 'needs you' ? 'Answer' : f.stage === 'ready' ? 'Go on' : 'Open'}</Button>,
@@ -237,7 +238,9 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
   const columnsQ = r.asked.find((q: any) => q.code === 'confirm_columns')
   const log = data.reading?.kind === 'utility_bill' || !!r.read.values?.bill_log
   const step = columnsQ ? 1 : data.file.books ? 4 : 2
-  const others = r.asked.filter((q: any) => q.code !== 'confirm_columns' || !data.reading)
+  // T8: a 3D part asks what it needs in its own panel.
+  const part = r.kind?.value === 'part_3d'
+  const others = part ? [] : r.asked.filter((q: any) => q.code !== 'confirm_columns' || !data.reading)
   // A tab of a workbook is named "workbook › tab": the workbook over the tab's name, as the designs' pane heads it.
   const at = String(data.file.name).lastIndexOf(' › ')
   return (
@@ -286,7 +289,8 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
       {!r.asked.length && r.kind?.value === 'waste_manifest' && <PostManifest id={id} sites={shell.data?.sites ?? []} posted={!!data.file.books && (data.file.books.status === 'approved' || data.file.books.postedId != null)} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
       {!r.asked.length && r.kind?.value === 'activity_log' && <PostActivity id={id} r={r} posted={!!data.file.books && data.file.books.postedId != null} sites={shell.data?.sites ?? []} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
       {data.file.books?.waiting ? <WhichItem documentId={Number(String(id).replace(/^d/, ''))} onDone={() => { reload(); onDone() }} /> : null}
-      {!r.asked.length && !log && <ReadingTable r={r} />}
+      {part && <div style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}><PartShape id={id} onSaved={() => { reload(); onDone() }} /></div>}
+      {!r.asked.length && !log && !part && <ReadingTable r={r} />}
       {!r.asked.length && log && <details style={{ marginTop: 8 }}><summary style={{ fontSize: 13, cursor: 'pointer' }}>The bills as read, row by row</summary><ReadingTable r={r} /></details>}
       </div>
     </div>

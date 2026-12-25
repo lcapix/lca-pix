@@ -448,6 +448,7 @@ export function linesFor(req: ApiRequest): LinesWanted {
   // Products built from files (SAP, Odoo, a parts list) read the files they are built from.
   if (a === 'products' && !b && req.method !== 'GET') return { all: true }
   if (a === 'library' && b === 'factor' && !c) return { ids: [String(body.fileId ?? '')] }
+  if (a === 'library' && b === 'shape') return { ids: [c ?? String(body.fileId ?? '')] }
   return {}
 }
 
@@ -513,6 +514,14 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
       GROUP BY b.document_id`,
     [orgId],
   )).map((w) => [Number(w.document_id), Number(w.n)]))
+  // T8: the items each 3D file weighs now.
+  const weighs = new Map<number, string[]>()
+  if (fileRows.some((r) => parse(r.reading)?.result?.kind?.value === 'part_3d')) {
+    for (const w of await q(conn, `SELECT DISTINCT p.document_id, s.item_name FROM part_shapes p JOIN stock_items s ON s.item_id = p.item_id AND s.org_id = p.org_id
+        WHERE p.org_id = ? AND p.ended_at IS NULL AND p.document_id IS NOT NULL ORDER BY s.item_name`, [orgId])) {
+      weighs.set(Number(w.document_id), [...(weighs.get(Number(w.document_id)) ?? []), String(w.item_name)])
+    }
+  }
   for (const r of fileRows) {
     const reading = parse(r.reading)
     const id = `d${r.document_id}`
@@ -521,6 +530,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
       answers: answers.get(Number(r.draft_id)) ?? {},
       usedBy: [...new Set(uses.filter((u) => Number(u.document_id) === Number(r.document_id)).map((u) => u.product_key as string))],
       ...(r.becomes !== 'reading' ? { books: { becomes: r.becomes, status: r.status, postedId: r.posted_id == null ? null : Number(r.posted_id), ...(waiting.get(Number(r.document_id)) ? { waiting: waiting.get(Number(r.document_id)) } : {}) } } : {}),
+      ...(weighs.has(Number(r.document_id)) ? { weighs: weighs.get(Number(r.document_id)) } : {}),
       // A log of bills posted as one bill a row (Excel fix 2): its reading's draft records the first bill.
       ...(r.becomes === 'reading' && reading?.result?.read?.values?.bill_log && r.posted_id != null ? { books: { becomes: 'utility_bill', status: 'approved', postedId: Number(r.posted_id) } } : {}),
       ...(r.becomes === 'reading' && reading?.result?.kind?.value === 'activity_log' && r.posted_id != null ? { books: { becomes: 'activity', status: 'approved', postedId: Number(r.posted_id) } } : {}),
@@ -1886,6 +1896,16 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       const { rateInput } = await import('@/lib/workspace/quality-sql')
       return rateInput(conn, orgId, userId, ws, (id) => meta.products.get(id)?.itemId, productId, body, asOf)
     },
+    // V2 sprint, T8: an item's weight from its 3D file (lib/workspace/shapes-sql.ts), loaded late as the map is.
+    shapes: (() => {
+      const load = () => import('@/lib/workspace/shapes-sql')
+      const itemRow = (id: string) => (meta.library.get(id) ?? meta.shared.get(id) ?? ws.products.map((p) => meta.products.get(p.id)?.items.get(id)).find(Boolean))?.itemId
+      return {
+        async read(fileId: string) { return (await load()).readShapeFile(conn, orgId, ws, fileId) },
+        async save(body: any) { return (await load()).saveShapeWeight(conn, orgId, userId, ws, { itemRow, documentId: (id) => meta.files.get(id)?.documentId }, body) },
+        async end(itemId: string) { const row = itemRow(itemId); if (row != null) await (await load()).endShapes(conn, orgId, userId, row) },
+      }
+    })(),
     // T4, C3: one site's own year, and the carbon targets with where the accepted cuts take each.
     async siteOf(id) {
       const site = ws.sites?.find((x) => x.id === id)

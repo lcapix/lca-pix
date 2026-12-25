@@ -1,6 +1,6 @@
 ISO-10303-21;
 HEADER;
-FILE_DESCRIPTION(('Made for a test of LCAPIX, not a real part (scripts/shapes/make-simple.py)'),'2;1');
+FILE_DESCRIPTION(('SIMULATED. Made for a test of LCAPIX, not a real part (scripts/shapes/make-simple.py)'),'2;1');
 FILE_NAME('slant-cylinder-mm','2026-12-25T00:00:00',(''),(''),'Open CASCADE','','');
 FILE_SCHEMA(('CONFIG_CONTROL_DESIGN'));
 ENDSEC;
@@ -106,7 +106,7 @@ GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#72)) GLOBAL_UNIT_ASSIGNED_CONTEXT(
 #90 = CC_DESIGN_DATE_AND_TIME_ASSIGNMENT(#91,#95,(#5));
 #91 = DATE_AND_TIME(#92,#93);
 #92 = CALENDAR_DATE(2026,25,12);
-#93 = LOCAL_TIME(17,2,$,#94);
+#93 = LOCAL_TIME(17,23,$,#94);
 #94 = COORDINATED_UNIVERSAL_TIME_OFFSET(0,$,.EXACT.);
 #95 = DATE_TIME_ROLE('creation_date');
 #96 = CC_DESIGN_DATE_AND_TIME_ASSIGNMENT(#91,#97,(#87));

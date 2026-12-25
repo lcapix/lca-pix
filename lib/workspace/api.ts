@@ -75,6 +75,8 @@ export interface BooksHooks {
   modelling?(productId: string, action: string | null, body: any, asOf: string): Promise<unknown>
   /** V2 sprint, R11a: a person's data quality score for one input, or back to the rule's (lib/workspace/quality-sql.ts). */
   rate?(productId: string, body: any, asOf: string): Promise<string>
+  /** V2 sprint, T8: a 3D file and what it can weigh; its weight saved on an item; an item weighed another way (lib/workspace/shapes-sql.ts). */
+  shapes?: { read(fileId: string): Promise<unknown>; save(body: any): Promise<unknown>; end(itemId: string): Promise<void> }
   /** T4, C3: one site's own year (books null: no bills of its own); null when the company has no such site. */
   siteOf?(id: number): Promise<{ site: { id: number; name: string; region: string | null }; books: SiteBooks | null } | null>
   /** T4, C3: every current carbon target, with its years, its path and its gap; and saving one. */
@@ -430,7 +432,14 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     if (b === 'cited-factor' && POST) {
       return ok(setCitedFactor(ws, { itemId: String(body.itemId ?? ''), value: String(body.value ?? ''), perUnit: String(body.perUnit ?? ''), source: String(body.source ?? ''), year: String(body.year ?? ''), geography: String(body.geography ?? ''), kind: String(body.kind ?? ''), url: body.url ? String(body.url) : undefined }), true)
     }
+    // T8: what an item weighs, from a 3D file of it.
+    if (b === 'shape') {
+      if (!ctx.books?.shapes) return fail(400, 'a weight from a 3D file is kept in the database')
+      if (c && GET) return ok(await ctx.books.shapes.read(c))
+      if (!c && POST) return ok(await ctx.books.shapes.save(body ?? {}), true)
+    }
     if (b === 'weight' && POST) {
+      await ctx.books?.shapes?.end(String(body.itemId ?? ''))
       return ok(setWeight(ws, { itemId: String(body.itemId ?? ''), value: String(body.value ?? ''), unit: body.unit ? String(body.unit) : undefined, source: String(body.source ?? ''), sourceKind: body.sourceKind ? String(body.sourceKind) : undefined, year: body.year ? String(body.year) : undefined, url: body.url ? String(body.url) : undefined }), true)
     }
     if (b === 'factor' && POST) {

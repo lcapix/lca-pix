@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto'
 import { answer, confirmReading, intake, type AnswerMemory, type IntakeContext, type IntakeResult } from '@/lib/intake'
 import { workbookTabs } from '@/lib/intake/table'
+import { zipSaid } from '@/lib/intake/zip'
 import { acrossTabs } from '@/lib/intake/across'
 import { readItacPeerRows, readItacRecord } from './itac'
 import { peersFrom } from './site'
@@ -119,6 +120,12 @@ export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: s
   if (log) return { stage: 'ready', said: '2 of 3: say what the bills are for, then post them' }
   if (f.usedBy.length) return { stage: 'in the numbers', said: `in ${f.usedBy.length === 1 ? 'a product' : `${f.usedBy.length} products`}` }
   if (ws.site.itacFile === f.id) return { stage: 'in the numbers', said: 'on Site: the energy assessment' }
+  // T8: a 3D file weighs an item once a person says which item it is and what it is made of.
+  if (String(f.result.kind.value) === 'part_3d') {
+    const items = f.weighs ?? []
+    if (items.length) return { stage: 'in the numbers', said: `what ${items.length === 1 ? items[0] : `${items.length} items`} weigh${items.length === 1 ? 's' : ''} comes from it` }
+    return state === 'nothing read' ? { stage: 'received', said: 'kept; its volume cannot be read' } : { stage: 'ready', said: 'say which item it is and what it is made of' }
+  }
   if (state === 'nothing read') return { stage: 'received', said: `kept; nothing read from it${f.result.kind.value === 'unknown' ? ' (no rule recognised it)' : ''}` }
   const kind = String(f.result.kind.value)
   if (kind === 'production_orders' || kind === 'work_center_time') return { stage: 'in the numbers', said: 'in Ties and the coverage by month' }
@@ -152,6 +159,7 @@ export function fileStage(ws: Workspace, f: WsFile): { stage: FileStage; said: s
 export function fileUsers(ws: Workspace, f: WsFile, names?: Map<string, string>): string[] {
   const built = f.usedBy.map((id) => names?.get(id) ?? id)
   const kind = String(f.result.kind.value)
+  if (kind === 'part_3d') return f.weighs ?? []
   const posted = !!f.books && (f.books.status === 'approved' || f.books.postedId != null)
   if (kind === 'recommendations' && posted) return ['Plan']
   if (kind === 'activity_log' && posted) return ['Carbon']
@@ -224,6 +232,8 @@ export async function addFile(ws: Workspace, store: WorkspaceStore, orgId: numbe
   if (ws.files.some((f) => f.sha256 === sha256)) throw new WorkspaceError(`${name}: this exact file was kept before, and nothing is counted twice`)
   // R6.7: a file the company has no room for is refused before it is read.
   await store.checkRoom?.(orgId, name, buf.length)
+  const zip = zipSaid(buf, name)
+  if (zip) throw new WorkspaceError(zip)
   const tabs = workbookTabs(buf, name)
   if (tabs) return addWorkbook(ws, store, orgId, buf, name, sha256, tabs)
   const result = await intake(buf, name, contextOf(ws))

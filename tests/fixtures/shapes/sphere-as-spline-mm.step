@@ -1,6 +1,6 @@
 ISO-10303-21;
 HEADER;
-FILE_DESCRIPTION(('Made for a test of LCAPIX, not a real part (scripts/shapes/make-simple.py)'),'2;1');
+FILE_DESCRIPTION(('SIMULATED. Made for a test of LCAPIX, not a real part (scripts/shapes/make-simple.py)'),'2;1');
 FILE_NAME('sphere-as-spline-mm','2026-12-25T00:00:00',(''),(''),'Open CASCADE','','');
 FILE_SCHEMA(('CONFIG_CONTROL_DESIGN'));
 ENDSEC;
@@ -117,7 +117,7 @@ GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#62)) GLOBAL_UNIT_ASSIGNED_CONTEXT(
 #80 = CC_DESIGN_DATE_AND_TIME_ASSIGNMENT(#81,#85,(#5));
 #81 = DATE_AND_TIME(#82,#83);
 #82 = CALENDAR_DATE(2026,25,12);
-#83 = LOCAL_TIME(17,2,$,#84);
+#83 = LOCAL_TIME(17,23,$,#84);
 #84 = COORDINATED_UNIVERSAL_TIME_OFFSET(0,$,.EXACT.);
 #85 = DATE_TIME_ROLE('creation_date');
 #86 = CC_DESIGN_DATE_AND_TIME_ASSIGNMENT(#81,#87,(#77));

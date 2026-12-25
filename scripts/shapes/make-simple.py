@@ -29,7 +29,7 @@ from OCP.TCollection import TCollection_ExtendedString
 from OCP.XCAFDoc import XCAFDoc_DocumentTool
 from OCP.TDataStd import TDataStd_Name
 
-SAID = 'Made for a test of LCAPIX, not a real part (scripts/shapes/make-simple.py)'
+SAID = 'SIMULATED. Made for a test of LCAPIX, not a real part (scripts/shapes/make-simple.py)'
 
 
 def bezier(*pts):

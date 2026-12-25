@@ -1,6 +1,6 @@
 ISO-10303-21;
 HEADER;
-FILE_DESCRIPTION(('Made for a test of LCAPIX, not a real part (scripts/shapes/make-simple.py)'),'2;1');
+FILE_DESCRIPTION(('SIMULATED. Made for a test of LCAPIX, not a real part (scripts/shapes/make-simple.py)'),'2;1');
 FILE_NAME('rounded-block-mm','2026-12-25T00:00:00',(''),(''),'Open CASCADE','','');
 FILE_SCHEMA((
 'AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF {1 0 10303 442 1 1 4 }'

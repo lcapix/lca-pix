@@ -33,6 +33,7 @@ import {
   NOT_A_PART, PART_NAME, saysSimulated, type Flag, type Line, type Question, type Read,
 } from './read'
 import { told } from './parts-list'
+import { isStep } from '@/lib/shapes/part21'
 
 export type { Kind, Proposal, Question, Flag, Line, Read }
 
@@ -582,6 +583,12 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
         read.notes!.push(`read as the layout this company confirmed before (${known.l.id}, ${Math.round(known.overlap * 100)}% of its labels in place); every field read was accepted as read there`)
       }
     }
+  } else if (isStep(buf)) {
+    // T8: a part drawn in 3D, known by a STEP file's own first line. Loaded late: only a STEP file needs the reader.
+    const { readPart } = await import('./part-3d')
+    layout = `step:${sha256.slice(0, 12)}`
+    const part = readPart(buf, ctx.memory.get(ctx.company, layout, 'length_unit'))
+    ;({ kind, read, message } = part)
   } else if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     // JSON, or an OData answer whose only fault is fields written with no value (parseOData); else not JSON after all.
     const parsed = parseOData(buf.toString('utf8'))

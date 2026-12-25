@@ -1,6 +1,6 @@
 ISO-10303-21;
 HEADER;
-FILE_DESCRIPTION(('Made for a test of LCAPIX, not a real part (scripts/shapes/make-simple.py)'),'2;1');
+FILE_DESCRIPTION(('SIMULATED. Made for a test of LCAPIX, not a real part (scripts/shapes/make-simple.py)'),'2;1');
 FILE_NAME('full-cone-mm','2026-12-25T00:00:00',(''),(''),'Open CASCADE','','');
 FILE_SCHEMA(('CONFIG_CONTROL_DESIGN'));
 ENDSEC;
@@ -90,7 +90,7 @@ GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#56)) GLOBAL_UNIT_ASSIGNED_CONTEXT(
 #74 = CC_DESIGN_DATE_AND_TIME_ASSIGNMENT(#75,#79,(#5));
 #75 = DATE_AND_TIME(#76,#77);
 #76 = CALENDAR_DATE(2026,25,12);
-#77 = LOCAL_TIME(17,2,$,#78);
+#77 = LOCAL_TIME(17,23,$,#78);
 #78 = COORDINATED_UNIVERSAL_TIME_OFFSET(0,$,.EXACT.);
 #79 = DATE_TIME_ROLE('creation_date');
 #80 = CC_DESIGN_DATE_AND_TIME_ASSIGNMENT(#75,#81,(#71));
