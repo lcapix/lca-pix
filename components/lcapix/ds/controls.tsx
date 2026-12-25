@@ -44,7 +44,8 @@ export function Segmented<T extends string>({
   label,
 }: {
   options: Array<{ value: T; label: ReactNode }>
-  value: T
+  /** '' when nothing is picked yet: the first option then takes the keyboard. */
+  value: T | ''
   onChange: (next: T) => void
   label: string
 }) {
@@ -68,7 +69,7 @@ export function Segmented<T extends string>({
           type="button"
           role="radio"
           aria-checked={o.value === value}
-          tabIndex={o.value === value ? 0 : -1}
+          tabIndex={o.value === value || (value === '' && i === 0) ? 0 : -1}
           onClick={() => onChange(o.value)}
           onKeyDown={(e) => move(e, i)}
         >

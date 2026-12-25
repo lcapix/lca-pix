@@ -88,6 +88,9 @@ async function simple(page, r) {
   const read = words(await pane.innerText())
   r.check('Records says what the file is and what it waits for', /Read as 3D part \(STEP\): say which item it is and what it is made of\. 4 bodies, 25\.696 cm³ in all, drawn in millimeters/.test(read), { screen: read.slice(0, 220) })
   await pick(panel(page).getByLabel('Which item is this?'), 'Drilled block')
+  // A file of several bodies asks whether they are one material: neither is picked, and no material is offered before.
+  const kinds = await panel(page).getByRole('radio').evaluateAll((l) => l.map((x) => x.getAttribute('aria-checked')))
+  r.check('a file of several bodies asks whether it is all one material, and takes neither answer for granted', kinds.length === 2 && kinds.every((x) => x === 'false') && !(await panel(page).getByLabel('What is it made of?').count()) && /This file holds 4 bodies\. Is all of it one material\?/.test(words(await panel(page).innerText())) && /Say whether it is all one material/.test(await panel(page).innerText()), { screen: words(await panel(page).getByTestId('part-shape-bodies').innerText()) })
   await panel(page).getByRole('radio', { name: 'Not all the same' }).click()
   const bodies = panel(page).locator('select').filter({ has: page.locator('option', { hasText: 'Choose the material' }) }), n = await bodies.count()
   for (let i = 0; i < n; i++) {
@@ -153,7 +156,11 @@ async function list(page, r) {
             const label = await boxes.nth(i).evaluate((e) => e.closest('label').firstChild.textContent)
             await pick(boxes.nth(i), BODIES[Object.keys(BODIES).find((k) => label.includes(`, ${k}`))] ?? TAKEN[material])
           }
-        } else await sayMaterial(page, panel(page).getByLabel('What is it made of?'), TAKEN[material])
+        } else {
+          // The maker's page names one material for the whole, so that is what a person reading it says (T8-choice.md).
+          if (await each.count()) await panel(page).getByRole('radio', { name: 'All one material' }).click()
+          await sayMaterial(page, panel(page).getByLabel('What is it made of?'), TAKEN[material])
+        }
         await panel(page).getByRole('button', { name: 'Save this weight' }).click()
         await panel(page).getByRole('status').filter({ hasText: `Part ${part} weighs` }).waitFor({ timeout: 60000 }); await settle(page, 300)
         said = await libraryWeight(page, `Part ${part}`)

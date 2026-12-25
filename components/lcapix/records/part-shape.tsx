@@ -53,7 +53,8 @@ export function PartShape({ id, item = '', headed, onSaved }: { id: string; item
   const [unit, setUnit] = useState('')
   const [itemId, setItemId] = useState(item)
   useEffect(() => { if (item) setItemId(item) }, [item])
-  const [one, setOne] = useState<'one' | 'each'>('one')
+  // A file of several bodies may hold a screw of another metal: whether it is all one material is asked, never taken.
+  const [one, setOne] = useState<'' | 'one' | 'each'>('')
   const [all, setAll] = useState<Said>(NOTHING)
   const [each, setEach] = useState<Record<number, Said>>({})
   const [replace, setReplace] = useState(false)
@@ -78,19 +79,21 @@ export function PartShape({ id, item = '', headed, onSaved }: { id: string; item
   const bodies: Weighed[] = data.bodies
   if (!bodies.length) return headed ? null : <p style={small} data-testid="part-shape">{data.message}</p>
 
-  const said = bodies.map((_, i) => (one === 'one' ? all : each[i] ?? NOTHING))
+  const how = bodies.length === 1 ? 'one' : one
+  const said = bodies.map((_, i) => (how === 'one' ? all : how === 'each' ? each[i] ?? NOTHING : NOTHING))
+  const bodyWords = (b: Weighed, i: number) => `Body ${i + 1}${b.name ? `, ${b.name}` : ''}: ${saidCm3(cm3(b.volumeMm3))} cm³${b.copies > 1 ? `, ${b.copies} of them` : ''}`
   const made = said.map((s) => picked(pickOf(s)))
   const known = made.every((m): m is Picked => typeof m !== 'string')
   const sum = known ? weigh(bodies, made as Picked[]) : null
   const kg = sum ? kilograms(sum.grams) : null
   const it = data.items.find((x: any) => x.id === itemId)
   const pieces = bodies.reduce((n, b) => n + b.copies, 0)
-  const missing = !it ? 'Say which item this is' : !known ? (one === 'one' ? 'Say what it is made of' : 'Say what each body is made of') : it.weightKg != null && !replace ? 'Say that it replaces the weight there' : null
+  const missing = !it ? 'Say which item this is' : !how ? 'Say whether it is all one material' : !known ? (how === 'one' ? 'Say what it is made of' : 'Say what each body is made of') : it.weightKg != null && !replace ? 'Say that it replaces the weight there' : null
   const save = async () => {
     setBusy(true)
     try {
       const r = await ws.post('/library/shape', { fileId: id, itemId, materials: said.map(pickOf), was: it.weightKg ?? null, replace })
-      setDone(r.said); setError(null); setAll(NOTHING); setEach({}); setReplace(false); reload(); onSaved()
+      setDone(r.said); setError(null); setAll(NOTHING); setEach({}); setOne(''); setReplace(false); reload(); onSaved()
     } catch (e: any) { setError(e.message); reload() } finally { setBusy(false) }
   }
   // One line for each material: its volume, its density, its weight.
@@ -114,10 +117,16 @@ export function PartShape({ id, item = '', headed, onSaved }: { id: string; item
       </label>
       {!data.items.length && <p style={small}>There is no item to weigh yet. <Link className="ds-link" href="/w/library">Add it on the Library</Link></p>}
 
-      {bodies.length > 1 && <Segmented label="What the bodies are made of" options={[{ value: 'one', label: 'All one material' }, { value: 'each', label: 'Not all the same' }]} value={one} onChange={setOne} />}
-      {one === 'one' || bodies.length === 1
+      {bodies.length > 1 && (
+        <div data-testid="part-shape-bodies" style={stack(8)}>
+          <p style={small}>This file holds {pieces.toLocaleString('en-US')} bodies. Is all of it one material? A screw or an insert is often another metal.</p>
+          {how !== 'each' && <ul style={{ ...quiet, paddingLeft: 18 }}>{bodies.slice(0, 8).map((b, i) => <li key={i}>{bodyWords(b, i)}</li>)}{bodies.length > 8 ? <li>and {(bodies.length - 8).toLocaleString('en-US')} more</li> : null}</ul>}
+          <Segmented label="What the bodies are made of" options={[{ value: 'one', label: 'All one material' }, { value: 'each', label: 'Not all the same' }]} value={one} onChange={(v) => { setOne(v); setDone(null) }} />
+        </div>
+      )}
+      {!how ? null : how === 'one'
         ? <Material label="What is it made of?" said={all} onChange={(s) => { setAll(s); setDone(null) }} />
-        : bodies.map((b, i) => <Material key={i} label={`Body ${i + 1}${b.name ? `, ${b.name}` : ''}: ${saidCm3(cm3(b.volumeMm3))} cm³${b.copies > 1 ? `, ${b.copies} of them` : ''}`} said={each[i] ?? NOTHING} onChange={(s) => { setEach({ ...each, [i]: s }); setDone(null) }} />)}
+        : bodies.map((b, i) => <Material key={i} label={bodyWords(b, i)} said={each[i] ?? NOTHING} onChange={(s) => { setEach({ ...each, [i]: s }); setDone(null) }} />)}
       <Why id="part-shape-alloy" label="My record only says aluminum or steel">
         <p style={small}>Then it does not name the alloy, and the weight moves with it: the aluminum alloys here run from {Math.min(...aluminum).toFixed(2)} to {Math.max(...aluminum).toFixed(2)} g/cm³. Ask the supplier which one it is, or weigh one.</p>
       </Why>
