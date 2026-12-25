@@ -106,8 +106,20 @@ describe('a parts list with its prices in plain numbers', () => {
     expect(see(table('Item No.,Part Number,Description,Qty', '1,AB-100,Bolt,4', '2,AB-200,Nut,4', '3,AB-300,Washer,8')).roles).toEqual({ 'Part Number': 'part_number', Qty: 'quantity', Description: 'description' })
   })
   it('levels and a second quantity are said, never guessed at', () => {
-    const { words } = see(table('Level,Part Number,Description,Qty,Total Qty', '1,AB-100,Frame,1,1', '2,AB-200,Tube,4,4', '2,AB-300,Weld,8,8'))
+    const { words } = see(table('Level,Part Number,Description,Qty,Total Qty', '1,AB-100,Frame,1,1', '2,AB-200,Tube,4,4', '2,AB-300,Weld,8,8', '1,AB-400,Door,1,1'))
     expect(words.sure).toMatch(/"Total Qty" also looks like a quantity: check that "Qty" is how many go into one\. "Level" shows parts inside other parts\./)
+  })
+  it('a first row alone at the top level is the product itself, not one of its parts', async () => {
+    const own = table('Level,Part Number,Description,Qty,Unit Price', '0,AB-100,Gate,1,', '1,AB-200,Tube,4,2.00', '1,AB-300,Hinge,2,1.50')
+    expect(see(own).words.sure).toMatch(/Row 2 is the whole product, so it is not counted as a part of itself\./)
+    expect(see(own).words.sure).not.toMatch(/parts inside other parts/)
+    // 4 x 2.00 + 2 x 1.50 = 11
+    const r = await read(own)
+    expect([r.read.lines.map((l) => l.fields.description), r.read.totals]).toEqual([['Tube', 'Hinge'], { units: 6, amount: 11 }])
+  })
+  it("a list kept by a company's own system: names with underscores, and each line's parent", () => {
+    const { kind, roles } = see(table('level,component_reference,component_name,component_quantity,parent_bom_reference,parent_bom_name', '0,M00100,Control box,1.00,,', '1,M00218,Base,1.00,M00100,Control box', '1,M00219,Cover,1.00,M00100,Control box', '1,M00367,Controller,2.00,M00100,Control box'))
+    expect([kind.value, roles]).toEqual(['bom', { component_reference: 'part_number', component_name: 'name', component_quantity: 'quantity' }])
   })
 })
 

@@ -7,7 +7,7 @@
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { partName, told } from './parts-list'
+import { partName, told, wholeProduct } from './parts-list'
 
 export interface Line {
   /** Where the line is: "parts_list.csv row 5", "ASSESS!P22871", "InvoiceLine 2". */
@@ -121,9 +121,12 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   let current: string | undefined
   let lastSection: string | undefined
   const lengths: string[] = []
+  const whole = order ? null : wholeProduct(t)
+  if (whole) (out.notes ??= []).push(`row ${whole} is the whole product, by its level, so it is not counted as a part of itself`)
   const nameless: Array<{ line: Line; row: number; others: string[] }> = []
   for (const r of t.rows) {
     if (r.section !== lastSection) { lastSection = r.section; current = r.section }
+    if (r.row === whole) continue
     const counted = d ? designators(r.cells[d]).length : 0
     let qty = q ? toNumber(r.cells[q]) : counted > 0 ? counted : null
     const cell = q ? (r.cells[q] ?? '').trim() : ''
