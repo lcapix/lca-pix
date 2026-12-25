@@ -7,7 +7,8 @@
 import Decimal from 'decimal.js'
 import type { InputResult, ProductResult } from '@/lib/model/types'
 
-export interface Leaf { i: InputResult; scale: Decimal; path: string[] }
+/** through: the made parts' own lines it was reached by, outermost first; its amount rests on each of theirs. */
+export interface Leaf { i: InputResult; scale: Decimal; path: string[]; through: InputResult[] }
 
 /**
  * A product's answer for a report that goes outside: the share of the site's bills is called that. Its own label carries
@@ -18,13 +19,13 @@ export function withoutMoney(res: ProductResult): ProductResult {
   return { ...res, operations: res.operations.map((o) => ({ ...o, inputs: o.inputs.map(plain) })), unallocated: res.unallocated.map(plain) }
 }
 
-export function leaves(res: ProductResult, scale = new Decimal(1), path: string[] = []): Leaf[] {
+export function leaves(res: ProductResult, scale = new Decimal(1), path: string[] = [], through: InputResult[] = []): Leaf[] {
   const out: Leaf[] = []
   for (const o of res.operations) {
     for (const i of o.inputs) {
       if (i.kind === 'time' || i.coProduct) continue
-      if (i.made && i.madeQuantity != null) out.push(...leaves(i.made, scale.times(i.madeQuantity), [...path, i.label]))
-      else out.push({ i, scale, path })
+      if (i.made && i.madeQuantity != null) out.push(...leaves(i.made, scale.times(i.madeQuantity), [...path, i.label], [...through, i]))
+      else out.push({ i, scale, path, through })
     }
     if (o.coProducts) for (const l of out) l.scale = l.scale.times(o.coProducts.kept)
   }

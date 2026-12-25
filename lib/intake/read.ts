@@ -854,8 +854,9 @@ export function readRecommendations(t: Table, roles: Roles, file: string): Read 
 
 
 /** R5a (D1): a file whose own first words say it is simulated is read as simulated, never as a record. */
+export const saysSimulated = (t: Table) => !!t.preamble?.some((x) => /^SIMULATED\b/.test(x))
 export const simulatedTag = (t: Table, out: Read) => {
-  if (t.preamble?.some((x) => /^SIMULATED\b/.test(x))) out.values.simulated = 'yes'
+  if (saysSimulated(t)) out.values.simulated = 'yes'
   // A file whose title names its year ("fiscal year 2023", "FY 2023") and whose rows give no dates: each line is that year.
   const year = t.preamble?.map((x) => /\b(?:fiscal year|FY|year)\s*(\d{4})\b/i.exec(x)?.[1]).find(Boolean)
   if (!year) return

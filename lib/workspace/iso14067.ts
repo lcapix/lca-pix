@@ -204,7 +204,7 @@ export function isoReport(ws: Workspace, productId: string, o: { en: MethodView;
   const { items, res } = isoAnswers(ws, productId, o)
   const p = productById(ws, productId), model = latestModel(p), left = carbonLeftOut(res), share = left.length ? uncountedShare(res) : null
   const stated = items.filter((x) => x.stated).length, unit = unitWords(res.unit) ?? res.unit
-  const simulated = simulatedSaid(res), groups = [...new Set(ISO_ITEMS.map((x) => x.group))]
+  const simulated = simulatedSaid(res, ws), groups = [...new Set(ISO_ITEMS.map((x) => x.group))]
   const document: ReportDocument = {
     title: `${p.name}: product carbon footprint`, eyebrow: 'By the items ISO 14067 asks for. Not certified, not verified', company: ws.company.name, mark: null,
     footer: `Not certified, not verified. ${ws.company.name}, ${o.asOf}. ${p.name}: product carbon footprint`,

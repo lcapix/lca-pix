@@ -290,6 +290,8 @@ export interface SiteBill {
   endExclusive?: boolean
   /** The meter's site, by name, only when several sites are read together (T4, C3). */
   site?: string
+  /** The file the bill was read from; none when it was typed. */
+  documentId?: number
 }
 export interface SiteFacts { name: string; region: string | null; year: number | null; bills: SiteBill[] }
 

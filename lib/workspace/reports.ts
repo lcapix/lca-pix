@@ -243,40 +243,77 @@ const isoDay = (d: string) => `${d}T00:00:00Z`
 const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)
 
 type Line = ProductResult['operations'][number]['inputs'][number]
-/** Every line of a result, made parts' own included, with the made parts each sits in. */
-function everyLine(res: ProductResult, path: string[] = []): Array<{ i: Line; path: string[] }> {
-  return [...res.operations.flatMap((o) => o.inputs), ...res.unallocated].flatMap((i) => [{ i, path }, ...(i.made ? everyLine(i.made, [...path, i.label]) : [])])
+/** Every line of a result, made parts' own included, with the step it is at and the made parts each sits in. */
+function everyLine(res: ProductResult, path: string[] = []): Array<{ i: Line; path: string[]; step: string | null }> {
+  const at = [...res.operations.flatMap((o) => o.inputs.map((i) => ({ i, step: o.name as string | null }))), ...res.unallocated.map((i) => ({ i, step: null }))]
+  return at.flatMap(({ i, step }) => [{ i, path, step }, ...(i.made ? everyLine(i.made, [...path, i.label]) : [])])
+}
+
+type From = { kind?: string; label?: string } | null | undefined
+const SAYS_SIMULATED = /(^|[^a-z])simulated([^a-z]|$)/i
+/**
+ * The file a source was read from, when that file says it is simulated: in its name, or in its own first words, which its
+ * reading keeps. A file no longer kept is told by its name alone. A person's answer is the person's, not a file's.
+ */
+function simulatedFile(x: From, files: Workspace['files']): string | null {
+  const label = x?.kind === 'simulated' || x?.kind === 'answer' ? '' : x?.label ?? ''
+  const at = (name: string) => { const n = label.indexOf(name); return n >= 0 && !/[\w-]/.test(label[n - 1] ?? '') && !/[\w-]/.test(label[n + name.length] ?? '') }
+  const kept = files.filter((f) => at(f.name)).sort((a, b) => b.name.length - a.name.length)[0]
+  const name = kept?.name ?? /^[^(),:;]*?\.(xlsx?|csv|tsv|ods|pdf|docx?|json|txt)(?=[ ,)]|$)/i.exec(label)?.[0]
+  return name && (SAYS_SIMULATED.test(name) || kept?.result?.read?.values?.simulated === 'yes') ? name.split(' › ')[0] : null
+}
+/** The files behind the share of the site's bills that say they are simulated: the bills, the units made, the overhead placed there. */
+function simulatedShare(res: ProductResult, ws: Workspace): string[] {
+  const bills = new Set((ws.site.periodBills ?? []).map((b) => `d${b.documentId}`)), spend = ws.products.find((p) => p.itemId === res.itemId)?.siteShare?.spendCost
+  const labels = [...ws.files.filter((f) => bills.has(f.id)).map((f) => f.name), ...(ws.site.made ?? []).map((m) => m.row ?? ''), ...(spend && D(spend).gt(0) ? ws.site.booksYear?.files ?? [] : [])]
+  return [...new Set(labels.map((label) => simulatedFile({ label }, ws.files)).filter((x): x is string => x != null))]
+}
+
+/** Each thing in the figure that is simulated: by its own source (files: none), or read from a file that says it is. */
+function simulatedThings(res: ProductResult, ws?: Workspace): Array<{ what: string; files: string[] }> {
+  const out = new Map<string, string[]>()
+  const add = (what: string, x: From) => { const file = simulatedFile(x, ws?.files ?? []); if ((x?.kind === 'simulated' || file) && !out.has(what)) out.set(what, file ? [file] : []) }
+  for (const { i, path, step } of everyLine(res)) {
+    const name = named(i.label, path)
+    if (i.kind === 'time') { add(`the time at ${named(step ?? i.label, path)}`, i.quantitySource); continue }
+    if (i.itemId === SITE_SHARE_ITEM) { const files = ws ? simulatedShare(res, ws) : []; if (files.length) out.set("the share of the site's bills", files); continue }
+    add(`the weight of ${name}`, i.weight?.source)
+    add(`the quantity of ${name}`, i.quantitySource)
+    add(`the price of ${name}`, i.price?.source)
+    add(`the factor of ${name}`, i.factor?.source)
+  }
+  return [...out].map(([what, files]) => ({ what, files }))
 }
 
 /**
- * R4 (doc 14, D1): what in the figure rests on a simulated source, not a record: a weight, a quantity, a price or a
- * factor whose source says it is simulated. Every file that carries the figure says so first.
+ * R4 (doc 14, D1): what in the figure is simulated, not a record: a weight, a quantity, a step's time, a price or a factor
+ * whose source says it is simulated, or that was read from a file that says so. Every file that carries the figure says so
+ * first.
  */
-export function simulatedIn(res: ProductResult): string[] {
-  const sim = (x: { kind?: string; label?: string } | null | undefined) => x?.kind === 'simulated'
-  const out = everyLine(res).flatMap(({ i, path }) => [
-    sim(i.weight?.source) ? `the weight of ${named(i.label, path)}` : null,
-    sim(i.quantitySource) ? `the quantity of ${named(i.label, path)}` : null,
-    sim(i.price?.source) ? `the price of ${named(i.label, path)}` : null,
-    sim(i.factor?.source) ? `the factor of ${named(i.label, path)}` : null,
-  ]).filter((x): x is string => x != null)
-  return [...new Set(out)]
-}
+export const simulatedIn = (res: ProductResult, ws?: Workspace): string[] => simulatedThings(res, ws).map((x) => x.what)
+
 /** The sentence that says so, or null. */
-export const simulatedSaid = (res: ProductResult): string | null => {
-  const sim = simulatedIn(res)
-  if (!sim.length) return null
+export const simulatedSaid = (res: ProductResult, ws: Workspace): string | null => {
+  const things = simulatedThings(res, ws)
+  if (!things.length) return null
+  const own = things.filter((x) => !x.files.length).map((x) => x.what), read = new Map<string, string[]>()
+  for (const x of things) if (x.files.length) { const from = `${x.files.length > 1 ? `${x.files.slice(0, -1).join(', ')} and ` : ''}${x.files[x.files.length - 1]}, which ${x.files.length > 1 ? 'say they are' : 'says it is'} simulated`; read.set(from, [...(read.get(from) ?? []), x.what]) }
+  const said = [...(own.length ? [`${own.join(', ')} (each source says how it was made)`] : []), ...[...read].map(([from, what]) => `${what.join(', ')} (read from ${from})`)]
   // R4: how much of the figure the simulated lines carry, and the share of the site's bills, which is what the bills
   // leave after the steps' quantities (so it moves with them, while the two add to the same total).
-  const isSim = (x: { kind?: string } | null | undefined) => x?.kind === 'simulated'
-  // A transport leg rests on the weight of what it carries.
-  const weighed = new Set(everyLine(res).filter(({ i }) => isSim(i.weight?.source)).map(({ i }) => i.itemId))
-  const lines = carrying(res).filter(({ i }) => [i.weight?.source, i.quantitySource, i.price?.source, i.factor?.source].some(isSim) || (i.carries != null && weighed.has(i.carries)))
-  const kg = lines.reduce((a, { i, scale }) => a.plus(D(i.kg!).times(scale)), D(0))
+  const isSim = (x: From) => x?.kind === 'simulated' || simulatedFile(x, ws.files) != null
+  const all = everyLine(res), shareRests = simulatedShare(res, ws).length > 0
+  // A transport leg rests on the weight of what it carries, what a place draws by the hour on the step's time, and what is
+  // in a made part on how many of that part there are.
+  const carried = new Set(all.filter(({ i }) => isSim(i.weight?.source) || isSim(i.quantitySource)).map(({ i }) => i.itemId))
+  const timed = new Set(all.filter(({ i }) => i.kind === 'time' && isSim(i.quantitySource)).map(({ i }) => i.operationId))
+  const rests = (i: Line): boolean => (i.itemId === SITE_SHARE_ITEM ? shareRests : [i.weight?.source, i.quantitySource, i.price?.source, i.factor?.source].some(isSim)
+    || (i.carries != null && carried.has(i.carries)) || (i.fromPlace?.basis === 'hour' && timed.has(i.operationId)))
+  const kg = carrying(res).filter(({ i, through }) => [i, ...through].some(rests)).reduce((a, { i, scale }) => a.plus(D(i.kg!).times(scale)), D(0))
   const total = D(res.kg)
-  const share = carrying(res).some(({ i }) => i.itemId === SITE_SHARE_ITEM)
-  const carried = total.gt(0) ? `; the lines resting on them carry ${kg.toDecimalPlaces(3).toFixed(3)} of the ${total.toDecimalPlaces(3).toFixed(3)} kg CO2e (${kg.div(total).times(100).toDecimalPlaces(1).toFixed(1)}%)${share ? ", and the share of the site's bills is what the bills leave after the steps' quantities, so it moves with them (the two add to the same total)" : ''}` : ''
-  return `SIMULATED, not from the company's records: ${sim.join(', ')} (each source says how it was made)${carried}. A figure resting on them is a demonstration, not a declaration.`
+  const moves = !shareRests && carrying(res).some(({ i }) => i.itemId === SITE_SHARE_ITEM)
+  const part = total.gt(0) ? `; the lines resting on them carry ${kg.toDecimalPlaces(3).toFixed(3)} of the ${total.toDecimalPlaces(3).toFixed(3)} kg CO2e (${kg.div(total).times(100).toDecimalPlaces(1).toFixed(1)}%)${moves ? ", and the share of the site's bills is what the bills leave after the steps' quantities, so it moves with them (the two add to the same total)" : ''}` : ''
+  return `SIMULATED, not from the company's records: ${said.join('; ')}${part}. A figure resting on them is a demonstration, not a declaration.`
 }
 
 const BASIS: Record<string, string> = { hour: 'per hour', piece: 'per one made', year: 'per year' }
@@ -284,10 +321,11 @@ const BASIS: Record<string, string> = { hour: 'per hour', piece: 'per one made',
  * R4: the weights and place rates the quantities rest on, each with its source: a line counted in pieces whose kg came
  * from the item's weight, and a line a place gave (its driver per hour or per one made).
  */
-export function restsOn(res: ProductResult): Array<{ input: string; rests: string; source: string; simulated: boolean }> {
+export function restsOn(res: ProductResult, ws?: Workspace): Array<{ input: string; rests: string; source: string; simulated: boolean }> {
+  const sim = (x: From) => x?.kind === 'simulated' || simulatedFile(x, ws?.files ?? []) != null
   return everyLine(res).flatMap(({ i, path }) => [
-    i.weight ? { input: named(i.label, path), rests: `${i.weight.kgEach} kg each`, source: i.weight.source.label, simulated: i.weight.source.kind === 'simulated' } : null,
-    i.fromPlace && i.kind !== 'rate' ? { input: named(i.label, path), rests: `${i.fromPlace.per} ${i.fromPlace.unit} ${BASIS[i.fromPlace.basis] ?? i.fromPlace.basis} at ${i.fromPlace.place}`, source: i.quantitySource?.label ?? 'not stated', simulated: i.quantitySource?.kind === 'simulated' } : null,
+    i.weight ? { input: named(i.label, path), rests: `${i.weight.kgEach} kg each`, source: i.weight.source.label, simulated: sim(i.weight.source) } : null,
+    i.fromPlace && i.kind !== 'rate' ? { input: named(i.label, path), rests: `${i.fromPlace.per} ${i.fromPlace.unit} ${BASIS[i.fromPlace.basis] ?? i.fromPlace.basis} at ${i.fromPlace.place}`, source: i.quantitySource?.label ?? 'not stated', simulated: sim(i.quantitySource) } : null,
   ]).filter((x): x is { input: string; rests: string; source: string; simulated: boolean } => x != null)
 }
 
@@ -472,7 +510,7 @@ export function pactFootprint(ws: Workspace, productId: string, stated: PactStat
     const changed = quality.rows.flatMap((r) => INDICATORS.filter((k) => r.ratings[k].said).map((k) => `${r.label}, ${k} ${r.ratings[k].said!.score}: ${r.ratings[k].said!.reason}`))
     assumptions.push(`data quality ratings (${QUALITY_SOURCE}): read by fixed rules from each source's kind, place and year, weighted by each input's carbon. ${quality.said}${changed.length ? ` Scores ${ws.company.name} gave in place of the rule's: ${changed.join('; ')}` : ''}`)
   }
-  const simulated = simulatedSaid(res)
+  const simulated = simulatedSaid(res, ws)
   if (simulated) assumptions.unshift(simulated)
   if (needs.length) return { doc: null, needs, assumptions, errors: [] as string[], checks: [] as PactCheck[], primary: pds, quality }
   const kg = D(res.kg).toFixed()
@@ -746,8 +784,8 @@ export function productReport(ws: Workspace, productId: string, asOf = today(), 
     factors: uniq(factorRows),
     // R4: what rests on a simulated source (said first), the weights and place rates the quantities rest on, and each
     // part made in-house by its own recipe, so a reader can rebuild every line.
-    simulated: simulatedSaid(res),
-    restsOn: restsOn(res),
+    simulated: simulatedSaid(res, ws),
+    restsOn: restsOn(res, ws),
     madeParts: madeParts(res),
     // R4: the product's own mass, or its parts' with the packaging left out (as PACT and the mass check read it).
     impact: { kg: res.kg, cost: res.cost, unit: res.unit, massKg: res.ownMassKg ?? (mass.partsComplete && mass.partsKg ? mass.partsKg : null), massFrom: res.ownMassKg ? 'stated' as const : mass.partsComplete && mass.partsKg ? 'parts' as const : null, packagingKg: res.ownMassKg || !mass.partsComplete || res.massKg == null || !mass.partsKg ? null : D(res.massKg).minus(mass.partsKg).toFixed(), kgByRule: res.kgByRule, costByCategory: res.costByCategory },
@@ -764,7 +802,7 @@ export function productReport(ws: Workspace, productId: string, asOf = today(), 
         note: D(o.kg).isZero() && o.inputs.every((i) => i.kg != null || isStepTimeBasis(i)) ? 'its inputs carry no carbon of their own (labour, rates)' : null })),
       notCounted: left.map((i) => ({ input: i.under ? `${i.label} (in ${i.under})` : i.label, why: i.why })),
       // R4: the activity behind each part, and how PACT reads it (primary only when the factor is the company's own too).
-      dataQuality: `${[...(D(res.kgFromSiteRecords ?? 0).gt(0) ? [`the site's own records (its energy bills, at published grid and fuel factors) ${D(res.kgFromSiteRecords!).toFixed(3)} kg`] : []), ...Object.entries(res.kgByRule).filter(([, kg]) => D(kg).gt(0)).map(([rule, kg]) => `${rule} factors ${D(kg).toFixed(3)} kg`)].join('; ') || 'no carbon counted'}${D(res.kg).gt(0) ? `. PACT's primary data share for it is ${primaryDataShare(res).percent}%: PACT counts an input as primary only when its emission factor is also the company's or its supplier's own (Methodology Table 9)${Number(primaryDataShare(res).percent) === 0 ? ', and every factor here is a published average' : ''}` : ''}${simulatedSaid(res) ? `. ${simulatedSaid(res)}` : ''}`,
+      dataQuality: `${[...(D(res.kgFromSiteRecords ?? 0).gt(0) ? [`the site's own records (its energy bills, at published grid and fuel factors) ${D(res.kgFromSiteRecords!).toFixed(3)} kg`] : []), ...Object.entries(res.kgByRule).filter(([, kg]) => D(kg).gt(0)).map(([rule, kg]) => `${rule} factors ${D(kg).toFixed(3)} kg`)].join('; ') || 'no carbon counted'}${D(res.kg).gt(0) ? `. PACT's primary data share for it is ${primaryDataShare(res).percent}%: PACT counts an input as primary only when its emission factor is also the company's or its supplier's own (Methodology Table 9)${Number(primaryDataShare(res).percent) === 0 ? ', and every factor here is a published average' : ''}` : ''}${simulatedSaid(res, ws) ? `. ${simulatedSaid(res, ws)}` : ''}`,
       limitations: ['One figure per input from each factor\'s source: fossil and biogenic are not split.', 'Prices and factors carry their sources and years; the oldest set the data\'s age.'],
     },
   }

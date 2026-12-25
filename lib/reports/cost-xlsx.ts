@@ -67,7 +67,7 @@ export function costWorkbook(ws: Workspace, asOf = today(), capacity: CapacityRo
     const verdict = productCheck(ws, p, res)
     const held = { cost: withheld(verdict, 'cost'), carbon: withheld(verdict, 'carbon') }
     const said = (['cost', 'carbon'] as const).map((k) => (held[k] ? `no number for ${k}: ${held[k]!.said}` : verdict.figures[k].verdict === 'warns' ? `${k}: ${verdict.figures[k].said}` : null)).filter(Boolean).join('; ') || null
-    const simulated = simulatedSaid(res)
+    const simulated = simulatedSaid(res, ws)
     if (simulated) simulatedAny.push(p.name)
     const rows: Cell[][] = [
       [`${p.name}, version ${v.version}`],

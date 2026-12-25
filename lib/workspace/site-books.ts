@@ -96,7 +96,7 @@ export interface SiteBooks {
 export async function periodBills(conn: Conn, orgId: number, from: string, to: string, facilityId: number | null = null): Promise<SiteBill[]> {
   const rows = await q(
     conn,
-    `SELECT b.bill_id, b.bill_number, b.meter_id, m.service_kind, b.bill_date::text AS bill_date, b.service_start::text AS ss, b.service_end::text AS se, b.total::text AS total,
+    `SELECT b.bill_id, b.document_id, b.bill_number, b.meter_id, m.service_kind, b.bill_date::text AS bill_date, b.service_start::text AS ss, b.service_end::text AS se, b.total::text AS total,
             (SELECT f.facility_name FROM facilities f WHERE f.facility_id = m.facility_id AND f.org_id = m.org_id AND ?::integer IS NULL AND EXISTS (SELECT 1 FROM facilities o WHERE o.org_id = f.org_id AND o.facility_id <> f.facility_id)) AS site,
             (SELECT l.quantity::text FROM bill_lines l WHERE l.bill_id = b.bill_id AND l.org_id = b.org_id AND l.charge_type = 'energy' AND l.quantity IS NOT NULL ORDER BY l.line_no LIMIT 1) AS quantity,
             (SELECT l.unit FROM bill_lines l WHERE l.bill_id = b.bill_id AND l.org_id = b.org_id AND l.charge_type = 'energy' AND l.quantity IS NOT NULL ORDER BY l.line_no LIMIT 1) AS unit
@@ -112,7 +112,7 @@ export async function periodBills(conn: Conn, orgId: number, from: string, to: s
   return rows.map((r) => ({
     id: Number(r.bill_id), number: String(r.bill_number ?? r.bill_id), meter: Number(r.meter_id), service: String(r.service_kind), billDate: String(r.bill_date),
     start: r.ss ?? null, end: r.se ?? null, quantity: r.quantity ?? null, unit: r.unit ?? null, total: String(r.total),
-    endExclusive: shares.get(Number(r.meter_id)) === true, ...(r.site ? { site: String(r.site) } : {}),
+    endExclusive: shares.get(Number(r.meter_id)) === true, ...(r.site ? { site: String(r.site) } : {}), ...(r.document_id != null ? { documentId: Number(r.document_id) } : {}),
   }))
 }
 
