@@ -131,3 +131,70 @@ The first 12 lines get the made-up weights. Names are shortened here to leave ou
 `Description` names the part. No other column is changed from what the app proposes. The product is named Thelio.
 
 **If the app makes no product from this file, that is a failure and not a void test**: the file does hold parts and amounts.
+
+## What the single run said, on 2026-12-25
+
+**It failed.** The footprint is right, 13.578 kg CO2e. The list of inputs is not: 7 of the product's 42 lines are missing from it, and 49 parts
+this model does not have are in it. The three reports repeat both.
+
+| | UTC |
+|---|---|
+| Hand answers committed, `fe22db32` | 23:16:47 |
+| File dropped, once | 23:18:26 |
+| Reports exported | 23:21:44 |
+
+| What it had to do | Result | By hand | The app |
+|---|---|---|---|
+| Every line is an input with the file's own amount and a name found in the file | **Missed** | 42 lines | 35 of them, each with the right amount and name. 7 missing. 49 rows with 0 are inputs as well |
+| The footprint, on the page and in the reports | Passed | 13.578 kg | 13.578 kg (materials 13.175, power 0.404) |
+| Every line is in the ISO report as counted or not | **Missed** | 42 | 35: 5 counted, 30 not |
+| Every count in a sentence is right | **Missed** | see below | right against the app's own page, wrong against the file |
+| Both reading scripts find 0 wrong in each report | Passed | 0 | ratings 17 and 4 checks, ISO 43 and 15, EPD 67 and 161: 0 wrong |
+| No page looks wrong by eye | read by the lead | | |
+| Each report says on its first page that the weights are simulated | Passed | 3 of 3 | 3 of 3 |
+
+**What was asked and answered.** The app could not tell what the file is and proposed nothing: "a parts list" was chosen. It then asked which
+column says how many go into one, and proposed none: `thelio` was chosen. Its own proposals were kept for the rest: `Description` as the
+description, `Vendor Part Number` as the part number, `Data sheet` as the web link. Nothing more was asked. It offered one product.
+
+**The counts:**
+
+| Where | By hand | The app |
+|---|---|---|
+| Inputs | 44 | **85** |
+| With their carbon: parts | 3 named and 2 more | the same |
+| With no carbon counted yet: parts | 3 named and 34 more | 3 named and **76** more |
+| What is left out and why (ISO) | 38 inputs, 33 more | **79** inputs, **74** more |
+| Not counted (EPD) | 38 inputs, 34 more | **79** inputs, **75** more |
+| By stage: A1 | 5 counted, 37 not | 5 counted, **79** not |
+| By stage: A2 | the truck, not counted | **nothing on record** |
+| By stage: A3 | 1 counted | the same |
+| Weights said to be simulated | 12 | **5**, all that could be typed |
+| Parts with no weight on record | 30 | **79** |
+
+**Fault 1: a line with no plain number is dropped.** Lines 1 to 7 are in no product and no report. The check screen does name their rows, after
+the reading is confirmed: "no number of parts, so the line is left out". The product page and the reports never say that lines were left out.
+So a reader of the ISO report cannot know that the sheet metal, the extrusions and the veneers of this computer are missing from it.
+
+- `lib/intake/read.ts`, lines 142 to 148: a row whose amount is not read is noted and passed over, so it never becomes a line.
+- `lib/intake/parts-list.ts`, `amountIn`, lines 68 to 77: "325.4mm L" is a number and a unit, but the unit is read as "mm L", which is not in
+  the list of units. So the two lengths are lost as well.
+
+**Fault 2: a part with 0 of it is an input.** The check screen says "a quantity of 0, so nothing is counted". The product still gets all 49.
+The ISO report lists each under "Every input not counted" with "no factor" as the reason. The right reason is that this model has none of it.
+
+- `lib/intake/read.ts`, lines 165 and 188: the row is flagged and then kept as a line.
+- `lib/intake/map.ts`, `partsListModel`: it makes an input of every line and does not look for 0.
+
+**What followed from fault 1.** Line 1 is not in the product, so its truck could not be typed. Nothing was put in its place. The total is the
+same, as by hand that truck is not known either. The total is right only because the weights typed in this test cannot be used on the lost
+lines. With real weights for the sheet metal and the extrusions, their carbon would be missing from it.
+
+**The script.** It had no click for saying what a file is, as the open files never needed one. That click was added during the run, with the file
+already on Records. The file was dropped once, and nothing was undone or done twice.
+
+**Seen on the way, not part of the marks.** In the rehearsal on open files, the EPD draft's "N inputs counted" for a stage counted different
+names and not inputs: two inputs with one name count once (`epdRows` in `lib/workspace/epd-draft.ts`). It did not show in this run, as no
+two inputs share a name. The product page says 84 inputs are not counted, for cost or carbon, where the reports say 79, for carbon.
+
+Nothing in the app was changed. The file is an open file from now on.
