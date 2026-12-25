@@ -18,7 +18,7 @@ export function documentPdf(d: ReportDocument): Promise<Buffer> {
   pdf.title(d.title)
   pdf.lede(d.lede)
   for (const [n, b] of d.blocks.entries()) {
-    if (b.kind === 'h') pdf.h(b.text, d.blocks[n + 1]?.kind === 'table' ? 100 : undefined)
+    if (b.kind === 'h') pdf.h(b.text, d.blocks[n + 1]?.kind === 'table' ? 100 : 60)
     else if (b.kind === 'p') pdf.p(b.text, b.tone ? { colour: b.tone === 'warn' ? RUST : MUTED } : {})
     else if (b.kind === 'stats') pdf.stats(b.items.map((x, n) => ({ ...x, colour: b.even ? INK : n ? RUST : GREEN })))
     else if (b.kind === 'kv') pdf.kv(b.rows)
