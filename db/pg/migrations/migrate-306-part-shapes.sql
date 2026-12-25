@@ -13,7 +13,7 @@ CREATE TABLE part_shapes (
   -- The kept file, and its name and content as they were: they stay when the file is let go.
   document_id integer,
   file_name character varying(255) COLLATE ci NOT NULL CHECK (length(btrim(file_name)) > 0),
-  file_sha256 character(64) NOT NULL CHECK (file_sha256 ~ '^[0-9a-f]{64}$'),
+  file_sha256 character(64) COLLATE ci NOT NULL CHECK ((file_sha256 COLLATE "C") ~ '^[0-9a-f]{64}$'),
   -- The unit the part is drawn in, and whether the file says so or a person did.
   length_unit character varying(40) COLLATE ci NOT NULL,
   unit_said_by character varying(10) COLLATE ci NOT NULL CHECK (unit_said_by IN ('file', 'person')),
