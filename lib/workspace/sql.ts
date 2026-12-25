@@ -51,6 +51,9 @@ import { listInitiatives } from '@/lib/projects/initiatives'
 import { forecastBase } from '@/lib/forecast/base'
 import { loadProduction, savePlans } from '@/lib/forecast/production'
 import { addTypedCut, postRecommendations, setInService } from '@/lib/forecast/cuts'
+import { initiativeOf, planOptions } from './plan'
+import { postActivityLog } from '@/lib/site/activity-log'
+import { saveTarget, targetStates } from '@/lib/site/targets'
 import { recordYears, siteFromBooks } from './site-books'
 import { LIBRARY_ITEMS } from './library'
 import type { WorkspaceStore } from './store'
@@ -519,6 +522,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
       ...(r.becomes !== 'reading' ? { books: { becomes: r.becomes, status: r.status, postedId: r.posted_id == null ? null : Number(r.posted_id), ...(waiting.get(Number(r.document_id)) ? { waiting: waiting.get(Number(r.document_id)) } : {}) } } : {}),
       // A log of bills posted as one bill a row (Excel fix 2): its reading's draft records the first bill.
       ...(r.becomes === 'reading' && reading?.result?.read?.values?.bill_log && r.posted_id != null ? { books: { becomes: 'utility_bill', status: 'approved', postedId: Number(r.posted_id) } } : {}),
+      ...(r.becomes === 'reading' && reading?.result?.kind?.value === 'activity_log' && r.posted_id != null ? { books: { becomes: 'activity', status: 'approved', postedId: Number(r.posted_id) } } : {}),
       ...(r.becomes === 'reading' && reading?.result?.kind?.value === 'recommendations' && r.posted_id != null ? { books: { becomes: 'plan', status: 'approved', postedId: Number(r.posted_id) } } : {}),
     }
     const full = lines.get(Number(r.draft_id))
@@ -541,8 +545,9 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
     : (await q(conn, `SELECT DISTINCT extract(year FROM opened_on)::int AS y FROM jobs WHERE org_id = ? AND made_name IS NOT NULL AND quantity IS NOT NULL ORDER BY 1 DESC`, [orgId])).map((r) => Number(r.y))
   const period = { chosen, year: chosen ?? books?.year ?? years[0] ?? null, years }
   // UI-8: the site the shell asks about first (setUpBooks made it on the first visit).
-  const [fac] = await q(conn, `SELECT facility_id, facility_name, region_code FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
-  const facility = fac ? { id: Number(fac.facility_id), name: String(fac.facility_name), region: fac.region_code == null ? null : String(fac.region_code) } : undefined
+  const sites = (await q(conn, `SELECT facility_id, facility_name, region_code FROM facilities WHERE org_id = ? ORDER BY facility_id`, [orgId]))
+    .map((f) => ({ id: Number(f.facility_id), name: String(f.facility_name), region: f.region_code == null ? null : String(f.region_code) }))
+  const facility = sites[0] ? { ...sites[0] } : undefined
   // R2: the map's places with their current drivers, and the site's grid, attached to each product's model (read live).
   const itemById = new Map([...items.items.values()].map((v) => [Number(v.row.item_id), v.item]))
   const places = await loadPlaces(conn, orgId, (id) => itemById.get(id))
@@ -653,7 +658,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
     version: 1,
     company: { name: org.org_name, ...(org.itac_plant ? { plantId: org.itac_plant } : {}), ...(org.discount_rate != null ? { discountRate: num(org.discount_rate)! } : {}) },
     files, library, products, site, places,
-    plan: { status, initiatives: await listInitiatives(conn as any, orgId, today()) }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, period, ...(facility ? { facility } : {}), books: String(org.books_kept_in ?? 'lcapix') as Workspace['books'], memory,
+    plan: { status, initiatives: await listInitiatives(conn as any, orgId, today()) }, forecast: { years: Number(org.forecast_years), outlook: org.outlook_case }, period, ...(facility ? { facility, sites } : {}), books: String(org.books_kept_in ?? 'lcapix') as Workspace['books'], memory,
   }
   return { ws, meta }
 }
@@ -1347,6 +1352,15 @@ async function madeItem(conn: Conn, orgId: number, name: string): Promise<number
   return m ? Number(m.item_id) : null
 }
 
+/** T4, C3: the site a file's rows go to: the company's only one, or the one the person names. Never a guess between two. */
+async function postSite(conn: Conn, orgId: number, body: any): Promise<number> {
+  const first = await firstFacility(conn, orgId)
+  const ids = (await q(conn, `SELECT facility_id FROM facilities WHERE org_id = ?`, [orgId])).map((f) => Number(f.facility_id))
+  if (body?.facilityId == null && ids.length === 1) return first
+  if (!ids.includes(Number(body?.facilityId))) throw new WorkspaceError('say which site the file is for')
+  return Number(body.facilityId)
+}
+
 async function firstFacility(conn: Conn, orgId: number): Promise<number> {
   await seedSite(conn as any, orgId)
   const [f] = await q(conn, `SELECT facility_id FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
@@ -1677,7 +1691,7 @@ function meterUnit(u: string | null | undefined): string | null {
  * the others post. Each year the bills reach then runs its emissions, and what changed is said per service.
  */
 async function postStatement(conn: Conn, orgId: number, userId: number, file: any, known: { draftId: number; documentId: number | null }, body: any) {
-  const facility = await firstFacility(conn, orgId)
+  const facility = await postSite(conn, orgId, body)
   const ledger = await keepsLedger(conn as any, orgId)
   const amountOf = (x: unknown) => (x == null || x === '' ? null : String(x))
   const header = (role: string) => Object.entries((file.result as any).roles ?? {}).find(([, p]: any) => (p?.value ?? p) === role)?.[0]
@@ -1861,6 +1875,16 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       const { serveModelling } = await import('@/lib/workspace/modelling-sql')
       return serveModelling(conn, orgId, userId, ws, (id) => meta.products.get(id)?.itemId, { productId, action, body, asOf })
     },
+    // T4, C3: one site's own year, and the carbon targets with where the accepted cuts take each.
+    async siteOf(id) {
+      const site = ws.sites?.find((x) => x.id === id)
+      if (!site) return null
+      const own = await siteFromBooks(conn, orgId, null, ws.period?.chosen ?? null, id)
+      return { site, books: own }
+    },
+    targets: () => targetStates(conn as any, orgId, ws.sites ?? [], planOptions(ws).filter((o) => o.status === 'approved' || o.status === 'in_progress')
+      .map((o) => ({ id: o.id, name: o.name, kg: o.avoidsKgPerYear, from: o.inService, facilityId: Number((ws.plan.initiatives as any[] | undefined)?.find((i) => Number(i.initiative_id) === initiativeOf(ws, o.id))?.facility_id ?? 0) || null }))),
+    saveTarget: (body) => saveTarget(conn as any, orgId, userId, body),
     async trace(year) {
       return yearTrace(conn as any, orgId, year)
     },
@@ -1912,7 +1936,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         })
         if (!lines.length) throw new WorkspaceError(`${file!.name} lists no wastes`)
         const { manifest_id: id } = await addManifest(conn as any, orgId, userId, {
-          facility_id: await firstFacility(conn, orgId), tracking_number: tracking, generator_epa_id: doc?.generator?.epaSiteId ? String(doc.generator.epaSiteId).slice(0, 12) : null,
+          facility_id: await postSite(conn, orgId, body), tracking_number: tracking, generator_epa_id: doc?.generator?.epaSiteId ? String(doc.generator.epaSiteId).slice(0, 12) : null,
           shipped_on: shipped, transporter: doc?.transporters?.[0]?.name ? String(doc.transporters[0].name).slice(0, 200) : null, document_id: known.documentId, lines: lines.slice(0, 4),
         })
         await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [id, orgId, known.draftId])
@@ -1925,6 +1949,16 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         if (file!.result.status === 'held') throw new WorkspaceError(`${file!.name} is waiting for its columns to be confirmed`)
         await ensureLines(conn, orgId, known.draftId, file!)
         const out = await postRecommendations(conn, orgId, userId, file!, known.documentId)
+        await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [out.postedId, orgId, known.draftId])
+        return out
+      }
+      // T4, C1: a refrigerant, freight or travel log: its rows are kept with their file and row, once.
+      if (known && !known.ledger && String(file?.result.kind.value) === 'activity_log') {
+        const [done] = await q(conn, `SELECT posted_id FROM document_drafts WHERE org_id = ? AND draft_id = ? FOR UPDATE`, [orgId, known.draftId])
+        if (done?.posted_id != null) throw new WorkspaceError(`${file!.name}'s rows are in the numbers already`)
+        if (file!.result.status === 'held') throw new WorkspaceError(`${file!.name} is waiting for its columns to be confirmed`)
+        await ensureLines(conn, orgId, known.draftId, file!)
+        const out = await postActivityLog(conn as any, orgId, userId, { file: file!, documentId: known.documentId, body, sites: ws.sites ?? [] })
         await conn.query(`UPDATE document_drafts SET posted_id = ? WHERE org_id = ? AND draft_id = ?`, [out.postedId, orgId, known.draftId])
         return out
       }
@@ -1941,7 +1975,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
         const stated = String(file.result.read.values.unit ?? '')
         const unit = String(body?.meter?.unit ?? (stated && stated !== 'per row' ? stated : '')).trim()
         if (!(SERVICE_KINDS as readonly string[]).includes(kind) || !unit) throw new WorkspaceError(`say which meter the bills are for: its service (${SERVICE_KINDS.join(', ')}) and the unit they read in (kWh, therm, MMBtu)`)
-        const facility = await firstFacility(conn, orgId)
+        const facility = await postSite(conn, orgId, body)
         const [m] = await q(conn, `SELECT meter_id FROM meters WHERE org_id = ? AND facility_id = ? AND service_kind = ? AND unit = ?`, [orgId, facility, kind, unit])
         const meterId = m ? Number(m.meter_id) : await ins(conn, `INSERT INTO meters (org_id, facility_id, service_kind, unit) VALUES (?, ?, ?, ?)`, [orgId, facility, kind.slice(0, 40), unit.slice(0, 20)])
         const vendors = new Map<string, number>()
@@ -1979,7 +2013,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
           try {
             if (ledger) await openFiscalYear(conn as any, orgId, await fiscalYearOf(conn as any, orgId, new Date(`${x.bill_date}T12:00:00Z`)))
             const id = await enterUtilityBill(conn as any, orgId, userId, {
-              vendor_id: vid, meter_id: meterId, bill_number: String(x.bill_number ?? `${file.name} ${l.ref}`).slice(0, 60), bill_date: x.bill_date,
+              vendor_id: vid, meter_id: meterId, bill_number: String(x.bill_number ?? `${file.name} ${l.ref}`.slice(-60)).slice(0, 60), bill_date: x.bill_date,
               ...(x.period_start && x.period_end ? { service_start: x.period_start, service_end: x.period_end } : {}),
               ...(x.estimated ? { estimated_read: x.estimated === 'yes' } : {}),
               document_id: known.documentId, memo: `${file.name}, ${l.ref}`.slice(0, 500), lines,
@@ -2012,7 +2046,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       if (d.becomes === 'utility_bill' && d.meter_id == null) {
         const kind = String(body?.meter?.service_kind ?? '').trim(), unit = String(body?.meter?.unit ?? '').trim()
         if (!kind || !unit) throw new WorkspaceError('say which meter the bill is for: its service (electricity, naturalGas, water) and unit (kWh, MMBtu, m3)')
-        const facility = await firstFacility(conn, orgId)
+        const facility = await postSite(conn, orgId, body)
         const [m] = await q(conn, `SELECT meter_id FROM meters WHERE org_id = ? AND facility_id = ? AND service_kind = ? AND unit = ?`, [orgId, facility, kind, unit])
         const meterId = m ? Number(m.meter_id) : await ins(conn, `INSERT INTO meters (org_id, facility_id, service_kind, unit) VALUES (?, ?, ?, ?)`, [orgId, facility, kind.slice(0, 40), unit.slice(0, 20)])
         await conn.query(`UPDATE document_drafts SET meter_id = ? WHERE org_id = ? AND draft_id = ?`, [meterId, orgId, known.draftId])

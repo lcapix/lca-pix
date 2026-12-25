@@ -4,6 +4,7 @@
  * grouped: one question covers every row it asks about. Nothing is read
  * without its row; a line counts only when its quantity, amount or time was.
  */
+import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Table } from './table'
 
@@ -384,6 +385,22 @@ export function readProduction(t: Table, roles: Roles, file: string): Read {
     if (Math.abs(tr.units - units) > 1e-9) out.flags.push({ code: 'total_off', text: `The total row (row ${tr.row}) says ${tr.units.toLocaleString('en-US')}; the products' rows come to ${units.toLocaleString('en-US')}. The rows are counted, not the total row.` })
     else (out.notes ??= []).push(`Row ${tr.row} is a total row, ${tr.units.toLocaleString('en-US')}, the products' sum: checked against them and not counted as a product.`)
   }
+  return out
+}
+
+/** T4, C1: a refrigerant, freight or travel log (lib/intake/activity.ts), each row with what it lacks. */
+export function readActivityLog(t: Table, roles: Roles, file: string): Read {
+  const out = empty(), date = column(roles, 'date')
+  const { day, ambiguous } = dayReader(date ? t.rows.map((r) => r.cells[date]) : [])
+  const log = activityLogRows({ headers: t.headers, rows: t.rows, roles, day, isTotal: isTotalRow })
+  for (const { lacks, row, ...x } of log.rows) {
+    out.lines.push({ ref: `${file} row ${row}`, fields: { ...Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null && v !== undefined)), ...(lacks.length ? { lacks: lacks.join('; ') } : {}) } as any })
+  }
+  out.values.activity_log = log.kind ?? 'none'
+  const bad = log.rows.filter((r) => r.lacks.length)
+  if (bad.length) out.flags.push({ code: 'rows_lack', text: `Not counted: ${bad.slice(0, 5).map((r) => `row ${r.row}, ${r.lacks.join('; ')}`).join('. ')}${bad.length > 5 ? `. And ${bad.length - 5} more` : ''}.` })
+  if (ambiguous) out.flags.push({ code: 'date_order', text: 'The dates could be month first or day first: they are read month first. Check one against your records.' })
+  if (log.totals.length) (out.notes ??= []).push(`Row ${log.totals.join(', ')} is a total row: not counted.`)
   return out
 }
 

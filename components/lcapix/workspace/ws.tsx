@@ -13,6 +13,7 @@ import { signOut } from '@/lib/auth/sign-out'
 import { usePlatformAdmin } from '@/lib/auth/use-platform-admin'
 import { PixelMark, ShellIcon } from '@/components/lcapix/shell/shell-icons'
 import { PlaceTabs, placeLabel, screenOf } from './places'
+import { SitePickProvider, SiteSwitcher } from './site-pick'
 import { PeriodBar, PeriodContext, type Period } from './period'
 import { SiteFirst, type SiteFacility } from './site-first'
 import { FactorFirst, useFactorStatus } from './second-factor'
@@ -175,9 +176,11 @@ function AccountMenu({ fullName }: { fullName: string | null }) {
   )
 }
 
+const NO_SITES: Array<{ id: number; name: string }> = []
+
 export function WsShell({ children }: { children: ReactNode }) {
   const path = usePathname() ?? ''
-  const { data, error, reload } = useWs<{ company: { name: string }; needsYou: number; period: Period | null; facility: SiteFacility | null; books: string }>('')
+  const { data, error, reload } = useWs<{ company: { name: string }; needsYou: number; period: Period | null; facility: SiteFacility | null; sites?: Array<{ id: number; name: string }>; books: string }>('')
   useWsChanged(reload)
   // The person's own name for the sidebar's chip (their profile's full name; never the sign-in's username).
   const [fullName, setFullName] = useState<string | null>(null)
@@ -239,7 +242,7 @@ export function WsShell({ children }: { children: ReactNode }) {
                 <span className="ds-company-tile" aria-hidden>{initials(company)}</span>
                 <span className="ds-company-words">
                   <span className="ds-company-name">{company}</span>
-                  <span className="ds-company-meta">Company{data?.facility ? ' · 1 site' : ''}</span>
+                  <span className="ds-company-meta">Company{data?.facility ? ` · ${data.sites && data.sites.length > 1 ? `${data.sites.length} sites` : '1 site'}` : ''}</span>
                 </span>
               </div>
             ) : null}
@@ -252,11 +255,12 @@ export function WsShell({ children }: { children: ReactNode }) {
           {menu ? <div className="ds-side-scrim" onClick={() => setMenu(false)} /> : null}
           <main id="main" className="ds-main" tabIndex={-1}>
             {factorUnknown ? <div className="ds-content ds-pad" aria-busy="true" /> : factorFirst ? <FactorFirst status={factorFirst} onDone={() => window.location.reload()} /> : siteFirst ? <SiteFirst facility={siteFirst} onSave={saveSite} /> : (<>
-              <BooksContext.Provider value={data?.books ?? null}>
+              <SitePickProvider sites={data?.sites ?? NO_SITES}><BooksContext.Provider value={data?.books ?? null}>
                 <HeadSlotsContext.Provider value={slots}>
                   <header className="rn-head">
                     <div className="ds-crumbbar">
                       <Crumbs path={path} company={company} here={here} />
+                      <SiteSwitcher path={path} />
                       <PeriodBar period={data?.period ?? null} onSave={savePeriod} />
                     </div>
                     <div className="rn-title-row">
@@ -273,7 +277,7 @@ export function WsShell({ children }: { children: ReactNode }) {
                     <PeriodContext.Provider value={{ loaded: !!data || !!error, period: data?.period ?? null }}>{children}</PeriodContext.Provider>
                   </div>
                 </HeadSlotsContext.Provider>
-              </BooksContext.Provider>
+              </BooksContext.Provider></SitePickProvider>
             </>)}
           </main>
           <nav className="ds-tabbar" aria-label="Main, on a phone">

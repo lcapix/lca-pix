@@ -22,8 +22,8 @@ describe('route coverage', () => {
   // comparisons, insights, the study import).
   // T9 (v2 sprint) brought back the 20 the ledger's screens call.
   // T5 (migrate-301) adds nine: a supplier's link (open, answer), Suppliers, Connections and the PACT exchange (five).
-  it('finds the 145 route files', () => {
-    expect(routes).toHaveLength(145);
+  it('finds the 150 route files', () => {
+    expect(routes).toHaveLength(150);
   });
 
   it('every route x method in the code has a permissions row', () => {

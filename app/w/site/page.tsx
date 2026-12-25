@@ -10,6 +10,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { Button, KeyValue } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Problem, Question, Section, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { useSitePick } from '@/components/lcapix/workspace/site-pick'
 import { SiteLedger } from '@/components/lcapix/site/site-ledger'
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
 
@@ -158,7 +159,9 @@ function Builds({ b }: { b: any }) {
 }
 
 export default function SitePage() {
-  const { data, error } = useWs<any>('/site')
+  // T4, C3: one site when the top bar picks one, else the whole company.
+  const { site: picked, sites } = useSitePick()
+  const { data, error } = useWs<any>(picked ? `/site?site=${picked.id}` : '/site')
   if (!data) return <Pad><Problem error={error} /></Pad>
   // No bills: with the year's profit and loss, the ledger leads and the bills wait below it; with neither, the empty state.
   if (data.empty && data.ledger) return (
@@ -175,7 +178,7 @@ export default function SitePage() {
   if (data.empty) return <><Question q={data.question}><span>{data.empty}</span></Question><Pad><Link className="ds-link" href="/w/records">Go to Records</Link></Pad></>
   const e = data.emissions, u = data.perUnit, st = e.status, d = data.demand
   // The header drops any part with no value (SITE-9): no "% of sales" with no sales, no empty products clause.
-  const plant = [data.plant.id, data.plant.fiscalYear.value ? String(data.plant.fiscalYear.value) : null, data.plant.products.value ? String(data.plant.products.value) : null].filter(Boolean).join(', ')
+  const plant = [sites.length > 1 && !picked ? `All ${sites.length} sites` : data.plant.id, data.plant.fiscalYear.value ? String(data.plant.fiscalYear.value) : null, data.plant.products.value ? String(data.plant.products.value) : null].filter(Boolean).join(', ')
   const leftOut = [!st.scope1.counted ? 'scope 1' : null, !st.scope2Location.counted ? 'scope 2' : null].filter(Boolean)
   const held = data.check?.findings.find((f: any) => f.verdict === 'fails' && f.withholds?.includes('energy')) ?? null
   return (
@@ -199,7 +202,7 @@ export default function SitePage() {
         <Section title="Emissions">
         {(() => {
           const how: Array<[string, any, any]> = [
-            ['Scope 1 (fuels burned on site)', <Scope key="1" kg={e.scope1Kg} status={st.scope1} trace={e.trace.scope1} />, st.scope1.counted ? [e.trace.scope1, st.scope1.note].filter(Boolean).join('. ') : st.scope1.note],
+            [data.builds?.streams?.some((x: any) => x.name === 'Refrigerant') ? 'Scope 1 (fuels burned on site, refrigerant)' : 'Scope 1 (fuels burned on site)', <Scope key="1" kg={e.scope1Kg} status={st.scope1} trace={e.trace.scope1} />, st.scope1.counted ? [e.trace.scope1, st.scope1.note].filter(Boolean).join('. ') : st.scope1.note],
             ['Scope 2, location', <Scope key="2" kg={e.scope2LocationKg} status={st.scope2Location} trace={e.trace.scope2Location} />, st.scope2Location.counted ? [e.trace.scope2Location, st.scope2Location.note].filter(Boolean).join('. ') : st.scope2Location.note],
             ['Scope 2, market', <Scope key="3" kg={e.scope2MarketKg} status={st.scope2Market} trace={e.trace.scope2Market} />, st.scope2Market.counted ? [e.trace.scope2Market, st.scope2Market.note].filter(Boolean).join('. ') : st.scope2Market.note],
             ['Scope 3', <Scope key="4" kg={e.scope3Kg} status={st.scope3} />, e.scope3],
@@ -232,17 +235,17 @@ export default function SitePage() {
           </Section>
         )}
         </>)}
-        <Section title="What we have, and what is missing">
+        {data.coverage ? <Section title="What we have, and what is missing">
         {(() => {
           const gaps = data.coverage.filter((c: any) => c.status !== 'yes')
           return <p style={{ fontSize: 13, margin: 0 }} data-testid="site-coverage-head">{data.coverage.length - gaps.length} of {data.coverage.length} in{gaps.length ? `; ${gaps.map((c: any) => `${c.what} ${c.status === 'partial' ? 'in part' : 'missing'}`).join(', ')}` : ''}.</p>
         })()}
         <Why id="site-coverage-why">
         <Table head={['Records', 'Have']} rows={data.coverage.map((c: any) => [c.what, c.status === 'yes' ? 'yes' : c.status === 'partial' ? 'in part' : 'missing'])} />{data.coverage.map((c: any) => <p key={c.what} style={{ margin: '0 0 4px' }}>{c.what}: {[c.from, c.blocks ? `missing: ${c.blocks}` : null].filter(Boolean).join('; ') || (c.status === 'yes' ? 'in' : 'missing')}</p>)}</Why>
-        </Section>
+        </Section> : null}
         {held ? null : (<>
         <Peers peers={data.peers} share={data.cost.shareOfSales} />
-        <Section title="Records against the products">
+        {data.reconciliation ? <Section title="Records against the products">
         {data.reconciliation.by === 'units made' ? (<>
           <p style={{ fontSize: 13, margin: 0 }}>
             The site&apos;s bills for {data.reconciliation.year} {data.reconciliation.tied ? 'reach the products to the cent and the gram.' : 'do not tie to the products: see why.'}
@@ -277,10 +280,10 @@ export default function SitePage() {
           ['Not allocated to any product', <Num key="n" v={data.reconciliation.notAllocated} unit="$" dp={2} />],
         ]} />
         )}
-        </Section>
+        </Section> : <p className="stat-note">The products and the ledger are the whole company's: pick All sites to see them.</p>}
         </>)}
       </div>
-      {held ? null : <div className="v2-col"><WhatIf /></div>}
+      {held || data.site ? null : <div className="v2-col"><WhatIf /></div>}
       </div>
     </>
   )

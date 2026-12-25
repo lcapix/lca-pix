@@ -65,7 +65,7 @@ export function siteFactors(ws: Workspace) {
   const grid = per(em?.scope2LocationKg, kwh, elec, SITE_FACTORS.gridLocation.value)
   const market = per(em?.scope2MarketKg, kwh, elec, SITE_FACTORS.gridResidual.value)
   const ng = em?.fuels?.find((x) => x.activity === 'naturalGas' && /^mmbtu$/i.test(x.unit))
-  const fuel = ng && D(ng.quantity).gt(0) ? D(ng.kg).div(ng.quantity) : per(em?.fuels?.length ? '0' : em?.scope1Kg, mmbtu, gas, SITE_FACTORS.naturalGas.value)
+  const fuel = ng && D(ng.quantity).gt(0) ? D(ng.kg).div(ng.quantity) : per(em?.fuels?.length ? '0' : em ? D(em.scope1Kg).minus(em.refrigerants?.kg ?? 0).toFixed() : undefined, mmbtu, gas, SITE_FACTORS.naturalGas.value)
   return {
     grid: { value: grid, label: grid ? em?.sources.scope2Location ?? SITE_FACTORS.gridLocation.source.label : why },
     market: { value: market, label: market ? em?.sources.scope2Market ?? SITE_FACTORS.gridResidual.source.label : why },
@@ -90,9 +90,13 @@ export function siteAnswer(ws: Workspace) {
   // Every fuel burned on site (SITE-1), not natural gas alone: the energy total and the scope 1 trace name each one.
   const fuels = siteFuels(ws)
   const fuelMMBtu = fuels.reduce((a, x) => a.plus(x.mmbtu), D(0))
-  const scope1Trace = fuels.length > 1
+  // T4, C1: refrigerant put back into equipment is scope 1 too, beside the fuels.
+  const gasLost = em?.refrigerants && D(em.refrigerants.kg).gt(0) ? `refrigerant put back into equipment, ${grouped(D(em.refrigerants.netKg))} kg over ${plural(em.refrigerants.services, 'service visit')} (${grouped(D(em.refrigerants.kg))} kg CO2e, IPCC AR6)` : null
+  const fuelTrace = fuels.length > 1
     ? `${fuels.map((x) => `${grouped(x.mmbtu)} MMBtu ${x.name}${x.kg ? ` (${grouped(x.kg)} kg)` : ''}`).join(', ')}: ${f.gas.label}`
     : `${grouped(mmbtu)} MMBtu natural gas (${s('E2')?.usageCell ?? 'no gas bills'}): ${f.gas.label}`
+  const onlyFuel = fuels.length === 1 && fuels[0].activity !== 'naturalGas' ? `${grouped(fuels[0].mmbtu)} MMBtu ${fuels[0].name}${fuels[0].cell ? ` (${fuels[0].cell})` : ''}: ${f.gas.label}` : fuelTrace
+  const scope1Trace = [fuels.length || !gasLost ? onlyFuel : null, gasLost].filter(Boolean).join('; ')
   const units = D(rec.plant.productionLevel.value ?? 0)
   const grid = gridVerdict(ws.site.region ?? ws.site.facilities?.[0]?.region ?? null)
   const charges = ws.site.charges ?? []
@@ -107,7 +111,7 @@ export function siteAnswer(ws: Workspace) {
       scope1Kg: scope1.toFixed(1), scope2LocationKg: scope2Location.toFixed(1), scope2MarketKg: scope2Market.toFixed(1),
       totalLocationT: scope1.plus(scope2Location).div(1000).toFixed(2),
       trace: {
-        scope1: fuels.length === 1 && fuels[0].activity !== 'naturalGas' ? `${grouped(fuels[0].mmbtu)} MMBtu ${fuels[0].name}${fuels[0].cell ? ` (${fuels[0].cell})` : ''}: ${f.gas.label}` : scope1Trace,
+        scope1: scope1Trace,
         scope2Location: `${grouped(kwh)} kWh (${s('EC')?.usageCell ?? 'no electricity bills'}): ${f.grid.label}`,
         scope2Market: `${grouped(kwh)} kWh: ${f.market.label}`,
       },
@@ -162,10 +166,11 @@ type Status = { counted: boolean; note: string | null }
  */
 function buildsOf(em: Workspace['site']['emissions'], fuels: ReturnType<typeof siteFuels>, kwh: Decimal, scope1: Decimal, scope2Location: Decimal, status: { scope1: Status; scope2Location: Status }) {
   if (!em || fuels.some((x) => x.kg == null)) return null
-  if (status.scope1.counted && !fuels.reduce((a, x) => a.plus(x.kg!), D(0)).eq(scope1)) return null
+  if (status.scope1.counted && !fuels.reduce((a, x) => a.plus(x.kg!), D(em.refrigerants?.kg ?? 0)).eq(scope1)) return null
   const rows: Array<{ name: string; kg: Decimal | null }> = []
   if (kwh.gt(0) || status.scope2Location.counted) rows.push({ name: 'Electricity', kg: status.scope2Location.counted ? scope2Location : null })
   if (status.scope1.counted) for (const x of fuels) rows.push({ name: x.name.charAt(0).toUpperCase() + x.name.slice(1), kg: x.kg })
+  if (status.scope1.counted && em.refrigerants && D(em.refrigerants.kg).gt(0)) rows.push({ name: 'Refrigerant', kg: D(em.refrigerants.kg) })
   const total = rows.reduce((a, r) => a.plus(r.kg ?? 0), D(0))
   if (!rows.length || total.lte(0)) return null
   rows.sort((a, b) => (a.kg == null ? 1 : b.kg == null ? -1 : b.kg.comparedTo(a.kg)))
@@ -184,15 +189,22 @@ function scopeStatus(ws: Workspace, kg1: Decimal, kg2Location: Decimal, kg2Marke
   const rec = ws.site.record!, em = ws.site.emissions, year = ws.site.year ?? rec.plant.fiscalYear.value
   const charges = ws.site.charges ?? []
   const left = em?.uncounted ?? []
-  const elecLeft = left.filter((u) => /electric/i.test(u.what)), fuelLeft = left.filter((u) => !/electric/i.test(u.what))
+  const elecLeft = left.filter((u) => /electric/i.test(u.what)), gasLeft = left.filter((u) => /^refrigerant /.test(u.what)), fuelLeft = left.filter((u) => !/electric/i.test(u.what) && !gasLeft.includes(u))
   const fuels = charges.length ? charges.some((c) => c.service !== 'electricity' && c.service !== 'water') : rec.streams.some((x) => x.code === 'E2')
   const power = charges.length ? charges.some((c) => c.service === 'electricity') : rec.streams.some((x) => x.code === 'EC')
   const of = (n: number, what: string) => `${plural(n, 'bill line')} ${what}`
-  const scope1: Status = !fuels
+  const gas = D(em?.refrigerants?.kg ?? 0)
+  const fuelOnly: Status = !fuels
     ? { counted: false, note: `not counted: no fuel bills for ${year} in the records (natural gas, propane, oil)` }
-    : kg1.lte(0) && fuelLeft.length
+    : kg1.minus(gas).lte(0) && fuelLeft.length
       ? { counted: false, note: `not counted (${of(fuelLeft.length, 'with no factor')}): ${fuelLeft.map((u) => `${u.what}, ${u.reason}`).join('; ')}` }
       : { counted: true, note: fuelLeft.length ? `${of(fuelLeft.length, 'not counted')}: ${fuelLeft.map((u) => `${u.what}, ${u.reason}`).join('; ')}` : null }
+  // T4, C1: refrigerant counts scope 1 even with no fuel bill, and the missing bills are still said.
+  const gasNote = gasLeft.length ? `${plural(gasLeft.length, 'refrigerant service')} not counted: ${gasLeft.map((u) => `${u.what}, ${u.reason}`).join('; ')}` : null
+  const scope1: Status = {
+    counted: fuelOnly.counted || gas.gt(0),
+    note: [gas.gt(0) && !fuelOnly.counted ? `refrigerant only; fuels ${fuelOnly.note}` : fuelOnly.note, gasNote].filter(Boolean).join('; ') || null,
+  }
   const two = (kg: Decimal): Status => !power
     ? { counted: false, note: `not counted: no electricity bills for ${year} in the records` }
     : kg.lte(0) && elecLeft.length
@@ -201,7 +213,9 @@ function scopeStatus(ws: Workspace, kg1: Decimal, kg2Location: Decimal, kg2Marke
   const recs = ws.site.records
   const s3 = D(em?.scope3Kg ?? 0)
   const scope3: Status = s3.gt(0)
-    ? { counted: true, note: 'purchased goods received with their carbon or by spend, and waste bills; travel and other categories not counted' }
+    ? { counted: true, note: em?.scope3Rows?.length
+        ? `purchased goods and waste bills as the records hold them, and ${em.scope3Rows.map((c) => ({ 4: 'freight in', 6: 'business travel', 7: 'commuting', 9: 'freight out' } as Record<number, string>)[c]).join(', ')} by distance; Reports lists all 15 categories`
+        : 'purchased goods received with their carbon or by spend, and waste bills; travel and other categories not counted' }
     : { counted: false, note: recs && recs.purchases > 0
         ? `not counted: ${plural(recs.purchases, 'purchase bill')} of ${year} in the records, none with a carbon factor yet`
         : `not counted: no purchase, waste or travel records for ${year}` }
@@ -223,7 +237,7 @@ function coverage(ws: Workspace, rec: ItacRecord, em: Workspace['site']['emissio
   // The days of the year the bills' service periods cover, meter by meter: the check service's count (CHK-1), the same
   // Readiness and the ledger checks give.
   for (const d of check.days) {
-    const what = `${d.service[0].toUpperCase()}${d.service.slice(1)} bills, day by day`
+    const what = `${d.service[0].toUpperCase()}${d.service.slice(1)} bills${d.site ? ` at ${d.site}` : ''}, day by day`
     if (d.covered === d.of && !d.undated) out.push({ what, status: 'yes', from: `service periods cover every day of ${year}` })
     else if (d.covered > 0) out.push({ what, status: 'partial', from: `service periods cover ${d.covered} of ${d.of} days of ${year}`, blocks: `${d.gaps.length ? `none for ${d.gaps.slice(0, 3).join(', ')}${d.gaps.length > 3 ? ` and ${d.gaps.length - 3} more gaps` : ''}` : ''}${d.undated ? `${d.gaps.length ? '; ' : ''}${plural(d.undated, 'bill')} with no service period` : ''}: those days are missing from the month-by-month view` })
     else out.push({ what, status: 'missing', blocks: `${d.undated ? `${plural(d.undated, 'bill')} with no service period: ` : ''}no month-by-month view or forecast backtest` })

@@ -57,7 +57,7 @@ export interface PackCheck { verdict: 'passes' | 'warns' | 'fails'; said: string
 const lineOf = (r: TraceRow): PackLine => ({
   what: activityWords(r.activity), quantity: r.quantity, unit: r.unit,
   kgPerUnit: r.kgPerUnit, t: T(r.exactKg), gas: 'CO2e', source: r.source,
-  from: `${plural(r.bills, 'bill')}: ${r.rows}`,
+  from: r.activity.startsWith('refrigerant ') ? `${plural(r.lines, 'service visit')}: ${r.rows}` : `${plural(r.bills, 'bill')}: ${r.rows}`,
 })
 
 /** Plan's accepted cuts: those a person approved, started or finished. */
@@ -100,7 +100,7 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
     return { id, label, counted: status.counted, t: status.counted ? T(kg) : null, kg: status.counted ? kg : null, gas: 'CO2e' as Gas, note: status.note, lines }
   }
   const s = em.status
-  const scope1 = figure('scope1', 'Scope 1: fuels burned on site', s.scope1, em.scope1Kg, of(1))
+  const scope1 = figure('scope1', trace.rows.some((r) => r.activity.startsWith('refrigerant ')) ? 'Scope 1: fuels burned on site and refrigerant lost' : 'Scope 1: fuels burned on site', s.scope1, em.scope1Kg, of(1))
   const scope2Location = figure('scope2Location', "Scope 2, location-based: electricity at the grid's average", s.scope2Location, em.scope2LocationKg, of(2))
   // Market-based: the inventory's own parts (certificates and contracts, then the residual mix or its flagged stand-in).
   // With no certificates and no supplier rate, the Scope 2 Guidance's hierarchy falls back to the residual mix, which
@@ -143,11 +143,11 @@ export function packAnswer(ws: Workspace, trace: YearTrace | null) {
   const open = planOptions(ws).filter((o) => o.status === 'candidate')
 
   // Scope 3 by category (TR-9).
-  const energy = trace.rows.filter((r) => r.scope === 1 || r.scope === 2).map((r) => ({ what: activityWords(r.activity).toLowerCase(), quantity: r.quantity, unit: r.unit }))
+  const energy = trace.rows.filter((r) => (r.scope === 1 || r.scope === 2) && !r.activity.startsWith('refrigerant ')).map((r) => ({ what: activityWords(r.activity).toLowerCase(), quantity: r.quantity, unit: r.unit }))
   const scope3: Scope3Row[] = scope3Rows({
     period: String(year),
     category1: { kg: trace.scope3.category1Kg, fromItemsKg: trace.scope3.fromItemsKg, spendKg: trace.scope3.spendKg, receivedKg: trace.scope3.receivedKg },
-    category5Kg: trace.scope3.category5Kg,
+    category5Kg: trace.scope3.category5Kg, activity: trace.scope3.activity,
     purchaseBills: trace.purchases.bills, wasteManifests: ws.site.records?.wasteManifests ?? 0,
     energy, uncounted: trace.uncounted,
     products: {

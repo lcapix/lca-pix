@@ -5,13 +5,14 @@
  * header words checked against the column's values. A model may later propose
  * only where these rules are unsure, and only typed choices (stage C2).
  */
+import { activityLogOf, activityRoles } from './activity'
 import type { ColumnProfile, Table } from './table'
 
 export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time' | 'production_log'
   | 'spend_by_account' | 'payroll_summary' | 'asset_list' | 'purchases'
   | 'energy_assessment' | 'utility_bill' | 'invoice' | 'credit_note' | 'bank_statement' | 'waste_manifest'
-  | 'epd' | 'supplier_pcf' | 'sds' | 'spec_sheet' | 'workbook' | 'recommendations' | 'unknown'
+  | 'epd' | 'supplier_pcf' | 'sds' | 'spec_sheet' | 'workbook' | 'recommendations' | 'activity_log' | 'unknown'
 
 export interface Proposal<T> {
   value: T
@@ -278,6 +279,12 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
       sure: true,
     }
   }
+  // T4, C1: a refrigerant, freight or travel log: a day on every row, and the gas put in, the load and distance, or the trip.
+  const activity = activityLogOf(Object.values(activityRoles(t.headers)).map((r) => r.value))
+  if (activity) {
+    const said = { refrigerant: 'it has the columns of a refrigerant log: the day, the gas and how much was put in', freight: 'it has the columns of a freight log: the day, the weight and the distance', travel: 'it has the columns of a travel log: the day, the distance and how' }[activity]
+    return { value: 'activity_log', reason: `${said}, on every row`, sure: false }
+  }
   // A production log: what was made, how much, and a year or dates; no cost on the row (that is a bill or an order).
   const made = new Set(Object.values(productionRoles(t.headers)).map((r) => r.value))
   const billish = Object.values(billLogRoles(t.headers)).some((r) => ['amount', 'energy_amount'].includes(r.value))
@@ -350,6 +357,7 @@ export function proposeRoles(t: Table, profiles: ColumnProfile[], kind: Kind): R
   if (kind === 'utility_bill') return billLogRoles(t.headers)
   if (kind === 'production_log') return productionRoles(t.headers)
   if (kind === 'recommendations') return recommendationRoles(t.headers)
+  if (kind === 'activity_log') return activityRoles(t.headers)
   if (kind === 'spend_by_account') return isOdooJournal(t) ? Object.fromEntries(Object.entries(spendRoles(t.headers)).map(([h, p]) => [h, { ...p, reason: `Odoo export field "${h}"`, sure: true }])) : spendRoles(t.headers)
   if (kind === 'payroll_summary') return payrollRoles(t.headers)
   if (kind === 'asset_list') return assetRoles(t.headers)

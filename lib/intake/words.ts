@@ -67,6 +67,11 @@ const KIND_WORDS: Record<string, Record<string, string>> = {
   invoice: { number: 'the invoice number', quantity: 'how much was billed' },
   credit_note: { number: 'the credit note number', quantity: 'how much was credited' },
   waste_manifest: { quantity: 'how much waste was shipped', unit: 'the unit it was shipped in' },
+  activity_log: {
+    gas: 'the refrigerant', equipment: 'the equipment', added: 'how much was put in', recovered: 'how much was taken out', unit: 'the unit', invoice: 'the invoice number',
+    mode: 'how it moved', distance: 'the distance', distance_unit: "the distance's unit", weight: 'the weight', weight_unit: "the weight's unit", times: 'how many times',
+    direction: 'in or out', day: 'the day', quantity: 'the amount', distanceUnit: "the distance's unit", what: 'what it was', lacks: 'why it is not counted',
+  },
   production_log: {
     quantity: 'how much was made', unit: 'the unit it was counted in', start: 'when it was made (or the first day)', end: 'the last day',
     hours: 'the production hours', place: 'where it was made',

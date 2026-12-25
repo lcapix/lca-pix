@@ -54,7 +54,17 @@ export async function ghgInventory(conn: Conn, orgId: number, q: { from: string;
     }
   }
   const inv = await facilityInventory(conn, orgId, { from: q.from, to: q.to })
-  const sources = [...new Set(postings.map((p) => String(p.source)))].sort()
+  // T4, C1: refrigerant topped up is scope 1 beside the fuels, each gas family in its own column.
+  const gas = inv.scope_1.refrigerants
+  const burned = scope(1)
+  const gasT = (f: 'HFCs' | 'PFCs' | 'SF6' | 'NF3') => (gas.by_gas[f] ? t(money(gas.by_gas[f])!) : null)
+  const withGas = !gas.services ? burned : {
+    ...burned,
+    t_co2e: t(postings.filter((p) => Number(p.scope) === 1).reduce((s, p) => s.plus(money(String(p.kg_co2e))!), zero()).plus(money(gas.exact_kg)!)),
+    by_gas_t: { ...burned.by_gas_t, ...(gas.by_gas.CO2 ? { CO2: t(postings.filter((p) => Number(p.scope) === 1 && p.co2_kg !== null).reduce((s, p) => s.plus(money(String(p.quantity))!.times(money(String(p.co2_kg))!)), zero()).plus(money(gas.by_gas.CO2)!)) } : {}), HFCs: gasT('HFCs') as any, PFCs: gasT('PFCs') as any, SF6: gasT('SF6') as any, NF3: gasT('NF3') as any },
+    by_activity: [...burned.by_activity, { activity: 'refrigerants', t_co2e: t(money(gas.exact_kg)!) }],
+  }
+  const sources = [...new Set([...postings.map((p) => String(p.source)), ...(gas.services ? gas.sources.map((s) => s.name) : []), ...inv.scope_3.activity.map((a) => a.source.name)])].sort()
   let marketCo2 = zero()
   let marketUnsplit = zero()
   for (const f of inv.scope_2_market_based.by_facility) {
@@ -86,6 +96,7 @@ export async function ghgInventory(conn: Conn, orgId: number, q: { from: string;
       spendKg: String(inv.scope_3.category_1_purchased_goods.spend_based), receivedKg: String(inv.scope_3.category_1_purchased_goods.received),
     },
     category5Kg: String(inv.scope_3.category_5_waste.kg_co2e),
+    activity: inv.scope_3.activity.map((a) => ({ category: a.category, kg: a.exact_kg, rows: a.rows, source: a.source.name })),
     purchaseBills: Number(counts?.purchases ?? 0), wasteManifests: Number(counts?.waste ?? 0),
     energy: [...energyBy].map(([k, e]) => ({ what: activityWords(k.split('|')[0]).toLowerCase(), quantity: toDb(e.quantity, 6)!, unit: e.unit })),
     uncounted: inv.uncounted.map((u) => ({ what: u.what, reason: u.reason })),
@@ -96,7 +107,9 @@ export async function ghgInventory(conn: Conn, orgId: number, q: { from: string;
     consolidation_approach: q.consolidation,
     facilities: facilities.map((f) => ({ facility_id: Number(f.facility_id), name: String(f.facility_name), naics: f.naics_code ?? null, grid_region: f.region_code ?? null })),
     reporting_period: { from: q.from, to: q.to },
-    scope_1: scope(1),
+    scope_1: withGas,
+    // HCFCs such as R-22, reported apart from the scopes.
+    outside_the_scopes: { hcfc_t_co2e: money(inv.outside_the_scopes.hcfc_kg_co2e)!.isZero() ? null : t(money(inv.outside_the_scopes.hcfc_kg_co2e)!) },
     scope_2: {
       location_based: scope(2),
       market_based: {
