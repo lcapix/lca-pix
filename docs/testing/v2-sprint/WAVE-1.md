@@ -98,6 +98,8 @@ What it found:
 
 ## Screens at three sizes
 
+**Corrected in wave 2:** the phone pictures here show only the first view. No screen scrolled past it on a phone. See [WAVE-2.md](WAVE-2.md).
+
 35 screens at 1440x900, 1024x768 and 390x844, on 9ef1e09 and on 484c58b0. Before, the new screens'
 addresses are missing or lead to the screen above them. After: all 105 open, none scrolls sideways. On a phone the new Scenarios tab had pushed a product's History tab out of
 reach; the row now scrolls. Library's one yes for many items ran off a phone's screen; it now wraps.
