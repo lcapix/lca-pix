@@ -49,3 +49,85 @@ One miss of any of these is a failure. **If the file turns out to hold no amount
 said here, it counts as neither a pass nor a failure, and what the app said about the file is written down.
 
 The hand answers are worked from the file after this is committed and before the drop, and stand below.
+
+## Its hand answers, written after the rule was committed at `c3ad7032` and before the drop
+
+sha256 `43fe547437d8eba3786a88f9f0b42f1ef2b4a8cf0615cbd66be210f014418c75`. The size and the git blob are the ones above. Worked by
+`scripts/reports/closed3.py` from the file alone.
+
+**One table, seven products.** Each model has a column of its own, headed with its name. Each row is a part, and its cell says how much of it
+that model has. The first is `thelio`. By the rule, its reports are the ones read.
+
+94 rows: 1 of headings, 1 of dashes under them, 92 with a part.
+
+| Model | A count | A length | Words, no amount | 0 | Blank |
+|---|---|---|---|---|---|
+| **thelio** | **35** | **2** | **5** | 49 | 1 |
+| thelio-mira | 37 | 0 | 5 | 46 | 4 |
+| thelio-major | 40 | 2 | 5 | 43 | 2 |
+| thelio-mega | 32 | 0 | 5 | 51 | 4 |
+| thelio-massive | 24 | 0 | 7 | 58 | 3 |
+| thelio-spark | 10 | 0 | 4 | 51 | 27 |
+| thelio-astra | 8 | 0 | 4 | 53 | 27 |
+
+**thelio has 42 lines**: 35 with a count, 125 pieces in all, 2 with a length and 5 with no amount in the file. Not lines of it: the row of
+dashes, the 49 rows with 0, and row 27, which is blank for every model.
+
+The first 12 lines get the made-up weights. Names are shortened here to leave out other companies' names.
+
+| Line | Part | Amount in the file | Weight, made up | Carbon |
+|---|---|---|---|---|
+| 1 | Aluminum sheet metal | "Sq ft qty from STEP files" | 10 g for one, no amount | not counted |
+| 2 | Custom aluminum extrusions | 325.4 mm | 20 g for one, not for a mm | not counted |
+| 3 | Walnut veneer | "Sq ft qty from STEP files" | 30 g for one, no amount | not counted |
+| 4 | Maple veneer | "Sq ft qty from STEP files" | 40 g for one, no amount | not counted |
+| 5 | 1/4" tape | 325.4 mm | 50 g for one, not for a mm | not counted |
+| 6 | 1/2" tape | "TBD" | 60 g for one, no amount | not counted |
+| 7 | Sterling black powder | "lbs. TBD" | 70 g for one, no amount | not counted |
+| 8 | M4 x 10MM standoff | 10 | 0.80 kg | 1.2409190 kg CO2e |
+| 9 | M4 x 25MM screw | 4 | 0.36 kg | 1.6727848 |
+| 10 | M4 x.7 x 5 mm screw | 14 | 1.40 kg | 2.1716082 |
+| 11 | M3 x 10mm thumb screw | 10 | 1.10 kg | 5.1112869 |
+| 12 | M3 HD screws | 16 | 1.92 kg | 2.9782055 |
+| 13 to 42 | the other 30 lines | 81 pieces, a count on every line | none | not counted |
+
+| | By hand |
+|---|---|
+| Materials and parts (A1) | 13.174804 kg CO2e |
+| Bringing them in (A2): line 1, 500 km | not known: the file gives line 1 no amount, so the truck carries no known weight |
+| Making it (A3): 1.5 kWh on the SRVC grid | 0.403506 |
+| **Together** | **13.578311 kg CO2e, shown as 13.578** |
+| Inputs | 44: 6 counted (5 parts and the power), 38 not (37 parts and the truck) |
+| Resting on simulated weights | 13.175 of 13.578 kg, 97.0% |
+| Cost | not known: the file has no price |
+| Share not counted | not known |
+
+**What each count in a sentence should come to:**
+
+| Where | Right |
+|---|---|
+| With their carbon: parts | 3 named and 2 more |
+| With no carbon counted yet: parts | 3 named and 34 more. The truck is a kind of its own, with no "more" |
+| What is left out and why (ISO report) | 38 inputs, 5 named and 33 more |
+| Not counted (EPD draft) | 38 inputs, 4 named and 34 more |
+| By stage | A1: 5 counted, 37 not. A2: 0 counted, 1 not. A3: 1 counted |
+| Weights said to be simulated | 12 |
+| Parts with no weight on record | 30. Seven more have a weight for one and no amount to use it on |
+
+**What makes this file harder than its listing said, and what is right for each.** Decided before the drop.
+
+| The hard thing | What is right |
+|---|---|
+| No column is headed "quantity". Seven are, in effect, each with a model's name | Ask which column says how many go into one, or offer the seven products. Never add the models up, never count one of each part, never pick a column without saying so |
+| Three more columns, `b`, `r` and `a`, hold numbers that are revisions (1, 4.1, "2-5", "all") | Never read as amounts |
+| Five of its lines say the model has the part, and not how much | An input with no amount, not counted, with that as the reason; or a question. Never 0, never 1, and never dropped. Naming it on the check screen and then leaving it out is still a miss, as the line is not in the report |
+| Two lines are a length, "325.4mm L" | An input of 325.4 mm. Not 325.4 pieces and not 1 piece |
+| 49 rows have 0 | Not inputs. A report that lists them would count parts this model does not have |
+| Row 27 is a part with no amount for any model | Not a line of thelio. An input with no amount or a question is not a miss, and every count is then one higher. An amount for it is a miss |
+| The second row is all dashes | Not an input |
+| Ten main boards, and two of the three power supply lines, are choices by revision: one computer has one of each. The file still gives each of them 1 | They are lines with the file's own amount, so they are expected as inputs. A person would keep one. It is not a miss, as no weight rests on them |
+
+**What will be answered if the app asks and proposes nothing**, from the file itself: it is a parts list; `thelio` says how many go into one;
+`Description` names the part. No other column is changed from what the app proposes. The product is named Thelio.
+
+**If the app makes no product from this file, that is a failure and not a void test**: the file does hold parts and amounts.
