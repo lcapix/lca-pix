@@ -30,6 +30,7 @@ def q(sql):
 GWP_CH4, GWP_N2O = D('27.0'), D('273')
 TO_KG = {'kg': D(1), 'g': D('0.001'), 't': D(1000), 'lb': D('0.45359237')}
 ENERGY = {'kWh': D('3.6'), 'MJ': D(1), 'MMBtu': D('1055.05585262')}
+HOURS = {'h': D(1), 'hr': D(1), 'hour': D(1), 'min': D(1) / 60, 'minute': D(1) / 60, 's': D(1) / 3600}
 PIECE = {'piece', 'pieces', 'each', 'ea', 'unit', 'units', 'item(s)'}
 RULES = ['supplier', 'industry', 'global', 'proxy']
 
@@ -78,6 +79,8 @@ def in_unit(item, n, unit, want):
         return None if m is None else m / TO_KG[want]
     if want in ENERGY and unit in ENERGY:
         return n * ENERGY[unit] / ENERGY[want]
+    if want in HOURS and unit in HOURS:
+        return n * HOURS[unit] / HOURS[want]
     if want.lower() in PIECE:
         return pieces(item, n, unit)
     return None
@@ -167,8 +170,12 @@ grouped = {}
 for l in counted:
     grouped[l['item']] = grouped.get(l['item'], D(0)) + l['kg']
 
-left = [l for l in lines if l['kg'] is None]
-parts = [l for l in lines if l['module'] == 'A1']
+# A person's time and a fee carry no carbon of their own (the time of a step that burns or draws something has its own energy
+# line), so they are in the cost and are not an input whose carbon is missing.
+for l in lines:
+    l['none'] = l['category'] in ('labour', 'charge')
+left = [l for l in lines if l['kg'] is None and not l['none']]
+parts = [l for l in lines if l['module'] == 'A1' and not l['none']]
 cost = sum((l['cost'] for l in lines if l['cost'] is not None), D(0))
 share = None
 if left and all(l['mass'] is not None for l in parts) and all(l['module'] == 'A1' for l in left):
@@ -184,8 +191,8 @@ def steps(item):
 
 
 json.dump({
-    'product': key, 'inputs': len(lines), 'counted': len(counted), 'notCounted': [{'label': l['label'], 'why': l['why'], 'mass': l['mass']} for l in lines if l['kg'] is None],
-    'kg': total, 'mass': sum((l['mass'] for l in lines if l['mass'] is not None), D(0)), 'noWeight': sum(1 for l in lines if l['mass'] is None and l['module'] == 'A1'),
+    'product': key, 'inputs': sum(1 for l in lines if not l['none']), 'counted': len(counted), 'notCounted': [{'label': l['label'], 'why': l['why'], 'mass': l['mass']} for l in left],
+    'kg': total, 'mass': sum((l['mass'] for l in lines if l['mass'] is not None), D(0)), 'noWeight': sum(1 for l in lines if l in parts and l['mass'] is None),
     'massNotCounted': sum((l['mass'] for l in lines if l['kg'] is None and l['mass'] is not None), D(0)),
     'byCategory': {c: sum((l['kg'] for l in counted if l['category'] == c), D(0)) for c in sorted({l['category'] for l in counted})},
     # The share not counted: by weight when every part has one, else by cost when every input not counted has a price.
