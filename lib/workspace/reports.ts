@@ -604,7 +604,7 @@ const HOLDS = [
  * no energy at its operations never claims energy.
  */
 export function recipeHolds(model: ReturnType<typeof latestModel>, res: ProductResult) {
-  const kinds = new Map<string, { counted: Set<string>; uncounted: Set<string>; electricity: Set<string> }>()
+  const kinds = new Map<string, { counted: Map<string, string>; uncounted: string[]; electricity: Set<string> }>()
   const walk = (r: ProductResult) => {
     for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
       // What a by-product carries away is the sharing of the step, not something the recipe holds.
@@ -615,12 +615,12 @@ export function recipeHolds(model: ReturnType<typeof latestModel>, res: ProductR
       const category = item?.category ?? (i.kind === 'driver' ? 'charge' : 'part')
       // Stage 4: a product made at the site carries its share of the site's bills as one input (scope 1 and 2 by units made).
       const kind = i.kind === 'rate' ? 'rates' : i.itemId === SITE_SHARE_ITEM ? 'site' : unitFamily(i.unit) === 'transport' ? 'transport' : HOLDS.find((h) => (h.of as readonly string[]).includes(category))?.id ?? 'materials'
-      const k = kinds.get(kind) ?? { counted: new Set<string>(), uncounted: new Set<string>(), electricity: new Set<string>() }
+      const k = kinds.get(kind) ?? { counted: new Map<string, string>(), uncounted: [] as string[], electricity: new Set<string>() }
       const name = item?.name ?? i.label
       // Counted inputs by their item (one name for the electricity of every operation); uncounted ones by their own label,
       // as the interpretation lists them (the bracket's tab is steel, like its counted sheet).
-      if (i.kg != null && !r.unallocated.includes(i)) k.counted.add(name)
-      else k.uncounted.add(i.label)
+      if (i.kg != null && !r.unallocated.includes(i)) k.counted.set(i.itemId, name)
+      else k.uncounted.push(i.label)
       if (kind === 'energy' && i.factor && (normalizeUnit(i.unit) === 'kWh' || /electric/i.test(name))) k.electricity.add(i.factor.source.label)
       kinds.set(kind, k)
     }
@@ -628,7 +628,7 @@ export function recipeHolds(model: ReturnType<typeof latestModel>, res: ProductR
   walk(res)
   return HOLDS.map((h) => {
     const k = kinds.get(h.id)
-    const counted = [...(k?.counted ?? [])]
+    const counted = [...(k?.counted.values() ?? [])]
     return { id: h.id, words: h.words, counted, uncounted: [...(k?.uncounted ?? [])], electricity: [...(k?.electricity ?? [])] }
   })
 }
@@ -668,7 +668,13 @@ export function siteEnergyPerUnit(ws: Workspace, name: string): { kg: string; st
   }
   return { kg: steps.plus(share).toFixed(), steps: steps.toFixed(), share: share.toFixed(), simulated }
 }
-const some = (names: string[]) => `${names.slice(0, 3).join('; ')}${names.length > 3 ? `; and ${names.length - 3} more` : ''}`
+/** Three of the names, and how many inputs are left: two inputs that share a name are two, never one. */
+const some = (names: string[]) => {
+  const times = new Map<string, number>()
+  for (const n of names) times.set(n, (times.get(n) ?? 0) + 1)
+  const first = [...times].slice(0, 3), left = names.length - first.reduce((a, [, n]) => a + n, 0)
+  return `${first.map(([name, n]) => (n > 1 ? `${name}, ${n} inputs` : name)).join('; ')}${left ? `; and ${left} more` : ''}`
+}
 
 /** R4: the kinds the saved recipe does not hold (consumables, packaging, energy when no step and no bills give it). */
 export function notInRecipe(model: ReturnType<typeof latestModel>, res: ProductResult): string[] {
@@ -707,7 +713,7 @@ export function boundaryWords(name: string, model: ReturnType<typeof latestModel
     `Cradle to gate, and partial: from making the inputs to one ${isPiece(res.unit) ? '' : `${res.unit} of `}${name} leaving the plant, counting only what the saved recipe holds.`,
     withCarbon.length ? `In the recipe, with their carbon: ${withCarbon.map((h) => `${h.words} (${some(h.counted)})`).join(', ')}.` : 'Nothing in the recipe carries carbon yet.',
     uncountedKinds.length ? `In the recipe, with no carbon counted yet (see the cut-off): ${uncountedKinds.map((h) => `${h.words} (${some(h.uncounted)})`).join(', ')}.` : null,
-    costOnly.length ? `In the recipe for their cost only, as they carry no carbon of their own: ${costOnly.map((h) => `${h.words} (${some(names(h))})`).join(', ')}.` : null,
+    costOnly.length ? `In the recipe for their cost only, as they carry no carbon of their own: ${costOnly.map((h) => `${h.words} (${some([...new Set(names(h))])})`).join(', ')}.` : null,
     absent.length ? `Not in the recipe, so not in this figure: ${absent.map((h) => h.words).join(', ')}${energyAbsent ? " (no operation records the electricity or fuel it uses, so the plant's energy bills are not in this figure)" : ''}.` : null,
     // R4: with no share of the site's bills, the plant's own energy (what no step records) is not in the figure.
     siteBillsOutside(model, res) ? `Not in this figure: ${SITE_BILLS_OUTSIDE}.` : null,

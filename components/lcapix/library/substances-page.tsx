@@ -135,6 +135,9 @@ export function SubstancesPage({ embedded = false }: { embedded?: boolean } = {}
           style={{
             padding: '32px 32px 80px',
             maxWidth: 1280,
+            // A box in the page's column is as wide as its widest child unless told not to be.
+            width: '100%',
+            boxSizing: 'border-box',
             margin: '0 auto',
           }}
         >
@@ -363,7 +366,8 @@ export function SubstancesPage({ embedded = false }: { embedded?: boolean } = {}
               style={{
                 border: '1px solid var(--border-subtle)',
                 borderRadius: 10,
-                overflow: 'hidden',
+                // On a phone the table is wider than the screen: it scrolls sideways inside its own frame.
+                overflowX: 'auto',
                 background: 'var(--surface-card, #fff)',
               }}
             >

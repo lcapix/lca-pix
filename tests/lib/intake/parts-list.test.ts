@@ -251,6 +251,12 @@ describe('amounts written with their unit in the cell', () => {
     const { kind, roles } = see(LIST)
     expect([kind.value, kind.reason, roles.Quantity, roles.Designator]).toEqual(['bom', '"Quantity" says how many and "Component" says which part', 'quantity', 'reference_designators'])
   })
+  it('"[NoValue]" is a drawing program saying nothing: that line takes its description, the others keep their names', async () => {
+    const board = table('Quantity,Designator,Description,Comment,LibRef', '2,"C1, C2",CAP CER 2.2UF 16V,2.2uF,GRM188R61C', '2,"Q1, Q2",MOSFET N-CH 30V,"[NoValue], FILL_FOOTPRINT, [NoValue], FILL_FOOTPRINT",NVMFS4C06', '1,J1,Header 2x3,3.3V,1868076')
+    expect(see(board).roles.Comment).toBe('name')
+    const m = partsListModel(await read(board), { pack: 'pieces' }, { id: 'p', name: 'P' })
+    expect(Object.values(m.recipes)[0].operations.concat({ inputs: Object.values(m.recipes)[0].unallocated } as any).flatMap((o) => o.inputs).map((i) => i.label)).toEqual(['2.2uF', 'MOSFET N-CH 30V', '3.3V'])
+  })
   it('notes about a part are never what the part is called, when another column names it', async () => {
     expect(see(LIST).roles.Notes).toBeUndefined()
     expect(Object.values(partsListModel(await read(LIST), { pack: 'pieces' }, { id: 'p', name: 'P' }).items).filter((i) => i.category === 'part').map((i) => i.name)).toEqual(['Sleeve', 'Clamp', 'Cement', 'Plug', 'Glue', 'Label'])

@@ -33,6 +33,8 @@ const MARKS = /^[A-Z]{1,4}\d{1,4}([,; -]+[A-Z]{1,4}\d{1,4})*[,; ]*$/
 
 /** What a cell says, or '' when it says nothing: it is blank, holds only marks ("-", "~"), or a word for "not filled in". */
 export function told(v: unknown): string {
+  // A drawing program prints "[NoValue]" where a part has no value, often over and over and with words to itself: no name.
+  if (/^\[no ?(value|param(eter)?( found)?)\]/i.test(String(v ?? '').trim())) return ''
   const s = String(v ?? '').trim()
   return /[\p{L}\p{N}]/u.test(s) && !/^(n\/?a|none|nil|null|nan|undefined|tbd|tba|tbc|unknown|unspecified|generic|various|any)\.?$/i.test(s) ? s : ''
 }

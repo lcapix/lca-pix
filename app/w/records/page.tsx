@@ -43,7 +43,7 @@ const keyWords = (k: string, kind?: string | null): string => {
   return VALUE_WORDS[k] ?? roleWords(k, kind)
 }
 /** Keys whose values name something (codes, numbers, years, dates, references): shown as the file prints them. */
-const NAMES = /(^|_)(code|number|year|date|id|ref|arc|sku|meter|account|invoice|zip|phone|order|period|start|end)s?($|_)/i
+const NAMES = /(^|_)(code|name|description|designator|number|year|date|id|ref|arc|sku|meter|account|invoice|zip|phone|order|period|start|end)s?($|_)/i
 /** A value as the screen shows it: a quantity grouped with commas (LANG-4), a name as printed, yes or no for a flag. */
 const shown = (k: string, v: unknown): string => {
   if (typeof v === 'boolean') return v ? 'yes' : 'no'
@@ -577,6 +577,8 @@ function ReadingTable({ r }: { r: any }) {
   const keys = [...new Set(lines.flatMap((l) => Object.keys(l.fields)))]
   const varies = lines.length > 1 ? keys.filter((k) => new Set(lines.map((l) => String(l.fields[k] ?? ''))).size > 1) : keys
   const cols = varies.slice(0, 6)
+  // A column with words in it anywhere holds names, so a name that is all digits (1868076) is shown as printed, without commas.
+  const worded = new Set(cols.filter((k) => lines.some((l) => /\p{L}/u.test(String(l.fields[k] ?? '')))))
   if (keys.includes('amount') && !cols.includes('amount')) cols.splice(Math.min(cols.length, 5), 1, 'amount')
   return (
     <>
@@ -587,7 +589,7 @@ function ReadingTable({ r }: { r: any }) {
       {(r.read.notes ?? []).length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-notes">Notes: {r.read.notes.join('; ')}</p>}
       {r.read.ledger && lines.length > 0 && <LedgerAccounts lines={lines} />}
       {!r.read.ledger && lines.length > 0 && (
-        <Table head={['Line', ...cols.map((k) => roleWords(k, kind))]} rows={lines.slice(0, 50).map((l: any) => [l.ref, ...cols.map((k) => shown(k, l.fields[k] ?? ''))])} />
+        <Table head={['Line', ...cols.map((k) => roleWords(k, kind))]} rows={lines.slice(0, 50).map((l: any) => [l.ref, ...cols.map((k) => (worded.has(k) ? String(l.fields[k] ?? '') : shown(k, l.fields[k] ?? '')))])} />
       )}
       {!r.read.ledger && lines.length > 50 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{lines.length - 50} more lines.</p>}
     </>
