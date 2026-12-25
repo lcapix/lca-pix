@@ -1,0 +1,5 @@
+Service Date,Equipment,Refrigerant Type,Refrigerant Added (lb),Refrigerant Recovered (lb),Invoice #,Notes
+03/14/2024,Rooftop unit 2,R-410A,10,,88121,made-up data for a test
+07/22/2024,Chiller 1,R-134a,6,2,88390,made-up data for a test
+08/30/2024,Freezer 3,,4,,88412,made-up data for a test
+Total,,,20,,,made-up data for a test

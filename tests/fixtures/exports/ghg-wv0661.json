@@ -33,6 +33,9 @@
       }
     ]
   },
+  "outside_the_scopes": {
+    "hcfc_t_co2e": null
+  },
   "scope_2": {
     "location_based": {
       "t_co2e": "193.969293",
@@ -117,7 +120,7 @@
         "name": "Upstream transportation and distribution",
         "counted": false,
         "t_co2e": null,
-        "said": "not counted: needs freight bills for what the plant buys (weight and distance), which LCAPIX does not read yet"
+        "said": "not counted: no freight for what the plant buys (weight and distance) for 2024 in the records. Add them on Site, Carbon, or drop a file of them on Records"
       },
       {
         "category": 5,
@@ -131,14 +134,14 @@
         "name": "Business travel",
         "counted": false,
         "t_co2e": null,
-        "said": "not counted: needs travel records (flights, hotels, mileage), which LCAPIX does not read yet"
+        "said": "not counted: no business trips (how, and how far) for 2024 in the records. Add them on Site, Carbon, or drop a file of them on Records"
       },
       {
         "category": 7,
         "name": "Employee commuting",
         "counted": false,
         "t_co2e": null,
-        "said": "not counted: needs how employees travel to work (a commuting survey), which LCAPIX does not read yet"
+        "said": "not counted: no commuting (how people travel to work, and how far) for 2024 in the records. Add them on Site, Carbon, or drop a file of them on Records"
       },
       {
         "category": 8,
@@ -152,7 +155,7 @@
         "name": "Downstream transportation and distribution",
         "counted": false,
         "t_co2e": null,
-        "said": "not counted: needs shipments to customers (weight and distance), which LCAPIX does not read yet"
+        "said": "not counted: no shipments to customers (weight and distance) for 2024 in the records. Add them on Site, Carbon, or drop a file of them on Records"
       },
       {
         "category": 10,

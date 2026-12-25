@@ -8,6 +8,8 @@
 
 import * as XLSX from 'xlsx'
 import { money, toDb, type Money } from '@/lib/exact-money'
+import { ledgerRoles, readLedger, type LedgerCheck } from '@/lib/intake/ledger'
+import { toTable } from '@/lib/intake/table'
 import { limitedRange, readWorkbook, SHEET_LIMITS } from '@/lib/ingest/sheet-reader'
 import { BooksError } from './books'
 
@@ -44,6 +46,8 @@ export interface QuickBooksRead {
   totals: { debit: string; credit: string } | { open: string }
   checks: TotalCheck[]
   problems: Array<{ row: number; problem: string }>
+  /** A ledger from another system: its debits against its credits, whole and by fund, company and entry. */
+  ledger?: LedgerCheck
 }
 
 const zero = () => money(0)!
@@ -155,6 +159,9 @@ export function readQuickBooksRows(rows: unknown[][]): QuickBooksRead | null {
     }
   }
   if (at < 0) return null
+  // QuickBooks leaves the header of its account column blank. A first column headed as something else, with no account
+  // column named, is another system's file (read by readOtherLedger), or its first column would pass for the account.
+  if (cols.open < 0 && cols.account < 0 && cols.code < 0 && cols.date < 0 && cell((rows[at] ?? [])[0]) && cols.debit !== 0 && cols.credit !== 0) return null
   const title = rows.slice(0, at)
   const titles = title.flat().map(cell).join(' ').toLowerCase()
   const body = rows.slice(at + 1).map((r, i) => ({ r, row: at + i + 2 })).filter(({ r }) => r.some((c) => cell(c)))
@@ -271,6 +278,34 @@ export function readQuickBooksRows(rows: unknown[][]): QuickBooksRead | null {
   return { kind: ledger ? 'general_ledger' : 'trial_balance', as_of, accounts, items: [], totals: { debit: text(debit), credit: text(credit) }, checks, problems }
 }
 
+/**
+ * T9: a trial balance or a general ledger from another system, one row an account or many, with a debit and a credit
+ * column or one signed amount: summed by account and checked as Records checks it (lib/intake/ledger.ts).
+ */
+function readOtherLedger(buf: Buffer, filename: string): QuickBooksRead | null {
+  const t = toTable(buf, filename)
+  const roles = ledgerRoles(t)
+  if (!roles) return null
+  const { lines, ledger } = readLedger(t, roles, filename)
+  const difference = money(ledger.difference)!
+  const checks: TotalCheck[] = ledger.stated.flatMap((s) => (ledger.signed
+    ? [{ row: s.row, what: s.label, said: s.debits, adds_to: ledger.difference, ties: s.ties }]
+    : [{ row: s.row, what: `${s.label}, debits`, said: s.debits, adds_to: ledger.debits, ties: s.debits === ledger.debits }, { row: s.row, what: `${s.label}, credits`, said: s.credits, adds_to: ledger.credits, ties: s.credits === ledger.credits }]))
+  if (!difference.isZero()) checks.push({ row: t.headerRow, what: 'Debits and credits', said: ledger.debits, adds_to: ledger.credits, ties: false })
+  return {
+    kind: ledger.rows > lines.length ? 'general_ledger' : 'trial_balance', as_of: null, items: [],
+    // A row here is an account's place in the summed list: it may stand for many rows of the file.
+    accounts: lines.flatMap(({ fields: f }, i) => {
+      const net = money(f.amount)!
+      const code = String(f.account), name = String(f.name)
+      return net.isZero() ? [] : [{ row: i + 1, code: code === name ? null : code, name, debit: net.isNegative() ? '0.00' : text(net), credit: net.isNegative() ? text(net.negated()) : '0.00' }]
+    }),
+    totals: { debit: ledger.debits, credit: ledger.credits }, checks,
+    problems: [...ledger.unread.map((u) => ({ row: u.row, problem: `"${u.said}" is not an amount.` })), ...ledger.noAccount.map((row) => ({ row, problem: 'An amount with no account.' }))],
+    ledger,
+  }
+}
+
 /** The first sheet of the file that is one of the reports. Refuses a file that is none, or one cut by the size limit. */
 export function readQuickBooks(buf: Buffer, filename: string): QuickBooksRead {
   const { wb } = readWorkbook(buf, filename)
@@ -286,5 +321,7 @@ export function readQuickBooks(buf: Buffer, filename: string): QuickBooksRead {
     }
     return read
   }
+  const other = readOtherLedger(buf, filename)
+  if (other) return other
   throw new BooksError('This is not a report the opening can read. In QuickBooks, open the Trial balance, the A/P aging detail or the A/R aging detail as of your last day, and export it to Excel or CSV.')
 }

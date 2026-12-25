@@ -1,0 +1,4 @@
+Ship Date,Carrier,Mode,Miles,Weight (lbs),Direction,Notes
+2024-02-05,Carrier A,LTL,500,"12,000",Inbound,made-up data for a test
+2024-02-09,Carrier B,Rail,"1,200","40,000",Outbound,made-up data for a test
+2024-02-12,Carrier C,Drone,10,5,Outbound,made-up data for a test

@@ -63,6 +63,18 @@ export async function catalogueDataset(conn: Conn, id: string): Promise<(Catalog
   }
 }
 
+/** These datasets' results in one method (R8), by dataset and category, each value as kept. */
+export async function methodValues(conn: Conn, method: string, ids: string[]): Promise<Map<string, Record<string, string>>> {
+  const out = new Map<string, Record<string, string>>()
+  if (!ids.length) return out
+  for (const r of await q(conn, `SELECT dataset_id, category, value::text AS value FROM lci_dataset_impacts WHERE method = ? AND dataset_id = ANY(?)`, [method, ids])) {
+    const row = out.get(String(r.dataset_id)) ?? {}
+    row[String(r.category)] = String(r.value)
+    out.set(String(r.dataset_id), row)
+  }
+  return out
+}
+
 export type SuggestionStatus = 'held' | 'used' | 'declined'
 /** One suggestion for one item: the stock keys it goes by (its own id, and '<product>/<id>' for a product's own copy). */
 export interface SuggestionRecord { keys: string[]; datasetId: string; on: 'name' | 'spec_sheet'; text: string; why: string; standIn: boolean }

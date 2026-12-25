@@ -29,9 +29,9 @@ describe('R1: every factor shows its source, year and region', () => {
     expect(LIBRARY_ITEMS.powder.factors[0].region).toBe('US')
   })
 
-  it('all 47 USLCI picks: a location and a data year, in the factor and its label', () => {
+  it('all 49 USLCI picks: a location and a data year, in the factor and its label', () => {
     const keys = Object.keys(PICKED) as Array<keyof typeof PICKED>
-    expect(keys.length).toBe(47)
+    expect(keys.length).toBe(49)
     for (const k of keys) {
       const f = factorOfPick(k)
       expect([k, stated(f.region), typeof f.source.year]).toEqual([k, true, 'number'])

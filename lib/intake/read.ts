@@ -4,10 +4,12 @@
  * grouped: one question covers every row it asks about. Nothing is read
  * without its row; a line counts only when its quantity, amount or time was.
  */
+import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
 import { levelsSaid, partName, sameName, told, wholeProduct } from './parts-list'
+import type { LedgerCheck } from './ledger'
 
 export interface Line {
   /** Where the line is: "parts_list.csv row 5", "ASSESS!P22871", "InvoiceLine 2". */
@@ -61,6 +63,8 @@ export interface Read {
    * (which a request may not load) so the check across a workbook's tabs (lib/intake/across.ts) runs without them.
    */
   products?: Record<string, string>
+  /** T9: a ledger's debits against its credits, whole and by fund, company and entry (lib/intake/ledger.ts). */
+  ledger?: LedgerCheck
 }
 
 /**
@@ -453,6 +457,22 @@ export function readProduction(t: Table, roles: Roles, file: string): Read {
   return out
 }
 
+/** T4, C1: a refrigerant, freight or travel log (lib/intake/activity.ts), each row with what it lacks. */
+export function readActivityLog(t: Table, roles: Roles, file: string): Read {
+  const out = empty(), date = column(roles, 'date')
+  const { day, ambiguous } = dayReader(date ? t.rows.map((r) => r.cells[date]) : [])
+  const log = activityLogRows({ headers: t.headers, rows: t.rows, roles, day, isTotal: isTotalRow })
+  for (const { lacks, row, ...x } of log.rows) {
+    out.lines.push({ ref: `${file} row ${row}`, fields: { ...Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null && v !== undefined)), ...(lacks.length ? { lacks: lacks.join('; ') } : {}) } as any })
+  }
+  out.values.activity_log = log.kind ?? 'none'
+  const bad = log.rows.filter((r) => r.lacks.length)
+  if (bad.length) out.flags.push({ code: 'rows_lack', text: `Not counted: ${bad.slice(0, 5).map((r) => `row ${r.row}, ${r.lacks.join('; ')}`).join('. ')}${bad.length > 5 ? `. And ${bad.length - 5} more` : ''}.` })
+  if (ambiguous) out.flags.push({ code: 'date_order', text: 'The dates could be month first or day first: they are read month first. Check one against your records.' })
+  if (log.totals.length) (out.notes ??= []).push(`Row ${log.totals.join(', ')} is a total row: not counted.`)
+  return out
+}
+
 /** Odoo's work-centre time tracking: each stretch of time a centre logged, productive or lost, in minutes. */
 export function readTimeLogs(t: Table, roles: Roles, file: string): Read {
   const out = empty()
@@ -830,7 +850,7 @@ export function readRecommendations(t: Table, roles: Roles, file: string): Read 
 
 
 /** R5a (D1): a file whose own first words say it is simulated is read as simulated, never as a record. */
-const simulatedTag = (t: Table, out: Read) => {
+export const simulatedTag = (t: Table, out: Read) => {
   if (t.preamble?.some((x) => /^SIMULATED\b/.test(x))) out.values.simulated = 'yes'
   // A file whose title names its year ("fiscal year 2023", "FY 2023") and whose rows give no dates: each line is that year.
   const year = t.preamble?.map((x) => /\b(?:fiscal year|FY|year)\s*(\d{4})\b/i.exec(x)?.[1]).find(Boolean)

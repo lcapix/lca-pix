@@ -17,6 +17,9 @@ import { BooksFrame } from './books-frame'
 import { BooksSection, Field, FormRow, useBooksNames } from './books-shared'
 import { BooksTable } from './books-table'
 import { useBooksAction } from './use-books-action'
+import { LedgerCheck } from '@/components/lcapix/records/ledger-check'
+import type { LedgerCheck as Ledger } from '@/lib/intake/ledger'
+import { OPENING_ROWS, tooManyRows } from '@/lib/ledger/opening-limits'
 import { useBooksApi } from './use-books-api'
 
 type Check = { check: string; ok: boolean; what: string }
@@ -49,6 +52,7 @@ type Read = {
   items: Array<{ credit: boolean; party: string; number: string; date: string; due_date: string | null; open_amount: string }>
   checks: TotalCheck[]
   problems: Array<{ row: number; problem: string }>
+  ledger?: Ledger
 }
 /** `read`: the file was a QuickBooks report, so its columns are known and its own totals were checked. */
 type Csv = { file: string; headers: string[]; rows: string[][]; map: Record<string, number | -1>; read?: Read }
@@ -118,7 +122,7 @@ function fromReport(file: string, read: Read, fields: FieldSpec[]): Csv {
 }
 const KIND_WORDS: Record<Read['kind'], string> = { trial_balance: 'a trial balance', general_ledger: 'a general ledger', payables: 'the open bills', receivables: 'the open invoices' }
 
-function CsvPart({ title, hint, fields, csv, onChange, kinds }: { title: string; hint: string; fields: FieldSpec[]; csv: Csv | null; onChange: (c: Csv | null) => void; kinds?: Array<Read['kind']> }) {
+function CsvPart({ title, hint, fields, csv, onChange, kinds, most }: { title: string; hint: string; most: number; fields: FieldSpec[]; csv: Csv | null; onChange: (c: Csv | null) => void; kinds?: Array<Read['kind']> }) {
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const read = async (file: File | undefined) => {
@@ -135,12 +139,14 @@ function CsvPart({ title, hint, fields, csv, onChange, kinds }: { title: string;
         if (res.ok) {
           const got = body.read as Read
           if (!kinds.includes(got.kind)) return setProblem(`${file.name} holds ${KIND_WORDS[got.kind]}: bring it in under that part.`)
+          if (got.accounts.length + got.items.length > most) return setProblem(tooManyRows(file.name, got.accounts.length + got.items.length, most))
           return onChange(fromReport(file.name, got, fields))
         }
         // Not one of QuickBooks' reports: a plain CSV is read by naming its columns; anything else says why it was not read.
-        if (!/\.csv$/i.test(file.name)) return setProblem(String(body?.error ?? 'The file was not read.'))
+        if (res.status === 413 || !/\.csv$/i.test(file.name)) return setProblem(String(body?.error ?? 'The file was not read.'))
       }
       const [headers = [], ...rows] = csvRows(await file.text())
+      if (rows.length > most) return setProblem(tooManyRows(file.name, rows.length, most))
       onChange({ file: file.name, headers, rows, map: guessMap(headers, fields) })
     } catch (e: any) {
       setProblem(String(e?.message ?? 'The file was not read.'))
@@ -155,7 +161,7 @@ function CsvPart({ title, hint, fields, csv, onChange, kinds }: { title: string;
       <FormRow>
         <Field label={kinds ? 'Excel or CSV file' : 'CSV file'}>{(id) => <input id={id} type="file" accept={kinds ? '.csv,.xlsx,.xls' : '.csv,text/csv'} className="ds-input" onChange={(e) => read(e.target.files?.[0])} />}</Field>
         {busy && <span style={{ fontSize: 13 }}>Reading it…</span>}
-        {csv && <span style={{ fontSize: 13 }}>{`${csv.rows.length} row${csv.rows.length === 1 ? '' : 's'} in ${csv.file}`}</span>}
+        {csv && <span style={{ fontSize: 13 }}>{csv.read?.ledger ? `${csv.rows.length} account${csv.rows.length === 1 ? '' : 's'} with a balance, from ${csv.read.ledger.rows.toLocaleString('en-US')} rows in ${csv.file}` : `${csv.rows.length} row${csv.rows.length === 1 ? '' : 's'} in ${csv.file}`}</span>}
       </FormRow>
       {problem && <p role="alert" style={{ color: 'var(--ds-error)' }}>{problem}</p>}
       {csv?.read && <FileTies read={csv.read} />}
@@ -184,16 +190,19 @@ function CsvPart({ title, hint, fields, csv, onChange, kinds }: { title: string;
 
 /** What the file says of itself: its own totals, added up again. A line that does not tie is named. */
 function FileTies({ read }: { read: Read }) {
-  const off = read.checks.filter((c) => !c.ties)
+  // Another system's ledger says its debits and credits in its own section, with each fund or company that is out.
+  const off = read.checks.filter((c) => !c.ties && !(read.ledger && c.what === 'Debits and credits'))
+  const ties = read.checks.every((c) => c.ties)
   return (
     <>
-      {off.length === 0 && read.problems.length === 0 ? (
+      {ties && read.problems.length === 0 ? (
         <Callout tone="info" lead={read.checks.length ? 'The file ties.' : 'The file gives no total of its own.'}>
           {read.checks.length ? `Its ${read.checks.length} total${read.checks.length === 1 ? '' : 's'} equal the rows above them, to the cent.` : 'Its rows were read; the check below ties them.'}
         </Callout>
       ) : (
-        <Callout lead="The file does not tie.">Nothing is changed to make it fit. Export it again, or correct the line in QuickBooks.</Callout>
+        <Callout lead="The file does not tie.">Nothing is changed to make it fit. Export it again, or correct the line in {read.ledger ? 'the old system' : 'QuickBooks'}.</Callout>
       )}
+      {read.ledger && <LedgerCheck check={read.ledger} />}
       {off.length > 0 && (
         <BooksTable
           label="Totals that do not tie"
@@ -361,7 +370,7 @@ export function OpeningPage() {
             </FormRow>
           </Card>
 
-          <CsvPart title="Trial balance" hint="In QuickBooks: Reports, Trial balance, as of your last day, exported to Excel or CSV. A general ledger with debit and credit columns works too." fields={TB_FIELDS} csv={tb} kinds={['trial_balance', 'general_ledger']} onChange={(c) => { setTb(c); setAccountFor({}); if (c?.read?.as_of && !asOf) setAsOf(c.read.as_of) }} />
+          <CsvPart title="Trial balance" hint="In QuickBooks: Reports, Trial balance, as of your last day, exported to Excel or CSV. From another system: a trial balance, or a general ledger, which is summed by account." most={OPENING_ROWS.accounts} fields={TB_FIELDS} csv={tb} kinds={['trial_balance', 'general_ledger']} onChange={(c) => { setTb(c); setAccountFor({}); if (c?.read?.as_of && !asOf) setAsOf(c.read.as_of) }} />
           {tb && (
             <BooksTable
               label="Each row's account in these books"
@@ -393,9 +402,9 @@ export function OpeningPage() {
               })}
             />
           )}
-          <CsvPart title="Open bills (what you owe)" hint="In QuickBooks: Reports, A/P aging detail, as of the same day. Accounts payable must equal them." fields={BILL_FIELDS} csv={bills} kinds={['payables']} onChange={setBills} />
-          <CsvPart title="Open invoices (who owes you)" hint="In QuickBooks: Reports, A/R aging detail, as of the same day. Accounts receivable must equal them." fields={INVOICE_FIELDS} csv={invoices} kinds={['receivables']} onChange={setInvoices} />
-          <CsvPart title="Fixed assets" hint="Each asset at cost, with its depreciation so far and its life in months. The asset accounts must equal them." fields={ASSET_FIELDS} csv={assets} onChange={setAssets} />
+          <CsvPart most={OPENING_ROWS.bills} title="Open bills (what you owe)" hint="In QuickBooks: Reports, A/P aging detail, as of the same day. Accounts payable must equal them." fields={BILL_FIELDS} csv={bills} kinds={['payables']} onChange={setBills} />
+          <CsvPart most={OPENING_ROWS.invoices} title="Open invoices (who owes you)" hint="In QuickBooks: Reports, A/R aging detail, as of the same day. Accounts receivable must equal them." fields={INVOICE_FIELDS} csv={invoices} kinds={['receivables']} onChange={setInvoices} />
+          <CsvPart most={OPENING_ROWS.assets} title="Fixed assets" hint="Each asset at cost, with its depreciation so far and its life in months. The asset accounts must equal them." fields={ASSET_FIELDS} csv={assets} onChange={setAssets} />
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 20 }}>
             <Button onClick={runCheck} busy={check.busy} disabled={!body} disabledReason={!body ? 'Give the last day and the trial balance first' : undefined}>

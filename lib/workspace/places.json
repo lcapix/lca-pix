@@ -26,6 +26,14 @@
           "v2": "/books/carbon",
           "component": "CarbonPage",
           "from": "@/components/lcapix/books/carbon-page"
+        },
+        {
+          "slug": "waste-and-chemicals",
+          "label": "Waste and chemicals",
+          "v2": null,
+          "calls": "EPA's waste and chemical limits, checked against the records",
+          "component": "WasteChemicalsPage",
+          "from": "@/components/lcapix/site/waste-chemicals-page"
         }
       ]
     },

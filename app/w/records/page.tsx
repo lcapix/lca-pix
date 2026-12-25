@@ -6,8 +6,10 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { apiRequest } from '@/lib/api-client'
+import { PostActivity } from '@/components/lcapix/site/post-activity'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { LedgerAccounts, LedgerCheck } from '@/components/lcapix/records/ledger-check'
 import { roleWords, stillNeeds } from '@/lib/intake/words'
 import { planDrop, roomWords, type Room } from '@/lib/uploads/limits'
 
@@ -18,12 +20,13 @@ const KIND: Record<string, string> = {
   invoice: 'supplier invoice', credit_note: 'credit note', bank_statement: 'bank statement', waste_manifest: 'waste manifest', epd: 'EPD',
   supplier_pcf: 'supplier footprint (PACT)', sds: 'safety data sheet', spec_sheet: 'spec sheet', workbook: 'workbook', unknown: 'not known yet',
   spend_by_account: 'spend by account', payroll_summary: 'payroll by department', asset_list: 'fixed-asset list', purchases: 'purchases ledger',
+  activity_log: 'refrigerant, freight or travel log',
 }
 const kindWords = (k: string | null | undefined) => (k ? KIND[k] ?? k.replace(/_/g, ' ') : 'not known yet')
 
 /** What a reader's own key for a value is, in words (UI-3): never the reader's name for it (bill_log, productive_minutes). */
 const VALUE_WORDS: Record<string, string> = {
-  bill_log: 'a log of bills', production_log: 'a log of production', bills: 'bills', services: 'what the bills are for', unit: 'the unit',
+  bill_log: 'a log of bills', production_log: 'a log of production', activity_log: 'a log of', bills: 'bills', services: 'what the bills are for', unit: 'the unit',
   products: 'products', assessment: 'the assessment', recommendations: 'recommended cuts', boms: 'BOMs', items: 'items', groups: 'groups',
   levels: 'levels', done: 'done', issue_date: 'the issue date', sap_entity: "SAP's name for the records", tabs: 'tabs',
   productive_minutes: 'productive minutes', lost_minutes: 'minutes lost', weight_g: 'the weight, in g', material: 'the material',
@@ -248,7 +251,7 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
       </div>
       <div className="insp-body">
       <p style={{ fontSize: 13, color: 'var(--ds-text-2)', margin: 0 }}>
-        <Stage stage={data.file.stage ?? data.file.state} /> Read as {log ? (/\.pdf$/i.test(String(data.file.name)) ? 'a utility bill' : 'a log of bills') : kindWords(r.kind.value)}{data.file.stageSaid ? `: ${data.file.stageSaid}` : ''}. {r.message}
+        <Stage stage={data.file.stage ?? data.file.state} /> Read as {log ? (/\.pdf$/i.test(String(data.file.name)) ? 'a utility bill' : 'a log of bills') : r.read.ledger || data.reading?.ledger ? 'a general ledger, by account' : kindWords(r.kind.value)}{data.file.stageSaid ? `: ${data.file.stageSaid}` : ''}. {r.message}
       </p>
       {log && <Steps at={step} />}
       <Problem error={error} onClose={() => setError(null)} />
@@ -279,8 +282,9 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
       {others.some((q: any) => q.code !== 'confirm_reading') && (
         <Button variant="primary" busy={saving} disabled={!Object.keys(answers).length} onClick={() => send(answers)}>Save answers</Button>
       )}
-      {!r.asked.length && r.read.values?.bill_log && <PostBills id={id} r={r} posted={data.file.books} site={shell.data?.facility?.name ?? null} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
-      {!r.asked.length && r.kind?.value === 'waste_manifest' && <PostManifest id={id} posted={!!data.file.books && (data.file.books.status === 'approved' || data.file.books.postedId != null)} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
+      {!r.asked.length && r.read.values?.bill_log && <PostBills id={id} r={r} posted={data.file.books} site={shell.data?.facility?.name ?? null} sites={shell.data?.sites ?? []} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
+      {!r.asked.length && r.kind?.value === 'waste_manifest' && <PostManifest id={id} sites={shell.data?.sites ?? []} posted={!!data.file.books && (data.file.books.status === 'approved' || data.file.books.postedId != null)} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
+      {!r.asked.length && r.kind?.value === 'activity_log' && <PostActivity id={id} r={r} posted={!!data.file.books && data.file.books.postedId != null} sites={shell.data?.sites ?? []} onDone={(out) => { setData({ ...data, ...out }); onDone(); shell.reload?.() }} />}
       {data.file.books?.waiting ? <WhichItem documentId={Number(String(id).replace(/^d/, ''))} onDone={() => { reload(); onDone() }} /> : null}
       {!r.asked.length && !log && <ReadingTable r={r} />}
       {!r.asked.length && log && <details style={{ marginTop: 8 }}><summary style={{ fontSize: 13, cursor: 'pointer' }}>The bills as read, row by row</summary><ReadingTable r={r} /></details>}
@@ -427,18 +431,33 @@ const serviceOf = (unit: string) => (['kWh', 'MWh'].includes(unit) ? 'electricit
  * A waste manifest, its questions answered (its density, when it reads in volume), recorded in the books by its own
  * button: Home and the Plant map count the books' manifests (P4, 2026-12-11: before, nothing let a person post one).
  */
-function PostManifest({ id, posted, onDone }: { id: string; posted: boolean; onDone: (out: any) => void }) {
+type SiteOption = { id: number; name: string }
+/** T4, C3: with two sites or more, which one the file is for; nothing with one. */
+function SiteChoice({ sites, value, onChange }: { sites: SiteOption[]; value: string; onChange: (v: string) => void }) {
+  if (sites.length < 2) return null
+  return (
+    <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>Site
+      <select className="ds-input" value={value} onChange={(e) => onChange(e.target.value)}><option value="">Choose</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+    </label>
+  )
+}
+
+function PostManifest({ id, posted, sites, onDone }: { id: string; posted: boolean; sites: SiteOption[]; onDone: (out: any) => void }) {
+  const [at, setAt] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   if (posted) return <p style={{ fontSize: 13, margin: '8px 0' }} role="status" data-testid="effect">In the books: its waste counts on Home and the Plant map. <Link className="ds-link" href="/w/site/plant">See the Plant map</Link></p>
   const post = async () => {
     setBusy(true)
-    try { onDone(await ws.post(`/files/${id}/post`, {})); setError(null) } catch (e: any) { setError(e.message) } finally { setBusy(false) }
+    try { onDone(await ws.post(`/files/${id}/post`, at ? { facilityId: Number(at) } : {})); setError(null) } catch (e: any) { setError(e.message) } finally { setBusy(false) }
   }
   return (
     <div data-testid="post-manifest" style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}>
       <Problem error={error} onClose={() => setError(null)} />
-      <Button variant="primary" busy={busy} onClick={post}>Record the manifest</Button>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <SiteChoice sites={sites} value={at} onChange={setAt} />
+        <Button variant="primary" busy={busy} disabled={sites.length > 1 && !at} disabledReason={sites.length > 1 && !at ? 'Choose the site first' : undefined} onClick={post}>Record the manifest</Button>
+      </div>
     </div>
   )
 }
@@ -448,7 +467,9 @@ function PostManifest({ id, posted, onDone }: { id: string; posted: boolean; onD
  * in words; the utility when the log names none), then post one bill a row. After the post, what changed (Effect): the
  * bills, their energy, their period, the site and its scope now, every figure from the books and the emission run.
  */
-function PostBills({ id, r, posted, site, onDone }: { id: string; r: any; posted: any; site: string | null; onDone: (out: any) => void }) {
+function PostBills({ id, r, posted, site: first, sites, onDone }: { id: string; r: any; posted: any; site: string | null; sites: SiteOption[]; onDone: (out: any) => void }) {
+  const [at, setAt] = useState('')
+  const site = sites.length > 1 ? sites.find((s) => String(s.id) === at)?.name ?? null : first
   const read = r.read.values.unit && r.read.values.unit !== 'per row' ? String(r.read.values.unit) : ''
   const named = (r.read.lines ?? []).every((l: any) => l.fields.vendor)
   // SITE-1: a log whose rows each say what they are for (a year's statement) needs no meter: each service gets its own.
@@ -464,7 +485,7 @@ function PostBills({ id, r, posted, site, onDone }: { id: string; r: any; posted
   const post = async () => {
     setBusy(true)
     try {
-      const out = await ws.post(`/files/${id}/post`, { ...(perRow ? {} : { meter: { service_kind: form.service_kind, unit: form.unit } }), ...(named ? {} : unsaid ? { vendorUnnamed: true } : { vendor: form.vendor }) })
+      const out = await ws.post(`/files/${id}/post`, { ...(at ? { facilityId: Number(at) } : {}), ...(perRow ? {} : { meter: { service_kind: form.service_kind, unit: form.unit } }), ...(named ? {} : unsaid ? { vendorUnnamed: true } : { vendor: form.vendor }) })
       setSaid(`Posted. ${out.posted.effect?.said ?? `${out.posted.posted} bills.`}${out.posted.refused?.length ? ` Not posted: ${out.posted.refused.join('; ')}` : ''}`)
       setError(null)
       onDone(out)
@@ -485,6 +506,7 @@ function PostBills({ id, r, posted, site, onDone }: { id: string; r: any; posted
         </p>
         <Problem error={error} onClose={() => setError(null)} />
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <SiteChoice sites={sites} value={at} onChange={setAt} />
           {!perRow && <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
             What the meter measures
             <select className="ds-input" value={form.service_kind} onChange={(e) => setForm({ ...form, service_kind: e.target.value, unit: UNITS[e.target.value]?.some(([u]) => u === form.unit) ? form.unit : read && serviceOf(read) === e.target.value ? read : '' })}>
@@ -512,7 +534,7 @@ function PostBills({ id, r, posted, site, onDone }: { id: string; r: any; posted
             ? `${r.read.values.bills} rows${starts.length ? `, ${dayWords(starts[0])} to ${dayWords(ends[ends.length - 1])}` : ''}, as one bill per service, to ${site ?? 'the site'}.`
             : <>{r.read.values.bills} bills{starts.length ? `, ${dayWords(starts[0])} to ${dayWords(ends[ends.length - 1])}` : ''}, one bill a row{form.service_kind ? `, as ${label(form.service_kind)}` : ''}{form.unit ? ` in ${form.unit}` : ''}, to {site ?? 'the site'}.</>}
         </p>
-        <Button variant="primary" busy={busy} disabled={(!perRow && (!form.service_kind || !form.unit)) || (!named && !unsaid && !form.vendor.trim())} onClick={post}>{perRow ? `Post ${r.read.values.bills} rows` : `Post ${r.read.values.bills} bills`}</Button>
+        <Button variant="primary" busy={busy} disabled={(sites.length > 1 && !at) || (!perRow && (!form.service_kind || !form.unit)) || (!named && !unsaid && !form.vendor.trim())} onClick={post}>{perRow ? `Post ${r.read.values.bills} rows` : `Post ${r.read.values.bills} bills`}</Button>
       </div>
       {said && <p role="status" data-testid="effect" style={{ fontSize: 13, margin: '4px 0 0' }}>{said}</p>}
     </div>
@@ -543,8 +565,10 @@ const totalWords = (k: string): string => {
 }
 
 function ReadingTable({ r }: { r: any }) {
-  const vals = Object.entries(r.read.values ?? {})
-  const totals = Object.entries(r.read.totals ?? {})
+  const vals = Object.entries(r.read.values ?? {}).filter(([k]) => !(r.read.ledger && k === 'spend'))
+  // T9: a ledger's debits, credits and difference are said by its own section, not again as a total and a flag.
+  const totals = r.read.ledger ? [] : Object.entries(r.read.totals ?? {})
+  const flags: any[] = (r.read.flags ?? []).filter((f: any) => f.code !== 'does_not_balance')
   // The lines' columns in words, as the reading step names them (a production log's quantity is how much was made).
   const kind = r.read.values?.production_log ? 'production_log' : r.kind?.value
   // Doc 14 item 3: every column any line has (a bill's fee lines have no quantity, its usage lines do), less those the
@@ -558,12 +582,14 @@ function ReadingTable({ r }: { r: any }) {
     <>
       {vals.length > 0 && <Table head={['Value', 'Read', 'Where']} rows={vals.map(([k, v]) => [keyWords(k, kind), shown(k, v), r.read.refs?.[k] ?? ''])} />}
       {totals.length > 0 && <Table head={['Total', 'Read', 'Where']} rows={totals.map(([k, v]) => [totalWords(k), shown('total', v), r.read.refs?.[`total:${k}`] ?? 'the lines added up'])} />}
-      {(r.read.flags ?? []).length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-flags">Flags: {r.read.flags.map((f: any) => f.text).join('; ')}</p>}
+      {r.read.ledger && <LedgerCheck check={r.read.ledger} />}
+      {flags.length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-flags">Flags: {flags.map((f: any) => f.text).join('; ')}</p>}
       {(r.read.notes ?? []).length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-notes">Notes: {r.read.notes.join('; ')}</p>}
-      {lines.length > 0 && (
+      {r.read.ledger && lines.length > 0 && <LedgerAccounts lines={lines} />}
+      {!r.read.ledger && lines.length > 0 && (
         <Table head={['Line', ...cols.map((k) => roleWords(k, kind))]} rows={lines.slice(0, 50).map((l: any) => [l.ref, ...cols.map((k) => shown(k, l.fields[k] ?? ''))])} />
       )}
-      {lines.length > 50 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{lines.length - 50} more lines.</p>}
+      {!r.read.ledger && lines.length > 50 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{lines.length - 50} more lines.</p>}
     </>
   )
 }

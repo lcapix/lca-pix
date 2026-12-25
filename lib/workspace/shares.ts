@@ -405,7 +405,10 @@ export async function workShares(conn: Conn, orgId: number, year: number, carry?
 
   // R5a: spend a person placed at the site's rest (pool_lines), in the year or with no period, joins the site's pool.
   const spend = await restSpend(conn, orgId, from, to)
-  const sitePlace = site.size === 1 ? [...site.values()][0].id : null
+  // T4, C3: with several sites, it stays with the one that made the year's products; where more than one did, it is
+  // nobody's until a person says, never a guess.
+  const making = new Set([...pools.values()].filter((p) => p.made.length).map((p) => p.facility))
+  const sitePlace = site.size === 1 ? [...site.values()][0].id : making.size === 1 ? site.get([...making][0])?.id ?? null : null
   if (sitePlace != null && spend.amount.gt(0) && !pools.has(sitePlace)) pool(sitePlace, kind.get(sitePlace)!.facility)
   const keys = await restKeys(conn, orgId)
 

@@ -11,14 +11,18 @@ import { HeldReadingError } from '@/lib/intake/map'
 import { productTree } from './canvas'
 import { hotspots, howSure, primaryShare } from './insight'
 import { NO_KIND, readingInWords, roleWords, stillNeeds, TABLE_KINDS, type ReadingWords } from '@/lib/intake/words'
+import { isLedger, LEDGER_ROLES } from '@/lib/intake/ledger'
 import { proposeRoles, type Kind } from '@/lib/intake/rules'
 import { profile, toTable } from '@/lib/intake/table'
 import { addFile, answerFile, fileById, fileStage, fileState, fileUsers, lineCount, WorkspaceError } from './files'
 import { forecastAnswer, productionMode } from './forecast'
+import type { SiteBooks } from './site-books'
+import type { TargetState } from '@/lib/site/targets'
 import { initiativeOf, planAnswer, setStatus } from './plan'
 import { regionWords } from '@/lib/carbon/grid-regions'
 import { attachDocumentFactor, setDensity, setMadeAt, setWeight, setCitedFactor, madeItems, discardDraft, editor, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, putFactor, putFactors, boughtItems } from './products'
-import { recordOf, suggestionItems, suggestionRows } from './suggestions'
+import { datasetsOf, isViewMethod, methodView, missingNames, refuseMixed, USUAL, VIEW_METHODS, type MethodValues, type ViewMethod } from './method-view'
+import { offerRecords, recordOf, suggestionItems, suggestionRows, weightCovered } from './suggestions'
 import { factorOfDataset, factorOfMatch, factorUnit, type CatalogueDataset } from '@/lib/factors/materials'
 import type { CatalogueRow, SuggestionRecord, SuggestionStatus } from '@/lib/factors/catalogue'
 import { isPiece } from '@/lib/model/engine'
@@ -40,6 +44,7 @@ import type { YearTrace } from '@/lib/reports/trace'
 import { packAnswer, type PackReady } from '@/lib/reports/pack'
 import { packCsv, packHtml } from '@/lib/reports/pack-files'
 import { homeAnswer } from '@/lib/home/workspace-home'
+import { billsNow } from '@/lib/forecast/view'
 
 /** What a request may do in the books themselves (given by serveWorkspace, on the caller's own transaction). */
 export interface BooksHooks {
@@ -49,6 +54,8 @@ export interface BooksHooks {
   /** R1: the USLCI catalogue searched by name; one dataset with every category; the record of material suggestions. */
   catalogue(words: string): Promise<CatalogueRow[]>
   dataset(id: string): Promise<(CatalogueDataset & { note: string | null; type: string }) | null>
+  /** R8: datasets' results in one impact method, by dataset and category. */
+  methodValues(method: string, ids: string[]): Promise<MethodValues>
   suggestionStates(): Promise<Map<string, Map<string, SuggestionStatus>>>
   holdSuggestions(list: SuggestionRecord[]): Promise<void>
   decideSuggestion(s: SuggestionRecord, status: 'used' | 'declined'): Promise<number>
@@ -60,12 +67,19 @@ export interface BooksHooks {
   trace(year: number): Promise<YearTrace>
   /** V2 sprint, R9: a product's scenarios, parameters, after use and co-products: read (no action), or one change. */
   modelling?(productId: string, action: string | null, body: any, asOf: string): Promise<unknown>
+  /** T4, C3: one site's own year (books null: no bills of its own); null when the company has no such site. */
+  siteOf?(id: number): Promise<{ site: { id: number; name: string; region: string | null }; books: SiteBooks | null } | null>
+  /** T4, C3: every current carbon target, with its years, its path and its gap; and saving one. */
+  targets?(): Promise<TargetState[]>
+  saveTarget?(body: any): Promise<void>
   /** Stage 5: a cut typed in plain units (kWh, kW-months, MMBtu, an in-service date), kept as V2's initiative rows. */
   cut(body: any): Promise<number>
   /** Stage 5: the day a cut starts saving (every planned saving of it), or none. */
   inService(initiativeId: number, date: string | null): Promise<void>
   /** R3: the units planned of each product by year (production_plans), one explicit save; how many rows changed. */
   plans(body: any): Promise<number>
+  /** T1: what a person says changed on a bill that differs from its forecast (bill_checks), one explicit save. */
+  billAnswer?(body: any): Promise<void>
   /** R5a: each place's pool, practical capacity, rate, and the capacity used and unused in the year (the map's figures). */
   capacity(): Promise<CapacityRow[]>
   /** The Site ledger's figures for the year: places, pools and capacity, hours and carried bills by product, payroll lines. */
@@ -200,9 +214,17 @@ export function summary(ws: Workspace) {
     period: ws.period ?? null,
     // UI-8: the site and its grid region in words; the shell asks for them before any screen while the region is unset.
     facility: ws.facility ? { ...ws.facility, regionWords: regionWords(ws.facility.region) } : null,
+    // T4, C3: the sites, for the shell's switcher (shown with two or more).
+    sites: ws.sites ?? [],
     // ACT-1: where the books are kept; kept elsewhere, the shell hides the ledger's places.
     books: ws.books ?? 'lcapix',
   }
+}
+
+/** R8: a product's saved result read by one method, with the catalogue's results for the datasets it uses. */
+async function viewOf(ctx: ApiCtx, p: Product, m: ViewMethod, asOf: string) {
+  const res = productAnswer(p, asOf).saved
+  return methodView(res, m, m === USUAL || !ctx.books ? new Map() : await ctx.books.methodValues(m, datasetsOf(res)))
 }
 
 async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
@@ -247,7 +269,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const f = fileById(ws, b)
       // UI-6: a table whose layout is new shows its reading in words, from the kept file (nothing stored).
       const q1 = f.result.asked.find((x) => x.code === 'confirm_columns')
-      type AsKind = ReadingWords & { kind: string | null; roles: Record<string, string>; choices: Array<{ role: string; words: string }> }
+      type AsKind = ReadingWords & { ledger?: boolean; kind: string | null; roles: Record<string, string>; choices: Array<{ role: string; words: string }> }
       // T3: `kinds`, beside the reading and no part of it, is how the file would read as each kind of table a person can
       // say it is, so picking another shows its columns at once; `cells` is the first row, so a column not used can
       // still be told by what it holds.
@@ -257,14 +279,19 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
         if (buf) {
           const proposal = JSON.parse(q1.proposed) as { kind: string | null; roles: Record<string, string> }
           const t = toTable(buf, f.name), profiles = profile(t)
-          const says = (kind: string | null) => TABLE_KINDS.find((k) => k.kind === kind)?.says ?? (kind === 'recommendations' ? 'recommended cuts' : String(kind ?? 'a table').replace(/_/g, ' '))
-          const asKind = (kind: string | null, roles: Record<string, string>, reason: string): AsKind => ({
-            ...readingInWords(t, roles, says(kind), reason, kind), kind, roles,
-            choices: [...new Set([...(TABLE_KINDS.find((k) => k.kind === kind)?.roles ?? []), ...Object.values(roles).filter(Boolean)])].map((role) => ({ role, words: roleWords(role, kind) })),
-          })
+          const says = (kind: string | null) => TABLE_KINDS.find((k) => k.kind === kind)?.says ?? (kind === 'recommendations' ? 'recommended cuts' : kind === 'activity_log' ? 'a refrigerant, freight or travel log' : String(kind ?? 'a table').replace(/_/g, ' '))
+          const asKind = (kind: string | null, roles: Record<string, string>, reason: string): AsKind => {
+            // T9: a ledger offers every column a ledger can have, so a fund or an account read wrongly can be named.
+            const ledger = kind === 'spend_by_account' && isLedger(t, Object.fromEntries(Object.entries(roles).map(([h, value]) => [h, { value }])))
+            const can = ledger ? LEDGER_ROLES : TABLE_KINDS.find((k) => k.kind === kind)?.roles ?? []
+            return {
+              ...readingInWords(t, roles, ledger ? 'a general ledger' : says(kind), reason, kind), ...(ledger ? { ledger } : {}), kind, roles,
+              choices: [...new Set([...can, ...Object.values(roles).filter(Boolean)])].map((role) => ({ role, words: roleWords(role, kind) })),
+            }
+          }
           const own = asKind(proposal.kind, proposal.kind ? proposal.roles : {}, q1.reason)
           const others = TABLE_KINDS.filter((k) => k.kind !== proposal.kind).map((k) => {
-            const roles = Object.fromEntries(Object.entries(proposeRoles(t, profiles, k.kind as Kind)).filter(([, p]) => k.roles.includes(p.value)).map(([h, p]) => [h, p.value]))
+            const roles = Object.fromEntries(Object.entries(proposeRoles(t, profiles, k.kind as Kind)).filter(([, p]) => k.roles.includes(p.value) || (k.kind === 'spend_by_account' && LEDGER_ROLES.includes(p.value))).map(([h, p]) => [h, p.value]))
             return { ...asKind(k.kind, roles, 'you said so'), words: k.pick ?? k.says }
           })
           const named = TABLE_KINDS.find((k) => k.kind === proposal.kind)
@@ -278,7 +305,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     if (b && c === 'post' && POST) {
       if (!ctx.books) return fail(400, 'posting to the books needs the database (the HTTP route or a journey on it)')
       const f = fileById(ws, b)
-      if (!f.books && f.result.kind.value !== 'waste_manifest' && f.result.kind.value !== 'recommendations' && !f.result.read.values.bill_log) return fail(400, `${f.name} is not a bill, manifest or list of cuts the books take`)
+      if (!f.books && f.result.kind.value !== 'waste_manifest' && f.result.kind.value !== 'recommendations' && f.result.kind.value !== 'activity_log' && !f.result.read.values.bill_log) return fail(400, `${f.name} is not a bill, manifest or list of cuts the books take`)
       const out = await ctx.books.post(b, body)
       f.books = { becomes: f.books?.becomes ?? out.becomes ?? 'manifest', status: 'approved', postedId: out.postedId, ...(out.waiting ? { waiting: out.waiting } : {}) }
       return ok({ file: fileRow(f, productNames(ws), ws), posted: out }, true)
@@ -320,8 +347,8 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       // R1: a suggestion is kept as held the first time it is shown (a record of what was proposed, and from what).
       const states = ctx.books ? await ctx.books.suggestionStates() : new Map<string, Map<string, SuggestionStatus>>()
       const suggestions = suggestionRows(ws, states)
-      if (ctx.books) await ctx.books.holdSuggestions(suggestionItems(ws).map(({ item }) => recordOf(ws, item)).filter((r): r is NonNullable<typeof r> => !!r))
-      return ok({ items: Object.values(ws.library).map((i) => currentFirst(i, asOf)), bought: boughtItems(ws), made: madeItems(ws), checks, suggestions })
+      if (ctx.books) await ctx.books.holdSuggestions(suggestionItems(ws).flatMap(({ item }) => offerRecords(ws, item)))
+      return ok({ items: Object.values(ws.library).map((i) => currentFirst(i, asOf)), bought: boughtItems(ws), made: madeItems(ws), checks, suggestions, weightCovered: weightCovered(ws) })
     }
     // R1: a suggestion used (its dataset becomes the item's factor in every product using it, a stand-in when read from a
     // mix) or declined ("not this": it is not offered again; a dataset can still be chosen from the catalogue).
@@ -330,24 +357,30 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const ids = Array.isArray(body.itemIds) ? body.itemIds.map(String) : [String(body.itemId ?? '')]
       if (!ids.length || ids.some((x: string) => !x)) return fail(400, 'name the item (itemId) or items (itemIds)')
       if (body.use !== true && body.use !== false) return fail(400, 'say use: true (use it) or use: false (not this)')
+      // S5: one of the datasets offered can be named (datasetId, one item); without it, the one read from a stated material.
+      const wanted = body.datasetId == null ? null : String(body.datasetId)
+      if (wanted && ids.length > 1) return fail(400, 'name one item with a dataset')
       const open = suggestionItems(ws)
       const picked: Array<{ item: Item; rec: NonNullable<ReturnType<typeof recordOf>> }> = []
       for (const itemId of ids) {
         const found = open.find((x) => x.item.id === itemId)
         if (!found) return fail(400, `no bought item ${itemId} waits for a factor`)
-        const rec = recordOf(ws, found.item)
-        if (!rec) return fail(400, `${found.item.name} has no dataset suggested: choose one from the catalogue`)
+        const offered = offerRecords(ws, found.item)
+        const rec = wanted ? offered.find((r) => r.datasetId === wanted) : body.use ? recordOf(ws, found.item) : offered[0]
+        if (!rec) return fail(400, wanted ? `that dataset is not one offered for ${found.item.name}: choose it from the catalogue` : `${found.item.name} has no dataset suggested: choose one from the catalogue`)
         picked.push({ item: found.item, rec })
       }
       if (body.use) {
         const out = putFactors(ws, picked.map(({ item, rec }) => ({
           itemId: item.id, factor: factorOfMatch(rec.match),
-          note: `${item.name}: ${rec.standIn ? 'stand-in ' : ''}dataset used, read from its ${rec.on === 'name' ? 'name' : 'spec sheet'} ("${rec.text}")`,
+          note: `${item.name}: ${rec.standIn ? 'stand-in ' : ''}dataset used, read from its ${rec.on === 'name' ? 'name' : 'spec sheet'} ("${rec.text}")${rec.basis === 'kind' ? ': a guess from the sort of part, no material is stated' : ''}`,
         })))
-        if (ctx.books) for (const { rec } of picked) await ctx.books.decideSuggestion(rec, 'used')
+        // The one used, and the others offered beside it turned down with it.
+        if (ctx.books) for (const { item, rec } of picked) for (const r of offerRecords(ws, item)) await ctx.books.decideSuggestion(r, r.datasetId === rec.datasetId ? 'used' : 'declined')
         return ok({ ...out, items: ids, status: 'used' }, true)
       }
-      if (ctx.books) for (const { rec } of picked) await ctx.books.decideSuggestion(rec, 'declined')
+      // "None of these": every dataset offered for the item.
+      if (ctx.books) for (const { item } of picked) for (const r of offerRecords(ws, item)) await ctx.books.decideSuggestion(r, 'declined')
       return ok({ items: ids, status: 'declined' })
     }
     // R1: the catalogue, searched by the words of a dataset's name (steel, "cold rolled", corrugated).
@@ -375,8 +408,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const factor = factorOfDataset({ ...d, unit })
       const out = putFactor(ws, itemId, factor, `${item.name}: dataset chosen from the catalogue (${d.name})`)
       // A choice made where a suggestion was offered is that suggestion used, or the offer declined.
-      const rec = recordOf(ws, item)
-      if (rec) await ctx.books.decideSuggestion(rec, rec.datasetId === d.id ? 'used' : 'declined')
+      for (const rec of offerRecords(ws, item)) await ctx.books.decideSuggestion(rec, rec.datasetId === d.id ? 'used' : 'declined')
       return ok(out, true)
     }
     if (b === 'items' && POST) return ok({ item: addLibraryItem(ws, { name: String(body.name ?? ''), category: body.category ? String(body.category) : undefined }) }, true)
@@ -412,6 +444,21 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       return fail(400, 'from is parts-list, odoo, sap, blank or site')
     }
     if (b && !c && GET) return ok(productDetail(ws, b, asOf))
+    // R8: the saved product read by one impact method (a view: nothing is saved), or, beside another product, both by the
+    // same one; two methods in one comparison are refused. missing=<category> (or missing=all) names what has no factor.
+    if (b && c === 'method' && GET) {
+      const m = q.m || USUAL
+      if (!isViewMethod(m) || (q.withMethod && !isViewMethod(q.withMethod))) return fail(400, `the method is one of ${VIEW_METHODS.join(', ')}`)
+      const mixed = refuseMixed([m, ...(q.withMethod ? [q.withMethod] : [])])
+      if (mixed) return fail(400, mixed)
+      const p = productById(ws, b)
+      if (q.missing) {
+        const names = missingNames(productAnswer(p, asOf).saved, m, q.missing === 'all' ? null : q.missing)
+        return names ? ok({ method: m, names }) : fail(400, `${m} has no category ${q.missing}`)
+      }
+      const other = q.with ? productById(ws, q.with) : null
+      return ok({ methods: VIEW_METHODS, view: await viewOf(ctx, p, m, asOf), ...(other ? { with: { id: other.id, name: other.name, view: await viewOf(ctx, other, m, asOf) } } : {}) })
+    }
     if (b && (c === 'edit' || c === 'save' || c === 'discard') && POST) {
       const p = productById(ws, b)
       if (body.rev != null && Number(body.rev) !== (p.revision ?? 0)) return fail(409, `${p.name} changed since you opened it (another person or tab saved first): reload it and make the change again`)
@@ -461,6 +508,21 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     const out = siteWhatIf(ws, body ?? {})
     return out ? ok(out) : fail(400, "the site has no utility bills in the books yet: drop its bills or ITAC workbook on Records")
   }
+  if (a === 'site' && GET && q.site) {
+    // T4, C3: one site alone. Its own bills, inventory and peers; what is kept for the whole company (the accounts, the
+    // products' shares, the other records) is not shown as the site's.
+    const one = ctx.books?.siteOf ? await ctx.books.siteOf(Number(q.site)) : null
+    if (!one) return fail(404, 'no such site in this company')
+    const question = 'What does this site cost and emit, and what are we missing?'
+    if (!one.books) return ok({ question, site: one.site, empty: `No bills for ${one.site.name} in the records yet: drop its utility bills on Records, or pick All sites.` })
+    const b1 = one.books
+    const own: Workspace = {
+      ...ws, products: [], facility: one.site,
+      site: { record: b1.record, emissions: b1.emissions, year: b1.year, facilities: b1.facilities, charges: b1.charges, demand: b1.demand, records: b1.records, region: b1.region, periodBills: b1.periodBills, cost: b1.cost } as Workspace['site'],
+    }
+    const site = siteAnswer(own)
+    return site ? ok({ ...site, site: one.site, coverage: null, reconciliation: null, ledger: null }) : fail(404, 'no such site in this company')
+  }
   if (a === 'site' && GET) {
     const site = siteAnswer(ws)
     if (!site) {
@@ -477,6 +539,11 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     const flows = ctx.books?.ledgerFlows ? await ctx.books.ledgerFlows() : null
     // A failing site verdict that holds back the spend (the same bill twice) holds the ledger back too.
     return ok({ ...site, ledger: site.withheld.includes('spend') ? null : siteLedger(ws, books, site.reconciliation, flows) })
+  }
+  if (a === 'plan' && b === 'targets') {
+    if (!ctx.books?.targets || !ctx.books.saveTarget) return fail(400, 'targets are kept in the books')
+    if (POST) await ctx.books.saveTarget(body)
+    return ok({ targets: await ctx.books.targets(), sites: ws.sites ?? [], year: ws.site.year ?? null }, POST)
   }
   if (a === 'plan') {
     // Stage 5: the plan is the company's cuts (V2's initiatives): an assessment's recommendations file, an ITAC workbook's
@@ -517,11 +584,16 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
   }
 
   // ── Home (HOME-1) ──
+  if (a === 'home' && b === 'bill' && POST) {
+    if (!ctx.books?.billAnswer) return fail(400, 'an answer about a bill is kept in the database')
+    await ctx.books.billAnswer(body ?? {})
+    return ok({ bills: billsNow(ws) }, true)
+  }
   if (a === 'home' && GET) return ok(homeAnswer(ws, ctx.books && ws.site.year != null ? await ctx.books.trace(ws.site.year) : null))
 
   // ── Reports ──
   if (a === 'reports') {
-    if (!b && GET) return ok({ question: 'What can I hand to someone else?', reports: reportCatalogue(ws), capacity: ctx.books ? await ctx.books.capacity() : [] })
+    if (!b && GET) return ok({ question: 'What can I hand to someone else?', reports: reportCatalogue(ws), methods: VIEW_METHODS, capacity: ctx.books ? await ctx.books.capacity() : [] })
     // Stage 6: the retailer and CDP pack for the reporting year, every figure traced to its bills and rows.
     if (b === 'pack' && GET) {
       const pack = packAnswer(ws, ctx.books && ws.site.year != null ? await ctx.books.trace(ws.site.year) : null)
@@ -540,7 +612,10 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const stated = { leftOut: q.leftOut, why: q.why }
       const need = reportNeeds(ws, c, stated, asOf)
       if (need) return fail(400, need)
-      const r = productReport(ws, c, asOf, stated)
+      // R8: a report can carry one more method beside its usual figures: its own section, never added to them.
+      const by = q.method || USUAL
+      if (!isViewMethod(by)) return fail(400, `the method is one of ${VIEW_METHODS.join(', ')}`)
+      const r = { ...productReport(ws, c, asOf, stated), alsoBy: by === USUAL ? null : await viewOf(ctx, productById(ws, c), by, asOf) }
       const name = `${c}-v${r.product.version}`
       switch (q.format ?? 'json') {
         case 'html': return download(productReportHtml(r), 'text/html; charset=utf-8', `${name}.html`)

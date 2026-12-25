@@ -51,14 +51,19 @@ const RULES: { test: RegExp; pick: PickKey; why: string }[] = [
   R(/\bldpe\b|low[- ]density polyethylene|poly bag|polybag/, 'ldpe', 'low-density polyethylene (LDPE)'),
   R(/polyethylene terephthalate|\bpete?\b/, 'pet', 'PET'),
   R(/polyethylene|\bpe\b/, 'hdpe', 'polyethylene; the grade is not stated, so HDPE'),
+  // PETG is PET made with a second glycol: PET resin is the nearest USLCI has.
+  R(/\bpet-?g\b/, 'pet', 'PETG, a kind of PET (read as PET, the nearest USLCI has)'),
+  R(/\bpla\b|polylactide|polylactic/, 'pla', 'PLA plastic'),
   R(/\bpp\b|polypropylene/, 'pp', 'polypropylene (PP)'),
   R(/\bpvc\b|polyvinyl chloride|\bvinyl\b/, 'pvc', 'PVC'),
   R(/\bhips\b|high[- ]impact polystyrene/, 'hips', 'high-impact polystyrene (HIPS)'),
   R(/\beps\b|expanded polystyrene|styrofoam|foam packaging/, 'eps', 'expanded polystyrene (EPS)'),
   R(/polystyrene|\bgpps\b/, 'gpps', 'polystyrene (general purpose)'),
-  R(/carbon[- ]fib(er|re) reinforced|\bcfrp\b/, 'cfrp', 'carbon-fibre reinforced polymer'),
-  R(/carbon[- ]fib(er|re)/, 'carbon_fiber', 'carbon fibre'),
+  // A fibre part is the fibre in its resin. Only a fibre sold as fibre (tow, roving, dry cloth) is the fibre alone.
+  R(/\bcfrp\b|carbon[- ]fib(er|re)(?!.*\b(tow|roving|yarn|strands?|chopped|milled|cloth|fabric)\b)(?<!\b(chopped|milled)\b.*)/, 'cfrp', 'carbon-fibre reinforced polymer: a carbon-fibre plate, tube or part is the fibre in its resin'),
+  R(/carbon[- ]fib(er|re)/, 'carbon_fiber', 'carbon fibre alone, with no resin'),
   R(/fib(er|re)glass|\bgfrp\b|\bfrp\b|glass[- ]fib(er|re) reinforced|fib(er|re)[- ]reinforced (plastic|polymer)/, 'gfrp', 'glass-fibre reinforced polymer (the usual fibre-reinforced plastic)'),
+  R(/glass[- ]fib(er|re).*\b(plate|sheet|tube|rod|panel|laminate)s?\b|\b(plate|sheet|tube|rod|panel|laminate)s?\b.*glass[- ]fib(er|re)/, 'gfrp', 'glass-fibre reinforced polymer: a glass-fibre plate, tube or panel is the fibre in its resin'),
   R(/glass[- ]fib(er|re)|e-glass/, 'glass_fiber', 'glass fibre'),
   R(/epoxy/, 'epoxy', 'epoxy'),
   R(/polyester resin|\bupr\b|unsaturated polyester/, 'upr', 'unsaturated polyester resin'),
@@ -85,8 +90,19 @@ const NONE: { test: RegExp; material: string }[] = [
   { test: /\bargon\b/, material: 'argon' },
   { test: /\bnitrogen\b/, material: 'nitrogen' },
   { test: /silicone/, material: 'silicone' },
-  { test: /^(?!.*butadiene).*(\brubber\b|\bepdm\b|neoprene)/, material: 'rubber' },
+  { test: /polyurethane|\bpu\b|\btpu\b/, material: 'polyurethane' },
+  { test: /titanium/, material: 'titanium' },
+  { test: /\bptfe\b|teflon/, material: 'PTFE' },
+  { test: /^(?!.*butadiene).*(\brubber\b|\bepdm\b|neoprene|\bnitrile\b)/, material: 'rubber' },
   { test: /powder coat|\bpaint\b|lacquer|primer/, material: 'paint or powder coating' },
+]
+
+/** Composites USLCI has no data for. Read before everything else: the dataset of one part of a composite is not the composite's. */
+const COMPOSITES: { test: RegExp; material: string }[] = [
+  { test: /alumini?um[- ]composite|composite alumini?um|\bdibond\b|\balupanel\b|\balucobond\b/, material: 'aluminium composite panel (aluminium skins on a plastic core)' },
+  { test: /\baramid\b|\bkevlar\b/, material: 'aramid composite' },
+  { test: /\bphenolic\b|\bmicarta\b|\bbakelite\b/, material: 'phenolic laminate' },
+  { test: /\bhoneycomb\b|\bsandwich panel\b/, material: 'sandwich or honeycomb panel' },
 ]
 
 // How a part is packed is not what it is made of: "screws, carton of 100" names no corrugated board.
@@ -97,6 +113,9 @@ const norm = (s: string) => s.toLowerCase().replace(/[_]+/g, ' ').replace(PACKED
 export function matchMaterial(text: string | null | undefined): MaterialMatch | NoDataset | null {
   if (!text || !text.trim()) return null
   const t = norm(text)
+  for (const c of COMPOSITES) {
+    if (c.test.test(t)) return { material: c.material, answer: `USLCI has no ${c.material}, and the dataset of one of its materials alone would be wrong: its supplier's EPD, or a factor you state with its source, is needed` }
+  }
   // A material with no data wins over a looser rule (a "copper-plated steel" part is still steel; a "brass fitting" is not).
   for (const n of NONE) {
     if (n.test.test(t) && !/steel|alumin/.test(t)) {
@@ -106,6 +125,7 @@ export function matchMaterial(text: string | null | undefined): MaterialMatch | 
   for (const r of RULES) if (r.test.test(t)) return { pick: r.pick, why: r.why }
   // "Plastic" with no type: a person says which (ABS, PP, PE, PVC...); the type is never guessed.
   if (/\bplastics?\b|\bpolymer\b|\bresin\b/.test(t)) return { material: 'plastic of a type not stated', answer: 'the plastic is not named: say which (ABS, PP, PE, PVC, PET, polystyrene) and its dataset is offered' }
+  if (/\bcomposites?\b/.test(t)) return { material: 'composite of a kind not stated', answer: 'the composite is not named: say which fibre and resin; USLCI has carbon-fibre and glass-fibre reinforced polymer only' }
   return null
 }
 export const isMatch = (m: MaterialMatch | NoDataset | null): m is MaterialMatch => !!m && 'pick' in m

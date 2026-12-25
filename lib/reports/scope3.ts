@@ -33,6 +33,8 @@ export interface Scope3Input {
   /** Category 1 as the emission run counted it: at items' factors, by spend (secondary), received with carbon. */
   category1: { kg: string; fromItemsKg: string; spendKg: string; receivedKg: string }
   category5Kg: string
+  /** T4, C1: categories 4, 6, 7 and 9, from the travel, commuting and freight rows the records hold. */
+  activity?: Array<{ category: number; kg: string; rows: number; source: string }>
   /** What the records hold for the year. */
   purchaseBills: number
   wasteManifests: number
@@ -69,6 +71,14 @@ export function scope3Rows(x: Scope3Input): Scope3Row[] {
   const c1 = D(x.category1.kg), c5 = D(x.category5Kg)
   const notYet = (what: string) => `not counted: needs ${what}, which LCAPIX does not read yet`
   const said: Record<number, Scope3Row> = {}
+  const ROWS: Record<number, string> = { 4: 'shipment', 6: 'trip', 7: 'commute', 9: 'shipment' }
+  /** Counted from its rows when there are any; else left out, and what would count it. */
+  const fromRows = (n: number, what: string): Scope3Row => {
+    const a = x.activity?.find((c) => c.category === n)
+    return a
+      ? { n, name: '', counted: true, t: t(D(a.kg)), kg: D(a.kg).toFixed(), said: `${plural(a.rows, ROWS[n])} by distance, at ${a.source}` }
+      : { n, name: '', counted: false, t: null, said: `not counted: no ${what} for ${y} in the records. Add them on Site, Carbon, or drop a file of them on Records` }
+  }
   // 1: purchases, counted by the run at items' factors, by spend, or as received with their carbon.
   if (c1.gt(0)) {
     const parts = [
@@ -99,7 +109,7 @@ export function scope3Rows(x: Scope3Input): Scope3Row[] {
       ? `not counted: the energy bought is in the records (${x.energy.map((e) => `${grouped(e.quantity)} ${e.unit} ${e.what}`).join(', ')}), but LCAPIX holds no factors yet for producing and delivering it (extraction, refining, grid losses)`
       : `not counted: no energy bills for ${y} in the records`,
   }
-  said[4] = { n: 4, name: '', counted: false, t: null, said: notYet('freight bills for what the plant buys (weight and distance)') }
+  said[4] = fromRows(4, 'freight for what the plant buys (weight and distance)')
   if (c5.gt(0)) said[5] = { n: 5, name: '', counted: true, t: t(c5), kg: c5.toFixed(), said: 'sewer and refuse bills at their factors' }
   else {
     const manifests = x.uncounted.filter((u) => /category 5\b/.test(u.reason))
@@ -110,10 +120,10 @@ export function scope3Rows(x: Scope3Input): Scope3Row[] {
         : `not counted: no waste manifests, refuse or sewer bills for ${y} in the records`,
     }
   }
-  said[6] = { n: 6, name: '', counted: false, t: null, said: notYet('travel records (flights, hotels, mileage)') }
-  said[7] = { n: 7, name: '', counted: false, t: null, said: notYet('how employees travel to work (a commuting survey)') }
+  said[6] = fromRows(6, 'business trips (how, and how far)')
+  said[7] = fromRows(7, 'commuting (how people travel to work, and how far)')
   said[8] = { n: 8, name: '', counted: false, t: null, said: notYet('the bills of buildings or equipment the company leases') }
-  said[9] = { n: 9, name: '', counted: false, t: null, said: notYet('shipments to customers (weight and distance)') }
+  said[9] = fromRows(9, 'shipments to customers (weight and distance)')
   said[10] = { n: 10, name: '', counted: false, t: null, said: notYet('how customers process the products') }
   said[11] = { n: 11, name: '', counted: false, t: null, said: notYet('the energy the products use in use') }
   said[12] = { n: 12, name: '', counted: false, t: null, said: notYet('how the products are disposed of') }

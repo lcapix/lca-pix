@@ -3,6 +3,7 @@
 // "Practice Stamping Co. (made up)"). These are level 1 only.
 import { describe, expect, it } from 'vitest'
 import * as XLSX from 'xlsx'
+import { OPENING_ROWS, tooManyRows } from '@/lib/ledger/opening-limits'
 import { amountOf, dateOf, readQuickBooks } from '@/lib/ledger/quickbooks'
 
 const read = (lines: string[]) => readQuickBooks(Buffer.from(lines.join('\n')), 'export.csv')
@@ -95,4 +96,37 @@ describe('QuickBooks: amounts and dates', () => {
     expect(dateOf('02/30/2024')).toBeNull()
   })
   it('refuses a file that is no report', () => expect(() => read(['a,b', '1,2'])).toThrow(/Trial balance/))
+})
+
+// T9, second round: a ledger from another system, one row an account or many. Made-up rows.
+describe('another system: a ledger summed by account', () => {
+  const GL = [
+    'FUND_CODE,FUNDDESCR,ACCOUNT,ACCTDESCR,ACCOUNTING_PERIOD,POSTED_TOTAL_AMT',
+    '10,General,1000,Cash,10.000,500.100000', '10,General,4000,Fees,10.000,-500.100000', '20,Roads,1000,Cash,10.000,-75.000000', '20,Roads,5000,Gravel,10.000,80.250000',
+  ]
+  it('takes signed amounts, one line an account, and says what does not balance', () => {
+    const r = read(GL)
+    expect(r.accounts.map((a) => [a.code, a.name, a.debit, a.credit])).toEqual([['1000', 'Cash', '425.10', '0.00'], ['4000', 'Fees', '0.00', '500.10'], ['5000', 'Gravel', '80.25', '0.00']])
+    expect(r).toMatchObject({ kind: 'general_ledger', totals: { debit: '580.35', credit: '575.10' }, problems: [] })
+    expect(r.checks).toEqual([{ row: 1, what: 'Debits and credits', said: '580.35', adds_to: '575.10', ties: false }])
+    expect(r.ledger!.by).toMatchObject([{ what: 'fund', count: 2, out: 1, list: [{ code: '20', difference: '5.25' }] }])
+  })
+  it('never takes a first column that is not an account for one', () => {
+    const r = read(['Year,Local account,Debit,Credit', '2024,Cash,90.00,', '2024,Rent,10.00,', '2024,Sales,,100.00', '2024,Total,100.00,100.00'])
+    expect(r.accounts.map((a) => [a.name, a.debit, a.credit])).toEqual([['Cash', '90.00', '0.00'], ['Rent', '10.00', '0.00'], ['Sales', '0.00', '100.00']])
+    expect(r.kind).toBe('trial_balance')
+    expect(r.checks).toEqual([
+      { row: 5, what: 'Total, debits', said: '100.00', adds_to: '100.00', ties: true },
+      { row: 5, what: 'Total, credits', said: '100.00', adds_to: '100.00', ties: true },
+    ])
+  })
+  it('still refuses a file that is no ledger', () => {
+    expect(() => read(['Vendor,Item,Amount', 'Acme,Bolts,12.00'])).toThrow('This is not a report the opening can read')
+  })
+})
+
+describe('a part of the opening with more rows than it takes', () => {
+  it('says how many it has and what to export', () => {
+    expect(tooManyRows('ledger.csv', 39981, OPENING_ROWS.accounts)).toBe('ledger.csv has 39,981 rows, and this part takes at most 2,000. Nothing was read. Export a report with one row for each account, bill, invoice or asset, as of the last day of the old books.')
+  })
 })

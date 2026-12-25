@@ -225,14 +225,14 @@ async function makeOdooProducts(page, r, boms, ops, rates, prices) {
   // The Library's suggested datasets, used by its own button, so the products carry a figure to compare.
   await go(page, '/w/library')
   await settle(page, 1500)
-  const all = page.getByRole('button', { name: /^Use all \d+ suggested datasets$/ })
+  const all = page.getByRole('button', { name: /^Use the first match for all \d+ items whose material is stated$/ })
   if (await all.count()) {
     const label = words(await all.innerText())
     await all.click()
     await page.getByRole('status').filter({ hasText: /suggested datasets used/ }).first().waitFor({ timeout: 120000 })
     r.log(`Library: ${label}`)
-  } else if (await page.getByRole('button', { name: 'Use', exact: true }).count()) {
-    await page.getByRole('button', { name: 'Use', exact: true }).first().click()
+  } else if (await page.getByRole('button', { name: 'Use this', exact: true }).count()) {
+    await page.getByRole('button', { name: 'Use this', exact: true }).first().click()
     await settle(page, 2000)
     r.log('Library: the one suggested dataset used')
   } else r.log('Library: no dataset suggested')

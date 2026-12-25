@@ -5,6 +5,8 @@
  * header words checked against the column's values. A model may later propose
  * only where these rules are unsure, and only typed choices (stage C2).
  */
+import { activityLogOf, activityRoles } from './activity'
+import { ledgerRoles } from './ledger'
 import type { ColumnProfile, Table } from './table'
 import { fillPartsList, numbersItsLines, ordinaryPartsList } from './parts-list'
 
@@ -12,7 +14,7 @@ export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time' | 'production_log'
   | 'spend_by_account' | 'payroll_summary' | 'asset_list' | 'purchases'
   | 'energy_assessment' | 'utility_bill' | 'invoice' | 'credit_note' | 'bank_statement' | 'waste_manifest'
-  | 'epd' | 'supplier_pcf' | 'sds' | 'spec_sheet' | 'workbook' | 'recommendations' | 'unknown'
+  | 'epd' | 'supplier_pcf' | 'sds' | 'spec_sheet' | 'workbook' | 'recommendations' | 'activity_log' | 'unknown'
 
 export interface Proposal<T> {
   value: T
@@ -240,7 +242,16 @@ function spendKind(t: Table): Proposal<Kind> | null {
   if ((has(spend, 'account') || has(spend, 'account_name')) && (has(spend, 'amount') || has(spend, 'debit', 'credit'))) {
     return { value: 'spend_by_account', reason: has(spend, 'date', 'debit', 'credit') ? 'journal items: a date, an account, debit and credit on every row' : 'spend by account: each account and its amount (a profit and loss or trial balance)', sure: false }
   }
+  // T9: a ledger whose headers the rules above do not name (a general ledger's signed amounts by fund and agency).
+  const ledger = ledgerRoles(t)
+  if (ledger) return { value: 'spend_by_account', reason: has(ledger, 'debit', 'credit') ? 'it has an account and a debit and a credit column' : 'it has an account and one amount a row, with debits above zero and credits below', sure: false }
   return null
+}
+/** T9: a ledger's columns: those the spend rules name, and what else a ledger is read by (its fund, its company or agency). */
+function spendOrLedgerRoles(t: Table): Record<string, Proposal<string>> {
+  const named = spendRoles(t.headers), taken = new Set(Object.values(named).map((r) => r.value))
+  const more = Object.entries(ledgerRoles(t) ?? {}).filter(([h, r]) => !(h in named) && !taken.has(r.value))
+  return { ...named, ...Object.fromEntries(more) }
 }
 
 export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind> {
@@ -278,6 +289,12 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
       reason: `an order export, not a recipe: it has ${orderSignals.map((s) => `"${s}"`).join(', ')}${distributorCode ? ` and distributor part numbers (${distributorCode.samples[0]})` : ''}`,
       sure: true,
     }
+  }
+  // T4, C1: a refrigerant, freight or travel log: a day on every row, and the gas put in, the load and distance, or the trip.
+  const activity = activityLogOf(Object.values(activityRoles(t.headers)).map((r) => r.value))
+  if (activity) {
+    const said = { refrigerant: 'it has the columns of a refrigerant log: the day, the gas and how much was put in', freight: 'it has the columns of a freight log: the day, the weight and the distance', travel: 'it has the columns of a travel log: the day, the distance and how' }[activity]
+    return { value: 'activity_log', reason: `${said}, on every row`, sure: false }
   }
   // A production log: what was made, how much, and a year or dates; no cost on the row (that is a bill or an order).
   const made = new Set(Object.values(productionRoles(t.headers)).map((r) => r.value))
@@ -361,7 +378,8 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   if (kind === 'utility_bill') return billLogRoles(t.headers)
   if (kind === 'production_log') return productionRoles(t.headers)
   if (kind === 'recommendations') return recommendationRoles(t.headers)
-  if (kind === 'spend_by_account') return isOdooJournal(t) ? Object.fromEntries(Object.entries(spendRoles(t.headers)).map(([h, p]) => [h, { ...p, reason: `Odoo export field "${h}"`, sure: true }])) : spendRoles(t.headers)
+  if (kind === 'activity_log') return activityRoles(t.headers)
+  if (kind === 'spend_by_account') return isOdooJournal(t) ? Object.fromEntries(Object.entries(spendRoles(t.headers)).map(([h, p]) => [h, { ...p, reason: `Odoo export field "${h}"`, sure: true }])) : spendOrLedgerRoles(t)
   if (kind === 'payroll_summary') return payrollRoles(t.headers)
   if (kind === 'asset_list') return assetRoles(t.headers)
   if (kind === 'purchases') return purchaseRoles(t.headers)

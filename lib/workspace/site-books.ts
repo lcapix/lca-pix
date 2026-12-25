@@ -44,6 +44,10 @@ export interface SiteEmissions {
   fuels?: Array<{ activity: string; quantity: string; unit: string; kg: string }>
   /** Scope 1 and location-based scope 2 together, exact (unrounded): what Plan's effect subtracts from and rounds once. */
   exactKg?: string
+  /** T4, C1: the part of scope 1 that is refrigerant put back into equipment, and what counts it; absent with none. */
+  refrigerants?: { kg: string; services: number; netKg: string }
+  /** T4, C1: the scope 3 categories counted from travel, commuting and freight rows. */
+  scope3Rows?: number[]
 }
 
 /** One facility's year (the company view): its bills' cost, its scopes, and where it sits among DOE-assessed peers. */
@@ -89,25 +93,26 @@ export interface SiteBooks {
  * The utility bills a period's check reads (CHK-1): each bill on a meter whose service period touches the period, or,
  * with no service period, dated in it; its energy line's quantity and unit, and its total.
  */
-export async function periodBills(conn: Conn, orgId: number, from: string, to: string): Promise<SiteBill[]> {
+export async function periodBills(conn: Conn, orgId: number, from: string, to: string, facilityId: number | null = null): Promise<SiteBill[]> {
   const rows = await q(
     conn,
     `SELECT b.bill_id, b.bill_number, b.meter_id, m.service_kind, b.bill_date::text AS bill_date, b.service_start::text AS ss, b.service_end::text AS se, b.total::text AS total,
+            (SELECT f.facility_name FROM facilities f WHERE f.facility_id = m.facility_id AND f.org_id = m.org_id AND ?::integer IS NULL AND EXISTS (SELECT 1 FROM facilities o WHERE o.org_id = f.org_id AND o.facility_id <> f.facility_id)) AS site,
             (SELECT l.quantity::text FROM bill_lines l WHERE l.bill_id = b.bill_id AND l.org_id = b.org_id AND l.charge_type = 'energy' AND l.quantity IS NOT NULL ORDER BY l.line_no LIMIT 1) AS quantity,
             (SELECT l.unit FROM bill_lines l WHERE l.bill_id = b.bill_id AND l.org_id = b.org_id AND l.charge_type = 'energy' AND l.quantity IS NOT NULL ORDER BY l.line_no LIMIT 1) AS unit
        FROM bills b JOIN meters m ON m.meter_id = b.meter_id AND m.org_id = b.org_id
-      WHERE b.org_id = ? AND b.kind = 'bill' AND NOT b.is_void
+      WHERE b.org_id = ? AND b.kind = 'bill' AND NOT b.is_void AND (?::integer IS NULL OR m.facility_id = ?::integer)
         AND (CASE WHEN b.service_start IS NOT NULL AND b.service_end IS NOT NULL THEN b.service_start <= ?::date AND b.service_end >= ?::date
                   ELSE b.bill_date BETWEEN ?::date AND ?::date END)
       ORDER BY b.meter_id, b.service_start NULLS LAST, b.bill_id`,
-    [orgId, to, from, from, to],
+    [facilityId, orgId, facilityId, facilityId, to, from, from, to],
   )
   // PER-2: whether each meter's bills share their boundary day is read over all its bills, not only this period's.
   const shares = await meterConventions(conn as any, orgId, [...new Set(rows.map((r) => Number(r.meter_id)))])
   return rows.map((r) => ({
     id: Number(r.bill_id), number: String(r.bill_number ?? r.bill_id), meter: Number(r.meter_id), service: String(r.service_kind), billDate: String(r.bill_date),
     start: r.ss ?? null, end: r.se ?? null, quantity: r.quantity ?? null, unit: r.unit ?? null, total: String(r.total),
-    endExclusive: shares.get(Number(r.meter_id)) === true,
+    endExclusive: shares.get(Number(r.meter_id)) === true, ...(r.site ? { site: String(r.site) } : {}),
   }))
 }
 
@@ -170,9 +175,10 @@ export async function recordYears(conn: Conn, orgId: number): Promise<number[]> 
 
 /**
  * The site in a year from its posted utility bills, or null when it has none. The year is the reporting year the person
- * chose (PER-1), else the year the bills cover.
+ * chose (PER-1), else the year the bills cover. T4, C3: `facilityId` gives one site's own year (its meters' bills, its
+ * inventory), null when it has none; without it, the whole company.
  */
-export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRecord | null, chosen?: number | null): Promise<SiteBooks | null> {
+export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRecord | null, chosen?: number | null, facilityId: number | null = null): Promise<SiteBooks | null> {
   const covered = await billsYear(conn, orgId)
   if (covered == null) return null
   const year = chosen ?? covered
@@ -181,7 +187,8 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
   // kept exact (its days in the year over its days), rounded to the cent only in each total shown; a quantity to six
   // places. A demand line's quantity is the bill's peak kW, which is not split: it is read whole in the month most of
   // the bill's days fall in.
-  const lines = (await activityLines(conn as any, orgId, { from, to, metered: true })).filter((l) => !l.is_void)
+  const lines = (await activityLines(conn as any, orgId, { from, to, metered: true })).filter((l) => !l.is_void && (facilityId === null || l.facility_id === facilityId))
+  if (facilityId !== null && !lines.length) return null
   const inYear = (m: string) => inRange(m, from, to)
   const share = (l: ActivityLine) => {
     const months = l.months.filter((m) => inYear(m.month))
@@ -275,7 +282,7 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
   // The months of the year the meters' bills cover (days of a service period in them).
   const billMonths = [...new Set(lines.flatMap((l) => l.months.filter((m) => inYear(m.month)).map((m) => m.month)))].sort()
   const records: SiteRecords = { billMonths, purchases: Number(counts?.purchases ?? 0), payroll: Number(counts?.payroll ?? 0), hoursLogged: Number(counts?.hours ?? 0), wasteManifests: Number(counts?.waste ?? 0) }
-  const [facility] = await q(conn, `SELECT facility_id, facility_name, naics_code, region_code FROM facilities WHERE org_id = ? ORDER BY facility_id LIMIT 1`, [orgId])
+  const [facility] = await q(conn, `SELECT facility_id, facility_name, naics_code, region_code FROM facilities WHERE org_id = ? AND (?::integer IS NULL OR facility_id = ?::integer) ORDER BY facility_id LIMIT 1`, [orgId, facilityId, facilityId])
   const fact = (value: number | string | null, unit = ''): ItacFact => ({ value, unit, cell: 'not in the books' })
   const plant: ItacRecord['plant'] = evidence?.plant ?? {
     id: facility?.facility_name ?? 'Site', fiscalYear: fact(year), naics: fact(facility?.naics_code ?? null), state: fact(null), products: fact(null),
@@ -287,7 +294,7 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
     streams: [...byCode.values()],
     recommendations: evidence?.recommendations ?? [],
   }
-  const inv = await facilityInventory(conn as any, orgId, { from, to })
+  const inv = await facilityInventory(conn as any, orgId, { from, to, facility_id: facilityId })
   const loc = inv.scope_2_location_based as any, mkt = inv.scope_2_market_based as any
   const facLoc = (loc?.by_facility ?? [])[0], facMkt = (mkt?.by_facility ?? [])[0]
   // Her rule (2026-12-11): a year counted at the nearest edition loaded says so beside its source.
@@ -301,10 +308,16 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
       scope2Market: `the ${year} emissions from the bills: ${facMkt?.rest?.basis ?? 'instruments and the residual mix'}${facMkt?.rest?.source ? ` (${tidyNumbers(String(facMkt.rest.source))})` : ''}`,
     },
     uncounted: ((inv as any).uncounted ?? []).map((u: any) => ({ what: String(u.what), quantity: u.quantity == null ? null : String(u.quantity), unit: u.unit ?? null, reason: String(u.reason) })),
-    scope3Kg: String(Number((inv as any).scope_3?.category_1_purchased_goods?.kg_co2e ?? 0) + Number((inv as any).scope_3?.category_5_waste?.kg_co2e ?? 0)),
+    scope3Kg: String(Number((inv as any).scope_3?.category_1_purchased_goods?.kg_co2e ?? 0) + Number((inv as any).scope_3?.category_5_waste?.kg_co2e ?? 0) + inv.scope_3.activity.reduce((a, x) => a + Number(x.kg_co2e), 0)),
     fuels: scope1Fuels((inv as any).by_activity ?? []),
+    ...(inv.scope_1.refrigerants.services ? { refrigerants: {
+      kg: inv.scope_1.refrigerants.kg_co2e, services: inv.scope_1.refrigerants.services,
+      netKg: inv.scope_1.refrigerants.rows.filter((r) => r.kg !== null && !r.firstFill).reduce((a, r) => a.plus(r.netKg), money(0)!).toFixed(),
+    } } : {}),
+    scope3Rows: inv.scope_3.activity.map((a) => a.category),
     // The inventory adds postings rounded to the gram; each line's exact figure replaces its posted one (exactCarbon).
-    exactKg: [...(await exactCarbon(conn as any, orgId, from, to)).values()].reduce((a, x) => a.plus(x.exact).minus(x.posted), money(String(inv.scope_1.kg_co2e))!.plus(String(loc.kg_co2e))).toString(),
+    // (Every site's lines together, so only the company's own view carries it.)
+    exactKg: facilityId !== null ? undefined : [...(await exactCarbon(conn as any, orgId, from, to)).values()].reduce((a, x) => a.plus(x.exact).minus(x.posted), money(String(inv.scope_1.kg_co2e))!.plus(String(loc.kg_co2e))).toString(),
   }
   // The company view: every facility with bills in the year, its own figures and its peers (V2's benchmark; the plant's
   // production hours from the ITAC record when there is one, for kWh per production hour).
@@ -316,6 +329,12 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
     f.bills.add(l.bill_id); f.cost = f.cost.plus(share(l).amount)
     byFacility.set(l.facility_id, f)
   }
+  // T4, C1: a site with refrigerant, travel or freight rows and no bill is a site of the year too.
+  const withRows = facilityId !== null ? [] : (await q(conn,
+    `SELECT facility_id FROM refrigerant_events WHERE org_id = ? AND ended_at IS NULL AND serviced_on BETWEEN ?::date AND ?::date
+     UNION SELECT facility_id FROM activity_records WHERE org_id = ? AND ended_at IS NULL AND kind <> 'chemical' AND happened_on BETWEEN ?::date AND ?::date`,
+    [orgId, from, to, orgId, from, to])).map((r) => Number(r.facility_id))
+  for (const id of withRows) if (!byFacility.has(id)) byFacility.set(id, { bills: new Set<number>(), cost: money(0)! })
   const facRows = byFacility.size
     ? await q(conn, `SELECT facility_id, facility_name, naics_code, region_code FROM facilities WHERE org_id = ? AND facility_id = ANY(?::integer[]) ORDER BY facility_id`, [orgId, [...byFacility.keys()]])
     : []
@@ -342,5 +361,5 @@ export async function siteFromBooks(conn: Conn, orgId: number, evidence?: ItacRe
       peers: await facilityBenchmark(conn as any, orgId, { facility_id: Number(fx.facility_id), from, to, production_hours: hours, production_hours_from: hoursFrom }),
     })
   }
-  return { year, facilities, bills: Number(bills), record, emissions, charges, demand, records, region: facility?.region_code ?? null, periodBills: await periodBills(conn, orgId, from, to), cost }
+  return { year, facilities, bills: Number(bills), record, emissions, charges, demand, records, region: facility?.region_code ?? null, periodBills: await periodBills(conn, orgId, from, to, facilityId), cost }
 }

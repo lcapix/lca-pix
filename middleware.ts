@@ -60,6 +60,18 @@ function withCsp(res: NextResponse) {
   return res
 }
 
+/**
+ * T9: wait until a write's body has arrived before letting it on. Next.js (15.5) gives the middleware a copy of the body
+ * and puts the original back without waiting for the rest of it, so a file of about 1 MB or more, still arriving, could
+ * not be read by its route (500; tests/lib/middleware-body.test.ts). Nothing is kept here, and Next.js holds the copy to
+ * its own limit (middlewareClientMaxBodySize). A body cut short is the route's to refuse.
+ */
+async function bodyArrived(request: NextRequest): Promise<void> {
+  const reader = request.body?.getReader()
+  if (!reader) return
+  try { while (!(await reader.read()).done); } catch { /* the sender stopped: the route says so */ }
+}
+
 export async function middleware(request: NextRequest) {
   if (!request.nextUrl.pathname.startsWith('/api/')) return page(request)
   const refused = crossSiteWrite(request)
@@ -81,7 +93,9 @@ export async function middleware(request: NextRequest) {
       ? await enforceRateLimit(RATE_LIMITS.reads, [who.id], undefined, note(RATE_LIMITS.reads))
       : await enforceRateLimit(RATE_LIMITS.writes, [who.id], undefined, note(RATE_LIMITS.writes))
   await refusal
-  return withCsp(limited ?? NextResponse.next())
+  if (limited) return withCsp(limited)
+  if (!READS.has(request.method)) await bodyArrived(request)
+  return withCsp(NextResponse.next())
 }
 
 export const config = {

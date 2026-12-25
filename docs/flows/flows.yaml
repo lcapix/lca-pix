@@ -730,6 +730,13 @@ permissions:
   - {id: R181, method: POST, path: /api/books/ghg-factors, rule: authenticated, body: {activity: propane, scope: 1, unit: gal, co2_kg: '5.72', ch4_kg: '0.00027', n2o_kg: '0.00005', valid_from: '2024-01-01', source: 'EPA GHG Emission Factors Hub 2025, Table 1: Propane, per gallon'}, expect: *A201, note: 'a second factor in force for the same activity, region and unit is 409'}
   - {id: R182, method: GET, path: /api/books/emission-runs, rule: authenticated, expect: *A200}
   - {id: R183, method: POST, path: /api/books/emission-runs, rule: authenticated, body: {period_from: '2024-01-01', period_to: '2024-12-31'}, expect: *A201, note: 'each caller runs their own books; lines without a factor are listed, never zero'}
+  - {id: R301, method: GET, path: '/api/books/refrigerants?from=2024-01-01&to=2024-12-31', rule: authenticated, expect: *A200}
+  - {id: R302, method: POST, path: /api/books/refrigerants, rule: 'org owner, admin or accountant', body: {facility_id: $P.books.facility, serviced_on: '2024-06-03', equipment: 'Chiller 1', gas: R-410A, quantity_added: '2.5', unit: kg, source: 'probe'}, expect: *OW201, not_found: 'No such site in this company', note: 'the site must be the caller company''s own'}
+  - {id: R303, method: DELETE, path: '/api/books/refrigerants/{id}', params: {id: $missing}, rule: authenticated, expect: *A404, note: 'a row of another company, or none'}
+  - {id: R304, method: GET, path: '/api/books/activity-records?from=2024-01-01&to=2024-12-31', rule: authenticated, expect: *A200}
+  - {id: R305, method: POST, path: /api/books/activity-records, rule: 'org owner, admin or accountant', body: {facility_id: $P.books.facility, kind: travel, happened_on: '2024-05-01', mode: car, distance: '1000', distance_unit: mile, times: 1, source: 'probe'}, expect: *OW201, not_found: 'No such site in this company', note: 'the site must be the caller company''s own'}
+  - {id: R306, method: DELETE, path: '/api/books/activity-records/{id}', params: {id: $missing}, rule: authenticated, expect: *A404, note: 'a row of another company, or none'}
+  - {id: R307, method: GET, path: '/api/books/waste-checks?year=2024', rule: authenticated, expect: *A200}
   - {id: R184, method: GET, path: '/api/books/facility-inventory?from=2024-01-01&to=2024-12-31', rule: authenticated, expect: *A200}
   # Initiatives, purchase orders, obligations (migrate-214, V2 Phase 5).
   - {id: R185, method: GET, path: /api/books/initiatives, rule: authenticated, expect: *A200}

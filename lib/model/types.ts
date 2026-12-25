@@ -236,6 +236,8 @@ export interface InputResult {
   massKg: string | null
   price: DatedValue | null
   factor: FactorValue | null
+  /** R8: its quantity for one of the product in its factor's own unit, unrounded, so another method's factor can be read over it. */
+  factorQuantity?: string
   /** Why cost or carbon is not counted (empty when both are). */
   notCounted: string[]
   /** Questions this input raises for a person (pack, quantity, weight). */
@@ -279,8 +281,11 @@ export interface OperationResult {
   place?: { id: string; name: string; kind: Place['kind']; path: string[] }
   /** R2: the step's time per one made, in hours, when it is stated. */
   hours?: string | null
-  /** R9e: this step also makes something else; the part of the kilograms so far that stays in the product, when known. */
-  coProducts?: { massKept: string | null }
+  /**
+   * R9e: this step also makes something else. `kept`: the part of everything so far the product carries, exact; `massKept`:
+   * the part of the kilograms so far that stays in it, when known.
+   */
+  coProducts?: { kept: string; massKept: string | null }
   cost: string
   kg: string
   inputs: InputResult[]

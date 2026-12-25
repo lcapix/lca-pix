@@ -6,6 +6,7 @@
 
 import type { ReactNode } from 'react'
 import Link from 'next/link'
+import { Bill } from '@/components/lcapix/workspace/bill-check'
 import { Num, Pad, Problem, Question, Section, Table, Why, useWs, usd } from '@/components/lcapix/workspace/ws'
 
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
@@ -26,7 +27,7 @@ function Tile({ label, children, note }: { label: string; children: ReactNode; n
 const tonnes = (t: string | null, note: string | null) => (t == null ? <span style={{ color: 'var(--ds-text-2)' }}>not counted</span> : <Num v={t} unit="t CO2e" dp={3} big trace={note} />)
 
 export default function HomePage() {
-  const { data, error } = useWs<any>('/home')
+  const { data, error, reload } = useWs<any>('/home')
   if (!data) return <Pad><Problem error={error} /></Pad>
   if (data.empty) {
     return (
@@ -46,6 +47,11 @@ export default function HomePage() {
     )
   }
   const { spend, emissions, products } = data
+  // A bill nothing can be set against is not a check yet: it waits under "What is missing", with its figure and why.
+  const bills: any[] = data.bills ?? []
+  const checked = bills.some((b) => b.expected != null)
+  const missing: any[] = [...data.missing, ...(bills.length && !checked ? [{ what: 'Bill check', where: '/w/records', place: 'Records',
+    why: bills.map((b) => `${b.what}, ${b.span}, ${usd(b.actual)}. ${b.why}`).join(' ') }] : [])]
   return (
     <>
       <Question q={data.question}>
@@ -79,6 +85,8 @@ export default function HomePage() {
             </Why>
           </Section>
         )}
+        {checked && <Section title="This month&apos;s bill" id="home-bill">{bills.map((b: any) => <Bill key={`${b.bill}${b.answer?.on ?? ''}${b.answer?.answer ?? ''}`} b={b} onSaved={reload} />)}</Section>}
+
         <Section title="The products that matter most" flush>
         {products.rows.length > 0 && (
           <div data-testid="home-products"><Table
@@ -100,10 +108,10 @@ export default function HomePage() {
         <Section title="What is missing" flush>
         <Table
           head={['What', 'Where']}
-          rows={data.missing.map((m: any) => [<span key="w" title={m.why}>{cap(m.what)}</span>, <Link key="l" className="ds-link" href={m.where}>{m.place}</Link>])}
+          rows={missing.map((m: any) => [<span key="w" title={m.why}>{cap(m.what)}</span>, <Link key="l" className="ds-link" href={m.where}>{m.place}</Link>])}
           empty="Nothing: every record the year needs is in."
         />
-        {data.missing.length > 0 && <Why id="home-missing-why">{data.missing.map((m: any, i: number) => <p key={i} style={{ margin: i ? '4px 0 0' : 0 }}>{cap(m.what)}: {m.why}</p>)}</Why>}
+        {missing.length > 0 && <Why id="home-missing-why">{missing.map((m: any, i: number) => <p key={i} style={{ margin: i ? '4px 0 0' : 0 }}>{cap(m.what)}: {m.why}</p>)}</Why>}
         </Section>
       </Pad>
     </>

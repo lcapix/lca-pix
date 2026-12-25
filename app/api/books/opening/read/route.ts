@@ -4,7 +4,8 @@
 // account of these books each row looks like. Nothing is written or kept.
 
 import { NextRequest, NextResponse } from 'next/server';
-import { MAX_UPLOAD_BYTES, readUploadForm, sniffUpload, UPLOAD_TOO_LARGE_MESSAGE } from '@/lib/ingest/extract-text';
+import { readUploadForm, sniffUpload } from '@/lib/ingest/extract-text';
+import { FILE_MAX_BYTES, fileTooLarge, UPLOAD_TOO_LARGE } from '@/lib/uploads/limits';
 import { listAccounts, withBooks } from '@/lib/ledger/books';
 import { bad, booksCaller, booksError } from '@/lib/ledger/http';
 import { readQuickBooks } from '@/lib/ledger/quickbooks';
@@ -18,13 +19,13 @@ export async function POST(request: NextRequest) {
     if (limited) return limited;
     let file: FormDataEntryValue | null;
     try {
-      file = (await readUploadForm(request)).get('file');
+      file = (await readUploadForm(request, FILE_MAX_BYTES)).get('file');
     } catch (e) {
-      if (e instanceof PayloadTooLargeError) return bad(UPLOAD_TOO_LARGE_MESSAGE, 413);
+      if (e instanceof PayloadTooLargeError) return bad(UPLOAD_TOO_LARGE, 413);
       return bad('Send the export as a file.');
     }
     if (!(file instanceof File)) return bad('Send the export as a file.');
-    if (file.size > MAX_UPLOAD_BYTES) return bad(UPLOAD_TOO_LARGE_MESSAGE, 413);
+    if (file.size > FILE_MAX_BYTES) return bad(fileTooLarge(file.name, file.size), 413);
     const buf = Buffer.from(await file.arrayBuffer());
     const kind = sniffUpload(buf, file.name);
     if (!kind.ok) return bad(kind.error);

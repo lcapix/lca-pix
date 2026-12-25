@@ -16,6 +16,7 @@ import type { SiteCharge, SiteDemand, SiteEmissions, SiteFacility, SiteRecords }
 import type { SiteBill } from '@/lib/checks/verdict'
 import type { ForecastBase } from '@/lib/forecast/base'
 import type { ForecastProduction } from '@/lib/forecast/production'
+import type { CheckInputs } from '@/lib/forecast/check'
 
 export interface WsFile {
   id: string
@@ -127,7 +128,7 @@ export interface Workspace {
   plan: { status: Record<string, PlanStatus>; initiatives?: any[] }
   /** base: what the plan and the forecast read from the books (Stage 5, lib/forecast/base.ts), loaded for their routes;
    *  production: what the forecast reads to work from production (R3, lib/forecast/production.ts), loaded for its routes. */
-  forecast: { years: number; outlook: 'reference' | 'low' | 'high'; base?: ForecastBase; production?: ForecastProduction }
+  forecast: { years: number; outlook: 'reference' | 'low' | 'high'; base?: ForecastBase; production?: ForecastProduction; /** Forecasts kept and answers given (T1), for Home and the forecast. */ kept?: CheckInputs }
   /**
    * PER-1: the one reporting period, a calendar year, every screen shows. chosen: the year the person picked
    * (org_settings.reporting_year), null until they pick one; year: the one shown (chosen, else the year the bills
@@ -139,6 +140,8 @@ export interface Workspace {
    * changed only through the facility route (POST /site/facility), never written by persist.
    */
   facility?: { id: number; name: string; region: string | null }
+  /** T4, C3: every site of the company, the first one first; the shell shows its site switcher with two or more. */
+  sites?: Array<{ id: number; name: string; region: string | null }>
   /**
    * ACT-1: where the company keeps its books. 'elsewhere' (an accountant, QuickBooks, a spreadsheet, or none): bills are
    * activity with no journal entry and the ledger's places are hidden. Read on every load, changed in Settings.

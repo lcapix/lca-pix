@@ -49,7 +49,7 @@ export interface YearTrace {
   rows: TraceRow[]
   /** Scope 2 market-based as V2's inventory works it out: instruments, then the residual mix (or the flagged fallback). */
   market: { kg: string; parts: MarketPart[]; flags: string[] }
-  scope3: { category1Kg: string; fromItemsKg: string; spendKg: string; receivedKg: string; category5Kg: string }
+  scope3: { category1Kg: string; fromItemsKg: string; spendKg: string; receivedKg: string; category5Kg: string; activity?: Array<{ category: number; kg: string; rows: number; source: string }> }
   /** Kg CO2e typed on bill lines as they are (no factor applied), by scope: part of the scope's figure, posted by no run. */
   entered: { scope1Kg: string; scope2Kg: string }
   /** What has no carbon behind it, and why (V2's inventory: never a silent zero). */
@@ -120,6 +120,23 @@ export async function yearTrace(conn: Conn, orgId: number, year: number): Promis
     }
   })
   const inv = await facilityInventory(conn as any, orgId, { from, to })
+  // T4, C1: refrigerant put back is scope 1: a line a gas, its kg rounded to the gram so the lines add to the scope.
+  const gas = inv.scope_1.refrigerants
+  if (gas.services) {
+    const groups = new Map<string, typeof gas.rows>()
+    for (const r of gas.rows) if (r.kg !== null && !new Decimal(r.kg).isZero()) groups.set(r.gasRead!, [...(groups.get(r.gasRead!) ?? []), r])
+    let left = new Decimal(gas.kg_co2e)
+    ;[...groups].forEach(([name, rs], i) => {
+      const exactKg = rs.reduce((a, r) => a.plus(r.kg!), new Decimal(0)), lost = rs.reduce((a, r) => a.plus(r.netKg), new Decimal(0))
+      // The last line takes the gram that rounding each line leaves over.
+      const kg = i === groups.size - 1 ? left : exactKg.toDecimalPlaces(3)
+      left = left.minus(kg)
+      rows.push({
+        scope: 1, category: null, activity: `refrigerant ${name}`, unit: 'kg', quantity: lost.toFixed(), kg: kg.toFixed(), exactKg: exactKg.toFixed(), kgPerUnit: exactKg.div(lost).toDecimalPlaces(6).toFixed(),
+        source: gas.sources.map((x) => x.name).join('; '), region: null, bills: 0, lines: rs.length, rows: [...new Set(rs.map((r) => r.source))].join('; '),
+      })
+    })
+  }
   const mkt = inv.scope_2_market_based as any
   const parts: MarketPart[] = []
   const flags: string[] = []
@@ -144,6 +161,7 @@ export async function yearTrace(conn: Conn, orgId: number, year: number): Promis
       category1Kg: num(s3?.category_1_purchased_goods?.kg_co2e), fromItemsKg: num(s3?.category_1_purchased_goods?.from_items),
       spendKg: num(s3?.category_1_purchased_goods?.spend_based), receivedKg: num(s3?.category_1_purchased_goods?.received),
       category5Kg: num(s3?.category_5_waste?.kg_co2e),
+      activity: inv.scope_3.activity.map((a) => ({ category: a.category, kg: a.exact_kg, rows: a.rows, source: a.source.name })),
     },
     entered: { scope1Kg: num((inv as any).scope_1?.entered), scope2Kg: num((inv as any).scope_2_location_based?.entered) },
     uncounted: ((inv as any).uncounted ?? []).map((u: any) => ({ what: String(u.what), quantity: u.quantity == null ? null : String(u.quantity), unit: u.unit ?? null, reason: String(u.reason) })),

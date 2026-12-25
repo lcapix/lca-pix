@@ -16,6 +16,7 @@ import { AfterUse, Parameters, Scenarios, useModelling, type Modelling } from '@
 import { stepEntries } from '@/lib/workspace/step-tree'
 import { known } from '@/lib/workspace/known'
 import { Field, Num, Pad, Panel, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { MethodResults } from '@/components/lcapix/workspace/method-results'
 import { oneUnit, stepName } from '@/lib/ui/format'
 import { CARBON_METHOD, IMPACTS } from '@/lib/model/impacts'
 
@@ -117,7 +118,7 @@ export default function ProductPage() {
         <div style={{ marginTop: 16 }}>
           {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} act={act} selected={selected} setSelected={setSelected} modelling={modelling} />}
           {tab === 'inventory' && <><ProductInventory result={shown} lines={new Map(operationsOf(data.model, data.recipeId).flatMap((o) => o.inputs).map((i: any) => [i.id, i]))} per={data.product.name} busy={busy} edit={edit} onOpenStep={(key) => { setSelected(key); setTab('made') }} /><Parameters m={modelling} draft={!!draft} /></>}
-          {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} reload={reload} setError={setError} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} /><AfterUse m={modelling} per={data.product.name} /></>}
+          {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} reload={reload} setError={setError} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} id={id} unsaved={!!draft} /><AfterUse m={modelling} per={data.product.name} /></>}
           {tab === 'scenarios' && <Scenarios m={modelling} library={data.library ?? []} per={data.product.name} draft={!!draft} />}
           {tab === 'recipe' && <Recipe ex={data.explosion} name={data.product.name} notes={data.product.notes ?? []} />}
           {tab === 'history' && <Panel><Table head={['Version', 'Saved', `Cost per ${per}`, `kg CO2e per ${per}`, 'What changed']} rows={[...data.versions].reverse().map((v: any, i: number) => {
@@ -278,7 +279,7 @@ function Hotspots({ h }: { h: any }) {
   )
 }
 
-function Results({ r, notCounted }: { r: any; notCounted: any[] }) {
+function Results({ r, notCounted, id, unsaved }: { r: any; notCounted: any[]; id: string; unsaved: boolean }) {
   return (
     <div style={{ display: 'grid', gap: 20 }}>
       <Panel><Table head={['Operation', 'Cost $', 'kg CO2e']} rows={r.operations.map((o: any) => [stepName(o), <Num key="c" v={known('cost', o) ? o.cost : null} dp={4} />, <Num key="k" v={known('kg', o) ? o.kg : null} dp={4} />])} /></Panel>
@@ -288,7 +289,7 @@ function Results({ r, notCounted }: { r: any; notCounted: any[] }) {
         <Panel><Table head={['Cost category', '$']} rows={Object.entries(r.costByCategory).map(([k, v]) => [CATEGORY_WORDS[k] ?? k, <Num key="c" v={v as string} dp={4} />])} /></Panel>
       </div>
       </Why>
-      <Impacts r={r} />
+      {r.impacts ? <MethodResults id={id} unsaved={unsaved} usual={<Impacts r={r} />} /> : null}
       <Panel><Table head={['Not counted', 'In', 'Mass kg', 'Why']} rows={notCounted.map((i: any) => [i.label, i.under ?? 'the product', i.massKg ?? '', i.why])} empty="Everything in the recipe is counted." /></Panel>
 
     </div>
