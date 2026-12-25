@@ -57,4 +57,34 @@ describe('what is offered', () => {
     expect([picks('Stepper motor'), picks('USB cable'), picks('Screw rack')]).toEqual([[], [], []])
     expect(offersFor({ name: 'Bushing', material: 'Brass' }).none?.answer).toMatch(/USLCI has no brass/)
   })
+  it('standard hardware is offered its usual metals, as a guess that says so', () => {
+    for (const [name, first] of [
+      ['M4 shim', 'steel_crc'], ['E-clip 5mm', 'steel_crc'], ['Retaining ring, 12mm', 'steel_crc'], ['M4 locknut', 'steel_hdg'], ['Thumbscrew M5', 'steel_hdg'], ['M3x10 button head', 'steel_hdg'], ['M3x10 standoff', 'al_ingot_mix'],
+      ['Hex standoff M3 x 12', 'al_ingot_mix'], ['Spacer 6mm', 'al_ingot_mix'], ['Shaft coupler 5mm to 6mm', 'al_ingot_mix'], ['Wheel hub, 8mm bore', 'al_ingot_mix'], ['Drive pulley for 9mm belt', 'al_ingot_mix'],
+      ['Thrust bearing 8mm', 'steel_hrc'], ['Bearing 608', 'steel_hrc'],
+    ]) {
+      const { offers } = offersFor({ name })
+      expect(offers.map((o) => o.pick)[0], name).toBe(first)
+      expect(offers.every((o) => o.basis === 'kind' && /no material is stated/.test(o.why)), name).toBe(true)
+    }
+  })
+  it('a part that only shares a word with them gets nothing', () => {
+    for (const name of ['USB hub', 'Hose coupler', 'Pipe coupling 1/2"', 'Cable clip', 'Lead screw nut T8', 'Heat-set insert M3', 'Walnut veneer', 'Plain bearing', 'Bearing holder', 'Belt for drive pulley', 'O-ring', 'Hub motor', 'M3x10 tap', 'M12x1 sensor'])
+      expect(picks(name), name).toEqual([])
+  })
+  it('a fibre part is the fibre in its resin; fibre sold as fibre is the fibre alone', () => {
+    expect(picks('Side plate', '3mm carbon fiber twill')).toEqual([['cfrp', 'material']])
+    expect(picks('Carbon fibre tube 20mm')).toEqual([['cfrp', 'material']])
+    expect(picks('Panel', 'glass fibre sheet')).toEqual([['gfrp', 'material']])
+    expect(picks('Carbon fiber tow 12K')).toEqual([['carbon_fiber', 'material']])
+    expect(picks('Chopped carbon fiber')).toEqual([['carbon_fiber', 'material']])
+  })
+  it('a composite USLCI has no data for gets nothing and is told why, not the dataset of one part of it', () => {
+    for (const m of ['Dibond', 'aluminium composite panel, 3mm', 'Kevlar sheet', 'phenolic laminate', 'aluminum honeycomb panel']) {
+      const o = offersFor({ name: 'Cover', material: m })
+      expect(o.offers, m).toEqual([])
+      expect(o.none?.answer, m).toMatch(/one of its materials alone would be wrong/)
+    }
+    expect(offersFor({ name: 'Cover', material: 'composite' }).none?.answer).toMatch(/say which fibre and resin/)
+  })
 })
