@@ -100,7 +100,9 @@ const holding = (headers: string[], taken: Record<string, unknown>, re: RegExp, 
 export function ledgerRoles(t: Table): Record<string, Proposal<string>> | null {
   const out: Record<string, Proposal<string>> = {}
   const has = (role: string) => Object.keys(out).find((h) => out[h].value === role)
-  for (const h of t.headers) {
+  // A column with nothing in it has no role: another may hold what its header names.
+  const headers = t.headers.filter((h) => t.rows.some((r) => String(r.cells[h] ?? '').trim()))
+  for (const h of headers) {
     const hit = RULES.find(([role, re]) => !has(role) && re.test(words(h)))
     if (hit) out[h] = { value: hit[0], reason: hit[2], sure: false }
   }
@@ -116,12 +118,12 @@ export function ledgerRoles(t: Table): Record<string, Proposal<string>> | null {
     if (less.isZero() || less.times(2).lessThan(more)) return null
   }
   if (!has('account') && !has('account_name')) {
-    const h = holding(t.headers, out, /account|acct/, /accounting|type|class|category|name|descr|desc$/)
+    const h = holding(headers, out, /account|acct/, /accounting|type|class|category|name|descr|desc$/)
     if (!h) return null
     out[h] = { value: 'account', reason: 'header names an account', sure: false }
   }
   if (!has('fund') && !has('fund_name')) {
-    const h = holding(t.headers, out, /fund/, /refund|funding|funded|type|class|category|name|descr|desc$/)
+    const h = holding(headers, out, /fund/, /refund|funding|funded|type|class|category|name|descr|desc$/)
     if (h) out[h] = { value: 'fund', reason: 'header names a fund', sure: false }
   }
   return out
@@ -180,13 +182,17 @@ export function readLedger(t: Table, roles: Record<string, { value: string }>, f
   const kept: Array<{ row: number; account: string; v: Money }> = []
   const years = new Set<string>()
   let debits = zero(), credits = zero(), rows = 0
+  // Some systems write every credit with a minus sign, in a credit column of its own. Taken as it stands, such a ledger
+  // could never balance, so the sign says "credit" once more. One minus among credits without is a credit taken back.
+  const inCredit = signed ? [] : t.rows.map((r) => ledgerAmount(r.cells[credit!])).filter((m): m is Money => !!m && !m.isZero())
+  const minusCredits = inCredit.length > 0 && inCredit.every((m) => m.isNegative())
   for (const r of t.rows) {
     const code = said(r, acct), nm = said(r, nameCol), label = nm || code
     let d: Money, c: Money
     if (!signed && (said(r, debit) || said(r, credit))) {
       const a = ledgerAmount(r.cells[debit!]), b = ledgerAmount(r.cells[credit!])
       if (a === undefined || b === undefined) { unread.push({ row: r.row, said: said(r, a === undefined ? debit : credit) }); continue }
-      d = a ?? zero(); c = b ?? zero()
+      d = a ?? zero(); c = b ? (minusCredits ? b.negated() : b) : zero()
     } else {
       if (!amount) continue
       const v = ledgerAmount(r.cells[amount])
@@ -225,8 +231,8 @@ export function readLedger(t: Table, roles: Record<string, { value: string }>, f
   const difference = debits.minus(credits)
   const off = !difference.toDecimalPlaces(2).isZero()
   const flags: Read['flags'] = []
-  const usd = (m: Money) => dollarText(text(m.abs()))
-  if (off) flags.push({ code: 'does_not_balance', text: `Debits are ${usd(debits)} and credits ${usd(credits)}: ${usd(difference)} ${difference.isNegative() ? 'more credits' : 'more debits'}.` })
+  const usd = (m: Money) => dollarText(text(m))
+  if (off) flags.push({ code: 'does_not_balance', text: `Debits are ${usd(debits)} and credits ${usd(credits)}: ${usd(difference.abs())} ${difference.isNegative() ? 'more credits' : 'more debits'}.` })
   const grand = stated.filter((x) => GRAND.test(x.label)).map((s) => ({ ...s, ties: signed ? s.d.minus(s.c).minus(difference).toDecimalPlaces(2).isZero() : s.d.minus(debits).toDecimalPlaces(2).isZero() && s.c.minus(credits).toDecimalPlaces(2).isZero() }))
   for (const s of grand.filter((x) => !x.ties)) {
     flags.push({ code: 'total_off', text: signed
@@ -256,6 +262,7 @@ export function readLedger(t: Table, roles: Record<string, { value: string }>, f
       stated: grand.map((s) => ({ row: s.row, label: s.label, debits: text(signed ? s.d.minus(s.c) : s.d), credits: signed ? '' : text(s.c), ties: s.ties })),
       unread: unread.slice(0, OUT_KEPT), noAccount: noAccount.slice(0, OUT_KEPT) },
   }
+  if (minusCredits) out.notes = [...(out.notes ?? []), 'Every credit in the file has a minus sign: read as credits']
   simulatedTag(t, out)
   if (year && out.values.year == null) {
     out.values.year = Number(year)

@@ -111,6 +111,21 @@ describe('a trial balance and a journal with debit and credit columns', () => {
     expect(r.read.ledger!.unread).toEqual([{ row: SIGNED.split('\n').length + 1, said: 'about 9' }])
     expect(r.read.flags.map((f) => f.code)).toContain('amount_not_read')
   })
+  it('reads credits written with a minus sign as credits, when every one of them is, and says so', async () => {
+    const { r } = await csv('Account,Debit,Credit\nRent,90.00,\nRefunds,-5.00,\nCash,,-60.00\nFees,,-20.00')
+    expect(r.read.ledger).toMatchObject({ debits: '85.00', credits: '80.00', difference: '5.00' })
+    expect(r.read.lines.map((l) => [l.fields.account, l.fields.amount])).toEqual([['Rent', 90], ['Refunds', -5], ['Cash', -60], ['Fees', -20]])
+    expect(r.read.notes).toContain('Every credit in the file has a minus sign: read as credits')
+  })
+  it('takes one minus sign among the credits as it stands: a credit taken back', async () => {
+    const { r } = await csv('Account,Debit,Credit\nRent,90.00,\nCash,,-10.00\nFees,,100.00')
+    expect(r.read.ledger).toMatchObject({ debits: '90.00', credits: '90.00', difference: '0.00' })
+    expect(r.read.notes ?? []).not.toContain('Every credit in the file has a minus sign: read as credits')
+  })
+  it('takes the fund from the column that has one, not from an empty one', async () => {
+    const { r } = await csv('Fund,Account,Group fund,Debit,Credit\n,Rent,Roads,90.00,\n,Cash,Roads,,90.00\n,Rent,Water,7.00,\n,Cash,Water,,6.00')
+    expect(r.read.ledger!.by).toMatchObject([{ what: 'fund', count: 2, out: 1, list: [{ code: 'Water', difference: '1.00' }] }])
+  })
   it('names the journal entry that does not balance, its rows under it with the entry said once', async () => {
     const { r } = await csv(['Date,Journal ID,Account,Debit,Credit', '2024-03-01,JE-1,Rent,90.00,', ',,Cash,,90.00', '2024-03-02,JE-2,Wages,50.00,', ',,Cash,,49.00'].join('\n'))
     expect(r.read.ledger!.by).toEqual([{ what: 'journal entry', count: 2, out: 1, list: [{ code: 'JE-2', name: '', rows: 2, debits: '50.00', credits: '49.00', difference: '1.00', row: 4 }] }])
