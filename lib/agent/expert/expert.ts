@@ -50,13 +50,14 @@ async function leftOut(conn: Conn, orgId: number, f: PlantFacts) {
 /** The request in words, from the request itself, so it cannot say less than what goes. */
 function goes(p: ExpertPayload) {
   const n = (x: string | null, unit = '') => (x == null ? 'not known' : `${Number(x).toLocaleString('en-US')}${unit}`)
+  const cost = (x: string | null) => (x == null ? 'cost not known' : `cost ${p.plant.money_in === 'USD' ? '$' : `${p.plant.money_in} `}${Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
   return [
     p.plant.trade ? `Your trade: ${p.plant.trade} (${p.plant.trade_code})` : 'That your trade is not known',
-    ...p.energy.map((e) => `${e.what[0].toUpperCase()}${e.what.slice(1)}: ${n(e.used, ` ${e.unit ?? ''}`)}, cost ${n(e.cost)}, ${e.share_of_energy_cost ?? 'share not known'} of the energy cost, ${n(e.kg_co2e, ' kg CO2e')}, bills for ${e.bill_days} days${e.demand_cost ? `, demand cost ${n(e.demand_cost)}` : ''}`),
+    ...p.energy.map((e) => `${e.what[0].toUpperCase()}${e.what.slice(1)}: ${n(e.used, ` ${e.unit ?? ''}`)}, ${cost(e.cost)}, ${e.share_of_energy_cost ?? 'share not known'} of the energy cost, ${n(e.kg_co2e, ' kg CO2e')}, bills for ${e.bill_days} days${e.demand_cost ? `, demand ${cost(e.demand_cost)}` : ''}`),
     ...p.steps.map((s) => `A step of ${s.kind}: ${n(s.hours, ' hours')}, ${n(s.kwh, ' kWh')}`),
-    ...p.chemicals.map((c) => `${c.what[0].toUpperCase()}${c.what.slice(1)} ${c.flow}: ${n(c.kg, ' kg')}, cost ${n(c.cost)}, ${n(c.kg_co2e, ' kg CO2e')}`),
+    ...p.chemicals.map((c) => `${c.what[0].toUpperCase()}${c.what.slice(1)} ${c.flow}: ${n(c.kg, ' kg')}, ${cost(c.cost)}, ${n(c.kg_co2e, ' kg CO2e')}`),
     `The engine's list of ${p.changes.length} possible changes, with its $ and kg for each`,
-    `${p.missing_records.length ? `The ${p.missing_records.length} kinds of record that are missing` : 'That no record is missing'}, and which kinds you have`,
+    `${p.missing_records.length ? `The ${p.missing_records.length} ${p.missing_records.length === 1 ? 'kind' : 'kinds'} of record missing` : 'That no record is missing'}, and which kinds you have`,
   ]
 }
 
@@ -67,6 +68,9 @@ const engineWhy = (c: Change) =>
 /** The records that would firm a reuse up, by name; an energy change's own words say it (changes.ts). */
 const firmWords = (c: Change, f: PlantFacts) => (c.reuse ? recordsToAsk(f).filter((a) => c.reuse!.wants.includes(a.code)).map((a) => a.record) : [])
 
+/** A source's long decimals cut to two places for a person to read; the figures worked from it keep them all. */
+const short = (t: string) => t.replace(/(\$?)(\d+\.\d{5,})/g, (_, d, x) => `${d}${Number(x).toFixed(2)}`)
+
 /** A stored suggestion with what the engine knows of it now: how it was worked, how sure, and whether it still holds. */
 function card(s: Suggestion, c: Change | undefined, f: PlantFacts) {
   const live = s.status !== 'draft' || same(s, c)
@@ -74,7 +78,7 @@ function card(s: Suggestion, c: Change | undefined, f: PlantFacts) {
     ...s, live,
     engine: c ? {
       kind: c.kind, about: groupOf(c.code), firmWords: firmWords(c, f), lines: c.lines, savesFrom: c.savesFrom, savesTo: c.savesTo, told: c.told, payback: c.payback, howSure: c.howSure, firmUp: c.firmUp,
-      ...(c.reuse ? { reuse: { ...c.reuse, cites: undefined, chemical: chemical(f.thrownAway.find((t) => `reuse:${t.key}` === c.code)!.chemical).words } } : {}),
+      ...(c.reuse ? { reuse: { ...c.reuse, cites: undefined, basis: c.reuse.basis.map(short), chemical: chemical(f.thrownAway.find((t) => `reuse:${t.key}` === c.code)!.chemical).words } } : {}),
     } : null,
   }
 }

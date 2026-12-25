@@ -119,3 +119,21 @@ describe('the record it needs', () => {
     expect(asked[0].unlocks.toLowerCase()).toContain(c.unlocks)
   })
 })
+
+describe('a real site\'s year (Saratoga Village, New York, 2024: public bills, a housing site)', () => {
+  const real = answers('real-year-2024.json').hand
+  const site = (): PlantFacts => ({
+    ...complete(), year: 2024, naics: null, thrownAway: [], bought: [],
+    energy: [
+      { service: 'electricity', quantity: real.kWh, unit: 'kWh', cost: real.usdByTheKwh, demand: { quantity: real.kWMonths, cost: real.usdByTheKw }, days: 366, factor: { kgPerUnit: '0.4427741919755', unit: 'kWh', source: 'EPA hub, NYCW' }, cites: [] },
+      { service: 'naturalGas', quantity: real.MMBtu, unit: 'MMBtu', cost: real.usdGas, demand: null, days: 366, factor: { kgPerUnit: '53.1143', unit: 'MMBtu', source: 'EPA hub' }, cites: [] },
+    ],
+  })
+  const list = possibleChanges(site(), PAST.changes.length)
+  for (const code of ['2.4236', '2.2511', '2.7142', '2.7135', '2.4146', '2.2437']) it(`${code}: $ and kg equal the hand answer`, () => {
+    const c = list.find((x) => x.code === code)!, h = real[code], [first, second] = c.lines
+    // The bills' totals are given here to the cent, so a kg can differ in its third decimal.
+    expect([first.saves, Number(first.quantity).toFixed(2), Number(c.kg).toFixed(1)]).toEqual([h.saves, Number(h.units).toFixed(2), Number(h.kgCo2e).toFixed(1)])
+    expect([second?.saves, c.saves]).toEqual([h.demand?.saves, h.savesWithDemand ?? h.saves])
+  })
+})

@@ -17,7 +17,7 @@ const n = (v: number) => v.toLocaleString('en-US')
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
 const PLACE: Record<string, [string, string]> = { records: ['/w/records', 'Records'], site: ['/w/site/carbon', 'Carbon'], library: ['/w/library', 'Library'], products: ['/w/products', 'Products'] }
 /** How many drafts show before a press for the rest, so the list of cuts stays near. */
-const FIRST = 6
+const FIRST = 3
 interface Choice { accept: boolean; reason: string }
 
 /** Both sides of using a chemical again: what is not thrown away, and what is not bought. */

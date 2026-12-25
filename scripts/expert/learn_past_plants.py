@@ -44,7 +44,8 @@ def main(book, words_file, out):
     r['arc'] = num(r.ARC2).map(lambda v: f'{v:.4f}')
     ind = a.NAICS.astype(str).str[:3]
     for u, c in RES.values(): a[u], a[c] = num(a[u]), num(a[c])
-    cuts = {R: [sig(v) for v in np.quantile(a[u][a[u] > 0], np.arange(1, BANDS) / BANDS)] for R, (u, _) in RES.items()}
+    # The size cuts are kept whole: cut to six digits they put 2 plants in the wrong size (found 2026-12-25 on a real site's year).
+    cuts = {R: [float(v) for v in np.quantile(a[u][a[u] > 0], np.arange(1, BANDS) / BANDS)] for R, (u, _) in RES.items()}
     # Each recommendation's saving of each resource, over the plant's own use of it.
     for R, (u, _) in RES.items():
         q, d = pd.Series(0.0, index=r.index), pd.Series(0.0, index=r.index)

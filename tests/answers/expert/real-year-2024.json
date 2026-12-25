@@ -20,6 +20,8 @@
   "kWh": "848665.92",
   "usdByTheKwh": "44472.44",
   "usdElectricBills": "141334.69",
+  "kWMonths": "1720.9131",
+  "usdByTheKw": "19035.09",
   "MMBtu": "14595.7891",
   "usdGas": "79031.47",
   "2.4236": {
@@ -29,7 +31,16 @@
    "saves": "957.90",
    "savesFrom": "424.57",
    "savesTo": "1850.99",
-   "kgCo2e": "8093.728"
+   "kgCo2e": "8093.728",
+   "demand": {
+    "plantsOfItsSize": 470,
+    "units": "27.723",
+    "unit": "kW-month",
+    "saves": "306.64",
+    "savesFrom": "144.60",
+    "savesTo": "674.96"
+   },
+   "savesWithDemand": "1264.54"
   },
   "2.2511": {
    "plantsOfItsSize": 193,
@@ -47,7 +58,16 @@
    "saves": "1235.72",
    "savesFrom": "452.10",
    "savesTo": "3155.81",
-   "kgCo2e": "10441.147"
+   "kgCo2e": "10441.147",
+   "demand": {
+    "plantsOfItsSize": 996,
+    "units": "45.803",
+    "unit": "kW-month",
+    "saves": "506.63",
+    "savesFrom": "132.42",
+    "savesTo": "1294.95"
+   },
+   "savesWithDemand": "1742.35"
   },
   "2.7135": {
    "plantsOfItsSize": 536,
@@ -76,5 +96,6 @@
    "savesTo": "6636.42",
    "kgCo2e": "29079.367"
   }
- }
+ },
+ "note": "First worked on 2026-12-25 before the app read the bills, with the kWh and gas halves only. The demand halves and savesWithDemand were added the same day after the screen showed one; no first figure changed."
 }
