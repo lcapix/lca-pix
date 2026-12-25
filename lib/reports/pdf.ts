@@ -44,6 +44,13 @@ export function makePdf(info: { title: string; author: string; footer: string; m
   const width = doc.page.width - doc.page.margins.left - doc.page.margins.right
   const bottom = () => doc.page.height - doc.page.margins.bottom - 18
   const room = (h: number) => { if (doc.y + h > bottom()) doc.addPage() }
+  // A file can name a part with letters the typeface has no shape for (a full-width digit): such a letter prints as its plain
+  // form, so no name comes out with a hole in it. A letter with no plain form prints as "?".
+  const has = (c: string) => { const f = (doc as any)._font?.font; return !f?.hasGlyphForCodePoint || f.hasGlyphForCodePoint(c.codePointAt(0)) }
+  const plain = (t: string) => [...t].map((c) => (/\s/.test(c) || has(c) ? c : [...c.normalize('NFKC')].every(has) ? c.normalize('NFKC') : '?')).join('')
+  const write = doc.text.bind(doc), tall = doc.heightOfString.bind(doc)
+  ;(doc as any).text = (t: string, ...a: any[]) => (write as any)(plain(String(t)), ...a)
+  ;(doc as any).heightOfString = (t: string, ...a: any[]) => (tall as any)(plain(String(t)), ...a)
   const text = (t: Cell) => String(t ?? '')
 
   const pdf: Pdf = {

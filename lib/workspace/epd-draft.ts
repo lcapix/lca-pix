@@ -16,8 +16,9 @@ import { num, sig } from '@/lib/reports/pdf'
 import { sourceWords } from '@/lib/ui/format'
 import { unitWords } from '@/lib/intake/rules'
 import type { ProductResult } from '@/lib/model/types'
-import { leaves, named } from './leaves'
+import { leaves, named, withoutMoney } from './leaves'
 import { methodView, type MethodValues, type MethodView, usesOf } from './method-view'
+import { shareSaid, weightNotKnown } from './iso14067'
 import { latestModel, productAnswer, productById } from './products'
 import { productQuality } from './quality'
 import { boundaryWords, carbonLeftOut, productReport, uncountedShare } from './reports'
@@ -76,14 +77,13 @@ export function epdRows(res: ProductResult, model: Parameters<typeof stageOf>[0]
 }
 
 export function epdDraft(ws: Workspace, productId: string, o: { values: MethodValues; asOf: string }): { document: ReportDocument; stages: EpdStage[]; rows: EpdRow[]; whole: MethodView } {
-  const p = productById(ws, productId), res = productAnswer({ ...p, draft: [] }, o.asOf).saved, model = latestModel(p), v = p.versions[p.versions.length - 1]
+  const p = productById(ws, productId), res = withoutMoney(productAnswer({ ...p, draft: [] }, o.asOf).saved), model = latestModel(p), v = p.versions[p.versions.length - 1]
   const { stages, rows, whole } = epdRows(res, model, o.values)
   const r = productReport(ws, productId, o.asOf), q = productQuality(ws, p, res, model, o.asOf), left = carbonLeftOut(res), share = left.length ? uncountedShare(res) : null
   const unit = unitWords(res.unit) ?? res.unit, code = model.items[p.itemId]?.code, declared = stages.filter((s) => s.view)
   const only = [...new Set(stages.flatMap((s) => s.without))]
   const shown = (x: string | null) => (x == null ? NOT_DECLARED : sig(x)), groups = [...new Set(EPD_INDICATORS.map((x) => x.group))]
   const names = (xs: string[], most = 4) => `${xs.slice(0, most).join(', ')}${xs.length > most ? ` and ${xs.length - most} more` : ''}`
-  const together = declared.map((s) => s.id).join(' + ') || 'All'
   const reasons = new Map<string, string[]>()
   for (const x of rows) if (x.reason) reasons.set(x.reason, [...(reasons.get(x.reason) ?? []), x.code])
   const partly = rows.filter((x) => x.total != null && declared.some((s) => x.values[s.id] == null))
@@ -104,10 +104,10 @@ export function epdDraft(ws: Workspace, productId: string, o: { values: MethodVa
       { kind: 'h', text: 'The product' },
       { kind: 'kv', rows: [
         ['Company', ws.company.name], ['Product', `${p.name}${code ? `, code ${code}` : ''}`],
-        ['Declared unit', `One ${unit}${r.impact.massKg && D(r.impact.massKg).gt(0) ? `, weighing ${num(r.impact.massKg, 3)} kg${r.impact.massFrom === 'parts' ? ', as its parts weigh' : ''}` : '. What it weighs is not known'}`],
+        ['Declared unit', `One ${unit}${r.impact.massKg && D(r.impact.massKg).gt(0) ? `, weighing ${num(r.impact.massKg, 3)} kg${r.impact.massFrom === 'parts' ? ', as its parts weigh' : ''}` : `. ${weightNotKnown(res)}`}`],
         ['Version', `Version ${v.version}, saved on ${v.savedAt.slice(0, 10)}`], ['What is counted', boundaryWords(p.name, model, res)],
         ['Product rules', 'None chosen. A declaration has to follow the rules written for its kind of product.'],
-        ['Not counted', left.length ? `${left.length} input${left.length === 1 ? ' has' : 's have'} no factor: ${names(left.map((i) => (i.under ? `${i.label} (in ${i.under})` : i.label)))}. ${share!.percent == null ? share!.why : share!.said}.` : 'Nothing: every input in the recipe has a carbon figure.'],
+        ['Not counted', left.length ? `${left.length} input${left.length === 1 ? ' has' : 's have'} no factor: ${names(left.map((i) => (i.under ? `${i.label} (in ${i.under})` : i.label)))}. ${shareSaid(share!)}` : 'Nothing: every input in the recipe has a carbon figure.'],
         ...(only.length ? [['Carbon figure only', `${names(only)}: ${sig(whole.outside!.kg)} kg CO2e, not in any figure below, because ${only.length === 1 ? 'its source gives' : 'their sources give'} no results by EN 15804+A2.`] as [string, string]] : []),
       ] },
       { kind: 'h', text: 'Stages' },
@@ -117,10 +117,11 @@ export function epdDraft(ws: Workspace, productId: string, o: { values: MethodVa
       ] },
       ...groups.flatMap((g) => [
         { kind: 'h' as const, text: `${g}, for one ${unit}` },
-        { kind: 'table' as const, head: ['Indicator', '', 'Unit', 'A1', 'A2', 'A3', together], widths: [72, 128, 62, 58, 58, 58, 64], right: [3, 4, 5, 6], rows: rows.filter((x) => x.group === g).map((x) => [x.code, `${x.name}${whole.categories.find((c) => c.code === x.from)?.warn && x.total != null ? ' *' : ''}`, x.unit, shown(x.values.A1), shown(x.values.A2), shown(x.values.A3), shown(x.total)]) },
+        { kind: 'table' as const, head: ['Indicator', '', 'Unit', 'A1', 'A2', 'A3', 'Total'], widths: [72, 128, 62, 58, 58, 58, 64], right: [3, 4, 5, 6], rows: rows.filter((x) => x.group === g).map((x) => [x.code, `${x.name}${whole.categories.find((c) => c.code === x.from)?.warn && x.total != null ? ' *' : ''}`, x.unit, shown(x.values.A1), shown(x.values.A2), shown(x.values.A3), shown(x.total)]) },
       ]),
       ...warned.map((c) => ({ kind: 'p' as const, text: `* ${c.label}: ${c.warn}`, tone: 'warn' as const })),
       { kind: 'h', text: 'Reading the results' },
+      ...(declared.length ? [{ kind: 'p' as const, text: `The total is ${declared.map((s) => s.id).join(' + ')}, the ${declared.length === 1 ? 'one stage' : 'stages'} declared, and is the figure on the product's own page.` }] : []),
       { kind: 'p', text: '"Not declared" means the figure is not known. It is never zero.' },
       ...[...reasons].map(([why, codes]) => ({ kind: 'p' as const, text: `Not declared, as ${why}: ${codes.join(', ')}.` })),
       ...(partly.length ? [{ kind: 'p' as const, text: `Not declared in one stage because none of that stage's emissions has a factor for it, so it adds nothing to the total: ${partly.map((x) => `${x.code} (${declared.filter((s) => x.values[s.id] == null).map((s) => s.id).join(', ')})`).join(', ')}.` }] : []),

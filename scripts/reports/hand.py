@@ -36,6 +36,7 @@ factors = {}
 for r in q(f"""select f.item_id, f.rule, g.co2e_kg::text v, g.unit, g.lci_dataset_id ds, g.region_code region, g.source, f.source_kind::text kind, f.source_year y, d.data_year dy, d.location
       from item_factors f join ghg_factors g using (factor_id) left join lci_datasets d on d.dataset_id = g.lci_dataset_id where f.org_id = {org}"""):
     factors.setdefault(int(r['item_id']), []).append(r)
+prices = {int(r['item_id']): r for r in q(f"select distinct on (item_id) item_id, price::text p, per_unit u from item_prices where org_id = {org} and valid_to is null order by item_id, price_id")}
 recipes = {}
 for r in q(f'select recipe_id, item_id, base_quantity::text base from recipes where org_id = {org} and valid_to is null order by recipe_id'):
     recipes[int(r['item_id'])] = r
@@ -89,8 +90,11 @@ def walk(item, n, path):
             amount, unit = kg / 1000 * D(i['km']), 't*km'
         else:
             unit = i['unit']
-        line = {'label': ' / '.join(path + [i['label']]), 'module': 'A2' if i['km'] else 'A3' if items[child]['category'] in ('energy', 'consumable', 'packaging') else 'A1',
+        line = {'label': ' / '.join(path + [i['label']]), 'item': child, 'module': 'A2' if i['km'] else 'A3' if items[child]['category'] in ('energy', 'consumable', 'packaging') else 'A1',
                 'category': items[child]['category'], 'mass': None if i['km'] else mass(child, amount, unit), 'kg': None, 'why': None}
+        pay = prices.get(child)
+        paid = in_unit(child, amount, unit, pay['u']) if pay else None
+        line['cost'] = None if paid is None else paid * D(pay['p'])
         if not f:
             line['why'] = 'no factor'
         else:
@@ -149,13 +153,39 @@ if total:
     for name, f in (('technology', lambda l: 4 if l['rule'] == 'proxy' else 3), ('place', score_place), ('time', score_time)):
         dqr[name] = {'score': sum(abs(l['kg']) * (f(l) or 5) for l in counted) / absolute, 'notRatedPct': sum((abs(l['kg']) for l in counted if f(l) is None), D(0)) / absolute * 100}
 
+# One row on the ratings for each bought item and factor, however many steps use it.
+grouped = {}
+for l in counted:
+    grouped[l['item']] = grouped.get(l['item'], D(0)) + l['kg']
+
+left = [l for l in lines if l['kg'] is None]
+parts = [l for l in lines if l['module'] == 'A1']
+cost = sum((l['cost'] for l in lines if l['cost'] is not None), D(0))
+share = None
+if left and all(l['mass'] is not None for l in parts) and all(l['module'] == 'A1' for l in left):
+    share = {'by': 'mass', 'percent': sum(l['mass'] for l in left) / sum(l['mass'] for l in parts) * 100}
+elif left and cost and all(l['cost'] is not None for l in left):
+    share = {'by': 'cost', 'percent': sum(l['cost'] for l in left) / cost * 100}
+
+
+def steps(item):
+    rec = recipes[item]
+    n = q(f"select count(*) n from operations where recipe_id = {rec['recipe_id']}")[0]['n']
+    return n + sum(steps(int(i['item_id'])) for i in inputs.get(int(rec['recipe_id']), []) if i['item_id'] and int(i['item_id']) in recipes)
+
+
 json.dump({
     'product': key, 'inputs': len(lines), 'counted': len(counted), 'notCounted': [{'label': l['label'], 'why': l['why'], 'mass': l['mass']} for l in lines if l['kg'] is None],
     'kg': total, 'mass': sum((l['mass'] for l in lines if l['mass'] is not None), D(0)), 'noWeight': sum(1 for l in lines if l['mass'] is None and l['module'] == 'A1'),
     'massNotCounted': sum((l['mass'] for l in lines if l['kg'] is None and l['mass'] is not None), D(0)),
     'byCategory': {c: sum((l['kg'] for l in counted if l['category'] == c), D(0)) for c in sorted({l['category'] for l in counted})},
+    # The share not counted: by weight when every part has one, else by cost when every input not counted has a price.
+    'shareNotCounted': share, 'operations': steps(root),
     'enLeftOut': {'n': sum(1 for l in counted if l['ds'] not in values), 'kg': sum((l['kg'] for l in counted if l['ds'] not in values), D(0))},
-    'en15804': {c: {**m, 'A1-A3': sum(m.values())} for c, m in sorted(modules.items())},
+    # A plain 0 for every dataset is how the catalogue keeps "no emission here has a factor": it is left out, not shown as 0.
+    'en15804': {c: {**m, 'A1-A3': sum(m.values())} for c, m in sorted(modules.items()) if any(values.get(i, {}).get(c, (0,))[0] for i in ids)},
     'dqr': dqr,
+    'lines': [{'label': l['label'], 'module': l['module'], 'kg': l['kg'], 'item': l['item'], 'ds': l.get('ds')} for l in lines],
+    'grouped': [{'kg': kg} for kg in grouped.values() if kg],
 }, sys.stdout, indent=1, default=lambda x: format(x.normalize(), 'f') if isinstance(x, D) else str(x))
 print()

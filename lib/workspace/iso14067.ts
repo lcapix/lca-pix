@@ -15,7 +15,7 @@ import { sourceWords, stepName } from '@/lib/ui/format'
 import { unitWords } from '@/lib/intake/rules'
 import { isPiece } from '@/lib/model/engine'
 import type { ProductResult } from '@/lib/model/types'
-import { carrying, leaves, named } from './leaves'
+import { carrying, leaves, named, withoutMoney } from './leaves'
 import type { MethodView } from './method-view'
 import { latestModel, productAnswer, productById } from './products'
 import { INDICATORS, pcfPeriod, productQuality, whereMade } from './quality'
@@ -82,7 +82,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString(
 const end = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`)
 
 export function isoAnswers(ws: Workspace, productId: string, o: { en: MethodView; stated?: IsoStated; beside?: IsoBeside; asOf: string }): { items: IsoAnswer[]; res: ProductResult } {
-  const p = productById(ws, productId), res = productAnswer({ ...p, draft: [] }, o.asOf).saved, model = latestModel(p), v = p.versions[p.versions.length - 1]
+  const p = productById(ws, productId), res = withoutMoney(productAnswer({ ...p, draft: [] }, o.asOf).saved), model = latestModel(p), v = p.versions[p.versions.length - 1]
   const recipe = model.recipes[res.recipeId], product = { label: 'Open the product', href: `/w/products/${p.id}` }
   const r = productReport(ws, productId, o.asOf), gs = r.goalAndScope, unit = unitWords(res.unit) ?? res.unit, one = `one ${isPiece(res.unit) ? '' : `${unit} of `}${p.name}`
   const q = productQuality(ws, p, res, model, o.asOf), site = whereMade(ws, p), period = pcfPeriod(p, res, recipe, o.asOf)
@@ -113,7 +113,7 @@ export function isoAnswers(ws: Workspace, productId: string, o: { en: MethodView
     standards: () => ({ said: `Laid out by the items ISO 14067 asks for, as open sources describe them. Whether the standard is met was not checked. The climate factors are ${CARBON_METHOD}; the data quality scores follow the PACT Methodology 3.0.` }),
     rules: () => ({ missing: 'No product category rules were chosen or followed.' }),
     unit: () => ({ said: `One ${unit}. It is counted until it leaves the plant, so this is a declared unit and not what the product does in use.` }),
-    flow: () => ({ said: `One ${unit}${weight ? `, weighing ${weight}` : '. What it weighs is not known'}.` }),
+    flow: () => ({ said: `One ${unit}${weight ? `, weighing ${weight}` : `. ${weightNotKnown(res)}`}.` }),
     boundary: () => ({ said: boundaryWords(p.name, model, res) }),
     stages: () => ({ said: `${stages.map((s) => `${s.words} (${s.holds}): ${s.n || s.not ? `${count(s.n, 'input')} counted${s.not ? `, ${s.not} not` : ''}` : 'nothing on record'}`).join('. ')}. Delivery to the customer, use and the end of its life are not counted.` }),
     excluded: () => ({ said: [
@@ -121,10 +121,10 @@ export function isoAnswers(ws: Workspace, productId: string, o: { en: MethodView
       absent.length ? `Not in the recipe: ${absent.join(', ')}.` : null, outside ? `Not in the figure: ${SITE_BILLS_OUTSIDE}.` : null,
       `Not worked out by LCAPIX: ${legs.length ? '' : 'transport of the inputs, and '}waste from the operations. Delivery, use and the end of its life are outside a footprint that stops at the plant.`,
     ].filter(Boolean).join(' ') }),
-    cutoff: () => ({ said: left.length ? `No cut-off rule was used to leave anything out. ${count(left.length, 'input')} could not be counted. ${share!.percent == null ? share!.why : share!.said}.` : 'No cut-off rule was used. Every input in the recipe is counted.' }),
+    cutoff: () => ({ said: left.length ? `No cut-off rule was used to leave anything out. ${count(left.length, 'input')} could not be counted. ${shareSaid(share!)}` : 'No cut-off rule was used. Every input in the recipe is counted.' }),
     period: () => ({ said: `${period.year ? `The footprint is for ${period.year}, the year of ${period.from === 'bills' ? "the site's bills" : 'the plant record it is built from'}.` : `The recipe took effect on ${recipe.validFrom ?? v.savedAt.slice(0, 10)}, and the footprint runs to ${period.end}.`} ${end(gs.dataPeriod)}` }),
     place: () => (region ? { said: `${region}.` } : { missing: 'Where it is made is not on record.', fix: { label: 'Say where the site is', href: '/w/site' } }),
-    steps: () => ({ said: `${count(res.operations.length, 'step')} and ${count(counted.length, 'counted input')}, listed at the end with the carbon of each.` }),
+    steps: () => ({ said: `${count(steps(res), 'step')} and ${count(counted.length, 'counted input')}, listed at the end with the carbon of each.` }),
     data: () => {
       const s = secondarySources(ws, res), own = counted.filter(({ i }) => i.factor?.rule === 'supplier').length
       return { said: `${s.length ? `Published averages: ${s.map((x) => `${x.name} (${x.version})`).join('; ')}.` : ''}${own ? ` Makers' own figures: ${count(own, 'input')}.` : ''} Each input's source is in the table at the end.`.trim() }
@@ -133,13 +133,13 @@ export function isoAnswers(ws: Workspace, productId: string, o: { en: MethodView
     quality: () => ({ said: `${q.said} The rules are ${q.source}.` }),
     gases: () => ({ said: `Carbon dioxide, methane, nitrous oxide and every other gas that the source data name and IPCC AR6 has a factor for. They are added up as kilograms of CO2e and not listed one by one.` }),
     gwp: () => ({ said: ipcc ? `IPCC ${ipcc.join(', ')}, over 100 years, as each source names it.` : `${CARBON_METHOD} for the catalogue's figures. Not every factor's source says which IPCC report it used, so the total may mix reports.` }),
-    allocation: () => ({ said: `${end(gs.allocation)}${coSteps.length ? ` ${coSteps.map((x) => `${stepName(x)} also makes something else: ${D(x.coProducts!.kept).times(100).toDecimalPlaces(1).toFixed()}% of the carbon up to there stays with this product`).join('. ')}.` : ' No step makes a second product.'} Inside a catalogue figure, its publisher's own way of sharing applies.` }),
+    allocation: () => ({ said: `${end(carbonOnly(gs.allocation))}${coSteps.length ? ` ${coSteps.map((x) => `${stepName(x)} also makes something else: ${D(x.coProducts!.kept).times(100).toDecimalPlaces(1).toFixed()}% of the carbon up to there stays with this product`).join('. ')}.` : ' No step makes a second product.'} Inside a catalogue figure, its publisher's own way of sharing applies.` }),
     recycling: () => ({ said: 'No credit is taken for recycling. A recycled material counts at the factor of the figure used for it.' }),
     electricity: () => ({ said: `${end(gs.electricity)}${/^No electricity/.test(gs.electricity) ? '' : ' These are grid averages. No contract for green power is counted.'}` }),
     timing: () => ({ said: 'Every gas is counted as if released today, over 100 years. Later releases are not discounted.' }),
     use: () => ({ missing: 'Use is not worked out.' }),
     end: () => (treated ? { said: `Not in the total. Of its ${num(treated.total, 3)} kg, ${num(treated.kg.recycling, 3)} kg is taken to be recycled, ${num(treated.kg.landfill, 3)} kg to go to landfill and ${num(treated.kg.burning, 3)} kg to be burned, as set on the product's page.${treated.carbon == null ? '' : ` Treating it gives off ${sig(treated.carbon)} kg CO2e by the factors named there. EPA's are at IPCC AR4, so the two are never added.`}` } : { missing: 'What happens after use has not been set.', fix: { label: 'Say where it goes after use', href: product.href } }),
-    total: () => ({ said: `${num(res.kg, 3)} kg CO2e for ${one}. Unrounded: ${D(res.kg).toFixed()} kg.` }),
+    total: () => ({ said: `${num(res.kg, 3)} kg CO2e for ${one}. With every digit kept: ${D(res.kg).toFixed()} kg.` }),
     bystage: () => ({ said: `${stageRows(res, model).map((s) => `${s.words}: ${s.kg == null ? 'nothing on record' : `${num(s.kg, 3)} kg, ${s.share}%`}`).join('. ')}.` }),
     fossil: () => split('gwp_fossil', '') ?? { missing: 'No input has a figure that splits it.' },
     biogenic: () => split('gwp_biogenic', 'What was given off less what was taken up: ') ?? { missing: 'No input has a figure that splits it.' },
@@ -173,10 +173,23 @@ export function stageRows(res: ProductResult, model: Parameters<typeof stageOf>[
 }
 
 /** The inputs one by one, exact kilograms, largest first. */
+/** Every step, with those of the parts made for it. */
+const steps = (r: ProductResult): number => r.operations.reduce((n, o) => n + 1 + o.inputs.reduce((m, i) => m + (i.made && i.madeQuantity != null ? steps(i.made) : 0), 0), 0)
+/** Why there is no weight to say: how many of the parts have none on record. */
+export const weightNotKnown = (res: ProductResult) => {
+  const without = leaves(res).filter(({ i }) => i.kind === 'component' && i.massKg == null).length
+  return `What it weighs is not known${without ? `: ${count(without, 'part')} ${without === 1 ? 'has' : 'have'} no weight on record` : ''}`
+}
+const sentence = (s: string) => s[0].toUpperCase() + s.slice(1)
+/** The share left out, without what the inputs cost: the report may go outside the company. */
+export const shareSaid = (s: ReturnType<typeof uncountedShare>) => `${sentence(s.percent == null ? s.why : s.said.replace(/(estimated by cost) \(.*$/, '$1; how much carbon that is, is not known'))}.`
+/** How the carbon is shared, without how the cost is. */
+const carbonOnly = (s: string) => s.replace(/ \(\$[\d,.]+, dollars only\)/g, '').replace(/cost by [^;]*; (?=carbon by )/g, '')
+
 export function inputRows(res: ProductResult, model: Parameters<typeof stageOf>[0]) {
   return leaves(res).filter(({ i }) => i.kg != null && !D(i.kg).isZero()).map(({ i, scale, path }) => ({
     label: i.itemId === 'site-energy' ? "The share of the site's bills" : named(i.label, path), stage: STAGES.find((s) => s.id === stageOf(model, i))!.words,
-    amount: i.quantity == null || i.itemId === 'site-energy' ? '' : `${sig(D(i.quantity).times(scale).toFixed())} ${i.unit}`, kg: D(i.kg!).times(scale).toFixed(), source: i.itemId === 'site-energy' ? "The site's bills, at published grid and fuel factors" : sourceWords(i.factor?.source) ?? '',
+    amount: i.quantity == null || i.itemId === 'site-energy' ? '' : ((n) => `${n} ${n !== '1' && /^(piece|pack)$/.test(i.unit) ? `${i.unit}s` : i.unit}`)(sig(D(i.quantity).times(scale).toFixed())), kg: D(i.kg!).times(scale).toFixed(), source: i.itemId === 'site-energy' ? "The site's bills, at published grid and fuel factors" : sourceWords(i.factor?.source) ?? '',
   })).sort((a, b) => D(b.kg).abs().comparedTo(D(a.kg).abs()))
 }
 

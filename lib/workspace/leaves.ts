@@ -9,6 +9,15 @@ import type { InputResult, ProductResult } from '@/lib/model/types'
 
 export interface Leaf { i: InputResult; scale: Decimal; path: string[] }
 
+/**
+ * A product's answer for a report that goes outside: the share of the site's bills is called that. Its own label carries
+ * the company's spending, which is nobody else's to read.
+ */
+export function withoutMoney(res: ProductResult): ProductResult {
+  const plain = (i: ProductResult['unallocated'][number]) => ({ ...i, ...(i.itemId === 'site-energy' ? { label: "the share of the site's bills" } : {}), ...(i.made ? { made: withoutMoney(i.made) } : {}) })
+  return { ...res, operations: res.operations.map((o) => ({ ...o, inputs: o.inputs.map(plain) })), unallocated: res.unallocated.map(plain) }
+}
+
 export function leaves(res: ProductResult, scale = new Decimal(1), path: string[] = []): Leaf[] {
   const out: Leaf[] = []
   for (const o of res.operations) {

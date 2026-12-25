@@ -201,30 +201,27 @@ export interface PactNeed { field: string; why: string }
  */
 export function uncountedShare(res: ProductResult): { percent: string; said: string } | { percent: null; why: string } {
   type Leaf = { label: string; component: boolean; counted: boolean; kg: Decimal | null; cost: Decimal | null; noQuantity: boolean }
-  const leaves: Leaf[] = []
-  const walk = (r: ProductResult, scale: Decimal) => {
-    for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
-      if (i.kind === 'time') continue
-      const inTotal = !r.unallocated.includes(i)
-      if (i.made && i.madeQuantity != null && inTotal) { walk(i.made, scale.times(i.madeQuantity)); continue }
-      leaves.push({
-        label: i.label, component: i.kind === 'component', counted: inTotal && i.kg != null,
-        kg: i.massKg != null ? D(i.massKg).times(scale) : null, cost: inTotal && i.cost != null ? D(i.cost).times(scale) : null,
-        noQuantity: i.quantity == null,
-      })
-    }
-  }
-  walk(res, D(1))
-  const left = leaves.filter((l) => !l.counted)
+  // T6: what a by-product takes away is no part of this product, so each input counts at the share that stays (./leaves).
+  const said = (i: ProductResult['unallocated'][number], scale: Decimal, inTotal: boolean): Leaf => ({
+    label: i.label, component: i.kind === 'component', counted: inTotal && i.kg != null,
+    kg: i.massKg != null ? D(i.massKg).times(scale) : null, cost: inTotal && i.cost != null ? D(i.cost).times(scale) : null,
+    noQuantity: i.quantity == null,
+  })
+  const loose = (r: ProductResult, scale: Decimal): Leaf[] => [
+    ...r.unallocated.filter((i) => i.kind !== 'time').map((i) => said(i, scale, false)),
+    ...r.operations.flatMap((o) => o.inputs).flatMap((i) => (i.made && i.madeQuantity != null ? loose(i.made, scale.times(i.madeQuantity)) : [])),
+  ]
+  const all = [...leaves(res).map(({ i, scale }) => said(i, scale, true)), ...loose(res, D(1))]
+  const left = all.filter((l) => !l.counted)
   const pct = (a: Decimal, b: Decimal) => a.div(b).times(100).toDecimalPlaces(2)
-  const parts = leaves.filter((l) => l.component)
+  const parts = all.filter((l) => l.component)
   // By mass: every part weighs something known, and nothing uncounted is a driver (energy, time) with no mass.
   if (parts.length && parts.every((l) => l.kg != null) && left.every((l) => l.component)) {
     const total = parts.reduce((a, l) => a.plus(l.kg!), D(0)), out = left.reduce((a, l) => a.plus(l.kg!), D(0))
     if (total.gt(0)) return { percent: pct(out, total).toFixed(), said: `share left out: ${pct(out, total).toFixed()}%, estimated by mass (the uncounted inputs weigh ${out.toSignificantDigits(4).toFixed()} kg of the ${total.toSignificantDigits(4).toFixed()} kg of parts; their own emissions are not known)` }
   }
   // By cost: each uncounted input has a cost.
-  const total = leaves.reduce((a, l) => a.plus(l.cost ?? 0), D(0))
+  const total = all.reduce((a, l) => a.plus(l.cost ?? 0), D(0))
   if (left.every((l) => l.cost != null) && total.gt(0)) {
     const out = left.reduce((a, l) => a.plus(l.cost!), D(0))
     return { percent: pct(out, total).toFixed(), said: `share left out: ${pct(out, total).toFixed()}%, estimated by cost (the uncounted inputs cost ${out.toDecimalPlaces(4).toFixed()} of ${total.toDecimalPlaces(4).toFixed()}; their own emissions are not known)` }
@@ -319,7 +316,7 @@ export function reportsOf(res: ProductResult): string[] | null {
 /** A secondary source as PACT names one (EmissionFactorSource: name and version), from a factor's own source. */
 export function factorDatabase(f: FactorValue): { name: string; version: string } {
   const l = f.source.label
-  if (/^USLCI:/.test(l)) return { name: 'USLCI, US Federal LCA Commons (FLCAC Commons Merged)', version: /FLCAC (\S+)\s*$/.exec(l)?.[1] ?? String(f.source.year ?? 'as cited') }
+  if (/^(stand-in: )?USLCI:/.test(l)) return { name: 'USLCI, US Federal LCA Commons (FLCAC Commons Merged)', version: /FLCAC (\S+)\s*$/.exec(l)?.[1] ?? String(f.source.year ?? 'as cited') }
   if (/eGRID2023/.test(l)) return { name: 'EPA eGRID2023 subregion emission rates (EPA GHG Emission Factors Hub, Table 6)', version: 'eGRID2023, January 2025' }
   if (/Emission Factors Hub/.test(l)) return { name: 'EPA GHG Emission Factors Hub', version: '2025 (last modified January 15, 2025)' }
   return { name: l.split(',')[0].trim() || l, version: f.source.year != null ? String(f.source.year) : 'as cited' }
@@ -571,7 +568,8 @@ export function recipeHolds(model: ReturnType<typeof latestModel>, res: ProductR
   const walk = (r: ProductResult) => {
     for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
       if (i.kind === 'time') continue
-      if (i.made) walk(i.made)
+      // T6: a part made here is said by what goes into it, not a second time by its own name.
+      if (i.made) { walk(i.made); continue }
       const item = itemOf(model, i.itemId)
       const category = item?.category ?? (i.kind === 'driver' ? 'charge' : 'part')
       // Stage 4: a product made at the site carries its share of the site's bills as one input (scope 1 and 2 by units made).
@@ -826,7 +824,9 @@ export interface CatalogueEntry { id: string; title: string; about: string; form
  * exports; it needs a product that can be computed with some carbon in it, and the EPD at least one catalogue factor.
  */
 function draftEntries(p: Product, computed: { res: ProductResult; held: string | null } | string): CatalogueEntry[] {
-  const fix = { label: 'Open the product', href: `/w/products/${p.id}` }
+  // Nothing counted is put right in Library, where a factor is found for each bought item; anything else on the product.
+  const none = typeof computed !== 'string' && !carrying(computed.res).length
+  const fix = none ? { label: 'Find factors in Library', href: '/w/library' } : { label: 'Open the product', href: `/w/products/${p.id}` }
   const need = typeof computed === 'string' ? `it cannot be computed: ${computed}` : computed.held ?? (carrying(computed.res).length ? null : 'a carbon factor for at least one of its inputs')
   const epd = need ?? (typeof computed !== 'string' && datasetsOf(computed.res).length ? null : 'an input with a catalogue factor: a carbon figure alone gives no other result')
   const entry = (id: string, title: string, about: string, n: string | null): CatalogueEntry => ({ id: `${id}:${p.id}`, productId: p.id, title: `${p.name}: ${title}`, about, formats: ['html', 'pdf'], ready: !n, needs: n ? [n] : [], ...(n ? { fix } : {}) })

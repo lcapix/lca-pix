@@ -38,7 +38,7 @@ export default function ReportsPage() {
         <Table
           head={['Report', 'State', 'Make it']}
           rows={reports.map((r) => [
-            <span key="t" title={r.about}>{r.title}</span>, r.ready ? (r.warnings?.length ? <span key="s" title={r.warnings.join('; ')}>ready, with a warning</span> : 'ready') : r.fix ? <span key="s">not yet: {r.needs.join('; ')}. <Link className="ds-link" href={r.fix.href}>{r.fix.label}</Link></span> : `not yet: ${r.needs.join('; ')}`,
+            <span key="t" title={r.about}>{r.title}</span>, r.ready ? (r.warnings?.length ? <span key="s" title={r.warnings.join('; ')}>ready, with a warning</span> : 'ready') : r.fix ? <span key="s">not yet: {r.needs.join('; ').replace(/\.$/, '')}. <Link className="ds-link" href={r.fix.href}>{r.fix.label}</Link></span> : `not yet: ${r.needs.join('; ')}`,
             <span key="m" style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
               {PREVIEWED.includes(r.id.split(':')[0]) ? <Button size="small" disabled={!r.ready} aria-label={`Preview ${r.title}`} onClick={() => setShown(r.id)}>Preview</Button>
                 : r.id.startsWith('pact:') ? <Button size="small" disabled={!r.ready && !r.stateable} onClick={() => setPact(r.productId)}>Export</Button>

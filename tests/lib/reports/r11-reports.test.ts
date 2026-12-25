@@ -69,8 +69,8 @@ describe('the ISO 14067 report', () => {
   it('says what share is not counted when an input has no factor', () => {
     const { ws, en } = bracketWs((m) => { m.items.paint.factors = [] })
     const said = Object.fromEntries(isoReport(ws, 'p', { en, asOf }).items.map((x) => [x.id, x.said]))
-    // The parts weigh 1.5 + 0.05 + 0.2 = 1.75 kg, but the power has no weight and is counted, so the share is by weight: 0.05 / 1.75.
-    expect(said.cutoff).toMatch(/1 input could not be counted.*2\.86%, estimated by mass/)
+    // 80% of the 1.5 kg of steel stays with the bracket, so its parts weigh 1.2 + 0.05 + 0.2 = 1.45 kg: 0.05 / 1.45.
+    expect(said.cutoff).toMatch(/1 input could not be counted.*3\.45%, estimated by mass/)
     expect(said.excluded).toContain('Paint (')
     expect(said.limits).toContain('likely higher')
   })
@@ -120,12 +120,13 @@ describe('in Every report', () => {
   })
   it('a product with nothing counted, or with no catalogue factor, says what it needs and where to put it right', () => {
     const none = entries(bracketWs((m) => { for (const k in m.items) m.items[k].factors = [] }).ws)
-    for (const k of ['quality', 'iso14067', 'epd']) { expect(none[k].ready).toBe(false); expect(none[k].needs[0].length).toBeGreaterThan(10); expect(none[k].fix).toEqual({ label: 'Open the product', href: '/w/products/p' }) }
+    for (const k of ['quality', 'iso14067', 'epd']) { expect(none[k].ready).toBe(false); expect(none[k].needs[0].length).toBeGreaterThan(10); expect(none[k].fix).toEqual({ label: 'Find factors in Library', href: '/w/library' }) }
     const { ws } = bracketWs()
     for (const i of Object.values(ws.products[0].versions[0].model.items) as any[]) for (const f of i.factors) delete f.dataset
     const typed = entries(ws)
     expect([typed.iso14067.ready, typed.epd.ready]).toEqual([true, false])
     expect(typed.epd.needs[0]).toContain('catalogue factor')
+    expect(typed.epd.fix).toEqual({ label: 'Open the product', href: '/w/products/p' })
   })
   it("the ratings' report holds every input and says what is not rated", () => {
     const { ws } = bracketWs(), out = qualityReport(ws, 'p', { asOf }), text = documentHtml(out.document)
