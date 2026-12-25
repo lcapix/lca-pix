@@ -287,6 +287,10 @@ export function addLibraryItem(ws: Workspace, o: { name: string; category?: stri
   return ws.library[id]
 }
 
+/** The unit a product already uses the item in (a cable by the metre): a price or a factor per that unit needs no conversion. */
+const usedPer = (ws: Workspace, itemId: string, unit: string) => ws.products.some((p) => Object.values(latestModel(p).recipes)
+  .some((r) => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated].some((i) => i.itemId === itemId && i.unit.trim().toLowerCase() === unit.trim().toLowerCase())))
+
 /**
  * A Library item's rate (an hour at a work centre, say), as the person states it with where it comes from; every
  * product using the item takes it in a new version (as a document's factor does).
@@ -306,7 +310,7 @@ export function setLibraryPrice(ws: Workspace, o: { itemId: string; value: strin
   const inForce = item.prices.find((p) => p.perUnit === o.perUnit.trim() && p.validFrom && (!o.validFrom || p.validFrom > o.validFrom))
   if (inForce && o.validFrom) throw new WorkspaceError(`${item.name}'s rate per ${inForce.perUnit} in force starts on ${inForce.validFrom}: a new rate starts on or after that day`)
   const perUnit = o.perUnit.trim()
-  if (!isPiece(perUnit) && !unitFamily(perUnit) && !lib) throw new WorkspaceError(`per ${perUnit}: a price is per a unit such as kg, t, L, m3, kWh or piece`)
+  if (!isPiece(perUnit) && !unitFamily(perUnit) && !lib && !usedPer(ws, o.itemId, perUnit)) throw new WorkspaceError(`per ${perUnit}: a price is per a unit such as kg, t, L, m3, kWh or piece`)
   // F7: a published figure (Public prices' cited list) keeps its kind and year, so the product page says it is published.
   const price: DatedValue = { value: value.toFixed(), perUnit, ...(o.validFrom ? { validFrom: o.validFrom } : {}), source: o.published ? { label: clip(o.source.trim(), 255), kind: 'published', year: o.published.year, ...(o.published.url ? { url: o.published.url } : {}) } : { label: clip(o.source.trim(), 255), kind: 'typed' } }
   // Every product using the item is checked before anything is saved (none is left half-priced by a refusal).
@@ -386,7 +390,7 @@ export function setCitedFactor(ws: Workspace, o: { itemId: string; value: string
   if (!v.isFinite() || v.lte(0)) throw new WorkspaceError('a factor is more than zero kg CO2e')
   const unit = String(o.perUnit ?? '').trim()
   const tonne = /^(t|tonne|tonnes|metric ton)$/i.test(unit)
-  if (!unit || (!isPiece(unit) && !unitFamily(unit))) throw new WorkspaceError(`per ${unit || '?'}: a factor is per a unit such as kg, t, L, m3, kWh, m2 or piece`)
+  if (!unit || (!isPiece(unit) && !unitFamily(unit) && !usedPer(ws, o.itemId, unit))) throw new WorkspaceError(`per ${unit || '?'}: a factor is per a unit such as kg, t, L, m3, kWh, m2 or piece`)
   const kind = String(o.kind ?? '').trim().toLowerCase()
   if (kind !== 'primary' && kind !== 'secondary') throw new WorkspaceError('say whether the factor is primary (your own records, your supplier\'s EPD or footprint) or secondary (an industry average, a database)')
   const source = String(o.source ?? '').trim()
