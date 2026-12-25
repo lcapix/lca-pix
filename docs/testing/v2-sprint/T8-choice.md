@@ -19,6 +19,10 @@ If one of them has no STEP file, it is passed over here and named.
 products in the order the page shows them; the first one that meets the rule is taken, one a category. At most the first
 five products of a category are opened. If the categories run out before 30, a second round starts at the first category.
 
+**Added when the category pages were opened, still before any 3D file was measured:** most category pages list series, not parts.
+From each, the first series that has no part on the list yet is opened, and in it the first five parts as above. A category with
+no parts on its page is passed over (Shafting & Tubing). This makes the list more varied, so harder.
+
 A part is never dropped afterwards because its weight misses. A miss is explained here and stays counted.
 
 ## Places 1 to 21
