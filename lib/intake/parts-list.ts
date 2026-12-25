@@ -54,6 +54,26 @@ export function fewMarks(cell: unknown): string {
   return all.length > 4 ? `${all.slice(0, 3).join(', ')} and ${all.length - 3} more` : all.join(', ')
 }
 
+/** Words beside a number that say it is a count of parts ("2 pcs", "4x"). */
+const PIECES = /^(x|pcs?|pces?|pieces?|ea|each|off|nos?|units?|stk)\.?$/i
+/** Words beside a number that say it is an amount of something else: a length, an area, a weight, a volume, or what it comes in. */
+const AMOUNTS = /^(mm|cm|dm|m|metres?|meters?|mtrs?|in|inch(es)?|ft|feet|foot|yd|yards?|m2|m²|sq ?(m|ft|in)|ft2|ft²|mg|g|gr|grams?|kg|kgs|lbs?|oz|t|ml|cl|l|ltrs?|lit(er|re)s?|gal(lons?)?|qt|pt|fl ?oz|cc|cm3|cm³|m3|m³|rolls?|reels?|spools?|sheets?|sets?|pairs?|packs?|bags?|box(es)?|bottles?|tubes?|cans?|lengths?|strips?|bars?|rods?)\.?$/i
+
+/**
+ * An amount as a parts list writes it: a number alone ("2"), or with its unit in the same cell ("2 pcs", "x4", "1.5 m").
+ * The unit is '' for parts that are counted. Null when the cell is not an amount ("as needed", "2 or 3", "M3").
+ */
+export function amountIn(cell: string | undefined): { n: number; unit: string } | null {
+  const s = (cell ?? '').trim(), bare = toNumber(s)
+  if (bare !== null) return { n: bare, unit: '' }
+  const times = /^[x×] ?([\d.,]+)$/i.exec(s)
+  const m = times ? null : /^(-?[\d.,]+) ?([\p{L}×][\p{L}\d²³ ]*\.?)$/u.exec(s)
+  const n = toNumber(times?.[1] ?? m?.[1])
+  if (n === null) return null
+  if (times || m![2] === '×' || PIECES.test(m![2])) return { n, unit: '' }
+  return AMOUNTS.test(m![2]) ? { n, unit: m![2].replace(/\.$/, '') } : null
+}
+
 /** A column that only numbers its lines: 1, 2, 3 and on down the rows. Never a part number, and never a quantity. */
 export function numbersItsLines(t: Table, header: string): boolean {
   const ns = t.rows.map((r) => r.cells[header]).filter((v) => v !== '').map(toNumber)
@@ -83,6 +103,9 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   const into = t.headers.filter((h) => INTO.test(low(h)) && !/\b(qty|quantity|quantities|qnty|quant|count|pcs|pieces)\b/.test(low(h)) && profiles.some((p) => p.header === h && p.filled > 0))
   const own = (h: string) => NAMING.includes(out[h]?.value ?? '')
   for (const h of into) if (own(h) && (/^parent\b/.test(low(h)) || Object.keys(out).some((o) => own(o) && !into.includes(o)))) delete out[h]
+  // A column headed "Quantity" is never the part's name, though its cells hold words ("2 pcs", "1 m").
+  const headed = (h: string) => /\b(qty|quantity|quantities|qnty|quant)\b/.test(low(h)) && !LINE_TOTAL.test(low(h)) && !numbersItsLines(t, h)
+  for (const h of Object.keys(out)) if (own(h) && headed(h) && t.rows.some((r) => amountIn(r.cells[h]))) delete out[h]
   const named = into.filter((h) => !out[h])
   if (named.length && !Object.values(out).some((p) => p.value === 'group')) out[named.find((h) => /name|desc/.test(low(h))) ?? named[0]] = { value: 'group', reason: 'header names the part or assembly each line goes into', sure: false }
   // "Line cost" is what the whole line comes to, never the price of one, whatever its amounts look like.
@@ -99,6 +122,9 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   if (!has('quantity')) {
     const fits = free().filter((p) => numbers(p) && p.money === 0 && p.filled >= t.rows.length / 2 && QUANTITY.test(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && !numbersItsLines(t, p.header))
     take(fits.find((p) => /qty|quantity|quant/.test(low(p.header))) ?? fits[0], 'quantity', 'header names a quantity and its values are numbers')
+    // With units in its cells, or words in some of them, it is still how many: marks are never counted in its place. A
+    // cell that is no amount is named on the reading, and its line left out.
+    if (!has('quantity')) take(free().filter((p) => headed(p.header) && t.rows.some((r) => amountIn(r.cells[p.header]))).sort((a, b) => b.filled - a.filled)[0], 'quantity', 'header names a quantity, and its values are amounts with their units')
   }
   if (!has('extended_price')) take(free().find((p) => numbers(p) && LINE_TOTAL.test(low(p.header)) && /price|cost|total|amount/.test(low(p.header)) && !QUANTITY.test(low(p.header)) && !otherMoney(p.header)), 'extended_price', 'header says total and its values are amounts')
   if (!has('unit_price')) {
@@ -143,7 +169,7 @@ export function partsListChecks(t: Table, roles: Record<string, string>): string
   if (q && p && e) {
     let tied = 0, both = 0, sum = 0
     for (const r of t.rows) {
-      const n = toNumber(r.cells[q]), one = toNumber(r.cells[p]), all = toNumber(r.cells[e])
+      const n = amountIn(r.cells[q])?.n ?? null, one = toNumber(r.cells[p]), all = toNumber(r.cells[e])
       if (n === null || one === null || all === null) continue
       both++; sum += all
       if (Math.abs(n * one - all) < 0.011 || Math.abs(n * one * ((m ? toNumber(r.cells[m]) : 1) ?? 1) - all) < 0.011) tied++
@@ -153,7 +179,7 @@ export function partsListChecks(t: Table, roles: Record<string, string>): string
   else if (!p && e) said.push(`No column gives the price of one, so it is worked out: "${e}" over the quantity.`)
   if (foreign.length) said.push(`${list(foreign.map((h) => `"${h}"`))} ${foreign.length > 1 ? 'are' : 'is'} not in US dollars, and money here is in US dollars.`)
   if (!p && !e) said.push('No price is read, so the product\'s cost will show as not known until you add prices.')
-  const more = t.headers.filter((h) => h !== q && h !== m && /\b(qty|quantity)\b/.test(low(h)) && t.rows.some((r) => toNumber(r.cells[h]) !== null))
+  const more = t.headers.filter((h) => h !== q && h !== m && /\b(qty|quantity)\b/.test(low(h)) && t.rows.some((r) => amountIn(r.cells[h])))
   if (q && more.length) said.push(`${list(more.map((h) => `"${h}"`))} also ${more.length > 1 ? 'look' : 'looks'} like a quantity: check that "${q}" is how many go into one.`)
   const top = wholeProduct(t), levels = levelsSaid(t)
   if (top) said.push(`Row ${top} is the whole product, so it is not counted as a part of itself.`)

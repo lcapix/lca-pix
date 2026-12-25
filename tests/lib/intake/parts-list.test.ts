@@ -240,3 +240,35 @@ describe('a list whose cells are not all filled in still makes its product', () 
     expect([r.read.lines.length, out.cost]).toEqual([20, '0.38'])
   })
 })
+
+/**
+ * An amount with its unit in the same cell ("2 pcs", "1 m"). A real list (T6-closed-file.md) had a "Quantity" column like
+ * this beside its marks: the column was left out and one part was counted for each mark, so 2 of a part became 1.
+ */
+describe('amounts written with their unit in the cell', () => {
+  const LIST = table('Designator,Component,Quantity,Notes', 'A1,Sleeve,1.5 m,Braided', 'A2,Clamp,2 pcs,Two-ear', 'A3,Cement,1,Optional', 'A4,Plug,2 pcs,Printed', 'A5,Glue,"0,5 kg",', 'A6,Label,3 rolls,')
+  it('the column headed Quantity is how many, and the marks are not', () => {
+    const { kind, roles } = see(LIST)
+    expect([kind.value, kind.reason, roles.Quantity, roles.Designator]).toEqual(['bom', '"Quantity" says how many and "Component" says which part', 'quantity', 'reference_designators'])
+  })
+  it('each line keeps its own amount and unit, and only pieces are in the count of parts', async () => {
+    const r = await read(LIST)
+    expect(r.read.lines.map((l) => [l.fields.quantity, l.fields.quantity_unit ?? 'piece'])).toEqual([[1.5, 'm'], [2, 'piece'], [1, 'piece'], [2, 'piece'], [0.5, 'kg'], [3, 'rolls']])
+    expect(r.read.totals.units).toBe(5)
+    expect(r.read.flags).toEqual([])
+  })
+  it('a Quantity column is never left out for the marks: what cannot be read is named, not counted as one', async () => {
+    const r = await read(table('Designator,Component,Quantity', '"R1, R2",Resistor,as needed', 'C1,Capacitor,4 pcs', 'U1,Chip,1', 'J1,Plug,see note'))
+    expect(r.read.lines.map((l) => [l.fields.name, l.fields.quantity])).toEqual([['Capacitor', 4], ['Chip', 1]])
+    expect(r.read.flags.map((f) => f.text)).toEqual(['no number of parts, so the line is left out, on row 2 ("as needed"), row 5 ("see note")'])
+  })
+  it('a row whose Quantity is empty is named, never dropped in silence', async () => {
+    const r = await read(table('Designator,Component,Quantity', '"R1, R2",Resistor,', 'C1,Capacitor,3', 'U1,Chip,1', 'J1,Plug,2'))
+    expect(r.read.lines.map((l) => [l.fields.name, l.fields.quantity])).toEqual([['Capacitor', 3], ['Chip', 1], ['Plug', 2]])
+    expect(r.read.flags.map((f) => f.text)).toEqual(['no number of parts, so the line is left out, on row 2'])
+  })
+  it('the unit column, when there is one, is still the unit', async () => {
+    const r = await read(table('Component,Qty,Unit', 'Cable,2 pcs,m', 'Plug,2,pcs', 'Case,1 pc,'))
+    expect(r.read.lines.map((l) => [l.fields.quantity, l.fields.quantity_unit ?? 'piece'])).toEqual([[2, 'm'], [2, 'piece'], [1, 'piece']])
+  })
+})

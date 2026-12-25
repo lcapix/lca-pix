@@ -8,7 +8,7 @@ import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { levelsSaid, partName, sameName, told, wholeProduct } from './parts-list'
+import { amountIn, levelsSaid, partName, sameName, told, wholeProduct } from './parts-list'
 import type { LedgerCheck } from './ledger'
 
 export interface Line {
@@ -115,6 +115,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   // designator in the cell. A quantity column, when there is one, is always the count.
   const d = q ? undefined : column(roles, 'reference_designators')
   const designators = (cell: string | undefined) => (cell ?? '').split(/[\s,;]+/).filter((x) => x !== '' && x !== '~')
+  const marked = column(roles, 'reference_designators')
   let byDesignator = 0
   let units = 0, amount = 0
   const groups = new Set<string>()
@@ -134,15 +135,15 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     if (r.section !== lastSection) { lastSection = r.section; current = r.section }
     if (r.row === whole) continue
     const counted = d ? designators(r.cells[d]).length : 0
-    let qty = q ? toNumber(r.cells[q]) : counted > 0 ? counted : null
+    // "2x", "4 pcs" and "1.5 m" are amounts with their word beside them (an order is read as it was).
+    const amountSaid = q && !order ? amountIn(r.cells[q]) : null
+    const qty = q ? (order ? toNumber(r.cells[q]) : amountSaid?.n ?? null) : counted > 0 ? counted : null
     const cell = q ? (r.cells[q] ?? '').trim() : ''
-    // "2x" or "4 pcs" is a number of parts with its word beside it.
-    if (qty === null && !order) qty = toNumber(/^(\d+(?:\.\d+)?) ?(x|pcs?|pieces?|ea|each|off)\.?$/i.exec(cell)?.[1] ?? '')
     if (qty === null) {
       const head = (r.cells[first] ?? '').trim()
       const rest = t.headers.slice(1).map((h) => (r.cells[h] ?? '').trim()).filter(Boolean)
       if (/^[A-Z][A-Z0-9 &/-]{2,}$/.test(head) && /[A-Z]{3}/.test(head) && rest.every((v) => toNumber(v) !== null)) current = head
-      else if (!order && q && cell !== q && (cell || (part && told(r.cells[part])))) uncounted.push(`row ${r.row}${cell ? ` ("${cell}")` : ''}`)
+      else if (!order && q && cell !== q && (cell || (part && told(r.cells[part])) || (marked && told(r.cells[marked])))) uncounted.push(`row ${r.row}${cell ? ` ("${cell}")` : ''}`)
       continue
     }
     if (!order && qty < 0) { below.push(`row ${r.row}`); continue }
@@ -153,7 +154,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     // length: kept with its unit, never counted as parts (the contact printer, held-out batch 5).
     const nameCol = column(roles, 'name') ?? column(roles, 'description')
     // Its own Unit column comes first: 0.8 m of cable is a length, never 0.8 pieces.
-    const said = unitCol ? (r.cells[unitCol] ?? '').trim() : ''
+    const said = (unitCol ? (r.cells[unitCol] ?? '').trim() : '') || (amountSaid?.unit ?? '')
     const lengthUnit = nameCol && !said ? /(?:^|\s)[A-Za-z][\w-]*\s+(mm|cm|metres?|meters?|ft|feet|inch|inches)\s*$/i.exec(r.cells[nameCol] ?? '')?.[1] : undefined
     const mult = m ? toNumber(r.cells[m]) ?? 1 : 1
     let price = p ? toNumber(r.cells[p]) : null
