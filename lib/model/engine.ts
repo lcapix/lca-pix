@@ -451,6 +451,7 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
         res.trace = `${input.label}: no time yet`
       } else {
         res.quantity = fmt(new D(input.quantity).div(base))
+        res.quantitySource = input.source
         res.trace = `${input.label}: ${fmt(new D(input.quantity).div(base), 6)} ${input.unit} per one made (${input.source.label})`
       }
       return { res, c }

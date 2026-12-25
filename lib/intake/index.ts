@@ -30,7 +30,7 @@ import { isLedger, readLedger } from './ledger'
 import { isOdooFormat, isOdooJournal, proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
 import {
   readBillLog, readItems, readOdooBoms, readOperations, readOrder, readOrders, readAssets, readPartsList, readPayroll, readActivityLog, readProduction, readPurchases, readRecommendations, readSpend, readTimeLogs, readWorkCentres,
-  NOT_A_PART, PART_NAME, type Flag, type Line, type Question, type Read,
+  NOT_A_PART, PART_NAME, saysSimulated, type Flag, type Line, type Question, type Read,
 } from './read'
 import { told } from './parts-list'
 
@@ -491,7 +491,14 @@ async function readDocumentPdf(buf: Buffer, file: string): Promise<{ kind: Propo
   return { kind, read, text }
 }
 
-function readTable(t: Table, kind: Kind, roles: Record<string, Proposal<string>>, file: string): Read {
+/** One table read as its kind. A file whose own first words say it is simulated is kept as saying so, whatever it holds. */
+export function readTable(t: Table, kind: Kind, roles: Record<string, Proposal<string>>, file: string): Read {
+  const read = readKind(t, kind, roles, file)
+  if (saysSimulated(t)) read.values.simulated = 'yes'
+  return read
+}
+
+function readKind(t: Table, kind: Kind, roles: Record<string, Proposal<string>>, file: string): Read {
   if (kind === 'distributor_order') return readOrder(t, roles, file)
   if (kind === 'bom') return Object.values(roles).some((r) => r.value === 'product') ? readOdooBoms(t, roles, file) : readPartsList(t, roles, file)
   if (kind === 'routing') return readOperations(t, roles, file)

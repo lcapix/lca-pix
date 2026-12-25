@@ -8,7 +8,7 @@ import type { Workspace } from './types'
 export function qualityReport(ws: Workspace, productId: string, o: { asOf: string }): { document: ReportDocument; quality: Quality } {
   const p = productById(ws, productId), res = productAnswer({ ...p, draft: [] }, o.asOf).saved
   const q = productQuality(ws, p, res, latestModel(p), o.asOf)
-  const simulated = simulatedSaid(res)
+  const simulated = simulatedSaid(res, ws)
   const document: ReportDocument = {
     title: `${p.name}: data quality ratings`, eyebrow: 'By the PACT Methodology 3.0. Not verified', company: ws.company.name, mark: null,
     footer: `Not verified. ${ws.company.name}, ${o.asOf}. ${p.name}: data quality ratings`,
