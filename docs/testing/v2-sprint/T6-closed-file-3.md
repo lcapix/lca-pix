@@ -150,7 +150,7 @@ this model does not have are in it. The three reports repeat both.
 | Every line is in the ISO report as counted or not | **Missed** | 42 | 35: 5 counted, 30 not |
 | Every count in a sentence is right | **Missed** | see below | right against the app's own page, wrong against the file |
 | Both reading scripts find 0 wrong in each report | Passed | 0 | ratings 17 and 4 checks, ISO 43 and 15, EPD 67 and 161: 0 wrong |
-| No page looks wrong by eye | read by the lead | | |
+| No page looks wrong by eye | **Missed** | 13 pages read by the lead | one false sentence in two reports, and one near-empty page |
 | Each report says on its first page that the weights are simulated | Passed | 3 of 3 | 3 of 3 |
 
 **What was asked and answered.** The app could not tell what the file is and proposed nothing: "a parts list" was chosen. It then asked which
@@ -185,6 +185,16 @@ The ISO report lists each under "Every input not counted" with "no factor" as th
 
 - `lib/intake/read.ts`, lines 165 and 188: the row is flagged and then kept as a line.
 - `lib/intake/map.ts`, `partsListModel`: it makes an input of every line and does not look for 0.
+
+**Read by eye, by the lead, all 13 pages.** The lead also counted the file again with a separate script: 42 lines, 49 rows with 0, 13.578311 kg.
+Two things neither reading script could see:
+
+- **A false sentence.** The ISO report (page 2, twice) and the EPD draft (page 1) say "Not modelled by LCAPIX yet: transport of the inputs to
+  the plant". The app does count it, once a truck is typed. Right is "none on record". It shows on any product with no truck. The words are in
+  `lib/workspace/reports.ts`, lines 486 and 720, and `lib/workspace/iso14067.ts`, line 124.
+- **A page with one line on it.** Page 7 of the ISO report holds only the last of its three sources.
+
+Every figure on the pages is the one by hand or follows from the faults above. The scores were worked again from the shares: 3.00, 2.47 and 4.94.
 
 **What followed from fault 1.** Line 1 is not in the product, so its truck could not be typed. Nothing was put in its place. The total is the
 same, as by hand that truck is not known either. The total is right only because the weights typed in this test cannot be used on the lost
