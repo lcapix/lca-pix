@@ -41,6 +41,9 @@ export const RESOURCES: Readonly<Record<string, { words: string; unit: string; a
   R1: { words: 'personnel changes', unit: '$', activity: null },
   // V2 sprint, R9a: a product scenario put in the plan: its dollars a year on materials, parts and energy together.
   M1: { words: 'cost of making a product', unit: '$', activity: null },
+  // V2 sprint, T7: a chemical used again. Its kg CO2e is scope 3 and is kept with the suggestion it came from (cutKg).
+  M2: { words: 'chemical not bought again', unit: 'kg', activity: null },
+  M3: { words: 'waste not sent away', unit: 'kg', activity: null },
   R6: { words: 'one-time revenue or avoided cost', unit: '$', activity: null, once: true },
 }
 /** A one-time amount (R6): not a saving a year, so it is kept out of every yearly figure and shown as once. */
