@@ -15,6 +15,7 @@ import { askExpert, type Ask as AskModel } from './ask'
 import { possibleChanges, topTen, type Change } from './changes'
 import { chemical } from './chemicals'
 import type { PlantFacts } from './facts'
+import { groupOf } from './groups'
 import { loadFacts } from './load'
 import { PAST } from './past'
 import { buildPayload, SYSTEM, type ExpertPayload } from './payload'
@@ -63,13 +64,16 @@ const engineWhy = (c: Change) =>
   c.kind === 'reuse' ? 'Your records show this chemical is thrown away. Used again, less is sent away and less is bought.'
     : c.told ? `Told to ${c.told.plants.toLocaleString('en-US')} of ${c.told.of.toLocaleString('en-US')} past plants${c.told.trade ? ' in your trade' : ''}.` : 'On the engine\'s list.'
 
+/** The records that would firm a reuse up, by name; an energy change's own words say it (changes.ts). */
+const firmWords = (c: Change, f: PlantFacts) => (c.reuse ? recordsToAsk(f).filter((a) => c.reuse!.wants.includes(a.code)).map((a) => a.record) : [])
+
 /** A stored suggestion with what the engine knows of it now: how it was worked, how sure, and whether it still holds. */
 function card(s: Suggestion, c: Change | undefined, f: PlantFacts) {
   const live = s.status !== 'draft' || same(s, c)
   return {
     ...s, live,
     engine: c ? {
-      kind: c.kind, lines: c.lines, savesFrom: c.savesFrom, savesTo: c.savesTo, told: c.told, payback: c.payback, howSure: c.howSure, firmUp: c.firmUp,
+      kind: c.kind, about: groupOf(c.code), firmWords: firmWords(c, f), lines: c.lines, savesFrom: c.savesFrom, savesTo: c.savesTo, told: c.told, payback: c.payback, howSure: c.howSure, firmUp: c.firmUp,
       ...(c.reuse ? { reuse: { ...c.reuse, cites: undefined, chemical: chemical(f.thrownAway.find((t) => `reuse:${t.key}` === c.code)!.chemical).words } } : {}),
     } : null,
   }

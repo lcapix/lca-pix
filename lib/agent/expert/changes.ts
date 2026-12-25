@@ -84,7 +84,7 @@ export function shareAt(c: PastChange, r: Resource, use: string): { share: numbe
 
 function worked(c: PastChange, f: PlantFacts): Pick<Change, 'lines' | 'saves' | 'savesFrom' | 'savesTo' | 'kg' | 'missing' | 'sizePeers' | 'uses' | 'cites'> {
   const none = (missing: string, uses: Resource[] = [], cites: Cite[] = []) => ({ lines: [], saves: null, savesFrom: null, savesTo: null, kg: null, missing, sizePeers: null, uses, cites })
-  if (!c.main) return none('It saves labour, material or waste, not mainly energy, and your records do not give what it would change. No figure is worked.')
+  if (!c.main) return none(`${c.code.startsWith('2.') ? 'Past plants saved charges or other costs by it, not mainly kWh or gas' : 'It saves labour, material or waste, not mainly energy'}, and your records do not give what it would change. No figure is worked.`)
   const service = c.main === 'E2' ? 'naturalGas' as const : 'electricity' as const
   const e = energyOf(f, service)
   const what = service === 'electricity' ? 'electricity' : 'natural gas'

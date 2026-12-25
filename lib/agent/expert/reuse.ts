@@ -7,7 +7,7 @@ import { D } from '@/lib/forecast/changes'
 import { chemical, RECOVERY, sameChemical } from './chemicals'
 import type { Bought, Cite, PlantFacts, ThrownAway } from './facts'
 
-export const ASK_AN_ENGINEER = 'Ask an engineer before you act on this.'
+export { ASK_AN_ENGINEER } from './words'
 export interface Side { saves: string | null; kg: string | null; why: string | null; /** The weight it covers. */ weight?: string }
 export interface Reuse {
   key: string

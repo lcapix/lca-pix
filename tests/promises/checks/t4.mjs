@@ -212,7 +212,7 @@ export default async function t4({ page, r }) {
     r.check(`Plan, cut ${c.n}: named in words, never a raw ITAC code`, !/^\d\.\d{4}\b|\b(ITAC|ARC) (code|recommendation) \d\.\d{4}\b/.test(words(cell(tr, 'Cut'))), { screen: words(cell(tr, 'Cut')) })
   }
   // The same year, as Plan states it for each cut: the site's year and the forecast's, before the cut. Since 3efaff1 they
-  // sit in the table behind "What each cut does to Site, Forecast and products" (a Why? fold settle() opens), its rows
+  // sit in the table behind "What each cut moves" (a Why? fold settle() opens), its rows
   // in the cuts' order.
   const effects = (await tablesWith(page, 'Cut', 'Site, its year (t)', 'Forecast, its year (t)'))[0] ?? []
   const at = cuts.findIndex((x) => num(cell(x, 'Cost $')) === HAND.cuts[0].cost)

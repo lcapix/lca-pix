@@ -9,6 +9,7 @@
 import { useState } from 'react'
 import { Segmented } from '@/components/lcapix/ds'
 import { Field, Num, Pad, Panel, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { Suggestions } from '@/components/lcapix/workspace/suggestions'
 import { TargetCard } from '@/components/lcapix/workspace/target-card'
 import { oneUnit } from '@/lib/ui/format'
 
@@ -29,7 +30,7 @@ function AddCut({ onDone, onError }: { onDone: (d: any) => void; onError: (e: st
   return (
     <div className="ds-card ds-sec" data-testid="plan-add-cut">
       <div className="ds-sec-body">
-      <Why id="plan-add-cut-why" label="Add a cut in plain units">
+      <Why id="plan-add-cut-why" label="Add a cut">
       <div style={{ display: 'flex', flexDirection: 'row', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
         <Field label="What it changes" value={f.name} onChange={set('name')} width={200} />
         <Field label="Where its figures come from" value={f.source} onChange={set('source')} width={220} placeholder="a quote, an audit" />
@@ -102,7 +103,7 @@ export default function PlanPage() {
   if (data.empty) return (
     <>
       <Question q={data.question}><span>{data.empty}</span></Question>
-      <Pad><Problem error={error} onClose={() => setError(null)} /><TargetCard />{put && <p>{put}</p>}<AddCut onDone={setData} onError={setError} /></Pad>
+      <Pad><Problem error={error} onClose={() => setError(null)} /><TargetCard />{put && <p>{put}</p>}<Suggestions onSaved={reload} /><AddCut onDone={setData} onError={setError} /></Pad>
     </>
   )
   const choice = by === 'money' ? data.byMoney : by === 'carbon' ? data.byCarbon : data.byNpv
@@ -143,6 +144,7 @@ export default function PlanPage() {
             {data.unpricedNote && <p style={{ margin: '6px 0 0' }} data-testid="plan-unpriced">{data.unpricedNote}.</p>}
           </Why>
         </div>
+        <Suggestions onSaved={reload} />
         <Panel id="plan-cuts">
         {(() => {
         // 2026-12-11 writing cut: the columns a person acts on stay; each cut's effect and source sit behind "Why?".
@@ -152,7 +154,8 @@ export default function PlanPage() {
             <InService key={`d${o.id}${o.inService}`} o={o} onSet={inService} />,
             o.cost == null ? <span key="c" style={{ color: 'var(--ds-text-2)' }} title="Its source gives no implementation cost: left out of the budget choice and NPV; its carbon is counted">not given</span> : <Num key="c" v={o.cost} dp={0} />,
             <span key="s2"><Num v={o.savesPerYear} dp={2} trace={o.lines.map((l: any) => `${l.words}: ${l.quantity != null ? `${Number(l.quantity).toLocaleString('en-US')} ${l.unit}, ` : ''}$${Number(l.saved).toLocaleString('en-US')} ${l.code === 'R6' ? 'once' : 'a year'} (${l.method})`).join('; ')} />{o.oneTime != null && <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>plus <Num v={o.oneTime} unit="$" dp={0} /> once (one-time revenue or avoided cost)</span>}</span>,
-            <Num key="t" v={t(o.avoidsKgPerYear)} dp={3} trace={o.lines.map((l: any) => l.trace).join('; ')} />,
+            // A cut whose carbon is not known says so and why; it is never a zero.
+            o.carbonWhy && Number(o.avoidsKgPerYear) === 0 ? <span key="t" style={{ color: 'var(--ds-text-2)' }} title={o.carbonWhy} data-testid={`plan-carbon-why-${o.id}`}>not known</span> : <Num key="t" v={t(o.avoidsKgPerYear)} dp={3} trace={o.lines.map((l: any) => l.trace).join('; ')} />,
             // F4 (2026-12-10 walkthrough): the money columns the plan already works out (payback = cost / yearly saving;
             // NPV at the rate and life under the table; cost per tonne = cost / tonnes avoided in a year).
             o.payback == null ? <span key="pb" style={{ color: 'var(--ds-text-2)' }}>{o.cost == null ? 'no cost' : 'no saving'}</span> : <Num key="pb" v={o.payback} dp={2} trace={`$${Number(o.cost).toLocaleString('en-US')} / $${Number(o.savesPerYear).toLocaleString('en-US')} a year`} />,
@@ -168,7 +171,7 @@ export default function PlanPage() {
         const nameOf = (o: any) => `${o.number != null ? `#${o.number} ` : ''}${o.name}`
         return <>
           <Table head={['#', 'Cut', 'Status', 'In service from', 'Cost $', 'Saves $ a year', 't CO2e a year', 'Payback (years)']} rows={full.map((r: any[]) => r.slice(0, 8))} />
-          <Why id="plan-effects-why" label="What each cut does to Site, Forecast and products">
+          <Why id="plan-effects-why" label="What each cut moves">
             <Table head={['Cut', 'NPV $', '$ per t CO2e', 'Site, its year (t)', 'Forecast, its year (t)', 'Product (kg per unit made)', 'Read from']} rows={full.map((r: any[], i: number) => [nameOf(data.options[i]), ...r.slice(8)])} />
             {data.options.filter((o: any) => o.seen).map((o: any) => <p key={o.id} style={{ margin: '6px 0 0' }}>{nameOf(o)}: {o.seen.verdict.toLowerCase()}. {o.seen.why}</p>)}
             {data.productNote && <p style={{ margin: '6px 0 0' }}>On products: {data.productNote}.</p>}
