@@ -80,3 +80,39 @@ What makes this file harder than its listing said:
   they are expected as inputs. A person would take them out.
 - **It is not in UTF-8.** The micro, degree and plus-minus signs are in an older encoding. They must read as those signs, or at least not stop the file.
 - **Its designators and its quantities say the same thing**, so counting marks would not show here as a wrong amount.
+
+## What the single run said, 2026-12-25
+
+**It failed.** The product and its footprint are right. **Two of the three reports count the inputs left out wrongly in one sentence**,
+and one part has a name that no reader would understand. By the rule above, one miss is a failure. There is no third file.
+
+The file was dropped once, in a company with nothing in it but its site. No script broke, and nothing was done twice.
+
+| Mark, set before the file was opened | What the run said | |
+|---|---|---|
+| Every line is an input, with the file's own amount | 42 of 42 lines, 196 pieces, 0 different | met |
+| The footprint is the hand answer | 10.68324373 against 10.683244 kg CO2e; stages 10.274, 0.006 and 0.404 kg | met |
+| Every line is in the ISO report, counted or not | 12 parts, the truck and the power counted; 30 parts not counted | met |
+| Both reading scripts find 0 wrong | ratings 7 and 4 checks, ISO 15 and 15, EPD draft 49 and 161: 0 wrong | met |
+| No page looks wrong by eye | 13 pages read. ISO and EPD draft: a wrong count. All three: a part with a name of no meaning | **missed** |
+| Each report says on its first page that the weights are simulated | all 12 weights named, with 10.280 of 10.683 kg (96.2%) resting on them | met |
+
+**The wrong count.** "Where the count starts and stops" in the ISO report, and "What is counted" in the EPD draft, name three parts with
+no carbon "and 26 more". That makes 29. It is 30, as the same reports say elsewhere. Two different parts are both called "3.3V" in the
+file, and the sentence counts names, not inputs (`recipeHolds` in `lib/workspace/reports.ts`). The product report and the PACT file use
+the same sentence. **Both scripts missed it**: neither reads the "and N more" in a sentence.
+
+**The name.** The app took the column "Comment" as each part's name. For line 23, a transistor, that column holds
+"[NoValue], FILL_FOOTPRINT" over and over, 341 characters long. The app cut it at 200 and printed it. The file's "Description" column
+says "MOSFET N-CH 30V 13A SO8FL", which the app kept as the item's name. The app did ask to have the columns checked, and its
+proposal was taken, as the rule said.
+
+What went right that could have gone wrong: the line with no description came in as SN65HVD232D, and the older encoding's signs read as
+they should.
+
+Neither fault is corrected on this branch: the result stands as it came out.
+
+Two smaller things seen on the way:
+
+- Records shows the part numbers 1868076 and 1704936 as "1,868,076" and "1,704,936". The product has them right.
+- The site form asks for the state, to find the grid. It is not kept, so the ISO report says the state "is not on record".
