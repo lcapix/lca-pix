@@ -46,7 +46,8 @@ export interface Room {
 export const UPLOAD_TOO_LARGE = `One file can be at most ${sizeWords(FILE_MAX_BYTES)}, and this upload is larger. Nothing was kept. Save a smaller copy (one sheet, one year, or only the pages needed) and drop that.`
 
 export function fileTooLarge(name: string, size: number): string {
-  return `${name} is ${sizeWords(size)}, and one file can be at most ${sizeWords(FILE_MAX_BYTES)}. Nothing was kept. Save a smaller copy (one sheet, one year, or only the pages needed) and drop that.`
+  const smaller = /\.(step|stp|p21)$/i.test(name) ? 'Export the part alone, without threads or lettering, and drop that. You can still type what it weighs on the Library.' : 'Save a smaller copy (one sheet, one year, or only the pages needed) and drop that.'
+  return `${name} is ${sizeWords(size)}, and one file can be at most ${sizeWords(FILE_MAX_BYTES)}. Nothing was kept. ${smaller}`
 }
 
 export function companyFull(name: string, size: number, used: number, max: number): string {

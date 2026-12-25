@@ -54,4 +54,9 @@ describe('R6.7 limits', () => {
     expect(planDrop([{ name: 'last.csv', size: MB }], room(249 * MB)).send).toHaveLength(1)
     expect(planDrop([{ name: 'over.csv', size: MB + 1 }], room(249 * MB)).send).toHaveLength(0)
   })
+
+  it('a 3D file that is too large says what to do with a 3D file, not with a spreadsheet', () => {
+    expect(fileTooLarge('mount.STEP', 62 * 1024 * 1024)).toBe('mount.STEP is 62.0 MB, and one file can be at most 40.0 MB. Nothing was kept. Export the part alone, without threads or lettering, and drop that. You can still type what it weighs on the Library.')
+    expect(fileTooLarge('ledger.xlsx', 62 * 1024 * 1024)).toMatch(/Save a smaller copy \(one sheet, one year, or only the pages needed\)/)
+  })
 })

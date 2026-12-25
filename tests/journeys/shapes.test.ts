@@ -59,7 +59,7 @@ describe('a weight from a 3D file, on the database (T8)', () => {
   it('saved, the weight says where it came from and the carbon follows it', async () => {
     expect(await carbon()).toBeCloseTo(0.6, 9)
     const out = ok(await save({ fileId: blockFile, was: '0.1', replace: true }))
-    expect(out.said).toBe('Saved. Bracket weighs 0.061746 kg a piece; new versions of frame.')
+    expect(out.said).toBe('Saved. Bracket weighs 0.061746 kg a piece; new versions of Frame.')
     const i = await now()
     expect([i.weightKg, i.weightSource.kind]).toEqual(['0.061746', 'simulated'])
     expect(i.weightSource.label).toBe('Simulated. Weight from a 3D file, drilled-block-mm.step: 22.869 cm³ x 2.70 g/cm³ (aluminum 6061, PNNL-15870 Rev. 2): 0.061746 kg a piece')

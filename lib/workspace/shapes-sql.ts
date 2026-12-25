@@ -92,7 +92,7 @@ export async function saveShapeWeight(conn: Conn, orgId: number, userId: number,
       [orgId, row, rows.documentId(f.id) ?? null, f.name.slice(0, 255), f.sha256, String(f.result.read.values.drawn_in).slice(0, 40), String(f.result.read.values.unit_said_by) === 'person' ? 'person' : 'file', i + 1, b.name?.slice(0, 120) ?? null, b.copies, b.volumeMm3, m.name, m.density, m.source, m.url, simulated, userId],
     )
   }
-  return { ...out, item: item.name, said: `Saved. ${item.name} weighs ${kg} kg a piece${out.products.length ? `; new versions of ${out.products.join(', ')}` : ''}.` }
+  return { ...out, item: item.name, said: `Saved. ${item.name} weighs ${kg} kg a piece${out.products.length ? `; new versions of ${out.products.map((id) => ws.products.find((p) => p.id === id)?.name ?? id).join(', ')}` : ''}.` }
 }
 
 /** An item given a weight another way: what its 3D file made it is no longer its weight. */

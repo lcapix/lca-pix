@@ -42,6 +42,13 @@ describe('one with some of them', () => {
     expect(known('cost', step('x', 1, [line('sample', '0', null)]))).toBe(true)
     expect([known('cost', step('look', 1, [])), known('kg', step('look', 1, []))]).toEqual([true, true])
   })
+  // Odoo's demo Table read "$223.68 · 0 kg" with none of its parts counted: its hours of labour stood at 0 kg.
+  it('labour at 0 kg beside parts with no factor leaves the carbon not known; a part whose factor is nothing is known', () => {
+    const labour = line('assembly', '33.56', '0', { kind: 'driver', unit: 'hour' })
+    expect([known('kg', product(step('fit', 10, [labour, line('bolt', '2', null)]))), known('cost', product(step('fit', 10, [labour, line('bolt', '2', null)])))]).toEqual([false, true])
+    expect(known('kg', step('fit', 10, [labour]))).toBe(true)
+    expect(known('kg', step('fit', 10, [line('gift', '0', '0', { factor: { value: '0' } as any }), line('bolt', '2', null)]))).toBe(true)
+  })
   it('a step of labour alone has no carbon to miss', () => {
     expect(known('kg', step('pack', 1, [line('packing', '2', null, { kind: 'rate', notCounted: ['time not known yet'] })]))).toBe(true)
   })

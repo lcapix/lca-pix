@@ -14,8 +14,11 @@ function lines(x: Of, k: Figure): InputResult[] {
   return all.flatMap((i) => (i.made ? lines(i.made, k) : k === 'kg' && (i.kind === 'time' || i.kind === 'rate') ? [] : [i]))
 }
 
+/** A line that says something of the figure. Labour and fees carry no carbon by definition: their 0 kg counts nothing. */
+const says = (i: InputResult, k: Figure): boolean => i[k] != null && (k === 'cost' || Number(i.kg) !== 0 || i.factor != null)
+
 /** False when something should be in the figure and nothing of it is known. */
 export function known(k: Figure, ...of: Of[]): boolean {
   const all = of.flatMap((x) => lines(x, k))
-  return !all.some((i) => i[k] == null && i.notCounted.length) || all.some((i) => i[k] != null) || of.some((x) => Number(x[k] ?? 0) !== 0)
+  return !all.some((i) => i[k] == null && i.notCounted.length) || all.some((i) => says(i, k)) || of.some((x) => Number(x[k] ?? 0) !== 0)
 }
