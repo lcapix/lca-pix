@@ -1,0 +1,21 @@
+n,product,input,basis,record,code,words,data_year,issued,primary_share,amount,unit,kg_per_unit,technology,place,time,by_hand
+1,X1,Steel; hot rolled coil; at plant,uslci,a591c53f-ce67-41da-b0c1-65b6d91a1a43,RNA,Northern America,2018,,,2,kg,1.55114872,3,3,5,average of the same kind; a region holding the site; 2018-12-31 is 2916 days before
+2,X1,Polyvinyl chloride resin PVC; suspension grade; at plant,uslci,3dbccdda-2014-4239-ad1f-4e15c034942b,US,United States of America (the),2022,,,0.5,kg,2.11366103,3,2,4,average; the site's country; 1455 days
+3,X1,Zinc; special high grade,uslci,230e8d51-1f4d-3459-be47-429b0b828add,GLO,Global,2004,,,0.1,kg,3.13599055,3,4,5,average; a world average; 8029 days
+4,X1,Lithium hydroxide monohydrate; from spodumene; at plant,uslci,dbff9ee8-0cf1-4ce9-9109-f0feb23903d0,CA,Canada,2022,,,0.02,kg,8.69246812,3,5,4,average; Canada does not hold the site; 1455 days
+5,X1,Enzyme; cellulase novozyme celluclast,uslci,3dd59224-ecba-3fb1-a2c9-9c01947b08b1,RER,Europe,2003,,,0.01,kg,4.0894,3,5,5,average; Europe does not hold the site; 8395 days
+6,X1,Transport combination truck; long-haul; compressed natural gas; West,uslci,3887c923-10ac-3903-90b6-15a51889c53b,,,2024,,,0.6,t*km,0.088625459,3,,2,average; USLCI leaves the place blank; 724 days
+7,X1,Natural gas; processed for material use; at plant,uslci,a8b6bb7c-0274-41de-8385-ef5f8a03f9bf,,,,,,0.05,kg,0.531174644,3,,,average; no place kept; no year kept
+8,X1,Sawn lumber hardwood; rough green; at sawmill,uslci,99a5bd3e-047d-431f-9005-ac350b4822b1,US-SE expanded,United States Southeast,2023,,,0.001,m3,103.435101,3,,3,average; a part of the US and the record does not say if the site is in it; 1090 days
+9,X1,Wastewater treatment; bardenpho 4-2; at plant,uslci,eea9ea0a-a769-41de-9ac1-f23eed9e207b,US,United States of America (the),2025,,,0.01,m3,0.837377854,3,2,1,average; the site's country; 359 days
+10,X1,Electricity at the site's own grid SRVC,egrid,EPA eGRID2023 SRVC,SRVC,,2023,,,1.5,kWh,0.269004,3,2,3,grid average; the site's own part of the country and not a state; 1090 days
+11,X1,Electricity at the US average,egrid,EPA eGRID2023 US,US,,2023,,,0.5,kWh,0.351635,3,2,3,grid average; the site's country; 1090 days
+12,X1,Electricity; at grid; eGRID subregion NYCW,egrid,EPA eGRID2023 NYCW,NYCW,,2023,,,0.25,kWh,0.442794,3,5,3,grid average; another part of the country; 1090 days
+13,X1,Natural gas burned,hub,EPA GHG Emission Factors Hub January 2025,US,,,2025,,0.002,MMBtu,53.1143,3,2,,average; the site's country; the record keeps the year published and not the year of its data
+14,X1,Powder coating EPD10700,supplier,EPD10700,US,,,2022-05-26,,0.1,kg,5.28,3,2,5,the maker's own figure with no share of its own data stated; names a country whose states are finer; issued 1674 days before so its data are older
+15,X1,Powder coating EPD-TIG-20200056-IAD1-EN,supplier,EPD-TIG-20200056-IAD1-EN,global,,,2021-06-22,,0.1,kg,14.1,3,4,5,the maker's own figure with no share stated; three countries read as global; issued 2012 days before
+16,X1,Coil coating S-P-12758,supplier,S-P-12758,North America,,,2024-03-28,8.7,0.066,kg,12.54545454545454545,2,3,,the maker's own figure and 8.7% of it from its own data; a region; issued 1002 days before and the year of its data is not kept
+17,X2,Electricity on the plant's bills,bill,DOE ITAC CC0015 FY2023: 1925687 kWh,SRVC,,2023,,,1925687,kWh,0.269004,3,2,1,the plant's own kWh at the grid average; its own part of the country; 0 days
+18,X2,Natural gas on the plant's bills,bill,DOE ITAC CC0015 FY2023: 8327 MMBtu,US,,,2025,,8327,MMBtu,53.1143,3,2,,the plant's own MMBtu at a published average; the site's country; the year of the factor's data is not kept
+19,X2,Electricity fees,spend,DOE ITAC CC0015 FY2023: $2892 fees,,,,,,2892,USD,,,,,money and no carbon counted for it
+20,X3,The product's share of the site's bills,bills_share,DOE ITAC CC0015 FY2023 bills: electricity and natural gas,,,2023,2025,,1,share,,3,2,,published factors on the site's own bills; the site's grid and the US gas factor; the gas factor's year of data is not kept
