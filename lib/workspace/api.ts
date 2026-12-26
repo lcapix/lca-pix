@@ -231,6 +231,9 @@ export function summary(ws: Workspace) {
   }
 }
 
+/** R11b: what is saved with a product for its footprint report, and the revision a change to it is made on. */
+const wordsOf = (p: Product) => ({ contact: p.reportWords?.contact ?? '', purpose: p.reportWords?.purpose ?? '', rev: p.revision ?? 0 })
+
 /** R8: a product's saved result read by one method, with the catalogue's results for the datasets it uses. */
 async function viewOf(ctx: ApiCtx, p: Product, m: ViewMethod, asOf: string) {
   const res = productAnswer(p, asOf).saved
@@ -510,6 +513,23 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const said = await ctx.books.rate(b, body ?? {}, asOf)
       return ok({ ...productDetail(ws, b, asOf), said }, true)
     }
+    if (b && c === 'report-words' && POST) {
+      // R11b: who to ask about its footprint report, and why it is made. A blank empties it.
+      const p = productById(ws, b)
+      if (body.rev == null) return fail(400, 'say which revision of the product this change was made on')
+      if (Number(body.rev) !== (p.revision ?? 0)) return fail(409, `${p.name} changed since you opened it (another person or tab saved first): reload it and make the change again`)
+      const said = { ...p.reportWords }
+      for (const [k, name] of [['contact', 'who to ask'], ['purpose', 'why it was made']] as const) {
+        if (body[k] === undefined) continue
+        const words = String(body[k] ?? '').trim()
+        if (words.length > 500) return fail(400, `${name} has ${words.length} letters, and at most 500 are kept: shorten it`)
+        if (words) said[k] = words
+        else delete said[k]
+      }
+      p.reportWords = said
+      p.revision = (p.revision ?? 0) + 1
+      return ok({ words: wordsOf(p) }, true)
+    }
     if (b && c === 'made-at' && POST) { setMadeAt(ws, productById(ws, b), body.placeId == null || body.placeId === '' ? null : String(body.placeId)); return ok(productDetail(ws, b, asOf), true) }
     if (b && c === 'positions' && POST) {
       const p = productById(ws, b)
@@ -674,15 +694,15 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     if ((b === 'quality' || b === 'iso14067' || b === 'epd') && c && GET) {
       const entry = reportCatalogue({ ...ws, products: [productById(ws, c)] }).find((e) => e.id === `${b}:${c}`)
       if (!entry?.ready) return fail(400, `this report still needs ${entry?.needs.join('; ')}`)
-      const p = productById(ws, c), res = productAnswer({ ...p, draft: [] }, asOf).saved, short = (x?: string) => x?.trim().slice(0, 500) || undefined
+      const p = productById(ws, c), res = productAnswer({ ...p, draft: [] }, asOf).saved, typed = (x?: string) => x?.trim().slice(0, 500)
       const values = b === 'quality' || !ctx.books ? new Map() : await ctx.books.methodValues('EN 15804+A2', datasetsOf(res))
       const beside = b === 'iso14067' && ctx.books?.modelling ? await ctx.books.modelling(c, null, {}, asOf) as any : null
       const out = b === 'quality' ? qualityReport(ws, c, { asOf }) : b === 'epd' ? epdDraft(ws, c, { values, asOf })
-        : isoReport(ws, c, { en: methodView(res, 'EN 15804+A2', values), stated: { contact: short(q.contact), purpose: short(q.purpose) }, beside: beside ? { afterUse: beside.afterUse, scenarios: beside.scenarios.columns } : {}, asOf })
+        : isoReport(ws, c, { en: methodView(res, 'EN 15804+A2', values), stated: { contact: typed(q.contact), purpose: typed(q.purpose) }, beside: beside ? { afterUse: beside.afterUse, scenarios: beside.scenarios.columns } : {}, asOf })
       const name = `${c}-${b === 'quality' ? 'data-quality' : b === 'epd' ? 'epd-draft' : 'footprint-iso14067'}`
       if (q.format === 'html') return download(documentHtml(out.document), 'text/html; charset=utf-8', `${name}.html`)
       if (q.format === 'pdf') return download(await documentPdf(out.document), 'application/pdf', `${name}.pdf`)
-      return ok({ document: out.document, ...('items' in out ? { stated: out.stated, of: out.items.length, notStated: out.items.filter((x) => !x.stated).map(({ id, item, said, fix }) => ({ id, item, said, fix })) } : {}) })
+      return ok({ document: out.document, ...(b === 'iso14067' ? { words: wordsOf(p) } : {}), ...('items' in out ? { stated: out.stated, of: out.items.length, notStated: out.items.filter((x) => !x.stated).map(({ id, item, said, fix }) => ({ id, item, said, fix })) } : {}) })
     }
     if ((b === 'site' || b === 'plan' || b === 'forecast') && GET) {
       // The plan's report from the company's own initiatives or an ITAC record, as the Plan screen answers (Stage Z part 2).

@@ -66,6 +66,14 @@ describe('the ISO 14067 report', () => {
     expect(said.aircraft).toBe('The one transport leg on record is not by air.')
     expect(said.allocation).toContain('80% of the carbon up to there stays with this product')
   })
+  it('reads the contact and the purpose saved with the product, and what is typed for one report wins (R11b)', () => {
+    const { ws, en } = bracketWs(), said = (stated?: { contact?: string; purpose?: string }) => Object.fromEntries(isoReport(ws, 'p', { en, asOf, stated }).items.map((x) => [x.id, [x.stated, x.said]]))
+    ws.products.find((p: { id: string }) => p.id === 'p')!.reportWords = { contact: 'The plant office', purpose: 'A customer asked' }
+    expect([said().contact, said().purpose]).toEqual([[true, 'The plant office, as saved with the product.'], [true, 'A customer asked. As saved with the product.']])
+    expect(said({ purpose: 'For a tender' })).toMatchObject({ contact: [true, 'The plant office, as saved with the product.'], purpose: [true, 'For a tender. As typed when this report was made.'] })
+    // A blank typed for one report leaves it out of that report, whatever is saved.
+    expect(said({ contact: '  ' }).contact).toEqual([false, 'No contact was given when this report was made.'])
+  })
   it('says what share is not counted when an input has no factor', () => {
     const { ws, en } = bracketWs((m) => { m.items.paint.factors = [] })
     const said = Object.fromEntries(isoReport(ws, 'p', { en, asOf }).items.map((x) => [x.id, x.said]))

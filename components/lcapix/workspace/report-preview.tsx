@@ -8,11 +8,14 @@ import { Button } from '@/components/lcapix/ds'
 import { TextBox } from './side-form'
 import { Problem, Table, ws } from './ws'
 
+type Words = { contact: string; purpose: string }
+
 export const PREVIEWED = ['quality', 'iso14067', 'epd']
 
 export function ReportPreview({ id }: { id: string }) {
   const [kind, product] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)]
-  const [typed, setTyped] = useState({ contact: '', purpose: '' })
+  // R11b: the two things only a person knows. The boxes start with what is saved with the product.
+  const [typed, setTyped] = useState<Words | null>(null)
   const [out, setOut] = useState<any>(null)
   const [sent, setSent] = useState('')
   const [busy, setBusy] = useState(true)
@@ -20,10 +23,19 @@ export function ReportPreview({ id }: { id: string }) {
   const card = useRef<HTMLDivElement>(null)
   const load = useCallback(async (words: string) => {
     setBusy(true)
-    try { setOut(await ws.get(`/reports/${kind}/${product}?${words}`)); setSent(words); setError(null) } catch (e: any) { setError(e.message) } finally { setBusy(false) }
+    try {
+      const r = await ws.get(`/reports/${kind}/${product}?${words}`)
+      setOut(r); setSent(words); setError(null)
+      if (r.words) setTyped((t) => t ?? { contact: r.words.contact, purpose: r.words.purpose })
+    } catch (e: any) { setError(e.message) } finally { setBusy(false) }
   }, [kind, product])
+  const save = async () => {
+    setBusy(true)
+    try { const { words } = await ws.post(`/products/${product}/report-words`, { ...typed, rev: out.words.rev }); setTyped({ contact: words.contact, purpose: words.purpose }); await load('') } catch (e: any) { setError(e.message); setBusy(false) }
+  }
   useEffect(() => { load('') ; card.current?.scrollIntoView({ block: 'start' }) }, [load])
-  const words = Object.entries(typed).filter(([, v]) => v.trim()).map(([k, v]) => `${k}=${encodeURIComponent(v.trim())}`).join('&')
+  const words = typed ? `contact=${encodeURIComponent(typed.contact.trim())}&purpose=${encodeURIComponent(typed.purpose.trim())}` : ''
+  const saved = !typed || !out?.words || (typed.contact.trim() === out.words.contact && typed.purpose.trim() === out.words.purpose)
   const get = (format: string) => ws.download(`/reports/${kind}/${product}?format=${format}${sent ? `&${sent}` : ''}`, `${product}-${kind === 'epd' ? 'epd-draft' : kind === 'quality' ? 'data-quality' : 'footprint-iso14067'}.${format}`).catch((e) => setError(e.message))
   const d = out?.document
   return (
@@ -31,11 +43,14 @@ export function ReportPreview({ id }: { id: string }) {
       <h2 className="ds-sec-title ds-headed-title" style={{ overflowWrap: 'anywhere' }}>{d?.title ?? 'Preview'}</h2>
       <Problem error={error} onClose={() => setError(null)} />
       {!d && busy ? <p role="status" style={{ fontSize: 13 }}>Working it out.</p> : null}
-      {kind === 'iso14067' && d && (
+      {kind === 'iso14067' && d && typed && (
         <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', alignItems: 'start', marginBottom: 12 }}>
-          <TextBox label="Who to ask about it" value={typed.contact} onChange={(v) => setTyped({ ...typed, contact: v })} hint="A name or a team, and how to reach them. It goes into the report and is not saved." />
-          <TextBox label="Why it was made, and for whom" value={typed.purpose} onChange={(v) => setTyped({ ...typed, purpose: v })} hint="It goes into the report and is not saved." />
-          <div style={{ paddingTop: 19 }}><Button busy={busy} disabled={words === sent} onClick={() => load(words)}>Put these in</Button></div>
+          <TextBox label="Who to ask about it" value={typed.contact} onChange={(v) => setTyped({ ...typed, contact: v })} hint="A name or a team, and how to reach them." />
+          <TextBox label="Why it was made, and for whom" value={typed.purpose} onChange={(v) => setTyped({ ...typed, purpose: v })} hint="It goes into the report, as the contact does." />
+          <div style={{ paddingTop: 19, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button busy={busy} disabled={saved && !sent} onClick={() => (saved ? load('') : save())}>{saved && sent ? 'Use what is saved' : 'Save for this product'}</Button>
+            <Button disabled={busy || saved || words === sent} onClick={() => load(words)}>Use only this time</Button>
+          </div>
         </div>
       )}
       {d && (

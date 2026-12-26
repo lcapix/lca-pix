@@ -607,6 +607,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
       files: built.filter((b) => Number(b.item_id) === itemId).map((b) => `d${b.document_id}`),
       answers: Object.fromEntries(panswers.filter((a) => Number(a.item_id) === itemId).map((a) => [a.code, JSON.parse(a.answer)])),
       ...(r.units_per_year != null ? { unitsPerYear: num(r.units_per_year)! } : {}),
+      reportWords: { ...(r.report_contact != null ? { contact: String(r.report_contact) } : {}), ...(r.report_purpose != null ? { purpose: String(r.report_purpose) } : {}) },
       revision: Number(r.revision),
     }
     products.push(p)
@@ -1317,8 +1318,8 @@ async function updateProduct(conn: Conn, orgId: number, userId: number, b: Produ
   if (same({ ...b, positions: null }, { ...a, positions: null })) return writePositions(conn, orgId, pm.itemId, b.positions, a.positions)
   // One writer at a time: the row moves from the revision this request read to the next, or the request is refused.
   const next = Math.max(a.revision ?? 0, pm.revision + 1)
-  const moved = await run(conn, `UPDATE products SET revision = ?, product_name = ?, units_per_year = ? WHERE org_id = ? AND item_id = ? AND revision = ?`, [
-    next, a.name.slice(0, 200), a.unitsPerYear ?? null, orgId, pm.itemId, pm.revision,
+  const moved = await run(conn, `UPDATE products SET revision = ?, product_name = ?, units_per_year = ?, report_contact = ?, report_purpose = ? WHERE org_id = ? AND item_id = ? AND revision = ?`, [
+    next, a.name.slice(0, 200), a.unitsPerYear ?? null, a.reportWords?.contact ?? null, a.reportWords?.purpose ?? null, orgId, pm.itemId, pm.revision,
   ])
   if (moved !== 1) throw new WorkspaceConflict(`${a.name} changed since this was read (another person or tab saved first): reload it and make the change again`)
   const bl = b.versions[b.versions.length - 1], al = a.versions[a.versions.length - 1]

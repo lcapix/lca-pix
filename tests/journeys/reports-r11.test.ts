@@ -68,6 +68,48 @@ describe('the three reports on the database (R11)', () => {
     expect(ok(await call(co, 'GET', `/products/${id}`)).product.revision).toBe(rev)
   })
 
+  it('the contact and the purpose are saved with the product, and one report can be made with others (R11b)', async () => {
+    const iso = async (q: Record<string, string> = {}) => ok(await call(co, 'GET', `/reports/iso14067/${id}`, undefined, { asOf, ...q }))
+    const rows = (r: any) => r.document.blocks.filter((b: any) => b.kind === 'table').flatMap((b: any) => b.rows)
+    const said = (r: any) => ['Who to ask about it', 'Why it was made and who it is for'].map((item) => rows(r).find((x: string[]) => x[0] === item)?.[1])
+    const save = (body: unknown, who = co) => call(who, 'POST', `/products/${id}/report-words`, body)
+    const stored = async () => (await query(co, `SELECT report_contact, report_purpose FROM products WHERE org_id = ? AND product_name = 'Lever'`, [co.orgId]) as any[])[0]
+    const before = await iso()
+    expect(before.words).toMatchObject({ contact: '', purpose: '' })
+    expect(await stored()).toMatchObject({ report_contact: null, report_purpose: null })
+    // Saved once, in columns, and every later report states both.
+    const { words } = ok(await save({ contact: '  Plant office, extension 12 ', purpose: 'A customer asked', rev: before.words.rev }))
+    expect(await stored()).toMatchObject({ report_contact: 'Plant office, extension 12', report_purpose: 'A customer asked' })
+    const after = await iso()
+    expect(after.words).toEqual(words)
+    expect(after.stated).toBe(before.stated + 2)
+    expect(said(after)).toEqual(['Plant office, extension 12, as saved with the product.', 'A customer asked. As saved with the product.'])
+    const page = await call(co, 'GET', `/reports/iso14067/${id}`, undefined, { format: 'html', asOf })
+    expect(String(page.body)).toContain('Plant office, extension 12, as saved with the product.')
+    // Other words for one report are not saved.
+    expect(said(await iso({ contact: 'The sales desk', purpose: '' }))[0]).toBe('The sales desk, as typed when this report was made.')
+    expect(await stored()).toMatchObject({ report_contact: 'Plant office, extension 12', report_purpose: 'A customer asked' })
+    // A change from an older page, one with no revision, one too long and one from another company are refused, and nothing moves.
+    expect((await save({ contact: 'Someone else', rev: before.words.rev })).status).toBe(409)
+    expect((await save({ contact: 'Someone else' })).status).toBe(400)
+    expect((await save({ contact: 'x'.repeat(501), rev: words.rev })).status).toBe(400)
+    expect((await save({ contact: 'Someone else', rev: words.rev }, other)).status).toBeGreaterThanOrEqual(400)
+    expect(await stored()).toMatchObject({ report_contact: 'Plant office, extension 12', report_purpose: 'A customer asked' })
+    // An edit to the recipe keeps both; a blank empties the one it is given for. The figure never moved.
+    const m = ok(await call(co, 'GET', `/products/${id}`)), knob = m.model.recipes[m.recipeId].operations[0].inputs.find((x: any) => m.model.items[x.itemId].name === 'Lever knob')
+    ok(await call(co, 'POST', `/products/${id}/edit`, { action: 'setQuantity', args: { inputId: knob.id, quantity: '2' } }))
+    ok(await call(co, 'POST', `/products/${id}/save`, { note: 'two knobs' }))
+    const now = await iso()
+    expect([now.words.contact, now.words.purpose]).toEqual(['Plant office, extension 12', 'A customer asked'])
+    ok(await save({ contact: ' ', rev: now.words.rev }))
+    expect(await stored()).toMatchObject({ report_contact: null, report_purpose: 'A customer asked' })
+    const stat = (r: any) => r.document.blocks.find((b: any) => b.kind === 'stats').items[0].value
+    expect(stat(await iso())).toBe(stat(before))
+    // A name or a phone number stays on this report: the ratings, the EPD draft and the product's own page do not carry it.
+    ok(await save({ contact: 'Plant office, extension 12', rev: (await iso()).words.rev }))
+    for (const p of [`/reports/quality/${id}`, `/reports/epd/${id}`, `/products/${id}`, '/reports', '/home']) expect(JSON.stringify((await call(co, 'GET', p, undefined, { asOf })).json)).not.toContain('extension 12')
+  })
+
   it('another company cannot read them', async () => {
     for (const k of ['quality', 'iso14067', 'epd']) expect((await call(other, 'GET', `/reports/${k}/${id}`)).status).toBeGreaterThanOrEqual(400)
   })

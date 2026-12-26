@@ -87,4 +87,4 @@ Both have `org_id` and row-level security, forced.
 - Suggestions come from past factories. The two real sites they were tried on are housing.
 - The EPD's climate figure uses another list of factors than the product page's headline. The report says by how much.
 - The state typed for a site is not kept, so the ISO report says it is not on record.
-- The ISO report's contact and purpose are typed each time and not kept.
+- The ISO report's contact and purpose are typed each time and not kept. (Changed on 2026-12-26: they are saved with the product, migrate-308.)

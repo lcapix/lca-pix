@@ -71,7 +71,7 @@ export const isoSourceWords = (codes: string): string => codes.split(';').map((c
   return `${s.short} ${at === 'schema' ? 'data model' : at.startsWith('T') ? `Table ${at.slice(1)}` : c[0] === 'E' ? `E${at}` : at}`
 }).join('; ')
 
-/** What only the person knows, typed when the report is made: it goes into the report and is not saved. */
+/** What only a person knows, typed for this report alone and not saved. What is not typed is read from the product (R11b). */
 export interface IsoStated { contact?: string; purpose?: string }
 /** What the product's page works out beside its footprint (lib/workspace/modelling.ts), when it was asked for. */
 export interface IsoBeside { afterUse?: { carbon: string | null; why?: string | null; kg: Record<string, string>; total: string; parts: Array<{ goes: unknown[] | null }> } | null; scenarios?: Array<{ name: string; carbon: string | null }> }
@@ -104,12 +104,18 @@ export function isoAnswers(ws: Workspace, productId: string, o: { en: MethodView
   const moves = (o.beside?.scenarios ?? []).filter((s) => s.carbon != null)
   const region = site.state ? `${site.state.slice(3)}, United States` : site.country ? `${site.country === 'US' ? 'The United States' : site.country}${site.grid ? `, on the ${site.grid} electricity grid` : ''}. The state or province is not on record` : null
 
+  // R11b: what was typed for this report alone, or else what is saved with the product. A blank typed for it says nothing.
+  const person = (k: 'contact' | 'purpose'): { words: string; how: string } | null => {
+    const typed = o.stated?.[k], words = (typed ?? p.reportWords?.[k] ?? '').trim()
+    return words ? { words, how: typed != null ? 'as typed when this report was made' : 'as saved with the product' } : null
+  }
+  const contact = person('contact'), purpose = person('purpose')
   type Said = { said: string } | { missing: string; fix?: IsoFix }
   const answers: Record<string, () => Said> = {
     company: () => ({ said: ws.company.name }),
-    contact: () => (o.stated?.contact?.trim() ? { said: `${o.stated.contact.trim()}, as typed when this report was made.` } : { missing: 'No contact was given when this report was made.' }),
+    contact: () => (contact ? { said: `${contact.words}, ${contact.how}.` } : { missing: 'No contact was given when this report was made.' }),
     product: () => ({ said: `${p.name}${code ? `, code ${code}` : ''}. Made of ${count(new Set([...leaves(res).map(({ i }) => i).filter((i) => i.kg == null || !D(i.kg).isZero()), ...res.unallocated].map((i) => i.itemId)).size, 'different input')}${weight ? `. It weighs ${weight}` : ''}.` }),
-    purpose: () => (o.stated?.purpose?.trim() ? { said: `${end(o.stated.purpose.trim())} As typed when this report was made.` } : { missing: 'Nobody said what it is for when this report was made.' }),
+    purpose: () => (purpose ? { said: `${end(purpose.words)} A${purpose.how.slice(1)}.` } : { missing: 'Nobody said what it is for when this report was made.' }),
     date: () => ({ said: `Worked out on ${o.asOf} from version ${v.version} of the product, saved on ${v.savedAt.slice(0, 10)}.` }),
     earlier: () => ({ said: p.versions.length === 1 ? 'This is the first version, so nothing has changed.' : `${count(p.versions.length - 1, 'earlier version')}${p.versions.length > 5 ? ', of which the last four' : ''}: ${p.versions.slice(0, -1).slice(-4).map((x) => `version ${x.version}, ${x.savedAt.slice(0, 10)}${x.note ? ` (${x.note})` : ''}`).join('; ')}. The method is the one named in this report.` }),
     standards: () => ({ said: `Laid out by the items ISO 14067 asks for, as open sources describe them. Whether the standard is met was not checked. The climate factors are ${CARBON_METHOD}; the data quality scores follow the PACT Methodology 3.0.` }),

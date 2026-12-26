@@ -101,6 +101,8 @@ export interface Product {
   answers: Record<string, unknown>
   /** Units a year, when known (the site's production level for its one product). */
   unitsPerYear?: string
+  /** R11b: who to ask about its footprint report, and why it is made: what only a person knows (migrate-308). */
+  reportWords?: { contact?: string; purpose?: string }
   /**
    * LNK-1: its share of the site's bills for the reporting year, from the shares run's rows (lib/workspace/shares.ts):
    * the share, the units made and their unit, and per unit when the unit is known (never divided by a missing unit).
