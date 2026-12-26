@@ -324,8 +324,10 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   // One number on lines of different names: the list says they are one part, so they are read as one, and the person is told.
   const byCode = new Map<string, Line[]>()
   if (!order) for (const l of out.lines) { const k = codeOf(l.fields.part_number).toLowerCase(); if (k) byCode.set(k, [...(byCode.get(k) ?? []), l]) }
-  const plainName = (l: Line) => partName(l.fields).toLowerCase().replace(/ohms?\b|[^\p{L}\p{N}.]|(?<=\d[kmg]?)[rω]$/gu, '')
-  say('one_number', 'one part number on parts of different names, so read as one part with one weight and one price: check it', [...byCode].filter(([, ls]) => new Set(ls.map(plainName)).size > 1)
+  const plainNames = (l: Line) => [l.fields.name, l.fields.description, l.fields.details].map((x) => told(x).toLowerCase().replace(/ohms?\b|[^\p{L}\p{N}.]|(?<=\d[kmg]?)[rω]$/gu, '')).filter(Boolean)
+  /** Two lines are one part by their words when a name of one is a name of the other, or begins it ("Grid plate", "Grid plate - Maker"). */
+  const alike = (a: Line, b: Line) => !plainNames(a).length || !plainNames(b).length || plainNames(a).some((x) => plainNames(b).some((y) => x.startsWith(y) || y.startsWith(x)))
+  say('one_number', 'one part number on parts of different names, so read as one part with one weight and one price: check it', [...byCode].filter(([, ls]) => ls.some((l) => !alike(ls[0], l)))
     .map(([, ls]) => `rows ${ls.map((l) => l.ref.match(/row (\d+)$/)?.[1]).join(', ')} (${codeOf(ls[0].fields.part_number)})`))
   say('on_the_board', 'a shape on the board itself by its name, with no part number, and counted as a part: check it', shapes)
   // Where the amount is the number of places on most lines, a line where it is not is a slip in one or the other.

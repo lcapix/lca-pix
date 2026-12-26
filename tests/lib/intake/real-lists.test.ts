@@ -289,6 +289,9 @@ describe('what 40 more real lists showed', () => {
     const r = await read(table('Part Number,Quantity,Description', '10-BRF-05,1,Back right foot', '10-BRF-05,1,Back left foot', '02-RMS-05,2,Motor spacer', 'C25744,3,10kΩ', 'C25744,2,10 k'))
     expect(Object.values(named(r).items).filter((i) => i.category === 'part').length).toBe(3)
     expect(flag(r, 'one_number')).toBe('one part number on parts of different names, so read as one part with one weight and one price: check it, on rows 2, 3 (10-BRF-05)')
+    // The same short name, or a long name that only adds its maker: one part, and nothing to say.
+    const same = await read(table('Part Number,Quantity,Short name,Long name', '1116-24,2,3x5 grid plate,Grid Plate (3 x 5 Hole) - Maker', '1116-24,1,3x5 grid plate,Grid Plate (3 x 5 Hole)', '2000-08,4,Screw,M4 screw 8 mm'))
+    expect(flag(same, 'one_number')).toBeUndefined()
   })
   it('"Total Qty." is the list’s own total; who approved it, under it, is no part; and a total that does not tie is said', async () => {
     const rows = ['Description,Designator,Value,Quantity,Footprint', 'Zener diode,D4,5.6V,1,SOD-123', 'USB socket,J2,,1,MOLEX', 'Header,"P5, P6",,2,JST', ',,Total Qty.,4,', ',,APPROVALS,,', 'REF. DRAWING:,,Dept.,Name,Signature', 'N/A,,Production,Juan V.,']

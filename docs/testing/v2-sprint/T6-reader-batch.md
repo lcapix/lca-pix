@@ -142,6 +142,8 @@ The first full run failed 14 journeys, against 2 before the work.
 - 1 was a fault of this change: a total row with no name was left out without asking, on a list where another row has no name either. Corrected.
 - 7 were two test files that asked for 25 December by date and failed from the day after. They fail on the unchanged branch too. They now use the day
   they run, with the same checks.
+- An older answer check then failed too: the new flag for one part number on parts of different names spoke up on a list where only the shop's long name
+  differs. It now speaks only when the rows have no name in common.
 - 2 are the two that failed before: a scan needs the local services, and one file is not on this machine.
 
 ## Said plainly
