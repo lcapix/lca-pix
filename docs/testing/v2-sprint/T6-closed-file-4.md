@@ -136,3 +136,100 @@ from it. No other column is changed from what the app proposes.
 
 Said plainly: before the file was opened, the script that checks the lines was being taught to read an .xlsx, and for that the app's reader
 (`lib/intake/read.ts`) was looked at to see how it names a row. The hand answers use none of it.
+
+## What the single run said, on 2026-12-26
+
+**It failed.** The footprint is right, 14.318 kg CO2e. The list of inputs is not: one of the 101 lines is missing, with nothing said
+about it, and 7 others are called by a note and not by the part's name. The three reports repeat both.
+
+| | UTC |
+|---|---|
+| Hand answers committed, `b73b4b34` | 00:07:12 |
+| File dropped, once | 00:07:28 |
+| Reports exported | 00:12:43 to 00:12:45 |
+
+| What it had to do | Result | By hand | The app |
+|---|---|---|---|
+| Every line is an input with the file's own amount and a name found in the file | **Missed** | 101 lines | 100 of them, each with the right amount. Row 54 is missing. 7 have a note for a name |
+| The footprint, on the page and in the reports | Passed | 14.318 kg | 14.318 kg (materials 13.913, transport 0.002, power 0.404) |
+| Every line is in the ISO report as counted or not, for the right reason | **Missed** | 101: 12 counted, 89 not | 100: 12 counted, 88 not, each for having no factor. Row 54 is not there |
+| Every count in a sentence is right | **Missed** | see below | right against the app's own page, one short of the file |
+| Both reading scripts find 0 wrong in each report | Passed | 0 | ratings 26 and 4 checks, ISO 46 and 15, EPD 72 and 161: 0 wrong |
+| No page looks wrong by eye | read by the lead | 15 pages | |
+| Each report says on its first page that the weights are simulated, and names every one a figure rests on | Passed | 12 weights, 3 of 3 | 12 weights, 3 of 3 |
+
+**What was asked and answered.** The app read the workbook as two records, one for each sheet.
+
+| | What the app proposed or asked | What was done |
+|---|---|---|
+| First sheet | It proposed a parts list: `Part Name` the part's name, `Quantity` how many go into one, `Description` the part's description. Nothing else used | Confirmed as proposed. Nothing more was asked |
+| Second sheet | It could not tell what the file is, and proposed nothing | "a parts list", as written before the drop |
+| | "Say which column holds how many of the part go into one" | `Overall Quantity`, as written before the drop. Its own choice for `Part Name`, the description, was kept |
+| Products | It asks for a file and a name | The first sheet, "OT-One Pro". No product was made from the second sheet |
+
+**The counts:**
+
+| Where | By hand | The app |
+|---|---|---|
+| Inputs | 103 | **102** |
+| With their carbon: parts | 3 named and 9 more | the same |
+| With no carbon counted yet: parts | 3 named and 86 more | 3 named and **85** more |
+| What is left out and why (ISO) | 89 inputs, 84 more | **88** inputs, **83** more |
+| Not counted (EPD) | 89 inputs, 85 more | **88** inputs, **84** more |
+| By stage: A1 | 12 counted, 89 not | 12 counted, **88** not |
+| By stage: A2 and A3 | 1 counted in each | the same |
+| Weights said to be simulated | 12 | the same |
+| Parts with no weight on record | 89 | **88** |
+
+**Fault 1: a part with no amount is read as a section's title, and dropped.** Row 54, "3D Printed Z Holder", has its name in the `Part Name` column
+and no other cell. The app took it for a heading. It is in no product and no report, and Records says nothing about it: there is no flag and no
+question. Its name was then given to a made part that the file does not have, "3D Printed Z Holder assembly", and the 8 parts on rows 55 to 62 were
+put into it. This is the third file's first fault again, a line dropped for having no amount, by another way.
+
+- `lib/intake/table.ts`, lines 155 to 158 and 183 to 184: a row with one cell of words is a title, whatever column the cell is in. The file's
+  real titles are in the `Section` column. The row is gone before the part of the reader that was corrected after the third file sees it.
+- `lib/intake/read.ts`, line 172: if the first is changed alone, this leaves the row out as well, as "no amount and nothing but a name". It would
+  at least be named on the check screen (line 240).
+
+**Fault 2: a part is called by its note.** Seven inputs have the text of `Description` for a name on the product page and in the reports:
+
+| Row | The part | What the app calls it |
+|---|---|---|
+| 16 and 27 | Motor | Attached to plate with 4 screws (row 16), and (row 27) |
+| 23 and 30 | Belt Holder | 3D Printed (row 23), 3D printed (row 30) |
+| 28 and 53 | Wheels | Each comes with nut and M4 attached to plate (row 28), and (row 53) |
+| 49 | Plexi-Plunger Set | 3D printed (row 49) |
+
+The motors come first in every "not counted" sentence, so the ISO report and the EPD draft open that list with "Attached to plate with 4 screws". The
+same cause reaches further:
+
+- In the Library all 27 parts that have a note are called by it. Line 7's weight had to be typed for an item named "550mm long".
+- For 18 more inputs the reports give the right name and then a reason about something else: "Wheels: no factor for each comes with nut and M4 screw
+  attached to plate". "Motor: no factor for With 4 screws holding".
+- Rows with one name and different notes are not told apart: "Belt Driver" and "M5 Screws" stand twice each in the ISO report with nothing between
+  them, while rows with one note are.
+- `lib/intake/parts-list.ts`, line 43: a part is called by its description before its name. `lib/intake/map.ts`, line 74, gives that to the Library
+  item, and line 89 to the input when two rows share it. `sameName` in `parts-list.ts`, line 48, compares the notes and not the names.
+
+**Seen on the way, not part of the marks:**
+
+- Sections are used only when a title has a row of its own, and then run on to the next such title. So the 7 parts of "Wiring" are said to be "in
+  Pre-Wire Set Up assembly", and the 5 of "Final/ Locks" "in Motor-Controller Case assembly". The report's "5 steps" are these four and the final one.
+  No amount changes.
+- The second sheet says "ready, build products from it" with nothing read from it, and nothing is said of its 15 names with no amount. Products
+  offers it, and the workbook itself, as a "parts list (confirmed)".
+- Records says the cost "will show as not known until you add prices". The product page then shows $0.1293, "covers 1 of 102 inputs". That is
+  the power alone. By hand the product's cost is not known.
+- The product page says 101 inputs are not counted, for cost or carbon, where the reports say 88, for carbon. It was the same in the third run.
+- Page 4 of the EPD draft holds a heading and two lines. It is left to the lead's reading.
+
+**What was right that the table above feared.** The two sheets were not mixed. The three "Aluminum Plate" rows, and every other name that repeats, stayed
+inputs of their own, and a weight typed for one did not reach another. No number in a note was read as an amount. "(2)" was not a multiplier. The
+data scores, worked again by hand from the shares, are the app's: 3.00, 2.19 and 4.94.
+
+**The scripts.** Nothing broke and nothing was done twice in the app. The file became three records, so the parts of `run.sh` were run one by one, with three
+small added scripts that open the check screen and read what is on it. The script that checks every line against the file says 29 wrong. 21 of those are
+names with "(row 3)" or the like after them, which the app adds to tell rows with one name apart. They can be found in the file, so they are not
+counted as misses here. The other 8 are the line that is missing and the 7 notes. The script was left as it is.
+
+Nothing in the app was changed. The file is an open file from now on.
