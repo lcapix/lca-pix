@@ -95,13 +95,27 @@ function trimmed(ws: XLSX.WorkSheet): XLSX.WorkSheet {
   return { ...ws, '!ref': XLSX.utils.encode_range(all.s, { r, c }) }
 }
 
+/** The sheets the file hides: a person who opens it does not see them. An .ods says so in the sheet's own style. */
+function hiddenSheets(buf: Buffer, wb: XLSX.WorkBook): Set<string> {
+  const out = new Set((wb.Workbook?.Sheets ?? []).flatMap((s, i) => (s?.Hidden ? [wb.SheetNames[i]] : [])))
+  if (buf[0] !== 0x50 || buf[1] !== 0x4b) return out
+  try {
+    const xml = Buffer.from(XLSX.CFB.find(XLSX.CFB.read(buf, { type: 'buffer' }), 'content.xml')?.content as Uint8Array ?? []).toString('utf8')
+    const off = new Set([...xml.matchAll(/<style:style\b[^>]*style:name="([^"]*)"[^>]*style:family="table"[^>]*>(?:(?!<\/style:style>)[\s\S])*?<style:table-properties\b[^>]*table:display="false"/g)].map((m) => m[1]))
+    // The file's sheets stand in the order the reader names them.
+    if (off.size) [...xml.matchAll(/<table:table\s[^>]*>/g)].forEach((m, i) => { if (wb.SheetNames[i] && off.has(m[0].match(/table:style-name="([^"]*)"/)?.[1] ?? '')) out.add(wb.SheetNames[i]) })
+  } catch { /* no such part in the file: nothing is said to be hidden */ }
+  return out
+}
+
 /** The rows of the first sheet that holds a table: every cell as the text it shows (a number by its value, a date as ISO). */
 export function readRows(buf: Buffer, name: string): { sheet: string; rows: string[][] } {
   const isCsv = !isBook(buf)
   const wb = isCsv
     ? XLSX.read(textOf(buf), { type: 'string', raw: true })
     : XLSX.read(buf, { type: 'buffer', cellText: true, cellDates: false, cellNF: true })
-  for (const sheet of wb.SheetNames) {
+  const hidden = isCsv ? new Set<string>() : hiddenSheets(buf, wb)
+  for (const sheet of [...wb.SheetNames.filter((n) => !hidden.has(n)), ...hidden]) {
     const ws = trimmed(wb.Sheets[sheet])
     const rows = XLSX.utils.sheet_to_json<string[]>(ws, { header: 1, raw: false, defval: '', blankrows: true })
       .map((r) => r.map((c) => String(c ?? '').trim()))
@@ -134,12 +148,13 @@ const csvCell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"
  * names the row a person sees in the workbook. Null for a CSV, a workbook with one such tab, or the DOE ITAC workbook
  * (read whole by its own reader).
  */
-export function workbookTabs(buf: Buffer, name: string): Array<{ sheet: string; csv: string }> | null {
+export function workbookTabs(buf: Buffer, name: string): Array<{ sheet: string; csv: string; hidden: boolean }> | null {
   if (!isBook(buf)) return null
   let wb: XLSX.WorkBook
   try { wb = XLSX.read(buf, { type: 'buffer', cellText: true, cellDates: false, cellNF: true }) } catch { return null }
   if (wb.SheetNames.includes('ASSESS') && wb.SheetNames.includes('RECC')) return null
-  const tabs: Array<{ sheet: string; csv: string }> = []
+  const hidden = hiddenSheets(buf, wb)
+  const tabs: Array<{ sheet: string; csv: string; hidden: boolean }> = []
   for (const sheet of wb.SheetNames) {
     if (!wb.Sheets[sheet]?.['!ref']) continue
     const ws = trimmed(wb.Sheets[sheet])
@@ -151,7 +166,7 @@ export function workbookTabs(buf: Buffer, name: string): Array<{ sheet: string; 
       rows.push(row)
     }
     if (rows.filter((r) => r.filter((c) => c).length >= 2).length < 2) continue
-    tabs.push({ sheet, csv: rows.map((r) => r.map(csvCell).join(',')).join('\n') + '\n' })
+    tabs.push({ sheet, hidden: hidden.has(sheet), csv: rows.map((r) => r.map(csvCell).join(',')).join('\n') + '\n' })
   }
   return tabs.length >= 2 ? tabs : null
 }

@@ -25,3 +25,18 @@ it('counts the inputs, not their names: two parts with one name are two', () => 
   expect(said).toContain('with no carbon counted yet (see the cut-off): materials and parts (3.3V, 2 inputs; Header; Socket; and 2 more).')
   expect(said).toContain('In the recipe, with their carbon: materials and parts (Steel).')
 })
+
+it('counts one part on two lines twice, and one electricity on two steps once', () => {
+  const kwh: Item = { id: 'e', name: 'Electricity', category: 'energy', prices: [], factors: [{ value: '0.4', perUnit: 'kWh', rule: 'industry', source: { label: 'made up for a test', kind: 'published' } }] }
+  const screws = ['Bolt', 'Plate', 'Rail', 'Clip'].map((name): Item => ({ ...steel, id: name, name }))
+  const use = (id: string, item: Item, unit = 'kg') => ({ id, itemId: item.id, label: item.name, kind: 'component' as const, quantity: '1', unit, source: src })
+  const two: Model = {
+    items: Object.fromEntries([...screws, kwh, { id: 'board', name: 'Board', category: 'made', prices: [], factors: [], recipeId: 'r' } as Item].map((i) => [i.id, i])),
+    recipes: { r: { id: 'r', itemId: 'board', version: '1', baseQuantity: '1', unallocated: [], operations: [
+      { id: 'o', seq: 10, name: 'Assemble', inputs: [...screws.map((s) => use(`i${s.id}`, s)), use('again', screws[3]), use('e1', kwh, 'kWh')] },
+      { id: 'o2', seq: 20, name: 'Test', inputs: [use('e2', kwh, 'kWh')] },
+    ] } },
+  }
+  // Five lines carry carbon: Bolt, Plate, Rail and the clip twice. Three are named, so two are left.
+  expect(boundaryWords('Board', two, evaluate(two, 'board', { asOf: '2026-12-25' }))).toContain('materials and parts (Bolt; Plate; Rail; and 2 more), energy (Electricity).')
+})

@@ -177,9 +177,10 @@ const CSS = `
 .am-swatch{display:inline-block;width:14px;height:14px;border-radius:3px;border:1.5px solid}
 .am-swatch--share{background:#f1f1f1;border-style:dashed;border-color:#8a8a8a}
 .am-stack{display:flex;flex-direction:column;align-items:stretch;gap:4px}
-.am-frame{border:1.5px dashed ${TIER_COLOURS.machine_line.border};border-radius:10px;padding:26px 14px 10px;position:relative;display:flex;flex-direction:column;align-items:stretch;gap:4px;background:rgba(240,166,138,.10)}
+.am-frame{border:1.5px dashed ${TIER_COLOURS.machine_line.border};border-radius:10px;padding:4px 14px 10px;position:relative;display:flex;flex-direction:column;align-items:stretch;gap:4px;background:rgba(240,166,138,.10)}
 .am-frame--none{border-color:transparent;background:none;padding-top:4px}
-.am-frame-label{position:absolute;top:4px;left:10px;font-size:11px;font-weight:600;color:${TIER_COLOURS.machine_line.ink}}
+.am-frame-label,.am-branch-label{width:0;min-width:100%;line-height:16px;margin:0 0 6px -4px}
+.am-frame-label{font-size:11px;font-weight:600;color:${TIER_COLOURS.machine_line.ink}}
 .am-pill{display:inline-block;border:1px solid;border-radius:4px;padding:0 5px;font-size:9px;letter-spacing:.05em;text-transform:uppercase;font-weight:600;margin-right:4px}
 /* Every row is three columns, the step in the middle, so the steps stand one above the other and the arrows meet. */
 .am-row{display:grid;grid-template-columns:1fr 190px 1fr;align-items:center;gap:14px}
@@ -203,8 +204,8 @@ const CSS = `
 .am-fig--run{opacity:.8}
 .am-up{font-size:16px;line-height:16px;color:var(--ds-text-2,#666)}
 .am-ins,.am-branches{display:flex;flex-direction:column;gap:4px;position:relative}
-.am-branch{display:flex;align-items:center;gap:6px;border:1.5px solid ${TIER_COLOURS.subprocess.border};border-radius:10px;padding:24px 8px 8px;position:relative;background:rgba(245,201,113,.14)}
-.am-branch-label{position:absolute;top:4px;left:8px;font-size:11px;font-weight:600;color:${TIER_COLOURS.subprocess.ink}}
+.am-branch{display:grid;grid-template-columns:auto auto;align-items:center;gap:0 6px;border:1.5px solid ${TIER_COLOURS.subprocess.border};border-radius:10px;padding:4px 8px 8px;position:relative;background:rgba(245,201,113,.14)}
+.am-branch-label{grid-column:1/-1;font-size:11px;font-weight:600;color:${TIER_COLOURS.subprocess.ink}}
 .am-branch-arrow{font-size:18px;color:var(--ds-text-2,#666)}
 .am-note{color:var(--ds-text-2,#666);margin-top:8px}
 `

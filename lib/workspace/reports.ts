@@ -617,9 +617,10 @@ export function recipeHolds(model: ReturnType<typeof latestModel>, res: ProductR
       const kind = i.kind === 'rate' ? 'rates' : i.itemId === SITE_SHARE_ITEM ? 'site' : unitFamily(i.unit) === 'transport' ? 'transport' : isWasteItem(item) ? 'waste' : HOLDS.find((h) => (h.of as readonly string[]).includes(category))?.id ?? 'materials'
       const k = kinds.get(kind) ?? { counted: new Map<string, string>(), uncounted: [] as string[], electricity: new Set<string>() }
       const name = item?.name ?? i.label
-      // Counted inputs by their item (one name for the electricity of every operation); uncounted ones by their own label,
-      // as the interpretation lists them (the bracket's tab is steel, like its counted sheet).
-      if (i.kg != null && !r.unallocated.includes(i)) k.counted.set(i.itemId, name)
+      // Counted parts one by one (two lines of the list that are one part are two inputs, as the inventory lists them), the
+      // rest by their item (one name for the electricity of every operation); uncounted ones by their own label, as the
+      // interpretation lists them (the bracket's tab is steel, like its counted sheet).
+      if (i.kg != null && !r.unallocated.includes(i)) k.counted.set(kind === 'materials' ? `${r.itemId}/${i.inputId}` : i.itemId, name)
       else k.uncounted.push(i.label)
       if (kind === 'energy' && i.factor && (normalizeUnit(i.unit) === 'kWh' || /electric/i.test(name))) k.electricity.add(i.factor.source.label)
       kinds.set(kind, k)

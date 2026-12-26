@@ -197,12 +197,13 @@ function afterRead(ws: Workspace, f: WsFile, buf: Buffer) {
  * is read as its own record ("Book.xlsx › Routing.csv": the tab's values at its own row numbers). A tab whose values were
  * kept before (an unchanged tab in next month's workbook) is not read again, and the workbook says so.
  */
-async function addWorkbook(ws: Workspace, store: WorkspaceStore, orgId: number, buf: Buffer, name: string, sha256: string, tabs: Array<{ sheet: string; csv: string }>): Promise<WsFile> {
+async function addWorkbook(ws: Workspace, store: WorkspaceStore, orgId: number, buf: Buffer, name: string, sha256: string, tabs: Array<{ sheet: string; csv: string; hidden: boolean }>): Promise<WsFile> {
   const kept = await store.putBytes(orgId, sha256, name, buf)
   const result: IntakeResult = {
     file: name, sha256, bytes: buf.length, duplicate: false, roles: {}, asked: [], remembered: [], layout: `workbook:${tabs.length}`, status: 'stated',
     kind: { value: 'workbook', reason: `a workbook of ${tabs.length} tabs that hold tables: each is read as its own record`, sure: true },
-    read: { lines: [], totals: { tabs: tabs.length }, values: { tabs: tabs.map((t) => t.sheet).join(', ') }, questions: [], flags: [] },
+    read: { lines: [], totals: { tabs: tabs.length }, values: { tabs: tabs.map((t) => t.sheet).join(', ') }, questions: [],
+      flags: tabs.filter((t) => t.hidden).map((t) => ({ code: 'hidden_tab', text: `the tab "${t.sheet}" is hidden in the file, and is read like the others: check that it belongs to what you want counted` })) },
     message: null,
   }
   const book: WsFile = { id: typeof kept === 'string' ? kept : `f${ws.files.length + 1}`, name, sha256, bytes: buf.length, addedAt: new Date().toISOString(), result, answers: {}, usedBy: [] }

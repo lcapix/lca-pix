@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { answer, intake, type IntakeContext } from '@/lib/intake'
 import { acrossTabs } from '@/lib/intake/across'
 import { partsListModel } from '@/lib/intake/map'
-import { profile, toTable } from '@/lib/intake/table'
+import { profile, readRows, toTable, workbookTabs } from '@/lib/intake/table'
 import { proposeKind, proposeRoles } from '@/lib/intake/rules'
 import { fileStage, fileState } from '@/lib/workspace/files'
 import type { Workspace, WsFile } from '@/lib/workspace/types'
@@ -314,6 +314,24 @@ describe('what 40 more real lists showed', () => {
     expect(buf.subarray(0, 2)).toEqual(Buffer.from([0x09, 0x04]))
     const t = toTable(buf, 'old.xls')
     expect([t.headers, t.rows.length]).toEqual([['Designator', 'Quantity', 'Comment'], 2])
+  })
+  it('a sheet the file hides is said to be hidden, in an .xlsx and an .ods, and never read in place of one a person sees', () => {
+    const wb = XLSX.utils.book_new(), add = (name: string, ...rows: unknown[][]) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), name)
+    add('Old', ['Part', 'Quantity'], ['Nail', 9]); add('Parts', ['Part', 'Quantity'], ['Screw', 4], ['Nut', 4]); add('Spares', ['Part', 'Quantity'], ['Clip', 2])
+    const told = (buf: Buffer, name: string) => workbookTabs(buf, name)!.map((t) => [t.sheet, t.hidden])
+    expect(told(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }), 'a.xlsx')).toEqual([['Old', false], ['Parts', false], ['Spares', false]])
+    wb.Workbook = { Sheets: [{ Hidden: 1 }, {}, {}] }
+    const xlsx = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer
+    expect(told(xlsx, 'a.xlsx')).toEqual([['Old', true], ['Parts', false], ['Spares', false]])
+    expect(readRows(xlsx, 'a.xlsx').sheet).toBe('Parts')
+    // An .ods hides a sheet by the style the sheet names: "ta1" here is shown and "off" is not.
+    const zip = XLSX.CFB.read(XLSX.write(wb, { type: 'buffer', bookType: 'ods' }), { type: 'buffer' }), part = XLSX.CFB.find(zip, 'content.xml')!
+    const xml = Buffer.from(part.content as Uint8Array).toString('utf8')
+    expect(xml).toContain('<table:table table:name="Old" table:style-name="ta1">')
+    const off = xml.replace('<office:automatic-styles>', '<office:automatic-styles><style:style style:name="off" style:family="table"><style:table-properties table:display="false"/></style:style>').replace('table:name="Old" table:style-name="ta1"', 'table:name="Old" table:style-name="off"')
+    part.content = Buffer.from(off); part.size = Buffer.from(off).length
+    const ods = Buffer.from(XLSX.CFB.write(zip, { type: 'buffer', fileType: 'zip' }) as Buffer)
+    expect([told(ods, 'a.ods'), readRows(ods, 'a.ods').sheet]).toEqual([[['Old', true], ['Parts', false], ['Spares', false]], 'Parts'])
   })
   it('a tab whose lines were not loaded keeps what was said of it, and is not read', async () => {
     const arm = await read(table('Part,Quantity', 'Pump Plates,2', 'Screw,4', 'Leg,3'), 'Arm.xlsx › Arm.csv'), plate = await read(table('Part,Quantity', 'Nut,4', 'Sheet,1', 'Seal,1'), 'Arm.xlsx › Pump Plate.csv')
