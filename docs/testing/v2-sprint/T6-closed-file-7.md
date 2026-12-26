@@ -236,3 +236,52 @@ are pieces. The five rows with 0 are left out, and no other. The product is one,
 Said plainly: I had read the shared checking scripts (`common.py`, `rule.py`, `check_lines.py`, `check_counts.py`, `two_counts.py`, `as_read.py`, `which.py`, `mkplan.py`, `hand26.py`), the script of the sixth
 file, and the page of the sixth file to its end, with what its run said. `common.py` and `rule.py` were changed by someone else while I worked, and I compared with the later ones. I had not seen the app's code, had not run
 it, and had not seen the other count of this file. `closed7.py` has its own reader and its own sums.
+
+## What the single run said, on 2026-12-26
+
+**It passed: every mark is met.** All 43 lines were read right, with their amounts, names and part numbers, the five parts with an amount of 0 were flagged and kept out of the product, and the footprint is
+right, 2.759 kg CO2e. The three reports name 12 simulated weights, each once. **It is the first pass in seven closed files.**
+
+| | UTC |
+|---|---|
+| Hand answers committed, `f5e0bf36` | 15:53:00 |
+| File dropped, once | 15:54:48 |
+| Reports exported | between 15:58:02 and 15:58:06 |
+
+One new company, all by clicks, in one piece. No script broke and nothing was done twice. The app's code was that of `099e374c`; nothing but documents and the hand answers' script was added after it.
+
+### The marks, one by one
+
+| The mark | | What was seen |
+|---|---|---|
+| Every line is there, with the file's own amount and a name that says which part it is | Passed | 43 of 43, in the file's order, each by its full description |
+| No row that is not a line is an input, unless flagged or asked about | Passed | None. The other two inputs are the truck and the power |
+| A row left out that names something is named by the app | Passed | The five rows with 0 stand on the check screen, with "a quantity of 0, so not a part of this product, on row 4, row 5, row 15, row 16, row 17" |
+| Two lines are one part only where the file gives them one part number | Passed | 43 lines, 43 parts |
+| The footprint is the hand answer, to the digit shown | Passed | 2.759 on the product page and in the ISO report. The EPD draft's own total is 2.898, and it says that 0.1389 of it is the grid's supply chains |
+| Every line is in the ISO 14067 report, for the right reason | Passed | 12 lines of parts counted, 31 not, with "no factor" |
+| Every count in a sentence is right | Passed | 24 looked for by the script, 0 wrong. "Made of 45 different inputs", as by hand |
+| Both reading scripts find 0 wrong in each report | Passed | Quality 26 and 4 checks, ISO 46 and 15, EPD 73 and 161 |
+| No page looks wrong by eye | Passed | 13 pages, read by the lead |
+| The first page says the weights are simulated, and names each one a figure rests on, once | Passed | 12 named, each once; 2.356 of 2.759 kg, 85.4% |
+
+### What was asked
+
+One thing: to check how the columns were read. The app's own proposal was confirmed unchanged: Part number, Quantity and Description, with Source not used.
+
+### What this pass does not show
+
+- **The list is a tidy one.** One table, headings on the first row, an amount and a name on every row, no units, no totals, no second list. The files before it were harder, and each failed on something this one does not
+  have. One pass does not say that the next list will be read right.
+- The question about rows unlike the others did not come up, so it is still tested only on lists that are open.
+- The weights and the materials are made up, so 2.759 kg says nothing of the real headset.
+
+### Seen on the way, and not a miss
+
+None of these is under a mark that was fixed before the drop. No code has been changed.
+
+- **The product page's Results tab says "30 more, each smaller."** Those 30 parts have no carbon figure at all, so nobody knows that they are smaller. The same table gives them "0.0" as their share, beside "not known".
+  `app/w/products/[id]/page.tsx:276`.
+- The ISO report says "25 earlier versions" and then describes the last four of them, without saying that the other 21 are left out. The number is right.
+- The product page says "44 inputs not counted". It means those with no price or no carbon figure. Just above it stands that carbon covers 14 of 45, so the two are easy to mix up.
+- The check screen lists "Column 5" among the columns not used. The file has one tab too many at the end of one row, and nothing in it.

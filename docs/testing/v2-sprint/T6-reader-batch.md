@@ -207,4 +207,7 @@ Lists made up for the purpose showed three more faults that none of the 48 lists
 
 Both sets read as before: 1,147 of 1,187 and 1,510 of 1,697, with 99 of 102 rows proposed right.
 
+**The full run on the final code, `099e374c`:** unit 2,335 passed, database 377, API 2,712, journeys 159 with the same two known failures, older answers 102 with the same 29 failures. Promise checks: 402 passed, none
+failed; P5 needs a Mac and was not run.
+
 **Known and left.** On a list with a "Level" column, an assembly and its own parts are both counted, and the app says so on the check screen.
