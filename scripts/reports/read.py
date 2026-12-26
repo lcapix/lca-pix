@@ -335,7 +335,10 @@ if kind == 'iso14067':
         yes, no = sum(l.stage == code for l in counted), sum(l.stage == code for l in left)
         want = f"{plural(yes, 'input')} counted" + (f', {no:,} not' if no else '') if yes or no else 'nothing on record'
         said(f'{words}: inputs in the stage', words + r' \([^)]*\): (\d[\d,]* inputs? counted(?:, \d[\d,]* not)?|nothing on record)', want)
-    if len(page['versions']) > 1: said('earlier versions', r'(\d+ earlier versions?): version', plural(len(page['versions']) - 1, 'earlier version'))
+    if len(page['versions']) > 1: 
+        before = len(page['versions']) - 1
+        said('earlier versions', r'(\d+ earlier versions?)(, of which the last four)?: version', (plural(before, 'earlier version'), ', of which the last four' if before > 4 else None))
+        same(1, 'earlier versions described', len(re.findall(r'(?:: |; )version \d+, \d{4}-\d\d-\d\d', text[re.search(r'\d+ earlier versions?', text).start():text.index('The method is the one named in this report.')])), min(before, 4))
     legs = sum(l.leg for l in every)
     if legs > 1: said('transport legs', r'None of the (\d+) transport legs on record|kg CO2e, in the total: ()', legs, 0)
     said("makers' own figures", r"Makers' own figures: (\d+ inputs?)\.", plural(sum(1 for i, *_ in walk(res) if (i.get('factor') or {}).get('rule') == 'supplier' and i['kg']), 'input'), 0)

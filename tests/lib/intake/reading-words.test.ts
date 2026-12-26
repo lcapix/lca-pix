@@ -78,3 +78,13 @@ describe("a column's words by the kind of file (Stage Z re-run, 2026-12-04)", ()
     expect(roleWords('unit_price', 'bom')).toBe('the price of one')
   })
 })
+
+describe('the columns not used', () => {
+  const unused = (...rows: string[]) => readingInWords(toTable(Buffer.from(rows.join('\n')), 'a.tsv'), { Part: 'name', Qty: 'quantity' }, 'a parts list', 'a parts list').unused
+  it('a column with no heading and nothing in it is not named: one line had a tab too many', () => {
+    expect(unused('Part\tQty\tSource', 'Rail\t2\tshop\t', 'Clip\t4\tshop')).toEqual(['Source'])
+  })
+  it('one with no heading and something in it is, and so is an empty one with a heading', () => {
+    expect(unused('Part\tQty\tSource\t', 'Rail\t2\t\t', 'Clip\t4\t\tblue')).toEqual(['Source', 'Column 4'])
+  })
+})

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { asMadeRows } from '@/lib/workspace/as-made'
 import { hotspots } from '@/lib/workspace/insight'
-import { known } from '@/lib/workspace/known'
+import { known, moreRows, withoutAFigure } from '@/lib/workspace/known'
 import type { InputResult, OperationResult, ProductResult } from '@/lib/model/types'
 
 const line = (label: string, cost: string | null, kg: string | null, over: Partial<InputResult> = {}): InputResult => ({
@@ -51,5 +51,20 @@ describe('one with some of them', () => {
   })
   it('a step of labour alone has no carbon to miss', () => {
     expect(known('kg', step('pack', 1, [line('packing', '2', null, { kind: 'rate', notCounted: ['time not known yet'] })]))).toBe(true)
+  })
+})
+
+// The seventh closed file (T6-closed-file-7.md): under 15 rows stood "30 more, each smaller", and none of the 30 had a figure.
+describe('what stands below the rows shown', () => {
+  const rows = (...kg: Array<string | null>) => hotspots(product(step('fit', 10, kg.map((k, n) => line(`part ${n + 1}`, '1', k))))).byItems
+  it('a part with no carbon figure is not called smaller', () => {
+    expect(moreRows(rows('3', '2', null, null).slice(2))).toBe('2 more, with no carbon figure.')
+    expect(moreRows(rows('3', '2', '1', null, null).slice(2))).toBe('3 more: 1 with no more carbon than these, and 2 with no carbon figure.')
+  })
+  it('those with a figure have no more carbon than the rows above', () => {
+    expect(moreRows(rows('1', '3', '2', '2').slice(2))).toBe('2 more, none with more carbon than these.')
+  })
+  it('inputs that lack one figure or the other are said as that', () => {
+    expect([withoutAFigure(1), withoutAFigure(44)]).toEqual(['1 input is missing a cost or a carbon figure', '44 inputs are missing a cost or a carbon figure'])
   })
 })

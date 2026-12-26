@@ -201,7 +201,8 @@ export function readingInWords(t: Table, roles: Record<string, string>, kindWord
     // T9: a number a database wrote with a long tail of zeros ("2022.000000000") is shown without it.
     return { column: h, as: unit ? `${roleWords(role, kind)}, in ${unit}` : roleWords(role, kind), row1: /^-?\d+\.\d*0{6,}$/.test(cell) ? cell.replace(/\.?0+$/, '') : cell }
   })
-  const unused = t.headers.filter((h) => !roles[h])
+  // A column with no heading and nothing in it (a mark too many at the end of one line) is none of the file's.
+  const unused = t.headers.filter((h, i) => !roles[h] && !(h === `Column ${i + 1}` && t.rows.every((r) => !(r.cells[h] ?? '').trim())))
   const col = (role: string) => Object.keys(roles).find((h) => roles[h] === role)
   const total = col('amount'), parts = ['energy_amount', 'demand_amount', 'other_amount'].map(col).filter((h): h is string => !!h)
   let sure: string

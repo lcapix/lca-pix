@@ -22,3 +22,14 @@ export function known(k: Figure, ...of: Of[]): boolean {
   const all = of.flatMap((x) => lines(x, k))
   return !all.some((i) => i[k] == null && i.notCounted.length) || all.some((i) => says(i, k)) || of.some((x) => Number(x[k] ?? 0) !== 0)
 }
+
+/** What stands below the rows shown, ranked by carbon: a row with no carbon figure is never called smaller. */
+export function moreRows(rest: Array<{ kgKnown: boolean }>): string {
+  const none = rest.filter((r) => !r.kgKnown).length, have = rest.length - none
+  if (!none) return `${have} more, none with more carbon than these.`
+  if (!have) return `${none} more, with no carbon figure.`
+  return `${rest.length} more: ${have} with no more carbon than these, and ${none} with no carbon figure.`
+}
+
+/** The inputs that lack one figure or the other, so the number is not mixed up with the carbon's own cover beside it. */
+export const withoutAFigure = (n: number): string => `${n} input${n === 1 ? ' is' : 's are'} missing a cost or a carbon figure`

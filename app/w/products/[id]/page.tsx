@@ -15,7 +15,7 @@ import { ProductInventory } from '@/components/lcapix/workspace/product-inventor
 import { ProductQuality } from '@/components/lcapix/workspace/product-quality'
 import { AfterUse, Parameters, Scenarios, useModelling, type Modelling } from '@/components/lcapix/workspace/product-modelling'
 import { stepEntries } from '@/lib/workspace/step-tree'
-import { known } from '@/lib/workspace/known'
+import { known, moreRows, withoutAFigure } from '@/lib/workspace/known'
 import { Field, Num, Pad, Panel, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { MethodResults } from '@/components/lcapix/workspace/method-results'
 import { oneUnit, stepName } from '@/lib/ui/format'
@@ -82,7 +82,7 @@ export default function ProductPage() {
             : data.notCounted.length && Number(saved.kg) === 0
             ? <span className="ds-stat"><span className="ds-big-word">Not counted</span> <span className="ds-stat-label">kg CO2e: {data.notCounted.length} input{data.notCounted.length === 1 ? '' : 's'} with no factor</span></span>
             : <span className="ds-stat"><Num v={saved.kg} unit="kg CO2e" dp={3} big /><span className="ds-stat-label"> per {per}{data.check?.covers?.carbon ? `; ${data.check.covers.carbon}` : data.notCounted.length ? ', counted so far' : ''}</span></span>}
-          <span className="ds-stat ds-stat-side">{data.notCounted.length ? `${data.notCounted.length} input${data.notCounted.length === 1 ? '' : 's'} not counted (Results says why)` : coverageWords(shown)}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}{(data.product.notes ?? []).some((n: string) => / is flagged: /.test(n)) ? '; its SAP BOM is flagged (Recipe says why)' : ''}</span>
+          <span className="ds-stat ds-stat-side">{data.notCounted.length ? `${withoutAFigure(data.notCounted.length)} (Results says why)` : coverageWords(shown)}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}{(data.product.notes ?? []).some((n: string) => / is flagged: /.test(n)) ? '; its SAP BOM is flagged (Recipe says why)' : ''}</span>
         </div>
         {data.check && <Gate check={data.check} draftCheck={data.draftCheck} />}
         <Why id="how-sure-why" label="How sure?"><p className="ds-howsure" data-testid="how-sure" style={{ margin: 0 }}>
@@ -272,8 +272,8 @@ function Hotspots({ h }: { h: any }) {
         <Segmented<'bySteps' | 'byItems' | 'byCentres'> label="Hotspots by" value={by} onChange={setBy} options={[{ value: 'byItems', label: 'Items' }, { value: 'bySteps', label: 'Steps' }, { value: 'byCentres', label: 'Lines' }]} />
       </div>
       <div className="ds-sec-body ds-sec-body--flush">
-      <Table head={['', 'kg CO2e', '% of carbon', 'Cost $', '% of cost']} rows={h[by].slice(0, 15).map((r: any) => [r.name, <Num key="k" v={r.kgKnown === false ? null : r.kg} dp={4} />, r.kgShare ?? '', <Num key="c" v={r.costKnown === false ? null : r.cost} dp={4} />, r.costShare ?? ''])} />
-      {h[by].length > 15 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{h[by].length - 15} more, each smaller.</p>}
+      <Table head={['', 'kg CO2e', '% of carbon', 'Cost $', '% of cost']} rows={h[by].slice(0, 15).map((r: any) => [r.name, <Num key="k" v={r.kgKnown === false ? null : r.kg} dp={4} />, r.kgKnown === false ? '' : r.kgShare ?? '', <Num key="c" v={r.costKnown === false ? null : r.cost} dp={4} />, r.costKnown === false ? '' : r.costShare ?? ''])} />
+      {h[by].length > 15 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{moreRows(h[by].slice(15))}</p>}
       <Why id="hotspots-why"><p style={{ margin: 0 }}>{h.note}</p></Why>
       </div>
     </div>

@@ -150,3 +150,21 @@ describe('no page holds the last line or two of what stands on the page before',
     expect(short).toEqual([])
   })
 })
+
+// The seventh closed file (T6-closed-file-7.md): "25 earlier versions:" stood before the last four of them, with no word of the rest.
+describe('the earlier versions in the ISO report', () => {
+  const said = (n: number) => {
+    const { w, en } = ws(() => {}), v = w.products[0].versions[0]
+    w.products[0].versions = Array.from({ length: n }, (_, k) => ({ ...v, version: k + 1 }))
+    return isoReport(w, 'p', { en, asOf }).items.find((x) => x.id === 'earlier')!.said!
+  }
+  it('says when only the last four are described', () => {
+    expect(said(26)).toMatch(/^25 earlier versions, of which the last four: version 22, .*; version 25, /)
+    expect(said(26).match(/version \d+, 2026/g)).toHaveLength(4)
+  })
+  it('describes them all when there are four or fewer', () => {
+    expect(said(5)).toMatch(/^4 earlier versions: version 1, /)
+    expect(said(2)).toMatch(/^1 earlier version: version 1, /)
+    expect(said(1)).toBe('This is the first version, so nothing has changed.')
+  })
+})
