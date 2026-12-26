@@ -71,6 +71,8 @@ const isDateCell = (cell: XLSX.CellObject | undefined) => cell?.t === 'n' && typ
 /** A spreadsheet file by its first bytes, whatever its name ends in: .xlsx (a zip), or the older .xls. */
 const isBook = (buf: Buffer) => {
   if (buf[0] === 0x50 && buf[1] === 0x4b) return true
+  // The oldest .xls is the sheet's records alone, with no wrapper: it opens with a record that says which version it is.
+  if (buf.length >= 8 && buf[0] === 0x09 && [0x00, 0x02, 0x04, 0x08].includes(buf[1]) && [0x04, 0x06, 0x08, 0x10].includes(buf[2]) && buf[3] === 0) return true
   if (buf.length < 8 || buf.readUInt32BE(0) !== 0xd0cf11e0) return false
   try { return XLSX.read(buf, { type: 'buffer', bookSheets: true }).SheetNames.length > 0 } catch { return false }
 }
@@ -83,6 +85,16 @@ export function textOf(buf: Buffer): string {
   try { return say('utf-8', true) } catch { return say('windows-1252') }
 }
 
+/** A sheet whose range runs to the last row a sheet can have ("A1:IU65535"), cut to the cells that hold something. */
+function trimmed(ws: XLSX.WorkSheet): XLSX.WorkSheet {
+  if (!ws['!ref']) return ws
+  const all = XLSX.utils.decode_range(ws['!ref'])
+  if ((all.e.r - all.s.r) * (all.e.c - all.s.c) < 200_000) return ws
+  let r = all.s.r, c = all.s.c
+  for (const k of Object.keys(ws)) if (k[0] !== '!' && (ws[k] as XLSX.CellObject).v !== undefined && String((ws[k] as XLSX.CellObject).v).trim()) { const at = XLSX.utils.decode_cell(k); r = Math.max(r, at.r); c = Math.max(c, at.c) }
+  return { ...ws, '!ref': XLSX.utils.encode_range(all.s, { r, c }) }
+}
+
 /** The rows of the first sheet that holds a table: every cell as the text it shows (a number by its value, a date as ISO). */
 export function readRows(buf: Buffer, name: string): { sheet: string; rows: string[][] } {
   const isCsv = !isBook(buf)
@@ -90,7 +102,7 @@ export function readRows(buf: Buffer, name: string): { sheet: string; rows: stri
     ? XLSX.read(textOf(buf), { type: 'string', raw: true })
     : XLSX.read(buf, { type: 'buffer', cellText: true, cellDates: false, cellNF: true })
   for (const sheet of wb.SheetNames) {
-    const ws = wb.Sheets[sheet]
+    const ws = trimmed(wb.Sheets[sheet])
     const rows = XLSX.utils.sheet_to_json<string[]>(ws, { header: 1, raw: false, defval: '', blankrows: true })
       .map((r) => r.map((c) => String(c ?? '').trim()))
     // A spreadsheet's number is read by its value, not by the rounding its format shows (C2.11: ERGOS's 146.84 shows
@@ -129,9 +141,9 @@ export function workbookTabs(buf: Buffer, name: string): Array<{ sheet: string; 
   if (wb.SheetNames.includes('ASSESS') && wb.SheetNames.includes('RECC')) return null
   const tabs: Array<{ sheet: string; csv: string }> = []
   for (const sheet of wb.SheetNames) {
-    const ws = wb.Sheets[sheet]
-    if (!ws?.['!ref']) continue
-    const end = XLSX.utils.decode_range(ws['!ref']).e
+    if (!wb.Sheets[sheet]?.['!ref']) continue
+    const ws = trimmed(wb.Sheets[sheet])
+    const end = XLSX.utils.decode_range(ws['!ref']!).e
     const rows: string[][] = []
     for (let r = 0; r <= end.r; r++) {
       const row: string[] = []
@@ -149,8 +161,8 @@ export function workbookTabs(buf: Buffer, name: string): Array<{ sheet: string; 
  * (not numbers) and that is followed by a row of data. A row like
  * "Desk Combination, , Manufacture this product, 1.0" is data, not a header.
  */
-const HEADINGS = /^(ref(erence)?s?|ref\.? ?des|designators?|values?|desc(ription)?|parts?|components?|items?|names?|labels?|materials?|manufacturer|mfr|mpn|suppliers?|vendors?|sources?|footprint|package|units?|(unit |total |line )?(price|cost)|notes?|comments?|remarks?)\b/i
-const COUNTS = /\b(qty|quantity|quantities|quantidade|cantidad|anzahl|menge|quantit[eé])\b/i
+const HEADINGS = /^(ref(erence)?s?|ref\.? ?des|designators?|values?|desc(ription)?|parts?|components?|items?|names?|labels?|materials?|manufacturer|mfr|mpn|suppliers?|vendors?|sources?|footprint|package|units?|(unit |total |line )?(price|cost)|notes?|comments?|remarks?|part[- ]?(no|nr|num(ber|mer)?)|partnum+er|teil\w*|artikel\w*|bezeichnung|benennung|na[a]?m|nombre|nome|nom|descripci[oó]n|descri[cç][aã]o|omschrijving|materia+l|pieza|pe[cç]a|pi[eè]ce|composant|componente|hersteller|lieferant)\b/i
+const COUNTS = /\b(qty|quantity|quantities|quantidade|cantidad|anzahl|menge|aantal|antal|quantit[eéà])\b/i
 /** A row of a parts list's own headings: how many, beside two more. Two of them may share a word ("Price", "Price"). */
 const listHeadings = (r: string[]) => {
   const filled = r.filter((c) => c)
@@ -202,7 +214,8 @@ export function toTable(buf: Buffer, name: string): Table {
   const headerKey = (rows[h] ?? []).filter((c) => c).map((c) => c.toLowerCase())
   const isHeaderAgain = (r: string[]) => {
     const filled = r.filter((c) => c).map((c) => c.toLowerCase())
-    return filled.length >= 2 && filled.every((c) => headerKey.includes(c))
+    // Every cell a heading, or three that stand under the very heading they repeat: the same list's headings in other words.
+    return filled.length >= 2 && (filled.every((c) => headerKey.includes(c)) || r.filter((c, i) => c && c.toLowerCase() === (rows[h]?.[i] ?? '').toLowerCase()).length >= 3)
   }
   let section = h > 0 ? titleOf(rows[h - 1]) ?? undefined : undefined
   const { kindOf, under, own } = titleRules(rows.slice(h + 1).filter((r) => r.some((c) => c) && !isHeaderAgain(r)), headers.length, !!section)
@@ -227,6 +240,8 @@ export function toTable(buf: Buffer, name: string): Table {
     body.push(one)
     if (titles.length) titles[titles.length - 1].rows++
   })
+  // The only title, and over the headings: the list's own name, not a group some of its lines are in.
+  if (titles.length === 1 && titles[0].row <= h) { for (const r of [...body, ...lone]) delete r.section; titles.length = 0 }
   const preamble = rows.slice(0, h).map((r) => r.filter((c) => c).join(' ').trim()).filter(Boolean)
   return {
     sheet, headerRow: h + 1, headers, rows: body, ...(preamble.length ? { preamble } : {}), ...(titles.length ? { titles } : {}), ...(lone.length ? { lone } : {}),

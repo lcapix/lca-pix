@@ -242,3 +242,80 @@ describe('a list is known by its own words', () => {
     expect(see(table('Screw,On hand,Reorder', 'M3 screw,400,100', 'M4 screw,20,100', 'M5 screw,8,50')).kind).not.toBe('bom')
   })
 })
+
+describe('what 50 more real lists showed', () => {
+  it('headings in another language are headings, and "Partnummer" over the numbers is no part of the list', async () => {
+    const r = await read(table('Total quantity parts,34', '', 'Partnummer,,,Naam,,partnummer,Quantity', '1089,A2P,A,Right side,S1089,B1089,1', '1092,A2P,A,Left side,S1092,B1092,1', '1099,A1P,A,Flat cable,S1099,B1099,2', '1202,Z1P,A,M3 screw,,,6'))
+    expect(lines(r)).toEqual([['Right side', '1', ''], ['Left side', '1', ''], ['Flat cable', '2', ''], ['M3 screw', '6', '']])
+  })
+  it('the headings again in other words, under the same columns, are no part', async () => {
+    const r = await read(table('Qty,Description,Value,Tolerance,Designator,Supplier,Manufacturer', 'Quantity,Description,Value,#Column Name Error:Tolerance,Designator,Supplier 1,Manufacturer 1', '3,Regulator,,,"U1, U2, U9",Digi-Key,TI', '1,Flash memory,,,U8,Digi-Key,Micron', '2,Blue LED,,,"D1, D2",Digi-Key,Lite-On'))
+    expect(lines(r)).toEqual([['Regulator', '3', ''], ['Flash memory', '1', ''], ['Blue LED', '2', '']])
+    expect(r.read.flags).toEqual([])
+  })
+  it('a "Unit QTY" of 1 on every line is not how many, when "QTY" beside it varies', async () => {
+    const r = await read(table('Item,Part Number,Unit QTY,QTY,Title', '1,MKS-02,1,3,Extrusion', '2,SM-S01,1,3,Mounting plate', '3,SM-H04,1,20,M5 nut', '4,SM-H08,1,16,M5 screw'))
+    expect(lines(r)).toEqual([['Extrusion', '3', ''], ['Mounting plate', '3', ''], ['M5 nut', '20', ''], ['M5 screw', '16', '']])
+  })
+  it('a board program’s "Parts" are marks whatever they say, and its "Value" is the name', () => {
+    const r = see(table('Qty,Value,Parts,Device,Package,Description', '5,BLUE,"0, 1, 2, 3, ON",LED0603,LED-0603,LEDs', '1,AP1509,5VREG,AP1509SO,SO08,Buck converter', '6,JST_SH_6,"ADC, GP0, GP1, GPS, S1.1, S1.2",JST_SH_6,JST_SH_6,', '2,100nF,"C1, C2",C-0603,0603,Capacitor'))
+    expect([r.roles.reference_designators, r.roles.name, r.roles.description, r.roles.quantity]).toEqual(['Parts', 'Value', 'Description', 'Qty'])
+  })
+  it('a word among the marks is what that part is called', async () => {
+    const r = await read(table('Qty,Part,Value,Package,Order Code', '3,"R1, R2, R3",4.7K,R0603,', '1,R4,10k Pot,3-pin,850-9643', '1,C1,0.1uF,C0603,', '1,U1,PCF8574T,SOIC16,517-0671', '4,Screws,20mm screw,counter sunk,33-2960', '4,Nut,M3,Locking,33-4402'))
+    expect(lines(r)).toEqual([['4.7K', '3', ''], ['10k Pot', '1', ''], ['0.1uF', '1', ''], ['PCF8574T', '1', ''], ['Screws', '4', ''], ['Nut', '4', '']])
+  })
+  it('lines under "NOT MOUNTED", or marked so in German, are left out and named; a count of the lines alone on its row is no part', async () => {
+    const r = await read(table('Item,Reference,Part,Description', '1,C7,100n,Capacitor 100nF', '2,U4,TPS62748,Regulator', ',,2,', 'MECHANICAL,,,', '3,ASS1,KNOB,Screw 2.5x4', '4,OBJ1,9774,Spacer 5.1x2.5', ',,2,', 'NOT MOUNTED,,,', '5,C113,NU,Capacitor 100uF', '6,R323,NU,Resistor 0402'))
+    expect(lines(r)).toEqual([['Capacitor 100nF', '1', ''], ['Regulator', '1', ''], ['Screw 2.5x4', '1', 'MECHANICAL'], ['Spacer 5.1x2.5', '1', 'MECHANICAL']])
+    expect(flag(r, 'not_fitted')).toBe('marked as not fitted, so left out of the product, on row 10 (Capacitor 100uF), under "NOT MOUNTED", row 11 (Resistor 0402), under "NOT MOUNTED"')
+    expect(r.read.notes).toContain('left out, a total and not a part: rows 4, 8')
+    const de = await read(table('ID,Quantity,Designator,Bezeichnung,Comment', '1,3,"C1, C4, C7",4.7uF,', '2,1,U3,DF5A5.6JE,', '3,1,U4,ATECC608A,nicht bestücken!'))
+    expect(lines(de)).toEqual([['4.7uF', '3', ''], ['DF5A5.6JE', '1', '']])
+    expect(flag(de, 'not_fitted')).toBe('marked as not fitted, so left out of the product, on row 4 ("nicht bestücken!")')
+  })
+  it('a value written as NA(...) is counted, and the person is told to check it', async () => {
+    const r = await read(table('Qty,Value,Device,Parts', '2,22R,R_0402,"R9, R11"', '1,AXP209,AXP209,U12', '5,NA(22uF/6.3V),C_0603,"C54, C112, C141, C191, C192"'))
+    expect(lines(r).map((x) => x[1])).toEqual(['2', '1', '5'])
+    expect(flag(r, 'maybe_not_fitted')).toBe('said to be not fitted, yet given with an amount, so counted: check it, on row 4 ("NA(22uF/6.3V)")')
+  })
+  it('"n.a." and words on what to look for are no part number: the parts stay apart', async () => {
+    const r = await read(table('Designator,Quantity,Designation,Digikey Part Number', 'JP1,1,JUMPER,n.a.', 'P1,1,CONN_4,n.a.', '"C3, C7",2,0.1uF,"No tantalum, tolerance 20%, temperature -20 to +70"', '"C1, C2",2,27pF,"No tantalum, tolerance 20%, temperature -20 to +70"', 'U1,1,STM32F103TB,497-11534-ND'))
+    const m = named(r)
+    expect(m.recipes['p-v1'].operations[0].inputs.map((i) => m.items[i.itemId].name)).toEqual(['JUMPER', 'CONN_4', '0.1uF', '27pF', 'STM32F103TB'])
+    expect(flag(r, 'one_number')).toBeUndefined()
+  })
+  it('one real number on parts of different names is one part, and the person is told; "10kΩ" and "10 k" are one name', async () => {
+    const r = await read(table('Part Number,Quantity,Description', '10-BRF-05,1,Back right foot', '10-BRF-05,1,Back left foot', '02-RMS-05,2,Motor spacer', 'C25744,3,10kΩ', 'C25744,2,10 k'))
+    expect(Object.values(named(r).items).filter((i) => i.category === 'part').length).toBe(3)
+    expect(flag(r, 'one_number')).toBe('one part number on parts of different names, so read as one part with one weight and one price: check it, on rows 2, 3 (10-BRF-05)')
+  })
+  it('"Total Qty." is the list’s own total; who approved it, under it, is no part; and a total that does not tie is said', async () => {
+    const rows = ['Description,Designator,Value,Quantity,Footprint', 'Zener diode,D4,5.6V,1,SOD-123', 'USB socket,J2,,1,MOLEX', 'Header,"P5, P6",,2,JST', ',,Total Qty.,4,', ',,APPROVALS,,', 'REF. DRAWING:,,Dept.,Name,Signature', 'N/A,,Production,Juan V.,']
+    const r = await read(table(...rows))
+    expect(lines(r)).toEqual([['5.6V', '1', ''], ['USB socket', '1', ''], ['Header', '2', '']])
+    expect([r.read.notes?.some((n) => n === 'left out, a total and not a part: row 5'), flag(r, 'total_off')]).toEqual([true, undefined])
+    const off = await read(table('Part #,Qty,Description', '1,6,Screw', '2,6,Nut', '3,22,Washer', 'Total,12,'))
+    // 6 + 6 + 22 = 34
+    expect(lines(off).length).toBe(3)
+    expect(flag(off, 'total_off')).toBe("the list's own total on row 5 says 12, and the lines above it come to 34: the lines are used, check them")
+  })
+  it('a column of "Yes" is no assembly', () => {
+    expect(see(table('Name,Designator,Quantity,LCSC Assembly', 'Header,IO1,1,', 'Driver,"U2, U3",2,Yes', '47uF,C3,1,Yes', '100nF,"C1, C2",2,')).roles.group).toBeUndefined()
+  })
+  it('an old .xls with no wrapper is read, though its sheet claims every row there is', () => {
+    const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet([['Designator', 'Quantity', 'Comment'], ['"C1, C2"', 2, '22pF'], ['R1', 1, '10k']])
+    ws['!ref'] = 'A1:C16384'
+    XLSX.utils.book_append_sheet(wb, ws, 'Sheet1')
+    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'biff4' as XLSX.BookType }) as Buffer
+    expect(buf.subarray(0, 2)).toEqual(Buffer.from([0x09, 0x04]))
+    const t = toTable(buf, 'old.xls')
+    expect([t.headers, t.rows.length]).toEqual([['Designator', 'Quantity', 'Comment'], 2])
+  })
+  it('a tab whose lines were not loaded keeps what was said of it, and is not read', async () => {
+    const arm = await read(table('Part,Quantity', 'Pump Plates,2', 'Screw,4', 'Leg,3'), 'Arm.xlsx › Arm.csv'), plate = await read(table('Part,Quantity', 'Nut,4', 'Sheet,1', 'Seal,1'), 'Arm.xlsx › Pump Plate.csv')
+    Object.defineProperty(arm.read, 'lines', { get() { throw new Error('not loaded') } })
+    acrossTabs([{ name: 'Arm.xlsx › Arm.csv', result: arm, loaded: false }, { name: 'Arm.xlsx › Pump Plate.csv', result: plate, loaded: true }], () => undefined)
+    expect(flag(plate, 'on_another_tab')).toBeUndefined()
+  })
+})

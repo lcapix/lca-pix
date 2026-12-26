@@ -44,7 +44,15 @@ export function told(v: unknown): string {
   const s = String(v ?? '').trim()
   // Who may buy it, or who sends it ("OEMs, CMs ONLY (NO BROKERS)", "Part to be free issued by customer"), says nothing of what it is.
   if (/^\W*(oems?|cms?)\b.*\bonly\b|^(the )?(parts?|components?|items?)\b.{0,20}\bfree[- ]issued?\b|^free[- ]issued?$/i.test(s)) return ''
-  return /[\p{L}\p{N}]/u.test(s) && !/^(n\/?a|none|nil|null|nan|undefined|tbd|tba|tbc|unknown|unspecified|generic|various|any)\.?$/i.test(s) ? s : ''
+  return /[\p{L}\p{N}]/u.test(s) && !/^(n[./]?\s?a|none|nil|null|nan|undefined|tbd|tba|tbc|unknown|unspecified|generic|various|any|not applicable|nicht zutreffend|no aplica)\.?$/i.test(s) ? s : ''
+}
+/**
+ * A part number as one that says which part it is. A cell of words under such a heading ("1% tolerance, temperature -20 to
+ * +70") is what to look for in a shop: several different parts have the same, and they are not one part.
+ */
+export function codeOf(v: unknown): string {
+  const s = told(v)
+  return (s.match(/(?<![\p{L}\p{N}])\p{L}?\p{Ll}{3,}(?![\p{L}\p{N}])/gu) ?? []).length >= 3 || (/%/.test(s) && /\p{Ll}{4,}\s\p{Ll}{2,}|\p{Ll}{4,},\s/u.test(s)) ? '' : s
 }
 /** What to call a line's part, from what its own row says: its description or name, else its part number, else its marks on
  *  the drawing, else its maker's or seller's number. '' when the row says nothing: then a person is asked, never a name made up. */
@@ -55,7 +63,7 @@ export const partMarks = (f: Record<string, unknown>): string =>
 /** The lines that share a name with another line and have no part number to tell them apart. */
 export function sameName<T extends { fields: Record<string, unknown> }>(lines: T[]): T[] {
   const by = new Map<string, T[]>()
-  for (const l of lines) if (!told(l.fields.part_number) && partName(l.fields)) { const k = partName(l.fields).toLowerCase(); by.set(k, [...(by.get(k) ?? []), l]) }
+  for (const l of lines) if (!codeOf(l.fields.part_number) && partName(l.fields)) { const k = partName(l.fields).toLowerCase(); by.set(k, [...(by.get(k) ?? []), l]) }
   return [...by.values()].filter((ls) => ls.length > 1).flat()
 }
 /** A few marks in words: "C6, C8", or "C7, C9, C12 and 4 more". */
@@ -141,7 +149,7 @@ export const notItsName = (h: string): boolean => { const l = low(h); return WHO
 /** Headings that name the part, the surest first; "Value" and "Comment", a board's own, last. */
 const NAMES = [
   /^(parts?|components?|items?|materials?|ingredients?|products?|articles?)( ?names?)?( (en|eng|english))?$|^(part|component|item|material|stock|article) names?\b/,
-  /^(names?|labels?|part ?\/ ?value|designation|title)$|\bnames?$/,
+  /^(names?|labels?|part ?\/ ?value|designation|title|naam|omschrijving|benaming)$|\bnames?$/,
   /^(bezeichnung|benennung|bauteil|teil|artikel|nombre|denominacion|designacion|nome|denominacao|designacao|nom|pieza|peca|piece|componente|composant|(item|part|name|nombre|nome) [a-z]{2})$/,
   /^(comment|value|val)$/,
 ]
@@ -163,7 +171,8 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   for (const h of Object.keys(out)) if (['unit_price', 'extended_price'].includes(out[h].value) && otherMoney(h)) delete out[h]
   // A column naming the parent or the assembly says what the line goes into: its group, never the line's own name. How many
   // of the parent there are, or notes on assembling, are neither.
-  const into = t.headers.filter((h) => INTO.test(low(h)) && !/\b(count|pcs|pieces)\b/.test(low(h)) && !QTY.test(low(h)) && profiles.some((p) => p.header === h && p.filled > 0))
+  const into = t.headers.filter((h) => INTO.test(low(h)) && !/\b(count|pcs|pieces)\b/.test(low(h)) && !QTY.test(low(h)) && profiles.some((p) => p.header === h && p.filled > 0) &&
+    !t.rows.every((r) => /^(yes|no|y|n|x|true|false|)$/i.test(r.cells[h] ?? '')))
   const own = (h: string) => NAMING.includes(out[h]?.value ?? '')
   for (const h of into) if (own(h) && (/^parent\b/.test(low(h)) || Object.keys(out).some((o) => own(o) && !into.includes(o)))) delete out[h]
   // A column headed "Quantity" is never the part's name, though its cells hold words ("2 pcs", "1 m").
@@ -189,6 +198,11 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
     // cell that is no amount is named on the reading, and its line kept with no amount.
     if (!has('quantity')) take(free().filter((p) => headed(p.header) && t.rows.some((r) => amountIn(r.cells[p.header]))).sort((a, b) => b.filled - a.filled)[0], 'quantity', 'header names a quantity, and its values are amounts with their units')
   }
+  // "Unit QTY" of 1 on every line beside a "QTY" that varies: the one is what a single piece is, the other is how many.
+  const same = (h: string) => new Set(t.rows.map((r) => amountIn(r.cells[h])?.n).filter((n) => n !== undefined))
+  const ones = Object.keys(out).find((h) => out[h].value === 'quantity' && t.rows.length >= 3 && same(h).size === 1 && same(h).has(1))
+  const varies = ones ? free().find((p) => QTY.test(low(p.header)) && numbers(p) && p.filled >= 0.9 * t.rows.length && !TO_ORDER.test(low(p.header)) && !NO_AMOUNT.test(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && same(p.header).size > 1) : undefined
+  if (ones && varies) { delete out[ones]; take(varies, 'quantity', `header names a quantity, and "${ones}" is 1 on every line`) }
   // A shop's own "Quantity" beside a mark for every part, or one filled on a few rows only, is what to order: the marks are the count.
   const q = Object.keys(out).find((h) => out[h].value === 'quantity'), qp = profiles.find((p) => p.header === q), marks = () => Object.keys(out).find((h) => out[h].value === 'reference_designators')
   const every = (h: string | undefined) => !!h && t.rows.filter((r) => told(r.cells[h])).length >= 0.9 * t.rows.length
@@ -200,8 +214,10 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
     take(fits.find((p) => FOR_ONE.test(low(p.header))) ?? fits[0], 'unit_price', 'header names a price or cost and its values are numbers')
   }
   // A board's marks under a plain word (Parts: "C1, C2"), told by their shape, so they are never taken for part numbers.
-  if (!has('reference_designators')) take(free().find((p) => /^(parts?|((component|part|item) )?ref(s|erences?|erence\(s\))?|marks?|positions?|locations?)$/.test(low(p.header)) &&
-    t.rows.filter((r) => MARKS.test(r.cells[p.header])).length / p.filled >= 0.8), 'reference_designators', 'its values are marks on a board (R1, C3)')
+  // A board program's list (Qty, Value, Device, Package, Parts) keeps its marks under "Parts", whatever they are ("5VREG").
+  const board = t.headers.some((h) => /^device$/.test(low(h))) && t.headers.some((h) => /^(value|package)$/.test(low(h)))
+  if (!has('reference_designators')) take(profiles.find((p) => p.filled > 0 && (!out[p.header] || own(p.header)) && /^(parts?|((component|part|item) )?ref(s|erences?|erence\(s\))?|marks?|positions?|locations?)$/.test(low(p.header)) &&
+    (t.rows.filter((r) => MARKS.test(r.cells[p.header])).length / p.filled >= 0.8 || marksShare(t, p.header) >= 0.6 || (board && /^parts$/.test(low(p.header))))), 'reference_designators', 'its values are marks on a board (R1, C3)')
   if (!NAMING.slice(0, 1).concat('manufacturer_part_number', 'supplier_part_number').some(has)) {
     // A maker's code has no spaces and has digits in it; one part can sit on two boards of a list, so some repeat.
     const coded = (p: ColumnProfile) => t.rows.filter((r) => /^\S*\d\S*$/.test(r.cells[p.header]) && r.cells[p.header].length >= 4).length / p.filled >= 0.7 && p.distinct / p.filled >= 0.5
@@ -220,8 +236,9 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
 }
 
 /** Words that say a part is on the drawing and not put on: the whole of a cell, or how a cell begins. */
-const OFF = '(dnp|dnf|dni|no ?pop|do not (populate|fit|place|install|mount|stuff)|not (to be )?(fitted|mounted|populated|placed|installed)|un(mounted|populated|fitted|placed))'
-const LEFT_OFF = new RegExp(`^\\W*${OFF}\\W*$`, 'i'), BEGINS_OFF = new RegExp(`^\\W*${OFF}\\b`, 'i')
+const OFF = '(nicht (bestuckt|bestucken|bestückt|bestücken|montiert)|no montar|nao montar|não montar|ne pas (monter|souder)|niet plaatsen|dnp|dnf|dni|no ?pop|do not (populate|fit|place|install|mount|stuff)|not (to be )?(fitted|mounted|populated|placed|installed)|un(mounted|populated|fitted|placed))'
+export const isLeftOff = (s: string) => LEFT_OFF.test(s.trim())
+const LEFT_OFF = new RegExp(`^\\W*${OFF}\\W*$`, 'i'), BEGINS_OFF = new RegExp(`^\\W*(${OFF}\\b|(na|nc|nf|nm|np)\\s?\\()`, 'i')
 /** What a row says about its part not being fitted: 'off' (a cell of its own, or a tick under "DNP"), 'maybe' (it only begins so), or null. */
 export function notFitted(t: Table, cells: Record<string, string>, naming: string[]): { how: 'off' | 'maybe'; said: string } | null {
   for (const h of t.headers) {
@@ -272,7 +289,7 @@ export const TWO_IN_ONE = /\bin (parallel|series)\b/i
 export const A_DOCUMENT = /\b(doc(ument)?|drawing|schematic) (num(ber)?|no\.?)$/i
 
 /** A cell in the amount's place that says there is none of the part here, or nothing at all: "", "-", "n/a". */
-export const noneHere = (cell: string) => !/[\p{L}\p{N}]/u.test(cell) || /^(n\/?a|none|nil)\.?$/i.test(cell)
+export const noneHere = (cell: string) => !/[\p{L}\p{N}]/u.test(cell) || /^(n[./]?\s?a|none|nil)\.?$/i.test(cell)
 /** Columns of numbers that are no other product's amounts: what is in stock, a size, a price, the least that can be ordered. */
 const NO_AMOUNT = /\b(stock|hand|moq|min|max|minimum|order(ed)?|lead|days|weeks|weight|length|width|height|depth|size|thickness|dia(meter)?|volts?|voltage|amps?|watts?|pack|level|lvl|rev|revision|year|tolerance|value|temp|page|line|row|item|pos|position|id|spares?)\b/
 /**

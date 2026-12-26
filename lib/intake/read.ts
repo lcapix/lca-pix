@@ -8,7 +8,7 @@ import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { A_CHOICE, A_DOCUMENT, amountIn, levelsSaid, nameLeads, noneHere, notFitted, numbersItsLines, ON_THE_BOARD, OPTIONAL, otherAmounts, outline, partName, placesIn, plainly, sameName, saysPieces, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { A_CHOICE, A_DOCUMENT, amountIn, codeOf, isLeftOff, levelsSaid, marksShare, nameLeads, noneHere, notFitted, numbersItsLines, ON_THE_BOARD, OPTIONAL, otherAmounts, outline, partName, placesIn, plainly, sameName, saysPieces, told, TWO_IN_ONE, wholeProduct } from './parts-list'
 import type { LedgerCheck } from './ledger'
 
 export interface Line {
@@ -104,6 +104,8 @@ const rowsSaid = (rows: string[]): string => {
   for (const n of rows.map((r) => Number(r.replace(/\D/g, '')))) { const last = runs[runs.length - 1]; if (last && n === last[1] + 1) last[1] = n; else runs.push([n, n]) }
   return `${rows.length} rows: ${runs.map(([a, b]) => (a === b ? `${a}` : b === a + 1 ? `${a}, ${b}` : `${a} to ${b}`)).join(', ')}`
 }
+/** The whole of a cell that says its row adds the list up: "Total", "Total Qty.", "Total number of parts:". */
+const OWN_TOTAL = /^\W*(grand |sub-? ?)?totals?( (of|all|qty|quantity|amounts?|number|no|count|pieces|pcs|parts|items|components|placements|costs?|price|value|sum)\b\.?)*\W*$/i
 /** A row that is no part, by its name: it adds the others up ("Estimated total"), or is a charge ("Shipping"). */
 const NO_PART = /\b(sub-? ?)?totals?\b|^(shipping|postage|freight|delivery|handling|(sales )?tax|vat|gst|discount)( (and|&) \w+)?( (costs?|charges?|fees?))?:?$/i
 
@@ -175,7 +177,11 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const always = t.headers.filter((h) => h !== q && withAmount.length >= 5 && withAmount.filter((r) => r.cells[h]).length >= 0.9 * withAmount.length)
   const numbered = order ? undefined : t.headers.find((h) => numbersItsLines(t, h))
   const aNote = (cells: Record<string, string>) => always.filter((h) => !cells[h]).length > always.length / 2 || (!!numbered && !!marked && always.includes(marked) && !cells[numbered] && !cells[marked])
-  let sum = 0
+  let sum = 0, since = 0
+  const ownTotals: Array<{ row: number; n: number; sum: number }> = []
+  const lastAmount = withAmount.length ? withAmount[withAmount.length - 1].row : Infinity
+  /** Marks on most rows ("R1, R2"), and a word where a part is on no drawing ("Nut"): there the word is what it is called. */
+  const wordy = !order && marked && /^(parts?|components?|items?)$/i.test(marked.trim()) && marksShare(t, marked) >= 0.6 ? (cells: Record<string, string>) => { const v = told(cells[marked]); return /\p{L}\p{Ll}{2}/u.test(v) && !/\d/.test(v) ? v : '' } : () => ''
   // A name with nothing beside it, where the titles have a column of their own, is a part whose amount was left out.
   const alone = new Set((order ? [] : t.lone ?? []).map((r) => r.row))
   for (const r of alone.size ? [...t.rows, ...t.lone!].sort((a, b) => a.row - b.row) : t.rows) {
@@ -188,11 +194,19 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       if (made) current = head ? called(rowOf.get(head)!.cells) || r.section : r.section
       const not = notFitted(t, r.cells, naming)
       if (not?.how === 'off') { off.push(`row ${r.row} ("${not.said}")`); continue }
+      if (r.section && isLeftOff(r.section)) { off.push(`row ${r.row}${name ? ` (${name})` : ''}, under "${r.section}"`); continue }
       if (not) maybeOff.push(`row ${r.row} ("${not.said}")`)
+      // A number alone on its row that is how many lines stand above it, or their amounts added up: the list counting itself.
+      const only = t.headers.filter((h) => r.cells[h]), bare = only.length === 1 && only[0] !== q ? toNumber(r.cells[only[0]]) : null
+      if (bare !== null && (bare === out.lines.length - since || bare === out.lines.length || Math.abs(bare - sum) < 1e-9)) { totals.push(r.row); since = out.lines.length; continue }
+      // Words in brackets with a row to themselves ("(Incl. board, wiring and thermistors)") go on about the line above.
+      if (only.length === 1 && /^\([\s\S]*\)$/.test(r.cells[only[0]].trim())) { beside.push(at); continue }
+      // Under the list's own total, past the last amount: who approved it and when, never a part.
+      if (totals.length && r.row > lastAmount && !(q && amountIn(r.cells[q]))) { beside.push(at); continue }
       if (name && naming.some((h) => A_DOCUMENT.test(told(r.cells[h])))) { beside.push(at); sum += q ? amountIn(r.cells[q])?.n ?? 0 : 0; continue }
       const n = q ? amountIn(r.cells[q])?.n ?? null : null
-      // An amount that is every one above it added up, on a row with no name, or with no mark or number where every part has one: the list's own total.
-      if (n !== null && out.lines.length >= 5 && Math.abs(n - sum) < 1e-9 && (!name || (!codes.some((c) => told(r.cells[c])) && [marked, part].some((h) => h && always.includes(h))))) { totals.push(r.row); continue }
+      // An amount that is every one above it added up, on a row with no name on a list whose other rows all have one, or with no mark or number where every part has one: the list's own total.
+      if (n !== null && out.lines.length >= 5 && Math.abs(n - sum) < 1e-9 && (!name ? !nameless.length : !codes.some((c) => told(r.cells[c])) && [marked, part].some((h) => h && always.includes(h)))) { totals.push(r.row); continue }
       sum += n ?? 0
     }
     const counted = d ? designators(r.cells[d]).length : 0
@@ -218,7 +232,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     }
     if (!order && qty !== null && qty < 0) { below.push(`row ${r.row}`); continue }
     // The list's own total row ("Total", 167) is not a part.
-    if (!order && t.headers.some((h) => /^(grand |sub-? ?)?totals?:?$/i.test((r.cells[h] ?? '').trim()))) { totals.push(r.row); continue }
+    if (!order && t.headers.some((h) => OWN_TOTAL.test((r.cells[h] ?? '').trim()))) { totals.push(r.row); if (q && qty !== null) { sum -= qty; ownTotals.push({ row: r.row, n: qty, sum }) } continue }
     if (d && qty !== null) byDesignator++
     // C2.12: a name ending in a unit on its own ("2020 Aluminum extrusion mm", not "M3 bolt 8mm") gives the quantity a
     // length: kept with its unit, never counted as parts (the contact printer, held-out batch 5).
@@ -246,8 +260,10 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     else if (current) { line.fields.group = current; groups.add(current) }
     if (price !== null) { line.fields.unit_price = price; if (qty !== null) amount += qty * mult * price }
     for (const c of texts) line.fields[roles[c].value] = r.cells[c]
+    const word = wordy(r.cells)
+    if (word) { const more = told(line.fields.description) || told(line.fields.name); if (more) line.fields.details = more; line.fields.name = word; delete line.fields.description; delete line.fields.reference_designators }
     // Called by its name: what its description adds is kept beside it, and is not what it is called.
-    if (lead && told(line.fields.name) && line.fields.description !== undefined) { if (told(line.fields.description)) line.fields.details = line.fields.description; delete line.fields.description }
+    if (!word && lead && told(line.fields.name) && line.fields.description !== undefined) { if (told(line.fields.description)) line.fields.details = line.fields.description; delete line.fields.description }
     if (!order) {
       const at = `row ${r.row}`, text = naming.map((h) => r.cells[h] ?? '')
       if (cell && qty !== null && plainly(cell).changed) readAs.push(`${at} ("${cell}" as ${qty})`)
@@ -302,11 +318,20 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   say('read_as', 'an amount written with a sign round it or added up in its cell, read as a plain number: check it', readAs)
   say('two_in_one', 'two parts named in one place, and counted as one line: check it', twoInOne)
   say('choice', 'said to be optional or one of two choices, and counted: set the one not used to 0', choices)
+  // The list's own total against its lines: a total that stops short, or a line read wrong, shows here.
+  const tot = ownTotals[ownTotals.length - 1], before = ownTotals[ownTotals.length - 2]?.sum ?? 0, shown = (x: number) => (Math.round(x * 1e6) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 6 })
+  if (tot && tot.n > 1 && tot.sum === sum && [sum, sum - before].every((x) => Math.abs(tot.n - x) > 1e-6)) out.flags.push({ code: 'total_off', text: `the list's own total on row ${tot.row} says ${shown(tot.n)}, and the lines above it come to ${shown(sum)}: the lines are used, check them` })
+  // One number on lines of different names: the list says they are one part, so they are read as one, and the person is told.
+  const byCode = new Map<string, Line[]>()
+  if (!order) for (const l of out.lines) { const k = codeOf(l.fields.part_number).toLowerCase(); if (k) byCode.set(k, [...(byCode.get(k) ?? []), l]) }
+  const plainName = (l: Line) => partName(l.fields).toLowerCase().replace(/ohms?\b|[^\p{L}\p{N}.]|(?<=\d[kmg]?)[rω]$/gu, '')
+  say('one_number', 'one part number on parts of different names, so read as one part with one weight and one price: check it', [...byCode].filter(([, ls]) => new Set(ls.map(plainName)).size > 1)
+    .map(([, ls]) => `rows ${ls.map((l) => l.ref.match(/row (\d+)$/)?.[1]).join(', ')} (${codeOf(ls[0].fields.part_number)})`))
   say('on_the_board', 'a shape on the board itself by its name, with no part number, and counted as a part: check it', shapes)
   // Where the amount is the number of places on most lines, a line where it is not is a slip in one or the other.
   const apart = places.filter((x) => !x.ties)
   if (apart.length <= places.length / 4) say('places_do_not_tie', 'the amount is not the number of places the line names, and the amount is used: check it', apart.map((x) => x.said))
-  if (!order && t.titles?.some((x) => x.rows > 0) && !g) (out.notes ??= []).push(`read as the title of the lines below it, not as a part: ${t.titles.filter((x) => x.rows > 0).map((x) => `row ${x.row} (${x.text})`).join(', ')}`)
+  if (!order && t.titles?.some((x) => x.rows > 0 && !NO_PART.test(x.text)) && !g) (out.notes ??= []).push(`read as the title of the lines below it, not as a part: ${t.titles.filter((x) => x.rows > 0 && !NO_PART.test(x.text)).map((x) => `row ${x.row} (${x.text})`).join(', ')}`)
   const untitled = order ? [] : [...(t.titles ?? []).filter((x) => x.rows === 0).map((x) => `row ${x.row} (${x.text})`), ...(t.loose ?? []).map((x) => `row ${x}`)]
   if (untitled.length) (out.notes ??= []).push(`one cell filled and no amount, so read as words for the lines beside it and not as a part: ${untitled.length > 30 ? rowsSaid(untitled.map((x) => x.replace(/ \([\s\S]*$/, ''))) : untitled.join(', ')}`)
   if (!order && t.lists) {

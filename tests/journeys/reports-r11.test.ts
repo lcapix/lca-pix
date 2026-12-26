@@ -13,7 +13,8 @@ const entry = async (ctx: Company, id: string) => ok(await call(ctx, 'GET', '/re
 const table = (d: any, head: string) => d.blocks.find((b: any) => b.kind === 'table' && b.head[0] === head)
 
 let co: Company, other: Company, id: string, steel: string
-const asOf = '2026-12-25'
+/** The day the test runs: the product is made on it, and has no recipe before it. */
+const asOf = new Date().toISOString().slice(0, 10)
 
 describe('the three reports on the database (R11)', () => {
   beforeAll(async () => {

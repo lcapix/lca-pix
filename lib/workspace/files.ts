@@ -225,7 +225,7 @@ async function addWorkbook(ws: Workspace, store: WorkspaceStore, orgId: number, 
  */
 function acrossBook(ws: Workspace, book: string): void {
   const memory = memoryOf(ws)
-  const tabs = ws.files.filter((f) => f.name.startsWith(`${book} › `)).map((t) => ({ name: t.name, result: t.result }))
+  const tabs = ws.files.filter((f) => f.name.startsWith(`${book} › `)).map((t) => ({ name: t.name, result: t.result, loaded: linesLoaded(t) }))
   acrossTabs(tabs, (layout, code) => memory.get(COMPANY, layout, code))
 }
 

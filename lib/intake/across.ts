@@ -21,7 +21,7 @@ const tabOf = (n: string) => n.slice(n.lastIndexOf(' › ') + 3).replace(/\.csv$
  * one question each, on the routing tab. An answer kept for that tab's layout settles it, and the reading notes it. The
  * results are changed in place; a question already on the tab is not put twice.
  */
-export function acrossTabs(tabs: Array<{ name: string; result: IntakeResult }>, remembered: Remembered): void {
+export function acrossTabs(tabs: Array<{ name: string; result: IntakeResult; loaded?: boolean }>, remembered: Remembered): void {
   partsOnAnotherTab(tabs)
   const named = (t: { result: IntakeResult }, kind: string) => t.result.kind.value === kind && t.result.layout.startsWith('table:') && Object.keys(t.result.read.products ?? {}).length > 0
   const boms = tabs.filter((t) => named(t, 'bom'))
@@ -57,10 +57,11 @@ const one = (s: string) => key(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replac
  * A line of a parts list that has the name of another tab: that tab lists what it is made of. Each tab is its own record, so
  * the line stays one part with no parts of its own here, and the reading says where they are (T6-reader-batch.md).
  */
-function partsOnAnotherTab(tabs: Array<{ name: string; result: IntakeResult }>): void {
+function partsOnAnotherTab(tabs: Array<{ name: string; result: IntakeResult; loaded?: boolean }>): void {
   if (tabs.length < 2) return
   for (const t of tabs) {
-    if (t.result.kind.value !== 'bom' || t.result.read.flags.some((f) => f.code === 'on_another_tab')) continue
+    // A tab not read again now came without its lines, and keeps what was said of it when they were read.
+    if (t.loaded === false || t.result.kind.value !== 'bom' || t.result.read.flags.some((f) => f.code === 'on_another_tab')) continue
     const said = t.result.read.lines.flatMap((l) => {
       const name = partName(l.fields), other = name.length >= 4 ? tabs.find((x) => x !== t && one(tabOf(x.name)) === one(name)) : undefined
       return other ? [`row ${/row (\d+)$/.exec(l.ref)?.[1] ?? '?'} (${name}, on the tab "${tabOf(other.name)}")`] : []

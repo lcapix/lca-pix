@@ -458,7 +458,7 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   const des = find((h, p) => /^(?:ref(?:erence)?\.?\s*)?designators?$|^ref(?:erence)?(?:s|\(s\))?\.?$|^ref\s*des$/.test(h.trim()) && (p.filled === 0 || marks(p.header) >= 0.2)) ??
     find((h, p) => /\b(ref(erence)?s?|designators?|locations?|positions?)\b/.test(h) && !/customer|client|order/.test(h) && marks(p.header) >= 0.6)
   if (des) take(des, 'reference_designators', 'header names the reference designators (R1, C3, SW5)')
-  const group = find((h, p) => /assembly|assy|group|section|subassembly/.test(h) && share(p, p.numeric) === 0 && p.distinct <= Math.max(2, p.filled / 3))
+  const group = find((h, p) => /assembly|assy|group|section|subassembly/.test(h) && share(p, p.numeric) === 0 && p.distinct <= Math.max(2, p.filled / 3) && !t.rows.every((r) => /^(yes|no|y|n|x|true|false|)$/i.test(r.cells[p.header] ?? '')))
   if (group) take(group, 'group', 'a few repeated names: the assembly each line belongs to')
   // R5: a parts list by product (no part numbers), "Part" or "Component" holding names: each line's part, by its name.
   if (product) {
@@ -469,7 +469,8 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   const texts = [...free].map((h) => byHeader.get(h)!).filter((p) => share(p, p.numeric) === 0 && p.filled > 0 && p.url === 0)
   // Who makes or sells a part, its footprint, or what is still to settle about it is never what it is (T6-reader-batch.md).
   const says = texts.filter((p) => !notItsName(p.header) && marks(p.header) < 0.5)
-  const desc = texts.find((p) => /desc|long/.test(low(p.header))) ?? (texts.length >= 2 && says.length >= 2 ? [...says].sort((a, b) => b.meanLength - a.meanLength)[0] : undefined)
+  const mostly = (p: ColumnProfile) => p.filled > 0 && p.url === 0 && share(p, p.numeric) <= 0.2
+  const desc = texts.find((p) => /desc|long/.test(low(p.header))) ?? [...free].map((h) => byHeader.get(h)!).find((p) => /\bdesc/.test(low(p.header)) && mostly(p)) ?? (texts.length >= 2 && says.length >= 2 ? [...says].sort((a, b) => b.meanLength - a.meanLength)[0] : undefined)
   if (desc) take(desc.header, 'description', /desc|long/.test(low(desc.header)) ? 'header says description' : 'the longer of the text columns')
   const nm = [...free].map((h) => byHeader.get(h)!).find((p) => share(p, p.numeric) === 0 && p.filled > 0 && /name|short/.test(low(p.header)) && !notItsName(p.header) && !/\b(num|no|number|code|id)\b|#/.test(low(p.header)))
   if (nm) take(nm.header, 'name', 'header says name')

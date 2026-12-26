@@ -10,7 +10,9 @@ const call = (ctx: Company, method: 'GET' | 'POST', p: string, body?: unknown, q
 const ok = (res: any) => { expect(res.status, JSON.stringify(res.json)).toBe(200); return res.json as any }
 
 let co: Company, other: Company, id: string, steel: string
-const read = (asOf = '2026-12-25') => call(co, 'GET', `/products/${id}`, undefined, { asOf }).then(ok)
+/** The day the test runs: the product is made on it, and has no recipe before it. */
+const today = new Date().toISOString().slice(0, 10)
+const read = (asOf = today) => call(co, 'GET', `/products/${id}`, undefined, { asOf }).then(ok)
 const rate = async (body: Record<string, unknown>, rev?: number) => call(co, 'POST', `/products/${id}/ratings`, { input: steel, rev: rev ?? (await read()).product.revision, ...body })
 const scores = (d: any) => { const r = d.quality.rows.find((x: any) => x.key === steel); return ['technology', 'place', 'time'].map((k) => r.ratings[k].score) }
 
@@ -67,7 +69,7 @@ describe('data quality ratings on the database (R11a)', () => {
   })
 
   it('the PACT file carries the three figures, and says them', async () => {
-    const out = ok(await call(co, 'POST', `/reports/pact/${id}`, { stated: { fossilCarbonContent: '0', crossSectoralStandards: ['PACT-3.0'], ipccCharacterizationFactors: ['AR6'], productCode: 'L-1' } }, { asOf: '2026-12-25' }))
+    const out = ok(await call(co, 'POST', `/reports/pact/${id}`, { stated: { fossilCarbonContent: '0', crossSectoralStandards: ['PACT-3.0'], ipccCharacterizationFactors: ['AR6'], productCode: 'L-1' } }, { asOf: today }))
     expect(out.needs, JSON.stringify(out.needs)).toEqual([])
     const f = (await read()).quality.figures
     expect(out.doc.pcf.dqi).toEqual({ technologicalDQR: f.technology.score, geographicalDQR: f.place.score, temporalDQR: f.time.score })

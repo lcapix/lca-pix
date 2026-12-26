@@ -11,7 +11,7 @@ import type { IntakeResult } from './index'
 import { isPiece } from '@/lib/model/engine'
 import { offersFor } from '@/lib/factors/offers'
 import { matchMaterial } from '@/lib/factors/materials'
-import { fewMarks, partName, sameName, told } from './parts-list'
+import { codeOf, fewMarks, partName, sameName, told } from './parts-list'
 
 /** A row's source, with a link that opens its file on Records and names the row (doc 17 P1: an amount read from a
  *  file opens that file). The ref is "<file> › <sheet> row <n>", "<file> row <n>" or "<file>: <what>", and may end
@@ -60,7 +60,7 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     return ids.get(k)!
   }
   const twins = new Set(sameName(r.read.lines))
-  for (const l of r.read.lines) idOf(told(l.fields.part_number))
+  for (const l of r.read.lines) idOf(codeOf(l.fields.part_number))
   /** A group's own id: two groups whose names come down to the same letters (or to none, as 部品 does) stay two. */
   const groupId = (g: string): string => {
     const base = `asm-${slug(g) || 'group'}`.slice(0, 100)
@@ -72,7 +72,7 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
   const inputOf = (l: (typeof r.read.lines)[number], perGroup: Decimal | null): Input => {
     // A row that says nothing of the part in one cell says it in another (partName); only a row with no word at all, which
     // Records asks about first, is called by its row.
-    const code = told(l.fields.part_number), id = idOf(code) || l.ref.slice(-100)
+    const code = codeOf(l.fields.part_number), id = idOf(code) || l.ref.slice(-100)
     const alone = partName(l.fields) || l.ref, called = twins.has(l) ? `${alone} (${fewMarks(l.fields.reference_designators) || l.ref.match(/row \d+$/)?.[0]})` : alone
     const size = l.fields.pack_size ? String(l.fields.pack_size) : null
     const byPack = !!size && answers.pack === 'packs'
