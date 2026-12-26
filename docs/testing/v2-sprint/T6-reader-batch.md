@@ -194,3 +194,17 @@ failures as before the work. Promise checks: 402 passed, none failed; P5 needs a
   "conjunto" and "sets" are one unit. The hand counts were not changed.
 - Eight files came from Zenodo. Four searches of its programming interface were made in the same command that first fetched its robots page, which
   asks automated tools not to use that interface. It has not been used since.
+
+## After the sixth closed file
+
+Lists made up for the purpose showed three more faults, and none of the 48 lists above could have: none of them is set apart by tabs, and none has part numbers, descriptions and materials side by side in this way.
+
+| The fault | Now |
+|---|---|
+| A list set apart by tabs or semicolons was cut at the commas in its names, when there were more of these | The mark that stands equally often on nearly every line is taken. No file read before changes by it |
+| "Material" was taken for the name beside "Part Number" and "Description" | The description is the name. A list of materials, with no part numbers, is still called by them |
+| "3D print" under "Method" was taken for a description, and a short code under "Item" for a name | The words under "Part", or the description, are the name |
+
+Both sets read as before: 1,147 of 1,187 and 1,510 of 1,697, with 99 of 102 rows proposed right.
+
+**Known and left.** On a list with a "Level" column, an assembly and its own parts are both counted, and the app says so on the check screen.

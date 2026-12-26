@@ -69,3 +69,16 @@ line, the hand answers say so before the drop, with both readings that are right
 what the app said about the file is written down, and the next file in the order is taken with the same rule.
 
 The hand answers are worked from the file after this is committed and before the drop, and stand below.
+
+## What changed in the app after this rule was committed, and before the counts were read
+
+The rule was committed at `7711a3ab` and the file was fetched after it. Two helpers counted it, each alone and in a different way, and were told to say nothing of what it holds. The lead changed the app
+once more in that time, at `147fe7a0`, from lists made up for the purpose, and had seen nothing of the file but its name and its size, 3,518 bytes:
+
+- "Material" beside "Part Number" and "Description" was taken for the part's name, so a rail was called "6061" and a clip "Steel". None of the 48 lists read by hand had shown it. A part is now
+  never called by its material, or by how it is made ("3D print"), when another column says what it is.
+- A short code under "Item" ("A-1") beside a description is now the part number, and the description the name.
+
+The 48 lists read as before: 1,147 of 1,187 lines right and 1,510 of 1,697. The sixth closed file, open now, was saved again as text set apart by tabs and taken through the app by clicks: 131 of 131 lines, 5.006 kg
+CO2e, 12 simulated weights each named once, and 0 wrong in every check. That is level 1. The reading script now asks for each simulated weight exactly once (`099e374c`), and finds the fault in the
+sixth run's own reports.
