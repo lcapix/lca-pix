@@ -206,10 +206,10 @@ same cause reaches further:
 - In the Library all 27 parts that have a note are called by it. Line 7's weight had to be typed for an item named "550mm long".
 - For 18 more inputs the reports give the right name and then a reason about something else: "Wheels: no factor for each comes with nut and M4 screw
   attached to plate". "Motor: no factor for With 4 screws holding".
-- Rows with one name and different notes are not told apart: "Belt Driver" and "M5 Screws" stand twice each in the ISO report with nothing between
-  them, while rows with one note are.
+- Rows with one name and different notes are not told apart: "Belt Driver", "M5 Screws" and "25-2525 T-slot Extrusion Bar (in Pre-Wire Set Up
+  assembly)" each stand twice in the ISO report with nothing to tell the two apart. Rows with one note are told apart.
 - `lib/intake/parts-list.ts`, line 43: a part is called by its description before its name. `lib/intake/map.ts`, line 74, gives that to the Library
-  item, and line 89 to the input when two rows share it. `sameName` in `parts-list.ts`, line 48, compares the notes and not the names.
+  item, and line 89 to the input when two rows share it. `sameName` in `parts-list.ts`, line 47, compares the notes and not the names.
 
 **Seen on the way, not part of the marks:**
 
