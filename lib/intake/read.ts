@@ -290,6 +290,10 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   if (zero.length) out.flags.push({ code: 'zero_quantity', text: order ? `a quantity of 0, so nothing is counted, on ${zero.join(', ')}` : `a quantity of 0, so not a part of this product, on ${rowsSaid(zero)}` })
   const levels = order ? null : levelsSaid(t)
   if (levels) out.flags.push({ code: 'levels', text: levels.replace(/\.$/, '') })
+  if (!order && !countable && (q ?? d)) {
+    const names = t.rows.filter((r) => called(r.cells)).length
+    out.flags.push({ code: 'no_amounts', text: `"${q ?? d}" has no amount on any row, so nothing is read from this list${names ? `: it names ${names} part${names === 1 ? '' : 's'}, with no amount for any of them` : ''}` })
+  }
   const say = (code: string, text: string, rows: string[]) => { if (rows.length) out.flags.push({ code, text: `${text}, on ${rows.length > 30 ? rowsSaid(rows.map((x) => x.replace(/ \([\s\S]*$/, ''))) : rows.join(', ')}` }) }
   say('not_fitted', 'marked as not fitted, so left out of the product', off)
   say('maybe_not_fitted', 'said to be not fitted, yet given with an amount, so counted: check it', maybeOff)

@@ -56,7 +56,8 @@ export default function ProductsPage() {
   }
   // A file of the kind each place takes (a confirmed BOM, operations, work centres, item prices); any file when none is.
   const pick = (key: string, label: string, kind?: string) => {
-    const fit = kind ? files.filter((f) => f.kind === kind) : files
+    // A workbook read as its tabs is no list itself: each tab is.
+    const fit = kind ? files.filter((f) => f.kind === kind) : files.filter((f) => f.kind !== 'workbook')
     return (
       <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
         {label}

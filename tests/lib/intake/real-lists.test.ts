@@ -10,6 +10,8 @@ import { acrossTabs } from '@/lib/intake/across'
 import { partsListModel } from '@/lib/intake/map'
 import { profile, toTable } from '@/lib/intake/table'
 import { proposeKind, proposeRoles } from '@/lib/intake/rules'
+import { fileStage, fileState } from '@/lib/workspace/files'
+import type { Workspace, WsFile } from '@/lib/workspace/types'
 
 const context = (): IntakeContext => {
   const mem = new Map<string, string>()
@@ -214,6 +216,20 @@ describe('several lists', () => {
     acrossTabs([{ name: 'Arm.xlsx › Arm.csv', result: arm }, { name: 'Arm.xlsx › Pump Plate.csv', result: plate }], () => undefined)
     expect(flag(arm, 'on_another_tab')).toBe('made of parts that another tab lists, and counted here as one part: add its parts, or make it a product of its own, on row 2 (Pump Plates, on the tab "Pump Plate")')
     expect(flag(plate, 'on_another_tab')).toBeUndefined()
+  })
+})
+
+describe('a list with no amounts at all', () => {
+  const NONE = table('Part Name,Overall Quantity', 'M3 screw,', 'M3 nut,', 'Heat insert,')
+  it('says that it names parts and gives no amount, and offers no product', async () => {
+    const ctx = context(), first = await intake(NONE, 'a.csv', ctx)
+    answer(ctx, first, { confirm_columns: JSON.stringify({ kind: 'bom', roles: { 'Part Name': 'name', 'Overall Quantity': 'quantity' } }) })
+    const r = await intake(NONE, 'a.csv', { ...ctx, kept: new Set() })
+    expect(r.read.lines).toEqual([])
+    expect(flag(r, 'no_amounts')).toBe('"Overall Quantity" has no amount on any row, so nothing is read from this list: it names 3 parts, with no amount for any of them')
+    const file = { id: 'f1', name: 'a.csv', result: r, usedBy: [], answers: {} } as unknown as WsFile
+    expect(fileState(file)).toBe('nothing read')
+    expect(fileStage({ files: [file], products: [], site: {} } as unknown as Workspace, file)).toEqual({ stage: 'received', said: 'kept; no row on it gives an amount, so no product can be made from it' })
   })
 })
 
