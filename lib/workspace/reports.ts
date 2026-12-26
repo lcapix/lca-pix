@@ -616,7 +616,8 @@ export function recipeHolds(model: ReturnType<typeof latestModel>, res: ProductR
       // Stage 4: a product made at the site carries its share of the site's bills as one input (scope 1 and 2 by units made).
       const kind = i.kind === 'rate' ? 'rates' : i.itemId === SITE_SHARE_ITEM ? 'site' : unitFamily(i.unit) === 'transport' ? 'transport' : isWasteItem(item) ? 'waste' : HOLDS.find((h) => (h.of as readonly string[]).includes(category))?.id ?? 'materials'
       const k = kinds.get(kind) ?? { counted: new Map<string, string>(), uncounted: [] as string[], electricity: new Set<string>() }
-      const name = item?.name ?? i.label
+      // A bought part is called as the product's own list calls it, as in every other place of the reports: the Library may hold its longer description.
+      const name = (item?.category === 'part' && i.label) || (item?.name ?? i.label)
       // Counted parts one by one (two lines of the list that are one part are two inputs, as the inventory lists them), the
       // rest by their item (one name for the electricity of every operation); uncounted ones by their own label, as the
       // interpretation lists them (the bracket's tab is steel, like its counted sheet).

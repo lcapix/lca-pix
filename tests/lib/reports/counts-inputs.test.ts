@@ -40,3 +40,17 @@ it('counts one part on two lines twice, and one electricity on two steps once', 
   // Five lines carry carbon: Bolt, Plate, Rail and the clip twice. Three are named, so two are left.
   expect(boundaryWords('Board', two, evaluate(two, 'board', { asOf: '2026-12-25' }))).toContain('materials and parts (Bolt; Plate; Rail; and 2 more), energy (Electricity).')
 })
+
+it("calls a bought part as the product's own list does, and a material by its Library name", () => {
+  // The open list that showed it: "249 Ohm resistor" in every table, and "RES SMD 249 OHM 1% 1/4W 0805" in this one sentence.
+  const factor = steel.factors
+  const long: Item = { id: 'r1', name: 'RES SMD 249 OHM 1% 1/4W 0805', category: 'part', prices: [], factors: factor.map((f) => ({ ...f, perUnit: 'piece' })) }
+  const one: Model = {
+    items: { r1: long, s: steel, board: { id: 'board', name: 'Board', category: 'made', prices: [], factors: [], recipeId: 'r' } as Item },
+    recipes: { r: { id: 'r', itemId: 'board', version: '1', baseQuantity: '1', unallocated: [], operations: [{ id: 'o', seq: 10, name: 'Assemble', inputs: [
+      { id: 'i1', itemId: 'r1', label: '249 Ohm resistor', kind: 'component' as const, quantity: '2', unit: 'piece', source: src },
+      { id: 'i2', itemId: 's', label: 'Sheet for the lid', kind: 'component' as const, quantity: '1', unit: 'kg', source: src },
+    ] }] } },
+  }
+  expect(boundaryWords('Board', one, evaluate(one, 'board', { asOf: '2026-12-25' }))).toContain('In the recipe, with their carbon: materials and parts (249 Ohm resistor; Steel).')
+})
