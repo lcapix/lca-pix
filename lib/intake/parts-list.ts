@@ -169,7 +169,7 @@ const TO_ORDER = /\b(order(ed|s)?|buy|purchased?|digi-?key|mouser|lcsc|farnell|n
 /** Who makes or sells a part, how it is packed or filed: never what it is called. */
 const WHO = /\b(manufacturers?|mfrs?|mfg|makers?|man|brands?|fabricante|hersteller|fabricant|suppliers?|vendors?|distributors?|sellers?|sources?|fuente|fonte|proveedor|fornecedor|lieferant|fournisseur|footprints?|packages?|case|librar(y|ies)|lib ?(part|ref)|files?|assembly|assy)\b|^(供应商|厂家|品牌|厂商|封装)/
 /** What else a list says of a part: its sort, its state, what is still to settle. */
-const ASIDE = /\b(categor(y|ies)|types?|status|lifecycle|life cycle|rohs|stock|availability|notes?|remarks?|gaps?|pending|pendencia|specs?|specifications?|especificacao|especificacion|search|termo|links?|urls?|web ?sites?|data ?sheets?|thumbnail|checked|dates?|make\/buy|observacoes|observaciones|bemerkung(en)?|remarques?)\b|^(备注|注释|说明|购买链接)|链接/
+const ASIDE = /\b(categor(y|ies)|types?|methods?|process(es)?|status|lifecycle|life cycle|rohs|stock|availability|notes?|remarks?|gaps?|pending|pendencia|specs?|specifications?|especificacao|especificacion|search|termo|links?|urls?|web ?sites?|data ?sheets?|thumbnail|checked|dates?|make\/buy|observacoes|observaciones|bemerkung(en)?|remarques?)\b|^(备注|注释|说明|购买链接)|链接/
 export const notItsName = (h: string): boolean => { const l = low(h); return WHO.test(l) || (!/\bnames?\b|\bdesc/.test(l) && ASIDE.test(l)) }
 /** Headings that name the part, the surest first; "Value" and "Comment", a board's own, last. */
 const NAMES = [
@@ -260,7 +260,9 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
     (t.rows.filter((r) => MARKS.test(r.cells[p.header])).length / p.filled >= 0.8 || marksShare(t, p.header) >= 0.6 || (board && /^parts$/.test(low(p.header))))), 'reference_designators', 'its values are marks on a board (R1, C3)')
   if (!NAMING.slice(0, 1).concat('manufacturer_part_number', 'supplier_part_number').some(has)) {
     // A maker's code has no spaces and has digits in it; one part can sit on two boards of a list, so some repeat.
-    const coded = (p: ColumnProfile) => t.rows.filter((r) => /^\S*\d\S*$/.test(r.cells[p.header]) && r.cells[p.header].length >= 4).length / p.filled >= 0.7 && p.distinct / p.filled >= 0.5
+    // A shorter one ("A-1") is a code too where a description beside it says in words what the part is.
+    const beside = profiles.some((p) => out[p.header]?.value === 'description' && /\bdesc/.test(low(p.header)) && t.rows.filter((r) => /\p{L}{3}/u.test(told(r.cells[p.header]))).length >= 0.8 * t.rows.length)
+    const coded = (p: ColumnProfile) => p.distinct / p.filled >= 0.5 && t.rows.filter((r) => /^\S*\d\S*$/.test(r.cells[p.header]) && (r.cells[p.header].length >= 4 || (beside && /^\p{L}{1,2}[-_.]?\d+$/u.test(r.cells[p.header])))).length / p.filled >= 0.7
     take(free().find((p) => /^(mpn|p\/?n|parts?|part ?(no|num|number|code|id|#)\.?|sku|components?|items?|item (code|id)|(component|part|item) (no|num|number|code|id|ref|reference|#)\.?|materials?|material (no|number|code)|model( no| number)?|article( no| number)?|cat(alog(ue)?)? ?(no|num|number|#)\.?|stock (no|number|code)|order code|product code|code)$/.test(low(p.header)) && coded(p) && !numbersItsLines(t, p.header)), 'part_number', 'its values look like part numbers')
   }
   // The column of names is often the one with no heading: words on nearly every row that gives an amount, left of the
@@ -276,8 +278,14 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
     // Remarks in whole sentences under "Comment" ("Needs to be selected for the room") say something about a part, not which it is.
     const prose = (p: ColumnProfile) => t.rows.filter((r) => (r.cells[p.header] ?? '').split(/\s+/).filter((w) => /\p{L}{2}/u.test(w)).length >= 4 && told(r.cells[p.header])).length / p.filled >= 0.3
     const spoken = (p: ColumnProfile) => t.rows.filter((r) => /\p{L}{3}/u.test(r.cells[p.header])).length / p.filled >= 0.6
-    const named = (has('reference_designators') ? undefined : free().find((p) => REFERENCE.test(low(p.header)) && words(p) && spoken(p))) ?? NAMES.map((re, i) => free().find((p) => re.test(low(p.header)) && !notItsName(p.header) && words(p) && !(i === NAMES.length - 1 && /^comment$/.test(low(p.header)) && prose(p)))).find(Boolean) ??
+    let named = (has('reference_designators') ? undefined : free().find((p) => REFERENCE.test(low(p.header)) && words(p) && spoken(p))) ?? NAMES.map((re, i) => free().find((p) => re.test(low(p.header)) && !notItsName(p.header) && words(p) && !(i === NAMES.length - 1 && /^comment$/.test(low(p.header)) && prose(p)))).find(Boolean) ??
       (NAMING.some(has) ? undefined : free().filter((p) => words(p) && p.numeric === 0).length === 1 ? free().find((p) => words(p) && p.numeric === 0) : undefined)
+    // "Material" beside a description says what the part is made of ("Rail, left" of "6061"), and is its name only on a list of
+    // materials: no number says which part it is, and the materials tell nearly every row from the others.
+    // Words under "Part" ("Halo", "Tray left") are its name too, though they were taken for its number.
+    const inWords = (p: ColumnProfile) => t.rows.filter((r) => { const v = told(r.cells[p.header]); return /\p{L}{3}/u.test(v) && (/\s/.test(v) || !/\d/.test(v)) }).length / p.filled >= 0.6
+    const about = profiles.find((p) => !isOfThePart(p.header) && ((out[p.header]?.value === 'description' && spoken(p)) || (out[p.header]?.value === 'part_number' && inWords(p))))
+    if (named && about && isOfThePart(named.header) && (has('part_number') || named.filled < 0.9 * t.rows.length || named.distinct < 0.9 * named.filled)) named = undefined
     // Two columns of words, and the longer was taken for a description though its heading says it names the part ("Component"
     // beside "Material"): it is the name, and what the part is made of is said beside it, never what it is called.
     const longer = Object.keys(out).find((h) => out[h].value === 'description')

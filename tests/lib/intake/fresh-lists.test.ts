@@ -114,3 +114,23 @@ describe('rows that are no part of the product', () => {
     expect(lines(r)).toEqual([['Fan', 2, 'piece'], ['Bearing', 4, 'piece'], ['Hub top', 1, 'piece'], ['Hub base', 1, 'piece']])
   })
 })
+
+describe('a drawing program\'s list, and one with how each part is made', () => {
+  const named = async (...rows: string[]) => lines((await read(table(...rows))).r).map(([name]) => name)
+
+  it('a part is called by its description, never by the material beside it', async () => {
+    const rows = ['A-1,"Rail, left",2,6061', 'A-2,"Screw, M4",8,Steel', 'B-1,Visor,1,PC', 'B-2,Pad,2,Foam', 'C-1,Strap,1,Nylon']
+    for (const head of ['PART NUMBER,DESCRIPTION,QTY.,MATERIAL', 'Item,Description,Qty,Material']) expect(await named(head, ...rows)).toEqual(['Rail, left', 'Screw, M4', 'Visor', 'Pad', 'Strap'])
+  })
+  it('a short code beside a description is the part number', async () => {
+    const { r } = await read(table('Item,Description,Qty', 'A-1,"Rail, left",2', 'A-2,"Screw, M4",8', 'B-1,Visor,1'))
+    expect(r.read.lines.map((l) => l.fields.part_number)).toEqual(['A-1', 'A-2', 'B-1'])
+  })
+  it('words under "Part" name it, not what it is made of or how', async () => {
+    const rows = ['Halo,PLA,1,3D print', 'Tray left,PLA,1,3D print', 'Reflector,Acrylic,2,CNC', 'Ribbon cable,,1,Buy']
+    for (const head of ['Part,Material,Qty,Method', 'Part,Material,Qty,Process']) expect(await named(head, ...rows)).toEqual(['Halo', 'Tray left', 'Reflector', 'Ribbon cable'])
+  })
+  it('a list of materials is still called by them', async () => {
+    expect(await named('Material,Description,Qty', 'Birch ply,"sides, 18 mm",2', 'Pine board,shelf,3', 'Felt,under the feet,4', 'Brass rod,handle,1')).toEqual(['Birch ply', 'Pine board', 'Felt', 'Brass rod'])
+  })
+})
