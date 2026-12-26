@@ -12,6 +12,8 @@ export interface Row {
   cells: Record<string, string>
   /** The section title the row sits under ("MAIN BOARD"), when the sheet has title rows. */
   section?: string
+  /** A name alone with a blank row above it and a line right below, as a group's title stands. */
+  apart?: boolean
 }
 
 export interface Table {
@@ -26,6 +28,10 @@ export interface Table {
   titles?: Array<{ row: number; text: string; rows: number }>
   /** Rows with one cell of words in the column of names, where titles have a column of their own: a parts list keeps them. */
   lone?: Row[]
+  /** Rows of one cell that could be a title but have no line under them: a part with nothing beside it, or words. A person says which. */
+  bare?: Row[]
+  /** The heading for how many that comes a second time beside the first, with names of its own: two lists side by side. */
+  beside?: string
   /** Rows with one cell filled, beside the names and not in their column: more words for the row above. */
   loose?: number[]
   /** The column that holds only titles ("Section"), filled on the first row of each group or on a row of its own. */
@@ -183,12 +189,23 @@ export function workbookTabs(buf: Buffer, name: string): Array<{ sheet: string; 
  * (not numbers) and that is followed by a row of data. A row like
  * "Desk Combination, , Manufacture this product, 1.0" is data, not a header.
  */
-const HEADINGS = /^(ref(erence)?s?|ref\.? ?des|designators?|values?|desc(ription)?|parts?|components?|items?|names?|labels?|materials?|manufacturer|mfr|mpn|suppliers?|vendors?|sources?|footprint|package|units?|(unit |total |line )?(price|cost)|notes?|comments?|remarks?|part[- ]?(no|nr|num(ber|mer)?)|partnum+er|teil\w*|artikel\w*|bezeichnung|benennung|na[a]?m|nombre|nome|nom|descripci[oó]n|descri[cç][aã]o|omschrijving|materia+l|pieza|pe[cç]a|pi[eè]ce|composant|componente|hersteller|lieferant)\b/i
-const COUNTS = /\b(qty|quantity|quantities|quantidade|cantidad|anzahl|menge|aantal|antal|quantit[eéà])\b/i
+const HEADINGS = /^(ref(erence)?s?|ref\.? ?des|designators?|values?|desc(ription)?|parts?|components?|items?|names?|labels?|materials?|manufacturer|mfr|mpn|suppliers?|vendors?|sources?|footprint|package|units?|(unit |total |line )?(price|cost)|notes?|comments?|remarks?|part[- ]?(no|nr|num(ber|mer)?)|partnum+er|teil\w*|artikel\w*|bezeichnung|benennung|na[a]?m|nombre|nome|nom|descripci[oó]n|descri[cç][aã]o|omschrijving|materia+l|piezas?|pe[cç]as?|pi[eè]ces?|composants?|componentes?|hersteller|lieferant|local|location)\b|^(型号|名称|品名|物料|元件|零件|规格|单价|备注|类目)/i
+const COUNTS = /\b(qty|quantity|quantities|quantidade|cantidad|anzahl|menge|aantal|antal|quantit[eéà])(?![\p{L}])|^(数量|個数|用量)/iu
 /** A row of a parts list's own headings: how many, beside two more. Two of them may share a word ("Price", "Price"). */
 const listHeadings = (r: string[]) => {
   const filled = r.filter((c) => c)
   return filled.length >= 3 && filled.every((c) => c.length <= 60 && toNumber(c) === null) && filled.some((c) => COUNTS.test(c)) && filled.filter((c) => HEADINGS.test(c)).length >= 2
+}
+
+/** Whether the rows under a heading for how many hold numbers there, most of them: then the row is a list's headings indeed. */
+function countsBelow(rows: string[][], i: number): boolean {
+  const c = rows[i].findIndex((x) => COUNTS.test(x)), next = rows.slice(i + 1, i + 13).filter((r) => r.filter((x) => x).length > 1)
+  return c >= 0 && next.length >= 2 && next.filter((r) => /^[x~<]? ?\d/i.test(r[c] ?? '')).length >= next.length / 2
+}
+/** Headings with one word this reader knows beside how many, where numbers stand below: a list in another tongue, or a short one. */
+const oneHeading = (rows: string[][], i: number) => {
+  const filled = rows[i].filter((c) => c)
+  return filled.length >= 2 && filled.every((c) => c.length <= 60 && toNumber(c) === null) && filled.some((c) => HEADINGS.test(c) && !COUNTS.test(c)) && countsBelow(rows, i)
 }
 
 export function findHeader(rows: string[][]): number {
@@ -196,7 +213,9 @@ export function findHeader(rows: string[][]): number {
   const first = firstHeader(rows, from, top)
   // A row of group words ("Shop A", "Shop B") can stand above the headings themselves: the row that says how many is theirs.
   if (first !== null && (listHeadings(rows[first]) || rows[first].some((c) => COUNTS.test(c)))) return first
-  for (let i = (first ?? from - 1) + 1; i < top; i++) if (listHeadings(rows[i])) return i
+  for (let i = (first ?? from - 1) + 1; i < top; i++) if (listHeadings(rows[i]) || oneHeading(rows, i)) return i
+  // A page of words can stand above the list (what it is for, how to buy): its headings are looked for further down.
+  for (let i = top; i < Math.min(rows.length - 1, from + 40); i++) if (listHeadings(rows[i]) && countsBelow(rows, i)) return i
   return first ?? from
 }
 function firstHeader(rows: string[][], from: number, top: number): number | null {
@@ -213,6 +232,8 @@ function firstHeader(rows: string[][], from: number, top: number): number | null
   return null
 }
 
+/** What the first list on a sheet is called when it has no title and the ones below it have. */
+export const FIRST_LIST = 'the first list'
 /** A row holding one cell of words and nothing else: a section title ("MAIN BOARD", "CONNECTOR BOARD"). */
 const titleOf = (r: string[] | undefined) => {
   const filled = (r ?? []).filter((c) => c)
@@ -233,6 +254,11 @@ export function toTable(buf: Buffer, name: string): Table {
     times.set(c, (times.get(c) ?? 0) + 1)
     return times.get(c) === 1 ? c : `${c} (${times.get(c)})`
   })
+  // Two lists side by side: the heading for how many twice in the same words, each over numbers, with a heading for names between.
+  const counts = (rows[h] ?? []).flatMap((c, i) => (COUNTS.test(c) ? [i] : [])), at2 = counts.length === 2 && rows[h][counts[0]].toLowerCase() === rows[h][counts[1]].toLowerCase() &&
+    rows[h].slice(counts[0] + 1, counts[1]).some((c) => HEADINGS.test(c)) && counts.every((c) => rows.slice(h + 1).filter((r) => toNumber(r[c] ?? '') !== null).length >= 3) ? headers[counts[1]] : undefined
+  /** Where each column's cells go once headings further down stand in other columns than the first ones did. */
+  let place: Array<string | undefined> | null = null
   const headerKey = (rows[h] ?? []).filter((c) => c).map((c) => c.toLowerCase())
   const isHeaderAgain = (r: string[]) => {
     const filled = r.filter((c) => c).map((c) => c.toLowerCase())
@@ -240,16 +266,45 @@ export function toTable(buf: Buffer, name: string): Table {
     return filled.length >= 2 && (filled.every((c) => headerKey.includes(c)) || r.filter((c, i) => c && c.toLowerCase() === (rows[h]?.[i] ?? '').toLowerCase()).length >= 3)
   }
   let section = h > 0 ? titleOf(rows[h - 1]) ?? undefined : undefined
-  const { kindOf, under, own } = titleRules(rows.slice(h + 1).filter((r) => r.some((c) => c) && !isHeaderAgain(r)), headers.length, !!section)
-  const body: Row[] = [], lone: Row[] = [], loose: number[] = [], titles: NonNullable<Table['titles']> = []
+  /** Headings again, with how many in another column: the lines below are read by these, and their cells kept under the first ones. */
+  const moves = (i: number): boolean => {
+    const r = rows[i], n = r.findIndex((c) => COUNTS.test(c)), first = (rows[h] ?? []).findIndex((c) => COUNTS.test(c))
+    return !at2 && headers.length > 2 && n >= 0 && first >= 0 && n !== first && (listHeadings(r) || oneHeading(rows, i)) && countsBelow(rows, i)
+  }
+  const placed = (r: string[]): Array<string | undefined> => {
+    const taken = new Set<string>(), base = rows[h] ?? [], own = (c: string) => HEADINGS.test(c) && !COUNTS.test(c), firstName = headers[base.findIndex(own)], name = r.findIndex(own)
+    const same = r.map((c) => (!c ? undefined : COUNTS.test(c) ? headers[base.findIndex((x) => COUNTS.test(x))] : headers[base.findIndex((x) => x.toLowerCase() === c.toLowerCase())]))
+    if (name >= 0 && firstName && !same.includes(firstName)) same[name] = firstName
+    return r.map((c, j) => {
+      const to = same[j]
+      if (to && !taken.has(to)) { taken.add(to); return to }
+      if (!c) return undefined
+      let hd = c
+      for (let k = 2; headers.includes(hd); k++) hd = `${c} (${k})`
+      headers.push(hd)
+      return hd
+    })
+  }
+  const width = headers.length
+  const { kindOf, under, own, begins } = titleRules(rows.slice(h + 1).filter((r, i) => r.some((c) => c) && !isHeaderAgain(r) && !moves(h + 1 + i)), headers.length, !!section)
+  const body: Row[] = [], lone: Row[] = [], loose: number[] = [], heads = new Set<number>(), titles: NonNullable<Table['titles']> = []
   const lists: NonNullable<Table['lists']> = section ? [{ title: section, row: h + 1 }] : []
   if (section) titles.push({ row: h, text: section, rows: 0 })
   rows.slice(h + 1).forEach((r, i) => {
     if (!r.some((c) => c)) return
-    const row = h + 2 + i, as = headers.length > 2 ? kindOf(r) : null
+    // A list of two columns that opens with a name alone names its groups so ("Y Axis", then its parts).
+    const row = h + 2 + i, as = width > 2 || begins ? kindOf(r) : null
     if (as === 'title') { section = titleOf(r)!; titles.push({ row, text: section, rows: 0 }); return }
     if (as === 'loose') { loose.push(row); return }
-    if (isHeaderAgain(r)) {
+    if (moves(h + 1 + i) || isHeaderAgain(r)) {
+      heads.add(row)
+      place = moves(h + 1 + i) ? placed(r) : null
+      // The title of a list can share its row with a number ("3D printed parts | 30"): right above headings it is no line.
+      const above = body[body.length - 1], said = above && above.row === row - 1 ? headers.filter((x) => above.cells[x]) : []
+      if (said.length && said.length <= 2 && toNumber(above.cells[said[0]]) === null && !said.some((x) => COUNTS.test(x))) {
+        body.pop(); if (titles.length) titles[titles.length - 1].rows--
+        section = above.cells[said[0]]; titles.push({ row: above.row, text: section, rows: 0 })
+      }
       // Its own headings again, right under a title of its own: another list on the same sheet, not a page's repeated head.
       const last = titles[titles.length - 1]
       if (last && last.rows === 0 && last.text === section && section) lists.push({ title: lists.some((x) => x.title === section) ? `${section} (row ${last.row})` : section, row })
@@ -257,16 +312,32 @@ export function toTable(buf: Buffer, name: string): Table {
     }
     const named = under(r)
     if (named) { section = named; titles.push({ row, text: named, rows: 0 }) }
-    const one: Row = { row, cells: Object.fromEntries(headers.map((hd, j) => [hd, r[j] ?? ''])), ...(section ? { section } : {}) }
-    if (as === 'part') { lone.push(one); return }
+    const here = place, one: Row = { row, cells: Object.fromEntries(here ? [...headers.map((hd) => [hd, '']), ...r.flatMap((c, j) => (here[j] && c ? [[here[j]!, c]] : []))] : headers.map((hd, j) => [hd, j < width ? r[j] ?? '' : ''])), ...(section ? { section } : {}) }
+    if (as === 'part') {
+      if (!(rows[h + i] ?? []).some((c) => c) && (rows[h + 2 + i] ?? []).filter((c) => c).length > 1) one.apart = true
+      lone.push(one)
+      return
+    }
     body.push(one)
-    if (titles.length) titles[titles.length - 1].rows++
+    // A total under a name with no lines of its own is no line of it.
+    if (titles.length && !r.some((c) => /^\W*(sub-? ?|grand )?totals?\W*$/i.test(c))) titles[titles.length - 1].rows++
   })
+  // Headings added further down are on every line, blank where they are not its own.
+  if (headers.length > width) for (const r of [...body, ...lone]) for (const x of headers) r.cells[x] ??= ''
+  // A title that titles nothing: not one over headings, over another title that has lines, or a total's word.
+  const bare: Row[] = titles.flatMap((x, i) => {
+    const next = titles[i + 1]
+    if (x.rows > 0 || x.row <= h || heads.has(x.row + 1) || /^\W*(sub-?|grand )?totals?\b/i.test(x.text) || /:$/.test(x.text) || x.text.length > 80 || (next && next.rows > 0 && rows.slice(x.row, next.row - 1).every((r) => !r.some((c) => c)))) return []
+    const c = (rows[x.row - 1] ?? []).findIndex((v) => v)
+    return [{ row: x.row, cells: Object.fromEntries(headers.map((hd, j) => [hd, j === c ? x.text : ''])) }]
+  })
+  // Another list further down, under its own title and headings, and the first with no title of its own: it is one of them.
+  if (lists.length && lists[0].row !== h + 1) lists.unshift({ title: FIRST_LIST, row: h + 1 })
   // The only title, and over the headings: the list's own name, not a group some of its lines are in.
   if (titles.length === 1 && titles[0].row <= h) { for (const r of [...body, ...lone]) delete r.section; titles.length = 0 }
   const preamble = rows.slice(0, h).map((r) => r.filter((c) => c).join(' ').trim()).filter(Boolean)
   return {
-    sheet, headerRow: h + 1, headers, rows: body, ...(preamble.length ? { preamble } : {}), ...(titles.length ? { titles } : {}), ...(lone.length ? { lone } : {}),
+    sheet, headerRow: h + 1, headers, rows: body, ...(preamble.length ? { preamble } : {}), ...(titles.length ? { titles } : {}), ...(lone.length ? { lone } : {}), ...(bare.length ? { bare } : {}), ...(at2 ? { beside: at2 } : {}),
     ...(loose.length ? { loose } : {}), ...(own !== undefined && titles.length ? { titleColumn: headers[own] } : {}), ...(lists.length > 1 && lists[0].row === h + 1 ? { lists } : {}),
   }
 }
@@ -295,6 +366,8 @@ function titleRules(rows: string[][], width: number, titled: boolean) {
   const begins = titled || (rows.length > 0 && alone(rows[0]) >= 0)
   return {
     own,
+    /** The list opens with a name alone, under no title above its headings. */
+    begins: !titled && begins && full.length >= 3,
     kindOf(r: string[]): 'title' | 'part' | 'loose' | null {
       const c = alone(r)
       if (c < 0) return null

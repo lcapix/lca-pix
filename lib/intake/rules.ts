@@ -318,6 +318,7 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
   // T3: last, so nothing the rules above know changes: how many of each part, with or without a price or part numbers.
   const ordinary = ordinaryPartsList(t, profiles, fillPartsList(t, profiles, roles))
   if (ordinary) return { value: 'bom', reason: ordinary, sure: false }
+  if (t.beside) return { value: 'unknown', reason: `two lists stand side by side on this sheet ("${t.beside}" is the amount of the second). Put one under the other, or each on its own sheet, and drop the file again`, sure: false }
   return { value: 'unknown', reason: 'no rule recognised this table', sure: false }
 }
 

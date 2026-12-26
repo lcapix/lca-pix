@@ -6,10 +6,10 @@
  */
 import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
-import { toNumber, type Table } from './table'
+import { toNumber, type Row, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { A_CHOICE, A_DOCUMENT, amountIn, codeOf, isLeftOff, isOfThePart, levelsSaid, marksShare, nameLeads, noneHere, notFitted, numbersItsLines, ON_THE_BOARD, OPTIONAL, otherAmounts, outline, partName, placesIn, plainly, sameName, saysPieces, told, TWO_IN_ONE, wholeProduct } from './parts-list'
-import { isCharge, NOT_A_PART, oddQuestion, type OddRow } from './odd'
+import { A_CHOICE, A_DOCUMENT, amountIn, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isOfThePart, LEAVE_OUT, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, ON_THE_BOARD, OPTIONAL, OR_SIMILAR, otherAmounts, outline, partName, placesIn, plainly, sameName, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { groupOut, isCharge, isTool, isWork, NOT_A_PART, oddQuestion, type OddRow } from './odd'
 import type { LedgerCheck } from './ledger'
 
 export interface Line {
@@ -117,14 +117,19 @@ export const ALL_LISTS = 'all of them'
 const listAt = (t: Table, row: number): string => ([...t.lists!].reverse().find((x) => x.row <= row) ?? t.lists![0]).title
 /** The table with one of its lists alone in it, by the title a person gave; null when no list has that title. */
 export function oneList(t: Table, said: string): Table | null {
-  const one = t.lists?.find((x) => x.title.toLowerCase() === said.trim().toLowerCase())
-  if (!one) return null
-  const heads = t.lists!.map((x) => x.title), here = (row: number) => listAt(t, row) === one.title
+  const of = (s: string) => t.lists?.find((x) => x.title.toLowerCase() === s.trim().toLowerCase())?.title
+  // One title, or several with " + " between them: those lists go into the one product.
+  const asked = of(said) ? [of(said)] : said.split(' + ').map(of)
+  if (asked.some((x) => !x)) return null
+  const heads = t.lists!.map((x) => x.title), here = (row: number) => asked.includes(listAt(t, row))
   return {
     ...t, lists: undefined, rows: t.rows.filter((r) => here(r.row)), lone: t.lone?.filter((r) => here(r.row)), loose: t.loose?.filter(here),
-    titles: t.titles?.filter((x) => x.text === one.title || (here(x.row) && !heads.includes(x.text))),
+    titles: t.titles?.filter((x) => asked.includes(x.text) || (here(x.row) && !heads.includes(x.text))),
   }
 }
+
+/** A unit in the letters the calculation knows: "gr" is grams, "metros" metres. */
+const plainUnit = (u: string) => (/^(grs?|gramos?)\.?$/i.test(u) ? 'g' : /^(metros?|mtrs?)\.?$/i.test(u) ? 'm' : /^kilos?$/i.test(u) ? 'kg' : u)
 
 /** The question about a row that does not say what its part is, and the answer that leaves the row out. */
 export const PART_NAME = 'part_name:'
@@ -170,7 +175,13 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   // What the part is made of ("Material") is kept beside its name and never stands for it, even on a row that gives no name.
   const madeOf = !order && column(roles, 'name') && isOfThePart(column(roles, 'description') ?? '')
   const naming = madeOf ? roleCols('name') : lead ? roleCols('name', 'description') : roleCols('description', 'name'), codes = roleCols('part_number', 'reference_designators', 'manufacturer_part_number', 'supplier_part_number')
-  const called = (cells: Record<string, string>) => [...naming, ...codes].map((c) => told(cells[c])).find(Boolean) ?? ''
+  const called = (cells: Record<string, string>) => [...naming, ...codes, ...spare].map((c) => told(cells[c])).find(Boolean) ?? ''
+  // Words left of the amounts under a heading this reader does not know: what a row is called when its own name is blank.
+  const spare = order || !q ? [] : t.headers.slice(0, t.headers.indexOf(q)).filter((h) => !roles[h] && !notItsName(h) && h !== t.titleColumn && t.rows.filter((r) => /\p{L}{2}/u.test(r.cells[h] ?? '')).length >= 3)
+  const byOther: string[] = []
+  // What sort of thing a row is, by a column for it ("Type", "Category", "Module") or by its own cell for a group.
+  const sorts = order ? [] : t.headers.filter((h) => h !== q && (roles[h]?.value === 'group' || /^(type|category|class|module|section|group|kind|sort|tipo|categoria|modulo|grupo|typ|art|kategorie|gruppe|类目|类别)$/i.test(h.trim())))
+  const remarks = order ? [] : t.headers.filter((h) => /comment|note|remark|observa|bemerk|remarque|备注|说明/i.test(h) || roles[h]?.value === 'description')
   const others = order || !q ? [] : otherAmounts(t, Object.keys(roles).filter((h) => roles[h].value), q)
   // A column with no amount anywhere in it is the wrong column, and nothing is read from it.
   const countable = t.rows.some((r) => (q ? amountIn(r.cells[q]) !== null : d ? designators(r.cells[d]).length > 0 : false))
@@ -197,8 +208,10 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   /** Marks on most rows ("R1, R2"), and a word where a part is on no drawing ("Nut"): there the word is what it is called. */
   const wordy = !order && marked && /^(parts?|components?|items?)$/i.test(marked.trim()) && marksShare(t, marked) >= 0.6 ? (cells: Record<string, string>) => { const v = told(cells[marked]); return /\p{L}\p{Ll}{2}/u.test(v) && !/\d/.test(v) ? v : '' } : () => ''
   // A name with nothing beside it, where the titles have a column of their own, is a part whose amount was left out.
-  const alone = new Set((order ? [] : t.lone ?? []).map((r) => r.row))
-  for (const r of alone.size ? [...t.rows, ...t.lone!].sort((a, b) => a.row - b.row) : t.rows) {
+  const alone = new Set((order ? [] : t.lone ?? []).map((r) => r.row)), bare = new Set((order ? [] : t.bare ?? []).map((r) => r.row))
+  // Wherever its one cell stands, it is what the row is called.
+  const asNamed = (r: Row): Row => ({ ...r, cells: { ...Object.fromEntries(t.headers.map((h) => [h, ''])), [naming[0] ?? codes[0] ?? first]: t.headers.map((h) => r.cells[h]).find(Boolean) ?? '' } })
+  for (const r of alone.size + bare.size ? [...t.rows, ...(t.lone ?? []), ...(t.bare ?? []).map(asNamed)].sort((a, b) => a.row - b.row) : t.rows) {
     if (r.section !== lastSection) { lastSection = r.section; current = r.section }
     if (r.row === whole) continue
     if (!order) {
@@ -231,6 +244,14 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       }
     }
     const isPart = !order && decided.get(r.row) === true
+    // A name alone, as a title would stand, with no line under it: a code or a size ("608ZZ", "M3") is likely a part.
+    if (bare.has(r.row) && !isPart) {
+      const name = called(r.cells)
+      if (!name || !countable) continue
+      ask(r, /\d/.test(name), 'a name with nothing beside it, and no line under it as a title has')
+      if (!/\d/.test(name)) continue
+      unknown.push(`row ${r.row}`)
+    }
     const counted = d ? designators(r.cells[d]).length : 0
     // "2x", "4 pcs" and "1.5 m" are amounts with their word beside them (an order is read as it was).
     const amountSaid = q && !order ? amountIn(r.cells[q]) : null
@@ -256,18 +277,22 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       if (/^(none|nil)\.?$/i.test(cell)) { zero.push(at); continue }
       // Its own number and its own name, as every part here has: a part whose amount was left out, however little else it says.
       const itself = !!part && codeOf(r.cells[part]) !== '' && naming.some((h) => told(r.cells[h]))
-      if (!words && !isPart && !itself && !alone.has(r.row) && aNote(r.cells)) {
+      // A whole sentence with a row to itself ("Screw amounts are for one build, with a few to spare") is a remark on the list.
+      const sentence = alone.has(r.row) && name.split(/\s+/).length >= 9
+      if (!words && !isPart && !itself && !bare.has(r.row) && (sentence || (!alone.has(r.row) && aNote(r.cells)))) {
         if (isCharge(name)) nameOnly.push(`${at} (${name})`)
-        else { beside.push(`${at} (${name.length > 60 ? `${name.slice(0, 57)}...` : name})`); ask(r, false, 'it gives no amount, and lacks most of what the other rows fill in') }
+        else { beside.push(`${at} (${name.length > 60 ? `${name.slice(0, 57)}...` : name})`); ask(r, false, sentence ? 'a sentence with nothing beside it' : 'it gives no amount, and lacks most of what the other rows fill in') }
         continue
       }
       if (!words && !isPart && others.some((h) => (amountIn(r.cells[h])?.n ?? 0) > 0)) { elsewhere.push(`${at} (${name})`); continue }
-      if (!words && !isPart && (NO_PART.test(name) || isCharge(name) || !alone.has(r.row) && !codes.some((c) => told(r.cells[c])) && !t.headers.some((h) => !naming.includes(h) && h !== q && told(r.cells[h]) && toNumber(r.cells[h]) === null))) {
+      if (!words && !isPart && !bare.has(r.row) && (NO_PART.test(name) || isCharge(name) || !alone.has(r.row) && !codes.some((c) => told(r.cells[c])) && !t.headers.some((h) => !naming.includes(h) && h !== q && told(r.cells[h]) && toNumber(r.cells[h]) === null))) {
         nameOnly.push(`${at} (${name})`)
         if (!NO_PART.test(name) && !isCharge(name)) ask(r, false, 'it has a name and nothing else')
         continue
       }
-      unknown.push(`${at}${words ? ` ("${cell}")` : ''}`)
+      // A name alone among the names, where titles have a column of their own.
+      if (alone.has(r.row) && !isPart && !words) ask(r, !(r as { apart?: boolean }).apart, 'a name with nothing beside it')
+      if (!bare.has(r.row) || isPart) unknown.push(`${at}${words ? ` ("${cell}")` : ''}`)
     }
     if (!order && qty !== null && qty < 0) { below.push(`row ${r.row}`); continue }
     // The list's own total row ("Total", 167) is not a part.
@@ -277,8 +302,10 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     // length: kept with its unit, never counted as parts (the contact printer, held-out batch 5).
     const nameCol = column(roles, 'name') ?? column(roles, 'description')
     // Its own Unit column comes first: 0.8 m of cable is a length, never 0.8 pieces.
-    const said = (unitCol ? (r.cells[unitCol] ?? '').trim() : '') || (amountSaid?.unit ?? '')
-    const lengthUnit = nameCol && !said ? /(?:^|\s)[A-Za-z][\w-]*\s+(mm|cm|metres|meters|ft|inch|inches)\s*$/i.exec(r.cells[nameCol] ?? '')?.[1] : undefined
+    // Words under "Unit" that are no unit ("unknown", "Motor and driver pair") leave the amount a count.
+    const unitCell = unitCol ? told(r.cells[unitCol]) : '', inWords = !saysUnit(unitCell) && !/\d/.test(unitCell) && (unitCell.match(/\p{L}{2,}/gu) ?? []).length >= 2
+    const said = plainUnit((inWords ? '' : unitCell) || (amountSaid?.unit ?? ''))
+    const lengthUnit = nameCol && !said ? /(?:^|\s)[A-Za-z][\w-]*,?\s+([mM][mM]|[cC][mM]|m|metres|meters|ft|inch|inches)\s*$/.exec(r.cells[nameCol] ?? '')?.[1] : undefined
     const mult = m ? toNumber(r.cells[m]) ?? 1 : 1
     let price = p ? toNumber(r.cells[p]) : null
     const ref = `${file} row ${r.row}`
@@ -308,10 +335,20 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       const at = `row ${r.row}`, text = naming.map((h) => r.cells[h] ?? '')
       if (cell && qty !== null && plainly(cell).changed) readAs.push(`${at} ("${cell}" as ${qty})`)
       const charge = [...naming, ...codes].find((h) => isCharge(told(r.cells[h])))
+      const sort = [r.section, ...sorts.map((h) => r.cells[h])].find((x) => groupOut(x)), remark = [...naming, ...remarks].flatMap((h) => (r.cells[h] ?? '').split(/[.\n](?=\s|$)/)).map((x) => x.trim())
+      const leave = remark.find((x) => LEAVE_OUT.test(x)), some = remark.find((x) => SOME_BUILDS.test(x))
       if (isPart) { /* settled by the person: neither flagged nor asked about in another way */ }
+      else if (qty === 0) { /* none of it goes in, and that is said on the reading */ }
       else if (charge) ask(r, false, 'a charge by its name, and not a part')
+      else if (naming.some((h) => isWork(told(r.cells[h])))) ask(r, false, 'work done on a part by its name, and not a part of its own')
+      else if (HOURS.test(said)) ask(r, false, `its amount is in ${said.toLowerCase()}, as work or hire is`)
+      else if (naming.some((h) => isTool(r.cells[h]))) ask(r, false, 'a tool by its name, used to make the product and not in it')
+      else if (sort) ask(r, false, `the list files it under "${sort}"`)
+      else if (leave) ask(r, false, `a remark beside it says "${leave.length > 80 ? `${leave.slice(0, 77)}...` : leave}"`)
+      else if (some) ask(r, !/\boption only\b/i.test(some), `it is for some builds only: "${some.length > 80 ? `${some.slice(0, 77)}...` : some}"`)
+      else if (naming.some((h) => IN_ITS_PLACE.test(told(r.cells[h])))) ask(r, false, 'it says it goes in the place of another line')
       else if (!codes.some((c) => c !== marked && told(r.cells[c])) && t.headers.some((h) => ON_THE_BOARD.test(r.cells[h] ?? ''))) { shapes.push(at); ask(r, false, 'a shape on the board itself by its name, with no part number') }
-      else if (text.some((x) => OPTIONAL.test(x)) || t.headers.some((h) => (naming.includes(h) || /comment|note|remark/i.test(h)) && A_CHOICE.test(r.cells[h] ?? ''))) {
+      else if (text.some((x) => OPTIONAL.test(x)) || t.headers.some((h) => (naming.includes(h) || /comment|note|remark/i.test(h)) && A_CHOICE.test(r.cells[h] ?? '') && !OR_SIMILAR.test(r.cells[h] ?? ''))) {
         choices.push(`${at} (${called(r.cells).split('\n')[0]})`)
         const optional = text.some((x) => OPTIONAL.test(x)), other = t.headers.some((h) => /\balternatives?\b/i.test(r.cells[h] ?? '')), option = t.headers.some((h) => /^(option|variant) [a-z0-9]\b/i.test(r.cells[h] ?? ''))
         // Of "Option A" and "Option B" one goes in: the first is taken, the person says if it is another.
@@ -330,6 +367,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
         const c = column(roles, role)
         if (c && told(r.cells[c])) line.fields[role] = r.cells[c]
       }
+      const word2 = partName(line.fields) ? '' : spare.map((h) => told(r.cells[h])).find(Boolean) ?? ''
+      if (word2) { line.fields.name = word2; byOther.push(`row ${r.row} (${word2})`) }
       if (!partName(line.fields)) nameless.push({ line, row: r.row, others: t.headers.filter((h) => told(r.cells[h]) && h !== q && h !== m && h !== p && h !== ext).map((h) => `${h}: ${r.cells[h]}`) })
     }
     if (!lengthUnit && !measured && qty !== null) units += qty * mult
@@ -370,6 +409,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   if (byDesignator) (out.notes ??= []).push(`no quantity column: ${byDesignator} line${byDesignator > 1 ? 's' : ''} counted one part for each reference designator in "${d}"`)
   if (p || worked.length) out.totals.amount = cents(amount)
   if (worked.length) (out.notes ??= []).push(`no column gives the price of one: worked out as "${ext}" over the quantity on ${worked.length} line${worked.length > 1 ? 's' : ''}`)
+  if (byOther.length) (out.notes ??= []).push(`no name in its own column, so called by the words beside it: ${byOther.length > 30 ? rowsSaid(byOther.map((x) => x.replace(/ \([\s\S]*$/, ''))) : byOther.join(', ')}`)
+  if (!order && t.beside) out.flags.push({ code: 'side_by_side', text: `two lists stand side by side on this sheet, and only the one on the left is read: "${t.beside}" is the amount of the other. Put one under the other, and drop the file again` })
   if (saidNot.length) (out.notes ??= []).push(`left out, as the person said: ${saidNot.join(', ')}`)
   if (saidPart.length) (out.notes ??= []).push(`a part, as the person said: ${saidPart.join(', ')}`)
   if (moneyOnly.length) (out.notes ??= []).push(`left out, amounts of money with no name and no quantity, as a total is: row${moneyOnly.length > 1 ? 's' : ''} ${moneyOnly.join(', ')}`)
@@ -405,21 +446,25 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const apart = places.filter((x) => !x.ties)
   if (apart.length <= places.length / 4) say('places_do_not_tie', 'the amount is not the number of places the line names, and the amount is used: check it', apart.map((x) => x.said))
   if (!order && t.titles?.some((x) => x.rows > 0 && !NO_PART.test(x.text)) && !g) (out.notes ??= []).push(`read as the title of the lines below it, not as a part: ${t.titles.filter((x) => x.rows > 0 && !NO_PART.test(x.text)).map((x) => `row ${x.row} (${x.text})`).join(', ')}`)
-  const untitled = order ? [] : [...(t.titles ?? []).filter((x) => x.rows === 0).map((x) => `row ${x.row} (${x.text})`), ...(t.loose ?? []).map((x) => `row ${x}`)]
+  const untitled = order ? [] : [...(t.titles ?? []).filter((x) => x.rows === 0 && !bare.has(x.row)).map((x) => `row ${x.row} (${x.text})`), ...(t.loose ?? []).map((x) => `row ${x}`)]
   if (untitled.length) (out.notes ??= []).push(`one cell filled and no amount, so read as words for the lines beside it and not as a part: ${untitled.length > 30 ? rowsSaid(untitled.map((x) => x.replace(/ \([\s\S]*$/, ''))) : untitled.join(', ')}`)
   if (!order && t.lists) {
     const listOf = (l: Line) => listAt(t, Number(/row (\d+)$/.exec(l.ref)![1]))
     const by = t.lists.map((x) => out.lines.filter((l) => listOf(l) === x.title)), names = by.map((ls) => new Set(ls.map((l) => partName(l.fields).toLowerCase())))
     // Two versions of one product share parts; two boards of one product share few.
     const shared = Math.max(...by.slice(1).map((ls, i) => ls.filter((l) => names[0].has(partName(l.fields).toLowerCase())).length / Math.max(Math.min(ls.length, by[0].length), 1)), 0)
+    // The first list and those that share few parts with it go in together; another version of it, its alternatives and a
+    // list of tools do not.
+    const goes = t.lists.filter((x, i) => i === 0 || (by[i].length > 0 && !/\b(tools?|alternatives?|spares?|spare parts|optional|herramientas|ferramentas|werkzeug)\b/i.test(x.title) &&
+      by[i].filter((l) => names[0].has(partName(l.fields).toLowerCase())).length / Math.max(Math.min(by[i].length, by[0].length), 1) < 0.25)), all = goes.length === t.lists.length
     if (by.filter((ls) => ls.length).length > 1) {
       for (const l of out.lines) l.fields.list = listOf(l)
       out.questions.push({
         code: LISTS,
         text: `This sheet holds ${t.lists.length} lists, each with its own headings: ${t.lists.map((x, i) => `"${x.title}" (${by[i].length} lines)`).join(', ')}. Do they all go into one product, or is it one of them?`,
         covers: [file],
-        proposed: shared >= 0.25 ? t.lists[0].title : ALL_LISTS,
-        reason: shared >= 0.25 ? `they share parts, as two versions of one product do. Type "${ALL_LISTS}" to count them together, or another list's title to read that one` : `they share few parts, as the boards of one product do. Type a list's title to read that one alone`,
+        proposed: goes.length > 1 && !all ? goes.map((x) => x.title).join(' + ') : shared >= 0.25 || !all ? t.lists[0].title : ALL_LISTS,
+        reason: goes.length > 1 && !all ? `the others hold the same parts again, or tools or alternatives by their title. Type "${ALL_LISTS}" to count every list together, or the titles that go in, with " + " between them` : shared >= 0.25 ? `they share parts, as two versions of one product do. Type "${ALL_LISTS}" to count them together, or another list's title to read that one` : `they share few parts, as the boards of one product do. Type a list's title to read that one alone`,
       })
     }
   }

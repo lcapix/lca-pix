@@ -134,6 +134,37 @@ Both are corrected, with 13 tests worked by hand. Two lists were rightly not tak
 can still be misread. Two checks now help a person see it: the list's own total is set against its lines when they differ, and one part number on parts of
 different names is said.
 
+## Twenty-two fresh lists, after the fifth closed file
+
+22 more lists from 22 other issuers, 1,697 lines, were collected and counted by hand by a helper who did not see the reader or its results. A second count
+from the raw files agreed on every list. They were then read once, unseen, before anything was changed.
+
+| | Lines right, of 1,697 |
+|---|---|
+| Read unseen, with the corrections of the fifth file already in | **1,059 (62%)**. 9 of the 22 lists were not recognised and were asked about |
+| After correcting what they showed | 1,510 (89%), and level 1 only: the lists are open now |
+
+Of the 187 lines left, 77 are a board list with no amount column, where the reader counts 1 for each place and the hand count says "none given" (both are
+fair). 89 are a sheet with two lists side by side: it is not read, and the person is told to put one under the other. 5 differ only in "(row 17)" after a name
+that comes twice. The other 16 are flagged or asked about.
+
+What was wrong, and is corrected as a general rule with a small made-up list for each:
+
+- Headings below a page of words were not found. Names under a blank heading were not read. "Units" was not known as a heading for amounts.
+- Headings further down with their columns in another order were read by the first headings.
+- Two lists side by side were read as one. Now they are refused, with the reason.
+- Tools, bought services, hours of work, "OR" lines and lines a remark says not to order were taken for parts in silence. Now each is asked about.
+- Rows left out for a remark such as "or alternative" are now kept.
+- Words under "Unit" that are no unit ("Hand") were read as one. "2*800mm" gave no amount.
+- A price times the number of pieces was read as the price of one.
+- Of several lists on a sheet, only the first was proposed. Now all that belong together are, without the alternatives and tools.
+
+**The question about rows unlike the others**, over these 22 lists: 102 rows on 13 lists, and 99 of the proposals agree with the hand count. The 26 earlier
+lists give the same 1,147 lines as before.
+
+**What this says about the next unseen file.** The first reading is the honest measure, and it was 62%. Most of the loss was asked about and not silent, but
+not all. A new layout can still be misread.
+
 ## What the suites caught
 
 The first full run failed 14 journeys, against 2 before the work.

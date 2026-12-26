@@ -441,7 +441,7 @@ function confirmColumns(t: Table, kind: Proposal<Kind>, roles: Record<string, Pr
     text: `This table's layout is new (columns: ${t.headers.join(', ')}). Confirm what the file is and what each column holds; the answer is kept for this layout.`,
     covers: [file],
     proposed: JSON.stringify(proposal),
-    reason: kind.value === 'unknown' ? 'no rule recognised this table' : `${kind.reason}, but not surely`,
+    reason: kind.value === 'unknown' ? kind.reason : `${kind.reason}, but not surely`,
     proposals: Object.fromEntries(t.headers.map((h) => [h, roles[h] ? { value: roles[h].value, reason: roles[h].reason } : { value: '', reason: 'no rule placed this column' }])),
   }
 }
@@ -689,7 +689,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
       if (one) {
         const all = read.lines.length
         read = readTable(one, kind.value, roles, file, rowsSaid)
-        read.notes = [...(read.notes ?? []), `only the list "${one.titles?.[0]?.text ?? said}" is read, as the person said: ${all - read.lines.length} lines of the other${t.lists!.length > 2 ? 's' : ''} are left out`]
+        read.notes = [...(read.notes ?? []), `only ${said.includes(' + ') ? `the lists "${said.split(' + ').map((x) => x.trim()).join('", "')}" are` : `the list "${t.lists!.find((x) => x.title.toLowerCase() === said.trim().toLowerCase())?.title ?? said}" is`} read, as the person said: ${all - read.lines.length} lines of the other${t.lists!.length > 2 ? 's' : ''} are left out`]
         read.questions.push(several)
       } else if (said.toLowerCase() !== ALL_LISTS) {
         read.flags.push({ code: 'answer_not_read', text: `"${said}" is not the title of a list on this sheet, so it is asked again` })
