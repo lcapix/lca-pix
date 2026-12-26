@@ -50,8 +50,8 @@ describe('rows unlike the others are asked about in one question', () => {
     const { r, q } = await read(FREIGHT)
     expect(q!.text).toBe('2 rows do not look like the others on this list. Which are parts of the product?')
     expect(views(q)).toEqual([
-      ['row 8', 'not a part', 'Freight Injection molding, 1: a charge by its name, and not a part'],
-      ['row 9', 'not a part', 'freight, 1: a charge by its name, and not a part'],
+      ['row 8', 'not a part', 'Freight Injection molding, amount 1: a charge by its name, and not a part'],
+      ['row 9', 'not a part', 'freight, amount 1: a charge by its name, and not a part'],
     ])
     expect(r.status).toBe('stated')
     const { r: after } = await read(FREIGHT, 'as proposed')
@@ -74,7 +74,7 @@ describe('rows unlike the others are asked about in one question', () => {
   it('a part with no number where the others have one is shown, and taken as a part unless the person says not', async () => {
     const rows = Array.from({ length: 10 }, (_, i) => `Part ${String.fromCharCode(65 + i)},P-10${i},${i + 1}`)
     const { q } = await read(table('Name,Part Number,Qty', ...rows, 'Label,,1'))
-    expect(views(q)).toEqual([['row 12', 'a part', 'Label, 1: it has no part number, and nearly every other row has one']])
+    expect(views(q)).toEqual([['row 12', 'a part', 'Label, amount 1: it has no part number, and nearly every other row has one']])
     // Where many rows have no number, having none is nothing odd.
     expect((await read(table('Name,Part Number,Qty', ...rows, 'Label,,1', 'Glue,,1', 'Tape,,1'))).q).toBeUndefined()
   })

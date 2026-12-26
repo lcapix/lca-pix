@@ -576,6 +576,8 @@ const totalWords = (k: string): string => {
  * A parts list's columns, for a person to hold against the sheet: what each part is called, its number and how many come
  * first, and how many is always there, though it is 1 on every line (T6-closed-file-5.md). Web links come last.
  */
+/** Their headings, short enough that the columns stay side by side. */
+const PARTS_HEADS: Record<string, string> = { name: 'Name', description: 'Description', part_number: 'Part number', quantity: 'How many', quantity_unit: 'Unit', unit_price: 'Price of one', group: 'Goes into', details: 'Also says', url: 'Web link' }
 const PARTS_FIRST = ['name', 'description', 'part_number', 'quantity', 'quantity_unit', 'unit_price', 'group', 'reference_designators', 'manufacturer_part_number', 'supplier_part_number']
 function partsColumns(lines: any[], keys: string[], varies: string[]): string[] {
   const twice = lines.every((l) => l.fields.purchase_units === l.fields.quantity)
@@ -609,11 +611,11 @@ function ReadingTable({ r }: { r: any }) {
       {vals.length > 0 && <Table head={['Value', 'Read', 'Where']} rows={vals.map(([k, v]) => [keyWords(k, kind), shown(k, v), r.read.refs?.[k] ?? ''])} />}
       {totals.length > 0 && <Table head={['Total', 'Read', 'Where']} rows={totals.map(([k, v]) => [totalWords(k), shown('total', v), r.read.refs?.[`total:${k}`] ?? 'the lines added up'])} />}
       {r.read.ledger && <LedgerCheck check={r.read.ledger} />}
-      {flags.length > 0 && <div style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-flags">Flags: {flags.length === 1 ? flags[0].text : <ul style={{ margin: '2px 0 0', paddingLeft: 18 }}>{flags.map((f: any, i: number) => <li key={i}>{f.text}</li>)}</ul>}</div>}
-      {(r.read.notes ?? []).length > 0 && <div style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-notes">Notes: {r.read.notes.length === 1 ? r.read.notes[0] : <ul style={{ margin: '2px 0 0', paddingLeft: 18 }}>{r.read.notes.map((n: string, i: number) => <li key={i}>{n}</li>)}</ul>}</div>}
+      {flags.length > 0 && <div style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-flags">Flags: {flags.length === 1 ? flags[0].text : <ul style={{ margin: '2px 0 0', paddingLeft: 18, listStyle: 'disc' }}>{flags.map((f: any, i: number) => <li key={i}>{f.text}</li>)}</ul>}</div>}
+      {(r.read.notes ?? []).length > 0 && <div style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-notes">Notes: {r.read.notes.length === 1 ? r.read.notes[0] : <ul style={{ margin: '2px 0 0', paddingLeft: 18, listStyle: 'disc' }}>{r.read.notes.map((n: string, i: number) => <li key={i}>{n}</li>)}</ul>}</div>}
       {r.read.ledger && lines.length > 0 && <LedgerAccounts lines={lines} />}
       {!r.read.ledger && lines.length > 0 && (
-        <Table head={['Line', ...cols.map((k) => roleWords(k, kind))]} rows={(all ? lines : lines.slice(0, 50)).map((l: any) => [short(l.ref), ...cols.map((k) => (list && k === 'quantity' && l.fields[k] === undefined ? 'not known' : worded.has(k) ? String(l.fields[k] ?? '') : shown(k, l.fields[k] ?? '')))])} />
+        <Table head={['Line', ...cols.map((k) => (list && PARTS_HEADS[k]) || roleWords(k, kind))]} rows={(all ? lines : lines.slice(0, 50)).map((l: any) => [short(l.ref), ...cols.map((k) => (list && k === 'quantity' && l.fields[k] === undefined ? 'not known' : worded.has(k) ? String(l.fields[k] ?? '') : shown(k, l.fields[k] ?? '')))])} />
       )}
       {!r.read.ledger && !all && lines.length > 50 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{lines.length - 50} more lines. <Button size="small" onClick={() => setAll(true)}>Show all {lines.length}</Button></p>}
     </>

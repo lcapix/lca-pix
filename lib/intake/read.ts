@@ -188,7 +188,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const ask = (r: { row: number; cells: Record<string, string> }, part: boolean, why: string) => {
     if (order || odd.some((x) => x.row === r.row)) return
     const name = called(r.cells).split('\n')[0], n = q ? (r.cells[q] ?? '').trim() : ''
-    odd.push({ row: r.row, part, why, says: `${name.length > 60 ? `${name.slice(0, 57)}...` : name}${n && !noneHere(n) ? `, ${n}` : ''}` })
+    odd.push({ row: r.row, part, why, says: `${name.length > 60 ? `${name.slice(0, 57)}...` : name}${n && !noneHere(n) ? `, amount ${n}` : ''}` })
   }
   let options = 0
   let sum = 0, since = 0
