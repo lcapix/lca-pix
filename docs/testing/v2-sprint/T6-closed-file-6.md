@@ -25,7 +25,8 @@ A new company, all by clicks, once, with the app's code as it stands at the comm
    product from the parts list.
 3. **If the file has several sheets or lists**, every sheet that holds parts with amounts is confirmed in the app and checked line by line. The product is
    made from the first of them in the file, and the three reports are read for that one. If one sheet holds several lists and the app asks which go in,
-   its proposal is taken, and the hand answers have the product both ways, all of them together and the first alone.
+   its proposal is taken. The hand answers say, before the drop, which rows stand in which list, and which lists belong to the product by the file's own
+   words. A proposal that leaves out a list that belongs to it, or takes in one that does not, is a miss.
 4. A row with no part in it (a blank, a heading, a title, a total, a note) is not a line. **Nor is a charge (freight, tax, labour), a service bought, hours
    of work, or a hand tool** the list names so that a person has it to hand. The hand answers name each such row before the drop.
 5. **A part with no amount in the file is a line**, with its amount not known. So is one whose amount is a range or words. **A part with an amount of 0 is
@@ -34,8 +35,9 @@ A new company, all by clicks, once, with the app's code as it stands at the comm
 7. Weights and materials are **made up for the test and typed as simulated**, unless the file states its own weight for a line. Line n
    of the product weighs 10 g x n for one. Odd lines use the catalogue's aluminium ingot and even lines its hot rolled
    steel. Only the first 12 lines get these; with 12 lines or fewer, the last gets none. Two lines the file gives one part number are one part: it gets
-   the weight of the first of them, which counts on both, and the second gets none of its own. A line whose amount is a length, an area or a volume has
-   its weight typed for one of that unit.
+   the weight of the first of them, which counts on both, and the second gets none of its own. **A line whose amount is a length, an area or a
+   volume** gets the same typed weight, which is for one piece and cannot weigh it: it is not counted, and the report must say that and not that a weight is
+   missing. **A line whose amount is itself a weight** counts by that amount, and gets a catalogue material and no typed weight.
 8. The first line's part comes 500 km by truck. The last step uses 1.5 kWh.
 9. Export the three reports by clicks, with a contact and a purpose typed in.
 
