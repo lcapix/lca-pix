@@ -162,6 +162,10 @@ What was wrong, and is corrected as a general rule with a small made-up list for
 **The question about rows unlike the others**, over these 22 lists: 102 rows on 13 lists, and 99 of the proposals agree with the hand count. The 26 earlier
 lists give the same 1,147 lines as before.
 
+**Two of these lists were then taken through the whole app by clicks**, to the three reports, before the sixth closed file was opened. Both reports tied to
+the hand count. They showed one more fault, corrected: with columns "Name" and "Description", a part could be called by its remark ("We recommend 128Mb and
+above." for a microSD Card), and the reports used both names for one part.
+
 **What this says about the next unseen file.** The first reading is the honest measure, and it was 62%. Most of the loss was asked about and not silent, but
 not all. A new layout can still be misread.
 
@@ -179,6 +183,9 @@ The first full run failed 14 journeys, against 2 before the work.
 
 **The last full run, on `7c41d8c0`:** unit 2,296 passed, database 377, API 2,712, journeys 158 with the two known failures, older answers 102 with the same 29
 failures as before the work. Promise checks: 402 passed, none failed; P5 needs a Mac and was not run.
+
+**The full run after the 22 fresh lists, on `b97037ea`:** unit 2,328 passed, database 377, API 2,712, journeys 159 with the same two known failures, older answers
+102 with the same 29 failures. Promise checks: 402 passed, none failed; P5 needs a Mac and was not run.
 
 ## Said plainly
 
