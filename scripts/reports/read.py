@@ -310,7 +310,12 @@ if sims:
     all_ = D(str(res['kg']))
     said('the carbon that rests on what is simulated', r'the lines resting on them carry ([\d.]+) of the ([\d.]+) kg CO2e \(([\d.]+)%\)', (f"{kg.quantize(D('0.001'), ROUND_HALF_UP)}", f"{all_.quantize(D('0.001'), ROUND_HALF_UP)}", f"{(kg / all_ * 100).quantize(D('0.1'), ROUND_HALF_UP)}"))
     first = text.find('SIMULATED, not from'), text.find('A figure resting on them')
-    same(1, 'every simulated weight is named', [l.full for l in sims if f'the weight of {l.full}' not in text[first[0]:first[1]]], [])
+    # One weight for one part, said once; a part whose lines have different names is said with all of them.
+    sentence, names = text[first[0]:first[1]], {}
+    for l in sims: names.setdefault(l.item, []).append(l.full)
+    each = [f'the weight of {n[0]}' + (f" (also listed as {'; '.join(n[1:])})" if n[1:] else '') for n in (list(dict.fromkeys(x)) for x in names.values())]
+    same(1, 'every simulated weight is named', [x for x in each if x not in sentence], [])
+    same(1, 'and each of them once', len(re.findall(r'\bthe weight of ', sentence)), len(each))
 
 if kind == 'iso14067':
     says = {k: flat(v) for k, v in items.items()}
