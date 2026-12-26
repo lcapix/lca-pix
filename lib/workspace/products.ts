@@ -13,6 +13,7 @@ import { applyChanges, checkModel, currentFirst, evaluate, explode, factorOf, in
 import type { Change, DatedValue, FactorValue, Input, InputResult, Item, Model, Operation, ProductResult, Recipe, Source } from '@/lib/model/types'
 import { IMPACT_CODES, type ImpactCode } from '@/lib/model/impacts'
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
+import { ODD_ROWS } from '@/lib/intake/odd'
 import { LISTS, PART_NAME } from '@/lib/intake/read'
 import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
 import { fileById, statedResult, WorkspaceError } from './files'
@@ -216,6 +217,8 @@ export function productFromPartsList(ws: Workspace, opts: { listFileId: string; 
   if (!pack) throw new WorkspaceError(`${listFile.name} asks whether its quantities count packs or pieces: answer that first`)
   const unnamed = list.asked.filter((q) => q.code.startsWith(PART_NAME)).map((q) => /row (\d+)$/.exec(q.covers[0])?.[1] ?? q.covers[0])
   if (unnamed.length) throw new WorkspaceError(`${listFile.name} does not say what the part is on row${unnamed.length > 1 ? 's' : ''} ${unnamed.join(', ')}. Open it on Records and say what each one is called, then make the product`)
+  const odd = list.asked.find((q) => q.code.startsWith(ODD_ROWS))
+  if (odd) throw new WorkspaceError(`${listFile.name} has ${odd.covers.length === 1 ? 'a row that does' : `${odd.covers.length} rows that do`} not look like the others. Open it on Records and say ${odd.covers.length === 1 ? 'whether it is a part' : 'which are parts'}, then make the product`)
   if (list.asked.some((q) => q.code.startsWith(LISTS))) throw new WorkspaceError(`${listFile.name} holds more than one list. Open it on Records and say whether they all go into one product, or which one to read, then make the product`)
   if (list.read.lines.every((l) => l.fields.purchase_units !== undefined && Number(l.fields.purchase_units) === 0)) throw new WorkspaceError(`${listFile.name} gives 0 of every part: check which column says how many go into one, on Records`)
   const id = uniqueId(ws, opts.name)

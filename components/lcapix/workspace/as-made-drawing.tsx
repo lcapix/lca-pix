@@ -171,7 +171,8 @@ const CSS = `
 .am-wrap{height:100%;overflow:auto;padding:16px;font-size:12px}
 .am-inner{display:flex;flex-direction:column;gap:12px;align-items:stretch;width:max-content;min-width:100%}
 .am-draw{display:flex;flex-direction:column;align-items:stretch;gap:4px}
-.am-key{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;border:1px solid var(--ds-line,#ddd);border-radius:8px;background:var(--ds-surface,#fff)}
+/* As wide as the drawing and no wider: on one line it set the width, and the drawing ran off the screen at 1440. */
+.am-key{box-sizing:border-box;width:0;min-width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;border:1px solid var(--ds-line,#ddd);border-radius:8px;background:var(--ds-surface,#fff)}
 .am-key-row{display:flex;align-items:center;gap:6px;font-size:11px}
 .am-key-row--none{opacity:.55}
 .am-swatch{display:inline-block;width:14px;height:14px;border-radius:3px;border:1.5px solid}

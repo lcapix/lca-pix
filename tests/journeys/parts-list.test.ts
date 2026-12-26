@@ -83,4 +83,20 @@ describe('an ordinary parts list on Records', () => {
     const next = await open(await drop('board-2.csv', head, '1,,,R1,,,0.01', '1,,,R2,,,0.01', '1,,,R3,,,0.01', '1,,,R4,,,0.01', '2,,,,,,0.20'))
     expect(next.result.asked.map((q: any) => q.text)).toEqual(['Row 6 has a quantity of 2 and does not say what the part is. What is it called?'])
   })
+
+  it('rows unlike the others are asked about before a product is made, and what the person leaves out is in no figure', async () => {
+    const id = await drop('feeder.csv', 'Quantity,Part Number,Part Name,Description,Unit Cost', '1,2001,Top,Top cover,2.20', '2,2002,Foot,Rubber foot,0.10', '1,2003,Plug,End plug,0.05', '1,2004,Plate,Front plate,3.50', '4,2005,Screw,M3 x 8,0.02', '1,,,Freight Front Plate,0.50', '1,freight,,,6.00')
+    const { reading } = await open(id)
+    const read = ok(await confirm(id, reading.kind, reading.roles)).result
+    expect(read.asked.map((q: any) => [q.text, q.proposed])).toEqual([['2 rows do not look like the others on this list. Which are parts of the product?', 'not a part: 7, 8']])
+    const make = () => call(co, 'POST', '/products', { from: 'parts-list', name: 'Feeder', listFileId: id })
+    const early = await make()
+    expect([early.status, early.json.error]).toEqual([400, 'feeder.csv has 2 rows that do not look like the others. Open it on Records and say which are parts, then make the product'])
+    const after = ok(await call(co, 'POST', `/files/${id}/answers`, { answers: { [read.asked[0].code]: read.asked[0].proposed } })).result
+    expect([after.asked, after.read.notes]).toEqual([[], ['left out, as the person said: row 7 (Freight Front Plate), row 8 (freight)']])
+    const page = ok(await call(co, 'GET', `/products/${ok(await make()).products[0].id}`)).answer.saved
+    expect(page.operations[0].inputs.map((i: any) => [i.label, i.quantity])).toEqual([['Top', '1'], ['Foot', '2'], ['Plug', '1'], ['Plate', '1'], ['Screw', '4']])
+    // By hand: 2.20 + 2 x 0.10 + 0.05 + 3.50 + 4 x 0.02 = 6.03, and none of the 6.50 of freight.
+    expect(page.cost).toBe('6.03')
+  })
 })

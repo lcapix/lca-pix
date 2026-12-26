@@ -9,6 +9,7 @@ import { apiRequest } from '@/lib/api-client'
 import { PostActivity } from '@/components/lcapix/site/post-activity'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { OddRows } from '@/components/lcapix/records/odd-rows'
 import { PartShape } from '@/components/lcapix/records/part-shape'
 import { LedgerAccounts, LedgerCheck } from '@/components/lcapix/records/ledger-check'
 import { roleWords, stillNeeds } from '@/lib/intake/words'
@@ -240,7 +241,9 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
   const step = columnsQ ? 1 : data.file.books ? 4 : 2
   // T8: a 3D part asks what it needs in its own panel.
   const part = r.kind?.value === 'part_3d'
-  const others = part ? [] : r.asked.filter((q: any) => q.code !== 'confirm_columns' || !data.reading)
+  // Which rows are parts is asked once the columns are settled: until then the rows may be read another way.
+  const odd = columnsQ ? undefined : r.asked.find((q: any) => q.code.startsWith('odd_rows'))
+  const others = part ? [] : r.asked.filter((q: any) => (q.code !== 'confirm_columns' || !data.reading) && !q.code.startsWith('odd_rows'))
   // A tab of a workbook is named "workbook › tab": the workbook over the tab's name, as the designs' pane heads it.
   const at = String(data.file.name).lastIndexOf(' › ')
   return (
@@ -259,6 +262,7 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
       {log && <Steps at={step} />}
       <Problem error={error} onClose={() => setError(null)} />
       {columnsQ && data.reading && <ReadingStep reading={data.reading} kinds={data.kinds} log={log} busy={saving} onConfirm={(kind, roles) => send({ confirm_columns: JSON.stringify({ kind, roles }) })} />}
+      {odd && <OddRows key={odd.covers.join()} q={odd} busy={saving} onSave={(v) => send({ [odd.code]: v })} />}
       {others.map((q: any) => (
         <div key={q.code} style={{ borderTop: '1px solid var(--ds-border-subtle)', padding: '12px 0' }}>
           <p style={{ margin: '0 0 6px', fontWeight: 600 }}>{q.text}</p>
@@ -568,7 +572,22 @@ const totalWords = (k: string): string => {
   return of ? `${TOTAL_WORDS[of[1]] ?? keyWords(of[1])}, ${of[2]}` : TOTAL_WORDS[k] ?? keyWords(k)
 }
 
+/**
+ * A parts list's columns, for a person to hold against the sheet: what each part is called, its number and how many come
+ * first, and how many is always there, though it is 1 on every line (T6-closed-file-5.md). Web links come last.
+ */
+const PARTS_FIRST = ['name', 'description', 'part_number', 'quantity', 'quantity_unit', 'unit_price', 'group', 'reference_designators', 'manufacturer_part_number', 'supplier_part_number']
+function partsColumns(lines: any[], keys: string[], varies: string[]): string[] {
+  const twice = lines.every((l) => l.fields.purchase_units === l.fields.quantity)
+  const said = keys.filter((k) => (varies.includes(k) || ['name', 'part_number', 'quantity'].includes(k)) && !(k === 'purchase_units' && twice))
+  const at = (k: string) => { const i = PARTS_FIRST.indexOf(k); return k === 'url' ? 99 : i < 0 ? 50 : i }
+  return said.sort((a, b) => at(a) - at(b)).slice(0, 7)
+}
+
 function ReadingTable({ r }: { r: any }) {
+  const [all, setAll] = useState(false)
+  // Every line stands in this file, named at the top of the panel: its row says where.
+  const short = (ref: string) => (typeof r.file === 'string' && ref.startsWith(`${r.file} row `) ? ref.slice(r.file.length + 1) : ref)
   const vals = Object.entries(r.read.values ?? {}).filter(([k]) => !(r.read.ledger && k === 'spend'))
   // T9: a ledger's debits, credits and difference are said by its own section, not again as a total and a flag.
   const totals = r.read.ledger ? [] : Object.entries(r.read.totals ?? {})
@@ -580,7 +599,8 @@ function ReadingTable({ r }: { r: any }) {
   const lines: any[] = r.read.lines ?? []
   const keys = [...new Set(lines.flatMap((l) => Object.keys(l.fields)))]
   const varies = lines.length > 1 ? keys.filter((k) => new Set(lines.map((l) => String(l.fields[k] ?? ''))).size > 1) : keys
-  const cols = varies.slice(0, 6)
+  const list = r.kind?.value === 'bom' || r.kind?.value === 'distributor_order'
+  const cols = list ? partsColumns(lines, keys, varies) : varies.slice(0, 6)
   // A column with words in it anywhere holds names, so a name that is all digits (1868076) is shown as printed, without commas.
   const worded = new Set(cols.filter((k) => lines.some((l) => /\p{L}/u.test(String(l.fields[k] ?? '')))))
   if (keys.includes('amount') && !cols.includes('amount')) cols.splice(Math.min(cols.length, 5), 1, 'amount')
@@ -589,13 +609,13 @@ function ReadingTable({ r }: { r: any }) {
       {vals.length > 0 && <Table head={['Value', 'Read', 'Where']} rows={vals.map(([k, v]) => [keyWords(k, kind), shown(k, v), r.read.refs?.[k] ?? ''])} />}
       {totals.length > 0 && <Table head={['Total', 'Read', 'Where']} rows={totals.map(([k, v]) => [totalWords(k), shown('total', v), r.read.refs?.[`total:${k}`] ?? 'the lines added up'])} />}
       {r.read.ledger && <LedgerCheck check={r.read.ledger} />}
-      {flags.length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-flags">Flags: {flags.map((f: any) => f.text).join('; ')}</p>}
-      {(r.read.notes ?? []).length > 0 && <p style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-notes">Notes: {r.read.notes.join('; ')}</p>}
+      {flags.length > 0 && <div style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-flags">Flags: {flags.length === 1 ? flags[0].text : <ul style={{ margin: '2px 0 0', paddingLeft: 18 }}>{flags.map((f: any, i: number) => <li key={i}>{f.text}</li>)}</ul>}</div>}
+      {(r.read.notes ?? []).length > 0 && <div style={{ fontSize: 12, margin: '6px 0' }} data-testid="reading-notes">Notes: {r.read.notes.length === 1 ? r.read.notes[0] : <ul style={{ margin: '2px 0 0', paddingLeft: 18 }}>{r.read.notes.map((n: string, i: number) => <li key={i}>{n}</li>)}</ul>}</div>}
       {r.read.ledger && lines.length > 0 && <LedgerAccounts lines={lines} />}
       {!r.read.ledger && lines.length > 0 && (
-        <Table head={['Line', ...cols.map((k) => roleWords(k, kind))]} rows={lines.slice(0, 50).map((l: any) => [l.ref, ...cols.map((k) => (worded.has(k) ? String(l.fields[k] ?? '') : shown(k, l.fields[k] ?? '')))])} />
+        <Table head={['Line', ...cols.map((k) => roleWords(k, kind))]} rows={(all ? lines : lines.slice(0, 50)).map((l: any) => [short(l.ref), ...cols.map((k) => (list && k === 'quantity' && l.fields[k] === undefined ? 'not known' : worded.has(k) ? String(l.fields[k] ?? '') : shown(k, l.fields[k] ?? '')))])} />
       )}
-      {!r.read.ledger && lines.length > 50 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{lines.length - 50} more lines.</p>}
+      {!r.read.ledger && !all && lines.length > 50 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{lines.length - 50} more lines. <Button size="small" onClick={() => setAll(true)}>Show all {lines.length}</Button></p>}
     </>
   )
 }

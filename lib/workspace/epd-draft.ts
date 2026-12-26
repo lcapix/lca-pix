@@ -129,7 +129,7 @@ export function epdDraft(ws: Workspace, productId: string, o: { values: MethodVa
       ]),
       ...warned.map((c) => ({ kind: 'p' as const, text: `* ${c.label}: ${c.warn}`, tone: 'warn' as const })),
       { kind: 'h', text: 'Reading the results' },
-      ...(declared.length ? [{ kind: 'p' as const, text: `The total is ${declared.map((s) => s.id).join(' + ')}, the ${declared.length === 1 ? 'one stage' : 'stages'} declared, and is the figure on the product's own page.` }] : []),
+      ...(declared.length ? [{ kind: 'p' as const, text: `The total is ${declared.map((s) => s.id).join(' + ')}, the ${declared.length === 1 ? 'one stage' : 'stages'} declared, by the indicators of this standard. The product's own page shows the same total when EN 15804+A2 is chosen under Results. The carbon figure at the top of that page is read by another method, so it can differ.` }] : []),
       { kind: 'p', text: '"Not declared" means the figure is not known. It is never zero.' },
       ...[...reasons].map(([why, codes]) => ({ kind: 'p' as const, text: `Not declared, as ${why}: ${codes.join(', ')}.` })),
       ...(partly.length ? [{ kind: 'p' as const, text: `Not declared in one stage because none of that stage's emissions has a factor for it, so it adds nothing to the total: ${partly.map((x) => `${x.code} (${declared.filter((s) => x.values[s.id] == null).map((s) => s.id).join(', ')})`).join(', ')}.` }] : []),

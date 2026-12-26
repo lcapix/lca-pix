@@ -8,7 +8,7 @@
 import { activityLogOf, activityRoles } from './activity'
 import { ledgerRoles } from './ledger'
 import type { ColumnProfile, Table } from './table'
-import { fillPartsList, marksShare, notItsName, numbersItsLines, ordinaryPartsList } from './parts-list'
+import { fillPartsList, marksShare, notItsName, numbersItsLines, ordinaryPartsList, PAID_ONCE } from './parts-list'
 
 export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time' | 'production_log'
@@ -305,7 +305,7 @@ export function proposeKind(t: Table, profiles: ColumnProfile[]): Proposal<Kind>
   const roles = namedRoles(t, profiles, 'bom')
   const named = new Set(Object.values(roles).map((r) => r.value))
   if (named.has('part_number') && named.has('quantity')) {
-    return { value: 'bom', reason: 'a parts list: a part-number column and a quantity column on every line', sure: named.has('unit_price') || named.has('group') }
+    return { value: 'bom', reason: 'a parts list: it has a column of part numbers and a column of quantities', sure: named.has('unit_price') || named.has('group') }
   }
   if (named.has('product') && named.has('name') && named.has('quantity') && !named.has('minutes')) {
     return { value: 'bom', reason: 'a parts list by product: the product made, each part and how much of it goes into one', sure: false }
@@ -446,7 +446,9 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   const mult = [...free].find((h) => isMult(low(h), byHeader.get(h)!) && [...free].some((o) => o !== h && isQty(low(o), byHeader.get(o)!) && !isMult(low(o), byHeader.get(o)!)))
   if (mult) take(mult, 'group_multiplier', 'header says multiplier: how many of the group the product has')
   // A price column: the header says price (any precision, as distributors quote 0.16400), or cost/each/pp with money values.
-  const price = find((h, p) => share(p, p.numeric) > 0.9 && (/price/.test(h) || (/cost|\bpp\b|each/.test(h) && share(p, p.money) > 0.5)))
+  // Of several, the one that says it is for one ("Unit Cost"); a cost paid once ("Fixed Cost", "Tooling cost") is the price of none (T6-closed-file-5.md).
+  const isPrice = (h: string, p: ColumnProfile) => share(p, p.numeric) > 0.9 && (/price/.test(h) || (/cost|\bpp\b|each/.test(h) && share(p, p.money) > 0.5))
+  const price = find((h, p) => isPrice(h, p) && /\bunit\b|\beach\b|\bea\b|\bper\b|\bpp\b/.test(h)) ?? find((h, p) => isPrice(h, p) && !PAID_ONCE.test(h))
   if (price) take(price, 'unit_price', 'header names a price or cost and its values are amounts')
   const qty = find((h, p) => /qty|quantity|req|count|#|number of/.test(h) && share(p, p.numeric) === 1 && (/qty|quantity/.test(h) || !numbersItsLines(t, p.header)))
   if (qty) take(qty, 'quantity', share(byHeader.get(qty)!, byHeader.get(qty)!.fractionLt1) > 0 ? 'header names a quantity; some are fractions of a purchase unit (0.5)' : 'header names a quantity and every value is a number')

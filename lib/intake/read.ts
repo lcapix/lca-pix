@@ -8,7 +8,8 @@ import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { A_CHOICE, A_DOCUMENT, amountIn, codeOf, isLeftOff, levelsSaid, marksShare, nameLeads, noneHere, notFitted, numbersItsLines, ON_THE_BOARD, OPTIONAL, otherAmounts, outline, partName, placesIn, plainly, sameName, saysPieces, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { A_CHOICE, A_DOCUMENT, amountIn, codeOf, isLeftOff, isOfThePart, levelsSaid, marksShare, nameLeads, noneHere, notFitted, numbersItsLines, ON_THE_BOARD, OPTIONAL, otherAmounts, outline, partName, placesIn, plainly, sameName, saysPieces, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { isCharge, NOT_A_PART, oddQuestion, type OddRow } from './odd'
 import type { LedgerCheck } from './ledger'
 
 export interface Line {
@@ -127,10 +128,13 @@ export function oneList(t: Table, said: string): Table | null {
 
 /** The question about a row that does not say what its part is, and the answer that leaves the row out. */
 export const PART_NAME = 'part_name:'
-export const NOT_A_PART = 'not a part'
+export { NOT_A_PART }
 
-/** A parts list: one line per part, optionally grouped into assemblies with a multiplier. */
-export function readPartsList(t: Table, roles: Roles, file: string, order = false): Read {
+/**
+ * A parts list: one line per part, optionally grouped into assemblies with a multiplier. `decided` is what the person said of
+ * the rows that do not look like the others (odd.ts), by row: a part, or not.
+ */
+export function readPartsList(t: Table, roles: Roles, file: string, order = false, decided: Map<number, boolean> = new Map()): Read {
   const out = empty()
   const q = column(roles, 'quantity'), m = column(roles, 'group_multiplier'), p = column(roles, 'unit_price')
   // A column of titles ("Section", filled on the first line of each group) says the group of the lines below it too.
@@ -163,7 +167,9 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   // What a row calls its part, and which of its cells are a code for it.
   const roleCols = (...rs: string[]) => rs.map((x) => column(roles, x)).filter(Boolean) as string[]
   const lead = !order && nameLeads(t, column(roles, 'name'), column(roles, 'description'))
-  const naming = lead ? roleCols('name', 'description') : roleCols('description', 'name'), codes = roleCols('part_number', 'reference_designators', 'manufacturer_part_number', 'supplier_part_number')
+  // What the part is made of ("Material") is kept beside its name and never stands for it, even on a row that gives no name.
+  const madeOf = !order && column(roles, 'name') && isOfThePart(column(roles, 'description') ?? '')
+  const naming = madeOf ? roleCols('name') : lead ? roleCols('name', 'description') : roleCols('description', 'name'), codes = roleCols('part_number', 'reference_designators', 'manufacturer_part_number', 'supplier_part_number')
   const called = (cells: Record<string, string>) => [...naming, ...codes].map((c) => told(cells[c])).find(Boolean) ?? ''
   const others = order || !q ? [] : otherAmounts(t, Object.keys(roles).filter((h) => roles[h].value), q)
   // A column with no amount anywhere in it is the wrong column, and nothing is read from it.
@@ -177,6 +183,14 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const always = t.headers.filter((h) => h !== q && withAmount.length >= 5 && withAmount.filter((r) => r.cells[h]).length >= 0.9 * withAmount.length)
   const numbered = order ? undefined : t.headers.find((h) => numbersItsLines(t, h))
   const aNote = (cells: Record<string, string>) => always.filter((h) => !cells[h]).length > always.length / 2 || (!!numbered && !!marked && always.includes(marked) && !cells[numbered] && !cells[marked])
+  // What does not look like the other rows, with the reader's view of each: the person says which are parts (odd.ts).
+  const odd: OddRow[] = [], saidNot: string[] = [], saidPart: string[] = [], moneyOnly: number[] = [], kept: typeof t.rows = []
+  const ask = (r: { row: number; cells: Record<string, string> }, part: boolean, why: string) => {
+    if (order || odd.some((x) => x.row === r.row)) return
+    const name = called(r.cells).split('\n')[0], n = q ? (r.cells[q] ?? '').trim() : ''
+    odd.push({ row: r.row, part, why, says: `${name.length > 60 ? `${name.slice(0, 57)}...` : name}${n && !noneHere(n) ? `, ${n}` : ''}` })
+  }
+  let options = 0
   let sum = 0, since = 0
   const ownTotals: Array<{ row: number; n: number; sum: number }> = []
   const lastAmount = withAmount.length ? withAmount[withAmount.length - 1].row : Infinity
@@ -195,7 +209,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       const not = notFitted(t, r.cells, naming)
       if (not?.how === 'off') { off.push(`row ${r.row} ("${not.said}")`); continue }
       if (r.section && isLeftOff(r.section)) { off.push(`row ${r.row}${name ? ` (${name})` : ''}, under "${r.section}"`); continue }
-      if (not) maybeOff.push(`row ${r.row} ("${not.said}")`)
+      if (not && !decided.has(r.row)) { maybeOff.push(`row ${r.row} ("${not.said}")`); ask(r, false, 'it says it is not fitted, and gives an amount') }
       // A number alone on its row that is how many lines stand above it, or their amounts added up: the list counting itself.
       const only = t.headers.filter((h) => r.cells[h]), bare = only.length === 1 && only[0] !== q ? toNumber(r.cells[only[0]]) : null
       if (bare !== null && (bare === out.lines.length - since || bare === out.lines.length || Math.abs(bare - sum) < 1e-9)) { totals.push(r.row); since = out.lines.length; continue }
@@ -208,7 +222,15 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       // An amount that is every one above it added up, on a row with no name on a list whose other rows all have one, or with no mark or number where every part has one: the list's own total.
       if (n !== null && out.lines.length >= 5 && Math.abs(n - sum) < 1e-9 && (!name ? !nameless.length : !codes.some((c) => told(r.cells[c])) && [marked, part].some((h) => h && always.includes(h)))) { totals.push(r.row); continue }
       sum += n ?? 0
+      // As the person said of a row that does not look like the others.
+      if (name && decided.has(r.row)) {
+        const yes = decided.get(r.row)!
+        ;(yes ? saidPart : saidNot).push(at)
+        ask(r, yes, 'as you said')
+        if (!yes) continue
+      }
     }
+    const isPart = !order && decided.get(r.row) === true
     const counted = d ? designators(r.cells[d]).length : 0
     // "2x", "4 pcs" and "1.5 m" are amounts with their word beside them (an order is read as it was).
     const amountSaid = q && !order ? amountIn(r.cells[q]) : null
@@ -223,11 +245,28 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       // (T6-closed-file-3.md). What is no part of this product is left out, and named here.
       if (order || !countable || (q && cell === q) || !t.headers.some((h) => told(r.cells[h]))) continue
       const at = `row ${r.row}`, name = called(r.cells), words = q && !noneHere(cell)
-      if (!name) { if (words || (marked && told(r.cells[marked]))) nameNone.push(`${at}${cell ? ` ("${cell}")` : ''}`); continue }
+      if (!name) {
+        if (t.headers.some((h) => OWN_TOTAL.test((r.cells[h] ?? '').trim()))) totals.push(r.row)
+        else if (words || (marked && told(r.cells[marked]))) nameNone.push(`${at}${cell ? ` ("${cell}")` : ''}`)
+        // Money and nothing else ("$6.700" under the prices): a total with no word beside it, and no part.
+        else if (t.headers.some((h) => (toNumber(r.cells[h]) ?? 0) !== 0) && t.headers.every((h) => !told(r.cells[h]) || toNumber(r.cells[h]) !== null)) moneyOnly.push(r.row)
+        else if (t.headers.some((h) => told(r.cells[h]) && toNumber(r.cells[h]) === null)) nameNone.push(at)
+        continue
+      }
       if (/^(none|nil)\.?$/i.test(cell)) { zero.push(at); continue }
-      if (!words && !alone.has(r.row) && aNote(r.cells)) { beside.push(`${at} (${name.length > 60 ? `${name.slice(0, 57)}...` : name})`); continue }
-      if (!words && others.some((h) => (amountIn(r.cells[h])?.n ?? 0) > 0)) { elsewhere.push(`${at} (${name})`); continue }
-      if (!words && (NO_PART.test(name) || !alone.has(r.row) && !codes.some((c) => told(r.cells[c])) && !t.headers.some((h) => !naming.includes(h) && h !== q && told(r.cells[h]) && toNumber(r.cells[h]) === null))) { nameOnly.push(`${at} (${name})`); continue }
+      // Its own number and its own name, as every part here has: a part whose amount was left out, however little else it says.
+      const itself = !!part && codeOf(r.cells[part]) !== '' && naming.some((h) => told(r.cells[h]))
+      if (!words && !isPart && !itself && !alone.has(r.row) && aNote(r.cells)) {
+        if (isCharge(name)) nameOnly.push(`${at} (${name})`)
+        else { beside.push(`${at} (${name.length > 60 ? `${name.slice(0, 57)}...` : name})`); ask(r, false, 'it gives no amount, and lacks most of what the other rows fill in') }
+        continue
+      }
+      if (!words && !isPart && others.some((h) => (amountIn(r.cells[h])?.n ?? 0) > 0)) { elsewhere.push(`${at} (${name})`); continue }
+      if (!words && !isPart && (NO_PART.test(name) || isCharge(name) || !alone.has(r.row) && !codes.some((c) => told(r.cells[c])) && !t.headers.some((h) => !naming.includes(h) && h !== q && told(r.cells[h]) && toNumber(r.cells[h]) === null))) {
+        nameOnly.push(`${at} (${name})`)
+        if (!NO_PART.test(name) && !isCharge(name)) ask(r, false, 'it has a name and nothing else')
+        continue
+      }
       unknown.push(`${at}${words ? ` ("${cell}")` : ''}`)
     }
     if (!order && qty !== null && qty < 0) { below.push(`row ${r.row}`); continue }
@@ -262,13 +301,24 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     for (const c of texts) line.fields[roles[c].value] = r.cells[c]
     const word = wordy(r.cells)
     if (word) { const more = told(line.fields.description) || told(line.fields.name); if (more) line.fields.details = more; line.fields.name = word; delete line.fields.description; delete line.fields.reference_designators }
+    if (!word && madeOf && line.fields.description !== undefined) { if (told(line.fields.description)) line.fields.details = line.fields.description; delete line.fields.description }
     // Called by its name: what its description adds is kept beside it, and is not what it is called.
     if (!word && lead && told(line.fields.name) && line.fields.description !== undefined) { if (told(line.fields.description)) line.fields.details = line.fields.description; delete line.fields.description }
     if (!order) {
       const at = `row ${r.row}`, text = naming.map((h) => r.cells[h] ?? '')
       if (cell && qty !== null && plainly(cell).changed) readAs.push(`${at} ("${cell}" as ${qty})`)
-      if (!codes.some((c) => c !== marked && told(r.cells[c])) && t.headers.some((h) => ON_THE_BOARD.test(r.cells[h] ?? ''))) shapes.push(at)
-      if (text.some((x) => OPTIONAL.test(x)) || t.headers.some((h) => (naming.includes(h) || /comment|note|remark/i.test(h)) && A_CHOICE.test(r.cells[h] ?? ''))) choices.push(`${at} (${called(r.cells).split('\n')[0]})`)
+      const charge = [...naming, ...codes].find((h) => isCharge(told(r.cells[h])))
+      if (isPart) { /* settled by the person: neither flagged nor asked about in another way */ }
+      else if (charge) ask(r, false, 'a charge by its name, and not a part')
+      else if (!codes.some((c) => c !== marked && told(r.cells[c])) && t.headers.some((h) => ON_THE_BOARD.test(r.cells[h] ?? ''))) { shapes.push(at); ask(r, false, 'a shape on the board itself by its name, with no part number') }
+      else if (text.some((x) => OPTIONAL.test(x)) || t.headers.some((h) => (naming.includes(h) || /comment|note|remark/i.test(h)) && A_CHOICE.test(r.cells[h] ?? ''))) {
+        choices.push(`${at} (${called(r.cells).split('\n')[0]})`)
+        const optional = text.some((x) => OPTIONAL.test(x)), other = t.headers.some((h) => /\balternatives?\b/i.test(r.cells[h] ?? '')), option = t.headers.some((h) => /^(option|variant) [a-z0-9]\b/i.test(r.cells[h] ?? ''))
+        // Of "Option A" and "Option B" one goes in: the first is taken, the person says if it is another.
+        ask(r, optional || !(other || (option && options > 0)), optional ? 'it says it is optional' : 'it says it is one of two choices')
+        if (option) options++
+      }
+      kept.push(r)
       if (text.some((x) => TWO_IN_ONE.test(x))) twoInOne.push(`${at} ("${text.find((x) => TWO_IN_ONE.test(x))!.split('\n')[0]}")`)
       const n = q && marked && qty !== null && !said ? placesIn(r.cells[marked]) : null
       if (n !== null) places.push({ said: `${at} (${qty} for ${n} place${n === 1 ? '' : 's'})`, ties: n === qty })
@@ -290,6 +340,24 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       line.fields.pack_size = size
     }
   }
+  if (!order) {
+    // A row without the number that nearly every other row has, or without a name and most of the rest.
+    const has = (r: { cells: Record<string, string> }, hs: string[]) => hs.some((h) => told(r.cells[h])), most = (hs: string[]) => hs.length > 0 && kept.length >= 5 && kept.filter((r) => has(r, hs)).length >= 0.9 * kept.length
+    const open = kept.filter((r) => !decided.has(r.row) && !nameless.some((x) => x.row === r.row))
+    if (most(codes)) for (const r of open) if (!has(r, codes)) ask(r, true, `it has no ${codes.some((c) => c !== marked) ? 'part number' : 'mark'}, and nearly every other row has one`)
+    if (most(naming)) for (const r of open) if (!has(r, naming) && aNote(r.cells)) ask(r, true, 'it has no name, and lacks most of what the other rows fill in')
+  }
+  // A column headed "Part" may hold names ("M4 x 12 screw"). A number on two rows is one part twice; a name on two rows does
+  // not say so, and they stay two lines, told apart by their rows (T6-closed-file-5.md).
+  if (!order && part && /^\s*part\s*$/i.test(part)) {
+    const said = out.lines.filter((l) => l.fields.part_number), of = (l: Line) => String(l.fields.part_number).trim().toLowerCase()
+    if (said.filter((l) => /\p{L}\p{Ll}{2}/u.test(String(l.fields.part_number))).length >= 0.6 * said.length) {
+      for (const l of said.filter((x) => said.some((y) => y !== x && of(y) === of(x)))) {
+        if (!told(l.fields.name)) l.fields.name = l.fields.part_number
+        delete l.fields.part_number
+      }
+    }
+  }
   // Two lines with no part number and one name between them ("2u2" twice, in two sizes) are two parts: their marks, where
   // the list has them, tell the person which is which.
   const marks = order ? undefined : column(roles, 'reference_designators')
@@ -302,6 +370,9 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   if (byDesignator) (out.notes ??= []).push(`no quantity column: ${byDesignator} line${byDesignator > 1 ? 's' : ''} counted one part for each reference designator in "${d}"`)
   if (p || worked.length) out.totals.amount = cents(amount)
   if (worked.length) (out.notes ??= []).push(`no column gives the price of one: worked out as "${ext}" over the quantity on ${worked.length} line${worked.length > 1 ? 's' : ''}`)
+  if (saidNot.length) (out.notes ??= []).push(`left out, as the person said: ${saidNot.join(', ')}`)
+  if (saidPart.length) (out.notes ??= []).push(`a part, as the person said: ${saidPart.join(', ')}`)
+  if (moneyOnly.length) (out.notes ??= []).push(`left out, amounts of money with no name and no quantity, as a total is: row${moneyOnly.length > 1 ? 's' : ''} ${moneyOnly.join(', ')}`)
   if (totals.length) (out.notes ??= []).push(`left out, a total and not a part: row${totals.length > 1 ? 's' : ''} ${totals.join(', ')}`)
   if (zero.length) out.flags.push({ code: 'zero_quantity', text: order ? `a quantity of 0, so nothing is counted, on ${zero.join(', ')}` : `a quantity of 0, so not a part of this product, on ${rowsSaid(zero)}` })
   const levels = order ? null : levelsSaid(t)
@@ -363,15 +434,17 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   for (const { line, row, others } of nameless) {
     const qty = Number(line.fields.purchase_units), rest = units - qty
     // A quantity that is all the other rows' added up is a total with no word beside it.
-    const total = out.lines.length > 2 && Math.abs(rest - qty) < 1e-6
+    const total = out.lines.length > 2 && Math.abs(rest - qty) < 1e-6, charge = others.some((x) => isCharge(x.slice(x.indexOf(': ') + 2)))
     out.questions.push({
       code: `${PART_NAME}${row}`,
       text: `Row ${row} has a quantity of ${line.fields.quantity} and does not say what the part is. What is it called?`,
       covers: [line.ref],
-      proposed: total ? NOT_A_PART : '',
+      proposed: total || charge ? NOT_A_PART : '',
       reason: `${total ? 'Its quantity is the other rows added up, as a total would be. ' : ''}${others.length ? `The rest of the row says ${others.join('; ')}.` : 'The rest of the row is empty.'} Type "${NOT_A_PART}" to leave the row out.`,
     })
   }
+  const oddOnes = oddQuestion(odd, file, decided)
+  if (oddOnes) out.questions.push(oddOnes)
   if (packs.length) {
     const sizes = [...new Set(packs.map((x) => x.size))].sort((a, b) => a - b)
     out.questions.push({

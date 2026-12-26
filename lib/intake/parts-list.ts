@@ -81,6 +81,8 @@ export function nameLeads(t: Table, name: string | undefined, description: strin
   if (!name) return false
   if (!description) return true
   if (/\bname\b/.test(low(description))) return false
+  // What a part is made of, or how it looks, is never what it is called.
+  if (isOfThePart(description)) return true
   if (/^(parts?|components?|items?|materials?|ingredients?|products?|articles?|stock)( ?names?)?( (en|eng|english))?$/.test(low(name))) return true
   const rows = t.rows.filter((r) => told(r.cells[name])), said = rows.filter((r) => told(r.cells[description]))
   const kinds = (rs: typeof rows, h: string) => new Set(rs.map((r) => told(r.cells[h]).toLowerCase())).size
@@ -148,15 +150,21 @@ const ASIDE = /\b(categor(y|ies)|types?|status|lifecycle|life cycle|rohs|stock|a
 export const notItsName = (h: string): boolean => { const l = low(h); return WHO.test(l) || (!/\bnames?\b|\bdesc/.test(l) && ASIDE.test(l)) }
 /** Headings that name the part, the surest first; "Value" and "Comment", a board's own, last. */
 const NAMES = [
-  /^(parts?|components?|items?|materials?|ingredients?|products?|articles?)( ?names?)?( (en|eng|english))?$|^(part|component|item|material|stock|article) names?\b/,
+  /^(parts?|components?|items?|products?|articles?)( ?names?)?( (en|eng|english))?$|^(part|component|item|stock|article) names?\b/,
+  /^(materials?|ingredients?)( ?names?)?( (en|eng|english))?$|^material names?\b/,
   /^(names?|labels?|part ?\/ ?value|designation|title|naam|omschrijving|benaming)$|\bnames?$/,
   /^(bezeichnung|benennung|bauteil|teil|artikel|nombre|denominacion|designacion|nome|denominacao|designacao|nom|pieza|peca|piece|componente|composant|(item|part|name|nombre|nome) [a-z]{2})$/,
   /^(comment|value|val)$/,
 ]
+/** A heading for what a part is made of, or how it looks. */
+export const isOfThePart = (h: string): boolean => OF_THE_PART.test(low(h))
+const OF_THE_PART = /^(raw )?(materials?|mat\.?|material types?|werkstoff|materiaal|materiau|colou?rs?|finish(es)?|surface|treatment|coating)$/
 /** Where a list gives no marks, a column headed for them ("Reference", "Designator") may hold names in words: "Line switch". */
 const REFERENCE = /^(ref(erence)?s?|designators?|reference designators?)\.?$/
 const PRICE = /price|cost|\beach\b|\bpp\b|\brate\b/
 const FOR_ONE = /price|unit|each|\bea\b|\bper\b|\bpp\b|\/|\brate\b/
+/** A cost paid once for a batch or a tool, or for something beside the part: never the price of one. */
+export const PAID_ONCE = /\bfixed\b|\bset-?up\b|\btool(ing|s)?\b|\bnre\b|\bone[- ]?time\b|\bmou?lds?\b|\bdie costs?\b|\bship(ping|ment)?\b|\bfreight\b|\bpostage\b|\blabou?r\b/
 const LINE_TOTAL = /total|extended|\bext\b|\bline\b|\bsum\b/
 /** Words a parts list's headers use, and few other tables do. */
 const PARTS = /\b(parts?|components?|materials?|ingredients?|bom|assembly|assy|designators?|ref ?des|footprint|package|mpn|pn|manufacturer|mfr|items?|fasteners?)\b|\b(qty|quantity|pcs|pieces) ?(per|\/) ?(unit|assembly|assy|product|device|board|machine|kit|set|robot)\b/
@@ -210,7 +218,7 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   if (!has('unit')) take(free().find((p) => p.numeric === 0 && /^(units?|uom|unidade|unidad|einheit|unite|unita|eenheid|enhet)( of measure)?$/.test(low(p.header))), 'unit', 'header names the unit each quantity is in')
   if (!has('extended_price')) take(free().find((p) => numbers(p) && LINE_TOTAL.test(low(p.header)) && /price|cost|total|amount/.test(low(p.header)) && !QUANTITY.test(low(p.header)) && !otherMoney(p.header)), 'extended_price', 'header says total and its values are amounts')
   if (!has('unit_price')) {
-    const fits = free().filter((p) => numbers(p) && PRICE.test(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && !/ship|labou?r|set-?up/.test(low(p.header)) && !otherMoney(p.header))
+    const fits = free().filter((p) => numbers(p) && PRICE.test(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && !PAID_ONCE.test(low(p.header)) && !otherMoney(p.header))
     take(fits.find((p) => FOR_ONE.test(low(p.header))) ?? fits[0], 'unit_price', 'header names a price or cost and its values are numbers')
   }
   // A board's marks under a plain word (Parts: "C1, C2"), told by their shape, so they are never taken for part numbers.
@@ -226,8 +234,15 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   if (!has('name')) {
     const words = (p: ColumnProfile) => p.numeric / p.filled < 0.5 && p.url === 0
     const spoken = (p: ColumnProfile) => t.rows.filter((r) => /\p{L}{3}/u.test(r.cells[p.header])).length / p.filled >= 0.6
-    take((has('reference_designators') ? undefined : free().find((p) => REFERENCE.test(low(p.header)) && words(p) && spoken(p))) ?? NAMES.map((re) => free().find((p) => re.test(low(p.header)) && !notItsName(p.header) && words(p))).find(Boolean) ??
-      (NAMING.some(has) ? undefined : free().filter((p) => words(p) && p.numeric === 0).length === 1 ? free().find((p) => words(p) && p.numeric === 0) : undefined), 'name', 'its values name the part')
+    const named = (has('reference_designators') ? undefined : free().find((p) => REFERENCE.test(low(p.header)) && words(p) && spoken(p))) ?? NAMES.map((re) => free().find((p) => re.test(low(p.header)) && !notItsName(p.header) && words(p))).find(Boolean) ??
+      (NAMING.some(has) ? undefined : free().filter((p) => words(p) && p.numeric === 0).length === 1 ? free().find((p) => words(p) && p.numeric === 0) : undefined)
+    // Two columns of words, and the longer was taken for a description though its heading says it names the part ("Component"
+    // beside "Material"): it is the name, and what the part is made of is said beside it, never what it is called.
+    const longer = Object.keys(out).find((h) => out[h].value === 'description')
+    if (longer && !isOfThePart(longer) && NAMES.slice(0, 4).some((re) => re.test(low(longer))) && (!named || isOfThePart(named.header))) {
+      out[longer] = { value: 'name', reason: 'header names the part', sure: false }
+      take(free().find((p) => isOfThePart(p.header) && words(p)), 'description', 'what each part is made of, or how it looks')
+    } else take(named, 'name', 'its values name the part')
   }
   // Notes about a part are not what it is called, once another column names it.
   const notes = Object.keys(out).find((h) => out[h].value === 'description' && /^(foot ?)?(notes?|remarks?)$/.test(low(h)))
