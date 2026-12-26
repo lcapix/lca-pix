@@ -75,7 +75,8 @@ export function fewMarks(cell: unknown): string {
 /**
  * Whether a line is called by its name before its description (T6-reader-batch.md). A heading that says it names the part
  * ("Part Name", "Item") does. A heading that may mean anything ("Name", "Label", "Value") does only when the description
- * tells less: it is blank, or the same words, on many rows whose names differ.
+ * tells less: it is blank, or the same words, on many rows whose names differ; or when the names are words of their own that
+ * tell nearly every row from the others.
  */
 export function nameLeads(t: Table, name: string | undefined, description: string | undefined): boolean {
   if (!name) return false
@@ -87,6 +88,9 @@ export function nameLeads(t: Table, name: string | undefined, description: strin
   const rows = t.rows.filter((r) => told(r.cells[name])), said = rows.filter((r) => told(r.cells[description]))
   const kinds = (rs: typeof rows, h: string) => new Set(rs.map((r) => told(r.cells[h]).toLowerCase())).size
   if (/^(value|comment|val)$/.test(low(name))) return said.length >= 4 && kinds(said, description) < 0.7 * kinds(said, name)
+  // Names in words that tell every row from the others ("microSD Card", "BNC cable") are the parts' names, whatever a remark beside them says.
+  const words = rows.filter((r) => /\p{L}{3}/u.test(told(r.cells[name]))).length
+  if (rows.length >= 4 && words >= 0.7 * rows.length && kinds(rows, name) >= 0.9 * rows.length) return true
   return said.length <= 0.9 * rows.length || kinds(said, description) < 0.8 * kinds(said, name)
 }
 

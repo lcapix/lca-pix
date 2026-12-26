@@ -50,6 +50,13 @@ describe('where the headings are', () => {
     expect(kind(buf).roles['Column 1']).toBe('name')
     expect(lines((await read(buf)).r)).toEqual([['Capacitor', 1, 'piece'], ['Diode', 2, 'piece'], ['Fan', 1, 'piece']])
   })
+  it('names that tell the rows apart are the parts\' names, and a remark under "Description" is kept beside them', async () => {
+    const { r } = await read(table('Name,Description,Quantity', 'BNC Cable,3 feet for testing.,1', 'microSD Card,We recommend 128Mb and above.,1', '10k resistor,RES SMD 10K OHM,5', 'Rubber feet,Silicon bumper,4'))
+    expect(r.read.lines.map((l) => [partName(l.fields), l.fields.details])).toEqual([['BNC Cable', '3 feet for testing.'], ['microSD Card', 'We recommend 128Mb and above.'], ['10k resistor', 'RES SMD 10K OHM'], ['Rubber feet', 'Silicon bumper']])
+    // A value ("10uF") tells less than the description beside it, which stays the name.
+    const v = await read(table('Name,Description,Quantity,Unit price', '10uF,Tantalum capacitor 16 V,1,0.4', '1K,Thin film resistor,1,0.1', '22pF,Ceramic capacitor,5,0.1', '3V3,Linear regulator,4,0.9'))
+    expect(partName(v.r.read.lines[0].fields)).toBe('Tantalum capacitor 16 V')
+  })
   it('a two-column list that opens with a name alone: the names alone are its groups', async () => {
     const { r, asked } = await read(table('Component,Quantity', 'Y Axis,', 'Rail,2', 'Cart,4', 'Housing,', 'Panel,6'))
     expect([lines(r), asked.odd_rows]).toEqual([[['Rail', 2, 'piece'], ['Cart', 4, 'piece'], ['Panel', 6, 'piece']], undefined])
