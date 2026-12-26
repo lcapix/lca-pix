@@ -197,7 +197,7 @@ failures as before the work. Promise checks: 402 passed, none failed; P5 needs a
 
 ## After the sixth closed file
 
-Lists made up for the purpose showed three more faults, and none of the 48 lists above could have: none of them is set apart by tabs, and none has part numbers, descriptions and materials side by side in this way.
+Lists made up for the purpose showed three more faults that none of the 48 lists above had shown. None of those 48 is a `.tsv` file, and all 48 read the same with the corrections as without.
 
 | The fault | Now |
 |---|---|
