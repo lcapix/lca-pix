@@ -146,7 +146,7 @@ from the raw files agreed on every list. They were then read once, unseen, befor
 
 Of the 187 lines left, 77 are a board list with no amount column, where the reader counts 1 for each place and the hand count says "none given" (both are
 fair). 89 are a sheet with two lists side by side: it is not read, and the person is told to put one under the other. 5 differ only in "(row 17)" after a name
-that comes twice. The other 16 are flagged or asked about.
+that comes twice. The other 16 are small differences, most of them flagged or asked about.
 
 What was wrong, and is corrected as a general rule with a small made-up list for each:
 
