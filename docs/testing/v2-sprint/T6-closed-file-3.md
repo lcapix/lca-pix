@@ -208,3 +208,32 @@ names and not inputs: two inputs with one name count once (`epdRows` in `lib/wor
 two inputs share a name. The product page says 84 inputs are not counted, for cost or carbon, where the reports say 79, for carbon.
 
 Nothing in the app was changed. The file is an open file from now on.
+
+## What was corrected afterwards
+
+Nothing above was changed. This is the app as it is after the run, on a file that is open now, so it proves nothing at level 2.
+
+| What was wrong | What the app does now |
+|---|---|
+| A line with no plain number was dropped | It stays in the product as "not known". It can be given a weight and a material, and each report names it with "quantity not known yet" as the reason |
+| "325.4mm L" was not read | It is 325.4 mm. "2 m long" and "L=40 mm" are read as well |
+| 49 parts with 0 were inputs | They are left out, and the check screen names their rows |
+| "Not modelled by LCAPIX yet: transport of the inputs to the plant" | "Not in the recipe, so not in this figure", and only when there is none. The same was said of waste, and it was as wrong: the app does carry waste put on a step |
+| The EPD draft counted names and not inputs | It counts inputs, and gives each reason with its own number |
+| A page with one line on it | A heading stays with its few lines, and a table takes its last three rows to a new page together |
+
+Three more were found by running this file again by clicks:
+
+- A part with no amount was not offered in the Library, so nobody could give it a weight. It is now.
+- "Bringing them in: nothing on record" was said of a truck that is on record and could not be counted. It says "not known" now.
+- A part made here did not name those of its own parts that have no amount. It does now.
+
+The file run again by the same clicks: 45 inputs, 6 counted and 39 not, 13.578 kg CO2e. By hand it is 44, and one
+higher with row 27, which the table above allows. Both reading scripts find 0 wrong.
+
+**One number still differs from the hand table.** It expected 12 weights to be said to be simulated. All 12 are on record as simulated now, and the
+reports name 5: those a figure in the report rests on. The other 7 are weights for one of a part whose amount is a length or not known, so they
+go into no figure. The sentence is about what the figure rests on, so the app was left as it is and the hand table was too wide.
+
+Every suite was run on the corrected code: unit 2,259 passed; database 377; API 2,712; journeys 158 passed and the same 2 failed as before; older
+answers 102 passed and the same 29 failed as before; promise checks 402 passed, 0 failed (P5 not run, as before).
