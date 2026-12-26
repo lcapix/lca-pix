@@ -285,3 +285,16 @@ None of these is under a mark that was fixed before the drop. No code has been c
 - The ISO report says "25 earlier versions" and then describes the last four of them, without saying that the other 21 are left out. The number is right.
 - The product page says "44 inputs not counted". It means those with no price or no carbon figure. Just above it stands that carbon covers 14 of 45, so the two are easy to mix up.
 - The check screen lists "Column 5" among the columns not used. The file has one tab too many at the end of one row, and nothing in it.
+
+### Corrected afterwards, on Shreya's word
+
+All four, in `34a52dcf`. The run above is of the code before it, and stays as it is.
+
+| Where | It said | It says now |
+|---|---|---|
+| Product page, Results | "30 more, each smaller." | "30 more, with no carbon figure." With some of each: "3 more: 1 with no more carbon than these, and 2 with no carbon figure." A part with no figure has no share beside it either |
+| ISO report | "25 earlier versions: version 22, ..." | "25 earlier versions, of which the last four: version 22, ..." |
+| Product page, at the top | "44 inputs not counted" | "44 inputs are missing a cost or a carbon figure" |
+| Check screen | "Not used: Source, Column 5." | "Not used: Source." A column with no heading is still named when anything stands in it |
+
+The reading script now asks for the words "of which the last four", and counts the versions described.
