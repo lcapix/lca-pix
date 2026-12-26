@@ -121,11 +121,30 @@ function hiddenSheets(buf: Buffer, wb: XLSX.WorkBook): Set<string> {
   return out
 }
 
+/**
+ * What stands between a text file's columns, where the library's own guess is wrong. It takes the mark there is most of, so a
+ * list set apart by tabs or semicolons whose names hold many commas ("Screw, M3, 10 mm, steel") was cut at the commas. The mark
+ * that sets columns apart stands equally often on nearly every line; another is taken in its place only where that is plain.
+ */
+export function separatorOf(text: string): string | undefined {
+  const bare = text.slice(0, 200_000).replace(/(^|[,;\t|\r\n])"(?:[^"]|"")*"(?=[,;\t|\r\n]|$)/g, '$1')
+  const lines = bare.split(/\r\n|\r|\n/).filter((l) => l.trim()).slice(0, 400)
+  if (/^sep=/i.test(text) || lines.length < 3) return undefined
+  const marks = [',', '\t', ';', '|'].map((mark) => {
+    const times = new Map<number, number>()
+    let all = 0
+    for (const l of lines) { const n = l.split(mark).length - 1; all += n; if (n) times.set(n, (times.get(n) ?? 0) + 1) }
+    return { mark, all, even: Math.max(0, ...times.values()) / lines.length }
+  })
+  const most = marks.reduce((a, x) => (x.all > a.all ? x : a)), best = marks.reduce((a, x) => (x.even > a.even ? x : a))
+  return best.mark !== most.mark && best.even >= 0.7 && best.even - most.even >= 0.15 ? best.mark : undefined
+}
+
 /** The rows of the first sheet that holds a table: every cell as the text it shows (a number by its value, a date as ISO). */
 export function readRows(buf: Buffer, name: string): { sheet: string; rows: string[][] } {
-  const isCsv = !isBook(buf)
+  const isCsv = !isBook(buf), text = isCsv ? textOf(buf) : ''
   const wb = isCsv
-    ? XLSX.read(textOf(buf), { type: 'string', raw: true })
+    ? XLSX.read(text, { type: 'string', raw: true, FS: separatorOf(text) })
     : XLSX.read(buf, { type: 'buffer', cellText: true, cellDates: false, cellNF: true })
   const hidden = isCsv ? new Set<string>() : hiddenSheets(buf, wb)
   for (const sheet of [...wb.SheetNames.filter((n) => !hidden.has(n)), ...hidden]) {

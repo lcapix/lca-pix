@@ -241,7 +241,12 @@ export function qualityOf(ws: Workspace, o: QualityGiven): Quality {
   const without = new Map<string, { label: string; why: string }>()
   for (const { i, scale, path } of leaves(o.res)) {
     const label = i.itemId === SITE_SHARE ? "The share of the site's bills" : i.label
-    if (i.kg == null || D(i.kg).isZero()) { without.set(i.itemId || `${label}|${path.join('|')}`, { label: named(label, path), why: i.kg == null ? carbonWhy(i) || 'no carbon factor' : 'it carries no carbon' }); continue }
+    if (i.kg == null || D(i.kg).isZero()) {
+      // One part on two lines under two names is called by the first, here as among the rated.
+      const key = i.itemId || `${label}|${path.join('|')}`
+      if (!without.has(key)) without.set(key, { label: named(label, path), why: i.kg == null ? carbonWhy(i) || 'no carbon factor' : 'it carries no carbon' })
+      continue
+    }
     const had = byItem.get(i.itemId), kg = D(i.kg).times(scale).abs()
     if (had) had.kg = had.kg.plus(kg)
     else byItem.set(i.itemId, { i, label, kg })

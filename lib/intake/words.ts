@@ -223,7 +223,9 @@ export function readingInWords(t: Table, roles: Record<string, string>, kindWord
   } else if (kind === null || kind === 'unknown') {
     sure = 'We could not tell what this file is. Say what it is, then check each column.'
   } else {
-    sure = `Read as ${kindWords} because ${reason.replace(/, but not surely$/, '')}. The layout is new to this company, so you check it once.`
+    // A reason that opens with the kind ("a parts list: it has ...") is not said as "a parts list because a parts list".
+    const why = reason.replace(/, but not surely$/, '')
+    sure = `Read as ${why.startsWith(`${kindWords}: `) ? why : `${kindWords} because ${why}`}. The layout is new to this company, so you check it once.`
     // T3: what the rows themselves say about a parts list, before a person confirms it.
     if (kind === 'bom' && !Object.values(roles).includes('product')) sure = [sure, ...partsListChecks(t, roles)].join(' ')
   }

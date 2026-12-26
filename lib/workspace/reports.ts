@@ -271,18 +271,26 @@ function simulatedShare(res: ProductResult, ws: Workspace): string[] {
 
 /** Each thing in the figure that is simulated: by its own source (files: none), or read from a file that says it is. */
 function simulatedThings(res: ProductResult, ws?: Workspace): Array<{ what: string; files: string[] }> {
-  const out = new Map<string, string[]>()
-  const add = (what: string, x: From) => { const file = simulatedFile(x, ws?.files ?? []); if ((x?.kind === 'simulated' || file) && !out.has(what)) out.set(what, file ? [file] : []) }
+  const out = new Map<string, { what: string; also: string[]; files: string[] }>()
+  // A weight, a price and a factor belong to the part: one part on two lines under two names has one of each, said once with
+  // both names. A quantity and a time belong to the line, so they go by what the line is called.
+  const add = (what: string, x: From, part?: { id: string; name: string }) => {
+    const file = simulatedFile(x, ws?.files ?? [])
+    if (x?.kind !== 'simulated' && !file) return
+    const key = part?.id ? `${what.slice(0, what.length - part.name.length)}|${part.id}|${x?.label ?? ''}` : what, had = out.get(key)
+    if (!had) out.set(key, { what, also: [], files: file ? [file] : [] })
+    else if (part && had.what !== what && !had.also.includes(part.name)) had.also.push(part.name)
+  }
   for (const { i, path, step } of everyLine(res)) {
     const name = named(i.label, path)
     if (i.kind === 'time') { add(`the time at ${named(step ?? i.label, path)}`, i.quantitySource); continue }
-    if (i.itemId === SITE_SHARE_ITEM) { const files = ws ? simulatedShare(res, ws) : []; if (files.length) out.set("the share of the site's bills", files); continue }
-    add(`the weight of ${name}`, i.weight?.source)
+    if (i.itemId === SITE_SHARE_ITEM) { const files = ws ? simulatedShare(res, ws) : [], what = "the share of the site's bills"; if (files.length) out.set(what, { what, also: [], files }); continue }
+    add(`the weight of ${name}`, i.weight?.source, { id: i.itemId, name })
     add(`the quantity of ${name}`, i.quantitySource)
-    add(`the price of ${name}`, i.price?.source)
-    add(`the factor of ${name}`, i.factor?.source)
+    add(`the price of ${name}`, i.price?.source, { id: i.itemId, name })
+    add(`the factor of ${name}`, i.factor?.source, { id: i.itemId, name })
   }
-  return [...out].map(([what, files]) => ({ what, files }))
+  return [...out.values()].map(({ what, also, files }) => ({ what: also.length ? `${what} (also listed as ${also.join('; ')})` : what, files }))
 }
 
 /**

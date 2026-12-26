@@ -79,6 +79,29 @@ describe('what the figure rests on (R4, the buyer read)', () => {
     expect(primaryDataShare(res).components.map((c) => c.label)).toEqual(['Ply (in Top)', 'Leg', 'Bench power'])
   })
 
+  it('names a simulated weight once for a part on two lines under two names, and a simulated quantity once for each line', () => {
+    // The sixth closed file: C04H020006 is "Bearing MF105zz (5x10x4)" on one row and "MF105zz (5x10x4) Bearing" on another.
+    const line = (id: string, itemId: string, label: string, quantity: string, source: typeof rec | typeof sim = rec) => ({ id, itemId, label, kind: 'component' as const, quantity, unit: 'piece', source })
+    const two: Model = {
+      items: {
+        box: item({ id: 'box', name: 'Box', category: 'made', recipeId: 'rx' }),
+        bearing: item({ id: 'bearing', name: 'Bearing MF105zz', category: 'part', weightKg: '0.02', weightSource: sim, prices: [{ value: '1', perUnit: 'piece', source: sim }], factors: steel }),
+        plate: item({ id: 'plate', name: 'Plate', category: 'part', weightKg: '0.1', weightSource: sim, prices: [], factors: steel }),
+        plate2: item({ id: 'plate2', name: 'Plate, thin', category: 'part', weightKg: '0.1', weightSource: sim, prices: [], factors: steel }),
+      },
+      recipes: { rx: { id: 'rx', itemId: 'box', version: '1', baseQuantity: '1', unit: 'piece', unallocated: [], operations: [{ id: 'o1', seq: 10, name: 'Fit', inputs: [
+        line('a', 'bearing', 'Bearing MF105zz', '8'), line('b', 'plate', 'Plate', '1'), line('c', 'plate2', 'Plate, thin', '1'),
+        line('d', 'bearing', 'MF105zz Bearing', '1', sim), line('e', 'bearing', 'Bearing MF105zz', '2', sim), line('f', 'bearing', 'MF105zz Bearing', '1'),
+      ] }] } },
+    }
+    const out = evaluate(two, 'box', { asOf: ASOF })
+    // By hand: three parts have a simulated weight, one of them a simulated price, and two lines a simulated quantity. Two parts of one weight are two.
+    expect(simulatedIn(out)).toEqual([
+      'the weight of Bearing MF105zz (also listed as MF105zz Bearing)', 'the price of Bearing MF105zz (also listed as MF105zz Bearing)', 'the weight of Plate',
+      'the weight of Plate, thin', 'the quantity of MF105zz Bearing', 'the quantity of Bearing MF105zz',
+    ])
+  })
+
   it('the PACT footprint says it first, describes the product (not a change note) and names what is not in the figure', () => {
     const out = pactFootprint(ws(), 't', said, { asOf: ASOF })
     expect(out.assumptions[0]).toMatch(/^SIMULATED, not from the company's records: the weight of Ply \(in Top\), the weight of Leg/)
