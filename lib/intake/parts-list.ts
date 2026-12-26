@@ -9,7 +9,8 @@ import type { ColumnProfile, Table } from './table'
 import { toNumber } from './table'
 
 type Roles = Record<string, Proposal<string>>
-const low = (s: string) => s.toLowerCase().replace(/[\s_]+/g, ' ').trim()
+/** A heading in small letters, without its accents ("Quantité", "Descripción"). */
+const low = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[\s_]+/g, ' ').trim()
 const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] ?? '')
 
@@ -31,11 +32,18 @@ const levelColumn = (t: Table) => t.headers.find((h) => /^(bom )?(level|lvl|inde
 /** A mark on a board or a drawing, or several: "C1", "C1, C2", "R1-R4". */
 const MARKS = /^[A-Z]{1,4}\d{1,4}([,; -]+[A-Z]{1,4}\d{1,4})*[,; ]*$/
 
+/** The share of a column's cells that hold marks at all ("C1, C2", "J3, VIN"): a column headed "Designator" may hold names. */
+export function marksShare(t: Table, h: string): number {
+  const said = t.rows.map((r) => (r.cells[h] ?? '').trim()).filter(Boolean)
+  return said.filter((v) => v.split(/[,;\s]+/).some((x) => /^[A-Z]{1,4}\$?\d{1,4}[A-Z]?(-\w+)?$/.test(x)) && !/[a-z]{4}/.test(v)).length / Math.max(said.length, 1)
+}
 /** What a cell says, or '' when it says nothing: it is blank, holds only marks ("-", "~"), or a word for "not filled in". */
 export function told(v: unknown): string {
   // A drawing program prints "[NoValue]" where a part has no value, often over and over and with words to itself: no name.
   if (/^\[no ?(value|param(eter)?( found)?)\]/i.test(String(v ?? '').trim())) return ''
   const s = String(v ?? '').trim()
+  // Who may buy it, or who sends it ("OEMs, CMs ONLY (NO BROKERS)", "Part to be free issued by customer"), says nothing of what it is.
+  if (/^\W*(oems?|cms?)\b.*\bonly\b|^(the )?(parts?|components?|items?)\b.{0,20}\bfree[- ]issued?\b|^free[- ]issued?$/i.test(s)) return ''
   return /[\p{L}\p{N}]/u.test(s) && !/^(n\/?a|none|nil|null|nan|undefined|tbd|tba|tbc|unknown|unspecified|generic|various|any)\.?$/i.test(s) ? s : ''
 }
 /** What to call a line's part, from what its own row says: its description or name, else its part number, else its marks on
@@ -56,8 +64,26 @@ export function fewMarks(cell: unknown): string {
   return all.length > 4 ? `${all.slice(0, 3).join(', ')} and ${all.length - 3} more` : all.join(', ')
 }
 
-/** Words beside a number that say it is a count of parts ("2 pcs", "4x"). */
-const PIECES = /^(x|pcs?|pces?|pieces?|ea|each|off|nos?|units?|stk)\.?$/i
+/**
+ * Whether a line is called by its name before its description (T6-reader-batch.md). A heading that says it names the part
+ * ("Part Name", "Item") does. A heading that may mean anything ("Name", "Label", "Value") does only when the description
+ * tells less: it is blank, or the same words, on many rows whose names differ.
+ */
+export function nameLeads(t: Table, name: string | undefined, description: string | undefined): boolean {
+  if (!name) return false
+  if (!description) return true
+  if (/\bname\b/.test(low(description))) return false
+  if (/^(parts?|components?|items?|materials?|ingredients?|products?|articles?|stock)( ?names?)?( (en|eng|english))?$/.test(low(name))) return true
+  const rows = t.rows.filter((r) => told(r.cells[name])), said = rows.filter((r) => told(r.cells[description]))
+  const kinds = (rs: typeof rows, h: string) => new Set(rs.map((r) => told(r.cells[h]).toLowerCase())).size
+  if (/^(value|comment|val)$/.test(low(name))) return said.length >= 4 && kinds(said, description) < 0.7 * kinds(said, name)
+  return said.length <= 0.9 * rows.length || kinds(said, description) < 0.8 * kinds(said, name)
+}
+
+/** Words beside a number that say it is a count of parts ("2 pcs", "4x"), as several languages write them. */
+const PIECES = /^(x|pcs?|pces?|pieces?|ea|each|off|nos?|units?|stk|stuck|stück|uds?|un|und|unid|unidades?|unidad|pzas?|piezas?|pz|pezzi|pe[cç]as?|pi[eè]ces?|st)\.?$/i
+/** Whether a unit is a word for pieces: then the amount is a count. */
+export const saysPieces = (unit: string) => PIECES.test(unit.trim())
 /** Words beside a number that say it is an amount of something else: a length, an area, a weight, a volume, or what it comes in. */
 const AMOUNTS = /^(mm|cm|dm|m|metres?|meters?|mtrs?|in|inch(es)?|ft|feet|foot|yd|yards?|m2|m²|sq ?(m|ft|in)|ft2|ft²|mg|g|gr|grams?|kg|kgs|lbs?|oz|t|ml|cl|l|ltrs?|lit(er|re)s?|gal(lons?)?|qt|pt|fl ?oz|cc|cm3|cm³|m3|m³|rolls?|reels?|spools?|sheets?|sets?|pairs?|packs?|bags?|box(es)?|bottles?|tubes?|cans?|lengths?|strips?|bars?|rods?)\.?$/i
 
@@ -66,11 +92,21 @@ const LENGTH = '(mm|cm|dm|m|met(?:re|er)s?|in|inch(?:es)?|ft|feet|foot|yd|yards?
 const LONG = new RegExp(`^(-?[\\d.,]+) ?${LENGTH}\\.? (?:l|lg|long|length|in length)\\.?$`, 'i'), L_FIRST = new RegExp(`^(?:l|length) ?[=:]? ?([\\d.,]+) ?${LENGTH}\\.?$`, 'i')
 
 /**
+ * An amount with something round it that is no part of it: a star for a note below ("1*"), a word for about ("~85", "ca. 3"),
+ * or parts added up in the cell ("1+1"). What was taken away is said on the reading (readPartsList), never in silence.
+ */
+export function plainly(cell: string | undefined): { text: string; changed: boolean } {
+  const s = (cell ?? '').trim()
+  const bare = s.replace(/^(~|≈|±|ca\.?|circa|approx\.?|about) ?(?=[\d.])/i, '').replace(/(?<=\w) ?[*†‡]+$/, '')
+  const text = /^\d+( ?\+ ?\d+)+$/.test(bare) ? String(bare.split('+').reduce((a, x) => a + Number(x), 0)) : bare
+  return { text, changed: text !== s }
+}
+/**
  * An amount as a parts list writes it: a number alone ("2"), or with its unit in the same cell ("2 pcs", "x4", "1.5 m",
  * "325.4mm L"). The unit is '' for parts that are counted. Null when the cell is not an amount ("as needed", "2 or 3", "M3").
  */
 export function amountIn(cell: string | undefined): { n: number; unit: string } | null {
-  const s = (cell ?? '').trim(), bare = toNumber(s), long = LONG.exec(s) ?? L_FIRST.exec(s)
+  const s = plainly(cell).text, bare = toNumber(s), long = LONG.exec(s) ?? L_FIRST.exec(s)
   if (long && toNumber(long[1]) !== null) return { n: toNumber(long[1])!, unit: long[2] }
   if (bare !== null) return { n: bare, unit: '' }
   const times = /^[x×] ?([\d.,]+)$/i.exec(s)
@@ -92,12 +128,32 @@ export const otherMoney = (h: string) => /\b(eur|euros?|gbp|cad|aud|nzd|inr|cny|
 
 /** "Parent BOM", "Assembly", "Sub-assembly name", "Assembly number": what a line goes into. */
 const INTO = /^parent\b|^(sub[ -]?)?(assembly|assy)( (name|number|no\.?|num|ref|reference|id|code|desc|description|part|part (name|number|no\.?)))?$/
-const QUANTITY = /\b(qty|quantity|quantities|qnty|quant|count|pcs|pieces|req'?d|needed|no\.? off|number)\b/
+/** The words a column of quantities is headed with, in English and in the languages parts lists are most often kept in. */
+const QTY = /\b(qty|quantity|quantities|qnty|quant|anzahl|menge|stuckzahl|cantidad|cant|cdad|quantidade|qtde?|quantite|qte|quantita|qta|aantal|antal|antall)\b/
+const QUANTITY = new RegExp(`${QTY.source}|\\b(count|pcs|pieces|req'?d|needed|no\\.? off|number)\\b`)
+/** A quantity that is what to order from a seller, not what one product takes. */
+const TO_ORDER = /\b(order(ed|s)?|buy|purchased?|digi-?key|mouser|lcsc|farnell|newark|arrow|jlc(pcb)?|rs)\b/
+/** Who makes or sells a part, how it is packed or filed: never what it is called. */
+const WHO = /\b(manufacturers?|mfrs?|mfg|makers?|man|brands?|fabricante|hersteller|fabricant|suppliers?|vendors?|distributors?|sellers?|sources?|fuente|fonte|proveedor|fornecedor|lieferant|fournisseur|footprints?|packages?|case|librar(y|ies)|lib ?(part|ref)|files?|assembly|assy)\b/
+/** What else a list says of a part: its sort, its state, what is still to settle. */
+const ASIDE = /\b(categor(y|ies)|types?|status|lifecycle|life cycle|rohs|stock|availability|notes?|remarks?|gaps?|pending|pendencia|specs?|specifications?|especificacao|especificacion|search|termo|links?|urls?|web ?sites?|data ?sheets?|thumbnail|checked|dates?|make\/buy)\b/
+export const notItsName = (h: string): boolean => { const l = low(h); return WHO.test(l) || (!/\bnames?\b|\bdesc/.test(l) && ASIDE.test(l)) }
+/** Headings that name the part, the surest first; "Value" and "Comment", a board's own, last. */
+const NAMES = [
+  /^(parts?|components?|items?|materials?|ingredients?|products?|articles?)( ?names?)?( (en|eng|english))?$|^(part|component|item|material|stock|article) names?\b/,
+  /^(names?|labels?|part ?\/ ?value|designation|title)$|\bnames?$/,
+  /^(bezeichnung|benennung|bauteil|teil|artikel|nombre|denominacion|designacion|nome|denominacao|designacao|nom|pieza|peca|piece|componente|composant|(item|part|name|nombre|nome) [a-z]{2})$/,
+  /^(comment|value|val)$/,
+]
+/** Where a list gives no marks, a column headed for them ("Reference", "Designator") may hold names in words: "Line switch". */
+const REFERENCE = /^(ref(erence)?s?|designators?|reference designators?)\.?$/
 const PRICE = /price|cost|\beach\b|\bpp\b|\brate\b/
 const FOR_ONE = /price|unit|each|\bea\b|\bper\b|\bpp\b|\/|\brate\b/
 const LINE_TOTAL = /total|extended|\bext\b|\bline\b|\bsum\b/
 /** Words a parts list's headers use, and few other tables do. */
-const PARTS = /\b(parts?|components?|materials?|ingredients?|bom|assembly|assy|designators?|ref ?des|footprint|package|mpn|manufacturer|mfr|items?|fasteners?)\b/
+const PARTS = /\b(parts?|components?|materials?|ingredients?|bom|assembly|assy|designators?|ref ?des|footprint|package|mpn|pn|manufacturer|mfr|items?|fasteners?)\b|\b(qty|quantity|pcs|pieces) ?(per|\/) ?(unit|assembly|assy|product|device|board|machine|kit|set|robot)\b/
+/** Words for parts themselves, for a list whose headings use none of the above ("Number, Qty, Label"). */
+const A_PART = /\b(screws?|bolts?|nuts?|washers?|bearings?|brackets?|resistors?|capacitors?|connectors?|diodes?|motors?|springs?|gaskets?|cables?|wires?|switch(es)?|plugs?|fuses?|transformers?|housings?|spacers?|standoffs?|rivets?|gears?|pulleys?|valves?|fittings?|hinges?|bushings?|o-?rings?)\b/i
 /** Words that say a table records something else (when, for whom, what it used, what is on the shelf): then the person says which. */
 const OTHER = /\b(dates?|months?|years?|period|due|invoices?|customers?|clients?|sold|accounts?|debit|credit|balance|meter|kwh|mwh|therms?|mmbtu|wages?|salary|employees?|hours?|minutes?|co2e?|emissions?|gwp|factors?|on hand|in stock|reorder|warehouse|inventory|revenue|sales)\b/
 
@@ -107,11 +163,11 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   for (const h of Object.keys(out)) if (['unit_price', 'extended_price'].includes(out[h].value) && otherMoney(h)) delete out[h]
   // A column naming the parent or the assembly says what the line goes into: its group, never the line's own name. How many
   // of the parent there are, or notes on assembling, are neither.
-  const into = t.headers.filter((h) => INTO.test(low(h)) && !/\b(qty|quantity|quantities|qnty|quant|count|pcs|pieces)\b/.test(low(h)) && profiles.some((p) => p.header === h && p.filled > 0))
+  const into = t.headers.filter((h) => INTO.test(low(h)) && !/\b(count|pcs|pieces)\b/.test(low(h)) && !QTY.test(low(h)) && profiles.some((p) => p.header === h && p.filled > 0))
   const own = (h: string) => NAMING.includes(out[h]?.value ?? '')
   for (const h of into) if (own(h) && (/^parent\b/.test(low(h)) || Object.keys(out).some((o) => own(o) && !into.includes(o)))) delete out[h]
   // A column headed "Quantity" is never the part's name, though its cells hold words ("2 pcs", "1 m").
-  const headed = (h: string) => /\b(qty|quantity|quantities|qnty|quant)\b/.test(low(h)) && !LINE_TOTAL.test(low(h)) && !numbersItsLines(t, h)
+  const headed = (h: string) => QTY.test(low(h)) && !LINE_TOTAL.test(low(h)) && !numbersItsLines(t, h)
   for (const h of Object.keys(out)) if (own(h) && headed(h) && t.rows.some((r) => amountIn(r.cells[h]))) delete out[h]
   const named = into.filter((h) => !out[h])
   if (named.length && !Object.values(out).some((p) => p.value === 'group')) out[named.find((h) => /name|desc/.test(low(h))) ?? named[0]] = { value: 'group', reason: 'header names the part or assembly each line goes into', sure: false }
@@ -128,18 +184,23 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
 
   if (!has('quantity')) {
     const fits = free().filter((p) => numbers(p) && p.money === 0 && p.filled >= t.rows.length / 2 && QUANTITY.test(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && !numbersItsLines(t, p.header))
-    take(fits.find((p) => /qty|quantity|quant/.test(low(p.header))) ?? fits[0], 'quantity', 'header names a quantity and its values are numbers')
+    take(fits.find((p) => QTY.test(low(p.header))) ?? fits[0], 'quantity', 'header names a quantity and its values are numbers')
     // With units in its cells, or words in some of them, it is still how many: marks are never counted in its place. A
     // cell that is no amount is named on the reading, and its line kept with no amount.
     if (!has('quantity')) take(free().filter((p) => headed(p.header) && t.rows.some((r) => amountIn(r.cells[p.header]))).sort((a, b) => b.filled - a.filled)[0], 'quantity', 'header names a quantity, and its values are amounts with their units')
   }
+  // A shop's own "Quantity" beside a mark for every part, or one filled on a few rows only, is what to order: the marks are the count.
+  const q = Object.keys(out).find((h) => out[h].value === 'quantity'), qp = profiles.find((p) => p.header === q), marks = () => Object.keys(out).find((h) => out[h].value === 'reference_designators')
+  const every = (h: string | undefined) => !!h && t.rows.filter((r) => told(r.cells[h])).length >= 0.9 * t.rows.length
+  if (q && qp && every(marks()) && qp.filled < 0.9 * t.rows.length && (TO_ORDER.test(low(q)) || qp.filled < 0.5 * t.rows.length)) delete out[q]
+  if (!has('unit')) take(free().find((p) => p.numeric === 0 && /^(units?|uom|unidade|unidad|einheit|unite|unita|eenheid|enhet)( of measure)?$/.test(low(p.header))), 'unit', 'header names the unit each quantity is in')
   if (!has('extended_price')) take(free().find((p) => numbers(p) && LINE_TOTAL.test(low(p.header)) && /price|cost|total|amount/.test(low(p.header)) && !QUANTITY.test(low(p.header)) && !otherMoney(p.header)), 'extended_price', 'header says total and its values are amounts')
   if (!has('unit_price')) {
     const fits = free().filter((p) => numbers(p) && PRICE.test(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && !/ship|labou?r|set-?up/.test(low(p.header)) && !otherMoney(p.header))
     take(fits.find((p) => FOR_ONE.test(low(p.header))) ?? fits[0], 'unit_price', 'header names a price or cost and its values are numbers')
   }
   // A board's marks under a plain word (Parts: "C1, C2"), told by their shape, so they are never taken for part numbers.
-  if (!has('reference_designators')) take(free().find((p) => /^(parts?|((component|part|item) )?ref(s|erences?)?|marks?|positions?|locations?)$/.test(low(p.header)) &&
+  if (!has('reference_designators')) take(free().find((p) => /^(parts?|((component|part|item) )?ref(s|erences?|erence\(s\))?|marks?|positions?|locations?)$/.test(low(p.header)) &&
     t.rows.filter((r) => MARKS.test(r.cells[p.header])).length / p.filled >= 0.8), 'reference_designators', 'its values are marks on a board (R1, C3)')
   if (!NAMING.slice(0, 1).concat('manufacturer_part_number', 'supplier_part_number').some(has)) {
     // A maker's code has no spaces and has digits in it; one part can sit on two boards of a list, so some repeat.
@@ -148,7 +209,8 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   }
   if (!has('name')) {
     const words = (p: ColumnProfile) => p.numeric / p.filled < 0.5 && p.url === 0
-    take(free().find((p) => /^(names?|parts?|part name|components?|component name|items?|item name|materials?|material name|ingredients?|comment|value|designation|title)$/.test(low(p.header)) && words(p)) ??
+    const spoken = (p: ColumnProfile) => t.rows.filter((r) => /\p{L}{3}/u.test(r.cells[p.header])).length / p.filled >= 0.6
+    take((has('reference_designators') ? undefined : free().find((p) => REFERENCE.test(low(p.header)) && words(p) && spoken(p))) ?? NAMES.map((re) => free().find((p) => re.test(low(p.header)) && !notItsName(p.header) && words(p))).find(Boolean) ??
       (NAMING.some(has) ? undefined : free().filter((p) => words(p) && p.numeric === 0).length === 1 ? free().find((p) => words(p) && p.numeric === 0) : undefined), 'name', 'its values name the part')
   }
   // Notes about a part are not what it is called, once another column names it.
@@ -156,6 +218,58 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   if (notes && has('name')) delete out[notes]
   return out
 }
+
+/** Words that say a part is on the drawing and not put on: the whole of a cell, or how a cell begins. */
+const OFF = '(dnp|dnf|dni|no ?pop|do not (populate|fit|place|install|mount|stuff)|not (to be )?(fitted|mounted|populated|placed|installed)|un(mounted|populated|fitted|placed))'
+const LEFT_OFF = new RegExp(`^\\W*${OFF}\\W*$`, 'i'), BEGINS_OFF = new RegExp(`^\\W*${OFF}\\b`, 'i')
+/** What a row says about its part not being fitted: 'off' (a cell of its own, or a tick under "DNP"), 'maybe' (it only begins so), or null. */
+export function notFitted(t: Table, cells: Record<string, string>, naming: string[]): { how: 'off' | 'maybe'; said: string } | null {
+  for (const h of t.headers) {
+    const v = (cells[h] ?? '').trim()
+    if (LEFT_OFF.test(v)) return { how: 'off', said: v }
+    if (LEFT_OFF.test(low(h)) && v && !/^(no?|0|false|-|n\/a|fitted|fit|populate)$/i.test(v)) return { how: 'off', said: `${h}: ${v}` }
+  }
+  const says = naming.map((h) => (cells[h] ?? '').trim()).find((v) => BEGINS_OFF.test(v))
+  return says ? { how: 'maybe', said: says } : null
+}
+/** How many places a cell of marks names: "C1, C2" is 2, "R1-R4" is 4; null when any of it is not a mark. */
+export function placesIn(cell: string | undefined): number | null {
+  const s = (cell ?? '').trim()
+  let n = 0
+  for (const x of s.split(/[,;\s]+/).filter(Boolean)) {
+    const run = /^([A-Z]{1,4})(\d{1,4})-(?:\1)?(\d{1,4})$/i.exec(x)
+    if (run && Number(run[3]) > Number(run[2])) n += Number(run[3]) - Number(run[2]) + 1
+    else if (/^[A-Z]{1,4}\d{1,4}[A-Z]?$/i.test(x)) n++
+    else return null
+  }
+  return n || null
+}
+/**
+ * A list whose lines are numbered as an outline (1, 1.1, 1.2, 2, 2.1). A line that others are numbered under is made of them:
+ * it heads them, and is no part of its own beside them. Gives, for a row, whether it is such a head, and the head it is under.
+ */
+export function outline(t: Table): { heads: Set<number>; headOf: (row: number) => number | null } | null {
+  const h = t.headers.find((x) => {
+    const v = t.rows.map((r) => r.cells[x]).filter(Boolean)
+    return /^(#|no|nr|num|number|item|pos|position|id|index|line|(item|pos|line) (no|number))\.?$/.test(low(x)) && v.length >= 5 && v.length >= 0.9 * t.rows.length &&
+      v.every((n) => /^\d+(\.\d+)*\.?$/.test(n)) && v.filter((n) => /^\d+\.\d/.test(n)).length >= 0.5 * v.length
+  })
+  if (!h) return null
+  const all = t.rows.map((r) => ({ row: r.row, n: (r.cells[h] ?? '').replace(/\.$/, '') })).filter((x) => x.n)
+  const heads = all.filter((x) => all.some((y) => y.n.startsWith(`${x.n}.`)))
+  return heads.length ? {
+    heads: new Set(heads.map((x) => x.row)),
+    headOf: (row) => { const n = all.find((x) => x.row === row)?.n; return n ? heads.filter((x) => n.startsWith(`${x.n}.`)).sort((x, y) => y.n.length - x.n.length)[0]?.row ?? null : null },
+  } : null
+}
+/** A shape drawn on a board: a hole, a mark for a machine, two pads to join with solder. Listed with parts, and nothing to buy. */
+export const ON_THE_BOARD = /mounting ?hole|\bfiducial|solder ?(jumper|bridge)|\btooling hole|\bnet ?tie/i
+/** A line that says it is one of two choices, or may be left out. */
+export const A_CHOICE = /^(option|variant) [a-z0-9]\b|\balternatives?\b|(^|\n)\s*OR\s*(\n|$)/i, OPTIONAL = /\boptional\b/i
+/** Two parts named in one place ("160k+560k in parallel"). */
+export const TWO_IN_ONE = /\bin (parallel|series)\b/i
+/** The number of the design's own document, on a list of its parts. */
+export const A_DOCUMENT = /\b(doc(ument)?|drawing|schematic) (num(ber)?|no\.?)$/i
 
 /** A cell in the amount's place that says there is none of the part here, or nothing at all: "", "-", "n/a". */
 export const noneHere = (cell: string) => !/[\p{L}\p{N}]/u.test(cell) || /^(n\/?a|none|nil)\.?$/i.test(cell)
@@ -179,7 +293,9 @@ export function ordinaryPartsList(t: Table, profiles: ColumnProfile[], roles: Ro
   const count = col('quantity') ?? col('reference_designators'), what = NAMING.map(col).find((h) => h && h !== count)
   const headers = t.headers.map(low)
   if (!count || !what || !t.rows.length) return null
-  if (!headers.some((h) => PARTS.test(h)) || headers.some((h) => OTHER.test(h))) return null
+  if (headers.some((h) => OTHER.test(h))) return null
+  const names = t.rows.map((r) => told(r.cells[what])).filter(Boolean)
+  if (!headers.some((h) => PARTS.test(h)) && !(col('quantity') && col('reference_designators')) && names.filter((n) => A_PART.test(n)).length < 0.2 * names.length) return null
   return col('quantity') ? `"${count}" says how many and "${what}" says which part` : `"${count}" gives a mark for each part and "${what}" says which part`
 }
 
@@ -211,6 +327,8 @@ export function partsListChecks(t: Table, roles: Record<string, string>): string
   if (top) said.push(`Row ${top} is the whole product, so it is not counted as a part of itself.`)
   if (levels) said.push(levels)
   const left = t.headers.find((h) => /^(dnp|dnf|dni|do not (populate|fit|place)|not fitted)$/.test(low(h)) && t.rows.some((r) => r.cells[h]))
-  if (left) said.push(`"${left}" marks parts that are not fitted. They are counted by the quantity on their line.`)
+  if (left) said.push(`"${left}" marks parts that are not fitted. They are left out of the product, and named.`)
+  const shop = q ? undefined : t.headers.find((h) => !roles[h] && QTY.test(low(h)) && t.rows.some((r) => amountIn(r.cells[h]))), d = col('reference_designators')
+  if (shop && d) said.push(`"${shop}" is filled on ${t.rows.filter((r) => amountIn(r.cells[shop])).length} of ${t.rows.length} lines, so it is not read as how many go into one: one part is counted for each mark in "${d}".`)
   return said
 }

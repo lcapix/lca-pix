@@ -1,0 +1,228 @@
+/**
+ * What 26 real parts lists do that the reader did not expect (docs/testing/v2-sprint/T6-reader-batch.md): how they name a
+ * part, title their sections, number their lines, write an amount and list what is no part. The tables here are made up,
+ * small enough to count by hand, one for each kind of thing; the real lists are measured outside the repository.
+ */
+import * as XLSX from 'xlsx'
+import { describe, expect, it } from 'vitest'
+import { answer, intake, type IntakeContext } from '@/lib/intake'
+import { acrossTabs } from '@/lib/intake/across'
+import { partsListModel } from '@/lib/intake/map'
+import { profile, toTable } from '@/lib/intake/table'
+import { proposeKind, proposeRoles } from '@/lib/intake/rules'
+
+const context = (): IntakeContext => {
+  const mem = new Map<string, string>()
+  return { company: 'c', kept: new Set(), memory: { get: (c, l, q) => mem.get(`${c}|${l}|${q}`), set: (c, l, q, a) => void mem.set(`${c}|${l}|${q}`, a) } }
+}
+const table = (...rows: string[]) => Buffer.from(rows.join('\n'))
+const see = (buf: Buffer, name = 'a.csv') => {
+  const t = toTable(buf, name), ps = profile(t), kind = proposeKind(t, ps)
+  return { kind: kind.value, sure: kind.sure, roles: Object.fromEntries(Object.entries(proposeRoles(t, ps, 'bom')).map(([h, p]) => [p.value, h])) }
+}
+/** Read with the columns the app proposes, and with an answer to the question about several lists, if one is given. */
+async function read(buf: Buffer, name = 'a.csv', lists?: string) {
+  const ctx = context(), first = await intake(buf, name, ctx)
+  expect([first.kind.value, first.status]).toEqual(['bom', 'held'])
+  answer(ctx, first, { confirm_columns: first.asked[0].proposed })
+  const second = await intake(buf, name, { ...ctx, kept: new Set() }), q = second.asked.find((x) => x.code.startsWith('lists'))
+  if (!lists) return second
+  answer(ctx, second, { [q!.code]: lists })
+  return intake(buf, name, { ...ctx, kept: new Set() })
+}
+type Reading = Awaited<ReturnType<typeof read>>
+const named = (r: Reading) => partsListModel(r, { pack: 'pieces' }, { id: 'p', name: 'P' })
+/** Every line as the product has it: what it is called, how many (each group's own count multiplied in), its group. */
+const lines = (r: Reading) => {
+  const m = named(r), out: Array<[string, string | null, string]> = []
+  const top = m.recipes['p-v1'].operations[0].inputs
+  for (const i of top) {
+    const made = m.recipes[`${i.itemId}-v1`]
+    if (made) for (const x of made.operations[0].inputs) out.push([x.label, x.quantity, made.operations[0].group ?? ''])
+    else out.push([i.label, i.quantity, ''])
+  }
+  return out
+}
+const flag = (r: Reading, code: string) => r.read.flags.find((f) => f.code === code)?.text
+const book = (sheets: Record<string, unknown[][]>, origin = 'A1') => {
+  const wb = XLSX.utils.book_new()
+  for (const [n, rows] of Object.entries(sheets)) { const ws = {} as XLSX.WorkSheet; XLSX.utils.sheet_add_aoa(ws, rows, { origin }); XLSX.utils.book_append_sheet(wb, ws, n) }
+  return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer
+}
+
+describe('what a part is called', () => {
+  it('is never its maker, its seller, its footprint, its sort or a note on what is still to settle', () => {
+    const r = see(table('Designator,Footprint,Quantity,Value,Manufacturer Name,Category,Notes to settle', '"C1, C2",C_0603_1608Metric_Pad,2,100nF,Murata Electronics Company,Passive,is this one still made?', 'R1,R_0603_1608Metric_Pad,1,10k,Yageo Corporation Limited,Passive,ask the maker', 'U1,SOIC-8_3.9x4.9mm_P1.27mm,1,LM358,Texas Instruments Inc,Active,none at all here'))
+    expect([r.roles.name, r.roles.description, r.roles.reference_designators, r.roles.quantity]).toEqual(['Value', undefined, 'Designator', 'Quantity'])
+  })
+
+  it('is its name, not what its description adds, where a column says it names the part', async () => {
+    const r = await read(table('Part Name,Quantity,Drawing,Description', 'Side plate,2,A-01,6061 aluminium', 'Top plate,1,A-02,6061 aluminium', 'Leg,4,A-03,Printed in PLA', 'Foot,4,A-04,Printed in PLA'))
+    expect(lines(r)).toEqual([['Side plate', '2', ''], ['Top plate', '1', ''], ['Leg', '4', ''], ['Foot', '4', '']])
+    // The description is not lost: it stays with the line, and where it names a material the part keeps it.
+    expect(r.read.lines.map((l) => l.fields.details)).toEqual(['6061 aluminium', '6061 aluminium', 'Printed in PLA', 'Printed in PLA'])
+    expect(Object.values(named(r).items).find((i) => i.name === 'Side plate')?.material).toBe('6061 aluminium')
+  })
+
+  it('is not a code under a column headed "Ref.", and is the words under one headed "Reference" when no marks are there', () => {
+    const board = see(table('Reference,Value,Quantity,Ref.,Price', '"C1, C2",47uF,2,711-1084,0.10', 'U1,L7812,1,298-8542,0.18', 'D1,1N4148,1,436-7341,0.02'))
+    expect([board.roles.reference_designators, board.roles.name]).toEqual(['Reference', 'Value'])
+    const rest = see(table('Reference,Value,Quantity,Unit price', 'Line switch,,1,0.40', 'Red banana plug,,2,0.34', 'Mains transformer,858251,1,27.49'))
+    expect([rest.kind, rest.roles.name, rest.roles.quantity, rest.roles.reference_designators]).toEqual(['bom', 'Reference', 'Quantity', undefined])
+  })
+
+  it('is not a word on who may buy it or who sends it', async () => {
+    const r = await read(table('Item,Qty,Stock Name,Board Locations', '1,1,PART TO BE FREE ISSUED BY END CUSTOMER,J4', '2,2,PIN HEADER 2 WAY,"J1, J2"', '3,1,"MCU, 8 BIT",U1'))
+    expect(lines(r).map((l) => l[0])).toEqual(['J4', 'PIN HEADER 2 WAY', 'MCU, 8 BIT'])
+  })
+})
+
+describe('how many', () => {
+  it('an amount with a sign round it, or added up in its cell, is read and said; one that is a range is not known', async () => {
+    const r = await read(table('Part,Quantity', 'Screw,~85', 'Bearing,1*', 'Magnet,1+1', 'Glue,1+', 'Barb,2-4', 'Plate,3'))
+    expect(lines(r)).toEqual([['Screw', '85', ''], ['Bearing', '1', ''], ['Magnet', '2', ''], ['Glue', null, ''], ['Barb', null, ''], ['Plate', '3', '']])
+    expect(r.read.totals.units).toBe(91) // 85 + 1 + 2 + 3
+    expect(flag(r, 'read_as')).toBe('an amount written with a sign round it or added up in its cell, read as a plain number: check it, on row 2 ("~85" as 85), row 3 ("1*" as 1), row 4 ("1+1" as 2)')
+    expect(flag(r, 'no_quantity')).toBe('no amount in the file, so kept in the product as not known, and not counted, on row 5 ("1+"), row 6 ("2-4")')
+  })
+
+  it('is read from headings and units in another language, and a set is not a length', async () => {
+    const r = await read(table('id,item_pt,item_en,quantidade,unidade', '1,Garrafão,Glass carboy,1,un', '2,Mangueira,Silicone tubing,3,m', '3,Fio e conectores,Wire and connectors,1,conjunto', '4,Parafuso,Screw,8,un'))
+    expect(lines(r).map((l) => l[1])).toEqual(['1', '3', '1', '8'])
+    expect(r.read.totals.units).toBe(9) // the carboy and 8 screws
+    expect(r.read.notes?.[0]).toBe('2 lines are in their own unit, so not in the count of parts: a.csv row 3 (3 m), a.csv row 4 (1 conjunto)')
+    const sets = await read(table('Part Name,Quantity', 'Side panels,1 set', 'Belt,2 m', 'Screw,4'))
+    expect(sets.read.notes?.[0]).toBe('2 lines are in their own unit, so not in the count of parts: a.csv row 2 (1 set), a.csv row 3 (2 m)')
+  })
+
+  it('a power meter is one meter, not a length of one', async () => {
+    const r = await read(table('Part Name,Quantity', 'Power meter,1', 'Rubber feet,4', 'Aluminium extrusion mm,350'))
+    expect(lines(r).map((l) => l[1])).toEqual(['1', '4', '350'])
+    expect(r.read.totals.units).toBe(5) // the extrusion is 350 mm of it
+  })
+
+  it('a shop\'s own quantity, filled on some lines only, is not how many go into one: the marks are counted, and it is said', async () => {
+    const r = await read(table('Ref,Value,DigiKey Quantity,DigiKey PN', 'R1,10k,3,P10KGCT-ND', 'R2,10k,,', 'R3,10k,,', 'C1,100nF,10,490-1532-1-ND', 'U1,LM358,1,296-1395-5-ND'))
+    expect(lines(r).map((l) => l[1])).toEqual(['1', '1', '1', '1', '1'])
+    expect(r.read.notes).toContain('no quantity column: 5 lines counted one part for each reference designator in "Ref"')
+  })
+
+  it('an amount that is not the number of places the line names is said', async () => {
+    const r = await read(table('Designator,Value,Quantity', '"C1, C2",100nF,2', 'R1-R4,10k,4', 'U1,LM358,1', '"D1, D2, D3",1N4148,2', 'J1,Header,1'))
+    expect(lines(r).map((l) => l[1])).toEqual(['2', '4', '1', '2', '1'])
+    expect(flag(r, 'places_do_not_tie')).toBe('the amount is not the number of places the line names, and the amount is used: check it, on row 5 (2 for 3 places)')
+  })
+})
+
+describe('titles and parts', () => {
+  /** Titles in a column of their own, one alone on its row and one beside its first part; a part with nothing beside it. */
+  const FRAME = table('Section,Part Name,Quantity,Drawing', 'Base,Side plate,2,A-01', ',Foot,4,A-02', ',Bracket,4,A-03', 'Head,,,', ',Clamp,1,B-01', ',Printed holder,,', ',Lens,1,B-02', ',Cover,1,B-03')
+
+  it('a name with nothing beside it is a part whose amount is not known, where titles have a column of their own', async () => {
+    const r = await read(FRAME)
+    expect(lines(r)).toEqual([
+      ['Side plate', '2', 'Base'], ['Foot', '4', 'Base'], ['Bracket', '4', 'Base'],
+      ['Clamp', '1', 'Head'], ['Printed holder', null, 'Head'], ['Lens', '1', 'Head'], ['Cover', '1', 'Head'],
+    ])
+    expect(flag(r, 'no_quantity')).toBe('no amount in the file, so kept in the product as not known, and not counted, on row 7')
+  })
+
+  it('a title in capitals in the column of names is still a title', async () => {
+    const r = await read(table('Description,Qty,Part Number', 'MAIN BOARD,,', 'Resistor 10k,4,R-10K', 'Capacitor 1uF,2,C-1U', 'SOCKET BOARD,,', 'Socket,1,S-1', 'Resistor 1k,1,R-1K'))
+    expect(lines(r)).toEqual([['Resistor 10k', '4', 'MAIN BOARD'], ['Capacitor 1uF', '2', 'MAIN BOARD'], ['Socket', '1', 'SOCKET BOARD'], ['Resistor 1k', '1', 'SOCKET BOARD']])
+  })
+
+  it('a line others are numbered under is made of them, and is not a part beside them', async () => {
+    const r = await read(table('Number,Label,Qty', '1,Arm,1', '1.1,M3 screw,4', '1.2,Bracket,1', '2,Base,1', '2.1,M3 nut,4', '2.2,Foot,4'))
+    expect(lines(r)).toEqual([['M3 screw', '4', 'Arm'], ['Bracket', '1', 'Arm'], ['M3 nut', '4', 'Base'], ['Foot', '4', 'Base']])
+    expect(flag(r, 'made_of')).toBe('made of the lines numbered under it, so counted by those and not as a part beside them, on row 2 (Arm), row 5 (Base)')
+  })
+
+  it('a sheet that starts below its first row keeps each row\'s own number', async () => {
+    const r = await read(book({ Parts: [['Part', 'Quantity', 'Material'], ['Screw', 4, 'Steel'], ['Plate', 1, 'Steel']] }, 'B3'), 'a.xlsx')
+    expect(r.read.lines.map((l) => l.ref)).toEqual(['a.xlsx row 4', 'a.xlsx row 5'])
+  })
+
+  it('a row of shop names over the headings is not the headings', async () => {
+    const r = await read(table(',,,Shop A,,Shop B,', 'Reference,Value,Quantity,Order code,Unit price,Order code,Unit price', '"C1, C2",47uF,2,711-1084,0.10,,', 'U1,L7812,1,298-8542,0.18,,'))
+    expect(lines(r)).toEqual([['47uF', '2', ''], ['L7812', '1', '']])
+    expect(r.read.lines.map((l) => l.ref)).toEqual(['a.csv row 3', 'a.csv row 4'])
+  })
+})
+
+describe('what is on the list and is no part', () => {
+  it('a part not fitted is left out and named, by a cell or by a column; one that only begins so is counted and said', async () => {
+    const r = await read(table('Designator,Value,Quantity,Comment', 'R1,10k,1,', 'R2,0R,1,DNP', 'C1,Unmounted 100nF,1,', 'U1,LM358,1,'))
+    expect(lines(r).map((l) => l[0])).toEqual(['10k', 'Unmounted 100nF', 'LM358'])
+    expect(flag(r, 'not_fitted')).toBe('marked as not fitted, so left out of the product, on row 3 ("DNP")')
+    expect(flag(r, 'maybe_not_fitted')).toBe('said to be not fitted, yet given with an amount, so counted: check it, on row 4 ("Unmounted 100nF")')
+    const col = await read(table('Reference,Value,Qty,DNP', 'R1,10k,1,', 'R2,0R,1,DNP', 'U1,LM358,1,'))
+    expect(lines(col).map((l) => l[0])).toEqual(['10k', 'LM358'])
+  })
+
+  it('a total with no word beside it, and a note under the list, are no parts', async () => {
+    const rows = ['#,Designator,Value,Quantity', '1,"C1, C2",100nF,2', '2,"R1, R2, R3",10k,3', '3,U1,LM358,1', '4,J1,Header,1', '5,D1,1N4148,1', ',,,8', ',,The LED is made by another firm now,']
+    const r = await read(table(...rows))
+    expect(lines(r)).toEqual([['100nF', '2', ''], ['10k', '3', ''], ['LM358', '1', ''], ['Header', '1', ''], ['1N4148', '1', '']])
+    expect(r.read.totals.units).toBe(8)
+    expect(r.read.notes).toContain('left out, a total and not a part: row 7')
+    expect([flag(r, 'beside') ?? '', ...(r.read.notes ?? [])].join(' ')).toMatch(/row 8/)
+  })
+
+  it('a hole in the board, one of two choices and two parts in one place are counted and said', async () => {
+    const r = await read(table('Designator,Value,Quantity,Part Number', 'H1,MountingHole,1,', 'R1,10k,1,A-1', 'R2,160k + 560k in parallel,1,A-2', 'D1,LED driver (alternative),1,A-3', 'U1,LM358,1,A-4'))
+    expect(lines(r)).toHaveLength(5)
+    expect(flag(r, 'on_the_board')).toMatch(/on row 2$/)
+    expect(flag(r, 'two_in_one')).toMatch(/on row 4 \("160k \+ 560k in parallel"\)$/)
+    expect(flag(r, 'choice')).toMatch(/on row 5 \(LED driver \(alternative\)\)$/)
+  })
+})
+
+describe('several lists', () => {
+  /** Two versions of one product on a sheet: 3 and 3 lines, two parts in both. */
+  const TWO = table('Version with a printed case,,,', 'Component,Number,Designator,Unit price', 'Pi board,1,U1,35', 'Fan,2,F1,4', 'Printed case,1,,2', ',,,', 'Version with bought parts,,,', 'Component,Number,Designator,Unit price', 'Pi board,1,U1,35', 'Fan,2,F1,4', 'Bought case,1,,12')
+
+  it('one under another, each with its own headings, are asked about, and one is proposed when they share parts', async () => {
+    const r = await read(TWO), q = r.asked.find((x) => x.code.startsWith('lists'))!
+    expect(q.text).toBe('This sheet holds 2 lists, each with its own headings: "Version with a printed case" (3 lines), "Version with bought parts" (3 lines). Do they all go into one product, or is it one of them?')
+    expect(q.proposed).toBe('Version with a printed case')
+  })
+
+  it('the one a person names is read alone, and all of them when they say so', async () => {
+    const one = await read(TWO, 'a.csv', 'version with bought parts')
+    expect(lines(one).map((l) => [l[0], l[1]])).toEqual([['Pi board', '1'], ['Fan', '2'], ['Bought case', '1']])
+    expect(one.asked).toEqual([])
+    expect(one.read.totals).toEqual({ units: 4, amount: 55 }) // 35 + 2 x 4 + 12
+    expect(one.read.notes).toContain('only the list "Version with bought parts" is read, as the person said: 3 lines of the other are left out')
+    const all = await read(TWO, 'a.csv', 'all of them')
+    expect([all.read.lines.length, all.asked.length, all.read.totals.units]).toEqual([6, 0, 8])
+  })
+
+  it('an answer that is no list\'s title is asked again, and counts nothing in silence', async () => {
+    const r = await read(TWO, 'a.csv', 'the third one')
+    expect(r.asked).toHaveLength(1)
+    expect(flag(r, 'answer_not_read')).toBe('"the third one" is not the title of a list on this sheet, so it is asked again')
+  })
+
+  it('two boards of one product, with few parts in common, are proposed together', async () => {
+    const r = await read(table('Main board,,', 'Component,Number,Designator', 'Pi board,1,U1', 'Fan,2,F1', 'Case,1,', 'Power board,,', 'Component,Number,Designator', 'Fuse,1,F9', 'Coil,2,L1', 'Relay,1,K1'))
+    expect(r.asked.find((x) => x.code.startsWith('lists'))?.proposed).toBe('all of them')
+  })
+
+  it('a line with the name of another tab says so: that tab lists what it is made of', async () => {
+    const arm = await read(table('Part,Quantity', 'Pump Plates,2', 'Screw,4', 'Leg,3'), 'Arm.xlsx › Arm.csv'), plate = await read(table('Part,Quantity', 'Nut,4', 'Sheet,1', 'Seal,1'), 'Arm.xlsx › Pump Plate.csv')
+    acrossTabs([{ name: 'Arm.xlsx › Arm.csv', result: arm }, { name: 'Arm.xlsx › Pump Plate.csv', result: plate }], () => undefined)
+    expect(flag(arm, 'on_another_tab')).toBe('made of parts that another tab lists, and counted here as one part: add its parts, or make it a product of its own, on row 2 (Pump Plates, on the tab "Pump Plate")')
+    expect(flag(plate, 'on_another_tab')).toBeUndefined()
+  })
+})
+
+describe('a list is known by its own words', () => {
+  it('"Qty per unit", or names of common parts, make a parts list; stock, sales and plain counts do not', () => {
+    expect(see(table('Description,Quantity per Unit,Supplier', 'Clear acrylic,2,A', 'Epoxy,1,B', 'Magnet,8,B')).kind).toBe('bom')
+    expect(see(table('Number,Label,Qty', '1,M3 screw,4', '2,M3 nut,4', '3,Top cover,1')).kind).toBe('bom')
+    expect(see(table('Name,Count', 'Alice,3', 'Bob,4', 'Carol,1')).kind).toBe('unknown')
+    expect(see(table('Bezeichnung,Anzahl,Preis', 'Kabel,2,3.50', 'Stecker,4,1.20', 'Etikett,1,0.05')).kind).toBe('unknown')
+    expect(see(table('Screw,On hand,Reorder', 'M3 screw,400,100', 'M4 screw,20,100', 'M5 screw,8,50')).kind).not.toBe('bom')
+  })
+})

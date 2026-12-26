@@ -30,7 +30,7 @@ import { isLedger, readLedger } from './ledger'
 import { isOdooFormat, isOdooJournal, proposeKind, proposeRoles, type Kind, type Proposal } from './rules'
 import {
   readBillLog, readItems, readOdooBoms, readOperations, readOrder, readOrders, readAssets, readPartsList, readPayroll, readActivityLog, readProduction, readPurchases, readRecommendations, readSpend, readTimeLogs, readWorkCentres,
-  NOT_A_PART, PART_NAME, saysSimulated, type Flag, type Line, type Question, type Read,
+  ALL_LISTS, LISTS, NOT_A_PART, oneList, PART_NAME, saysSimulated, type Flag, type Line, type Question, type Read,
 } from './read'
 import { told } from './parts-list'
 import { isStep } from '@/lib/shapes/part21'
@@ -492,6 +492,9 @@ async function readDocumentPdf(buf: Buffer, file: string): Promise<{ kind: Propo
   return { kind, read, text }
 }
 
+/** A question whose answer holds for one file only, not for every file of its layout. */
+const ofFile = (code: string, sha256: string) => `${code}:${sha256.slice(0, 12)}`
+
 /** One table read as its kind. A file whose own first words say it is simulated is kept as saying so, whatever it holds. */
 export function readTable(t: Table, kind: Kind, roles: Record<string, Proposal<string>>, file: string): Read {
   const read = readKind(t, kind, roles, file)
@@ -538,6 +541,8 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
   /** A new layout's reading, held until the person confirms it (C2.11). */
   let held = false
   let heldUntilAnswered = false
+  /** The code of a question whose answer could not be used. */
+  let askAgain = ''
   let signature: string[] | undefined
   let layoutId: string | undefined
   const head = buf.subarray(0, 8).toString('latin1')
@@ -674,16 +679,31 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
         held = true
       }
     }
+    // A sheet with several lists, and the person's answer for this file: one of them is read as if it stood alone.
+    const several = read.questions.find((q) => q.code === LISTS), said = several && told(ctx.memory.get(ctx.company, layout, ofFile(LISTS, sha256)))
+    if (several && said) {
+      const one = oneList(t, said)
+      if (one) {
+        const all = read.lines.length
+        read = readTable(one, kind.value, roles, file)
+        read.notes = [...(read.notes ?? []), `only the list "${one.titles?.[0]?.text ?? said}" is read, as the person said: ${all - read.lines.length} lines of the other${t.lists!.length > 2 ? 's' : ''} are left out`]
+        read.questions.push(several)
+      } else if (said.toLowerCase() !== ALL_LISTS) {
+        read.flags.push({ code: 'answer_not_read', text: `"${said}" is not the title of a list on this sheet, so it is asked again` })
+        askAgain = LISTS
+      }
+    }
   }
 
   const asked: Question[] = []
   const remembered: Array<{ question: Question; answer: string }> = []
   for (const q of read.questions) {
     // A row's part is that file's own: the next file of the layout has another part on that row, and is asked again.
-    const own = q.code.startsWith(PART_NAME)
-    if (own) q.code = `${q.code}:${sha256.slice(0, 12)}`
+    const own = q.code.startsWith(PART_NAME) || q.code === LISTS
+    const again = q.code === askAgain
+    if (own) q.code = ofFile(q.code, sha256)
     const kept = staleConfirm && q.code === 'confirm_columns' ? undefined : ctx.memory.get(ctx.company, layout, q.code)
-    const answer = own && !told(kept) ? undefined : kept
+    const answer = again || (own && !told(kept)) ? undefined : kept
     if (answer !== undefined) remembered.push({ question: q, answer })
     else asked.push(q)
   }

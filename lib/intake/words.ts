@@ -95,7 +95,7 @@ const ROLE_WORDS: Record<string, string> = {
   // A parts list's columns (lib/intake/rules.ts proposeRoles).
   unit_price: 'the price of one', extended_price: 'the line total', group_multiplier: 'how many of the group one product has',
   reference_designators: 'the reference designators (R1, C3)', manufacturer_part_number: "the maker's part number", url: 'the web link',
-  description: 'the description', group: 'the assembly the line belongs to',
+  description: 'the description', details: 'what else the list says of it', group: 'the assembly the line belongs to', list: 'the list it stands in',
   // R5a: spend files (accounts, payroll by department, a fixed-asset list), read only.
   account: 'the account', account_name: "the account's name", type: 'what kind of account', debit: 'the debit', credit: 'the credit',
   fund: 'the fund', fund_name: "the fund's name", entity: 'the company or agency', entity_name: "the company or agency's name",

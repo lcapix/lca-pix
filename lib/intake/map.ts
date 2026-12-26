@@ -9,6 +9,8 @@ import Decimal from 'decimal.js'
 import type { Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
 import type { IntakeResult } from './index'
 import { isPiece } from '@/lib/model/engine'
+import { offersFor } from '@/lib/factors/offers'
+import { matchMaterial } from '@/lib/factors/materials'
 import { fewMarks, partName, sameName, told } from './parts-list'
 
 /** A row's source, with a link that opens its file on Records and names the row (doc 17 P1: an amount read from a
@@ -77,9 +79,12 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     // T3: the line's own unit, when it is not pieces (0.8 m of cable): its price is then per one of that unit.
     const unit = l.fields.quantity_unit ? String(l.fields.quantity_unit) : 'piece'
     if (!items[id]) {
+      // What the list says beside the part's name ("6061 aluminium, anodised") is its material where it names one and the name
+      // does not: it is the words a dataset is offered on, and the part is still called by its name.
+      const beside = told(l.fields.details), material = beside && !offersFor({ name: called }).offers.length && matchMaterial(beside) ? beside : null
       items[id] = {
         id, name: called, category: 'part',
-        ...(code ? { code } : {}),
+        ...(code ? { code } : {}), ...(material ? { material } : {}),
         perPurchase: size ?? '1',
         prices: l.fields.unit_price !== undefined ? [{ value: String(l.fields.unit_price), perUnit: size ? 'pack' : unit, source: rec(`${l.ref}, price per purchase unit`) }] : [],
         factors: [],
