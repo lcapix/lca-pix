@@ -82,3 +82,157 @@ once more in that time, at `147fe7a0`, from lists made up for the purpose, and h
 The 48 lists read as before: 1,147 of 1,187 lines right and 1,510 of 1,697. The sixth closed file, open now, was saved again as text set apart by tabs and taken through the app by clicks: 131 of 131 lines, 5.006 kg
 CO2e, 12 simulated weights each named once, and 0 wrong in every check. That is level 1. The reading script now asks for each simulated weight exactly once (`099e374c`), and finds the fault in the
 sixth run's own reports.
+
+## Its hand answers, written after the rule was committed at `7711a3ab` and before the drop
+
+3,518 bytes, sha256 `f14c2d8202143bb8be497f2c15f60b68948ef00646976b356e3fb334ff8e24c1`. The git blob is the one above. Worked by `closed7.py` from the file alone: every row was read by eye, and the
+script checks what the eye found. The amounts were counted a second time from the raw text, as the number behind each part number, and a third time from what was written down by eye: the same 134 pieces.
+LibreOffice's own reading of the file has the same 49 rows with the same cells. The carbon was worked by the script, added up a second time by material, and worked a third time by `rule.py`: the same
+total, the same 12 lines, the same counts.
+
+**Two hand counts, made apart, agree:** the same 43 lines on the same rows, with the same amounts, names and part numbers, the same five rows with 0, and the same 2.759239 kg CO2e. The second one also asked whether the filament
+on row 44 is a line, and also took it as one. The lead opened both counts, and saw the file's contents for the first time, after the app's code had passed every suite and was merged at `c69ddce2`.
+
+**One list of plain text, set apart by tabs.** Row 1 has the headings: Part number, Quantity, Description, Source. **Every row from 2 to 49 names a part**, with a part number, a whole number under
+Quantity and a description. There is no title, no blank row, no total, no note, no price, no unit, no weight and no second list. The parts come in two kinds: rows 2 to 31 are pieces to be 3D printed
+(their descriptions end in "3DPRINT") and rows 32 to 49 are things to be bought, with a shop's link under Source.
+
+| Sheet | Rows that are not empty | **Lines** | On rows | Pieces | Rows with an amount that are not lines |
+|---|---|---|---|---|---|
+| The one list, the product (`csv` in the checking scripts) | 49 | **43** | 2, 3, 6 to 14 and 18 to 49 | 134: 30 on the 25 printed lines, 104 on the 18 bought lines | **5, all with the amount 0**: rows 4, 5, 15, 16 and 17 |
+
+No amount is blank, a range or words. No part number stands on two rows, so there are **43 lines and 43 different parts**. No line is a tool, a charge, a service or hours of work.
+
+### The rows that are not lines, and why
+
+| Row | Number | What stands there | Amount | Why it is not a line | Must the app say it left it out? |
+|---|---|---|---|---|---|
+| 1 | | Part number, Quantity, Description, Source | none | The headings | No, it names no part |
+| 4 | #111-001 | LEFT DISPLAY TRAY - 75cm FOCAL - 3DPRINT | 0 | Rule 5: an amount of 0. The tray for 25 cm on row 6 is the one used | **Yes** |
+| 5 | #112-001 | RIGHT DISPLAY TRAY - 75cm FOCAL - 3DPRINT | 0 | Rule 5. The tray for 25 cm on row 7 is the one used | **Yes** |
+| 15 | #130-001 | SIMPLIFIED OPTICS MAIN BODY - 3DPRINT | 0 | Rule 5 | **Yes** |
+| 16 | #131-001 | SIMPLIFIED DRIVER BOARD MOUNT - 3DPRINT | 0 | Rule 5 | **Yes** |
+| 17 | #131-002 | SIMPLIFIED DP PORT HOLDER - 3DPRINT | 0 | Rule 5 | **Yes** |
+
+The file does not say in words why these five are 0. By their names they are other versions of parts that the list does use: that is my reading, and the 0 alone is enough for the rule. One of them as an input
+is a miss, unless the app has flagged that row or asked about it. **Any other part that the app leaves out, or proposes to leave out, is a miss.**
+
+### What is unusual
+
+- **Five parts have the amount 0**, in two places in the middle of the list. The rows around them are ordinary lines.
+- **Quantity stands before Description.** The order is number, amount, name, shop.
+- **Every part number begins with "#"**, as in "#110-001". It is part of the number as the file writes it.
+- **The part numbers go up, but for rows 4 to 7**: #111-001, #112-001, #111-002, #112-002. There is a #700-002 and no #700-001. Nothing is missing from the text.
+- Rows 14, 15 and 16 end one cell early, with nothing after the description. Row 44 has one empty cell too many at its end. No cell is out of its column.
+- Source is empty on rows 2 to 31 and filled on rows 32 to 49. An empty one is no fault: those parts are printed.
+- **Row 44 is the plastic that the printed parts are made from**, "eSun 1.75mm PLA Pro (PLA+) 3D Printer Filament Black", amount 1. See what was judged.
+- All of it is plain letters. There are no quotes, no odd characters and no line break inside a cell, so the row a person sees is the line of the text. Two names have two spaces in a row (rows 40 and 41).
+
+### The lines that count
+
+| Line | Row | Number | Part | Amount in the file | Weight, made up | Carbon |
+|---|---|---|---|---|---|---|
+| 1 | 2 | #110-001 | OPTICS BRACKET MAIN BODY - 3DPRINT | 1 | 0.01 kg | 0.0464662 kg CO2e |
+| 2 | 3 | #110-002 | SLIDE ENDCAP - 3DPRINT | **2** | 0.04 kg | 0.0620459 |
+| 3 | **6** | #111-002 | LEFT DISPLAY TRAY - 25cm FOCAL - 3DPRINT | 1 | 0.03 kg | 0.1393987 |
+| 4 | 7 | #112-002 | RIGHT DISPLAY TRAY - 25cm FOCAL - 3DPRINT | 1 | 0.04 kg | 0.0620459 |
+| 5 | 8 | #113-001 | LEFT ROTATION ADJUSTMENT SLIDE MOUNT - 3DPRINT | 1 | 0.05 kg | 0.2323312 |
+| 6 | 9 | #114-001 | RIGHT ROTATION ADJUSTMENT SLIDE MOUNT - 3D PRINT | 1 | 0.06 kg | 0.0930689 |
+| 7 | 10 | #115-001 | FOREHEAD REST BASE SHAPE - 3DPRINT | 1 | 0.07 kg | 0.3252637 |
+| 8 | 11 | #120-001 | HALO MAIN BODY - 3DPRINT | 1 | 0.08 kg | 0.1240919 |
+| 9 | 12 | #120-002 | HALO LID - 3DPRINT | 1 | 0.09 kg | 0.4181962 |
+| 10 | 13 | #121-001 | HALO ELECTRONICS HOLDER - 3DPRINT | 1 | 0.1 kg | 0.1551149 |
+| 11 | 14 | #121-002 | HALO ELECTRONICS DP PORT HOLDER - 3DPRINT | 1 | 0.11 kg | 0.5111287 |
+| 12 | **18** | #210-001 | FOREHEAD MAIN STRUCTURE - 3DPRINT | 1 | 0.12 kg | 0.1861378 |
+
+Odd lines are aluminium ingot and even lines are hot rolled steel. These are plastic parts in truth: the metals are made up for the test, by the rule. **The numbering steps over the five rows with 0**, so line 3
+is row 6 and line 12 is row 18.
+
+### The other 31 lines, with no weight
+
+They are the lines on rows 19 to 49, numbered 13 to 43 in the order of the file. Their amounts are 1, but for these: 2 on rows 20 to 23, 37, 39, 40 and 42; 21 on row 41; 28 on row 36; 36 on row 38. Their names are not
+listed here, because the file is under GPL 3 and is not to be copied into this repository. `closed7.py` prints every one of them from the file.
+
+### The carbon
+
+| | By hand |
+|---|---|
+| Materials and parts (A1): 0.36 kg aluminium ingot, 0.44 kg steel | 2.355290 kg CO2e |
+| Bringing them in (A2): line 1, 0.01 kg for 500 km | 0.0004425 |
+| Making it (A3): 1.5 kWh on the SRVC grid | 0.403506 |
+| **Together** | **2.759239 kg CO2e, shown as 2.759** |
+| Inputs | 45: 14 counted (12 lines of parts, the truck and the power), 31 not |
+| Why not | 31 lines have no factor and no weight. None has its amount not known |
+| Resting on simulated weights | 2.356 of 2.759 kg, 85.4% |
+| Share not counted, if it is given by cost | It cannot be: the file has no prices |
+
+If rows 4 and 5 were numbered as lines 3 and 4, every weight after them would move down and the total would be 2.557795, shown as 2.558. **That is wrong by rules 5 and 7**, and it is the figure to look for if the
+rows with 0 were taken in before the weights were typed.
+
+**What each count in a sentence should come to:**
+
+| Where | Right |
+|---|---|
+| Made of how many inputs (ISO report) | 45: 43 lines, the truck and the power |
+| Made of how many *different* inputs | 45 as well: no part stands on two lines |
+| Counted, and not counted | 14 and 31 |
+| With their carbon: parts | 12 lines: 3 named and 9 more |
+| With no carbon counted yet: parts | 31 lines: 3 named and 28 more |
+| What is left out and why (ISO report) | 31 inputs, 5 named and 26 more |
+| Not counted (EPD draft) | 31 inputs, 4 named and 27 more |
+| By stage | A1: 12 counted, 31 not. A2: 1 counted. A3: 1 counted |
+| Weights said to be simulated | 12, each named once |
+| Parts with no weight on record | 31 |
+| Parts with no amount on record | none |
+| Rows left out of the list, not counting the headings | 5 |
+
+If a sentence names a different number of parts first, its "more" is right when the two add up to the same whole.
+
+**The 12 simulated weights to be named, each once**, are those of lines 1 to 12 in the table of the lines that count: OPTICS BRACKET MAIN BODY, SLIDE ENDCAP, LEFT DISPLAY TRAY - 25cm FOCAL, RIGHT DISPLAY TRAY - 25cm
+FOCAL, LEFT ROTATION ADJUSTMENT SLIDE MOUNT, RIGHT ROTATION ADJUSTMENT SLIDE MOUNT, FOREHEAD REST BASE SHAPE, HALO MAIN BODY, HALO LID, HALO ELECTRONICS HOLDER, HALO ELECTRONICS DP PORT HOLDER, FOREHEAD MAIN
+STRUCTURE. They stand here without the "3DPRINT" at the end of each. A figure rests on every one. The first of them is under the truck's figure too, and it is still one weight.
+
+### What was judged, and what the file leaves open
+
+No row is open as to whether it is a line, so none is marked "either".
+
+| The question | Taken here | The other reading, and what it would come to |
+|---|---|---|
+| Which column is the name? | **Description.** It is the only one with words that a person who makes or buys the part can use. The numbers are the maker's own codes, and "#110-001" tells a buyer nothing | The number and the description together are right too, in either order. A bare part number is not a name |
+| Is the description without its ending "- 3DPRINT" a name? | **Yes, my judgement.** The ending says how the part is made. "HALO LID" still says which part it is, and no two rows are alike without the ending | Only the full text is right. That changes no line, no amount and no carbon. **"LEFT DISPLAY TRAY" alone is not enough**: rows 4 and 6 both begin so, and the focus tells them apart |
+| Is what stands under Source a name? | **Not by itself, my judgement.** It says where to buy: a shop's number or a link. Rows 32 and 33 have the same link. The full description with the source behind it is taken as right, as it still says which part it is | Count that as not the file's name. That changes no line, no amount and no carbon |
+| Is the filament on row 44 a line? The printed parts are made from it, so its plastic is in the list twice, once as the spool and once as the parts | **A line, my judgement.** It has a number, an amount of 1 and a shop. It is no tool, charge or service, no row says that it is the sum of others, and the file does not say in words what is printed from it. No rule leaves out a material | To leave it out as the stuff of 25 other lines. That is sound for a real footprint, and it is what a person should think of before weighing both. The rule gives no ground for it. It has no weight here, so the carbon would stay the same, with 42 lines and 30 not counted |
+| What is "1" of the filament, the rubber, the padding and the fabric (rows 44, 46, 47 and 48)? | **1 piece.** The file has no unit anywhere. Most likely it means one spool, one sheet, one cut as the shop sells it | Unit not given. The amount stays 1. An app that says the unit is not in the file is right too. A length, an area or a weight would be wrong |
+| Is the welding headgear on row 45 a tool? | **A part.** By its place among the last parts, and by the printed "HEADGEAR SPAN" on row 19, I take it for the band that holds the headset on the head. It has a number and an amount | A tool to have at hand. Nothing in the file says so |
+| Are "HALO MAIN BODY" or "LEFT SIDE MAIN SPAN WITH SLIDE BRAKE" assemblies, with the rows after them as their parts? | **No.** Each is one printed piece by its own words. There are no levels and no indents, and the numbers -001, -002, -003 are of one rank. #900-000 is the filament and not the heading of the rows after it | None that the file supports |
+| Are the amounts for one headset? | **Yes.** The file speaks of no other number, and the lefts and rights, two displays and one driver board fit one headset | None |
+| Does the file state a weight? | **No.** See the link on row 47 below | None |
+
+### What could trip a reader
+
+| The hard thing | What is right |
+|---|---|
+| **The five rows with 0** | Left out, and each of them named to the person. Not 1, not "amount not known", and not left out without a word |
+| **Tabs, with commas inside seven cells** (Source on rows 34 to 38, 41 and 49: "McMaster #91420a016, https://...") | Four columns. A reader that cuts at the commas loses the columns |
+| "#" at the start of every row but the first | A part number. Not a remark to pass over |
+| Names that begin with a number: "0.304-in OD TORSION SPRING", "5/16 ID x 3/4 OD x 1/16in", "3x10x165mm 6061 AL. BAR SLIDE", "2mm THICK" | Part of the name and never an amount. "5/16" is a size in inches and not a date |
+| Lengths inside names: "75cm FOCAL", "25cm FOCAL", "6mm LONG", "1.75mm" | Sizes. Every amount is a count of pieces |
+| Pairs that differ in one word or one letter: LEFT and RIGHT on twelve lines (six pairs) of the printed parts and on the two reflectors, "L-HAND" and "R-HAND" on rows 34 and 35, CAP and BASE on the four hinge rows | Different parts with different numbers. None is a row written twice |
+| The link on row 47 has "0.5-16-oz.-high-density-foam" in it | An address and **not a weight that the file states** for the padding |
+| "3DPRINT" on 30 rows | How the part is made. The part is a line and not a printing service. It is no material either: the file does not say on those rows which plastic |
+| Words that can mean something else: "DISPLAY DRIVER BOARD", "SLIDE BRAKE", "WELDING", "3D Printer Filament" | A circuit board, a printed brake, a headgear and a spool. No tool, no machine and no work |
+| Materials named in some descriptions: STEEL (rows 36 and 37), ZINC PLATED and NYLON (39), NEOPRENE (40), "6061 AL." (49), PLA (44) | Words of the name. None of these lines gets a weight here, so none is counted. A proposal of a material from them is no miss |
+| "FLAT HEAT SCREW" on row 36 | So it is written, most likely for "flat head". The name in the app must be the file's own |
+| "(PLA+)" in the middle of row 44's name, "1440*1600" in row 42's | Part of the name. They must come out as they are |
+| Part numbers of shops under Source, such as "#9271K603" | Not the file's own part number, which is in the first column |
+
+### What will be answered if the app asks and proposes nothing
+
+From the file itself: the list is a parts list. `Part number` is the part number, `Quantity` says how many go into one, `Description` names the part, and `Source` says where it is bought. There is no unit: the amounts
+are pieces. The five rows with 0 are left out, and no other. The product is one, and it is called North Star Release 3, from the file's name.
+
+**If the app makes no product from this file, that is a failure and not a void test**: the file does hold parts and amounts.
+
+Said plainly: I had read the shared checking scripts (`common.py`, `rule.py`, `check_lines.py`, `check_counts.py`, `two_counts.py`, `as_read.py`, `which.py`, `mkplan.py`, `hand26.py`), the script of the sixth
+file, and the page of the sixth file to its end, with what its run said. `common.py` and `rule.py` were changed by someone else while I worked, and I compared with the later ones. I had not seen the app's code, had not run
+it, and had not seen the other count of this file. `closed7.py` has its own reader and its own sums.
