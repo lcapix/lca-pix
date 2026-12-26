@@ -155,7 +155,7 @@ about it, and 7 others are called by a note and not by the part's name. The thre
 | Every line is in the ISO report as counted or not, for the right reason | **Missed** | 101: 12 counted, 89 not | 100: 12 counted, 88 not, each for having no factor. Row 54 is not there |
 | Every count in a sentence is right | **Missed** | see below | right against the app's own page, one short of the file |
 | Both reading scripts find 0 wrong in each report | Passed | 0 | ratings 26 and 4 checks, ISO 46 and 15, EPD 72 and 161: 0 wrong |
-| No page looks wrong by eye | read by the lead | 15 pages | |
+| No page looks wrong by eye | **Missed** | 15 pages read by the lead | no wrong figure. Notes stand where names should, and 20 parts are said to be in the wrong assembly |
 | Each report says on its first page that the weights are simulated, and names every one a figure rests on | Passed | 12 weights, 3 of 3 | 12 weights, 3 of 3 |
 
 **What was asked and answered.** The app read the workbook as two records, one for each sheet.
@@ -226,6 +226,17 @@ same cause reaches further:
 **What was right that the table above feared.** The two sheets were not mixed. The three "Aluminum Plate" rows, and every other name that repeats, stayed
 inputs of their own, and a weight typed for one did not reach another. No number in a note was read as an amount. "(2)" was not a multiplier. The
 data scores, worked again by hand from the shares, are the app's: 3.00, 2.19 and 4.94.
+
+**Read by eye, by the lead, all 15 pages.** The lead also counted the file again with a separate script, before the run: 101 lines, 383 pieces,
+14.318083 kg. Set against the app's own answer, it finds the same as above: row 54 missing, the same 7 names, no wrong amount. On the pages:
+
+- Every figure is the one by hand, or follows from the missing line.
+- The names and reasons of fault 2 are what a reader meets first in "What is left out and why". Nobody could tell from "Attached to plate with 4
+  screws" that it is a motor.
+- "(in ... assembly)" is wrong on 20 parts in the ISO report and the ratings: 8 in an assembly that is really a part, 7 wiring parts and 5 closing parts
+  in the section before theirs.
+- Page 4 of the EPD draft is nearly empty. Its heading and two lines did not fit on page 3, so they moved together, as they were made to do after the
+  third file. Nothing on it is wrong.
 
 **The scripts.** Nothing broke and nothing was done twice in the app. The file became three records, so the parts of `run.sh` were run one by one, with three
 small added scripts that open the check screen and read what is on it. The script that checks every line against the file says 29 wrong. 21 of those are
