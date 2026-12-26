@@ -238,6 +238,10 @@ data scores, worked again by hand from the shares, are the app's: 3.00, 2.19 and
 - Page 4 of the EPD draft is nearly empty. Its heading and two lines did not fit on page 3, so they moved together, as they were made to do after the
   third file. Nothing on it is wrong.
 
+**A wrong sentence in the rule above.** It says the app does not read .ods. That came from a search of the code and was not tried. Tried after the
+run, with a copy of the third file saved as .ods, Records takes it and reads it like the .csv. So this file was not the only one that met the rule:
+Mycroft's, bq's and SeeMeCNC's lists could have been chosen too. It changes nothing in the result. Those lists are still unopened.
+
 **The scripts.** Nothing broke and nothing was done twice in the app. The file became three records, so the parts of `run.sh` were run one by one, with three
 small added scripts that open the check screen and read what is on it. The script that checks every line against the file says 29 wrong. 21 of those are
 names with "(row 3)" or the like after them, which the app adds to tell rows with one name apart. They can be found in the file, so they are not
