@@ -298,3 +298,6 @@ All four, in `34a52dcf`. The run above is of the code before it, and stays as it
 | Check screen | "Not used: Source, Column 5." | "Not used: Source." A column with no heading is still named when anything stands in it |
 
 The reading script now asks for the words "of which the last four", and counts the versions described.
+
+**Checked:** each of the four was seen on the real screens and in the exported report, in a new company, by clicks, with 0 wrong in the three reports again. The file is open now, so that is level 1. The full run on
+`34a52dcf`: unit 2,342 passed, database 377, API 2,712, journeys 159 with the same two known failures, older answers 102 with the same 29. Promise checks: 402 passed, none failed; P5 needs a Mac and was not run.
