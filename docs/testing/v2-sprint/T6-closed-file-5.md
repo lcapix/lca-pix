@@ -203,3 +203,107 @@ proposes.
 
 Said plainly: the lead opened the file first and counted it apart from this, and this was written without sight of that count. The scripts that click had been
 rehearsed on an open file and on a made-up one, so some faults of the app were known by then. They are not used here, and the app's code was not changed.
+
+## What the single run said, on 2026-12-26
+
+**It failed.** The footprint is right, 4.697 kg CO2e, and all 20 parts of the product are there with their names and amounts. But the app took all four freight
+rows for parts and said nothing about it, so the product has 21 lines and not 20, and every count that rests on them is one too high. On Fabricated Parts it left out a
+real part, the knob, and called it a note.
+
+| | UTC |
+|---|---|
+| Hand answers committed, `21524221` | 04:09:41 |
+| File dropped, once | between 04:10:59 and 04:11:29 |
+| Reports exported | 04:15:11 to 04:15:14 |
+
+One new company, all by clicks, in one piece. No script broke and nothing was done twice. The app was the build of this branch, no code changed.
+
+### The marks, one by one
+
+| The mark | | What was seen |
+|---|---|---|
+| Every line is there, with the file's own amount and a name that says which part it is | **Missed** | The product: 20 of 20, passed. The other sheets: 15 of 16. **The knob** (Fabricated Parts, row 7) is no line. Of the 15, the 11 on Fabricated Parts and Packaging have **no amount to be seen on their check screens**: the table has no column for it. What the app holds behind the screen is right, 1 each |
+| No row that is not a line is an input, unless flagged or asked about | **Missed** | **Four freight rows are lines**: Purchased Parts 24, Fabricated Parts 10 and 11, Packaging 8. None was flagged and nothing was asked. The first is an input of the product, called "Freight", 1 piece |
+| A row left out that names something is named by the app | Passed | The four price notes on Packaging are named, row 15 in a flag and rows 17, 19 and 21 in a note |
+| Two lines are one part only where the file gives them one part number | Passed | 20 parts, 20 numbers, none joined |
+| The footprint is the hand answer, to the digit shown | Passed | 4.697 on the product page and in the ISO report, and in the sentence on the simulated weights of all three. The EPD draft's own total is 4.836, and it says that 0.1389 of it is the grid's supply chains |
+| Every line is in the ISO 14067 report, for the right reason | Passed | 12 counted, 8 not counted with "no factor". "Freight" stands beside them as a ninth |
+| Every count in a sentence is right | **Missed** | **13 wrong of 24 looked for**, listed below. Each is one too high, and each comes from the one freight row |
+| Both reading scripts find 0 wrong in each report | Passed | Quality 24 and 4 checks, ISO 44 and 15, EPD 72 and 161. They check a report against the app's own product, which has the freight in it, so they cannot see this fault |
+| No page looks wrong by eye | Passed for the eleven report pages, but for the counts | Read by the lead, who did not run it. The layout is right on all of them. The same wrong count stands in two more places than were looked for, and one sentence of the EPD draft misleads: see "What the lead saw" |
+| The first page says the weights are simulated, and names each one a figure rests on | Passed | All three reports, the 12 of them by name, 4.293 of 4.697 kg, 91.4% |
+
+### The counts that are wrong
+
+| Where | By hand | The app |
+|---|---|---|
+| ISO: "Made of N different inputs" | 22 | 23 |
+| ISO: first page, inputs with no carbon figure | 8 | 9 |
+| ISO: with no carbon counted yet, parts | 3 named and 5 more | 3 named and 6 more |
+| ISO: by stage, materials and parts not counted | 8 | 9 |
+| ISO: what is left out and why, how many | 8 | 9 |
+| ISO: what is left out and why, the list | 5 named and 3 more | 5 named and 4 more |
+| ISO: the cut-off, inputs that could not be counted | 8 | 9 |
+| ISO: parts with no weight on record | 8 | 9 |
+| EPD: with no carbon counted yet, parts | 3 named and 5 more | 3 named and 6 more |
+| EPD: parts with no weight on record | 8 | 9 |
+| EPD: not counted, how many | 8 | 9 |
+| EPD: not counted, the list | 4 named and 4 more | 4 named and 5 more |
+| Product page: the carbon covers | 14 of 22 inputs | 14 of 23 inputs |
+
+The same row makes a share wrong that is no count: both reports say **12%** is left out, by cost. It is **3.19%**, 1.91 of 59.80 USD. The 6.00 USD of freight are in the
+rest. The product page shows a cost of 65.93 USD with the freight in it, and does not say so.
+
+### What was asked, and what was answered
+
+The app asked one thing of each sheet: to check how it read the columns. Each time its own proposal was confirmed unchanged, as the rule says. It asked nothing else, so no answer
+from the file was needed. The product was made from Purchased Parts and named Mycroft.
+
+| Sheet | Proposed and confirmed | Left as "Not used" |
+|---|---|---|
+| Purchased Parts | Quantity, Part Number, Part Name, Description, Unit Cost, Ext. Cost, manufacturer link | Manufacturer, MPN, Digikey PN and 8 more |
+| Fabricated Parts, PCBA | Quantity, Part Number, Part Name, Description, Unit Cost, Ext. Cost | the rest |
+| Packaging | the same, but **Fixed Cost (USD) as the price of one** | Unit Cost (USD) and 4 more |
+
+### What the check screens said, word for word
+
+| The rows | What the app said |
+|---|---|
+| Freight, Purchased Parts 24 | Nothing about the row. It is a line of the table: "Freight", 1, 6. Above the table, before it was confirmed: "On all 21 lines "Ext. Cost (USD)" is "Quantity" times "Unit Cost (USD)" ($65.80 in all)." |
+| Freight, Fabricated Parts 10 and 11 | Nothing about the rows. Two lines with no name and no number, a price of 0.5, and "Freight Injection molding" and "Freight Front Plate" as the part's description, in a column that runs off the edge of the panel. "On all 8 lines "Ext. Cost (USD)" is "Quantity" times "Unit Cost (USD)" ($6.70 in all)." |
+| Freight, Packaging 8 | Nothing about the row. A line with "freight" as the part number and all else blank |
+| The knob, Fabricated Parts 7 | "Flags: a note, a document or words beside the list and not a line of it, so left out, on row 7 (knob)" |
+| The notes, Packaging 15, 17, 19 and 21 | "Flags: a note, a document or words beside the list and not a line of it, so left out, on row 15 ($1.006 per box for 1000 quantity); quantity x unit price is not the line total on row 3". "Notes: one cell filled and no amount, so read as words for the lines beside it and not as a part: row 17, row 19, row 21" |
+| The totals, Purchased Parts 26, Fabricated Parts 18, PCBA 13, Packaging 12 | Nothing, on any sheet. They are no lines, which is right, and that they were left out is not said. The hand answers did not ask for it before the drop, so it is written here and not counted as a miss |
+| The rows with only a price of 0 | Nothing |
+
+### The faults, and the code behind them
+
+Found after the drop, by reading the code and by asking the app's own reader about the same file outside the app. It gave the same lines and the same words as the run.
+
+| | The fault | The code |
+|---|---|---|
+| 1 | **A freight row with an amount is read as a part, and nothing is said** | `lib/intake/read.ts:110` has a list of words that name no part, and "freight" is in it. It is only asked on line 230, inside the branch for a row with **no** amount that starts on line 217. These rows have a 1, so they pass it and become lines on line 286. Asked there, it would still miss rows 10 and 11 of Fabricated Parts: it wants "freight" alone, and these say "Freight Injection molding" and "Freight Front Plate" |
+| 2 | **The knob is left out as a note** | `lib/intake/read.ts:228` takes a row with no amount for a note when it lacks more than half of the columns that nearly every row with an amount fills (lines 177 and 179). On this sheet these were three: Description, Unit Cost and Ext. Cost. The knob has no cost, so it lacks two of three, though it has a number, a name, a process, a material and a finish. **It follows from fault 1**: the two freight rows have no number and no name, so those columns no longer count as filled by nearly all. Without the two rows the same reader keeps the knob, with its amount not known |
+| 3 | **The amounts are not on two of the check screens** | `app/w/records/page.tsx:582` leaves out every column that says the same on all lines. The amount is 1 on every line of Fabricated Parts and Packaging, so the one column a person has to check is gone |
+| 4 | The price of a box is read as 1,465 USD and not 1.006, and four prices are not read | `lib/intake/rules.ts:449` takes the first column with "cost" in its heading where more than half of the values are written as money. "Fixed Cost (USD)" has one value and it is written so. "Unit Cost (USD)" has 3 of 8. The better test, a heading that says "unit", is on `lib/intake/parts-list.ts:214` and is not reached once a price column is taken. The screen did warn: "on 0 of 1 lines only: check which column holds the price of one". By the rule its proposal was taken. No mark rests on a price |
+| 5 | A total with no name beside it is left out in silence | `lib/intake/read.ts:226` drops a row with no name and no amount before line 235, which would know a total and name it |
+| 6 | "A part-number column and a quantity column on every line" is said of sheets where it is not so | `lib/intake/rules.ts:308`. Purchased Parts row 24 has no part number, Fabricated Parts rows 10 and 11 have none, and row 7 has no quantity |
+| 7 | The drawing on "As made" is cut off at the right at a width of 1440. It can be scrolled to | `components/lcapix/workspace/as-made-drawing.tsx:172` makes the drawing as wide as its widest part, here the key of colours, and centres the boxes in that |
+| 8 | The ISO report says the state is not on record, though it was chosen on the site form | `components/lcapix/workspace/site-first.tsx:29`, known from the rehearsal |
+| 9 | "ODS number format may be incorrect", 12 times in the server's log as an error with an alert | `node_modules/xlsx/xlsx.js:22965` and `lib/observability/console-json.ts:36`, known from the rehearsal |
+
+### What the lead saw on the pages
+
+- **Two more counts are one too high**, from the same freight row: "9 inputs not counted" under "The limits" on page 4 of the ISO report, and "12 inputs counted, 9 with no factor" at
+  stage A1 of the EPD draft. By hand both are 8. With them it is 15 wrong counts. The product page repeats it as "9 parts have no weight" and "covers 22 of 23 inputs", and the drawing as
+  "23 inputs".
+- **A sentence of the EPD draft misleads.** Page 3 says that its total "is the figure on the product's own page". The draft shows 4.836 and the top of the product page 4.697. The 4.836 is on
+  that page only when EN 15804+A2 is picked under Results. The first page of the draft does say what the difference is, 0.1389 kg for the grid's supply chains.
+  `lib/workspace/epd-draft.ts:132`. The sentence was the same in the third and fourth tests, and the lead did not see it then.
+- **The check screen of Purchased Parts opens on the web links.** The name of the part, its number and its amount stand to the right, outside the panel, and the file's name is written again on
+  every row. A person who is asked to check the lines has to scroll sideways for all that matters. `app/w/records/page.tsx:577` takes the columns in the order the file's first line
+  has them.
+- **The drawing on "As made" cuts through both of its boxes** at a width of 1440 (fault 7). A screen and not a report page, so no mark rests on it, and it looks wrong.
+
+Noted, and not a fault: the product page says "10 inputs not counted" where the reports say 9. The page adds the truck, which has carbon and no cost. By hand it would be 9 and 8.
