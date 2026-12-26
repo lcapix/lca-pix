@@ -76,6 +76,13 @@ const isBook = (buf: Buffer) => {
   if (buf.length < 8 || buf.readUInt32BE(0) !== 0xd0cf11e0) return false
   try { return XLSX.read(buf, { type: 'buffer', bookSheets: true }).SheetNames.length > 0 } catch { return false }
 }
+/** Why a spreadsheet file cannot be opened at all (a part of it is missing or damaged), in words; null when it opens. */
+export function brokenBook(buf: Buffer, name: string): string | null {
+  if (!isBook(buf)) return null
+  try { XLSX.read(buf, { type: 'buffer' }); return null } catch {
+    return `${name} could not be opened as a spreadsheet: a part of the file is missing or damaged. Nothing was read. Open it in the program that made it, save it again, and drop the new file.`
+  }
+}
 /** A text file's words: UTF-8, else UTF-16 when its first two bytes say so (Excel's "Unicode Text"), else Windows-1252 (an
  *  older program's CSV, where a µ or a ° is one byte). */
 export function textOf(buf: Buffer): string {

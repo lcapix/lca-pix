@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto'
 import { answer, confirmReading, intake, type AnswerMemory, type IntakeContext, type IntakeResult } from '@/lib/intake'
-import { workbookTabs } from '@/lib/intake/table'
+import { brokenBook, workbookTabs } from '@/lib/intake/table'
 import { zipSaid } from '@/lib/intake/zip'
 import { acrossTabs } from '@/lib/intake/across'
 import { readItacPeerRows, readItacRecord } from './itac'
@@ -240,7 +240,7 @@ export async function addFile(ws: Workspace, store: WorkspaceStore, orgId: numbe
   if (zip) throw new WorkspaceError(zip)
   const tabs = workbookTabs(buf, name)
   if (tabs) return addWorkbook(ws, store, orgId, buf, name, sha256, tabs)
-  const result = await intake(buf, name, contextOf(ws))
+  const result = await intake(buf, name, contextOf(ws)).catch((e) => { const said = brokenBook(buf, name); throw said ? new WorkspaceError(said) : e })
   const kept = await store.putBytes(orgId, sha256, name, buf)
   const f: WsFile = { id: typeof kept === 'string' ? kept : `f${ws.files.length + 1}`, name, sha256, bytes: buf.length, addedAt: new Date().toISOString(), result, answers: {}, usedBy: [] }
   ws.files.push(f)

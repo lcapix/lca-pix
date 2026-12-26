@@ -10,7 +10,7 @@ import { acrossTabs } from '@/lib/intake/across'
 import { partsListModel } from '@/lib/intake/map'
 import { profile, readRows, toTable, workbookTabs } from '@/lib/intake/table'
 import { proposeKind, proposeRoles } from '@/lib/intake/rules'
-import { fileStage, fileState } from '@/lib/workspace/files'
+import { addFile, fileStage, fileState } from '@/lib/workspace/files'
 import type { Workspace, WsFile } from '@/lib/workspace/types'
 
 const context = (): IntakeContext => {
@@ -332,6 +332,23 @@ describe('what 40 more real lists showed', () => {
     part.content = Buffer.from(off); part.size = Buffer.from(off).length
     const ods = Buffer.from(XLSX.CFB.write(zip, { type: 'buffer', fileType: 'zip' }) as Buffer)
     expect([told(ods, 'a.ods'), readRows(ods, 'a.ods').sheet]).toEqual([[['Old', true], ['Parts', false], ['Spares', false]], 'Parts'])
+  })
+  it('dropped, a workbook names its hidden sheet, and a damaged one says it is damaged', async () => {
+    const wb = XLSX.utils.book_new(), kept: string[] = []
+    const store = { putBytes: async (_: number, sha: string) => void kept.push(sha), getBytes: async () => null }
+    const ws = () => ({ files: [], memory: {}, company: {} }) as unknown as Workspace
+    for (const [name, line] of [['Parts', ['Screw', 4]], ['Old', ['Nail', 9]]] as const) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Part', 'Quantity'], [...line]]), name)
+    wb.Workbook = { Sheets: [{}, { Hidden: 1 }] }
+    const good = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer
+    const book = await addFile(ws(), store, 1, good, 'a.xlsx')
+    expect(book.result.read.flags.map((f) => f.text)).toEqual(['the tab "Old" is hidden in the file, and is read like the others: check that it belongs to what you want counted'])
+    // The same as an .ods, with one of the parts inside it missing.
+    const zip = XLSX.CFB.read(XLSX.write(wb, { type: 'buffer', bookType: 'ods' }), { type: 'buffer' }), at = zip.FileIndex.findIndex((f: { name: string }) => f.name === 'styles.xml')
+    expect(at).toBeGreaterThan(0)
+    zip.FileIndex.splice(at, 1); zip.FullPaths.splice(at, 1)
+    kept.length = 0
+    await expect(addFile(ws(), store, 1, Buffer.from(XLSX.CFB.write(zip, { type: 'buffer', fileType: 'zip' }) as Buffer), 'a.ods')).rejects.toThrow('a.ods could not be opened as a spreadsheet: a part of the file is missing or damaged.')
+    expect(kept).toEqual([])
   })
   it('a tab whose lines were not loaded keeps what was said of it, and is not read', async () => {
     const arm = await read(table('Part,Quantity', 'Pump Plates,2', 'Screw,4', 'Leg,3'), 'Arm.xlsx › Arm.csv'), plate = await read(table('Part,Quantity', 'Nut,4', 'Sheet,1', 'Seal,1'), 'Arm.xlsx › Pump Plate.csv')
