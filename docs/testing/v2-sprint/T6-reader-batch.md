@@ -68,3 +68,86 @@ None of the files is committed here. The eight lists opened in earlier work are 
 
 **The mark for going on to the fifth test: no wrong reading left in the batch without a question or a flag**, all earlier lists still right, and
 every suite and promise check as before. A list the reader cannot take is said here by name with the reason.
+
+# What came of it
+
+**The mark is met on the batch: every line that is not read right has a flag or a question.** 18 of the 26 lists are now read right to the last line,
+against 6 before.
+
+| | Before | After |
+|---|---|---|
+| Lines read right, of 1,187 | 695 | **1,147** |
+| Lists read right to the last line, of 26 | 6 | **18** |
+| Lines missing | 135 | 20, all of list 24 |
+| Rows taken as parts that are none | 38 | 10, each flagged |
+
+Both columns are counted by the same script in its final form, on the reader's own proposals.
+
+| | List | By hand | Before | After | | List | By hand | Before | After |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | Jubilee | 128 | 95 | 128 | 14 | Louder Esp32 | 23 | 0 | 23 |
+| 2 | HextrudORT carriage | 14 | 10 | 14, 1 extra | 15 | RTK Facet connector | 10 | 10 | 10 |
+| 3 | BeaglePlay | 128 | 128 | 128 | 16 | Cygnet | 44 | 44, 1 extra | 44 |
+| 4 | SCK data board | 45 | 45 | 45 | 17 | Notecarrier-F | 44 | 44, 2 extra | 44 |
+| 5 | ToddlerBot | 15 | 15, 3 extra | 15, 3 extra | 18 | OT-One | 78 | 19 | 78 |
+| 6 | Foot contact switch | 13 | 13 | 13 | 19 | Solar optimizer | 47 | 47 | 47 |
+| 7 | OpenBot board | 16 | 0 | 16 | 20 | Algae tank | 15 | 0 | 13 |
+| 8 | Tourniquet mould | 35 | 17, 2 extra | 35 | 21 | Lighting rig | 20 | 19, 3 extra | 19, 1 extra |
+| 9 | Jellybean | 112 | 0, 3 extra | 98 | 22 | Teaching laboratory | 34 | 34 | 34 |
+| 10 | emonTx4 | 27 | 25 | 27 | 23 | Six-arm maze | 49 | 45, 2 extra | 46, 2 extra |
+| 11 | emonTx3 | 34 | 21 | 34 | 24 | Imaging holder | 20 | 0 | 0 |
+| 12 | IR toy | 14 | 14, 2 extra | 14 | 25 | Analog computer | 114 | 0 | 114, 3 extra |
+| 13 | Duet 0.4 | 58 | 0 | 58 | 26 | VentMon | 50 | 50, 19 extra | 50 |
+
+**A list the reader cannot take: number 24**, `Bill of Materials.xlsx`, an imaging holder. It names 20 parts and gives no amount for any. The app keeps it,
+says it has no amounts, and offers no product from it.
+
+**What is still not read as by hand, and what the app says of each:**
+
+| List | Rows | What the app does | What it says |
+|---|---|---|---|
+| 9 | 14 lines | the line is called by its value, "12k"; the part behind it has the full description | nothing. An older test fixes this rule for all lists, and it is left |
+| 9 | 43 | 1, where the hand count says 2: row 40 names two parts in one place | flagged on row 40 |
+| 20 | 8 and 16 | "1 conjunto" is one set; "2-4" is not known | a note; a flag |
+| 21 | 23 | "bottle (1L)" is not known | flagged |
+| 23 | 2, 20, 24 | "1+", "1.5 + 1 large sheet", "1 + 2 small sheets" are not known | flagged |
+| 2, 5, 21, 23, 25 | 10 rows | kept as parts: shapes on the board itself, one of two choices, a choice with no amount | flagged |
+
+## The two faults of the fourth file
+
+Both are corrected. The OT-One Pro list now gives 101 lines. Row 54 is kept with its amount not known, all 7 parts are called by their names, and the parts
+stand under the sections of the `Section` column. It is an open file, so this is level 1.
+
+## Two more samples nobody had looked at
+
+After the batch, 40 more lists from the same repositories were read, unseen until then, and looked at against the raw rows. **They were not counted line by
+line**, so no share is given.
+
+| | Lists | What was wrong |
+|---|---|---|
+| First sample | 24 | About a dozen kinds of fault in 16 lists. Headings in Dutch were not known. "Unit QTY" of 1 was taken where "QTY" beside it said 20. Parts under "NOT MOUNTED" were counted. A second row of headings, and the people who approved a list, were read as parts. The oldest .xls was not opened. Several different parts with "n.a." for a part number became one part |
+| Second sample, after correcting those | 16. 26 were drawn, and 10 of them had been seen already | 2 kinds in 2 lists: "Total Qty." counted as a part on a short list, and a column of "Yes" taken for an assembly |
+
+Both are corrected, with 13 tests worked by hand. Two lists were rightly not taken, as neither has a column of amounts.
+
+**What this says about the next unseen file.** The second sample was much better than the first, and it is not clean. A layout that none of these 66 lists has
+can still be misread. Two checks now help a person see it: the list's own total is set against its lines when they differ, and one part number on parts of
+different names is said.
+
+## What the suites caught
+
+The first full run failed 14 journeys, against 2 before the work.
+
+- 4 were a fault of this change: the new check across a workbook's tabs read tabs that a request had not loaded. Corrected.
+- 1 was a fault of this change: a total row with no name was left out without asking, on a list where another row has no name either. Corrected.
+- 7 were two test files that asked for 25 December by date and failed from the day after. They fail on the unchanged branch too. They now use the day
+  they run, with the same checks.
+- 2 are the two that failed before: a scan needs the local services, and one file is not on this machine.
+
+## Said plainly
+
+- The unchanged reader was run over the 26 lists once before the hand counts were in. The helpers who counted did not see what it said.
+- The comparing script was changed twice, so that a name with its marks after it, and two rows that share one part, are matched fairly, and so that
+  "conjunto" and "sets" are one unit. The hand counts were not changed.
+- Eight files came from Zenodo. Four searches of its programming interface were made in the same command that first fetched its robots page, which
+  asks automated tools not to use that interface. It has not been used since.

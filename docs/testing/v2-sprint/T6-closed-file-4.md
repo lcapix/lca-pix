@@ -248,3 +248,6 @@ names with "(row 3)" or the like after them, which the app adds to tell rows wit
 counted as misses here. The other 8 are the line that is missing and the 7 notes. The script was left as it is.
 
 Nothing in the app was changed. The file is an open file from now on.
+
+**Corrected afterwards.** Both faults, and what a batch of 26 other lists showed: [T6-reader-batch.md](T6-reader-batch.md). The result above stands.
+The product page still says $0.1293 for the power alone, with "covers 1 of 102 inputs" beside it: that wording is fixed by an older test and was left.

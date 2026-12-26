@@ -243,7 +243,7 @@ describe('a list is known by its own words', () => {
   })
 })
 
-describe('what 50 more real lists showed', () => {
+describe('what 40 more real lists showed', () => {
   it('headings in another language are headings, and "Partnummer" over the numbers is no part of the list', async () => {
     const r = await read(table('Total quantity parts,34', '', 'Partnummer,,,Naam,,partnummer,Quantity', '1089,A2P,A,Right side,S1089,B1089,1', '1092,A2P,A,Left side,S1092,B1092,1', '1099,A1P,A,Flat cable,S1099,B1099,2', '1202,Z1P,A,M3 screw,,,6'))
     expect(lines(r)).toEqual([['Right side', '1', ''], ['Left side', '1', ''], ['Flat cable', '2', ''], ['M3 screw', '6', '']])
