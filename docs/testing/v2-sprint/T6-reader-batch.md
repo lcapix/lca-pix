@@ -146,6 +146,9 @@ The first full run failed 14 journeys, against 2 before the work.
   differs. It now speaks only when the rows have no name in common.
 - 2 are the two that failed before: a scan needs the local services, and one file is not on this machine.
 
+**The last full run, on `7c41d8c0`:** unit 2,296 passed, database 377, API 2,712, journeys 158 with the two known failures, older answers 102 with the same 29
+failures as before the work. Promise checks: 402 passed, none failed; P5 needs a Mac and was not run.
+
 ## Said plainly
 
 - The unchanged reader was run over the 26 lists once before the hand counts were in. The helpers who counted did not see what it said.
