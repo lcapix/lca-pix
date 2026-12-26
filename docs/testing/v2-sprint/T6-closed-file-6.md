@@ -211,3 +211,55 @@ Witbox, from the file's name and the sheet's. No other column is changed from wh
 
 Said plainly: I had read the shared checking scripts `common.py` and `rule.py`, the script of the fifth file, and the page of the fifth file with the faults found in the app then. I had not seen the app's code, had not run it, and had not seen the
 other count of this file. `closed6.py` has its own reader and its own sums.
+
+## What the single run said, on 2026-12-26
+
+**It failed, by one mark.** All 131 lines were read right, with their amounts, units, names and part numbers, and the footprint is right, 5.006 kg CO2e. But each of the
+three reports names 13 simulated weights where 12 were typed. The bearing C04H020006 stands on two rows, with the words of its name in another order, and its one weight is named twice.
+
+| | UTC |
+|---|---|
+| Hand answers committed, `bb08adb9` | 06:24:48 |
+| File dropped, once | 06:26:34 |
+| Reports exported | between 06:29:45 and 06:30:02 |
+
+One new company, all by clicks, in one piece. No script broke and nothing was done twice. The app was the build of `b97037ea`; nothing but documents and the hand answers' script was
+added after it.
+
+### The marks, one by one
+
+| The mark | | What was seen |
+|---|---|---|
+| Every line is there, with the file's own amount and a name that says which part it is | Passed | 131 of 131, in the file's order, with the three lengths in metres |
+| No row that is not a line is an input, unless flagged or asked about | Passed | None. The other two inputs are the truck and the power |
+| A row left out that names something is named by the app | Passed | No row was left out |
+| Two lines are one part only where the file gives them one part number | Passed | Four numbers on nine rows, as by hand |
+| The footprint is the hand answer, to the digit shown | Passed | 5.006 on the product page and in the ISO report. The EPD draft's own total is 5.145, and it says that 0.1389 of it is the grid's supply chains |
+| Every line is in the ISO 14067 report, for the right reason | Passed | 13 lines of parts counted, 118 not, with "no factor" |
+| Every count in a sentence is right | Passed for every number written. The list of weights is under the last mark | 20 looked for by the script. It marked "Made of 128 different inputs" as wrong because it looked for 133. The hand answers say before the drop that a sentence on different parts is right at 126. With the truck and the power that is 128 |
+| Both reading scripts find 0 wrong in each report | Passed | Quality 26 and 4 checks, ISO 46 and 15, EPD 72 and 161 |
+| No page looks wrong by eye | Passed, but for the list of weights | 15 pages, read by the lead |
+| The first page says the weights are simulated, and names each one a figure rests on | **Missed** | All 12 are named, and one of them twice: "the weight of Bearing MF105zz (5x10x4)" and "the weight of MF105zz (5x10x4) Bearing". The kilograms and the share beside it are right, 4.602 of 5.006 kg, 91.9% |
+
+**Why it is a miss.** The mark by itself asks that every weight is named, and every one is. But the hand answers said before the drop: 12, "one for each part that got one". A person who
+counts the names finds 13 made-up weights, and there are 12. The stricter reading is the one that was written down first, so it is the one that holds.
+
+### What was asked
+
+One thing: to check how the columns were read. The app's own proposal was confirmed unchanged: Part Number, Description, Quantity and Units, with Comments not used. It did not ask about rows unlike the
+others, as there are none in this file. **So this run did not test that question**, which is the main change since the fifth. It was tested only on lists that are open.
+
+### The fault, and the code behind it
+
+`lib/workspace/reports.ts`, in `simulatedThings`: what is simulated is gathered by the name on the line and not by the part. Two lines of one part with one name are said once; with two names, twice.
+The same holds for a price or a factor that is simulated. Found after the drop, by reading the code. No code has been changed.
+
+### Seen on the way, and not a miss
+
+- The part on rows 78 and 124 has two names in the file. The ISO report lists the second as "ramps-plastic-suport" and gives the reason "no factor for Arduino plastic base". The hand answers allow
+  either name, but the line is odd to read.
+- The check screen says "Read as a parts list because a parts list: it has a column of part numbers and a column of quantities." The words "a parts list" stand twice.
+- The check screen shows no unit for lines counted in pieces, though the file writes "PCs". Metres are shown.
+- The app flagged the two part numbers that have two names, and asked the person to check them. That is right and was not required.
+
+Before the drop the checking script was told to take the name on a part's other row as right, as the hand answers say. No line of the app needed it.
