@@ -43,6 +43,16 @@ describe('the grounding check', () => {
     const q = payloadOf(f), r = goodReply(q); r.picks[1].why = 'The equipment list shows old lamps.'
     expect(ground(r, q).refused.join(' ')).toMatch(/a list of machines, a record the plant has not given/)
   })
+  it('lets the reason for asking for a record name that record, and only there', () => {
+    const f = thin(); f.machines = { count: 0, withPower: 0, withHours: 0 }; f.countsMade = false
+    const q = payloadOf(f), id = (what: string) => q.missing_records.find((r) => r.what === what)!.id
+    const ask = (what: string, why: string) => ground({ ...goodReply(q), records: [{ record: id(what), why }] }, q).refused.join(' ')
+    expect(ask('A list of your machines', 'An equipment list would show which machine each change is for.')).toBe('')
+    expect(ask('A list of your machines', 'An equipment list would show the boilers.')).toMatch(/^R\d+: its reason speaks of boilers and steam/)
+    expect(ask('A list of your machines', 'The maintenance log would show which machine each change is for.')).toMatch(/a record it was not given/)
+    expect(ask('A count of what you made', 'Production records would show it.')).toBe('')
+    expect(ask('A count of what you made', 'With an equipment list this would say more.')).toMatch(/a list of machines, a record the plant has not given/)
+  })
   for (const [name, spoil, says] of BAD) it(`refuses ${name}, and says why`, () => {
     const r = ground(spoil(structuredClone(goodReply(p)), p), p)
     expect(r.ok).toBe(false)
