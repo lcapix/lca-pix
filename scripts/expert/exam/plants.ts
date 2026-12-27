@@ -4,7 +4,7 @@
  * cannot come in: a file with any other field is refused whole. It names no file of answers and has no way to one.
  */
 import { z } from 'zod'
-import { AgentFailed } from '@/lib/agent/call'
+import { AgentFailed, costUsd } from '@/lib/agent/call'
 import { askExpert, type Ask } from '@/lib/agent/expert/ask'
 import { possibleChanges, topTen } from '@/lib/agent/expert/changes'
 import type { EnergyFact, PlantFacts } from '@/lib/agent/expert/facts'
@@ -42,37 +42,55 @@ export const engineList = (p: ExamPlant): ExamList => { const f = factsOf(p); re
 export const examPayload = (p: ExamPlant) => { const f = factsOf(p); return buildPayload(f, possibleChanges(f), recordsToAsk(f)) }
 
 export interface Spent { tokensIn: number; tokensOut: number }
-/** What a trial gave: each plant's ten, what each plant's calls used, and why it stopped before the last plant, if it did. */
-export interface Asked { lists: ExamList[]; spent: Spent; stopped: string | null; refused: string[]; calls: Array<{ id: string; tokensIn: number; tokensOut: number; servedBy: string | null; askedAgain: boolean | null; said: string | null }> }
 /**
- * The expert's ten for a plant. A reply refused twice scores as an empty list: it is never filled from the engine's own.
- * `most` is what Shreya allows, in tokens: the next plant is not asked once it could be passed.
+ * What a trial gave: each plant's ten, what each plant's calls used, the plants being asked right now, and why it stopped
+ * before the last plant, if it did.
  */
-export async function expertLists(plants: ExamPlant[], ask: Ask, most: Spent, perPlant: Spent, keep: (sofar: Asked) => void = () => {}): Promise<Asked> {
-  const lists: ExamList[] = [], refused: string[] = [], calls: Asked['calls'] = [], spent = { tokensIn: 0, tokensOut: 0 }
-  // A call that failed and does not say what it used may still be billed: it counts as the most it could take, and the trial stops.
-  let uncounted = false
-  const counted: Ask = async (q) => { try { return await ask(q) } catch (e) { if (e instanceof AgentFailed && !e.tokensIn && !e.tokensOut) uncounted = true; throw e } }
-  for (const p of plants) {
-    if (spent.tokensIn + perPlant.tokensIn > most.tokensIn || spent.tokensOut + perPlant.tokensOut > most.tokensOut) return { lists, spent, refused, calls, stopped: `stopped after ${lists.length} plants: the next could pass the amount allowed` }
-    const f = factsOf(p), list = possibleChanges(f), code = new Map(list.map((c) => [c.id, c.code]))
-    let top: string[] = []
+export interface Asked { lists: ExamList[]; spent: Spent; stopped: string | null; refused: string[]; asking: string[]; calls: Array<{ id: string; tokensIn: number; tokensOut: number; servedBy: string | null; askedAgain: boolean | null; said: string | null }> }
+/**
+ * The expert's ten for each plant, `atOnce` plants at a time. A reply refused twice scores as an empty list: it is never
+ * filled from the engine's own. `most` is what Shreya allows, in dollars at the list price: a plant is asked only when it and every plant
+ * being asked could each take the most (`perPlant`) and still fit. A call that failed without saying what it used may still
+ * be billed, so it counts as the most, and no other plant is asked. `before` is a trial that was cut short: its lists stand,
+ * the plants it was asking count as the most, and only plants without a list are asked. Once `rest` says so no other plant is
+ * asked, and those being asked are waited for.
+ */
+export async function expertLists(plants: ExamPlant[], ask: Ask, most: number, perPlant: Spent, keep: (sofar: Asked) => void = () => {}, { atOnce = 1, before, rest = () => false }: { atOnce?: number; before?: Asked; rest?: () => boolean } = {}): Promise<Asked> {
+  const done = new Set(before?.lists.map((l) => l.id))
+  const got: Asked = { lists: [...(before?.lists ?? [])], spent: { ...(before?.spent ?? { tokensIn: 0, tokensOut: 0 }) }, stopped: null, refused: (before?.refused ?? []).filter((id) => done.has(id)), asking: [], calls: [...(before?.calls ?? [])] }
+  const spend = (s: Spent) => { got.spent.tokensIn += s.tokensIn; got.spent.tokensOut += s.tokensOut }
+  for (const id of before?.asking ?? []) { spend(perPlant); got.calls.push({ id, ...perPlant, servedBy: null, askedAgain: null, said: 'cut short while it was being asked: counted as the most it could take' }) }
+
+  const one = async (p: ExamPlant) => {
+    const f = factsOf(p), code = new Map(possibleChanges(f).map((c) => [c.id, c.code]))
+    let top: string[] = [], uncounted = false
+    const counted: Ask = async (q) => { try { return await ask(q) } catch (e) { if (e instanceof AgentFailed && !e.tokensIn && !e.tokensOut) uncounted = true; throw e } }
     try {
       const a = await askExpert(examPayload(p), counted)
       top = a.output.picks.map((x) => code.get(x.change)!)
-      spent.tokensIn += a.tokensIn; spent.tokensOut += a.tokensOut
-      calls.push({ id: p.ID, tokensIn: a.tokensIn, tokensOut: a.tokensOut, servedBy: a.servedBy, askedAgain: a.askedAgain, said: a.refusedFirst.join(' ') || null })
+      spend(a)
+      got.calls.push({ id: p.ID, tokensIn: a.tokensIn, tokensOut: a.tokensOut, servedBy: a.servedBy, askedAgain: a.askedAgain, said: a.refusedFirst.join(' ') || null })
     } catch (e: any) {
       if (e?.name !== 'AgentFailed') throw e
-      refused.push(p.ID); spent.tokensIn += e.tokensIn; spent.tokensOut += e.tokensOut
-      calls.push({ id: p.ID, tokensIn: e.tokensIn, tokensOut: e.tokensOut, servedBy: e.servedBy ?? null, askedAgain: null, said: e.message })
-      if (uncounted) {
-        spent.tokensIn += perPlant.tokensIn; spent.tokensOut += perPlant.tokensOut
-        return { lists, spent, refused, calls, stopped: `stopped at plant ${lists.length + 1}, a call that did not say what it used, so it is counted as the most it could: ${e.message}` }
-      }
+      const used = uncounted ? { tokensIn: e.tokensIn + perPlant.tokensIn, tokensOut: e.tokensOut + perPlant.tokensOut } : { tokensIn: e.tokensIn, tokensOut: e.tokensOut }
+      got.refused.push(p.ID); spend(used)
+      got.calls.push({ id: p.ID, ...used, servedBy: e.servedBy ?? null, askedAgain: null, said: e.message })
+      if (uncounted) { got.stopped ??= `stopped at plant ${got.lists.length + 1}, a call that did not say what it used, so it is counted as the most it could: ${e.message}` }
     }
-    lists.push({ id: p.ID, top, figures: figures(f) })
-    keep({ lists, spent, refused, calls, stopped: null })
+    got.asking = got.asking.filter((id) => id !== p.ID)
+    if (!uncounted) got.lists.push({ id: p.ID, top, figures: figures(f) })
+    keep(got)
   }
-  return { lists, spent, stopped: null, refused, calls }
+  const fits = (n: number) => costUsd(got.spent.tokensIn + n * perPlant.tokensIn, got.spent.tokensOut + n * perPlant.tokensOut) <= most
+  const running = new Set<Promise<void>>()
+  for (const p of plants.filter((x) => !done.has(x.ID))) {
+    while (running.size && (running.size >= atOnce || !fits(running.size + 1))) await Promise.race(running)
+    if (!got.stopped && !fits(1)) got.stopped = `stopped after ${got.lists.length} plants: the next could pass the amount allowed`
+    if (!got.stopped && rest()) got.stopped = `resting after ${got.lists.length} plants: the same command goes on`
+    if (got.stopped) break
+    got.asking.push(p.ID); keep(got)
+    const r: Promise<void> = one(p).finally(() => running.delete(r)); running.add(r)
+  }
+  await Promise.all(running)
+  return got
 }
