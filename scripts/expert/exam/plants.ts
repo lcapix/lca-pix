@@ -4,6 +4,7 @@
  * cannot come in: a file with any other field is refused whole. It names no file of answers and has no way to one.
  */
 import { z } from 'zod'
+import { AgentFailed } from '@/lib/agent/call'
 import { askExpert, type Ask } from '@/lib/agent/expert/ask'
 import { possibleChanges, topTen } from '@/lib/agent/expert/changes'
 import type { EnergyFact, PlantFacts } from '@/lib/agent/expert/facts'
@@ -41,25 +42,37 @@ export const engineList = (p: ExamPlant): ExamList => { const f = factsOf(p); re
 export const examPayload = (p: ExamPlant) => { const f = factsOf(p); return buildPayload(f, possibleChanges(f), recordsToAsk(f)) }
 
 export interface Spent { tokensIn: number; tokensOut: number }
+/** What a trial gave: each plant's ten, what each plant's calls used, and why it stopped before the last plant, if it did. */
+export interface Asked { lists: ExamList[]; spent: Spent; stopped: string | null; refused: string[]; calls: Array<{ id: string; tokensIn: number; tokensOut: number; servedBy: string | null; askedAgain: boolean | null; said: string | null }> }
 /**
  * The expert's ten for a plant. A reply refused twice scores as an empty list: it is never filled from the engine's own.
  * `most` is what Shreya allows, in tokens: the next plant is not asked once it could be passed.
  */
-export async function expertLists(plants: ExamPlant[], ask: Ask, most: Spent, perPlant: Spent): Promise<{ lists: ExamList[]; spent: Spent; stopped: string | null; refused: string[] }> {
-  const lists: ExamList[] = [], refused: string[] = [], spent = { tokensIn: 0, tokensOut: 0 }
+export async function expertLists(plants: ExamPlant[], ask: Ask, most: Spent, perPlant: Spent, keep: (sofar: Asked) => void = () => {}): Promise<Asked> {
+  const lists: ExamList[] = [], refused: string[] = [], calls: Asked['calls'] = [], spent = { tokensIn: 0, tokensOut: 0 }
+  // A call that failed and does not say what it used may still be billed: it counts as the most it could take, and the trial stops.
+  let uncounted = false
+  const counted: Ask = async (q) => { try { return await ask(q) } catch (e) { if (e instanceof AgentFailed && !e.tokensIn && !e.tokensOut) uncounted = true; throw e } }
   for (const p of plants) {
-    if (spent.tokensIn + perPlant.tokensIn > most.tokensIn || spent.tokensOut + perPlant.tokensOut > most.tokensOut) return { lists, spent, refused, stopped: `stopped after ${lists.length} plants: the next could pass the amount allowed` }
+    if (spent.tokensIn + perPlant.tokensIn > most.tokensIn || spent.tokensOut + perPlant.tokensOut > most.tokensOut) return { lists, spent, refused, calls, stopped: `stopped after ${lists.length} plants: the next could pass the amount allowed` }
     const f = factsOf(p), list = possibleChanges(f), code = new Map(list.map((c) => [c.id, c.code]))
     let top: string[] = []
     try {
-      const a = await askExpert(examPayload(p), ask)
+      const a = await askExpert(examPayload(p), counted)
       top = a.output.picks.map((x) => code.get(x.change)!)
       spent.tokensIn += a.tokensIn; spent.tokensOut += a.tokensOut
+      calls.push({ id: p.ID, tokensIn: a.tokensIn, tokensOut: a.tokensOut, servedBy: a.servedBy, askedAgain: a.askedAgain, said: a.refusedFirst.join(' ') || null })
     } catch (e: any) {
       if (e?.name !== 'AgentFailed') throw e
       refused.push(p.ID); spent.tokensIn += e.tokensIn; spent.tokensOut += e.tokensOut
+      calls.push({ id: p.ID, tokensIn: e.tokensIn, tokensOut: e.tokensOut, servedBy: e.servedBy ?? null, askedAgain: null, said: e.message })
+      if (uncounted) {
+        spent.tokensIn += perPlant.tokensIn; spent.tokensOut += perPlant.tokensOut
+        return { lists, spent, refused, calls, stopped: `stopped at plant ${lists.length + 1}, a call that did not say what it used, so it is counted as the most it could: ${e.message}` }
+      }
     }
     lists.push({ id: p.ID, top, figures: figures(f) })
+    keep({ lists, spent, refused, calls, stopped: null })
   }
-  return { lists, spent, stopped: null, refused }
+  return { lists, spent, stopped: null, refused, calls }
 }
