@@ -69,10 +69,11 @@ function Card({ s, year, past, choice, onChoose, mayDecide, recorded }: { s: any
 function AskTheExpert({ data, busy, onAsk }: { data: any; busy: string | null; onAsk: () => void }) {
   const [exact, setExact] = useState(false)
   const p = data.preview
-  const why = !data.configured ? 'The expert is not set up here, so nothing can be sent' : !data.can.ask ? 'Only the owner or an admin can send this' : !data.ready ? 'Drop a year of energy bills on Records first' : undefined
+  const why = data.off ? 'The AI expert is switched off, so nothing can be sent' : !data.configured ? 'The expert is not set up here, so nothing can be sent' : !data.can.ask ? 'Only the owner or an admin can send this' : !data.ready ? 'Drop a year of energy bills on Records first' : undefined
   return (
-    <Why id="suggestions-ask" label={data.configured ? 'Ask the expert' : 'Ask the expert (not set up here)'}>
+    <Why id="suggestions-ask" label={data.configured ? 'Ask the expert' : data.off ? 'Ask the expert (switched off)' : 'Ask the expert (not set up here)'}>
       <div style={{ display: 'grid', gap: 10 }}>
+        {data.off && <p style={{ margin: 0 }} data-testid="suggestions-off"><strong>Switched off for now.</strong> Tested on 200 past plants, it matched the assessors' advice less often than the engine's own list, which works without it.</p>}
         <p style={{ margin: 0 }}>The expert is an AI model run by Anthropic. It picks from the engine's list and says why. It writes no figure, and nothing is sent until you press the button below.</p>
         <div className="sg-two">
           <div><strong>What goes</strong><ul className="sg-list" data-testid="suggestions-goes">{p.goes.map((g: string) => <li key={g}>{g}</li>)}</ul></div>

@@ -6,7 +6,7 @@
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { withBooks } from '@/lib/ledger/books'
 import { expertRequest } from '@/lib/agent/expert/ask'
 import { askForSuggestions, expertState, saveSuggestions, workOut } from '@/lib/agent/expert/expert'
@@ -57,6 +57,21 @@ describe('T7: suggestions on Plan', () => {
     expect(s.configured).toBe(false)
     await expect(askForSuggestions(ctx.userId, ctx.orgId, s.preview.stamp)).rejects.toThrow('The expert is not set up on this server, so nothing was sent.')
     expect(await query(ctx, `SELECT 1 FROM agent_runs WHERE org_id = ? AND task = 'expert'`, [ctx.orgId])).toEqual([])
+  })
+
+  it('with a key it stays off until it is switched on: nothing is sent, and the engine\'s list does not need it', async () => {
+    const sent = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('nothing may be sent'))
+    try {
+      vi.stubEnv('ANTHROPIC_API_KEY', 'placeholder'); vi.stubEnv('EXPERT_AI', '')
+      const s = await state(ctx)
+      expect([s.configured, s.off]).toEqual([false, true])
+      await expect(askForSuggestions(ctx.userId, ctx.orgId, s.preview.stamp)).rejects.toThrow('The AI expert is switched off, so nothing was sent.')
+      expect(await query(ctx, `SELECT 1 FROM agent_runs WHERE org_id = ? AND task = 'expert'`, [ctx.orgId])).toEqual([])
+      expect(s.worked).toBeGreaterThan(0)
+      vi.stubEnv('EXPERT_AI', 'on')
+      expect(await state(ctx)).toMatchObject({ configured: true, off: false })
+      expect(sent).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs(); sent.mockRestore() }
   })
 
   it('the engine\'s own list equals the hand answer, cites the bills, and never says a zero it does not know', { timeout: 300_000 }, async () => {

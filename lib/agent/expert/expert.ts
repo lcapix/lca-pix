@@ -25,6 +25,12 @@ import { decide, ENGINE_ONLY, keepSuggestions, lastExpertAttempt, latestSuggesti
 type Conn = PoolConnection
 export const PAST_SAID = 'past DOE plants (Industrial Training and Assessment Centers database, FY2010 to FY2021)'
 
+/**
+ * The AI expert is off unless EXPERT_AI=on, key or no key: on 200 past plants it picked less well than the engine's own list
+ * (docs/testing/v2-sprint/T7.md). The engine's list never depends on it.
+ */
+export const expertOn = () => process.env.EXPERT_AI === 'on'
+
 const stampOf = (p: ExpertPayload) => createHash('sha256').update(JSON.stringify(p)).digest('hex')
 /** Every change the engine can work, decided or not, by its code: what a stored suggestion is checked against. */
 const allByCode = (f: PlantFacts) => new Map(possibleChanges({ ...f, inPlan: [], turnedDown: [] }, PAST.changes.length).map((c) => [c.code, c]))
@@ -92,7 +98,9 @@ export async function expertState(conn: Conn, orgId: number) {
   const kind = latest ? runKind(latest.run) : null
   return {
     question: 'What should we change next?',
-    configured: agentConfigured(),
+    configured: agentConfigured() && expertOn(),
+    /** There is a key, and the expert is switched off on purpose. */
+    off: agentConfigured() && !expertOn(),
     year: facts.year, currency: facts.currency,
     /** Whether there is anything to work from: with no energy bill and no chemical waste there is nothing to suggest. */
     ready: facts.energy.length > 0 || facts.thrownAway.length > 0,
@@ -147,6 +155,7 @@ export async function workOut(userId: number, orgId: number) {
  */
 export async function askForSuggestions(userId: number, orgId: number, seen: string, recorded?: AskModel) {
   if (!recorded && !agentConfigured()) throw new MapError('The expert is not set up on this server, so nothing was sent.')
+  if (!recorded && !expertOn()) throw new MapError('The AI expert is switched off, so nothing was sent.')
   const prep = await withBooks(userId, orgId, async (conn) => {
     const p = await begin(conn, orgId, userId, recorded ? RECORDED : AGENT_MODEL)
     const payload = buildPayload(p.facts, p.list, p.asks)
