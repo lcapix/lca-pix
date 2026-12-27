@@ -33,7 +33,7 @@ one of them sealed until its single run. Level 3, a customer's own files, was no
 | T6 | A sealed real file, single run | first file failed (1.334 against 1.953 kg CO2e by hand: the file reader missed "2 pcs"); second file, a motor controller's 42 lines: every amount and 10.683 kg CO2e as by hand, but one sentence counted 29 inputs left out, not 30, and one part had a meaningless name | **no, twice**; no third file was tried | 1 |
 | T7 | No figure without a source | 0 in every run | yes | 2 |
 | T7 | A missing record: asks for the right one | 20 of 20 made-up plants | yes | 1 |
-| T7 | Assessors' recommendations in the top ten: 50.4%, gain clear of zero | engine alone 41.5%; gain +0.5 points (-0.4 to +1.4) | **no**; open for the model, which has not been run | |
+| T7 | Assessors' recommendations in the top ten: 50.4%, gain clear of zero | engine alone 41.5%; gain +0.5 points (-0.4 to +1.4) | **no**. Run with the model on 2026-12-27: 36.0%, -5.0 points (-7.7 to -2.5), worse than the engine alone (T7.md) | |
 | T7 | Savings within a factor of two: 55% | 39.6% (428 of 1,080) | **no**; the model writes no figure, so it cannot move this | |
 | T7 | Bad replies refused | 31 of 31 | yes | 1 |
 | T7 | Chemical reuse found on DOE plants: 80% | 47.0% (133 of 283); at most 78% could be found from that data | **no** | 1 |
