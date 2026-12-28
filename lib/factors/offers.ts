@@ -56,7 +56,7 @@ const heads = (name: string, read: (phrase: string) => boolean) => { const all =
 const HOLDERS = 'mount|holder|clamp|clip|cover|lid|case|box|rack|feeder|support|guide|adapter|arm|plate|bracket|bag|tray|token|mask|bin'
 const HOLDER = new RegExp(`\\b(${HOLDERS})s?$`)
 /** After the word a rule read, a noun that makes it another part: a "screw terminal block", a "washer bag", a "nut driver". */
-const ANOTHER = new RegExp(`\\b(${HOLDERS}|terminal|connector|switch|sensor|relay|motor|actuator|encoder|end cap|driver|cutter|gauge|tap|die|drill|assembly|assy)s?\\b`)
+const ANOTHER = new RegExp(`\\b(${HOLDERS}|terminal|connector|switch|sensor|relay|motor|actuator|encoder|end cap|driver|cutter|gauge|tap|die|drill|handle|assembly|assy)s?\\b`)
 /** Whole assemblies and goods made of many materials: no one dataset is right, so none is offered. */
 const MANY = /\b(motor|stepper|servo|camera|cable|harness|pump|valve|supply|board|pcb|battery|sensor|switch|wire|connector|belt|seal|ring|tie|lubricant|grease|packet|adhesive|tape|label|kit|encoder|controller|chain)s?$/
 

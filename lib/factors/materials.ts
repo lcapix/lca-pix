@@ -44,6 +44,8 @@ const RULES: { test: RegExp; pick: PickKey; why: string }[] = [
   // An alloy number alone is read only with its temper or the word alloy (a bare 2024 is a year, a bare 1100 a part number).
   R(new RegExp(`(${AL}).*(sheet|plate|coil|rolled|foil)|(sheet|plate|coil|rolled).*(${AL})|\\b(?:aa|alloy) ?(5052|3003|1100|5083)\\b|\\b(5052|3003|1100|5083)-h[0-9]+\\b`), 'al_cold_rolled', 'rolled aluminium (sheet, plate, coil)'),
   R(new RegExp(`${AL}|\\b(?:aa|alloy) ?(6061|6063|7075|2024)\\b|\\b(6061|6063|7075|2024)-t[0-9]+\\b`), 'al_ingot_mix', 'aluminium; the form is not stated, so ingot as made in the US (primary and recycled mix)'),
+  R(/\btooling plate\b|\bmic-?6\b/, 'al_casting', 'cast tooling plate, which is aluminium cast flat and machined (the nearest USLCI has is a semi-permanent mould casting)'),
+  R(/\banodi[sz](ed|ing)\b/, 'al_ingot_mix', 'anodised, a finish given to aluminium; the form is not stated, so ingot as made in the US (primary and recycled mix)'),
   R(/\babs\b|acrylonitrile[- ]butadiene/, 'abs', 'ABS plastic'),
   R(/\bhdpe\b|high[- ]density polyethylene/, 'hdpe', 'high-density polyethylene (HDPE)'),
   R(/stretch (film|wrap)|pallet wrap/, 'stretch_film', 'stretch film (LLDPE)'),

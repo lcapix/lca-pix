@@ -97,6 +97,10 @@ describe('what is offered', () => {
     for (const [name, first] of [['Allen key 4mm', 'steel_hrc'], ['Hex keys, set of 5', 'steel_hrc'], ['Spanner 8mm', 'steel_hrc'], ['Stop ring M8', 'steel_crc'], ['MGN12H linear guide', 'steel_hrc'], ['Profile 40x40, 300 mm', 'al_extrusion']])
       expect(picks(name)[0], name).toEqual([first, 'kind'])
   })
+  it('anodised parts and cast tooling plate are aluminium; anodised titanium is not', () => {
+    expect([picks('Joining plate 90 degree, black anodized')[0], picks('Bed plate, cast tooling plate, 6mm')[0]]).toEqual([['al_ingot_mix', 'material'], ['al_casting', 'material']])
+    expect([picks('Titanium bolt, anodised blue'), picks('V-slot door handle')]).toEqual([[], []])
+  })
   it('acrylic is said to have no dataset', () => expect(offersFor({ name: 'Acrylic sheet 3mm' }).none?.answer).toMatch(/USLCI has no acrylic/))
   it('a fibre part is the fibre in its resin; fibre sold as fibre is the fibre alone', () => {
     expect(picks('Side plate', '3mm carbon fiber twill')).toEqual([['cfrp', 'material']])
