@@ -8,6 +8,7 @@
 import Decimal from 'decimal.js'
 import type { Input, Item, Model, Operation, Recipe, Source } from '@/lib/model/types'
 import type { IntakeResult } from './index'
+import type { Assembly } from './inside'
 import { isPiece } from '@/lib/model/engine'
 import { offersFor } from '@/lib/factors/offers'
 import { matchMaterial } from '@/lib/factors/materials'
@@ -62,9 +63,11 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
   const items: Record<string, Item> = {}
   const recipes: Record<string, Recipe> = {}
   const groups = new Map<string, Array<(typeof r.read.lines)[number]>>()
+  const inAssembly = new Map<string, Array<(typeof r.read.lines)[number]>>()
   for (const l of r.read.lines) {
     // A part with 0 of it is not in this product (a list for several models gives a 0 for each part a model has none of).
     if (l.fields.purchase_units !== undefined && Number(l.fields.purchase_units) === 0) continue
+    if (l.fields.into) { inAssembly.set(String(l.fields.into), [...(inAssembly.get(String(l.fields.into)) ?? []), l]); continue }
     const g = String(l.fields.group ?? '')
     if (!groups.has(g)) groups.set(g, [])
     groups.get(g)!.push(l)
@@ -134,6 +137,33 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     }
     top.push({ id: `use-${id}`, itemId: id, label: assemblyName(g), kind: 'component', quantity: String(mult), unit: 'piece', source: rec(`${r.file}: ${g} multiplier`) })
   }
+  // Parts the list shows inside other parts: each such line is a made item with its own parts, inside the one it goes into.
+  // The innermost come first. One number, or one name, with the same parts each time is one item, used more than once.
+  const assemblies = r.read.assemblies ?? [], same = new Map<string, string>(), names = new Map<string, string>()
+  const build = (a: Assembly): Input => {
+    const each = (n: Decimal | null) => n?.div(a.times) ?? null
+    const inputs = [
+      ...(inAssembly.get(a.ref) ?? []).map((l) => inputOf(l, each(amount(l)))),
+      ...assemblies.filter((x) => x.into === a.ref).map((x) => ({ ...build(x), quantity: new Decimal(x.times).div(a.times).toFixed() })),
+    ]
+    const key = JSON.stringify([(a.code || a.name).toLowerCase(), a.unit ?? '', a.price ?? '', inputs.map((i) => [i.itemId, i.quantity, i.unit])])
+    let id = same.get(key)
+    if (!id) {
+      id = groupId(a.code || a.name)
+      same.set(key, id)
+      const taken = names.has(a.name.toLowerCase()), name = taken ? `${a.name} (${a.code || a.ref.match(/row \d+$/)?.[0]})` : a.name
+      names.set(a.name.toLowerCase(), id)
+      items[id] = { id, name, category: 'made', ...(a.code ? { code: a.code } : {}), perPurchase: '1', prices: [], factors: [] }
+      // Bought whole at its own price, with no price on what is inside: the price is a cost of its own, and no part.
+      if (a.price !== undefined) {
+        items[`${id}-price`] = { id: `${id}-price`, name: `${name}, bought whole`, category: 'charge', prices: [{ value: String(a.price), perUnit: a.unit ?? 'piece', source: rec(`${a.ref}, price of the assembly`) }], factors: [] }
+        inputs.push({ id: `${id}-price`, itemId: `${id}-price`, label: `${name}, bought whole`, kind: 'driver', quantity: '1', unit: a.unit ?? 'piece', source: rec(a.ref) })
+      }
+      recipes[`${id}-v1`] = { id: `${id}-v1`, itemId: id, version: r.file, baseQuantity: '1', ...(a.unit ? { unit: a.unit } : {}), unallocated: [], operations: [{ id: `${id}-op`, seq: 10, name: `Assemble ${name}`, group: name, inputs }] }
+    }
+    return { id: `use-${a.ref.slice(-180)}`, itemId: id, label: items[id].name, kind: 'component', quantity: String(a.times), unit: a.unit ?? 'piece', source: rec(a.ref) }
+  }
+  for (const a of assemblies.filter((x) => !x.into)) top.push(build(a))
   items[product.id] = { id: product.id, name: product.name, category: 'made', prices: [], factors: [] }
   recipes[`${product.id}-v1`] = {
     id: `${product.id}-v1`, itemId: product.id, version: r.file, baseQuantity: '1', unallocated: [],

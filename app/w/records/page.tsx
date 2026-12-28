@@ -581,7 +581,7 @@ const PARTS_HEADS: Record<string, string> = { name: 'Name', description: 'Descri
 const PARTS_FIRST = ['name', 'description', 'part_number', 'quantity', 'quantity_unit', 'unit_price', 'group', 'reference_designators', 'manufacturer_part_number', 'supplier_part_number']
 function partsColumns(lines: any[], keys: string[], varies: string[]): string[] {
   const twice = lines.every((l) => l.fields.purchase_units === l.fields.quantity)
-  const said = keys.filter((k) => (varies.includes(k) || ['name', 'part_number', 'quantity'].includes(k)) && !(k === 'purchase_units' && twice))
+  const said = keys.filter((k) => (varies.includes(k) || ['name', 'part_number', 'quantity'].includes(k)) && !(k === 'purchase_units' && twice) && k !== 'into')
   const at = (k: string) => { const i = PARTS_FIRST.indexOf(k); return k === 'url' ? 99 : i < 0 ? 50 : i }
   return said.sort((a, b) => at(a) - at(b)).slice(0, 7)
 }

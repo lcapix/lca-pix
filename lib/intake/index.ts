@@ -33,6 +33,7 @@ import {
   ALL_LISTS, LISTS, NOT_A_PART, oneList, PART_NAME, saysSimulated, type Flag, type Line, type Question, type Read,
 } from './read'
 import { ODD_ROWS, rowsDecided } from './odd'
+import { INSIDE, NOT_SAID } from './inside'
 import { told } from './parts-list'
 import { isStep } from '@/lib/shapes/part21'
 
@@ -497,15 +498,15 @@ async function readDocumentPdf(buf: Buffer, file: string): Promise<{ kind: Propo
 const ofFile = (code: string, sha256: string) => `${code}:${sha256.slice(0, 12)}`
 
 /** One table read as its kind. A file whose own first words say it is simulated is kept as saying so, whatever it holds. */
-export function readTable(t: Table, kind: Kind, roles: Record<string, Proposal<string>>, file: string, decided?: Map<number, boolean>): Read {
-  const read = readKind(t, kind, roles, file, decided)
+export function readTable(t: Table, kind: Kind, roles: Record<string, Proposal<string>>, file: string, decided?: Map<number, boolean>, insideSaid?: string | null): Read {
+  const read = readKind(t, kind, roles, file, decided, insideSaid)
   if (saysSimulated(t)) read.values.simulated = 'yes'
   return read
 }
 
-function readKind(t: Table, kind: Kind, roles: Record<string, Proposal<string>>, file: string, decided?: Map<number, boolean>): Read {
+function readKind(t: Table, kind: Kind, roles: Record<string, Proposal<string>>, file: string, decided?: Map<number, boolean>, insideSaid?: string | null): Read {
   if (kind === 'distributor_order') return readOrder(t, roles, file)
-  if (kind === 'bom') return Object.values(roles).some((r) => r.value === 'product') ? readOdooBoms(t, roles, file) : readPartsList(t, roles, file, false, decided)
+  if (kind === 'bom') return Object.values(roles).some((r) => r.value === 'product') ? readOdooBoms(t, roles, file) : readPartsList(t, roles, file, false, decided, insideSaid)
   if (kind === 'routing') return readOperations(t, roles, file)
   if (kind === 'work_centers') return readWorkCentres(t, roles, file)
   if (kind === 'item_master') return readItems(t, roles, file)
@@ -645,6 +646,8 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
     const confirmedJson = ctx.memory.get(ctx.company, tableLayout, 'confirm_columns')
     // What the person said of this file's rows that do not look like the others.
     const rowsSaid = rowsDecided(ctx.memory.get(ctx.company, tableLayout, ofFile(ODD_ROWS, sha256)))
+    // What the amounts inside an assembly are for: the same on every file of the layout, as one system writes them one way.
+    const insideSaid = ctx.memory.get(ctx.company, tableLayout, INSIDE)
     const c = confirmedJson ? (JSON.parse(confirmedJson) as { kind: Kind; roles: Record<string, string> }) : null
     // A confirmed answer whose columns are not all in this table is never applied (it threw on TK1, batch 4): asked again.
     const absent = c ? Object.keys(c.roles).filter((h) => !t.headers.includes(h)) : []
@@ -652,7 +655,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
       kind = { value: c.kind, reason: 'the kind and columns a person confirmed for this layout', sure: true }
       roles = Object.fromEntries(Object.entries(c.roles).map(([h, v]) => [h, { value: v, reason: 'confirmed for this layout', sure: true }]))
       layout = tableLayout
-      read = readTable(t, kind.value, roles, file, rowsSaid)
+      read = readTable(t, kind.value, roles, file, rowsSaid, insideSaid)
     } else {
       kind = proposeKind(t, profiles)
       roles = proposeRoles(t, profiles, kind.value === 'unknown' ? 'bom' : kind.value)
@@ -688,7 +691,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
       const one = oneList(t, said)
       if (one) {
         const all = read.lines.length
-        read = readTable(one, kind.value, roles, file, rowsSaid)
+        read = readTable(one, kind.value, roles, file, rowsSaid, insideSaid)
         read.notes = [...(read.notes ?? []), `only ${said.includes(' + ') ? `the lists "${said.split(' + ').map((x) => x.trim()).join('", "')}" are` : `the list "${t.lists!.find((x) => x.title.toLowerCase() === said.trim().toLowerCase())?.title ?? said}" is`} read, as the person said: ${all - read.lines.length} lines of the other${t.lists!.length > 2 ? 's' : ''} are left out`]
         read.questions.push(several)
       } else if (said.toLowerCase() !== ALL_LISTS) {
@@ -705,7 +708,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
     const own = q.code.startsWith(PART_NAME) || q.code === LISTS || q.code === ODD_ROWS
     // Every row it covers is settled, or it is asked again whole, with what was said so far as its proposals.
     const open = q.code === ODD_ROWS && q.covers.some((ref) => !rowsDecided(told(ctx.memory.get(ctx.company, layout, ofFile(ODD_ROWS, sha256)))).has(Number(/row (\d+)$/.exec(ref)?.[1])))
-    const again = q.code === askAgain || open
+    const again = q.code === askAgain || open || (q.code === INSIDE && read.flags.some((f) => f.code === NOT_SAID))
     if (own) q.code = ofFile(q.code, sha256)
     const kept = staleConfirm && q.code === 'confirm_columns' ? undefined : ctx.memory.get(ctx.company, layout, q.code)
     const answer = again || (own && !told(kept)) ? undefined : kept

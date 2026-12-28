@@ -8,7 +8,8 @@ import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Row, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { A_CHOICE, A_DOCUMENT, amountIn, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isOfThePart, LEAVE_OUT, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, ON_THE_BOARD, OPTIONAL, OR_SIMILAR, otherAmounts, outline, partName, placesIn, plainly, sameName, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { A_CHOICE, A_DOCUMENT, amountIn, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isOfThePart, LEAVE_OUT, levels, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, ON_THE_BOARD, OPTIONAL, OR_SIMILAR, otherAmounts, outline, partName, placesIn, plainly, sameName, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { inside, type Assembly, type Made } from './inside'
 import { groupOut, isCharge, isTool, isWork, NOT_A_PART, oddQuestion, type OddRow } from './odd'
 import type { LedgerCheck } from './ledger'
 
@@ -64,6 +65,8 @@ export interface Read {
    * (which a request may not load) so the check across a workbook's tabs (lib/intake/across.ts) runs without them.
    */
   products?: Record<string, string>
+  /** A parts list that shows parts inside other parts: the lines made of the lines under them (lib/intake/inside.ts). */
+  assemblies?: Assembly[]
   /** T9: a ledger's debits against its credits, whole and by fund, company and entry (lib/intake/ledger.ts). */
   ledger?: LedgerCheck
 }
@@ -139,7 +142,7 @@ export { NOT_A_PART }
  * A parts list: one line per part, optionally grouped into assemblies with a multiplier. `decided` is what the person said of
  * the rows that do not look like the others (odd.ts), by row: a part, or not.
  */
-export function readPartsList(t: Table, roles: Roles, file: string, order = false, decided: Map<number, boolean> = new Map()): Read {
+export function readPartsList(t: Table, roles: Roles, file: string, order = false, decided: Map<number, boolean> = new Map(), insideSaid?: string | null): Read {
   const out = empty()
   const q = column(roles, 'quantity'), m = column(roles, 'group_multiplier'), p = column(roles, 'unit_price')
   // A column of titles ("Section", filled on the first line of each group) says the group of the lines below it too.
@@ -188,7 +191,15 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const unknown: string[] = [], elsewhere: string[] = [], nameOnly: string[] = [], nameNone: string[] = []
   // T6-reader-batch.md: what else real lists hold beside their parts, each named on the reading and never dropped in silence.
   const off: string[] = [], maybeOff: string[] = [], beside: string[] = [], heads: string[] = [], readAs: string[] = [], shapes: string[] = [], choices: string[] = [], twoInOne: string[] = [], places: Array<{ said: string; ties: boolean }> = []
-  const made = order ? null : outline(t), rowOf = new Map(t.rows.map((r) => [r.row, r]))
+  const byNumber = order ? null : outline(t), levelled = order || byNumber ? null : levels(t), nest = byNumber ?? (levelled && 'heads' in levelled ? levelled : null), rowOf = new Map(t.rows.map((r) => [r.row, r]))
+  const priceIn = (cells: Record<string, string>, n: number): number | null => { const one = p ? toNumber(cells[p]) : ext && n > 0 ? toNumber(cells[ext]) : null; return one === null ? null : p ? one : Number((one / n).toPrecision(12)) }
+  // What each line that is made of others is called, how many of it there are, and what the amounts under it are for.
+  const made = nest ? inside(t, nest, {
+    file, q, said: insideSaid, called: (r) => called(r.cells), code: (r) => (part ? codeOf(r.cells[part]) : ''),
+    amount: (r) => (q ? amountIn(r.cells[q])?.n ?? null : d ? designators(r.cells[d]).length || null : null),
+    unit: (r) => { const u = plainUnit((unitCol && saysUnit(told(r.cells[unitCol])) ? told(r.cells[unitCol]) : '') || (q ? amountIn(r.cells[q])?.unit ?? '' : '')); return u && !isPiece(u) && !saysPieces(u) && !/^(no|nos|pce|pces|x|-)\.?$/i.test(u) ? u : null },
+    price: (r, n) => priceIn(r.cells, n), out: (r) => notFitted(t, r.cells, naming)?.how === 'off' || decided.get(r.row) === false,
+  }) : null
   const withAmount = order || !q ? [] : t.rows.filter((r) => amountIn(r.cells[q]))
   /** The columns nearly every line with an amount fills, and the ones that number the lines or give their marks. */
   const always = t.headers.filter((h) => h !== q && withAmount.length >= 5 && withAmount.filter((r) => r.cells[h]).length >= 0.9 * withAmount.length)
@@ -214,11 +225,14 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   for (const r of alone.size + bare.size ? [...t.rows, ...(t.lone ?? []), ...(t.bare ?? []).map(asNamed)].sort((a, b) => a.row - b.row) : t.rows) {
     if (r.section !== lastSection) { lastSection = r.section; current = r.section }
     if (r.row === whole) continue
+    let head: Made | null = null
     if (!order) {
       const name = called(r.cells), at = `row ${r.row}${name ? ` (${name})` : ''}`
-      if (made?.heads.has(r.row)) { heads.push(at); continue }
-      const head = made?.headOf(r.row)
-      if (made) current = head ? called(rowOf.get(head)!.cells) || r.section : r.section
+      const itself = made?.is(r.row)
+      if (itself) { (!itself.left ? heads : itself.n === 0 ? zero : off).push(at); continue }
+      head = made?.of(r.row) ?? null
+      if (made) current = head ? called(rowOf.get(head.row)!.cells) || r.section : r.section
+      if (head?.left) { off.push(`${at}, inside row ${head.row}, which is left out`); continue }
       const not = notFitted(t, r.cells, naming)
       if (not?.how === 'off') { off.push(`row ${r.row} ("${not.said}")`); continue }
       if (r.section && isLeftOff(r.section)) { off.push(`row ${r.row}${name ? ` (${name})` : ''}, under "${r.section}"`); continue }
@@ -306,7 +320,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     const unitCell = unitCol ? told(r.cells[unitCol]) : '', inWords = !saysUnit(unitCell) && !/\d/.test(unitCell) && (unitCell.match(/\p{L}{2,}/gu) ?? []).length >= 2
     const said = plainUnit((inWords ? '' : unitCell) || (amountSaid?.unit ?? ''))
     const lengthUnit = nameCol && !said ? /(?:^|\s)[A-Za-z][\w-]*,?\s+([mM][mM]|[cC][mM]|m|metres|meters|ft|inch|inches)\s*$/.exec(r.cells[nameCol] ?? '')?.[1] : undefined
-    const mult = m ? toNumber(r.cells[m]) ?? 1 : 1
+    // Inside an assembly: how many of the assembly the product takes, where the amount is for one of it.
+    const mult = (m ? toNumber(r.cells[m]) ?? 1 : 1) * (head && made!.forOne ? head.times : 1)
     let price = p ? toNumber(r.cells[p]) : null
     const ref = `${file} row ${r.row}`
     const lineTotal = ext ? toNumber(r.cells[ext]) : null
@@ -322,7 +337,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     if (part && (order || r.cells[part])) line.fields.part_number = r.cells[part]
     if (d) line.fields.reference_designators = r.cells[d]
     // What goes straight into the product itself is in no group.
-    if (g) { const into = product.has(r.cells[g].toLowerCase()) ? '' : r.cells[g]; line.fields.group = into; groups.add(into) }
+    if (head) { line.fields.into = head.ref; line.fields.group = current ?? head.name; groups.add(current ?? head.name) }
+    else if (g) { const into = product.has(r.cells[g].toLowerCase()) ? '' : r.cells[g]; line.fields.group = into; groups.add(into) }
     else if (current) { line.fields.group = current; groups.add(current) }
     if (price !== null) { line.fields.unit_price = price; if (qty !== null) amount += qty * mult * price }
     for (const c of texts) line.fields[roles[c].value] = r.cells[c]
@@ -416,8 +432,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   if (moneyOnly.length) (out.notes ??= []).push(`left out, amounts of money with no name and no quantity, as a total is: row${moneyOnly.length > 1 ? 's' : ''} ${moneyOnly.join(', ')}`)
   if (totals.length) (out.notes ??= []).push(`left out, a total and not a part: row${totals.length > 1 ? 's' : ''} ${totals.join(', ')}`)
   if (zero.length) out.flags.push({ code: 'zero_quantity', text: order ? `a quantity of 0, so nothing is counted, on ${zero.join(', ')}` : `a quantity of 0, so not a part of this product, on ${rowsSaid(zero)}` })
-  const levels = order ? null : levelsSaid(t)
-  if (levels) out.flags.push({ code: 'levels', text: levels.replace(/\.$/, '') })
+  // Levels that do not say which part is inside which are named; ones that do are said by the lines they put together.
+  if (levelled && 'problem' in levelled) out.flags.push({ code: 'levels', text: levelsSaid(t)!.replace(/\.$/, '') })
   if (!order && !countable && (q ?? d)) {
     const names = t.rows.filter((r) => called(r.cells)).length
     out.flags.push({ code: 'no_amounts', text: `"${q ?? d}" has no amount on any row, so nothing is read from this list${names ? `: it names ${names} part${names === 1 ? '' : 's'}, with no amount for any of them` : ''}` })
@@ -425,7 +441,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const say = (code: string, text: string, rows: string[]) => { if (rows.length) out.flags.push({ code, text: `${text}, on ${rows.length > 30 ? rowsSaid(rows.map((x) => x.replace(/ \([\s\S]*$/, ''))) : rows.join(', ')}` }) }
   say('not_fitted', 'marked as not fitted, so left out of the product', off)
   say('maybe_not_fitted', 'said to be not fitted, yet given with an amount, so counted: check it', maybeOff)
-  say('made_of', 'made of the lines numbered under it, so counted by those and not as a part beside them', heads)
+  say('made_of', `made of the lines ${byNumber ? 'numbered' : 'listed'} under it, so counted by those and not as a part beside them`, heads)
   say('beside', 'a note, a document or words beside the list and not a line of it, so left out', beside)
   say('read_as', 'an amount written with a sign round it or added up in its cell, read as a plain number: check it', readAs)
   say('two_in_one', 'two parts named in one place, and counted as one line: check it', twoInOne)
@@ -490,6 +506,14 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   }
   const oddOnes = oddQuestion(odd, file, decided)
   if (oddOnes) out.questions.push(oddOnes)
+  if (made) {
+    const { assemblies, flags, question, notes, amount: bought } = made.finish(out.lines)
+    out.assemblies = assemblies
+    out.flags.push(...flags)
+    if (notes.length) (out.notes ??= []).push(...notes)
+    if (question) out.questions.push(question)
+    if (bought) { amount += bought; out.totals.amount = cents(amount) }
+  }
   if (packs.length) {
     const sizes = [...new Set(packs.map((x) => x.size))].sort((a, b) => a - b)
     out.questions.push({

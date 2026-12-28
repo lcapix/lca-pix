@@ -105,13 +105,14 @@ describe('a parts list with its prices in plain numbers', () => {
   it('a column that only numbers the lines is never the part number', () => {
     expect(see(table('Item No.,Part Number,Description,Qty', '1,AB-100,Bolt,4', '2,AB-200,Nut,4', '3,AB-300,Washer,8')).roles).toEqual({ 'Part Number': 'part_number', Qty: 'quantity', Description: 'description' })
   })
-  it('levels and a second quantity are said, never guessed at', () => {
+  it('levels and a second quantity are said before anything is confirmed', () => {
     const { words } = see(table('Level,Part Number,Description,Qty,Total Qty', '1,AB-100,Frame,1,1', '2,AB-200,Tube,4,4', '2,AB-300,Weld,8,8', '1,AB-400,Door,1,1'))
-    expect(words.sure).toMatch(/"Total Qty" also looks like a quantity: check that "Qty" is how many go into one\. "Level" shows parts inside other parts\./)
+    expect(words.sure).toMatch(/"Total Qty" also looks like a quantity: check that "Qty" is how many go into one\. "Level" shows parts inside other parts: one line is made of the lines under it, so it is counted by those and not beside them\./)
   })
-  it('parts inside other parts are said again on the reading, for a list whose columns are already confirmed', async () => {
+  it('a line made of the lines under it is said on the reading, and is not a part beside them', async () => {
     const r = await read(table('Level,Part Number,Description,Qty', '1,AB-100,Frame,1', '2,AB-200,Tube,4', '1,AB-400,Door,1'))
-    expect(r.read.flags.map((f) => f.text)).toEqual(['"Level" shows parts inside other parts. Every line is read as a part of the product itself, so a made part and its own parts are both counted'])
+    expect(r.read.flags.map((f) => f.text)).toEqual(['made of the lines listed under it, so counted by those and not as a part beside them, on row 2 (Frame)'])
+    expect(r.read.lines.map((l) => [l.fields.description, l.fields.group])).toEqual([['Tube', 'Frame'], ['Door', undefined]])
   })
   it('a first row alone at the top level is the product itself, not one of its parts', async () => {
     const own = table('Level,Part Number,Description,Qty,Unit Price', '0,AB-100,Gate,1,', '1,AB-200,Tube,4,2.00', '1,AB-300,Hinge,2,1.50')
@@ -127,11 +128,14 @@ describe('a parts list with its prices in plain numbers', () => {
     const { kind, roles } = see(own)
     expect([kind.value, roles]).toEqual(['bom', { component_reference: 'part_number', component_name: 'name', component_quantity: 'quantity', parent_bom_name: 'group' }])
     const r = await read(own)
-    expect(r.read.lines.map((l) => [l.fields.name, l.fields.quantity, l.fields.group])).toEqual([['Base', 1, ''], ['Cover', 1, ''], ['Wired fan', 2, ''], ['Fan', 2, 'Wired fan'], ['Crimp', 4, 'Wired fan']])
-    // The fan's own parts are still counted beside it, and the reading says so.
-    expect(r.read.flags.map((f) => f.code)).toEqual(['levels'])
+    expect(r.read.lines.map((l) => [l.fields.name, l.fields.quantity, l.fields.group])).toEqual([['Base', 1, ''], ['Cover', 1, ''], ['Fan', 2, 'Wired fan'], ['Crimp', 4, 'Wired fan']])
+    // The wired fan is its fan and its crimps, and no part beside them. 2 of it with 2 fans and 4 crimps: for one, or for both?
+    expect(r.read.flags.map((f) => f.code)).toEqual(['made_of'])
+    expect(r.asked.map((q) => [q.code, q.proposed])).toEqual([['inside_amounts', 'for all of them']])
     const m = partsListModel(r, {}, { id: 'box', name: 'Box' })
-    expect(evaluate(m, 'box', { asOf: '2026-12-25' }).operations[0].inputs.map((i) => [i.label, i.quantity])).toEqual([['Base', '1'], ['Cover', '1'], ['Wired fan', '2'], ['Wired fan assembly', '1']])
+    const top = evaluate(m, 'box', { asOf: '2026-12-25' }).operations[0].inputs
+    expect(top.map((i) => [i.label, i.quantity])).toEqual([['Base', '1'], ['Cover', '1'], ['Wired fan', '2']])
+    expect(top[2].made!.operations[0].inputs.map((i) => [i.label, i.quantity])).toEqual([['Fan', '1'], ['Crimp', '2']])
   })
   it('a parent given by number only is still the group, and notes on assembling are not one', () => {
     expect(see(table('Part number,Description,Qty,Parent part number', '1002,Tube,2,1000', '1003,Rod,2,1000', '1004,Lens,1,1001', '1005,Plate,1,1001')).roles).toEqual({ 'Part number': 'part_number', Description: 'description', Qty: 'quantity', 'Parent part number': 'group' })

@@ -19,16 +19,58 @@ export const NAMING = ['part_number', 'name', 'description', 'manufacturer_part_
 
 /** The row that is the product itself, on a list that gives each line's level: the first, when it alone is at the top. */
 export function wholeProduct(t: Table): number | null {
-  const level = levelColumn(t), ns = level ? t.rows.map((r) => toNumber(r.cells[level])) : []
+  const level = levelColumn(t), ns = level ? t.rows.map((r) => levelOf(r.cells[level])) : []
   return ns.length > 2 && ns[0] !== null && ns.slice(1).every((n) => n !== null && n > ns[0]!) ? t.rows[0].row : null
 }
 /** What a list that shows parts inside other parts does to its count, in words; null when every line is at one level. */
 export function levelsSaid(t: Table): string | null {
-  const level = levelColumn(t), top = wholeProduct(t)
-  if (!level || new Set(t.rows.filter((r) => r.row !== top).map((r) => r.cells[level]).filter(Boolean)).size < 2) return null
-  return `"${level}" shows parts inside other parts. Every line is read as a part of the product itself, so a made part and its own parts are both counted.`
+  const l = levels(t)
+  if (!l) return null
+  return 'problem' in l
+    ? `"${l.by}" shows parts inside other parts, but ${l.problem}. So every line is read as a part of the product itself, and a made part and its own parts are both counted.`
+    : `"${l.by}" shows parts inside other parts: ${l.heads.size === 1 ? 'one line is' : `${l.heads.size} lines are`} made of the lines under ${l.heads.size === 1 ? 'it, so it is' : 'them, so they are'} counted by those and not beside them.`
 }
-const levelColumn = (t: Table) => t.headers.find((h) => /^(bom )?(level|lvl|indent)$/.test(low(h)))
+const levelColumn = (t: Table) => t.headers.find((h) => /^((bom|explosion|structure|indent(ed)?|hierarchy) )?(level|lvl|indent|stufe|ebene|niveau|nivel)( (no|nr|number))?\.?$/.test(low(h)))
+/** A line's level: "2", "2.0", and as SAP and others print it, ".2" or "..2". */
+const levelOf = (cell: string | undefined): number | null => { const m = /^[.\s*>+-]*(?:l|lvl|level)?\s?(\d{1,2})(\.0+)?$/i.exec((cell ?? '').trim()); return m ? Number(m[1]) : null }
+/** Which lines are made of other lines of the list, by row, and the one each line goes straight into. */
+export interface Nesting { by: string; heads: Set<number>; headOf: (row: number) => number | null }
+/**
+ * A list that gives each line's level: a line goes into the nearest one above it that is a level up. Only where the levels
+ * can say so. A list whose levels skip, or are sorted so that nothing shows which line is inside which, or go against its
+ * own column of parents, gives the reason instead, and nothing is put inside anything. Null when no line is inside another.
+ */
+export function levels(t: Table): Nesting | { by: string; problem: string } | null {
+  const by = levelColumn(t), top = wholeProduct(t)
+  if (!by || new Set(t.rows.filter((r) => r.row !== top).map((r) => r.cells[by]).filter(Boolean)).size < 2) return null
+  const all = t.rows.map((r) => ({ r, n: levelOf(r.cells[by]) })), ns = all.filter((x): x is { r: (typeof all)[number]['r']; n: number } => x.n !== null)
+  if (ns.length < 0.9 * all.length) return { by, problem: `it gives no level on ${all.length - ns.length} of ${all.length} rows` }
+  const above = new Map<number, number | null>(), open: typeof ns = [], base = ns.reduce((a, x) => Math.min(a, x.n), Infinity)
+  for (const x of ns) {
+    while (open.length && open[open.length - 1].n >= x.n) open.pop()
+    const up = open[open.length - 1]
+    if (up ? up.n !== x.n - 1 : x.n > base) return { by, problem: `row ${x.r.row} is at level ${x.n} with no line at level ${x.n - 1} above it` }
+    above.set(x.r.row, up && up.r.row !== top ? up.r.row : null)
+    open.push(x)
+  }
+  const heads = new Set([...above.values()].filter((x): x is number => x !== null)), rowOf = new Map(t.rows.map((r) => [r.row, r]))
+  if (!heads.size) return null
+  // What the list says a line goes into, where it has a column for it, against the line its level puts it in.
+  const parents = t.headers.filter((h) => INTO.test(low(h))), cell = (v: string | undefined) => (v ?? '').trim().toLowerCase()
+  const known = new Set(t.rows.flatMap((r) => t.headers.filter((h) => !parents.includes(h) && h !== by).map((h) => cell(r.cells[h])).filter((v) => /\p{L}/u.test(v) || v.length > 3)))
+  let agree = 0
+  for (const { r } of ns) {
+    const said = parents.map((h) => cell(r.cells[h])).filter((v) => known.has(v)), up = above.get(r.row) ?? top
+    if (!said.length) continue
+    const line = up === null ? undefined : rowOf.get(up)
+    if (!line || !said.some((v) => t.headers.some((h) => !parents.includes(h) && cell(line.cells[h]) === v))) return { by, problem: `row ${r.row} says it goes into "${parents.map((h) => r.cells[h]).find((v) => known.has(cell(v)))}", and its level puts it elsewhere` }
+    agree++
+  }
+  // Sorted by level (every 1, then every 2): nothing says which of the 1s a 2 is inside.
+  const sorted = ns.every((x, i) => i === 0 || x.n >= ns[i - 1].n), deepest = ns.reduce((a, x) => Math.max(a, x.n), 0)
+  if (sorted && !agree && ns.some((x) => x.n < deepest && x.r.row !== top && ns.filter((y) => y.n === x.n).length > 1)) return { by, problem: 'the lines are sorted by it, so nothing says which part is inside which' }
+  return { by, heads, headOf: (row) => above.get(row) ?? null }
+}
 /** A mark on a board or a drawing, or several: "C1", "C1, C2", "R1-R4". */
 const MARKS = /^[A-Z]{1,4}\d{1,4}([,; -]+[A-Z]{1,4}\d{1,4})*[,; ]*$/
 
@@ -160,7 +202,7 @@ export const otherMoney = (h: string) => /\b(eur|euros?|gbp|cad|aud|nzd|inr|cny|
 /** "Parent BOM", "Assembly", "Sub-assembly name", "Assembly number": what a line goes into. */
 const INTO = /^parent\b|^(sub[ -]?)?(assembly|assy)( (name|number|no\.?|num|ref|reference|id|code|desc|description|part|part (name|number|no\.?)))?$/
 /** The words a column of quantities is headed with, in English and in the languages parts lists are most often kept in. */
-const QTY = /\b(qty|quantity|quantities|qnty|quant|anzahl|menge|stuckzahl|cantidad|cant|cdad|quantidade|qtde?|quantite|qte|quantita|qta|aantal|antal|antall)\b|^(数量|個数|用量)/
+export const QTY = /\b(qty|quantity|quantities|qnty|quant|anzahl|menge|stuckzahl|cantidad|cant|cdad|quantidade|qtde?|quantite|qte|quantita|qta|aantal|antal|antall)\b|^(数量|個数|用量)/
 /** "Units" over the amounts themselves ("4", "300 g"): how many, where no other column says so. */
 const UNITS_HEAD = /^(units|unidades|uds|no\.? of units|number of units|unita|einheiten)$/
 const QUANTITY = new RegExp(`${QTY.source}|\\b(count|pcs|pieces|req'?d|needed|no\\.? off|number)\\b`)
@@ -330,7 +372,7 @@ export function placesIn(cell: string | undefined): number | null {
  * A list whose lines are numbered as an outline (1, 1.1, 1.2, 2, 2.1). A line that others are numbered under is made of them:
  * it heads them, and is no part of its own beside them. Gives, for a row, whether it is such a head, and the head it is under.
  */
-export function outline(t: Table): { heads: Set<number>; headOf: (row: number) => number | null } | null {
+export function outline(t: Table): Nesting | null {
   const h = t.headers.find((x) => {
     const v = t.rows.map((r) => r.cells[x]).filter(Boolean)
     return /^(#|no|nr|num|number|item|pos|position|id|index|line|(item|pos|line) (no|number))\.?$/.test(low(x)) && v.length >= 5 && v.length >= 0.9 * t.rows.length &&
@@ -347,7 +389,7 @@ export function outline(t: Table): { heads: Set<number>; headOf: (row: number) =
   const all = t.rows.map((r) => ({ row: r.row, n: (r.cells[by] ?? '').replace(/\.$/, '') })).filter((x) => x.n)
   const heads = all.filter((x) => all.some((y) => y.n.startsWith(`${x.n}.`)))
   return heads.length ? {
-    heads: new Set(heads.map((x) => x.row)),
+    by, heads: new Set(heads.map((x) => x.row)),
     headOf: (row) => { const n = all.find((x) => x.row === row)?.n; return n ? heads.filter((x) => n.startsWith(`${x.n}.`)).sort((x, y) => y.n.length - x.n.length)[0]?.row ?? null : null },
   } : null
 }

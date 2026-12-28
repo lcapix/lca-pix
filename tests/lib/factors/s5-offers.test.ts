@@ -120,10 +120,10 @@ describe('what is offered', () => {
 })
 
 describe('a line whose own parts are on the same list', () => {
-  /** The layout an ERP exports: each line names the part it goes into. The bag and the plate have lines of their own. */
-  const LIST = ['level,component_reference,component_name,component_quantity,parent_bom_reference,parent_bom_name',
-    '1,A-10,Washer bag,1,A-01,Mill', '2,P-11,Washer M6,24,A-10,Washer bag', '1,A-12,Steel plate kit,1,A-01,Mill', '2,P-13,Steel plate 4mm,2,A-12,Steel plate kit',
-    '1,P-14,Steel frame,1,A-01,Mill', '1,P-15,Spacer 6mm,4,A-01,Mill'].join('\n')
+  /** Each line names the part it goes into, and no line gives a level. The bag and the plate have lines of their own. */
+  const LIST = ['component_reference,component_name,component_quantity,parent_bom_reference,parent_bom_name',
+    'A-10,Washer bag,1,A-01,Mill', 'P-11,Washer M6,24,A-10,Washer bag', 'A-12,Steel plate kit,1,A-01,Mill', 'P-13,Steel plate 4mm,2,A-12,Steel plate kit',
+    'P-14,Steel frame,1,A-01,Mill', 'P-15,Spacer 6mm,4,A-01,Mill'].join('\n')
   it('is offered nothing and says why; its parts, and a line with none below it, are offered as they were', async () => {
     const mem = new Map<string, string>()
     const ctx: IntakeContext = { company: 'c', kept: new Set(), memory: { get: (c, l, q) => mem.get(`${c}|${l}|${q}`), set: (c, l, q, a) => void mem.set(`${c}|${l}|${q}`, a) } }
