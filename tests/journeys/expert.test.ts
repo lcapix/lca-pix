@@ -148,7 +148,7 @@ describe('T7: suggestions on Plan', () => {
     await q(`INSERT INTO customers (org_id, customer_name) VALUES (?, ?)`, [ctx.orgId, 'Boeing Commercial'])
     await q(`INSERT INTO vendors (org_id, vendor_name) VALUES (?, ?)`, [ctx.orgId, 'Maria Lopez Degreasers'])
     await q(`UPDATE stock_items SET item_name = ? WHERE org_id = ? AND item_name = ?`, ['Boeing 737 bracket for J. Smith', ctx.orgId, 'Aerospace filtration, product 1'])
-    await q(`UPDATE documents SET file_name = ? WHERE org_id = ? AND file_name LIKE 'CC0015-energy-records%'`, ['Boeing_bills_from_Jane-Smith_555-0100.xlsx', ctx.orgId])
+    await q(`UPDATE documents SET file_name = ? WHERE org_id = ? AND file_name COLLATE "C" LIKE 'CC0015-energy-records%'`, ['Boeing_bills_from_Jane-Smith_555-0100.xlsx', ctx.orgId])
     await q(`UPDATE cost_centers SET center_name = ? WHERE org_id = ? AND center_name = 'Machining'`, ['Machining cell, ask Bob Okafor', ctx.orgId])
     await q(`UPDATE facilities SET facility_name = ? WHERE org_id = ?`, ['14 Elm Street, Raleigh', ctx.orgId])
     await q(`UPDATE waste_manifest_lines SET description = ? WHERE org_id = ?`, ['UN1268, Waste petroleum distillates, spent degreasing solvent, call Priya Nair at Boeing', ctx.orgId])

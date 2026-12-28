@@ -44,7 +44,7 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   for (const o of [a, b]) await conn.query('DELETE FROM organizations WHERE org_id = ?', [o])
-  await conn.query(`DELETE FROM account WHERE username LIKE 'expert-_-%'`)
+  await conn.query(`DELETE FROM account WHERE username COLLATE "C" LIKE 'expert-_-%'`)
   await conn.end()
 })
 beforeEach(async () => {
