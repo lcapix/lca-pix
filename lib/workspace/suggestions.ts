@@ -7,9 +7,10 @@
  */
 import Decimal from 'decimal.js'
 import type { MaterialMatch } from '@/lib/factors/materials'
-import { offersFor, type Offer } from '@/lib/factors/offers'
+import { offersFor, type Offer, type Offered } from '@/lib/factors/offers'
 import { PICKED } from '@/lib/factors/uslci-picked'
 import type { SuggestionRecord, SuggestionStatus } from '@/lib/factors/catalogue'
+import { partsListed } from '@/lib/intake/map'
 import { inForce } from '@/lib/model/engine'
 import type { Item, ProductResult } from '@/lib/model/types'
 import { consumes, latestModel, madeCount, productAnswer, today, wholeOf } from './products'
@@ -19,6 +20,8 @@ import type { Workspace } from './types'
 const SUGGESTED = new Set(['material', 'part', 'packaging', 'consumable'])
 
 export const NO_MATERIAL = 'no material is stated on its record and its name names none: choose its dataset from the catalogue, or state a factor with its source'
+
+export const PARTS_LISTED = 'its own parts are listed in the same product, so their factors cover it: one here would count them twice'
 
 type DatasetSaid = { id: string; name: string; unit: string; location: string; year: number | null; carbon: string; note: string | null }
 
@@ -46,6 +49,8 @@ export interface SuggestionRow {
   /** No dataset: what is needed instead, in plain words. */
   answer: string | null
   status: SuggestionStatus
+  /** Its own parts are listed in a product that uses it, so nothing is offered (PARTS_LISTED). */
+  partsListed: boolean
   /** Every dataset offered, best first, three at most (S5). `dataset` above is the first, when a material is stated. */
   offers: OfferRow[]
 }
@@ -69,12 +74,18 @@ export function suggestionItems(ws: Workspace, asOf = today()): Array<{ item: It
 /** The stock keys an item goes by: its own id, and each product's own copy of it ('<product>/<id>', S6). */
 export const keysOf = (ws: Workspace, itemId: string) => [itemId, ...ws.products.map((p) => `${p.id}/${itemId}`)]
 
+/** What is offered for an item: nothing when a product that uses it lists the parts that go into it. */
+const offered = (ws: Workspace, item: Item): Offered & { twice: boolean } => {
+  const twice = ws.products.some((p) => { const m = latestModel(p); return !!m.items[item.id] && partsListed(m, m.items[item.id]) })
+  return twice ? { offers: [], none: null, twice } : { ...offersFor(item), twice }
+}
+
 type Rec = SuggestionRecord & { match: MaterialMatch; basis: Offer['basis'] }
 
 /** Every dataset offered for one item, as records to keep (S5). A guess from the sort of part is a stand-in if used. */
 export function offerRecords(ws: Workspace, item: Item): Rec[] {
   const keys = keysOf(ws, item.id)
-  return offersFor(item).offers.map((o) => {
+  return offered(ws, item).offers.map((o) => {
     const standIn = !!o.standIn || o.basis === 'kind'
     return { keys, datasetId: PICKED[o.pick].id, on: o.on, text: o.text, why: o.why, standIn, basis: o.basis, match: { pick: o.pick, why: o.why, standIn } }
   })
@@ -90,7 +101,7 @@ export function recordOf(ws: Workspace, item: Item): Rec | null {
 export function suggestionRows(ws: Workspace, states: Map<string, Map<string, SuggestionStatus>> = new Map(), asOf = today()): SuggestionRow[] {
   const rank: Record<SuggestionStatus, number> = { held: 0, used: 1, declined: 2 }
   return suggestionItems(ws, asOf).map(({ item, products }) => {
-    const { offers: list, none } = offersFor(item)
+    const { offers: list, none, twice } = offered(ws, item)
     const recs = offerRecords(ws, item)
     const offers = list.map((o, i): OfferRow => {
       const d = PICKED[o.pick]
@@ -106,10 +117,10 @@ export function suggestionRows(ws: Workspace, states: Map<string, Map<string, Su
     })
     const first = offers[0]?.basis === 'material' ? offers[0] : null
     return {
-      itemId: item.id, name: item.name, products, offers,
+      itemId: item.id, name: item.name, products, offers, partsListed: twice,
       on: first?.on ?? none?.on ?? null, text: first ? list[0].text : none?.text ?? null,
       dataset: first?.dataset ?? null, why: first?.why ?? null, standIn: first?.standIn ?? false,
-      answer: first ? null : none?.answer ?? NO_MATERIAL,
+      answer: twice ? PARTS_LISTED : first ? null : none?.answer ?? NO_MATERIAL,
       status: offers[0]?.status ?? 'held',
     }
   })

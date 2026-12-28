@@ -43,12 +43,20 @@ const own = (text: string) => text.split(/(?<=[.;])\s+|\s-\s/).filter((s) => !/\
 
 /** The words of a name that say what the part is: before any size, bracket or comma. */
 const plain = (name: string) => name.toLowerCase().replace(/[-_/]+/g, ' ').replace(/\s+/g, ' ').trim()
-/** What the part is, without what it is for: a "pulley for 6mm belt" is a pulley. */
-const itself = (name: string) => name.split(/\(|\sfor\s/i)[0]
-const headOf = (name: string) => plain(itself(name).split(/,|\s-\s/)[0]).replace(/(?:\s+[0-9][^\s]*)+$/, '')
+/** What the part is for, or what comes with it, to the end of that phrase: a "wheel with steel bearings" is a wheel. */
+const BESIDE = /\s(?:for|with|incl(?:uding|\.)?|w\/)\s.*?(?=,|\(|\s-\s|$)/gi
+/** What the part is, without what it is for or with, and without its brackets: a "pulley for 6mm belt" is a pulley. */
+const itself = (name: string) => name.replace(BESIDE, ' ').split('(')[0]
+/** A name's phrases ("Mill - Washer bag - M6x18" has three), each without the sizes and single letters it ends in. */
+const phrases = (name: string) => itself(name).split(/,|\s-\s/).map((x) => plain(x).replace(/(?:\s+(?:m?[0-9][^\s]*|[a-z]))+$/, ''))
+/** The phrases that say what the part is: the first, and the one a rule read, which a project's name may stand before. */
+const heads = (name: string, read: (phrase: string) => boolean) => { const all = phrases(name); return [all[0], ...all.filter(read).slice(0, 1)] }
 
 /** A part that holds or carries another is not that other part: a "motor mount", a "nozzle rack". */
-const HOLDER = /\b(mount|holder|clamp|clip|cover|lid|case|box|rack|feeder|support|guide|adapter|arm|plate|bracket|bag|tray|token|mask|bin)s?$/
+const HOLDERS = 'mount|holder|clamp|clip|cover|lid|case|box|rack|feeder|support|guide|adapter|arm|plate|bracket|bag|tray|token|mask|bin'
+const HOLDER = new RegExp(`\\b(${HOLDERS})s?$`)
+/** After the word a rule read, a noun that makes it another part: a "screw terminal block", a "washer bag", a "nut driver". */
+const ANOTHER = new RegExp(`\\b(${HOLDERS}|terminal|connector|switch|sensor|relay|motor|actuator|encoder|end cap|driver|cutter|gauge|tap|die|drill|assembly|assy)s?\\b`)
 /** Whole assemblies and goods made of many materials: no one dataset is right, so none is offered. */
 const MANY = /\b(motor|stepper|servo|camera|cable|harness|pump|valve|supply|board|pcb|battery|sensor|switch|wire|connector|belt|seal|ring|tie|lubricant|grease|packet|adhesive|tape|label|kit|encoder|controller|chain)s?$/
 
@@ -56,39 +64,58 @@ const FASTENER = /\b(?:(?:lock|jam|wing|cap|hex|square|thumb|set|grub|machine|wo
 /** The nut on a lead screw is brass or plastic, and an insert set into plastic is brass: USLCI has neither. */
 const BRASS_OR_PLASTIC = /\b(?:lead ?screw|acme|trapezoidal|anti ?backlash|tr?8)\b.*\bnuts?\b|\bnuts?\b.*\b(?:lead ?screw|anti ?backlash)\b|\bheat ?set\b|\b(?:threaded|press|knurled) inserts?\b/
 /** Clips and rings that hold a shaft or bearing in place: spring steel. Any other clip or ring is not known. */
-const RETAINING = /\b[ce] ?clips?\b|\bcirclips?\b|\b(?:retaining|snap) rings?\b/
+const RETAINING = /\b[ce] ?clips?\b|\bcirclips?\b|\b(?:retaining|snap|stop) rings?\b/
+/** A washer, screw or spacer in a colour no metal has is plastic, or a metal nobody named; zinc is dyed yellow or blue. */
+const COLOURED = /^(?!.*(?:zinc|chrom|passivat|plated|galvan|insert|patch|loctite)).*\b(?:colou?red|red|blue|green|yellow|orange|white|pink|purple)\b/
 /** Couplers, hubs and bearings that are something else: hose fittings, sockets, plain bushes. */
 const NOT_MACHINED = /\b(?:hose|pipe|air|water|fluid|pneumatic|quick|garden|usb|ethernet|network|hdmi|cable|sma|bnc|rj ?45|optical|directional|smart|power|filament|ptfe|plain|sleeve|bush(?:ing)?|igus|polymer|plastic)\b/
 const KINDS: { test: RegExp; not?: RegExp; offers: Array<[PickKey, string]> }[] = [
   { test: BRASS_OR_PLASTIC, offers: [] },
   { test: RETAINING, offers: [['steel_crc', 'no material is stated; retaining clips and rings are spring steel, and cold-rolled steel is the nearest USLCI has'], ['steel_hrc', 'no material is stated; the base steel product'], ['stainless_coil', 'no material is stated; right if it is stainless']] },
   { test: /\bshims?\b/, offers: [['steel_crc', 'no material is stated; shims are mostly thin cold-rolled steel'], ['stainless_coil', 'no material is stated; right if it is stainless'], ['al_cold_rolled', 'no material is stated; right if it is aluminium']] },
-  { test: /\b(?:stand ?offs?|spacers?)\b/, offers: [['al_ingot_mix', 'no material is stated; right for an aluminium one. Brass and nylon ones are common too, and USLCI has neither'], ['steel_hdg', 'no material is stated; right for a zinc-plated steel one'], ['stainless_coil', 'no material is stated; right if it is stainless']] },
+  { test: /\b(?:allen|hex|torx) (?:key|wrench)(?:e?s)?\b|\b(?:spanner|wrench)(?:e?s)?\b/, offers: [['steel_hrc', 'no material is stated; hex keys, spanners and wrenches are hardened steel'], ['steel_crc', 'no material is stated; the same steel cold-rolled'], ['stainless_coil', 'no material is stated; right if it is stainless']] },
+  { test: /\b(?:stand ?offs?|spacers?)\b/, not: COLOURED, offers: [['al_ingot_mix', 'no material is stated; right for an aluminium one. Brass and nylon ones are common too, and USLCI has neither'], ['steel_hdg', 'no material is stated; right for a zinc-plated steel one'], ['stainless_coil', 'no material is stated; right if it is stainless']] },
   { test: /\bcoupl(?:er|ing)s?\b|\bhubs?\b|\bshaft collars?\b/, not: NOT_MACHINED, offers: [['al_ingot_mix', 'no material is stated; small shaft couplers, hubs and collars are mostly machined aluminium'], ['steel_hrc', 'no material is stated; right if it is steel'], ['stainless_coil', 'no material is stated; right if it is stainless']] },
-  { test: FASTENER, offers: [
+  { test: FASTENER, not: COLOURED, offers: [
     ['steel_hdg', 'no material is stated; most screws, bolts and nuts are zinc-plated steel'],
     ['steel_hrc', 'no material is stated; plain steel, if it is not plated'],
     ['stainless_coil', 'no material is stated; right if it is stainless (often marked A2, A4 or 18-8)'],
   ] },
   { test: /\bspring\b/, offers: [['steel_crc', 'no material is stated; most springs are drawn steel, and cold-rolled steel is the nearest USLCI has'], ['stainless_coil', 'no material is stated; right if it is stainless']] },
-  { test: /\blinear (?:guide )?rails?\b|\bmgn ?[0-9]+|\bhgr ?[0-9]+|\blinear shaft\b|\blead ?screw\b/, offers: [['steel_hrc', 'no material is stated; rails, bearings and shafts of this kind are hardened steel'], ['steel_crc', 'no material is stated; the same steel cold-rolled'], ['stainless_coil', 'no material is stated; right if it is stainless']] },
+  { test: /\blinear (?:guide )?rails?\b|\blinear guides?\b|\bmgn ?[0-9]+|\bhgr ?[0-9]+|\blinear shaft\b|\blead ?screw\b/, offers: [['steel_hrc', 'no material is stated; rails, bearings and shafts of this kind are hardened steel'], ['steel_crc', 'no material is stated; the same steel cold-rolled'], ['stainless_coil', 'no material is stated; right if it is stainless']] },
   { test: /\bbearings?\b/, not: NOT_MACHINED, offers: [['steel_hrc', 'no material is stated; ball, roller and thrust bearings are hardened steel'], ['steel_crc', 'no material is stated; the same steel cold-rolled'], ['stainless_coil', 'no material is stated; right if it is stainless']] },
-  { test: /\b[vt] ?slot\b|\bextrusion\b/, offers: [['al_extrusion', 'no material is stated; slotted framing is extruded aluminium'], ['al_ingot_mix', 'no material is stated; aluminium before shaping']] },
+  { test: /\b[vt] ?slot\b|\bextrusion\b|\b[2-8][05] ?x? ?[2-8][05]\b.*\bprofiles?\b|\bprofiles?\b.*\b[2-8][05] ?x? ?[2-8][05]\b/, offers: [['al_extrusion', 'no material is stated; slotted framing is extruded aluminium'], ['al_ingot_mix', 'no material is stated; aluminium before shaping']] },
   { test: /\b(?:pulley|idler)s?\b/, offers: [['al_ingot_mix', 'no material is stated; small belt pulleys are mostly machined aluminium'], ['al_extrusion', 'no material is stated; right if it is cut from extruded bar'], ['steel_hrc', 'no material is stated; right if it is steel']] },
   { test: /\b(?:corner|angle) brackets?\b/, offers: [['al_ingot_mix', 'no material is stated; right for an aluminium framing bracket'], ['al_casting', 'no material is stated; right for a cast aluminium bracket'], ['steel_hdg', 'no material is stated; right for a zinc-plated steel bracket']] },
 ]
-/** A thread and a length ("M3x10 button head") is a screw even when the word is left out. Read last: "M3x10 standoff" is a standoff. */
-KINDS.push({ test: /\bm[1-9][0-9]?(?:\.[0-9])? ?[x×*] ?(?:[4-9]|[1-9][0-9]{1,2})(?: ?mm)?\b(?! ?(?:tap|die|drill)\b)/, offers: KINDS.find((k) => k.test === FASTENER)!.offers })
+/**
+ * A thread and a length ("M3x10 button head") is a screw even when the word is left out, and only when every other word of
+ * its phrase is one screws are described by: an "M6x40 foot" is a foot. Read last: "M3x10 standoff" is a standoff.
+ */
+const THREAD = /\bm[1-9][0-9]?(?:\.[0-9])? ?[x×*] ?(?:[4-9]|[1-9][0-9]{1,2})(?: ?mm)?\b/
+const OF_SCREWS = /^(?:[^a-z]*|[0-9.]+(?:mm|cm|in|pcs?|x)|mm|button|socket|cap|heads?|headed|hd|counter ?sunk|csk|flat|pan|round|domed?|hex|hexagon(?:al)?|low|profile|torx|phillips|pozi(?:driv)?|slotted|allen|cheese|truss|flanged?|shoulder|black|oxide|zinc|plated|full|fully|partial(?:ly)?|threads?|threaded|metric|grade|class|long|short|length|self|tapping|machine|a[24]|of|pcs|pieces)$/
+const bareThread = (phrase: string) => THREAD.test(phrase) && phrase.replace(THREAD, ' ').split(' ').every((w) => OF_SCREWS.test(w))
+const SCREWS = KINDS.find((k) => k.test === FASTENER)!.offers
 /** 3D printing named with no plastic: PLA is the usual one, then ABS and PETG. */
 const PRINTED = /\bfilament\b|\b(?:fdm|3d)[- ]?print|\bfdm\b/i
 const PRINT: Array<[PickKey, string]> = [['pla', 'a 3D print with no plastic stated; PLA is the usual one'], ['abs', 'a 3D print with no plastic stated; right if it is ABS'], ['pet', 'a 3D print with no plastic stated; right if it is PETG']]
 
+/** Whether a name says it is a whole assembly or goods of many materials, in the phrases that say what the part is. */
+const many = (name: string, read: (phrase: string) => boolean) => heads(name, read).some((x) => MANY.test(x) && !RETAINING.test(x))
 const kindOffers = (name: string): Array<[PickKey, string]> | null => {
-  const head = headOf(name)
-  if (HOLDER.test(head) && !/\b(?:corner|angle) bracket/.test(head) && !RETAINING.test(head)) return null
   // A fastener's size can follow its name ("Screw M3x16"), so its words are read anywhere; a drag chain is no chain link.
   const said = plain(itself(name))
-  return KINDS.find((x) => x.test.test(said) && !x.not?.test(said))?.offers ?? null
+  const kind = KINDS.find((x) => x.test.test(said) && !x.not?.test(said))
+  if (!kind) return itself(name).split(/,|\s-\s/).some((x) => bareThread(plain(x))) && !COLOURED.test(said) ? SCREWS : null
+  // The part is what its phrase ends by saying it is: a "washer bag" holds washers, a "screw terminal block" joins wires.
+  for (const x of heads(name, (x) => kind.test.test(x))) {
+    const head = x.replace(/\blinear guides?\b/, 'linear rail') // the one guide that is the part itself
+    if (HOLDER.test(head) && !/\b(?:corner|angle) bracket/.test(head) && !RETAINING.test(head)) return null
+    if (MANY.test(head) && !RETAINING.test(head)) return null
+    const read = kind.test.exec(head)
+    if (read && ANOTHER.test(head.slice(read.index + read[0].length))) return null
+  }
+  return kind.offers
 }
 
 export interface Offered { offers: Offer[]; none: (NoDataset & { on: 'spec_sheet' | 'name'; text: string }) | null }
@@ -106,9 +133,10 @@ export function offersFor(item: { name: string; material?: string | null }): Off
     if (m) first = { ...m, on: 'spec_sheet', text: item.material! }
   }
   if (!first) {
-    const m = matchMaterial(plain(item.name))
+    // What it is for or with is another part: "screws for aluminium extrusion" are not aluminium.
+    const m = matchMaterial(plain(item.name.replace(BESIDE, ' ')))
     // A belt, seal or cable named with a material word is still mostly something else.
-    if (m && !(isMatch(m) && MANY.test(headOf(item.name)))) first = { ...m, on: 'name', text: item.name }
+    if (m && !(isMatch(m) && many(item.name, (x) => isMatch(matchMaterial(x))))) first = { ...m, on: 'name', text: item.name }
   }
   if (first && isMatch(first)) {
     const f = first
@@ -126,7 +154,7 @@ export function offersFor(item: { name: string; material?: string | null }): Off
   }
   if (first) return { offers: [], none: { material: first.material, answer: first.answer, on: first.on, text: first.text } }
   if (stated && PRINTED.test(stated)) for (const [pick, why] of PRINT) add({ pick, why, basis: 'kind', on: 'spec_sheet', text: item.material! })
-  else if (!MANY.test(headOf(item.name)) || RETAINING.test(headOf(item.name))) {
+  else if (!many(item.name, () => false)) {
     const k = PRINTED.test(item.name) ? PRINT : kindOffers(item.name)
     for (const [pick, why] of k ?? []) add({ pick, why, basis: 'kind', on: 'name', text: item.name })
   }

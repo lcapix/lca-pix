@@ -146,7 +146,7 @@ export default function LibraryPage() {
               rows={suggestions.flatMap((s: any): React.ReactNode[][] => {
                 const used = s.products.join(', ') || 'Library'
                 const find = <Button key="c" onClick={() => setFind({ itemId: s.itemId, words: '' })}>Choose from the catalogue</Button>
-                if (!s.offers.length) return [[s.name, used, s.on ? readFrom(s.on, s.text) : 'nothing names a material', s.answer, '', '', find]]
+                if (!s.offers.length) return [[s.name, used, s.partsListed ? 'the lines that go into it' : s.on ? readFrom(s.on, s.text) : 'nothing names a material', s.answer, '', '', find]]
                 const none = s.offers.every((o: any) => o.status === 'declined')
                 return s.offers.map((o: any, i: number) => [
                   i ? '' : s.name, i ? '' : used,

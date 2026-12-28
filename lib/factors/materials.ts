@@ -85,6 +85,7 @@ const NONE: { test: RegExp; material: string }[] = [
   { test: /brass|bronze/, material: 'brass or bronze' },
   { test: /nylon|polyamide|\bpa ?6/, material: 'nylon' },
   { test: /polycarbonate/, material: 'polycarbonate' },
+  { test: /\bacrylic\b|\bpmma\b|plexiglas|\bperspex\b/, material: 'acrylic (PMMA)' },
   { test: /acetal|\bpom\b|delrin/, material: 'acetal (POM)' },
   { test: /plywood|\bosb\b|oriented strand/, material: 'plywood or OSB' },
   { test: /\bargon\b/, material: 'argon' },

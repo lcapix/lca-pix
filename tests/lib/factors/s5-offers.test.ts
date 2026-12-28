@@ -5,6 +5,9 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { offersFor } from '@/lib/factors/offers'
+import { answer, intake, type IntakeContext } from '@/lib/intake'
+import { partsListModel } from '@/lib/intake/map'
+import { offerRecords, PARTS_LISTED, suggestionRows } from '@/lib/workspace/suggestions'
 
 /** The hand-match file: quoted fields, no line breaks inside one. */
 function table(text: string): any[] {
@@ -72,6 +75,29 @@ describe('what is offered', () => {
     for (const name of ['USB hub', 'Hose coupler', 'Pipe coupling 1/2"', 'Cable clip', 'Lead screw nut T8', 'Heat-set insert M3', 'Walnut veneer', 'Plain bearing', 'Bearing holder', 'Belt for drive pulley', 'O-ring', 'Hub motor', 'M3x10 tap', 'M12x1 sensor'])
       expect(picks(name), name).toEqual([])
   })
+  it('what a part is for, or comes with, is not what it is or is made of', () => {
+    expect(picks('Screws for aluminium extrusion').every(([p, b]) => /^st/.test(p) && b === 'kind')).toBe(true)
+    for (const name of ['Wheel with bearings', 'Wheel with steel bearings', 'Cover for steel frame', 'Foot with M6 screw']) expect(picks(name), name).toEqual([])
+    expect(picks('Cover for steel frame, ABS')).toEqual([['abs', 'material']])
+  })
+  it('the last word of its phrase says what the part is, and a project may be named before it', () => {
+    for (const name of ['Screw 2 way PCB terminal block 5mm pitch', 'Mill - Washer bag - M6x18', 'Mill - Bearing support Z', 'Mill - Spring cable', 'Extrusion end cap', 'Nut driver 8mm', 'Bearing assembly'])
+      expect(picks(name), name).toEqual([])
+    expect([picks('Mill - Washer M6')[0], picks('Mill - Steel parts - Belt tensioner')[0]]).toEqual([['steel_hdg', 'kind'], ['steel_hrc', 'material']])
+  })
+  it('a thread and a length is a screw only beside words screws go by', () => {
+    for (const name of ['M5x20 low profile', 'M3x8mm countersunk, black oxide', 'M4 x 12 flat head torx']) expect(picks(name)[0], name).toEqual(['steel_hdg', 'kind'])
+    for (const name of ['Foot M6x40', 'M8x30 knob', 'M10x25 rubber buffer']) expect(picks(name), name).toEqual([])
+  })
+  it('a coloured washer is no metal anyone named; a zinc coat may be yellow or blue', () => {
+    expect([picks('Washer M3, red'), picks('Coloured spacer M3')]).toEqual([[], []])
+    expect(picks('Washer M3, yellow zinc plated')[0]).toEqual(['steel_hdg', 'material'])
+  })
+  it('keys, spanners, stop rings, linear guides and slotted profiles by their size are offered their usual metal, as a guess', () => {
+    for (const [name, first] of [['Allen key 4mm', 'steel_hrc'], ['Hex keys, set of 5', 'steel_hrc'], ['Spanner 8mm', 'steel_hrc'], ['Stop ring M8', 'steel_crc'], ['MGN12H linear guide', 'steel_hrc'], ['Profile 40x40, 300 mm', 'al_extrusion']])
+      expect(picks(name)[0], name).toEqual([first, 'kind'])
+  })
+  it('acrylic is said to have no dataset', () => expect(offersFor({ name: 'Acrylic sheet 3mm' }).none?.answer).toMatch(/USLCI has no acrylic/))
   it('a fibre part is the fibre in its resin; fibre sold as fibre is the fibre alone', () => {
     expect(picks('Side plate', '3mm carbon fiber twill')).toEqual([['cfrp', 'material']])
     expect(picks('Carbon fibre tube 20mm')).toEqual([['cfrp', 'material']])
@@ -86,5 +112,26 @@ describe('what is offered', () => {
       expect(o.none?.answer, m).toMatch(/one of its materials alone would be wrong/)
     }
     expect(offersFor({ name: 'Cover', material: 'composite' }).none?.answer).toMatch(/say which fibre and resin/)
+  })
+})
+
+describe('a line whose own parts are on the same list', () => {
+  /** The layout an ERP exports: each line names the part it goes into. The bag and the plate have lines of their own. */
+  const LIST = ['level,component_reference,component_name,component_quantity,parent_bom_reference,parent_bom_name',
+    '1,A-10,Washer bag,1,A-01,Mill', '2,P-11,Washer M6,24,A-10,Washer bag', '1,A-12,Steel plate kit,1,A-01,Mill', '2,P-13,Steel plate 4mm,2,A-12,Steel plate kit',
+    '1,P-14,Steel frame,1,A-01,Mill', '1,P-15,Spacer 6mm,4,A-01,Mill'].join('\n')
+  it('is offered nothing and says why; its parts, and a line with none below it, are offered as they were', async () => {
+    const mem = new Map<string, string>()
+    const ctx: IntakeContext = { company: 'c', kept: new Set(), memory: { get: (c, l, q) => mem.get(`${c}|${l}|${q}`), set: (c, l, q, a) => void mem.set(`${c}|${l}|${q}`, a) } }
+    const first = await intake(Buffer.from(LIST), 'mill.csv', ctx)
+    answer(ctx, first, { confirm_columns: first.asked[0].proposed })
+    const model = partsListModel(await intake(Buffer.from(LIST), 'mill.csv', { ...ctx, kept: new Set() }), {}, { id: 'mill', name: 'Mill' })
+    const ws = { products: [{ id: 'mill', name: 'Mill', itemId: 'mill', files: [], answers: {}, versions: [{ version: 1, savedAt: '', note: '', model }] }], library: {}, files: [] } as any
+    const rows = Object.fromEntries(suggestionRows(ws).map((r) => [r.name, r]))
+    for (const name of ['Washer bag', 'Steel plate kit']) {
+      expect([rows[name].offers, rows[name].dataset, rows[name].answer], name).toEqual([[], null, PARTS_LISTED])
+      expect(offerRecords(ws, model.items[rows[name].itemId]), name).toEqual([])
+    }
+    expect(['Washer M6', 'Steel plate 4mm', 'Steel frame', 'Spacer 6mm'].map((n) => [rows[n].offers[0]?.basis, rows[n].partsListed])).toEqual([['kind', false], ['material', false], ['material', false], ['kind', false]])
   })
 })

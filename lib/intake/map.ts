@@ -13,6 +13,26 @@ import { offersFor } from '@/lib/factors/offers'
 import { matchMaterial } from '@/lib/factors/materials'
 import { codeOf, fewMarks, partName, sameName, told } from './parts-list'
 
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+/** What the assembly a group of lines goes into is called and known by: two whose letters come down to the same get "-2". */
+const assemblyName = (group: string) => `${group} assembly`
+const assemblyId = (group: string) => `asm-${slug(group) || 'group'}`.slice(0, 100)
+/**
+ * Whether what goes into a bought line is on the same list: other lines say they go into it, by its name or its code. The
+ * list then holds it twice, as itself and as its parts. A line inside a group that only shares its name is not that group.
+ */
+export function partsListed(model: Model, item: Item): boolean {
+  return [item.name, item.code].some((group) => {
+    if (!group) return false
+    for (let id = assemblyId(group), n = 2; model.items[id]; id = `${assemblyId(group)}-${n++}`) {
+      const made = model.items[id]
+      if (made.category !== 'made' || made.name.toLowerCase() !== assemblyName(group).toLowerCase()) continue
+      return !Object.values(model.recipes).some((r) => r.itemId === id && r.operations.some((o) => o.inputs.some((i) => i.itemId === item.id)))
+    }
+    return false
+  })
+}
+
 /** A row's source, with a link that opens its file on Records and names the row (doc 17 P1: an amount read from a
  *  file opens that file). The ref is "<file> › <sheet> row <n>", "<file> row <n>" or "<file>: <what>", and may end
  *  in ", <column>". */
@@ -21,7 +41,6 @@ const rec = (ref: string): Source => {
   const row = ref.replace(/, [^,›]*$/, '')
   return { label: ref, kind: 'record', ...(file ? { url: `/w/records?file=${encodeURIComponent(file)}&record=${encodeURIComponent(row)}` } : {}) }
 }
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
 /**
  * A parts list as a product. answers.pack: 'packs' (the quantity counts packs: each pack line is bought by the
@@ -63,7 +82,7 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
   for (const l of r.read.lines) idOf(codeOf(l.fields.part_number))
   /** A group's own id: two groups whose names come down to the same letters (or to none, as 部品 does) stay two. */
   const groupId = (g: string): string => {
-    const base = `asm-${slug(g) || 'group'}`.slice(0, 100)
+    const base = assemblyId(g)
     let id = base
     for (let n = 2; ids.has(id) || id === product.id; n++) id = `${base}-${n}`
     ids.set(id, id)
@@ -108,12 +127,12 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     for (const l of lines) counts.set(Number(l.fields.multiplier), (counts.get(Number(l.fields.multiplier)) ?? 0) + 1)
     const mult = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0]
     const id = groupId(g)
-    items[id] = { id, name: `${g} assembly`, category: 'made', perPurchase: '1', prices: [], factors: [] }
+    items[id] = { id, name: assemblyName(g), category: 'made', perPurchase: '1', prices: [], factors: [] }
     recipes[`${id}-v1`] = {
       id: `${id}-v1`, itemId: id, version: r.file, baseQuantity: '1', unallocated: [],
       operations: [{ id: `${id}-op`, seq: 10, name: `Assemble ${g}`, group: g, inputs: lines.map((l) => inputOf(l, amount(l)?.div(mult) ?? null)) }],
     }
-    top.push({ id: `use-${id}`, itemId: id, label: `${g} assembly`, kind: 'component', quantity: String(mult), unit: 'piece', source: rec(`${r.file}: ${g} multiplier`) })
+    top.push({ id: `use-${id}`, itemId: id, label: assemblyName(g), kind: 'component', quantity: String(mult), unit: 'piece', source: rec(`${r.file}: ${g} multiplier`) })
   }
   items[product.id] = { id: product.id, name: product.name, category: 'made', prices: [], factors: [] }
   recipes[`${product.id}-v1`] = {
