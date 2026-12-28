@@ -25,7 +25,7 @@ export async function loadQuality(conn: Conn, orgId: number, ws: Workspace, item
   }
   // The suggestion's own words say when it is a stand-in for a thing the catalogue does not have.
   out.nearest = (await q(conn, `SELECT DISTINCT s.item_key, f.dataset_id FROM item_factor_suggestions f JOIN stock_items s ON s.item_id = f.item_id AND s.org_id = f.org_id
-     WHERE f.org_id = ? AND f.status = 'used' AND s.item_key IS NOT NULL AND f.why LIKE '%nearest USLCI has%'`, [orgId])).map((r) => `${r.item_key}|${r.dataset_id}`)
+     WHERE f.org_id = ? AND f.status = 'used' AND s.item_key IS NOT NULL AND f.why COLLATE "C" LIKE '%nearest USLCI has%'`, [orgId])).map((r) => `${r.item_key}|${r.dataset_id}`)
   const byItem = new Map(ws.products.map((p) => [itemIdOf(p.id), p.id]))
   for (const r of await q(conn, `SELECT r.item_id, r.input_key, r.indicator, r.score, r.reason, r.factor_said, r.added_at::date::text AS day, a.full_name AS by_name
       FROM input_quality_ratings r LEFT JOIN account a ON a.id = r.added_by WHERE r.org_id = ? AND r.ended_at IS NULL ORDER BY r.rating_id`, [orgId])) {

@@ -54,7 +54,7 @@ export async function wasteChecks(conn: Conn, orgId: number, p: { year: number; 
   const lines = (await manifestLines(conn as any, orgId, from, to)).filter((l) => own.has(l.manifestId))
   // The density a person gave on Records for a waste shipped by volume.
   const density = new Map<string, string>()
-  for (const a of await q(conn, `SELECT code, answer FROM intake_layout_answers WHERE org_id = ? AND layout = 'epa-emanifest-json' AND code LIKE 'density:%'`, [orgId])) {
+  for (const a of await q(conn, `SELECT code, answer FROM intake_layout_answers WHERE org_id = ? AND layout = 'epa-emanifest-json' AND code COLLATE "C" LIKE 'density:%'`, [orgId])) {
     const m = /^\s*(\d*\.?\d+)\s*(kg\s*(\/|per)\s*l(itre|iter)?)?\s*$/i.exec(String(a.answer ?? ''))
     if (m && Number(m[1]) > 0 && Number(m[1]) <= 23) density.set(String(a.code).slice('density:'.length), m[1])
   }

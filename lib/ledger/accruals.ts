@@ -100,9 +100,9 @@ export async function listSetAside(conn: Conn, orgId: number, monthEnd?: string)
     `SELECT e.entry_id, e.posting_date::text AS month_end, r.posting_date::text AS back, v.vendor_id, v.vendor_name, a.account_id, a.account_number, a.account_name,
             l.debit::text AS amount, trim(l.currency) AS currency, l.memo
        FROM journal_entries e
-       JOIN journal_lines l ON l.entry_id = e.entry_id AND l.org_id = e.org_id AND l.debit > 0 AND l.source_line_key LIKE '${KEY} %'
+       JOIN journal_lines l ON l.entry_id = e.entry_id AND l.org_id = e.org_id AND l.debit > 0 AND l.source_line_key COLLATE "C" LIKE '${KEY} %'
        JOIN journal_entries r ON r.reverses_entry_id = e.entry_id AND r.org_id = e.org_id
-       JOIN vendors v ON v.org_id = e.org_id AND v.vendor_id = split_part(l.source_line_key, ' ', 5)::integer
+       JOIN vendors v ON v.org_id = e.org_id AND v.vendor_id = split_part(l.source_line_key COLLATE "C", ' ', 5)::integer
        JOIN gl_accounts a ON a.account_id = l.account_id AND a.org_id = l.org_id
       WHERE e.org_id = ? AND (?::date IS NULL OR e.posting_date = ?::date)
         AND NOT EXISTS (SELECT 1 FROM journal_lines t WHERE t.org_id = e.org_id AND t.source_line_key = 'taken back ' || e.entry_id)
