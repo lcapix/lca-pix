@@ -457,7 +457,9 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   const isPrice = (h: string, p: ColumnProfile) => share(p, p.numeric) > 0.9 && (/price/.test(h) || (/cost|\bpp\b|each/.test(h) && share(p, p.money) > 0.5))
   const price = find((h, p) => isPrice(h, p) && /\bunit\b|\beach\b|\bea\b|\bper\b|\bpp\b/.test(h)) ?? find((h, p) => isPrice(h, p) && !PAID_ONCE.test(h))
   if (price) take(price, 'unit_price', 'header names a price or cost and its values are amounts')
-  const qty = find((h, p) => /qty|quantity|req|count|#|number of/.test(h) && share(p, p.numeric) === 1 && (/qty|quantity/.test(h) || !numbersItsLines(t, p.header)))
+  // A bare "#" is as often the line's own number, so any heading that says how many goes before it.
+  const counts = (words: RegExp) => find((h, p) => words.test(h) && share(p, p.numeric) === 1 && (/qty|quantity/.test(h) || !numbersItsLines(t, p.header)))
+  const qty = counts(/qty|quantity|req|count|number of/) ?? (t.headers.some((h) => /^(pcs|pieces|no\.? off)\.?$/.test(low(h))) ? undefined : counts(/#/))
   if (qty) take(qty, 'quantity', share(byHeader.get(qty)!, byHeader.get(qty)!.fractionLt1) > 0 ? 'header names a quantity; some are fractions of a purchase unit (0.5)' : 'header names a quantity and every value is a number')
   if (unitCol && free.has(unitCol)) take(unitCol, 'unit', "header names the unit each quantity is in")
   // A column of reference designators (C2.10): "Designator", "Reference", "Ref", "RefDes". It is never a name or a

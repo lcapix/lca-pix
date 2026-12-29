@@ -8,7 +8,7 @@ import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Row, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { A_CHOICE, A_DOCUMENT, amountIn, blocks, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isBomStructure, isMeasure, isOfThePart, LEAVE_OUT, levels, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, ON_HAND, ON_THE_BOARD, OPTIONAL, OR_SIMILAR, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { A_CHOICE, A_DOCUMENT, amountIn, blocks, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isBomStructure, isMeasure, isOfThePart, LEAVE_OUT, levels, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, ON_HAND, ON_THE_BOARD, OPTIONAL, OR_SIMILAR, otherSource, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
 import { inside, type Assembly, type Made } from './inside'
 import { groupOut, isCharge, isTool, isWork, NOT_A_PART, oddQuestion, type OddRow } from './odd'
 import type { LedgerCheck } from './ledger'
@@ -228,6 +228,24 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const always = t.headers.filter((h) => h !== q && withAmount.length >= 5 && withAmount.filter((r) => r.cells[h]).length >= 0.9 * withAmount.length)
   const numbered = order ? undefined : t.headers.find((h) => numbersItsLines(t, h))
   const aNote = (cells: Record<string, string>) => always.filter((h) => !cells[h]).length > always.length / 2 || (!!numbered && !!marked && always.includes(marked) && !cells[numbered] && !cells[marked])
+  // A second source named beside a line is no choice between lines, unless what it names is a line of this list too. Then the
+  // first of the two goes in and the later one is asked about; on a board with places of their own, both do.
+  const REMARK = /comment|note|remark/i, own = (r: { cells: Record<string, string> }, h: string) => otherSource(r.cells[h], naming.includes(h))?.before ?? r.cells[h] ?? ''
+  const rivals = new Map<number, number>(), second: string[] = []
+  if (!order) {
+    const bought = roleCols('part_number', 'manufacturer_part_number', 'supplier_part_number'), key = (c: string | undefined) => told(c).toUpperCase(), at = new Map<string, typeof t.rows>()
+    for (const r of t.rows) for (const c of bought) { const k = key(r.cells[c]); if (k.length >= 4 && /\d/.test(k)) at.set(k, [...(at.get(k) ?? []), r]) }
+    const placed = (r: typeof t.rows[number]) => (marked ? designators(r.cells[marked]) : [])
+    for (const r of t.rows) {
+      const named = t.headers.filter((h) => naming.includes(h) || REMARK.test(h)).flatMap((h) => { const s = otherSource(r.cells[h], naming.includes(h)); return s ? [s.named] : [] })
+      if (!named.length) continue
+      second.push(`${r.row}`)
+      for (const x of named.flatMap((s) => s.replace(/https?:\S+/g, ' ').split(/[\s,;()]+/)).flatMap((w) => at.get(w.toUpperCase()) ?? [])) {
+        const mine = placed(r), its = placed(x)
+        if (x.row !== r.row && !(mine.length && its.length && !mine.some((m) => its.includes(m)))) rivals.set(Math.max(x.row, r.row), Math.min(x.row, r.row))
+      }
+    }
+  }
   // What does not look like the other rows, with the reader's view of each: the person says which are parts (odd.ts).
   const odd: OddRow[] = [], saidNot: string[] = [], saidPart: string[] = [], moneyOnly: number[] = [], kept: typeof t.rows = []
   const ask = (r: { row: number; cells: Record<string, string> }, part: boolean, why: string) => {
@@ -391,9 +409,10 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       else if (some) ask(r, !/\boption only\b/i.test(some), `it is for some builds only: "${some.length > 80 ? `${some.slice(0, 77)}...` : some}"`)
       else if (naming.some((h) => IN_ITS_PLACE.test(told(r.cells[h])))) ask(r, false, 'it says it goes in the place of another line')
       else if (!codes.some((c) => c !== marked && told(r.cells[c])) && t.headers.some((h) => ON_THE_BOARD.test(r.cells[h] ?? ''))) { shapes.push(at); ask(r, false, 'a shape on the board itself by its name, with no part number') }
-      else if (text.some((x) => OPTIONAL.test(x)) || t.headers.some((h) => (naming.includes(h) || /comment|note|remark/i.test(h)) && A_CHOICE.test(r.cells[h] ?? '') && !OR_SIMILAR.test(r.cells[h] ?? ''))) {
+      else if (rivals.has(r.row)) ask(r, false, `it and row ${rivals.get(r.row)} are given as alternatives, and one of the two goes in`)
+      else if (text.some((x) => OPTIONAL.test(x)) || t.headers.some((h) => (naming.includes(h) || REMARK.test(h)) && A_CHOICE.test(own(r, h)) && !OR_SIMILAR.test(own(r, h)))) {
         choices.push(`${at} (${called(r.cells).split('\n')[0]})`)
-        const optional = text.some((x) => OPTIONAL.test(x)), other = t.headers.some((h) => /\balternatives?\b/i.test(r.cells[h] ?? '')), option = t.headers.some((h) => /^(option|variant) [a-z0-9]\b/i.test(r.cells[h] ?? ''))
+        const optional = text.some((x) => OPTIONAL.test(x)), other = t.headers.some((h) => /\balternatives?\b/i.test(own(r, h))), option = t.headers.some((h) => /^(option|variant) [a-z0-9]\b/i.test(r.cells[h] ?? ''))
         // Of "Option A" and "Option B" one goes in: the first is taken, the person says if it is another.
         ask(r, optional || !(other || (option && options > 0)), optional ? 'it says it is optional' : 'it says it is one of two choices')
         if (option) options++
@@ -452,6 +471,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   if (byDesignator) (out.notes ??= []).push(`no quantity column: ${byDesignator} line${byDesignator > 1 ? 's' : ''} counted one part for each reference designator in "${d}"`)
   if (p || worked.length) out.totals.amount = cents(amount)
   if (worked.length) (out.notes ??= []).push(`no column gives the price of one: worked out as "${ext}" over the quantity on ${worked.length} line${worked.length > 1 ? 's' : ''}`)
+  if (second.length) (out.notes ??= []).push(`a remark names another maker, seller or part that could be bought instead, and what the line itself names is counted: ${rowsSaid(second.map((x) => `row ${x}`))}`)
   if (byOther.length) (out.notes ??= []).push(`no name in its own column, so called by the words beside it: ${byOther.length > 30 ? rowsSaid(byOther.map((x) => x.replace(/ \([\s\S]*$/, ''))) : byOther.join(', ')}`)
   if (!order && t.beside) out.flags.push({ code: 'side_by_side', text: `two lists stand side by side on this sheet, and only the one on the left is read: "${t.beside}" is the amount of the other. Put one under the other, and drop the file again` })
   if (saidNot.length) (out.notes ??= []).push(`left out, as the person said: ${saidNot.join(', ')}`)

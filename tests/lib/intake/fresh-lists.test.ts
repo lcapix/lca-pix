@@ -99,6 +99,44 @@ describe('rows that are no part of the product', () => {
     expect(asked.odd_rows).toBe('not a part: 2, 5, 6, 10, 11; a part: 8')
     expect(lines(r)).toEqual([['Tube', 4, 'piece'], ['3 kW motor', 1, 'piece'], ['Bearing or alternative', 4, 'piece'], ['Mount base', 1, 'piece'], ['Belt', 1, 'piece']])
   })
+  it('a second source named in a remark leaves the line a part, however it is put', async () => {
+    // The first five as Libre Solar and NASA JPL write them on their lists.
+    const { r, asked } = await read(table('Reference,Value,Qty,PartNumber,Remarks', 'D1,Diode,2,PMEG10010ELRX,Alternative: Nexperia PMEG10030ELPX', 'Q1,Transistor,8,IPT012N08N5,"100V, >2A, Alternative: HYG012N08NS1TA"', 'D22,Rectifier,1,MURS360,Alternative: Other MURS360', '"U2",Driver,1,PCA9685,"Alternative sellers:\n- rs-online\n- https://example.com/815"', 'J16,Header,3,WM25701,"needs mate, see other page\n\nalternative suppliers: \n- https://example.com/5452096"', 'R1,Resistor,4,RC0402,', 'R2,"Resistor 1k, alternative: Yageo RC0603",5,RC0403,'))
+    expect(asked.odd_rows).toBeUndefined()
+    expect(lines(r).map(([, n]) => n)).toEqual([2, 8, 1, 1, 3, 4, 5])
+    expect(r.read.notes).toContain('a remark names another maker, seller or part that could be bought instead, and what the line itself names is counted: 6 rows: 2 to 6, 8')
+  })
+  it('a line that is itself the other choice is still asked about', async () => {
+    const { asked } = await read(table('Item,Qty,Part number,Remarks', 'Motor,1,MOT-100,', 'Motor B,1,MOT-200,alternative to row 2', 'Belt,1,BLT-100,Alternative', 'Fan,1,FAN-100,Alternative: yes', 'Hub,1,HUB-100,Alternative: see row 2', 'Alternative: steel rail,1,RAL-100,', 'Frame,1,FRM-100,OPTION A. Alternative: FRM-900', 'Bolt,4,BLT-900,'))
+    expect(asked.odd_rows).toMatch(/^not a part: 3, 4, 5, 6, 7(;|$)/)
+  })
+  it('two lines given as alternatives of each other: the first goes in, unless each has its own place on the board', async () => {
+    const rows = ['Relay,1,RLY-100,Alternative: RLY-200', 'Fuse,1,FUS-100,', 'Relay,1,RLY-200,Alternative: RLY-100', 'Base,1,BAS-100,']
+    const list = table('Item,Qty,Part number,Remarks', ...rows), two = await read(list)
+    expect(two.asked.odd_rows).toBe('not a part: 4')
+    // Asked, once the columns are confirmed, with the reason.
+    const ctx = context(), columns = await intake(list, 'a.csv', ctx)
+    answer(ctx, columns, Object.fromEntries(columns.asked.map((q) => [q.code, q.proposed])))
+    expect(JSON.stringify((await intake(list, 'a.csv', { ...ctx, kept: new Set() })).asked)).toContain('it and row 2 are given as alternatives, and one of the two goes in')
+    const placed = await read(table('Designator,Item,Qty,Part number,Remarks', ...rows.map((x, i) => `K${i + 1},${x}`)))
+    expect([placed.asked.odd_rows, lines(placed.r).length]).toEqual([undefined, 4])
+  })
+  it('a number that stands twice still numbers the lines, and "Pcs" says how many', async () => {
+    const rows = ['1,Frame,17.2,6,103.2', '2,Angle,4.66,16,74.56', '3,Rail,8.2,3,24.6', '4,Angle small,2.52,12,30.24', '5,Frame long,19.66,2,39.32', '5,Slot nut,0.53,10,5.3', '6,Plate,184.45,1,184.45', '7,Screw,0.3,10,3', '8,Nut,0.53,24,12.72']
+    const { r } = await read(table('Number,Item,Price,Pcs,Total Price', ...rows))
+    expect(lines(r).map(([, n]) => n)).toEqual([6, 16, 3, 12, 2, 10, 1, 10, 24])
+    expect(r.read.totals).toEqual({ units: 84, amount: 477.39 })
+    // By tens, as SAP numbers them, one left out, or the rows sorted another way: still the lines' own numbers, under any such heading.
+    const amounts = [6, 16, 3, 12, 2, 10, 1, 11, 24], numbers = [[10, 20, 30, 40, 50, 60, 70, 80, 90], [1, 2, 3, 5, 6, 7, 8, 9, 10], [3, 1, 7, 2, 9, 4, 8, 6, 5]]
+    for (const head of ['#', 'Number', 'Item #', 'Position number']) for (const how of ['Pcs', 'Qty', 'Count', 'No. off']) for (const ns of numbers) {
+      const { r: one } = await read(table(`${head},Name,${how},Price`, ...ns.map((n, i) => `${n},Part ${'ABCDEFGHI'[i]},${amounts[i]},0.5${i}`)))
+      expect([head, how, ns[1], ...lines(one).map(([, n]) => n)]).toEqual([head, how, ns[1], ...amounts])
+    }
+    // "Number" is how many where nothing else is, and where it numbers no lines.
+    expect(lines((await read(table('Component,Number,Unit price', 'Board,1,35', 'Fan,2,4', 'Screw,8,0.1', 'Case,1,12'))).r).map(([, n]) => n)).toEqual([1, 2, 8, 1])
+    // Under a heading that says how many, 1, 2, 3 and so on with one twice are amounts.
+    expect(lines((await read(table('Part,Qty', ...[1, 2, 3, 4, 5, 5, 6, 7, 8].map((n) => `Part ${'ABCDEFGHI'[n]}${n} plate,${n}`)))).r).map(([, n]) => n)).toEqual([1, 2, 3, 4, 5, 5, 6, 7, 8])
+  })
   it('a name alone with no line under it is asked about, and likely a part when it is a code or a size', async () => {
     const { r, asked } = await read(table('Group,Item,Quantity,Note', 'Bars,,,', ',X rail,2,', ',Y rail,2,', ',Z rail,2,', '608ZZ,,,', ',Total,,', 'Belts,,,', ',X belt,1,', ',Y belt,1,'))
     expect(asked.odd_rows).toBe('a part: 6')

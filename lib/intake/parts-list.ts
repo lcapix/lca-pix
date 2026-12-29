@@ -264,11 +264,21 @@ export function amountIn(cell: string | undefined): { n: number; unit: string } 
   return AMOUNTS.test(m![2]) ? { n, unit: m![2].replace(/\.$/, '') } : null
 }
 
-/** A column that only numbers its lines: 1, 2, 3 and on down the rows, or 1, 1.1, 1.2. Never a part number, and never a quantity. */
+/**
+ * A column that only numbers its lines: 1, 2, 3 and on down the rows, or 1, 1.1, 1.2. Never a part number, and never a quantity.
+ * On a longer list they can go by tens (10, 20, 30, as SAP numbers them), one can stand twice (a line added later) or be left out,
+ * and the rows can be sorted another way; under a heading that says how many, such numbers are amounts.
+ */
 export function numbersItsLines(t: Table, header: string): boolean {
   if (header === outlineColumn(t)) return true
   const ns = t.rows.map((r) => r.cells[header]).filter((v) => v !== '').map(toNumber)
-  return ns.length >= 3 && ns.every((n, i) => n !== null && n === ns[0]! + i) && ns[0]! <= 1
+  if (ns.length < 3 || ns.some((n) => n === null)) return false
+  const all = ns as number[], steps = all.slice(1).map((n, i) => n - all[i])
+  if (all[0] <= 1 && steps.every((x) => x === 1)) return true
+  if (all.length < 8 || QTY.test(low(header)) || !all.every(Number.isInteger)) return false
+  const by = [5, 10, 100].includes(all[0]) ? all[0] : 1
+  return (all[0] <= by && steps.every((x) => x >= 0) && steps.filter((x) => x === by).length >= 0.8 * steps.length) ||
+    (new Set(all).size === all.length && Math.min(...all) === 1 && Math.max(...all) === all.length)
 }
 
 /** A header whose amounts are not US dollars, the only money the app counts in. */
@@ -353,7 +363,8 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
     // Nearly every cell an amount, a few with a sign before them ("~1m", "<1ml"), a few of them words.
     const amounts = (p: ColumnProfile) => numbers(p) || (p.numeric / p.filled >= 0.75 && t.rows.filter((r) => /^[x~<≈]? ?\d/i.test(r.cells[p.header] ?? '')).length / p.filled >= 0.9)
     const fits = free().filter((p) => amounts(p) && p.money === 0 && p.filled >= t.rows.length / 2 && (QUANTITY.test(low(p.header)) || headed(p.header)) && !LINE_TOTAL.test(low(p.header)) && !numbersItsLines(t, p.header))
-    take(fits.find((p) => QTY.test(low(p.header))) ?? fits[0], 'quantity', 'header names a quantity and its values are numbers')
+    // "Number" can be the line's own; a heading that says how many ("Pcs", "Count") goes before it.
+    take(fits.find((p) => QTY.test(low(p.header))) ?? fits.find((p) => !/\bnumber\b/.test(low(p.header))) ?? fits[0], 'quantity', 'header names a quantity and its values are numbers')
     // With units in its cells, or words in some of them, it is still how many: marks are never counted in its place. A
     // cell that is no amount is named on the reading, and its line kept with no amount.
     if (!has('quantity')) take(free().filter((p) => headed(p.header) && t.rows.some((r) => amountIn(r.cells[p.header]))).sort((a, b) => b.filled - a.filled)[0], 'quantity', 'header names a quantity, and its values are amounts with their units')
@@ -501,6 +512,21 @@ export const A_CHOICE = /^(option|variant) [a-z0-9]\b|\balternatives?\b|(^|\n)\s
 export const IN_ITS_PLACE = /^OR[ :,]+\S|^\W*alternatives?( (to|for|part|option)\b|\W*$|:)|\binstead of (the|row|item|line)\b/
 /** Words that only say something like it may be used ("or alternative", "Alternatives include ..."): the line itself goes in. */
 export const OR_SIMILAR = /\bor (an? |any )?(alternatives?|equivalents?|similar)\b|\balternatives? (include|are|is|could|can|may|would|such|:)|\bthe \S+ alternative\b/i
+const SELLERS = '(?:sellers?|suppliers?|sources?|vendors?|shops?|distributors?|manufacturers?|makers?|brands?)'
+const OTHER_SOURCE = new RegExp(`\\balternatives?(?: ${SELLERS}\\b\\s*:?|(?: (?:parts?|part numbers?|components?|mpns?|p/?n))?\\s*:)\\s*`, 'i')
+/**
+ * What a remark says could be bought in the line's place ("Alternative: MCC BAT46WHE3-TP", "Alternative sellers: ..."): a second
+ * source, and the line itself goes in. Gives what stands before those words, and what is named. In a cell that names the part
+ * it must follow the name: "Alternative: 2.2 kW motor" alone names a line that is itself the other choice. So does a remark
+ * that names no part ("Alternative: yes", "Alternative: see row 5").
+ */
+export function otherSource(cell: string | undefined, names: boolean): { before: string; named: string } | null {
+  const s = cell ?? '', m = OTHER_SOURCE.exec(s)
+  if (!m) return null
+  const before = s.slice(0, m.index), named = s.slice(m.index + m[0].length).trim()
+  if (names && !/\p{L}{2}|\d{2}/u.test(before)) return null
+  return named && !/^(yes|y|x|true|ja|si|sí|oui)\W*$|^(to|for)\b|^(see |use |as )?(the )?(row|line|item|pos(ition)?|no\.?|#) ?\d/i.test(named) ? { before, named } : null
+}
 /** A remark that says to leave the line out: "do not order for now", "omit for the small frame". */
 export const LEAVE_OUT = /\bdo(n[o']?t| not) (order|buy|purchase|use|need)\b|\bomit\b(?! (for|if|when|with|on)\b)|\bleave (it |this )?out\b|\bnot (needed|required|necessary|used)\b|\bno (longer|más) (used|needed)\b/i
 /** A remark that there is enough of it on the shelf ("stock on hand to cover this build, do not order"): not bought, but in the product. */
