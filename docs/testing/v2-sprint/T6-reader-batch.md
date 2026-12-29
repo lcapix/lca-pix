@@ -280,10 +280,45 @@ for, so there is no part to join to, and nothing was put forward.
 |---|---|---|
 | Libre Solar, battery controller C1 | mechanical list, board list | **failed in the reader**: remarks naming a second source were taken for "one of two choices", and 19 real rows were proposed as not parts, 8 power transistors among them |
 | NASA JPL, open source rover | main list, two lists for the control board | the same fault on 3 rows |
-| COSI Measure, field-mapping robot | mechanical list, cabinet list | **failed in the reader**: "Number", the row number, was proposed as the amount and not "Pcs". Accepted as proposed the cost reads 8,353.73; the list's own total is 1,345.97 |
+| COSI Measure, field-mapping robot | mechanical list, cabinet list | **failed in the reader**: "Number", the row number, was proposed as the amount and not "Pcs". Accepted as proposed the cost reads 8,353.73; its lines come to 1,345.97 (its own printed total is 1,340.85) |
 
-Both faults are in what is proposed, which a person confirms, and neither is put right yet. No fresh list that names its assemblies has met the
+Both faults are in what is proposed, which a person confirms. Both are put right below. No fresh list that names its assemblies has met the
 join, so its matching is shown on lists it was built on, and no more.
 
 **Left.** Lists side by side, where the main one does not name the other (all three above), cannot be put under one product. A row with
 "shipping" in a part's name ("shipping clamp") is proposed as a charge.
+
+### A second source, and the number of a line (2026-12-29)
+
+The two wrong suggestions above, put right in 346ba9aa. No table or column was added.
+
+- **A second source.** "Alternative: MCC BAT46WHE3-TP" or "Alternative sellers: ..." in a remark says what else could be bought. The line goes
+  in, and the reading names those rows. Still asked about: a line that is itself the other choice ("alternative to row 2", "Option B"), and two lines
+  of one list that name each other, where the first is proposed.
+- **The number of a line.** 1, 2, 3 with one twice or left out, 10, 20, 30, or the same numbers in another order are never the amount, unless their
+  heading says how many. "Pcs", "Count" and "Qty" go before "Number" and "#".
+
+| Data | What was checked | Before | After |
+|---|---|---|---|
+| Libre Solar C1, board | parts and pieces, by hand 66 and 200 (3 more rows are marks on the board) | 47 and 161 | 66 and 200 |
+| NASA JPL, control board | by hand 38 and 112 | 35 and 107 | 38 and 112 |
+| COSI Measure, mechanical | by hand 265 pieces, 1,345.97 | 356 and 8,353.73 | 265 and 1,345.97 |
+| 353 files, 513 tabs, these three among them | read as before | | the same, but for these three |
+| 385 made-up pairs of headings, a line's number beside an amount | wrong amount with no question | 76 | 0; 55 are asked about, for a heading not known ("Stk") |
+
+**Fresh lists, one run each on 346ba9aa**, counted from the raw files first:
+
+| List | By hand, rows and pieces | Read |
+|---|---|---|
+| Libre Solar, solar charger MPPT 2420 HC; 11 second sources | 62, 141 | 62, 141. The code before: 51, 119 |
+| Libre Solar, solar charger MPPT 1210 HUS; 11 second sources | 50, 117 | **49, 107**. All 11 right. One row of 10 capacitors is proposed as not a part: its remark "100V (not needed)" is about the voltage. The code before: 38, 90 |
+| ThunderScope, oscilloscope | 78, 745 | 78, 745 |
+| PX4, debug adapter | 18, 22 | 18, 22 |
+| Nitrokey Pro | 17, 27 | 17, 27 |
+| OLIMEX ESP32-PoE rev M | 81, 142, of which 68 parts: 2 are marks, 6 are "NA", 5 are printed logos | 73: the 5 logos are counted, and nothing says so |
+| Lime Microsystems, LimeSDR Mini 1v3 | 84, 425. The list says 67 of these are not fitted | **83, 424**. "NF(C12 C19)" is not known, so all 67 are counted, and nothing says so |
+
+**What this shows and does not.** The second source holds on two lists not seen before, from the same company; none of 53 lists from
+15 other GitHub accounts, searched for the word, has one. The five other makers' amounts were right before the change too, so they show no harm and not the fix: no fresh list has COSI's shape.
+
+**Found and left.** "NF" for not fitted, printed logos counted as parts, and "(not needed)" about a rating.
