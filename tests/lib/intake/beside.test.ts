@@ -77,10 +77,12 @@ describe('nothing is counted twice', () => {
     const halves = addList(addList(m, 'p', t, as('Top')).model, 'p', b, as('Bottom'))
     expect(countOf(halves.model, 'p').pieces).toBe(17 + 20)
     expect(halves.said[0]).toBe('2 of its 3 parts are also elsewhere in the product (Capacitor 100nF, Mosfet): check they are not the same ones')
-    expect(() => addList(halves.model, 'p', whole, as('Whole'))).toThrow('all 6 parts on BOM_control-board.csv are in the product already, in the same amounts or more, so adding it would count them twice')
+    expect(() => addList(halves.model, 'p', whole, as('Whole'))).toThrow('all 5 parts of Top are on BOM_control-board.csv too, so having both would count them twice: keep one or the other')
     const all = addList(m, 'p', whole, as('Whole')).model
     expect(() => addList(all, 'p', t, as('Top'))).toThrow('all 5 parts on board top.csv are in Whole already')
-    expect(() => addList(all, 'p', b, as('Bottom'))).toThrow('all 3 parts on board bottom.csv are in Whole already')
+    // Three parts say less: two cables can be made of the same three. It is said, and the person decides.
+    expect(addList(all, 'p', b, as('Bottom')).said[0]).toBe('all 3 of its parts are in Whole already, in the same amounts or more: add it only if it is another one')
+    expect(() => addList(all, 'p', whole, as('Whole again'))).toThrow('so adding it would count them twice. If one product holds more than one of it, change how many of Whole it takes')
     expect(() => addList(addList(m, 'p', t, as('Top')).model, 'p', whole, as('Whole'))).toThrow('all 5 parts of Top are on BOM_control-board.csv too, so having both would count them twice: keep one or the other')
     // The product's own list can be the whole, or one face of it.
     expect(() => addList(product(whole.list), 'p', t, as('Top'))).toThrow("all 5 parts on board top.csv are in the product's own list already")
@@ -93,6 +95,16 @@ describe('nothing is counted twice', () => {
     const m = addList(product(await frame()), 'p', own(await board()), as('Board')).model
     const next = await list('board v2.csv', ...FACES.slice(0, 4), 'Q-9,Mosfet 60V,6,0.55', 'L-9,Inductor 10uH,1,0.45')
     expect(addList(m, 'p', own(next), as('Board v2')).said[0]).toBe('4 of its 6 parts are also in Board, in the same amount: it looks like another version of that list, so add it only if one product holds both')
+  })
+
+  it('two cables made of the same three parts are two cables, and a list of screws the product takes elsewhere is a list', async () => {
+    const wire = (name: string, m: string) => settle(Buffer.from(['Id\tDescription\tQty\tUnit\tDesignators', `1\tCable, 4 x 22 AWG\t${m}\tm\tW1`, '2\tConnector, JST PH, female, 6 pins\t1\t\tX2', '3\tConnector, JST XH, female, 4 pins\t1\t\tX1'].join('\n')), name)
+    const y1 = addList(product(await frame()), 'p', own(await wire('y1.tsv', '0.8')), as('Y1 motor cable')).model, y2 = addList(y1, 'p', own(await wire('y2.tsv', '1.2')), as('Y2 motor cable'))
+    expect([y2.said[0], countOf(y2.model, 'p').pieces]).toEqual(['3 of its 3 parts are also elsewhere in the product (Cable, 4 x 22 AWG, Connector, JST PH, female, 6 pins, Connector, JST XH, female, 4 pins): check they are not the same ones', 21])
+    const screws = (name: string, n: number, sizes: string[]) => list(name, ...sizes.map((x) => `${x},Screw ${x},${n},0.10`))
+    const left = await screws('left.csv', 9, ['M3-8', 'M3-10', 'M3-12', 'M9-1', 'M9-2']), right = await screws('right.csv', 9, ['M4-8', 'M4-10', 'M4-12', 'M9-3', 'M9-4']), lid = await screws('lid.csv', 2, ['M3-8', 'M3-10', 'M4-8', 'M4-10', 'M4-12'])
+    const m = addList(addList(product(await frame()), 'p', own(left), as('Left')).model, 'p', own(right), as('Right')).model
+    expect(addList(m, 'p', own(lid), as('Lid screws')).said[0]).toContain('5 of its 5 parts are also elsewhere in the product')
   })
 
   it('two lists that take the same screws are two lists', async () => {

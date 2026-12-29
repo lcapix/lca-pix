@@ -5,7 +5,8 @@
  *
  * The danger is counting twice: a board's whole list beside the lists of its two faces, or two versions of one list. What
  * is on the lists already in the product is compared, part by part, with what is on the new one:
- *  - every part of one is on the other, in the same amounts or more: refused;
+ *  - every part of one is on the other, in the same amounts or more: refused, or said when it is a list of a few parts, as
+ *    two cables of one machine can be made of the same three;
  *  - half of the smaller list or more is on both in the same amount: it looks like another version, and that is said;
  *  - fewer: the parts on both are named, as two lists of one product often take the same screws.
  * Half is where the known makers' lists part (T6-reader-batch.md): two versions of a list share more, and two boards of
@@ -18,11 +19,11 @@ import { one } from './across'
 import { carrier, component, contentOf, countOf, few, inputsOf, JoinError, key, made, pricedOf, recipesOf, ROOT, usd, type Joined, type OwnList } from './join'
 import { assemblyId } from './map'
 
-/** Fewer parts than this say too little to refuse on: three when all of the new list is here, five when all of what is here is on it. */
-const FEW_NEW = 3, FEW_HERE = 5
+/** Fewer parts than this say too little to refuse on, and fewer than three on both say nothing of a version. */
+const FEW = 5, ALIKE = 3
 const VERSION = 0.5
 
-interface Flat { called: string; parts: Map<string, { label: string; n: Decimal | null }> }
+interface Flat { called: string; id?: string; parts: Map<string, { label: string; n: Decimal | null }> }
 /** Every part under an item, all the way down, with how many of it one takes; null where no record says. */
 function flat(m: Model, id: string, called: string, deep = true): Flat {
   const parts: Flat['parts'] = new Map()
@@ -36,7 +37,7 @@ function flat(m: Model, id: string, called: string, deep = true): Flat {
     }
   }
   walk(id, new Decimal(1), [id])
-  return { called, parts }
+  return { called, ...(deep ? { id } : {}), parts }
 }
 const enough = (need: Decimal | null, has: Decimal | null) => !need || !has || has.gte(need)
 /** Every part of `a` is on `b`, in the same amount or more. */
@@ -63,14 +64,17 @@ export function addList(model: Model, productId: string, own: OwnList, opts: { n
     ? `the product has an assembly called ${twin.name} already: give this one another name`
     : `the product has a part called ${twin.name} already. If this is its list, put it inside that part; if it is not, give it another name`)
 
-  const mine = flat(from.model, from.root, file), here = groupsOf(m, productId), covers = here.find((g) => within(mine, g))
-  if (mine.parts.size >= FEW_NEW && covers) throw new JoinError(`all ${mine.parts.size} parts on ${file} are in ${covers.called} already, in the same amounts or more, so adding it would count them twice`)
-  const inside = here.find((g) => g.parts.size >= FEW_HERE && within(g, mine))
+  const mine = flat(from.model, from.root, file), here = groupsOf(m, productId)
+  // One list that holds all of it. Parts that are here and there about the product are no such list: every lid takes screws the frame takes.
+  const covers = here.slice(0, -1).find((g) => within(mine, g))
+  if (mine.parts.size >= FEW && covers) throw new JoinError(`all ${mine.parts.size} parts on ${file} are in ${covers.called} already, in the same amounts or more, so adding it would count them twice${covers.id && within(covers, mine) ? `. If one product holds more than one of it, change how many of ${covers.called} it takes` : ''}`)
+  const inside = here.find((g) => g.parts.size >= FEW && within(g, mine))
   if (inside) throw new JoinError(`all ${inside.parts.size} parts of ${inside.called} are on ${file} too, so having both would count them twice: keep one or the other`)
   const both = (g: Flat) => [...g.parts].filter(([k]) => mine.parts.has(k)), same = (g: Flat) => both(g).filter(([k, x]) => { const n = mine.parts.get(k)!.n; return !n || !x.n || n.eq(x.n) }).length
-  const alike = here.map((g) => ({ g, same: same(g), of: Math.min(g.parts.size, mine.parts.size) })).filter((x) => x.same >= FEW_NEW && x.same / x.of >= VERSION).sort((a, b) => b.same - a.same)[0]
+  const alike = here.map((g) => ({ g, same: same(g), of: Math.min(g.parts.size, mine.parts.size) })).filter((x) => x.same >= ALIKE && x.same / x.of >= VERSION).sort((a, b) => b.same - a.same)[0]
   const shared = both(here[here.length - 1] ?? { called: '', parts: new Map() })
-  if (alike) said.push(`${alike.same} of its ${mine.parts.size} parts are also in ${alike.g.called}, in the same amount: it looks like another version of that list, so add it only if one product holds both`)
+  if (covers && mine.parts.size > 1) said.push(`all ${mine.parts.size} of its parts are in ${covers.called} already, in the same amounts or more: add it only if it is another one`)
+  else if (alike) said.push(`${alike.same} of its ${mine.parts.size} parts are also in ${alike.g.called}, in the same amount: it looks like another version of that list, so add it only if one product holds both`)
   else if (shared.length) said.push(`${shared.length} of its ${mine.parts.size} parts ${shared.length === 1 ? 'is' : 'are'} also elsewhere in the product (${few(shared.map(([, x]) => x.label))}): check they are not the same ones`)
 
   const { bring, fresh, free, dearer } = carrier(m, from.model), number = from.root === ROOT ? own.list.read.whole?.number : from.model.items[from.root].code

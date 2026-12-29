@@ -82,6 +82,8 @@ describe('a parts list whose amounts are not all numbers', () => {
 
 describe('a length with its word for length', () => {
   it.each([['325.4mm L', 325.4, 'mm'], ['2 m long', 2, 'm'], ['12 in. length', 12, 'in'], ['L=40 mm', 40, 'mm'], ['1.5 m', 1.5, 'm']])('%s', (cell, n, unit) => expect(amountIn(cell)).toEqual({ n, unit }))
+  it.each([['1 kit', 1, 'kit'], ['4*\n4X5mm + bushings\nor\n4X3mm without bushing', 4, ''], ['6*\nor\n(4 x 5mm)\n+ (2 X 3mm)', 6, ''], ['2\npcs', 2, ''], ['100\nmm', 100, 'mm']])('%s', (cell, n, unit) => expect(amountIn(cell)).toEqual({ n, unit }))
+  it.each(['1\n2\n3', '2\nor 3', '2 or\n3', '5\nm of cable', 'see note\n4'])('%s: more than one number, or a unit further on, is not read', (cell) => expect(amountIn(cell)).toBeNull())
   it.each(['TBD', '2 or 3', 'lbs. TBD', 'M3', '5 L long', 'as needed'])('%s is no amount', (cell) => expect(amountIn(cell)).toBeNull())
 })
 

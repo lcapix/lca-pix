@@ -447,8 +447,8 @@ export function linesFor(req: ApiRequest): LinesWanted {
   if (a === 'ties') return { kinds: TIES_KINDS }
   // Products built from files (SAP, Odoo, a parts list) read the files they are built from.
   if (a === 'products' && !b && req.method !== 'GET') return { all: true }
-  // A part's own list, looked for among the parts lists and joined from one of them.
-  if (a === 'joins' || (a === 'products' && b && c === 'join')) return { kinds: ['bom'] }
+  // A part's own list, looked for among the parts lists and joined from one of them; and a list that stands beside the product's own.
+  if (a === 'joins' || (a === 'products' && b && (c === 'join' || c === 'list'))) return { kinds: ['bom'] }
   if (a === 'library' && b === 'factor' && !c) return { ids: [String(body.fileId ?? '')] }
   if (a === 'library' && b === 'shape') return { ids: [c ?? String(body.fileId ?? '')] }
   return {}

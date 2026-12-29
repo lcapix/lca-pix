@@ -421,3 +421,55 @@ electronics or hobby machines, none a customer's own file.
 - A real number on parts that differ is still one part with a warning: OreSat's "1U_Frame" is on three different frames. The person has to split them.
 - A standard shared by several parts is not kept on them as a number, only in the note.
 - "SKU, Product name, Qty" is read as products that each hold one part, so a length column beside them is not used. RatRig's own heading, "Item name", reads as it should.
+
+### A product that comes as several lists (2026-12-29)
+
+Some products are several lists, and the main one never names the others: a rover's frame and its control board, a machine and its cables. There is no line for them to go inside, so
+nothing is put forward. When a product is made from a parts list, the other lists are shown under it: the person ticks one, says what it is and how many go into one product, and it
+becomes an assembly of its own with its parts inside. One can be added later on the product's page, as a new version. Nothing goes in without a tick, and there is no new table
+(`lib/intake/beside.ts`, on the join above).
+
+**Counting twice.** Each list in the product is compared with the new one, part by part.
+- All of one is on the other, in the same amounts or more: refused, when it has five parts or more. With fewer it is said, and the person decides.
+- Half of the smaller list or more is on both in the same amount, three parts at least: "it looks like another version of that list".
+- Less: the parts on both are named.
+
+The half rests on 1,407 pairs of lists from one maker each that share three parts or more (464 known lists): every pair at half or above is two versions of one product, and lists of different
+things reach 40% at most.
+
+**Three known makers**, counted by hand from the raw rows first. The app puts none of these lists forward on its own.
+
+| Product | Its lists | Lines, pieces by hand | App |
+|---|---|---|---|
+| Libre Solar C1 | 2 | 73, 192 | same |
+| COSI Measure | 2 | 69, 394, $1,345.97 (the cabinet has no prices, and the app says so) | same, with rows 11 and 29 answered as parts |
+| JPL rover | 3 | 112, 925, $1,330.38 | same, with row 11 of the third list answered as a part |
+
+**Four makers' lists the app had not read**, counted by hand and written down before its one first run:
+
+| Maker | Lists | First run |
+|---|---|---|
+| ODrive v3.1 to v3.4, a board and its two faces | 11 | 3 exact. The other 8 differ by one row the app asks about (the fiducial marks); with it answered as counted, exact. The whole board beside a face is refused in any order; v3.3 beside v3.4 is said to look like another version |
+| HevORT printer | 11 | 9 exact. **2 were not:** "1 kit" was not read (Electronics), and neither was a number with a note under it (XYHT: 227 of 237). Both were shown as not known, not dropped |
+| Ultimaker Original and its controller | 2 | the controller exact (12, 33); the machine 132 of 133 lines, the last a hex key the app asks about; with it answered as counted, exact (133, 577). The file's own total says 578: its formula adds 1 |
+| LumenPnP's cables | 6 | pieces exact (12), 19 of 22 lines: three wires of 0 m are left out, and said. **One cable was refused wrongly:** Y1 and Y2 are made of the same three parts |
+
+**What the first runs changed.**
+- A list of fewer than five parts is no longer refused, only said. Before LumenPnP every small list found inside another had truly been part of it, so the rule had been set at three.
+- A list is refused for what one other list holds, and no longer for parts that are here and there about the product.
+- "1 kit" is read as "1 set" is: known, in its own unit and not in the count of pieces. A number on a cell's first line with a note under it is read as that number and marked to be
+  checked; where another line is a number too, or begins with a unit, it is left as not known.
+
+After that every list above is as counted by hand, but for the two kits and the three wires of 0 m, which are said. None of these four makers can be a first run again. In the known files nothing moved: 360 files,
+520 tabs, and 468 parts lists, 0 changed.
+
+**One more first run, on the finished rules.** Olimex's TERES laptop is five boards with a list each (the maker is known, these lists were not), and Dexter, a robot arm from a maker not read before, is
+two. All five boards go in, in either order, and none is refused, though the smallest is two parts that are each on another board too. The four small boards (30 lines, 64 pieces) and Dexter's
+small one (12, 19) are exact. The two large boards were not read right, the same before this piece and after it:
+- TERES main board, 377 pieces for 367: under its row "List of d.n.p. components" five lines are not fitted, and they are counted **without a word**. The heading itself is asked about.
+- Dexter motor board, 319 pieces for 319 but 92 lines for 66: the place names of a line run on over the rows under it, and each such row is asked about and proposed as a part. The place names are
+  also taken for the part numbers, so the three numbers it shares with the small board are not named. The check for counting twice is only as good as the numbers read.
+
+**What the suites caught.** Adding a list to a product already made failed on the database, as its rows had not been loaded for that request. The unit tests could not see it.
+
+**Not proven.** All are electronics or hobby machines, none a customer's own file. The app does not guess which lists belong together, and does not say which were left unticked.

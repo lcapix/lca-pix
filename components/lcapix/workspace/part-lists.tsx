@@ -132,7 +132,7 @@ function OtherLists({ to, lists, joins, onChange }: { to: Record<string, string>
   const [rows, setRows] = useState<Side[]>(() => lists.map((choice) => ({ choice, ticked: false, name: choice.called ?? '', amount: '1' })))
   const [all, setAll] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const ticked = rows.filter((r) => r.ticked), ask = JSON.stringify(ticked.map((r) => sideOf(r.choice, r.name, r.amount))), told = JSON.stringify(joins)
+  const ticked = rows.filter((r) => r.ticked), refused = ticked.filter((r) => r.what?.not).length, ask = JSON.stringify(ticked.map((r) => sideOf(r.choice, r.name, r.amount))), told = JSON.stringify(joins)
   // Every ticked list is worked out again when one changes, as each is weighed against the ones before it and the matches above.
   useEffect(() => {
     if (ask === '[]') return
@@ -170,7 +170,7 @@ function OtherLists({ to, lists, joins, onChange }: { to: Record<string, string>
         ))}
       </ul>
       {!all && rows.length > SHOWN && <button type="button" className="ds-link" onClick={() => setAll(true)}>Show all {rows.length} lists</button>}
-      {ticked.length > 0 && <p role="status" style={{ fontSize: 13, margin: '8px 0 0' }} data-testid="other-lists-said">{many(ticked.length, 'list')} to add when the product is made.</p>}
+      {ticked.length > 0 && <p role="status" style={{ fontSize: 13, margin: '8px 0 0' }} data-testid="other-lists-said">{refused ? `${many(refused, 'ticked list')} cannot be added: untick ${refused === 1 ? 'it' : 'them'} to make the product.` : `${many(ticked.length, 'list')} to add when the product is made.`}</p>}
     </div>
   )
 }

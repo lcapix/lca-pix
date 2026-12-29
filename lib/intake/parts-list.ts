@@ -245,9 +245,9 @@ export const saysUnit = (v: string): boolean => PIECES.test(v.trim()) || AMOUNTS
 /** An amount of time is work or hire, not a part. */
 export const HOURS = /^(h|hrs?|hours?|man-?hours?|stunden|std|horas?|heures?|ore|uur|days?|dias?|tage?|jours?)\.?$/i
 /** Words beside a number that say it is an amount of something else: a length, an area, a weight, a volume, or what it comes in. */
-const AMOUNTS = /^(mm|cm|dm|m|metres?|meters?|metros?|mtrs?|in|inch(es)?|ft|feet|foot|yd|yards?|m2|m²|sq ?(m|ft|in)|ft2|ft²|mg|g|grs?|grams?|gramos?|kg|kgs|kilos?|lbs?|oz|t|ml|cl|l|ltrs?|lit(er|re)s?|gal(lons?)?|qt|pt|fl ?oz|cc|cm3|cm³|m3|m³|rolls?|reels?|spools?|sheets?|sets?|pairs?|packs?|bags?|box(es)?|bottles?|tubes?|cans?|lengths?|strips?|bars?|rods?)\.?$/i
+const AMOUNTS = /^(mm|cm|dm|m|metres?|meters?|metros?|mtrs?|in|inch(es)?|ft|feet|foot|yd|yards?|m2|m²|sq ?(m|ft|in)|ft2|ft²|mg|g|grs?|grams?|gramos?|kg|kgs|kilos?|lbs?|oz|t|ml|cl|l|ltrs?|lit(er|re)s?|gal(lons?)?|qt|pt|fl ?oz|cc|cm3|cm³|m3|m³|rolls?|reels?|spools?|sheets?|sets?|kits?|pairs?|packs?|bags?|box(es)?|bottles?|tubes?|cans?|lengths?|strips?|bars?|rods?)\.?$/i
 /** A length, an area, a weight or a volume, and not what a thing comes in: 144 mm of tape is no number of packs, whatever its name says. */
-export const isMeasure = (unit: string): boolean => AMOUNTS.test(unit.trim()) && !/^(rolls?|reels?|spools?|sheets?|sets?|pairs?|packs?|bags?|box(es)?|bottles?|tubes?|cans?|lengths?|strips?|bars?|rods?)\.?$/i.test(unit.trim())
+export const isMeasure = (unit: string): boolean => AMOUNTS.test(unit.trim()) && !/^(rolls?|reels?|spools?|sheets?|sets?|kits?|pairs?|packs?|bags?|box(es)?|bottles?|tubes?|cans?|lengths?|strips?|bars?|rods?)\.?$/i.test(unit.trim())
 
 const LENGTH = '(mm|cm|dm|m|met(?:re|er)s?|in|inch(?:es)?|ft|feet|foot|yd|yards?)'
 /** A length that says it is one: "325.4mm L", "2 m long", "L=40 mm". */
@@ -255,13 +255,24 @@ const LONG = new RegExp(`^(-?[\\d.,]+) ?${LENGTH}\\.? (?:l|lg|long|length|in len
 
 /**
  * An amount with something round it that is no part of it: a star for a note below ("1*"), a word for about ("~85", "ca. 3"),
- * or parts added up in the cell ("1+1"). What was taken away is said on the reading (readPartsList), never in silence.
+ * parts added up in the cell ("1+1"), or a note on the lines under it. What was taken away is said on the reading
+ * (readPartsList), never in silence.
  */
 export function plainly(cell: string | undefined): { text: string; changed: boolean } {
   const s = (cell ?? '').trim()
-  const bare = s.replace(/^(~|≈|±|ca\.?|circa|approx\.?|about) ?(?=[\d.])/i, '').replace(/(?<=\w) ?[*†‡]+$/, '')
+  const bare = overNote(s).replace(/^(~|≈|±|ca\.?|circa|approx\.?|about) ?(?=[\d.])/i, '').replace(/(?<=\w) ?[*†‡]+$/, '')
   const text = /^\d+( ?\+ ?\d+)+$/.test(bare) ? String(bare.split('+').reduce((a, x) => a + Number(x), 0)) : cutTo(bare) ?? bare
   return { text, changed: text !== s }
+}
+/**
+ * The number on a cell's first line, where the lines under it are a note ("6*", then "or 4 x 5mm + 2 x 3mm"). A unit under it
+ * goes with it. The cell is left as it is, and so not read, where another line is a number too or begins with a unit.
+ */
+function overNote(s: string): string {
+  const [first, ...rest] = s.split(/\s*\n\s*/)
+  if (!rest.length || !/^\d+([.,]\d+)? ?[*†‡]*$/.test(first)) return s
+  if (saysUnit(rest.join(' '))) return `${first} ${rest.join(' ')}`
+  return rest.some((x) => /^(or|to|and|[-/+&])? ?\d+([.,]\d+)? ?[*†‡]*$/i.test(x) || saysUnit(x.split(' ')[0])) ? s : first
 }
 /**
  * Pieces of one length ("2*800mm", "800mm*4=3200"), or lengths added up with their sum ("16+16+22=54cm"), as the length in
