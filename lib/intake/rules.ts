@@ -8,7 +8,7 @@
 import { activityLogOf, activityRoles } from './activity'
 import { ledgerRoles } from './ledger'
 import type { ColumnProfile, Table } from './table'
-import { fillPartsList, hasLevels, marksShare, notItsName, numbersItsLines, ordinaryPartsList, outlineColumn, PAID_ONCE } from './parts-list'
+import { fillPartsList, hasLevels, marksShare, NO_MONEY, notItsName, numbersItsLines, ordinaryPartsList, outlineColumn, PAID_ONCE } from './parts-list'
 
 export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time' | 'production_log'
@@ -444,7 +444,7 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   const minCol = find((h, p) => /\bmin(ute)?s?\b|cycle time|run time/.test(h) && !/setup|set-up|clean/.test(h) && share(p, p.numeric) === 1)
   if (minCol) take(minCol, 'minutes', 'header names minutes, and every value is a number')
   const unitCol = find((h, p) => /^(unit|units|uom|u\/m|unit of measure)$/.test(h) && text(p))
-  const ext = find((h, p) => /extended|ext\b|line total|total/.test(h) && !/qty|quantity/.test(h) && share(p, p.numeric) > 0.9)
+  const ext = find((h, p) => /extended|ext\b|line total|total/.test(h) && !/qty|quantity/.test(h) && !NO_MONEY.test(h) && share(p, p.numeric) > 0.9)
   if (ext) take(ext, 'extended_price', 'header says extended or total and its values are amounts')
   // A multiplier only beside a quantity: a sheet whose one number column is "Qty per unit" gives each part's quantity
   // (R6.14 item 5: renamed from "Quantity per piece", it was read as a multiplier with no quantity, so no kind at all).

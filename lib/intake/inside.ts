@@ -50,9 +50,12 @@ export function inside(t: Table, nest: Nesting, say: Says) {
    */
   const odd = new Map<number, { part: boolean; why: string }>(), rows = [...nest.heads].filter((h) => !say.out(rowOf.get(h)!)), called = rows.filter((h) => AN_ASSEMBLY.test(nameOf(h)))
   // Not where the system lists only what a thing is made of, nor where the list says the line is made. Nor one that is another
-  // line with something done to it: "Laser etched cover" with "Cover" inside it.
-  const words = (s: string) => new Set(s.toLowerCase().match(/\p{L}{3,}/gu) ?? [])
-  const takesIn = (h: number) => (straight.get(h) ?? []).some((r) => { const its = words(nameOf(r.row)), all = words(nameOf(h)); return its.size > 0 && all.size > its.size && [...its].every((w) => all.has(w)) })
+  // line with something done to it: "Laser etched cover" with "Cover" inside it, or with that part's number in its name.
+  const words = (s: string) => new Set((s.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((w) => !/^rev\p{L}?$/u.test(w)))
+  const takesIn = (h: number) => (straight.get(h) ?? []).some((r) => {
+    const its = words(nameOf(r.row)), all = words(nameOf(h)), code = (say.code(r) ?? '').toLowerCase()
+    return (code.length >= 5 && /\d/.test(code) && nameOf(h).toLowerCase().includes(code)) || (its.size > 0 && all.size > its.size && [...its].every((w) => all.has(w)))
+  })
   const mostSay = !say.known && called.length >= 3 && called.length > (2 / 3) * rows.length
   for (const h of rows) {
     const n = say.amount(rowOf.get(h)!), under = (straight.get(h) ?? []).filter((r) => (say.amount(r) ?? 0) > 0)

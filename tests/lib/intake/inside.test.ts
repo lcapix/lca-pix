@@ -234,4 +234,12 @@ describe('parts inside other parts, by outline numbers', () => {
     const odd = async (rs: string[]) => (await read(table(M, ...rs))).asked.filter((q) => q.code.startsWith('odd_rows')).length
     expect([await odd(rows), await odd(rows.map((x) => x.replace(/,(Make|Buy)$/, ',')))]).toEqual([0, 1])
   })
+  it('a plate, then the same plate engraved, is one plate', async () => {
+    const M = 'Item,Qty,Part Number,Description,Mass Total (kg),Notes'
+    const rows = ['1,1,A-1,Fan assembly,0.1,', '1.1,1,A-2,Fan,0.1,', '1.2,1,A-3,Guard,0.1,', '2,1,B-1,Leg assembly,0.1,', '2.1,1,B-2,Foot,0.1,', '2.2,1,B-3,Tube,0.1,', '3,1,C-1,Lid assembly,0.1,', '3.1,1,C-2,Pin,0.1,"stock on hand to cover this build, do not order"', '3.2,1,C-3,Knob,0.1,', '4,1,PP-F80,Laser etched bed plate v5 PP-M145,0.1,', '4.1,1,PP-M145,300mm plate revC,0.1,', '5-,1,CB-1,Cord US,0.1,', '5-,1,CB-2,Cord UK,0.1,']
+    const r = await read(table(M, ...rows), 'for one of it')
+    expect(counts(r)).toEqual({ Fan: 1, Guard: 1, Foot: 1, Tube: 1, Pin: 1, Knob: 1, '300mm plate revC': 1, 'Cord US': 1, 'Cord UK': 1 })
+    // Nothing to ask: what is in stock is still in the product, and a mass is no price that has to tie.
+    expect([r.asked.filter((q) => q.code.startsWith('odd_rows')), Object.keys(flags(r))]).toEqual([[], ['made_of']])
+  })
 })

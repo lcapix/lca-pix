@@ -285,6 +285,8 @@ const PRICE = /price|cost|\beach\b|\bpp\b|\brate\b/
 const FOR_ONE = /price|unit|each|\bea\b|\bper\b|\bpp\b|\/|\brate\b/
 /** A cost paid once for a batch or a tool, or for something beside the part: never the price of one. */
 export const PAID_ONCE = /\bfixed\b|\bset-?up\b|\btool(ing|s)?\b|\bnre\b|\bone[- ]?time\b|\bmou?lds?\b|\bdie costs?\b|\bship(ping|ment)?\b|\bfreight\b|\bpostage\b|\blabou?r\b/
+/** A total of something other than money: "Mass Total (kg)", "Total hours". */
+export const NO_MONEY = /\b(mass|weight|wt|kgs?|lbs?|grams?|hours?|hrs?|minutes?|co2e?|carbon)\b|\(g\)/
 const LINE_TOTAL = /total|extended|\bext\b|\bline\b|\bsum\b|[*x×] ?(number|qty|quantity|amount|no|n)\b/
 /** A price times how many, by its heading: "Price/Unit * number". */
 const TIMES = /[*×] ?(number|qty|quantity|amount|no|n)\b|\bx (qty|quantity)\b/
@@ -346,7 +348,7 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   const every = (h: string | undefined) => !!h && t.rows.filter((r) => told(r.cells[h])).length >= 0.9 * t.rows.length
   if (q && qp && every(marks()) && qp.filled < 0.9 * t.rows.length && (TO_ORDER.test(low(q)) || qp.filled < 0.5 * t.rows.length)) delete out[q]
   if (!has('unit')) take(free().find((p) => p.numeric === 0 && /^(units?|uom|unidade|unidad|einheit|unite|unita|eenheid|enhet)( of measure| type)?$|^(measure|单位)$/.test(low(p.header)) && t.rows.filter((r) => saysUnit(r.cells[p.header] ?? '')).length >= p.filled / 3), 'unit', 'header names the unit each quantity is in')
-  if (!has('extended_price')) take(free().find((p) => numbers(p) && LINE_TOTAL.test(low(p.header)) && /price|cost|total|amount/.test(low(p.header)) && !QUANTITY.test(low(p.header)) && !otherMoney(p.header)), 'extended_price', 'header says total and its values are amounts')
+  if (!has('extended_price')) take(free().find((p) => numbers(p) && LINE_TOTAL.test(low(p.header)) && /price|cost|total|amount/.test(low(p.header)) && !QUANTITY.test(low(p.header)) && !NO_MONEY.test(low(p.header)) && !otherMoney(p.header)), 'extended_price', 'header says total and its values are amounts')
   if (!has('unit_price')) {
     const fits = free().filter((p) => numbers(p) && PRICE.test(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && !PAID_ONCE.test(low(p.header)) && !otherMoney(p.header))
     take(fits.find((p) => FOR_ONE.test(low(p.header))) ?? fits[0], 'unit_price', 'header names a price or cost and its values are numbers')
@@ -424,8 +426,8 @@ export function placesIn(cell: string | undefined): number | null {
   }
   return n || null
 }
-/** An outline number: "2", "2.1", "2.1.3.", and one of several in one place ("2.1-1", "2.1-2"). */
-const OUTLINE = /^\d+(\.\d+)*(-\d+)?\.?$/
+/** An outline number: "2", "2.1", "2.1.3.", and one of several in one place ("2.1-1", "2.1-2", or "2.1-" on each). */
+const OUTLINE = /^\d+(\.\d+)*(-\d*)?\.?$/
 /** The number a line stands at. "1.01.00" is the heading of 1.01.01 and 1.01.02, so it stands at 1.01. */
 const inOutline = (cell: string | undefined): string => { const n = (cell ?? '').trim().replace(/\.$/, ''); return OUTLINE.test(n) ? n.replace(/(\.0+)+$/, '') : '' }
 /** Whether numbers go on down the list as an outline's do. Amounts under "Number" (1.5, 0.25, 3) go up and down. */
@@ -477,6 +479,8 @@ export const IN_ITS_PLACE = /^OR[ :,]+\S|^\W*alternatives?( (to|for|part|option)
 export const OR_SIMILAR = /\bor (an? |any )?(alternatives?|equivalents?|similar)\b|\balternatives? (include|are|is|could|can|may|would|such|:)|\bthe \S+ alternative\b/i
 /** A remark that says to leave the line out: "do not order for now", "omit for the small frame". */
 export const LEAVE_OUT = /\bdo(n[o']?t| not) (order|buy|purchase|use|need)\b|\bomit\b(?! (for|if|when|with|on)\b)|\bleave (it |this )?out\b|\bnot (needed|required|necessary|used)\b|\bno (longer|más) (used|needed)\b/i
+/** A remark that there is enough of it on the shelf ("stock on hand to cover this build, do not order"): not bought, but in the product. */
+export const ON_HAND = /\b(on|in) hand\b|\bin stock\b|\bstock (is )?available\b|\b(use|from) (existing |current |our )?stock\b|\balready (have|in house|bought|purchased|ordered)\b/i
 /** Two parts named in one place ("160k+560k in parallel"). */
 export const TWO_IN_ONE = /\bin (parallel|series)\b/i
 /** The number of the design's own document, on a list of its parts. */

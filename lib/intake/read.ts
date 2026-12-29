@@ -8,7 +8,7 @@ import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Row, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { A_CHOICE, A_DOCUMENT, amountIn, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isBomStructure, isOfThePart, LEAVE_OUT, levels, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, ON_THE_BOARD, OPTIONAL, OR_SIMILAR, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { A_CHOICE, A_DOCUMENT, amountIn, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isBomStructure, isOfThePart, LEAVE_OUT, levels, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, ON_HAND, ON_THE_BOARD, OPTIONAL, OR_SIMILAR, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
 import { inside, type Assembly, type Made } from './inside'
 import { groupOut, isCharge, isTool, isWork, NOT_A_PART, oddQuestion, type OddRow } from './odd'
 import type { LedgerCheck } from './ledger'
@@ -370,7 +370,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       if (cell && qty !== null && plainly(cell).changed) readAs.push(`${at} ("${cell}" as ${qty})`)
       const charge = [...naming, ...codes].find((h) => isCharge(told(r.cells[h])))
       const sort = [r.section, ...sorts.map((h) => r.cells[h])].find((x) => groupOut(x)), remark = [...naming, ...remarks].flatMap((h) => (r.cells[h] ?? '').split(/[.\n](?=\s|$)/)).map((x) => x.trim())
-      const leave = remark.find((x) => LEAVE_OUT.test(x)), some = remark.find((x) => SOME_BUILDS.test(x))
+      const leave = remark.find((x) => LEAVE_OUT.test(x) && !ON_HAND.test(x)), some = remark.find((x) => SOME_BUILDS.test(x))
       if (isPart) { /* settled by the person: neither flagged nor asked about in another way */ }
       else if (qty === 0) { /* none of it goes in, and that is said on the reading */ }
       else if (charge) ask(r, false, 'a charge by its name, and not a part')
