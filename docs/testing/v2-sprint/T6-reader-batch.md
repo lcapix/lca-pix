@@ -374,5 +374,50 @@ Libre Solar and Inkplate, and each new list so far has had a new way of writing 
 
 **Found and left.**
 - Older KiCad lists put the drawing's symbol under "Part" ("C" for every capacitor, "R" for every resistor), and the app takes it for the part number. The amounts are right, but
-  parts with one number are made one part: Libre Solar's BMS 5S has 51 lines and 28 numbers, with six different capacitors as one, and nothing says so.
+  parts with one number are made one part: Libre Solar's BMS 5S has 51 lines and 28 numbers, with six different capacitors as one, and nothing says so. **Put right below.**
 - rusEFI's list, with two columns of one name, is not known as a parts list.
+
+### Different parts made one (2026-12-29)
+
+Two lines with one part number are one part, with one weight and one price. That is right for a repeat, and wrong where the "number" is not one. Over the 299 parts
+lists on hand, most shared numbers are true repeats. Four things were not:
+
+1. **"Part" says the kind or the value** ("C", "R", "0.1uF") and the number stands in a column beside it. A column that says number is now taken first. With none, such a "Part"
+   is no number, and each line is its own part. Before, "C" would also have been saved as the company's own number for the part.
+2. **A standard, a value or a word** in the number's place ("GB/T 70.1-2000" on 13 different screws, "NEED" on three parts). If the names differ, each line is its own part.
+3. **One stock number cut to several lengths** (RatRig's HW306BRC at 420, 440, 450, 505 and 510 mm). Each length is a part, "..., 420 mm", and all keep the stock number.
+4. **The warning missed some.** One real number on 4R7 and on 1k was joined in silence when the descriptions matched. It still stays one part, and now it is warned about.
+
+No table or column was added: several parts may already share one number, and a list that matches more than one of them is left to a person.
+
+| List | Parts by hand | Before | After |
+|---|---|---|---|
+| Libre Solar BMS 5S, 51 lines | 51 | 28 | 51 |
+| Libre Solar switch board, 16 lines | 16 | 9 | 16 |
+| A Chinese machine list, 102 lines | 102 | 90 | 102 |
+| OpenCellular SDR board, 260 lines | 193 numbers | 160 | 193 |
+| RatRig V-Core 3, 127 lines | 84 and 4 more lengths | 84 | 88 |
+| LulzBot TAZ electronics chassis | 95 and 2 more "Need" | 95 | 97 |
+
+Lines, pieces and money are the same on every list. Of 468 parts-list tabs, 10 changed: the six lists above (two of them on hand
+twice), one new warning that is fair (Libre Solar 8S50, 4R7 and 1k), and one where only the order of the columns in the record changed. In the wider set of 360 files of every
+kind, 520 tabs, 7 changed, all of them among those. The first try also took the name away from LulzBot's "Comment" and PX4's "Value"; the comparison caught it before any test did.
+
+**Nine lists not seen before**, counted from the raw files first:
+
+| List | By hand | Old code | First run |
+|---|---|---|---|
+| diyBMS shunt add-on; module 4.4; module 4.5; 16S add-on | 7; 24; 22; 9 | 5; 13; 13; 8 | right, with the one shared number on 4.5 warned about |
+| openDog V3 ("Part" is the name, and repeats) | 41 | right | right |
+| FossaSat-1 beacon (one number on 10K, 100K and 4.7K) | 16, warned | right | right |
+| PSLab board (one number on 10k and 12k) | 58, warned | right | right |
+| Open-Smartwatch Light | 51 | right | right |
+| OreSat frames, 1U and 3U | 10; 13 | 10; 13 | 11; 14: "StarTrackerWedge" is on two different wedges. I had counted it as a number; the app is right |
+
+**Not proven.** diyBMS is the only new maker with a kind under "Part". The standards rule and the cut lengths each rest on one maker's list, with no fresh one found. All are
+electronics or hobby machines, none a customer's own file.
+
+**Found and left.**
+- A real number on parts that differ is still one part with a warning: OreSat's "1U_Frame" is on three different frames. The person has to split them.
+- A standard shared by several parts is not kept on them as a number, only in the note.
+- "SKU, Product name, Qty" is read as products that each hold one part, so a length column beside them is not used. RatRig's own heading, "Item name", reads as it should.
