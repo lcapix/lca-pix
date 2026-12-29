@@ -300,7 +300,7 @@ The two wrong suggestions above, put right in 346ba9aa. No table or column was a
 
 | Data | What was checked | Before | After |
 |---|---|---|---|
-| Libre Solar C1, board | parts and pieces, by hand 66 and 200 (3 more rows are marks on the board) | 47 and 161 | 66 and 200 |
+| Libre Solar C1, board | rows and pieces kept, by hand 66 and 200 (corrected below: 4 of these are not parts) | 47 and 161 | 66 and 200 |
 | NASA JPL, control board | by hand 38 and 112 | 35 and 107 | 38 and 112 |
 | COSI Measure, mechanical | by hand 265 pieces, 1,345.97 | 356 and 8,353.73 | 265 and 1,345.97 |
 | 353 files, 513 tabs, these three among them | read as before | | the same, but for these three |
@@ -315,10 +315,64 @@ The two wrong suggestions above, put right in 346ba9aa. No table or column was a
 | ThunderScope, oscilloscope | 78, 745 | 78, 745 |
 | PX4, debug adapter | 18, 22 | 18, 22 |
 | Nitrokey Pro | 17, 27 | 17, 27 |
-| OLIMEX ESP32-PoE rev M | 81, 142, of which 68 parts: 2 are marks, 6 are "NA", 5 are printed logos | 73: the 5 logos are counted, and nothing says so |
+| OLIMEX ESP32-PoE rev M | 81, 142 (what is no part was miscounted here, and is counted again below) | 73, 129: printed logos are counted, and nothing says so |
 | Lime Microsystems, LimeSDR Mini 1v3 | 84, 425. The list says 67 of these are not fitted | **83, 424**. "NF(C12 C19)" is not known, so all 67 are counted, and nothing says so |
 
 **What this shows and does not.** The second source holds on two lists not seen before, from the same company; none of 53 lists from
 15 other GitHub accounts, searched for the word, has one. The five other makers' amounts were right before the change too, so they show no harm and not the fix: no fresh list has COSI's shape.
 
-**Found and left.** "NF" for not fitted, printed logos counted as parts, and "(not needed)" about a rating.
+**Found, and put right below.** "NF" for not fitted, printed logos counted as parts, and "(not needed)" about a rating.
+
+### Not fitted, printed on the board, and "(not needed)" about a rating (2026-12-29)
+
+Commits c99d1a8b, 7610268b, 931a1b7a and 600c2138. No table or column was added.
+
+- **Not fitted.** "NF(C12 C19)", "DNP: R1-R3", "R4 not fitted", or marks under "DNP" take those places off the line's amount, and the line out when
+  none is left. Only the line's own marks count, and the reading names each row and its sum ("18 less 7, so 11"). "NA", "NA/R0402", "10k(NA)" and
+  "0R - DNP" are asked about, as "NA(...)" was.
+- **On the board itself.** Logos, signs, test pads, holes and solder links with no number to buy them by are asked about and proposed as no parts. A thing
+  with a logo on it (a sticker, a plate, a bare board) stays a part.
+- **"100V (not needed)"** is about the rating, and the part goes in.
+
+**Two hand counts above were wrong.** Libre Solar's C1 has 62 parts and 167 pieces, not 66 and 200: 2 rows are bare test pads and 2 are logos. OLIMEX's
+ESP32-PoE has 62 parts and 114 pieces, not 68: it has 6 logos, not 5, and I had not listed a row of holes, 2 solder links and 2 more parts not fitted.
+
+| Data | By hand | Before | After |
+|---|---|---|---|
+| LimeSDR Mini 1v3 | 68 lines, 357 pieces | 83, 424 | 68, 357 |
+| OLIMEX ESP32-PoE rev M | 62, 114 | 73, 129 | 62, 114 |
+| Libre Solar C1, board | 62, 167 | 66, 200 | 62, 167 |
+| Libre Solar MPPT 1210 HUS | 50, 117 | 49, 107 | 50, 117 |
+| 360 files, 520 tabs, these among them | read as before | | the same, but for these four |
+
+**Nineteen fresh lists, in three rounds.** Counted from the raw files before each run. What a round got wrong was put right before the next, so "first run" is
+the only blind figure.
+
+| List | By hand | Before this work | First run | Now |
+|---|---|---|---|---|
+| LimeSDR USB 1v4s (its own tally: 60 not fitted) | 115, 797 | 123, 857 | right | right |
+| LimeNET Micro 2v1 (its own tally: 115) | 157, 675 | 180, 790 | right | right |
+| LimeSDR Mini 1v1 (its own tally: 54) | 63, 315 | 74, 369 | right | right |
+| OLIMEX ESP32-C3 DevKit rev D | 24, 40 | 31, 52 | right | right |
+| OLIMEX RP2040 PICO PC rev D | 33, 54 | 35, 57 | right | right |
+| antmicro Zynq video board; PX4 FMU3; Libre Solar 8S50; Voron V0 micro display | 224, 224; 53, 151; 54, 159; 13, 16 | right | right | right |
+| OLIMEX A20 Lime2 rev N | 90, 391 | 94, 403 | 94, 403 | right |
+| OLIMEX A13 Micro rev C1 | 62, 226 | 67, 236 | 62, 226, by two mistakes that cancel | right |
+| OLIMEX ESP32-EVB rev K2 | 62, 136 | 77, 158 | 65, 139 | right |
+| OLIMEX ESP32-GATEWAY rev I | 42, 83 | 55, 102 | 43, 84 | right |
+| Inkplate 6 | 50, 107 | 51, 108 | 51, 108 | right |
+| Libre Solar BMS 5S; its switch board | 51, 142; 16, 35 | 53, 144; 18, 37 | 53, 144; 18, 37 | right |
+| Voron V0 display | 15, 26 | 14, 25 | 14, 25 | the same: a header "not necessary for normal operation" is asked about |
+| Taco Raven stepper board | 53, 349 | 55, 351 | 55, 351 | the same: two rows I take for logos, which nothing on the list says |
+| rusEFI injector driver | 38 lines | not read | not read | the same: it is not known as a parts list |
+
+Right on first sight: 9 of 19. Now: 16 of 19. No fresh list was run after 600c2138.
+
+**What this shows and does not.** "NF(...)" holds on three lists not seen before, against the maker's own tallies, but only Lime writes it. The other marks came from OLIMEX,
+Libre Solar and Inkplate, and each new list so far has had a new way of writing one: expect more. The first try at the logo rule dropped a bare board described as
+"white silkscreen" (BeaglePlay); the 360-file comparison caught it.
+
+**Found and left.**
+- Older KiCad lists put the drawing's symbol under "Part" ("C" for every capacitor, "R" for every resistor), and the app takes it for the part number. The amounts are right, but
+  parts with one number are made one part: Libre Solar's BMS 5S has 51 lines and 28 numbers, with six different capacitors as one, and nothing says so.
+- rusEFI's list, with two columns of one name, is not known as a parts list.
