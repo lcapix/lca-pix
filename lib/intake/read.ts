@@ -8,7 +8,7 @@ import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Row, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { A_CHOICE, A_DOCUMENT, amountIn, blocks, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isBomStructure, isMeasure, isOfThePart, levels, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, onTheBoard, OPTIONAL, OR_SIMILAR, otherSource, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysLeaveOut, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { A_CHOICE, A_DOCUMENT, amountIn, blocks, codeOf, cutLength, HOURS, IN_ITS_PLACE, isLeftOff, isBomStructure, isMeasure, isOfThePart, levels, levelsSaid, marksShare, nameLeads, namesASort, noneHere, notFitted, notItsName, numbersItsLines, onlyAKind, onTheBoard, OPTIONAL, OR_SIMILAR, otherSource, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysLeaveOut, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
 import { inside, type Assembly, type Made } from './inside'
 import { groupOut, isCharge, isTool, isWork, NOT_A_PART, oddQuestion, type OddRow } from './odd'
 import type { LedgerCheck } from './ledger'
@@ -467,6 +467,27 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       }
     }
   }
+  // One number on lines of different names. A number that only says which sort of thing it is (a standard, a value, "NEED") does not
+  // make them one part; and stock cut to two lengths is two parts of one number.
+  const plainName = (x: unknown) => told(x).toLowerCase().replace(/ohms?\b|[^\p{L}\p{N}.]|(?<=\d[kmg]?)[rω]$/gu, '')
+  /** The numbers of the lines that say this: words said of several numbers ("Resistor") do not tell that two lines are one part. */
+  const saidOf = new Map<string, Set<string>>()
+  if (!order) for (const l of out.lines) for (const f of ['name', 'description']) { const k = `${f}|${plainName(l.fields[f])}`; saidOf.set(k, (saidOf.get(k) ?? new Set()).add(codeOf(l.fields.part_number).toLowerCase())) }
+  /** Two lines are one part by their words when a name or description that only their number has is on both, or begins the other's
+   *  ("Grid plate", "Grid plate - Maker"), or when neither the names nor the descriptions differ. */
+  const alike = (a: Line, b: Line) => {
+    const same = ['name', 'description'].map((f) => { const x = plainName(a.fields[f]), y = plainName(b.fields[f]); return !x || !y ? null : { yes: x.startsWith(y) || y.startsWith(x), own: [x, y].every((v) => saidOf.get(`${f}|${v}`)!.size === 1) } })
+    return same.some((x) => x?.yes && x.own) || !same.some((x) => x && !x.yes)
+  }
+  const oneNumber = () => { const by = new Map<string, Line[]>(); if (!order) for (const l of out.lines) { const k = codeOf(l.fields.part_number).toLowerCase(); if (k) by.set(`${k}|${l.fields.cut_length ?? ''}`, [...(by.get(`${k}|${l.fields.cut_length ?? ''}`) ?? []), l]) } return [...by.values()].filter((ls) => ls.length > 1) }
+  const rowsOf = (ls: Line[]) => `rows ${ls.map((l) => l.ref.match(/row (\d+)$/)?.[1]).join(', ')} (${codeOf(ls[0].fields.part_number)})`
+  const cut = order ? null : cutLength(t), cutTo = (l: Line) => { const v = cut ? told(t.rows.find((r) => `${file} row ${r.row}` === l.ref)?.cells[cut.h]) : ''; return v && cut!.unit && /^[\d.,]+$/.test(v) ? `${v} ${cut!.unit}` : v }
+  const shares: string[] = [], cuts: string[] = []
+  for (const ls of oneNumber()) {
+    if (namesASort(codeOf(ls[0].fields.part_number)) && ls.some((l) => !alike(ls[0], l))) { shares.push(rowsOf(ls)); ls.forEach((l) => delete l.fields.part_number); continue }
+    const at = cut ? ls.map(cutTo) : []
+    if (new Set(at.filter(Boolean)).size > 1) { cuts.push(rowsOf(ls)); ls.forEach((l, i) => { if (at[i]) l.fields.cut_length = at[i] }) }
+  }
   // Two lines with no part number and one name between them ("2u2" twice, in two sizes) are two parts: their marks, where
   // the list has them, tell the person which is which.
   const marks = order ? undefined : column(roles, 'reference_designators')
@@ -506,13 +527,11 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const tot = ownTotals[ownTotals.length - 1], before = ownTotals[ownTotals.length - 2]?.sum ?? 0, shown = (x: number) => (Math.round(x * 1e6) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 6 })
   if (tot && tot.n > 1 && tot.sum === sum && [sum, sum - before].every((x) => Math.abs(tot.n - x) > 1e-6)) out.flags.push({ code: 'total_off', text: `the list's own total on row ${tot.row} says ${shown(tot.n)}, and the lines above it come to ${shown(sum)}: the lines are used, check them` })
   // One number on lines of different names: the list says they are one part, so they are read as one, and the person is told.
-  const byCode = new Map<string, Line[]>()
-  if (!order) for (const l of out.lines) { const k = codeOf(l.fields.part_number).toLowerCase(); if (k) byCode.set(k, [...(byCode.get(k) ?? []), l]) }
-  const plainNames = (l: Line) => [l.fields.name, l.fields.description, l.fields.details].map((x) => told(x).toLowerCase().replace(/ohms?\b|[^\p{L}\p{N}.]|(?<=\d[kmg]?)[rω]$/gu, '')).filter(Boolean)
-  /** Two lines are one part by their words when a name of one is a name of the other, or begins it ("Grid plate", "Grid plate - Maker"). */
-  const alike = (a: Line, b: Line) => !plainNames(a).length || !plainNames(b).length || plainNames(a).some((x) => plainNames(b).some((y) => x.startsWith(y) || y.startsWith(x)))
-  say('one_number', 'one part number on parts of different names, so read as one part with one weight and one price: check it', [...byCode].filter(([, ls]) => ls.some((l) => !alike(ls[0], l)))
-    .map(([, ls]) => `rows ${ls.map((l) => l.ref.match(/row (\d+)$/)?.[1]).join(', ')} (${codeOf(ls[0].fields.part_number)})`))
+  say('one_number', 'one part number on parts of different names, so read as one part with one weight and one price: check it', oneNumber().filter((ls) => ls.some((l) => !alike(ls[0], l))).map(rowsOf))
+  const kinds = order ? undefined : t.headers.find((h) => roles[h]?.value !== 'part_number' && onlyAKind(t, h))
+  if (kinds) (out.notes ??= []).push(`"${kinds}" says what kind of part a line is, or its value, and not which one, so it is not used as the part number`)
+  if (shares.length) (out.notes ??= []).push(`a standard, a value or a word in place of a part number, which different parts share, so each line stays a part of its own: ${shares.join(', ')}`)
+  if (cuts.length) (out.notes ??= []).push(`one number cut to different lengths by "${cut!.h}", so each length is a part of its own: ${cuts.join(', ')}`)
   say('on_the_board', 'a shape on the board itself by its name, with no part number, and counted as a part: check it', shapes)
   // Where the amount is the number of places on most lines, a line where it is not is a slip in one or the other.
   const apart = places.filter((x) => !x.ties)

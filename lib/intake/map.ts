@@ -82,7 +82,9 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     return ids.get(k)!
   }
   const twins = new Set(sameName(r.read.lines))
-  for (const l of r.read.lines) idOf(codeOf(l.fields.part_number))
+  /** What tells a line's part from the others: its number, and the length it is cut to where one number is cut to several. */
+  const keyOf = (l: (typeof r.read.lines)[number]) => { const c = codeOf(l.fields.part_number); return c && l.fields.cut_length ? `${c}, ${l.fields.cut_length}` : c }
+  for (const l of r.read.lines) idOf(keyOf(l))
   /** A group's own id: two groups whose names come down to the same letters (or to none, as 部品 does) stay two. */
   const groupId = (g: string): string => {
     const base = assemblyId(g)
@@ -94,8 +96,8 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
   const inputOf = (l: (typeof r.read.lines)[number], perGroup: Decimal | null): Input => {
     // A row that says nothing of the part in one cell says it in another (partName); only a row with no word at all, which
     // Records asks about first, is called by its row.
-    const code = codeOf(l.fields.part_number), id = idOf(code) || l.ref.slice(-100)
-    const alone = partName(l.fields) || l.ref, called = twins.has(l) ? `${alone} (${fewMarks(l.fields.reference_designators) || l.ref.match(/row \d+$/)?.[0]})` : alone
+    const code = codeOf(l.fields.part_number), id = idOf(keyOf(l)) || l.ref.slice(-100), cut = l.fields.cut_length ? `, ${l.fields.cut_length}` : ''
+    const alone = partName(l.fields) || l.ref, called = twins.has(l) ? `${alone} (${fewMarks(l.fields.reference_designators) || l.ref.match(/row \d+$/)?.[0]})` : `${alone}${cut}`
     const size = l.fields.pack_size ? String(l.fields.pack_size) : null
     const byPack = !!size && answers.pack === 'packs'
     // T3: the line's own unit, when it is not pieces (0.8 m of cable): its price is then per one of that unit.
@@ -113,7 +115,7 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
       }
     }
     return {
-      id: `in-${l.ref.slice(-180)}`, itemId: id, label: twins.has(l) ? called : told(l.fields.name) || called, kind: 'component',
+      id: `in-${l.ref.slice(-180)}`, itemId: id, label: twins.has(l) || cut ? called : told(l.fields.name) || called, kind: 'component',
       quantity: perGroup?.toFixed() ?? null, unit: size ? (byPack ? 'pack' : 'piece') : unit, source: rec(l.ref),
     }
   }

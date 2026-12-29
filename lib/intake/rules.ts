@@ -8,7 +8,7 @@
 import { activityLogOf, activityRoles } from './activity'
 import { ledgerRoles } from './ledger'
 import type { ColumnProfile, Table } from './table'
-import { fillPartsList, hasLevels, marksShare, NO_MONEY, notItsName, numbersItsLines, ordinaryPartsList, outlineColumn, PAID_ONCE } from './parts-list'
+import { A_PLAIN_PART, fillPartsList, hasLevels, marksShare, NO_MONEY, notItsName, numbersItsLines, onlyAKind, ordinaryPartsList, outlineColumn, PAID_ONCE } from './parts-list'
 
 export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time' | 'production_log'
@@ -416,7 +416,12 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   // (its name, below), not a key. A one-product list keeps "Part" as its key, codes or names, as before.
   const byProduct = t.headers.some((h) => /^(product|product name|finished (good|product)|item made|made item|parent( item)?)$/.test(low(h)))
   // Never the column that only numbers the lines ("Item no." 1, 2, 3), which hid the real part number beside it.
-  const part = find((h, p) => !numbersItsLines(t, p.header) && ((/part|sku|item/.test(h) && /#|no\b|num|number|code|^sku$/.test(h)) || (h === 'part' && !byProduct) || (/^part/.test(h) && share(p, p.code) > 0.8)))
+  const numbered = (h: string) => /part|sku|item/.test(h) && /#|no\b|num|number|code|^sku$/.test(h)
+  const first = find((h, p) => !numbersItsLines(t, p.header) && (numbered(h) || (h === 'part' && !byProduct) || (/^part/.test(h) && share(p, p.code) > 0.8)))
+  // A plain "Part" may hold the kind or the value of each part ("C", "0.1uF"), several parts to each: beside it, a heading that
+  // says number is the number; with none, such a column is no number at all.
+  const plain = kind === 'bom' && !!first && A_PLAIN_PART.test(low(first))
+  const part = (plain ? find((h, p) => numbered(h) && !/dist|supplier|vendor|seller/.test(h) && !numbersItsLines(t, p.header) && p.filled >= 0.5 * t.rows.length) : undefined) ?? (plain && onlyAKind(t, first!) ? undefined : first)
   // On a list with levels every line is a "product" of the system that printed it: its reference is its part number, and its name its own.
   const nested = kind === 'bom' && hasLevels(t)
   const ref = nested && !part ? find((h, p) => /^(product|item|component|internal) (ref|reference|code)\.?$/.test(h) && p.filled >= 0.5 * t.rows.length) : undefined

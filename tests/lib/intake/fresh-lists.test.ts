@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { answer, intake, type IntakeContext } from '@/lib/intake'
+import { partsListModel } from '@/lib/intake/map'
 import { groupOut, isCharge, isTool, isWork } from '@/lib/intake/odd'
 import { amountIn, partName, told } from '@/lib/intake/parts-list'
 import { profile, toTable } from '@/lib/intake/table'
@@ -218,5 +219,48 @@ describe('a drawing program\'s list, and one with how each part is made', () => 
   })
   it('a list of materials is still called by them', async () => {
     expect(await named('Material,Description,Qty', 'Birch ply,"sides, 18 mm",2', 'Pine board,shelf,3', 'Felt,under the feet,4', 'Brass rod,handle,1')).toEqual(['Birch ply', 'Pine board', 'Felt', 'Brass rod'])
+  })
+})
+
+describe('different parts are never made one by what stands under "Part"', () => {
+  /** The parts of the product, each by its name and stock number, with the warnings and the notes. */
+  const parts = async (...rows: string[]) => {
+    const { r } = await read(table(...rows)), m = partsListModel(r, { pack: 'pieces' }, { id: 'p', name: 'P' })
+    return { r, parts: Object.values(m.items).filter((i) => i.category === 'part').map((i) => [i.name, i.code ?? null]), warned: (r.read.flags ?? []).filter((f) => f.code === 'one_number').map((f) => f.text).join(' '), notes: (r.read.notes ?? []).join(' ') }
+  }
+  const kinds = ['1,C,C1 C2,100nF,2,CC0402-1', '2,C,C3,1uF,1,CC0402-2', '3,C,C4,10uF,1,CC0402-3', '4,R,R1 R2,10k,2,RC0402-1', '5,R,R3,1k,1,RC0402-2', '6,LTC4412,U1,LTC4412,1,LTC4412ES6']
+
+  it('"Part" that says a kind of part gives way to the number beside it', async () => {
+    const { r, parts: p, warned, notes } = await parts('Row,Part,References,Value,Quantity,PartNumber', ...kinds)
+    expect(p.map(([, code]) => code)).toEqual(['CC0402-1', 'CC0402-2', 'CC0402-3', 'RC0402-1', 'RC0402-2', 'LTC4412ES6'])
+    expect([r.read.lines.length, warned]).toEqual([6, ''])
+    expect(notes).toContain('"Part" says what kind of part a line is')
+  })
+  it('and with no number on the list, each line is a part of its own', async () => {
+    const { parts: p } = await parts('Row,Part,References,Value,Quantity', ...kinds.map((k) => k.split(',').slice(0, 5).join(',')))
+    expect(p).toHaveLength(6)
+    expect(p.every(([, code]) => code === null)).toBe(true)
+  })
+  it('"Part" that holds the numbers is still read as them', async () => {
+    const { parts: p } = await parts('Part,Description,Qty', 'A-100,Bracket,2', 'A-101,Plate,1', 'A-102,Pin,4', 'A-100,Bracket,1')
+    expect(p.map(([, code]) => code)).toEqual(['A-100', 'A-101', 'A-102'])
+  })
+  it('a standard or a word shared by different parts is not their number', async () => {
+    const { parts: p, notes } = await parts('Part number,Description,Qty', 'GB/T 70.1-2000,Screw M3x8,12', 'GB/T 70.1-2000,Screw M4x20,4', 'NEED,Fan,1', 'NEED,Heater,1', 'X-9,Plate,1')
+    expect(p.map(([name]) => name)).toEqual(['Screw M3x8', 'Screw M4x20', 'Fan', 'Heater', 'Plate'])
+    expect(p.map(([, code]) => code)).toEqual([null, null, null, null, 'X-9'])
+    expect(notes).toMatch(/each line stays a part of its own: rows 2, 3 \(GB\/T 70\.1-2000\), rows 4, 5 \(NEED\)/)
+  })
+  it('a real number on different values stays one part, and says so', async () => {
+    const rows = (second: string) => ['Part number,Description,Value,Qty', 'RC0603-1,Resistor,4R7,1', `RC0603-1,Resistor,${second},14`, 'RC0603-9,Resistor,10k,2']
+    const odd = await parts(...rows('1k')), same = await parts(...rows('4R7'))
+    expect([odd.parts.length, same.parts.length]).toEqual([2, 2])
+    expect(odd.warned).toContain('rows 2, 3 (RC0603-1)')
+    expect(same.warned).toBe('')
+  })
+  it('one stock number cut to different lengths is a part for each length', async () => {
+    const { parts: p, r } = await parts('SKU,Description,Qty,Length (mm)', 'HW306,Extrusion 3030,4,420', 'HW306,Extrusion 3030,2,505', 'HW306,Extrusion 3030,1,420', 'HW900,Corner,8,')
+    expect(p).toEqual([['Extrusion 3030, 420 mm', 'HW306'], ['Extrusion 3030, 505 mm', 'HW306'], ['Corner', 'HW900']])
+    expect(r.read.lines).toHaveLength(4)
   })
 })

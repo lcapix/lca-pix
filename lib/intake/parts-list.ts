@@ -174,6 +174,34 @@ export const partName = (f: Record<string, unknown>): string => told(f.descripti
 export const partMarks = (f: Record<string, unknown>): string =>
   told(f.part_number) || told(f.reference_designators) || told(f.manufacturer_part_number) || told(f.supplier_part_number)
 
+/** A heading that says part and no more: neither its number nor its name. */
+export const A_PLAIN_PART = /^(parts?|components?|items?|articles?)$/
+/**
+ * Whether a column under a plain heading ("Part", "Component") says what kind of part each line is, or its value, and not which
+ * one: most of what it says twice is said of lines whose own values or numbers differ ("C" of 100n and of 10u).
+ */
+export function onlyAKind(t: Table, header: string): boolean {
+  if (!A_PLAIN_PART.test(low(header))) return false
+  const tells = t.headers.filter((h) => h !== header && (/^(val(ue)?s?|rating)$/.test(low(h)) || (/part|mfr|manufacturer|mpn|order/.test(low(h)) && /#|\bno\b|num|code|mpn/.test(low(h)))) && !numbersItsLines(t, h))
+  const by = new Map<string, typeof t.rows>()
+  for (const r of t.rows) { const k = told(r.cells[header]).toLowerCase(); if (k) by.set(k, [...(by.get(k) ?? []), r]) }
+  const twice = [...by.values()].filter((rs) => rs.length > 1)
+  const apart = twice.filter((rs) => tells.some((h) => new Set(rs.map((r) => told(r.cells[h]).toLowerCase()).filter(Boolean)).size > 1))
+  return apart.length > 0 && apart.length >= 0.5 * twice.length && apart.flat().length >= 0.15 * t.rows.length
+}
+/**
+ * A "number" that several different parts have by its nature: a standard ("GB/T 70.1-2000", "DIN 912"), a value ("0.1uF", "4R7"),
+ * one with no figure in it ("NEED", "R"), or plain words ("Pin header 1x5"). A bare number and a maker's code are none of these.
+ */
+export const namesASort = (code: string): boolean =>
+  !/\d/.test(code) || /\p{Ll}{3,}\s+\p{Ll}{3,}/u.test(code) ||
+  /^(gb(\/t)?|din|iso|ansi|asme|jis|uni|astm|gost|jb(\/t)?|qb(\/t)?)([\s/-]*(en|iso|din|[a-z]))*[\s-]*\d{1,6}(\.\d+)*([-:]\s?\d{2,4})?$/i.test(code) ||
+  /^\d[\d.,]*\s?([pnuµμmkMGR]?(F|H|Ω|ohms?|Hz|V|W|A)|[pnuµμmkKMR]\d*)$/.test(code)
+/** The column that gives the length each line is cut to, on a list whose number is the stock's ("Length (mm)"), and its unit. */
+export function cutLength(t: Table): { h: string; unit: string } | null {
+  const re = /^(?:cut |cutting )?(?:length|len|lange|laenge|longueur|largo|lengte)[\s([,]*(mm|cm|m|in|inch|inches|ft|feet)?[\])\s.]*$/, h = t.headers.find((x) => re.test(low(x)))
+  return h ? { h, unit: re.exec(low(h))![1] ?? '' } : null
+}
 /** The lines that share a name with another line and have no part number to tell them apart. */
 export function sameName<T extends { fields: Record<string, unknown> }>(lines: T[]): T[] {
   const by = new Map<string, T[]>()
@@ -397,7 +425,7 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
     // A maker's code has no spaces and has digits in it; one part can sit on two boards of a list, so some repeat.
     // A shorter one ("A-1") is a code too where a description beside it says in words what the part is.
     const beside = profiles.some((p) => out[p.header]?.value === 'description' && /\bdesc/.test(low(p.header)) && t.rows.filter((r) => /\p{L}{3}/u.test(told(r.cells[p.header]))).length >= 0.8 * t.rows.length)
-    const coded = (p: ColumnProfile) => p.distinct / p.filled >= 0.5 && t.rows.filter((r) => /^\S*\d\S*$/.test(r.cells[p.header]) && (r.cells[p.header].length >= 4 || (beside && /^\p{L}{1,2}[-_.]?\d+$/u.test(r.cells[p.header])))).length / p.filled >= 0.7
+    const coded = (p: ColumnProfile) => !onlyAKind(t, p.header) && p.distinct / p.filled >= 0.5 && t.rows.filter((r) => /^\S*\d\S*$/.test(r.cells[p.header]) && (r.cells[p.header].length >= 4 || (beside && /^\p{L}{1,2}[-_.]?\d+$/u.test(r.cells[p.header])))).length / p.filled >= 0.7
     take(free().find((p) => /^(mpn|p\/?n|parts?|part ?(no|num|number|code|id|#)\.?|sku|components?|items?|item (code|id)|(component|part|item) (no|num|number|code|id|ref|reference|#)\.?|materials?|material (no|number|code)|model( no| number)?|article( no| number)?|cat(alog(ue)?)? ?(no|num|number|#)\.?|stock (no|number|code)|order code|product code|code)$/.test(low(p.header)) && coded(p) && !numbersItsLines(t, p.header)), 'part_number', 'its values look like part numbers')
   }
   // The column of names is often the one with no heading: words on nearly every row that gives an amount, left of the
@@ -413,7 +441,7 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
     // Remarks in whole sentences under "Comment" ("Needs to be selected for the room") say something about a part, not which it is.
     const prose = (p: ColumnProfile) => t.rows.filter((r) => (r.cells[p.header] ?? '').split(/\s+/).filter((w) => /\p{L}{2}/u.test(w)).length >= 4 && told(r.cells[p.header])).length / p.filled >= 0.3
     const spoken = (p: ColumnProfile) => t.rows.filter((r) => /\p{L}{3}/u.test(r.cells[p.header])).length / p.filled >= 0.6
-    let named = (has('reference_designators') ? undefined : free().find((p) => REFERENCE.test(low(p.header)) && words(p) && spoken(p))) ?? NAMES.map((re, i) => free().find((p) => re.test(low(p.header)) && !notItsName(p.header) && words(p) && !(i === NAMES.length - 1 && /^comment$/.test(low(p.header)) && prose(p)))).find(Boolean) ??
+    let named = (has('reference_designators') ? undefined : free().find((p) => REFERENCE.test(low(p.header)) && words(p) && spoken(p))) ?? NAMES.map((re, i) => free().find((p) => re.test(low(p.header)) && !notItsName(p.header) && !onlyAKind(t, p.header) && words(p) && !(i === NAMES.length - 1 && /^comment$/.test(low(p.header)) && prose(p)))).find(Boolean) ??
       (NAMING.some(has) ? undefined : free().filter((p) => words(p) && p.numeric === 0).length === 1 ? free().find((p) => words(p) && p.numeric === 0) : undefined)
     // "Material" beside a description says what the part is made of ("Rail, left" of "6061"), and is its name only on a list of
     // materials: no number says which part it is, and the materials tell nearly every row from the others.
