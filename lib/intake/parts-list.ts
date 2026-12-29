@@ -439,6 +439,8 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
 const OFF = '(nicht (bestuckt|bestucken|bestückt|bestücken|montiert)|no montar|nao montar|não montar|ne pas (monter|souder)|niet plaatsen|dnp|dnf|dni|no ?pop|do not (populate|fit|place|install|mount|stuff)|not (to be )?(fitted|mounted|populated|placed|installed)|un(mounted|populated|fitted|placed))'
 export const isLeftOff = (s: string) => LEFT_OFF.test(s.trim())
 const LEFT_OFF = new RegExp(`^\\W*${OFF}\\W*$`, 'i'), BEGINS_OFF = new RegExp(`^\\W*(${OFF}\\b|(na|nc|nf|nm|np|ns)\\s?\\(|n[af]/(?=\\w))`, 'i')
+/** The same at the end of what a part is called ("0R - DNP", "10k (NF)"), after a space, a dash or a bracket. */
+const ENDS_OFF = new RegExp(`[\\s,;(\\[-]${OFF}\\W*$`, 'i'), ENDS_NF = /(\s-\s*|\()NF\W*$/
 /** "NF" and its like before marks, or around them: too short to be read alone, and plain beside a line's own marks. */
 const OFF_AT = `(?:${OFF}|n/?f|n/?[ams]|np|ni)`
 const OFF_THEN = new RegExp(`(?<![\\p{L}\\p{N}])${OFF_AT}(?![\\p{L}\\p{N}])[\\s:=(\\[-]*([^()\\[\\]\\n]+)`, 'giu'), THEN_OFF = new RegExp(`^([^()\\[\\]\\n]+?)[\\s:=(\\[-]+(?:is |are )?${OFF_AT}\\W*$`, 'iu')
@@ -467,7 +469,7 @@ function leftEmpty(t: Table, cells: Record<string, string>, marked: string): { s
  * What a row says about its part not being fitted: 'off' (a cell of its own, a tick under "DNP", or every place of it named), 'some'
  * (n of its places), 'maybe' (it only begins so, or it is not plain which places), or null.
  */
-export function notFitted(t: Table, cells: Record<string, string>, naming: string[], marked?: string): { how: 'off' | 'maybe'; said: string } | { how: 'some'; said: string; n: number; of: number } | null {
+export function notFitted(t: Table, cells: Record<string, string>, naming: string[], marked?: string, codes: string[] = []): { how: 'off' | 'maybe'; said: string } | { how: 'some'; said: string; n: number; of: number } | null {
   const alone = t.headers.map((h) => (cells[h] ?? '').trim()).find((v) => LEFT_OFF.test(v))
   if (alone) return { how: 'off', said: alone }
   const empty = marked ? leftEmpty(t, cells, marked) : null
@@ -476,9 +478,11 @@ export function notFitted(t: Table, cells: Record<string, string>, naming: strin
     const v = (cells[h] ?? '').trim()
     if (LEFT_OFF.test(low(h)) && v && !/^(no?|0|false|-|n\/a|fitted|fit|populate)$/i.test(v)) return { how: 'off', said: `${h}: ${v}` }
   }
-  const says = naming.map((h) => (cells[h] ?? '').trim()).find((v) => BEGINS_OFF.test(v))
+  const says = naming.map((h) => (cells[h] ?? '').trim()).find((v) => BEGINS_OFF.test(v) || ENDS_OFF.test(v) || ENDS_NF.test(v))
     // "NF" with a cell to itself, on a board's list and under a heading about putting it together (elsewhere it is a thread or a unit).
     ?? (marked ? t.headers.filter((h) => /assembl|\bfit|mount|popul|note|comment|remark|status|variant|config/i.test(h)).map((h) => (cells[h] ?? '').trim()).find((v) => /^N\/?F$/.test(v)) : undefined)
+    // "NA" for the value of a part with marks and no number anywhere: beside a number it only means that no value applies.
+    ?? (marked && marksShare(t, marked) >= 0.5 && !codes.some((h) => told(cells[h])) ? naming.map((h) => (cells[h] ?? '').trim()).find((v) => v === 'NA') : undefined)
   return says ? { how: 'maybe', said: says } : null
 }
 /** How many places a cell of marks names: "C1, C2" is 2, "R1-R4" is 4; null when any of it is not a mark. */
@@ -549,7 +553,7 @@ export function onTheBoard(t: Table, cells: Record<string, string>, naming: stri
   if (said.some((v) => ON_THE_BOARD.test(v))) return 'shape'
   if (!marked || marksShare(t, marked) < 0.5) return null
   // Eagle's solder link: two pads, drawn open or closed.
-  if (said.some((v) => /^SJ(_|$)/.test(v)) && naming.some((h) => /^(open(ed)?|closed?)$/i.test((cells[h] ?? '').trim()))) return 'shape'
+  if (said.some((v) => /^(SJ){1,2}(_|\d*W|$)/.test(v)) && naming.some((h) => /^([\w.]+:)?(open(ed)?|closed?)(\/([\w.]+:)?(open(ed)?|closed?))*$/i.test((cells[h] ?? '').trim()))) return 'shape'
   return said.some((v) => PRINTED.test(v)) && !said.some((v) => HAS_A_LOGO.test(v)) ? 'printed' : null
 }
 /** A line that says it is one of two choices, or may be left out. */

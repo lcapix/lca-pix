@@ -221,7 +221,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     file, q, said: insideSaid, known: structure ? "in Odoo's BoM Structure export" : undefined, made: many ? () => true : saysMade(t), decided, called: (r) => many?.names?.get(r.row) ?? called(r.cells), code: (r) => (part ? codeOf(r.cells[part]) : ''),
     amount: (r) => (q ? amountIn(r.cells[q])?.n ?? null : d ? designators(r.cells[d]).length || null : null),
     unit: (r) => { const u = plainUnit((unitCol && saysUnit(told(r.cells[unitCol])) ? told(r.cells[unitCol]) : '') || (q ? amountIn(r.cells[q])?.unit ?? '' : '')); return u && !isPiece(u) && !saysPieces(u) && !/^(no|nos|pce|pces|x|-)\.?$/i.test(u) ? u : null },
-    price: (r, n) => priceIn(r.cells, n), out: (r) => notFitted(t, r.cells, naming, marked)?.how === 'off',
+    price: (r, n) => priceIn(r.cells, n), out: (r) => notFitted(t, r.cells, naming, marked, codes.filter((c) => c !== marked))?.how === 'off',
   }) : null
   const withAmount = order || !q ? [] : t.rows.filter((r) => amountIn(r.cells[q]))
   /** The columns nearly every line with an amount fills, and the ones that number the lines or give their marks. */
@@ -277,7 +277,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       head = made?.of(r.row) ?? null
       if (made) current = head ? many?.names?.get(head.row) ?? (called(rowOf.get(head.row)!.cells) || r.section) : r.section
       if (head?.left) { off.push(`${at}, inside row ${head.row}, which is left out`); continue }
-      const not = notFitted(t, r.cells, naming, marked)
+      const not = notFitted(t, r.cells, naming, marked, codes.filter((c) => c !== marked))
       if (not?.how === 'off') { off.push(`row ${r.row} ("${not.said}")`); continue }
       if (not?.how === 'some') empty = not
       if (r.section && isLeftOff(r.section)) { off.push(`row ${r.row}${name ? ` (${name})` : ''}, under "${r.section}"`); continue }
