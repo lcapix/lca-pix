@@ -99,4 +99,24 @@ describe('an ordinary parts list on Records', () => {
     // By hand: 2.20 + 2 x 0.10 + 0.05 + 3.50 + 4 x 0.02 = 6.03, and none of the 6.50 of freight.
     expect(page.cost).toBe('6.03')
   })
+
+  it('a list with levels: asked once what the amounts inside an assembly are for, and the next file of the layout is not', async () => {
+    const head = 'Level,Part Number,Description,Qty,Unit Price', cart = ['1,W-1,Wheel set,4,', '2,W-2,Tyre,1,3.00', '2,W-3,Bearing,2,0.50', '1,F-5,Deck,1,9.00']
+    const id = await drop('cart.csv', head, ...cart)
+    const { reading } = await open(id)
+    const read = ok(await confirm(id, reading.kind, reading.roles)).result
+    expect(read.asked.map((q: any) => [q.code, q.proposed])).toEqual([['inside_amounts', 'for one of it']])
+    const make = (name: string, listFileId: string) => call(co, 'POST', '/products', { from: 'parts-list', name, listFileId })
+    const early = await make('Cart', id)
+    expect([early.status, early.json.error]).toEqual([400, 'cart.csv takes more than one of an assembly. Open it on Records and say whether the amounts inside it are for one assembly or for all of them, then make the product'])
+    const after = ok(await call(co, 'POST', `/files/${id}/answers`, { answers: { inside_amounts: read.asked[0].proposed } })).result
+    expect([after.asked, after.read.totals]).toEqual([[], { units: 13, amount: 25 }])
+    const products = ok(await make('Cart', id)).products
+    const page = ok(await call(co, 'GET', `/products/${products[products.length - 1].id}`)).answer.saved
+    expect(page.operations[0].inputs.map((i: any) => [i.label, i.quantity, i.cost])).toEqual([['Deck', '1', '9'], ['Wheel set', '4', '16']])
+    // By hand: 4 x (3.00 + 2 x 0.50) + 9.00
+    expect(page.cost).toBe('25')
+    const next = await open(await drop('cart-2.csv', head, ...cart.map((r) => r.replace('Wheel set,4', 'Wheel set,6'))))
+    expect([next.result.asked, next.result.read.totals]).toEqual([[], { units: 19, amount: 33 }])
+  })
 })

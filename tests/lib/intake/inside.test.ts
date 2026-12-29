@@ -86,7 +86,60 @@ describe('what the amounts inside an assembly are for', () => {
   })
 })
 
+/** The shape of a base station's list as its maker published it: one heading over a stair of columns, and an amount of 0. */
+describe('one heading over a column for each level', () => {
+  const S = 'BOM Level,,,Description,Part No,Quantity'
+  const row = (n: number, name: string, code: string, q: string | number) => `${n === 0 ? 0 : ''},${n === 1 ? 1 : ''},${n === 2 ? 2 : ''},${name},${code},${q}`
+  it('each level is read from the column it stands in, and the 0 is the product itself', async () => {
+    const r = await read(table(S, row(0, 'Radio', 'R-0', ''), row(1, 'Cover assembly', 'C-1', 2), row(2, 'Cast cover', 'C-2', 1), row(2, 'Screw M3', 'S-3', 6), row(1, 'Label', 'L-1', 1)), 'for one of it')
+    expect(counts(r)).toEqual({ Label: 1, 'Cast cover': 2, 'Screw M3': 12 })
+  })
+})
+
+describe('a note that parts went to another list', () => {
+  it('is proposed as no part', async () => {
+    const line = (n: number, name: string, q: number | string) => `${n === 1 ? 1 : ''},${n === 2 ? 2 : ''},${name},Standard,Acme,N-${name.length}${q},M-${name.length}${q},${q},`
+    const note = (name: string) => `,,${name},,,,,,`
+    const r = await read(table('BOM Level,,Description,Sort,Maker,Part No,Maker Part No,Quantity,Remarks', line(1, 'Fan assembly', 1), line(2, 'Fan', 1), line(2, 'Screw M3', 4), line(1, 'Case', 1), line(1, 'Foot', 6), line(1, 'Gasket', 2), ',,,,,,,,', note('DO NOT PURCHASE'), ',,,,,,,,', note('Moved to Board Level BOM')))
+    expect(Object.entries(r.asked.find((q) => q.code.startsWith('odd_rows'))?.proposals ?? {}).map(([k, v]) => [k, v.value])).toContainEqual(['a.csv row 11', 'not a part'])
+  })
+})
+
+describe('a line that is a part, with others listed inside it', () => {
+  // Three assemblies called so, and a cast cover with its pins listed under it.
+  const COVER = ['Level,Part Number,Description,Qty', '1,A-1,Fan assembly,1', '2,A-2,Fan,1', '2,A-3,Cable,1', '1,B-1,Board assembly,1', '2,B-2,Board,1', '2,B-3,Chip,4', '1,D-1,Door assy,2', '2,D-2,Aluminum cast cover,1', '3,D-3,Location pin,2', '2,D-4,Hinge,2']
+  const odd = (r: IntakeResult) => r.asked.find((q) => q.code.startsWith('odd_rows'))
+  it('is counted with them, and the person is asked, where the others are called assemblies', async () => {
+    const r = await read(table(...COVER), 'for one of it')
+    // 2 doors, each with 1 cover, 2 pins and 2 hinges.
+    expect(counts(r)).toEqual({ Fan: 1, Cable: 1, Board: 1, Chip: 4, 'Aluminum cast cover': 2, 'Location pin': 4, Hinge: 4 })
+    expect(Object.entries(odd(r)!.proposals!).map(([k, v]) => [k, v.value])).toEqual([['a.csv row 9', 'a part']])
+    expect(odd(r)!.proposals!['a.csv row 9'].reason).toBe('Aluminum cast cover, amount 1: it is not called an assembly as the others are, and row 10 (Location pin) is listed inside it. "a part" counts it and those lines, and "not a part" counts only those lines')
+  })
+  it('nothing is asked where the list calls nothing an assembly', async () => {
+    const r = await read(table('Level,Part Number,Description,Qty', '1,A-1,Fan holder,1', '2,A-2,Fan,1', '1,B-1,Panel,1', '2,B-2,Steel sheet,1', '1,D-1,Door,1', '2,D-2,Hinge,2'))
+    expect([r.asked, counts(r)]).toEqual([[], { Fan: 1, 'Steel sheet': 1, Hinge: 2 }])
+  })
+  it('with an amount of 0 and lines inside it that have one, the person says whether those stay', async () => {
+    const r = await read(table('Level,Part Number,Description,Qty', '1,M-1,Motor set,0', '2,M-2,Motor,1', '1,F-5,Deck,1'))
+    expect(odd(r)!.proposals!['a.csv row 2']).toEqual({ value: 'not a part', reason: 'Motor set, amount 0: the product takes none of it, and row 3 (Motor) is listed inside it with an amount. "a part" keeps those lines in the product, and "not a part" leaves them out with it' })
+  })
+  it('an assembly with one line inside it is named, as the rest may be on another list', async () => {
+    const r = await read(table('Level,Part Number,Description,Qty', '1,P-1,Main PCBA,1', '2,P-2,Bare board,1', '1,F-5,Deck,1'))
+    expect(flags(r).one_inside).toBe('called an assembly with only one line inside it, so the rest of it may be on another list: check it, on row 2 (Main PCBA)')
+  })
+})
+
 describe('levels that do not say which part is inside which', () => {
+  it('a few lines that skip a level are parts of the product itself, and named', async () => {
+    const r = await read(table('Level,Part Number,Description,Qty', '1,A-1,Fan,1', '2,A-2,Blade,3', '2,A-3,Hub,1', '1,B-1,Case,1', '3,B-2,Tape,1', '1,C-1,Foot,4', '1,C-2,Lid,1', '1,C-3,Knob,1', '1,C-4,Plug,1', '1,C-5,Fuse,1', '1,C-6,Lamp,1'))
+    expect(counts(r)).toEqual({ Case: 1, Tape: 1, Foot: 4, Lid: 1, Knob: 1, Plug: 1, Fuse: 1, Lamp: 1, Blade: 3, Hub: 1 })
+    expect(flags(r).no_level_above).toBe('at a level with nothing one level up above it, so counted as a part of the product itself: check where it goes, on row 6 (Tape)')
+  })
+  it('one assembly at the end of the list is no sorted list', async () => {
+    const r = await read(table('Level,Part Number,Description,Qty', '1,A-1,Plate,1', '1,A-2,Screw,4', '1,A-3,Connector assy,1', '2,A-4,Connector,1'))
+    expect(counts(r)).toEqual({ Plate: 1, Screw: 4, Connector: 1 })
+  })
   for (const [why, rows, words] of [
     ['a level is skipped', ['1,W-1,Wheel set,4', '3,W-2,Tyre,1', '1,F-5,Deck,1'], 'row 3 is at level 3 with no line at level 2 above it'],
     ['the lines are sorted by level', ['1,W-1,Wheel set,4', '1,F-1,Frame,1', '2,W-2,Tyre,1', '2,F-5,Deck,1'], 'the lines are sorted by it, so nothing says which part is inside which'],

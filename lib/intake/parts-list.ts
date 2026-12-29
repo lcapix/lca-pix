@@ -19,8 +19,8 @@ export const NAMING = ['part_number', 'name', 'description', 'manufacturer_part_
 
 /** The row that is the product itself, on a list that gives each line's level: the first, when it alone is at the top. */
 export function wholeProduct(t: Table): number | null {
-  const level = levelColumn(t), ns = level ? t.rows.map((r) => levelOf(r.cells[level])) : []
-  return ns.length > 2 && ns[0] !== null && ns.slice(1).every((n) => n !== null && n > ns[0]!) ? t.rows[0].row : null
+  const level = levelsOf(t), ns = level ? t.rows.map(level.of) : [], given = ns.filter((n) => n !== null)
+  return ns.length > 2 && ns[0] !== null && given.length >= 0.9 * ns.length && given.slice(1).every((n) => n > ns[0]!) ? t.rows[0].row : null
 }
 /** What a list that shows parts inside other parts does to its count, in words; null when every line is at one level. */
 export function levelsSaid(t: Table): string | null {
@@ -33,26 +33,46 @@ export function levelsSaid(t: Table): string | null {
 const levelColumn = (t: Table) => t.headers.find((h) => /^((bom|explosion|structure|indent(ed)?|hierarchy) )?(level|lvl|indent|stufe|ebene|niveau|nivel)( (no|nr|number))?\.?$/.test(low(h)))
 /** A line's level: "2", "2.0", and as SAP and others print it, ".2" or "..2". */
 const levelOf = (cell: string | undefined): number | null => { const m = /^[.\s*>+-]*(?:l|lvl|level)?\s?(\d{1,2})(\.0+)?$/i.exec((cell ?? '').trim()); return m ? Number(m[1]) : null }
-/** Which lines are made of other lines of the list, by row, and the one each line goes straight into. */
-export interface Nesting { by: string; heads: Set<number>; headOf: (row: number) => number | null }
+/**
+ * Each line's level. A heading that stands over several columns with no heading of their own is a stair: the 1s stand in
+ * its first column, the 2s in the next. A line with two numbers on the stair is at the first of them.
+ */
+function levelsOf(t: Table): { by: string; of: (r: Table['rows'][number]) => number | null; two: number[] } | null {
+  const by = levelColumn(t)
+  if (!by) return null
+  const steps = [by]
+  for (let i = t.headers.indexOf(by) + 1; /^Column \d+$/.test(t.headers[i] ?? ''); i++) steps.push(t.headers[i])
+  const on = t.rows.flatMap((r) => steps.map((h, i) => ({ row: r.row, i, n: levelOf(r.cells[h]) })).filter((x): x is { row: number; i: number; n: number } => x.n !== null))
+  const from = on.length ? on[0].n - on[0].i : 0, stair = on.some((x) => x.i > 0) && on.filter((x) => x.n - x.i === from).length >= 0.9 * on.length
+  if (!stair) return { by, of: (r) => levelOf(r.cells[by]), two: [] }
+  return { by, of: (r) => steps.map((h) => levelOf(r.cells[h])).find((n) => n !== null) ?? null, two: [...new Set(on.filter((x, k) => on[k - 1]?.row === x.row).map((x) => x.row))] }
+}
+/** A name that says the thing is put together from others: "Fan assembly", "Main PCBA", "Screw kit". */
+export const AN_ASSEMBLY = /(?<![\p{L}\p{N}])(sub-?)?(assembl(y|ies)|ass(y|ies|'y)|asm|pcba|kits?|sets?|modules?|baugruppen?|conjuntos?|ensembles?|montagem?)(?![\p{L}\p{N}])/iu
+/** Which lines are made of other lines of the list, by row, and the one each line goes straight into. `loose`: lines with
+ *  nothing one level up above them. `two`: lines that give two levels. */
+export interface Nesting { by: string; heads: Set<number>; headOf: (row: number) => number | null; loose?: number[]; two?: number[] }
 /**
  * A list that gives each line's level: a line goes into the nearest one above it that is a level up. Only where the levels
- * can say so. A list whose levels skip, or are sorted so that nothing shows which line is inside which, or go against its
- * own column of parents, gives the reason instead, and nothing is put inside anything. Null when no line is inside another.
+ * can say so. A list whose levels skip on many lines, or are sorted so that nothing shows which line is inside which, or go against its
+ * own column of parents, gives the reason instead, and nothing is put inside anything. A few lines that skip a level are
+ * parts of the product itself, and named. Null when no line is inside another.
  */
 export function levels(t: Table): Nesting | { by: string; problem: string } | null {
-  const by = levelColumn(t), top = wholeProduct(t)
-  if (!by || new Set(t.rows.filter((r) => r.row !== top).map((r) => r.cells[by]).filter(Boolean)).size < 2) return null
-  const all = t.rows.map((r) => ({ r, n: levelOf(r.cells[by]) })), ns = all.filter((x): x is { r: (typeof all)[number]['r']; n: number } => x.n !== null)
+  const level = levelsOf(t), top = wholeProduct(t)
+  if (!level || new Set(t.rows.filter((r) => r.row !== top).map((r) => level.of(r) ?? r.cells[level.by]).filter((x) => x !== '')).size < 2) return null
+  const by = level.by, all = t.rows.map((r) => ({ r, n: level.of(r) })), ns = all.filter((x): x is { r: (typeof all)[number]['r']; n: number } => x.n !== null)
   if (ns.length < 0.9 * all.length) return { by, problem: `it gives no level on ${all.length - ns.length} of ${all.length} rows` }
-  const above = new Map<number, number | null>(), open: typeof ns = [], base = ns.reduce((a, x) => Math.min(a, x.n), Infinity)
+  const above = new Map<number, number | null>(), open: typeof ns = [], loose: typeof ns = [], base = ns.reduce((a, x) => Math.min(a, x.n), Infinity)
   for (const x of ns) {
     while (open.length && open[open.length - 1].n >= x.n) open.pop()
     const up = open[open.length - 1]
-    if (up ? up.n !== x.n - 1 : x.n > base) return { by, problem: `row ${x.r.row} is at level ${x.n} with no line at level ${x.n - 1} above it` }
-    above.set(x.r.row, up && up.r.row !== top ? up.r.row : null)
+    const skips = up ? up.n !== x.n - 1 : x.n > base
+    if (skips) loose.push(x)
+    above.set(x.r.row, !skips && up && up.r.row !== top ? up.r.row : null)
     open.push(x)
   }
+  if (loose.length > 0.1 * ns.length) return { by, problem: `row ${loose[0].r.row} is at level ${loose[0].n} with no line at level ${loose[0].n - 1} above it${loose.length > 1 ? `, and ${loose.length - 1} more like it` : ''}` }
   const heads = new Set([...above.values()].filter((x): x is number => x !== null)), rowOf = new Map(t.rows.map((r) => [r.row, r]))
   if (!heads.size) return null
   // What the list says a line goes into, where it has a column for it, against the line its level puts it in.
@@ -68,8 +88,10 @@ export function levels(t: Table): Nesting | { by: string; problem: string } | nu
   }
   // Sorted by level (every 1, then every 2): nothing says which of the 1s a 2 is inside.
   const sorted = ns.every((x, i) => i === 0 || x.n >= ns[i - 1].n), deepest = ns.reduce((a, x) => Math.max(a, x.n), 0)
-  if (sorted && !agree && ns.some((x) => x.n < deepest && x.r.row !== top && ns.filter((y) => y.n === x.n).length > 1)) return { by, problem: 'the lines are sorted by it, so nothing says which part is inside which' }
-  return { by, heads, headOf: (row) => above.get(row) ?? null }
+  // Unless the last of them, and no other, is called an assembly.
+  const lastIsOne = (n: number) => { const at = ns.filter((y) => y.n === n), says = at.filter((y) => t.headers.some((h) => AN_ASSEMBLY.test(y.r.cells[h] ?? ''))); return at.length === 1 || (says.length === 1 && says[0] === at[at.length - 1]) }
+  if (sorted && !agree && ns.some((x) => x.n < deepest && x.r.row !== top && !lastIsOne(x.n))) return { by, problem: 'the lines are sorted by it, so nothing says which part is inside which' }
+  return { by, heads, headOf: (row) => above.get(row) ?? null, loose: loose.map((x) => x.r.row), two: level.two }
 }
 /** A mark on a board or a drawing, or several: "C1", "C1, C2", "R1-R4". */
 const MARKS = /^[A-Z]{1,4}\d{1,4}([,; -]+[A-Z]{1,4}\d{1,4})*[,; ]*$/

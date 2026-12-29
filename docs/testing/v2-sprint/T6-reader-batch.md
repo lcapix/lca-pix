@@ -210,4 +210,34 @@ Both sets read as before: 1,147 of 1,187 and 1,510 of 1,697, with 99 of 102 rows
 **The full run on the final code, `099e374c`:** unit 2,335 passed, database 377, API 2,712, journeys 159 with the same two known failures, older answers 102 with the same 29 failures. Promise checks: 402 passed, none
 failed; P5 needs a Mac and was not run.
 
-**Known and left.** On a list with a "Level" column, an assembly and its own parts are both counted, and the app says so on the check screen.
+**Known and left.** On a list with a "Level" column, an assembly and its own parts are both counted, and the app says so on the check screen. (Put right on 2026-12-28, below.)
+
+## Lists with levels (2026-12-28)
+
+A line that others are inside is now made of those lines and is no part beside them, to any depth, on lists that give levels
+(1, 2, .2, ..2, or a stair of columns under one heading) and on lists numbered 1, 1.1, 1.2. No table or column was added.
+
+- **How many.** Some systems print how many go into one assembly, others how many the whole product takes. Where the product takes
+  more than one of an assembly the person is asked, once for a layout, with both outcomes; a product is not made until then.
+- **A part with others listed inside it.** Where most such lines are called an assembly and one is not (a cast cover, with its pins
+  under it), it is counted with them, and is one of the rows the person is asked about.
+- **Prices.** The parts' prices are used. An assembly's own price is counted once where nothing inside it has one.
+- **Broken levels.** A few lines with nothing one level up are parts of the product itself, and named. Where the levels say nothing
+  (sorted, or skipping on more than one line in ten), every line is counted as before and the reading says why.
+
+**What it was checked on**, each by a count made apart from the app's code:
+
+| List | What | Result |
+|---|---|---|
+| Mekanika, four lists (open) | with the column of parents and with levels only, amounts for one and for all | every part right, 16 of 16 |
+| Google's Amber headset, eight exports of its parts system; unseen, one run on 551b09bd | every part's count | 7 of 8 lists right. One counted an assembly beside its part |
+| OpenCellular Connect-1, Facebook's base station; unseen, one run on 551b09bd | every line's count | **failed**: its levels are a stair of columns, not seen, so 20 assemblies were counted beside their parts and nothing said so |
+| The same two, after the causes were put right (no longer unseen) | the same | 8 of 8; Connect-1's 91 counted lines, 275 pieces, all right |
+
+The corrected code has **not** met a list it had not seen. Connect-1 is `hardware/connect-1/bom.xls`, tab "BOM",
+github.com/Telecominfraproject/OpenCellular at 0d5d7b0, sha256
+303228b1c3f976ed06e7d99ac4e7048af090acb2851a191088b050c836a2ec02. Amber's are the "BOM" and "agile" .xls files under `hardware/`,
+github.com/google/x-amber at 351e5e9.
+
+**Left.** An assembly whose own parts are on another list is named, and its missing parts are not guessed: Connect-1's five circuit
+boards show only their bare board.

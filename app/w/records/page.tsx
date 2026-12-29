@@ -281,7 +281,8 @@ function FilePanel({ id, onDone }: { id: string; onDone: () => void }) {
               ) : (
                 <Field value={answers[q.code] ?? ''} onChange={(v) => setAnswers({ ...answers, [q.code]: v })} width={360} placeholder={q.proposed} />
               )}
-              {q.proposed ? <Button size="small" onClick={() => setAnswers({ ...answers, [q.code]: q.proposed })}>Use the proposal</Button> : null}
+              {q.code === 'inside_amounts' ? ['for one of it', 'for all of them'].map((v) => <Button key={v} size="small" onClick={() => setAnswers({ ...answers, [q.code]: v })}>{v[0].toUpperCase() + v.slice(1)}</Button>)
+                : q.proposed ? <Button size="small" onClick={() => setAnswers({ ...answers, [q.code]: q.proposed })}>Use the proposal</Button> : null}
             </div>
           )}
         </div>

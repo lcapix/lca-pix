@@ -92,6 +92,8 @@ const productsOf = (lines: Line[]): Record<string, string> => {
 
 type Roles = Record<string, Proposal<string>>
 const column = (roles: Roles, role: string) => Object.entries(roles).find(([, p]) => p.value === role)?.[0]
+/** A note that parts went to another list: "Moved to Board Level BOM", "See cable BOM". */
+const ELSEWHERE = /^\W*(?:(?:now |all )?(?:moved|transferred|shifted) (?:in)?to|(?:please )?(?:see|refer to)) .*\b(?:bom|parts? list|bill of materials|list|sheet|tab)\b/i
 const cents = (x: number) => Math.round(x * 100) / 100
 const empty = (): Read => ({ lines: [], totals: {}, values: {}, questions: [], flags: [] })
 
@@ -195,10 +197,10 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const priceIn = (cells: Record<string, string>, n: number): number | null => { const one = p ? toNumber(cells[p]) : ext && n > 0 ? toNumber(cells[ext]) : null; return one === null ? null : p ? one : Number((one / n).toPrecision(12)) }
   // What each line that is made of others is called, how many of it there are, and what the amounts under it are for.
   const made = nest ? inside(t, nest, {
-    file, q, said: insideSaid, called: (r) => called(r.cells), code: (r) => (part ? codeOf(r.cells[part]) : ''),
+    file, q, said: insideSaid, decided, called: (r) => called(r.cells), code: (r) => (part ? codeOf(r.cells[part]) : ''),
     amount: (r) => (q ? amountIn(r.cells[q])?.n ?? null : d ? designators(r.cells[d]).length || null : null),
     unit: (r) => { const u = plainUnit((unitCol && saysUnit(told(r.cells[unitCol])) ? told(r.cells[unitCol]) : '') || (q ? amountIn(r.cells[q])?.unit ?? '' : '')); return u && !isPiece(u) && !saysPieces(u) && !/^(no|nos|pce|pces|x|-)\.?$/i.test(u) ? u : null },
-    price: (r, n) => priceIn(r.cells, n), out: (r) => notFitted(t, r.cells, naming)?.how === 'off' || decided.get(r.row) === false,
+    price: (r, n) => priceIn(r.cells, n), out: (r) => notFitted(t, r.cells, naming)?.how === 'off',
   }) : null
   const withAmount = order || !q ? [] : t.rows.filter((r) => amountIn(r.cells[q]))
   /** The columns nearly every line with an amount fills, and the ones that number the lines or give their marks. */
@@ -228,8 +230,10 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     let head: Made | null = null
     if (!order) {
       const name = called(r.cells), at = `row ${r.row}${name ? ` (${name})` : ''}`
-      const itself = made?.is(r.row)
+      const itself = made?.is(r.row), view = made?.odd.get(r.row)
+      if (view) ask(r, decided.get(r.row) ?? view.part, decided.has(r.row) ? 'as you said' : view.why)
       if (itself) { (!itself.left ? heads : itself.n === 0 ? zero : off).push(at); continue }
+      if (view && q && amountIn(r.cells[q])?.n === 0) { zero.push(at); continue }
       head = made?.of(r.row) ?? null
       if (made) current = head ? called(rowOf.get(head.row)!.cells) || r.section : r.section
       if (head?.left) { off.push(`${at}, inside row ${head.row}, which is left out`); continue }
@@ -305,7 +309,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
         continue
       }
       // A name alone among the names, where titles have a column of their own.
-      if (alone.has(r.row) && !isPart && !words) ask(r, !(r as { apart?: boolean }).apart, 'a name with nothing beside it')
+      if (alone.has(r.row) && !isPart && !words) ELSEWHERE.test(called(r.cells)) ? ask(r, false, 'it says its parts are on another list, and nothing is beside it') : ask(r, !(r as { apart?: boolean }).apart, 'a name with nothing beside it')
       if (!bare.has(r.row) || isPart) unknown.push(`${at}${words ? ` ("${cell}")` : ''}`)
     }
     if (!order && qty !== null && qty < 0) { below.push(`row ${r.row}`); continue }
@@ -321,7 +325,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     const said = plainUnit((inWords ? '' : unitCell) || (amountSaid?.unit ?? ''))
     const lengthUnit = nameCol && !said ? /(?:^|\s)[A-Za-z][\w-]*,?\s+([mM][mM]|[cC][mM]|m|metres|meters|ft|inch|inches)\s*$/.exec(r.cells[nameCol] ?? '')?.[1] : undefined
     // Inside an assembly: how many of the assembly the product takes, where the amount is for one of it.
-    const mult = (m ? toNumber(r.cells[m]) ?? 1 : 1) * (head && made!.forOne ? head.times : 1)
+    const mult = (m ? toNumber(r.cells[m]) ?? 1 : 1) * (made?.timesFor(r.row) ?? 1)
     let price = p ? toNumber(r.cells[p]) : null
     const ref = `${file} row ${r.row}`
     const lineTotal = ext ? toNumber(r.cells[ext]) : null
