@@ -8,7 +8,7 @@ import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Row, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { A_CHOICE, A_DOCUMENT, amountIn, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isBomStructure, isMeasure, isOfThePart, LEAVE_OUT, levels, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, ON_HAND, ON_THE_BOARD, OPTIONAL, OR_SIMILAR, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { A_CHOICE, A_DOCUMENT, amountIn, blocks, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isBomStructure, isMeasure, isOfThePart, LEAVE_OUT, levels, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, ON_HAND, ON_THE_BOARD, OPTIONAL, OR_SIMILAR, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
 import { inside, type Assembly, type Made } from './inside'
 import { groupOut, isCharge, isTool, isWork, NOT_A_PART, oddQuestion, type OddRow } from './odd'
 import type { LedgerCheck } from './ledger'
@@ -67,6 +67,10 @@ export interface Read {
   products?: Record<string, string>
   /** A parts list that shows parts inside other parts: the lines made of the lines under them (lib/intake/inside.ts). */
   assemblies?: Assembly[]
+  /** The product itself, where the list's first line is it: its number and name. */
+  whole?: { number?: string; name?: string }
+  /** A sheet of made parts one under another: each is a list of its own, and the sheet is no one product. */
+  apart?: true
   /** T9: a ledger's debits against its credits, whole and by fund, company and entry (lib/intake/ledger.ts). */
   ledger?: LedgerCheck
 }
@@ -184,6 +188,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const whole = order ? null : wholeProduct(t)
   if (whole) (out.notes ??= []).push(`row ${whole} is the whole product, by its ${outlineColumn(t) ? 'number' : 'level'}, so it is not counted as a part of itself`)
   const top = whole ? t.rows.find((r) => r.row === whole)! : null
+  // What the list is the parts of, by its own first line: another list that takes it is matched on this number (join.ts).
+  if (top) { const number = part ? codeOf(top.cells[part]) : '', name = ['description', 'name'].map((k) => column(roles, k)).map((c) => (c ? told(top.cells[c]) : '')).find(Boolean) ?? ''; if (number || name) out.whole = { ...(number ? { number } : {}), ...(name ? { name } : {}) } }
   const makes = top && q && !structure ? toNumber(top.cells[q]) : null
   if (makes !== null && makes !== 1 && makes > 0) out.flags.push({ code: 'product_amount', text: `row ${whole} gives an amount of ${makes} for the product itself, and the amounts under it are read as for one product: if they are for all ${makes}, divide them first` })
   const product = new Set(top ? ['name', 'description', 'part_number'].map((k) => column(roles, k)).map((c) => (c ? told(top.cells[c]).toLowerCase() : '')).filter(Boolean) : [])
@@ -207,11 +213,12 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const unknown: string[] = [], elsewhere: string[] = [], nameOnly: string[] = [], nameNone: string[] = []
   // T6-reader-batch.md: what else real lists hold beside their parts, each named on the reading and never dropped in silence.
   const off: string[] = [], maybeOff: string[] = [], beside: string[] = [], heads: string[] = [], readAs: string[] = [], shapes: string[] = [], choices: string[] = [], twoInOne: string[] = [], places: Array<{ said: string; ties: boolean }> = []
-  const byNumber = order ? null : outline(t), levelled = order || byNumber ? null : levels(t), nest = byNumber ?? (levelled && 'heads' in levelled ? levelled : null), rowOf = new Map(t.rows.map((r) => [r.row, r]))
+  const byNumber = order ? null : outline(t), levelled = order || byNumber ? null : levels(t), many = order || byNumber || levelled || whole ? null : blocks(t, { names: naming, part, count: q }), nest = byNumber ?? (levelled && 'heads' in levelled ? levelled : null) ?? many, rowOf = new Map(t.rows.map((r) => [r.row, r]))
   const priceIn = (cells: Record<string, string>, n: number): number | null => { const one = p ? toNumber(cells[p]) : ext && n > 0 ? toNumber(cells[ext]) : null; return one === null ? null : p ? one : Number((one / n).toPrecision(12)) }
+  if (many) out.apart = true
   // What each line that is made of others is called, how many of it there are, and what the amounts under it are for.
   const made = nest ? inside(t, nest, {
-    file, q, said: insideSaid, known: structure ? "in Odoo's BoM Structure export" : undefined, made: saysMade(t), decided, called: (r) => called(r.cells), code: (r) => (part ? codeOf(r.cells[part]) : ''),
+    file, q, said: insideSaid, known: structure ? "in Odoo's BoM Structure export" : undefined, made: many ? () => true : saysMade(t), decided, called: (r) => many?.names?.get(r.row) ?? called(r.cells), code: (r) => (part ? codeOf(r.cells[part]) : ''),
     amount: (r) => (q ? amountIn(r.cells[q])?.n ?? null : d ? designators(r.cells[d]).length || null : null),
     unit: (r) => { const u = plainUnit((unitCol && saysUnit(told(r.cells[unitCol])) ? told(r.cells[unitCol]) : '') || (q ? amountIn(r.cells[q])?.unit ?? '' : '')); return u && !isPiece(u) && !saysPieces(u) && !/^(no|nos|pce|pces|x|-)\.?$/i.test(u) ? u : null },
     price: (r, n) => priceIn(r.cells, n), out: (r) => notFitted(t, r.cells, naming)?.how === 'off',
@@ -243,13 +250,13 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     if (r.row === whole) continue
     let head: Made | null = null
     if (!order) {
-      const name = called(r.cells), at = `row ${r.row}${name ? ` (${name})` : ''}`
+      const name = many?.names?.get(r.row) ?? called(r.cells), at = `row ${r.row}${name ? ` (${name})` : ''}`
       const itself = made?.is(r.row), view = made?.odd.get(r.row)
       if (view) ask(r, decided.get(r.row) ?? view.part, decided.has(r.row) ? 'as you said' : view.why)
       if (itself) { (!itself.left ? heads : itself.n === 0 ? zero : off).push(at); continue }
       if (view && q && amountIn(r.cells[q])?.n === 0) { zero.push(at); continue }
       head = made?.of(r.row) ?? null
-      if (made) current = head ? called(rowOf.get(head.row)!.cells) || r.section : r.section
+      if (made) current = head ? many?.names?.get(head.row) ?? (called(rowOf.get(head.row)!.cells) || r.section) : r.section
       if (head?.left) { off.push(`${at}, inside row ${head.row}, which is left out`); continue }
       const not = notFitted(t, r.cells, naming)
       if (not?.how === 'off') { off.push(`row ${r.row} ("${not.said}")`); continue }
@@ -369,14 +376,16 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       const at = `row ${r.row}`, text = naming.map((h) => r.cells[h] ?? '')
       if (cell && qty !== null && plainly(cell).changed) readAs.push(`${at} ("${cell}" as ${qty})`)
       const charge = [...naming, ...codes].find((h) => isCharge(told(r.cells[h])))
-      const sort = [r.section, ...sorts.map((h) => r.cells[h])].find((x) => groupOut(x)), remark = [...naming, ...remarks].flatMap((h) => (r.cells[h] ?? '').split(/[.\n](?=\s|$)/)).map((x) => x.trim())
+      // On a sheet of made parts, a tool kit's tools are what the kit is made of (LulzBot's), and no tools of the maker's.
+      const inKit = !!many && many.headOf(r.row) !== null
+      const sort = [r.section, ...sorts.map((h) => r.cells[h])].find((x) => { const g = groupOut(x); return g && !(inKit && g === 'tools') }), remark = [...naming, ...remarks].flatMap((h) => (r.cells[h] ?? '').split(/[.\n](?=\s|$)/)).map((x) => x.trim())
       const leave = remark.find((x) => LEAVE_OUT.test(x) && !ON_HAND.test(x)), some = remark.find((x) => SOME_BUILDS.test(x))
       if (isPart) { /* settled by the person: neither flagged nor asked about in another way */ }
       else if (qty === 0) { /* none of it goes in, and that is said on the reading */ }
       else if (charge) ask(r, false, 'a charge by its name, and not a part')
       else if (naming.some((h) => isWork(told(r.cells[h])))) ask(r, false, 'work done on a part by its name, and not a part of its own')
       else if (HOURS.test(said)) ask(r, false, `its amount is in ${said.toLowerCase()}, as work or hire is`)
-      else if (naming.some((h) => isTool(r.cells[h]))) ask(r, false, 'a tool by its name, used to make the product and not in it')
+      else if (!inKit && naming.some((h) => isTool(r.cells[h]))) ask(r, false, 'a tool by its name, used to make the product and not in it')
       else if (sort) ask(r, false, `the list files it under "${sort}"`)
       else if (leave) ask(r, false, `a remark beside it says "${leave.length > 80 ? `${leave.slice(0, 77)}...` : leave}"`)
       else if (some) ask(r, !/\boption only\b/i.test(some), `it is for some builds only: "${some.length > 80 ? `${some.slice(0, 77)}...` : some}"`)

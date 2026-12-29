@@ -17,7 +17,7 @@ import { codeOf, fewMarks, partName, sameName, told } from './parts-list'
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 /** What the assembly a group of lines goes into is called and known by: two whose letters come down to the same get "-2". */
 const assemblyName = (group: string) => `${group} assembly`
-const assemblyId = (group: string) => `asm-${slug(group) || 'group'}`.slice(0, 100)
+export const assemblyId = (group: string) => `asm-${slug(group) || 'group'}`.slice(0, 100)
 /**
  * Whether what goes into a bought line is on the same list: other lines say they go into it, by its name or its code. The
  * list then holds it twice, as itself and as its parts. A line inside a group that only shares its name is not that group.

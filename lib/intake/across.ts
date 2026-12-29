@@ -52,7 +52,7 @@ export function acrossTabs(tabs: Array<{ name: string; result: IntakeResult; loa
 }
 
 /** "Reward Wells" and "Reward Well" are one name. */
-const one = (s: string) => key(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/s$/, '')
+export const one = (s: string) => key(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/s$/, '')
 /**
  * A line of a parts list that has the name of another tab: that tab lists what it is made of. Each tab is its own record, so
  * the line stays one part with no parts of its own here, and the reading says where they are (T6-reader-batch.md).

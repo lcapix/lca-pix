@@ -447,6 +447,8 @@ export function linesFor(req: ApiRequest): LinesWanted {
   if (a === 'ties') return { kinds: TIES_KINDS }
   // Products built from files (SAP, Odoo, a parts list) read the files they are built from.
   if (a === 'products' && !b && req.method !== 'GET') return { all: true }
+  // A part's own list, looked for among the parts lists and joined from one of them.
+  if (a === 'joins' || (a === 'products' && b && c === 'join')) return { kinds: ['bom'] }
   if (a === 'library' && b === 'factor' && !c) return { ids: [String(body.fileId ?? '')] }
   if (a === 'library' && b === 'shape') return { ids: [c ?? String(body.fileId ?? '')] }
   return {}
@@ -1333,6 +1335,8 @@ async function updateProduct(conn: Conn, orgId: number, userId: number, b: Produ
     ])
   }
   if (!same(b.draft, a.draft)) await writeDraft(conn, orgId, userId, a, pm)
+  // A list joined after the product was made (lib/intake/join.ts): one more file it is built from.
+  for (const [seq, f] of a.files.entries()) if (!b.files.includes(f)) await conn.query(`INSERT INTO product_documents (item_id, org_id, document_id, role, seq) VALUES (?, ?, ?, 'built_from', ?) ON CONFLICT DO NOTHING`, [pm.itemId, orgId, docId(f), seq])
   await writePositions(conn, orgId, pm.itemId, b.positions, a.positions)
 }
 

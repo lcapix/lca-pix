@@ -14,6 +14,8 @@ import type { Change, DatedValue, FactorValue, Input, InputResult, Item, Model, 
 import { IMPACT_CODES, type ImpactCode } from '@/lib/model/impacts'
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
 import { INSIDE } from '@/lib/intake/inside'
+import type { IntakeResult } from '@/lib/intake'
+import { choicesOf, JoinError, joinParts, takers, type Choice, type OwnList, type Takes } from '@/lib/intake/join'
 import { ODD_ROWS } from '@/lib/intake/odd'
 import { LISTS, PART_NAME } from '@/lib/intake/read'
 import { sapEntities, sapModel } from '@/lib/connectors/sap/model'
@@ -207,22 +209,27 @@ export function productExplosion(p: Product, asOf = today(), library: Record<str
 
 // ── Building a product ──────────────────────────────────────────────────────
 
-/** A parts list (confirmed) and, if dropped, its spec records with the person's answers about pages that moved. */
-export function productFromPartsList(ws: Workspace, opts: { listFileId: string; specsFileId?: string; name: string }): Product {
-  if (!opts.listFileId) throw new WorkspaceError('choose the parts list first (a parts list whose columns are confirmed on Records)')
-  const list = statedResult(ws, opts.listFileId)
-  const listFile = fileById(ws, opts.listFileId)
-  if (list.read.lines.length === 0) throw new WorkspaceError(`${listFile.name} has no lines read: confirm its columns first`)
+/** A confirmed parts list with nothing left to ask that would change what is in it, and what its amounts count. */
+function readyList(ws: Workspace, fileId: string, then = 'make the product'): { name: string; list: IntakeResult; pack: string } {
+  const list = statedResult(ws, fileId), { name, answers } = fileById(ws, fileId)
+  if (list.read.lines.length === 0) throw new WorkspaceError(`${name} has no lines read: confirm its columns first`)
   const packAsked = list.asked.some((q) => q.code === 'pack')
-  const pack = listFile.answers.pack ?? (packAsked ? undefined : 'packs')
-  if (!pack) throw new WorkspaceError(`${listFile.name} asks whether its quantities count packs or pieces: answer that first`)
+  const pack = answers.pack ?? (packAsked ? undefined : 'packs')
+  if (!pack) throw new WorkspaceError(`${name} asks whether its quantities count packs or pieces: answer that first`)
   const unnamed = list.asked.filter((q) => q.code.startsWith(PART_NAME)).map((q) => /row (\d+)$/.exec(q.covers[0])?.[1] ?? q.covers[0])
-  if (unnamed.length) throw new WorkspaceError(`${listFile.name} does not say what the part is on row${unnamed.length > 1 ? 's' : ''} ${unnamed.join(', ')}. Open it on Records and say what each one is called, then make the product`)
+  if (unnamed.length) throw new WorkspaceError(`${name} does not say what the part is on row${unnamed.length > 1 ? 's' : ''} ${unnamed.join(', ')}. Open it on Records and say what each one is called, then ${then}`)
   const odd = list.asked.find((q) => q.code.startsWith(ODD_ROWS))
-  if (odd) throw new WorkspaceError(`${listFile.name} has ${odd.covers.length === 1 ? 'a row that does' : `${odd.covers.length} rows that do`} not look like the others. Open it on Records and say ${odd.covers.length === 1 ? 'whether it is a part' : 'which are parts'}, then make the product`)
-  if (list.asked.some((q) => q.code === INSIDE)) throw new WorkspaceError(`${listFile.name} takes more than one of an assembly. Open it on Records and say whether the amounts inside it are for one assembly or for all of them, then make the product`)
-  if (list.asked.some((q) => q.code.startsWith(LISTS))) throw new WorkspaceError(`${listFile.name} holds more than one list. Open it on Records and say whether they all go into one product, or which one to read, then make the product`)
-  if (list.read.lines.every((l) => l.fields.purchase_units !== undefined && Number(l.fields.purchase_units) === 0)) throw new WorkspaceError(`${listFile.name} gives 0 of every part: check which column says how many go into one, on Records`)
+  if (odd) throw new WorkspaceError(`${name} has ${odd.covers.length === 1 ? 'a row that does' : `${odd.covers.length} rows that do`} not look like the others. Open it on Records and say ${odd.covers.length === 1 ? 'whether it is a part' : 'which are parts'}, then ${then}`)
+  if (list.asked.some((q) => q.code === INSIDE)) throw new WorkspaceError(`${name} takes more than one of an assembly. Open it on Records and say whether the amounts inside it are for one assembly or for all of them, then ${then}`)
+  if (list.asked.some((q) => q.code.startsWith(LISTS))) throw new WorkspaceError(`${name} holds more than one list. Open it on Records and say whether they all go into one product, or which one to read, then ${then}`)
+  if (list.read.lines.every((l) => l.fields.purchase_units !== undefined && Number(l.fields.purchase_units) === 0)) throw new WorkspaceError(`${name} gives 0 of every part: check which column says how many go into one, on Records`)
+  return { name, list, pack }
+}
+
+/** A parts list (confirmed) and, if dropped, its spec records with the person's answers about pages that moved; and the parts whose own lists the person joined. */
+export function productFromPartsList(ws: Workspace, opts: { listFileId: string; specsFileId?: string; name: string; joins?: JoinAsked[] }): Product {
+  if (!opts.listFileId) throw new WorkspaceError('choose the parts list first (a parts list whose columns are confirmed on Records)')
+  const { list, pack } = readyList(ws, opts.listFileId)
   const id = uniqueId(ws, opts.name)
   let model = partsListModel(list, { pack }, { id, name: opts.name })
   const files = [opts.listFileId]
@@ -234,7 +241,105 @@ export function productFromPartsList(ws: Workspace, opts: { listFileId: string; 
     files.push(opts.specsFileId)
     answers.moved_page = moved
   }
-  return addProduct(ws, { id, name: opts.name, itemId: id, versions: [{ version: 1, savedAt: now(), note: `built from ${files.map((f) => fileById(ws, f).name).join(' and ')}`, model }], files, answers })
+  let note = `built from ${files.map((f) => fileById(ws, f).name).join(' and ')}`
+  const done: string[] = []
+  for (const j of opts.joins ?? []) {
+    const r = joined(ws, model, id, j)
+    model = r.model
+    done.push(r.note)
+    if (!files.includes(j.fileId)) files.push(j.fileId)
+  }
+  if (done.length) note = clip(`${note}; ${done.join('; ')}`, 1000)
+  return addProduct(ws, { id, name: opts.name, itemId: id, versions: [{ version: 1, savedAt: now(), note, model }], files, answers })
+}
+
+// ── A part's own list, joined to the product that takes it (lib/intake/join.ts) ──
+
+/** One match a person confirmed: this part's parts are on that list (all of it, or the made part on row `part`). */
+export interface JoinAsked { itemId: string; fileId: string; part?: string; keep?: boolean }
+export const joinAsked = (x: any): JoinAsked => ({ itemId: String(x?.itemId ?? ''), fileId: String(x?.fileId ?? ''), ...(x?.part ? { part: String(x.part) } : {}), ...(x?.keep === true || x?.keep === '1' ? { keep: true } : {}) })
+
+function joined(ws: Workspace, model: Model, productItemId: string, j: JoinAsked) {
+  const { name, list, pack } = readyList(ws, j.fileId, 'join it')
+  try {
+    const r = joinParts(model, productItemId, j.itemId, { list, pack, part: j.part }, { keep: j.keep, asOf: today() })
+    return { ...r, note: `the parts of ${model.items[j.itemId].name} from ${name}` }
+  } catch (e) {
+    throw e instanceof JoinError ? new WorkspaceError(e.message) : e
+  }
+}
+
+/** What the parts are looked for in: a product that is made, or the one a list would make. */
+function joinTo(ws: Workspace, o: { productId?: string; listFileId?: string; name?: string }): { model: Model; itemId: string; files: string[]; product?: Product } {
+  if (o.productId) { const p = productById(ws, o.productId); return { model: latestModel(p), itemId: p.itemId, files: p.files, product: p } }
+  const { list, pack } = readyList(ws, o.listFileId ?? ''), id = uniqueId(ws, o.name || 'New product')
+  return { model: partsListModel(list, { pack }, { id, name: o.name || 'New product' }), itemId: id, files: [o.listFileId!] }
+}
+
+/** What joining would do, before it is done; `not`: why it cannot be. */
+export interface JoinPreview { lines: number; pieces: number; said: string[]; not?: string }
+export interface JoinOffer extends Omit<Takes, 'by'> { by: Array<JoinPreview & { choice: Choice; on: 'number' | 'name' }> }
+export interface JoinOffers { parts: JoinOffer[]; lists: Choice[]; others: Array<{ itemId: string; name: string; code: string | null; takes: string | null }>; waiting: Array<{ file: string; why: string }> }
+
+export function joinPreview(ws: Workspace, o: { productId?: string; listFileId?: string; name?: string }, j: JoinAsked): JoinPreview {
+  const to = joinTo(ws, o)
+  return previewOf(ws, to, j)
+}
+function previewOf(ws: Workspace, to: { model: Model; itemId: string; product?: Product }, j: JoinAsked): JoinPreview {
+  try {
+    const r = joined(ws, to.model, to.itemId, j), also = to.product ? sharedBetween(ws, to.product, to.model, r.model).products : []
+    return { lines: r.lines, pieces: r.pieces, said: [...r.said, ...(also.length ? [`${also.map((q) => q.name).join(', ')} ${also.length === 1 ? 'makes' : 'make'} this part too, and ${also.length === 1 ? 'gets' : 'each get'} the same parts as a new version`] : [])] }
+  } catch (e) {
+    if (e instanceof WorkspaceError || e instanceof ModelError) return { lines: 0, pieces: 0, said: [], not: e.message }
+    throw e
+  }
+}
+
+/**
+ * The parts of a product that may have a list of their own, and the lists to choose from. A match on a number or a name is
+ * put forward with what it would do; nothing is joined until the person says so.
+ */
+export function joinOffers(ws: Workspace, o: { productId?: string; listFileId?: string; name?: string }): JoinOffers {
+  const to = joinTo(ws, o), lists: Choice[] = [], waiting: JoinOffers['waiting'] = [], own = new Map<string, OwnList>()
+  for (const f of ws.files) {
+    if (f.result.kind.value !== 'bom' || f.id === o.listFileId || f.result.read.values.sap_entity || Object.keys(f.result.read.products ?? {}).length) continue
+    try {
+      const { list, pack } = readyList(ws, f.id, 'join it')
+      own.set(f.id, { list, pack })
+      // A list in the product already brought its own assemblies with it; a sheet of made parts brought only the ones joined.
+      const here = to.files.includes(f.id)
+      for (const c of choicesOf(f.id, { list, pack })) if (!here || !c.part || list.read.apart) lists.push(here && !c.part ? { ...c, aside: 'in this product already' } : c)
+    } catch (e) {
+      if (!(e instanceof WorkspaceError)) throw e
+      waiting.push({ file: f.name, why: e.message })
+    }
+  }
+  const found = takers(to.model, to.itemId, lists), at = new Set(found.map((x) => x.itemId))
+  const parts = found.map(({ by, ...x }) => ({ ...x, by: by.map((b) => ({ ...b, ...previewOf(ws, to, { itemId: x.itemId, fileId: b.choice.fileId, part: b.choice.part, ...(x.keep ? { keep: true } : {}) }) })) }))
+  const others = usedPieces(to.model, to.itemId).filter((x) => !at.has(x.itemId))
+  return { parts, lists, others, waiting }
+}
+
+/** Every part the product takes by the piece, with how many. */
+function usedPieces(m: Model, productItemId: string): JoinOffers['others'] {
+  const n = new Map<string, Decimal | null>()
+  for (const r of Object.values(m.recipes)) for (const i of [...r.operations.flatMap((op) => op.inputs), ...r.unallocated]) {
+    if (i.kind !== 'component' || i.leg || i.itemId === productItemId || !(isPiece(i.unit) || isPack(i.unit))) continue
+    const had = n.get(i.itemId)
+    n.set(i.itemId, had === null || i.quantity == null ? null : (had ?? new Decimal(0)).plus(i.quantity))
+  }
+  return [...n].flatMap(([itemId, takes]) => (m.items[itemId] ? [{ itemId, name: m.items[itemId].name, code: m.items[itemId].code ?? null, takes: takes?.toFixed() ?? null }] : [])).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
+}
+
+/** Join a part's own list to a product that is already made: its next version. */
+export function joinToProduct(ws: Workspace, p: Product, j: JoinAsked): { alsoSaved: string[] } {
+  if (p.draft.length) throw new WorkspaceError(`${p.name} has an open draft: save or discard it first`)
+  const before = latestModel(p), r = joined(ws, before, p.itemId, j)
+  const also = saveShared(ws, p, before, r.model, () => commitVersion(p, r.model, clip(`added ${r.note}`, 1000)))
+  const file = fileById(ws, j.fileId)
+  if (!p.files.includes(j.fileId)) p.files.push(j.fileId)
+  if (!file.usedBy.includes(p.id)) file.usedBy.push(p.id)
+  return { alsoSaved: also }
 }
 
 /**
@@ -824,12 +929,14 @@ const sameRecipe = (a: Recipe | undefined, b: Recipe | undefined) => !!a && !!b 
  * recipe, so a draft that changes the recipe of a part the product makes (not the product itself) changes it for every
  * product that makes the same part: they are named before anything saves.
  */
-export function sharedPartChanges(ws: Workspace, p: Product): { parts: Array<{ id: string; name: string }>; recipes: Recipe[]; products: Product[] } {
-  const none = { parts: [], recipes: [], products: [] }
-  if (!p.draft.length) return none
+interface SharedChange { parts: Array<{ id: string; name: string }>; recipes: Recipe[]; products: Product[] }
+export function sharedPartChanges(ws: Workspace, p: Product): SharedChange {
+  if (!p.draft.length) return { parts: [], recipes: [], products: [] }
   const before = latestModel(p)
-  let after: Model
-  try { after = applyChanges(before, p.draft) } catch { return none }
+  try { return sharedBetween(ws, p, before, applyChanges(before, p.draft)) } catch { return { parts: [], recipes: [], products: [] } }
+}
+function sharedBetween(ws: Workspace, p: Product, before: Model, after: Model): SharedChange {
+  const none = { parts: [], recipes: [], products: [] }
   const recipes = Object.values(before.recipes).filter((r) => r.itemId !== p.itemId && before.items[r.itemId]?.category === 'made' && !sameRecipe(r, after.recipes[r.id]))
   const products = ws.products.filter((q) => q !== p && recipes.some((r) => sameRecipe(latestModel(q).recipes[r.id], r)))
   if (!products.length) return none
@@ -856,11 +963,17 @@ function bringUsed(m: Model, from: Model) {
  * draft sits on a recipe that moved under it.
  */
 export function saveProductDraft(ws: Workspace, p: Product, note?: string): { product: Product; alsoSaved: string[] } {
-  const { parts, recipes, products } = sharedPartChanges(ws, p)
+  if (!p.draft.length) throw new WorkspaceError('there is no draft to save')
+  const before = latestModel(p)
+  return { product: p, alsoSaved: saveShared(ws, p, before, applyChanges(before, p.draft), () => saveDraft(p, note), note) }
+}
+/** Save a product's changed model with `save`, and give every other product that makes a part it changes the same recipe. */
+function saveShared(ws: Workspace, p: Product, before: Model, changed: Model, save: () => void, note?: string): string[] {
+  const { parts, recipes, products } = sharedBetween(ws, p, before, changed)
   const names = parts.map((x) => x.name).join(', ')
   const open = products.find((q) => q.draft.length)
   if (open) throw new WorkspaceError(`${open.name} makes ${names} too and has an open draft: save or discard it first`)
-  saveDraft(p, note)
+  save()
   const after = latestModel(p)
   const said = `${names} changed in ${p.name}${note?.trim() ? `: ${note.trim()}` : ''}`.slice(0, 255)
   for (const q of products) {
@@ -870,7 +983,7 @@ export function saveProductDraft(ws: Workspace, p: Product, note?: string): { pr
     checkModel(m)
     commitVersion(q, m, said)
   }
-  return { product: p, alsoSaved: products.map((q) => q.name) }
+  return products.map((q) => q.name)
 }
 
 // ── A confirmed document's figure on a Library item ─────────────────────────

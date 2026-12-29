@@ -8,6 +8,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { Field, Num, Problem, Question, Table, ws, useWs } from '@/components/lcapix/workspace/ws'
+import { PartLists, type Join } from '@/components/lcapix/workspace/part-lists'
 
 const NO_CODE = 'no code in the records'
 type SortKey = 'name' | 'code' | 'cost' | 'kg'
@@ -28,6 +29,7 @@ export default function ProductsPage() {
   const { data, reload, error, setError } = useWs<any>('')
   const [mode, setMode] = useState<null | 'parts-list' | 'odoo' | 'blank'>(null)
   const [form, setForm] = useState<Record<string, string>>({})
+  const [joins, setJoins] = useState<Join[]>([])
   const [busy, setBusy] = useState(false)
   const [find, setFind] = useState('')
   const [sort, setSort] = useState<{ key: SortKey; up: boolean }>({ key: 'name', up: true })
@@ -52,7 +54,7 @@ export default function ProductsPage() {
   const sapFiles = files.filter((f) => String(f.layout ?? '').startsWith('sap-odata:'))
   const make = async (body: Record<string, unknown>) => {
     setBusy(true)
-    try { await ws.post('/products', body); setMode(null); setForm({}); setError(null); reload() } catch (e: any) { setError(e.message) } finally { setBusy(false) }
+    try { await ws.post('/products', body); setMode(null); setForm({}); setJoins([]); setError(null); reload() } catch (e: any) { setError(e.message) } finally { setBusy(false) }
   }
   // A file of the kind each place takes (a confirmed BOM, operations, work centres, item prices); any file when none is.
   const pick = (key: string, label: string, kind?: string) => {
@@ -121,11 +123,11 @@ export default function ProductsPage() {
         {mode && (
           <div className="prod-way-form">
             <Field label="Name" value={form.name ?? ''} onChange={(v) => setForm({ ...form, name: v })} width={240} />
-            {mode === 'parts-list' && <>{pick('listFileId', 'Parts list (confirmed)')}{pick('specsFileId', 'Spec records (optional)')}</>}
+            {mode === 'parts-list' && <>{pick('listFileId', 'Parts list (confirmed)')}{pick('specsFileId', 'Spec records (optional)')}{form.listFileId ? <PartLists key={form.listFileId} listFileId={form.listFileId} name={form.name ?? ''} onChange={setJoins} /> : null}</>}
             {mode === 'odoo' && <>{pick('boms', 'BOMs (with a product column)', 'bom')}{pick('operations', 'Operations (optional)', 'routing')}{pick('workCentres', 'Work centre rates (optional)', 'work_centers')}{pick('items', 'Item prices (optional)', 'item_master')}
               <p style={{ fontSize: 12, color: 'var(--ds-text-2)', width: '100%', margin: 0 }}>An ERP's exports (Odoo's four) or the plant's own sheets, once their columns are confirmed on Records. Without operations the time is not counted; without rates or prices it is not priced, and each product says so.</p></>}
-            <Button variant="primary" busy={busy} onClick={() => make({ from: mode, ...form })}>Make the product</Button>
-            <Button onClick={() => { setMode(null); setForm({}) }}>Cancel</Button>
+            <Button variant="primary" busy={busy} onClick={() => make({ from: mode, ...form, ...(mode === 'parts-list' ? { joins } : {}) })}>Make the product</Button>
+            <Button onClick={() => { setMode(null); setForm({}); setJoins([]) }}>Cancel</Button>
             {mode !== 'blank' && !files.length && <p style={{ fontSize: 12, color: 'var(--ds-text-2)', width: '100%' }}>Drop and confirm the files on Records first.</p>}
           </div>
         )}

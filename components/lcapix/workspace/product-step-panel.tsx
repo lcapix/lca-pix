@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { Field } from '@/components/lcapix/workspace/ws'
+import { AddPartsFromList } from '@/components/lcapix/workspace/part-lists'
 import { CoProducts, FormulaLine, type Modelling } from '@/components/lcapix/workspace/product-modelling'
 import { stepName } from '@/lib/ui/format'
 import { TIER_COLOURS, TIER_LABEL } from '@/lib/workspace/tier-layout'
@@ -17,6 +18,8 @@ import { known } from '@/lib/workspace/known'
 import type { InputResult } from '@/lib/model/types'
 
 type Edit = (action: string, args: Record<string, unknown>) => void
+/** The product page's own post, for a part's parts added from a list (a version of its own, never the draft). */
+type Lists = { productId: string; act: (path: string, body: Record<string, unknown>) => Promise<any> }
 
 const usd = (v: string | null | undefined) => (v == null ? null : `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(Number(v)) < 1 ? 4 : 2 })}`)
 const kgs = (v: string | null | undefined) => (v == null ? null : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 3 })} kg CO2e`)
@@ -49,10 +52,11 @@ function Sources({ i }: { i: InputResult }) {
 }
 
 /** One input of the step: its amount (editable when it is a recipe line), its carbon and cost workings, its sources. */
-function FlowRow({ f, line, stepOps, opId, per, busy, edit, modelling, draft }: { modelling?: Modelling; draft?: boolean; f: InputResult; line: any | null; stepOps: any[]; opId: string; per: string; busy: boolean; edit: Edit }) {
+function FlowRow({ f, line, stepOps, opId, per, busy, edit, modelling, draft, lists }: { lists?: Lists; modelling?: Modelling; draft?: boolean; f: InputResult; line: any | null; stepOps: any[]; opId: string; per: string; busy: boolean; edit: Edit }) {
   const was = f.quantity ?? ''
   const [value, setValue] = useState(was)
   const [moving, setMoving] = useState(false)
+  const [listing, setListing] = useState(false)
   const editable = line && !line.leg && !f.made
   const dirty = editable && value !== was
   // A typed amount not yet put in the draft is lost when the page closes: the browser asks first (doc 17 P4).
@@ -92,8 +96,10 @@ function FlowRow({ f, line, stepOps, opId, per, busy, edit, modelling, draft }: 
         <div className="ws-flow-links">
           <button type="button" className="ds-link" aria-expanded={moving} onClick={() => setMoving((v) => !v)}>Move to another step</button>
           <button type="button" className="ds-link" onClick={() => edit('removeInput', { inputId: f.inputId })}>Remove</button>
+          {lists && line.kind === 'component' && !line.leg && /^(pieces?|pcs?|ea|each|packs?|units?)$/i.test(line.unit) && <button type="button" className="ds-link" aria-expanded={listing} onClick={() => setListing((v) => !v)}>Add its parts from a list</button>}
         </div>
       )}
+      {listing && lists && line && <AddPartsFromList {...lists} itemId={line.itemId} name={f.label} draft={!!draft} busy={busy} onClose={() => setListing(false)} />}
       {moving && (
         <select className="ds-input" aria-label={`Move ${f.label} to`} value="" onChange={(e) => { if (e.target.value) { edit('moveInput', { inputId: f.inputId, operationId: e.target.value }); setMoving(false) } }}>
           <option value="">Move to...</option>
@@ -104,7 +110,21 @@ function FlowRow({ f, line, stepOps, opId, per, busy, edit, modelling, draft }: 
   )
 }
 
-export function ProductStepPanel({ entry, op, ops, places, library, per, busy, edit, onClose, modelling, draft }: {
+/** A part made here: what it comes to, and a way to add the rest of its parts when they are on a list of their own. */
+function MadeRow({ m, line, busy, draft, lists, children }: { m: InputResult; line: any | null; busy: boolean; draft: boolean; lists?: Lists; children: React.ReactNode }) {
+  const [listing, setListing] = useState(false)
+  return (
+    <div className="ws-flow" data-testid="step-made">
+      {children}
+      {lists && line && <div className="ws-flow-links"><button type="button" className="ds-link" aria-expanded={listing} onClick={() => setListing((v) => !v)}>Add its parts from a list</button></div>}
+      {listing && lists && line && <AddPartsFromList {...lists} itemId={line.itemId} name={m.label} draft={draft} busy={busy} onClose={() => setListing(false)} />}
+    </div>
+  )
+}
+
+export function ProductStepPanel({ entry, op, ops, places, library, per, busy, edit, onClose, modelling, draft, lists }: {
+  /** Where a part's own list is added from; absent on a view that only shows. */
+  lists?: Lists
   /** R9: formulas and what else the step makes; absent where the product's modelling is not loaded. */
   modelling?: Modelling
   draft?: boolean
@@ -152,13 +172,13 @@ export function ProductStepPanel({ entry, op, ops, places, library, per, busy, e
       </div>
 
       <div className="ws-panel-section" style={{ paddingBottom: 4 }}><span className="ds-section-label">What it uses</span></div>
-      {(entry?.flows ?? []).map((f) => <FlowRow key={f.inputId} f={f} line={withCarries(lines.get(f.inputId) ?? null)} stepOps={ops} opId={op.id} per={per} busy={busy} edit={edit} modelling={modelling} draft={draft} />)}
+      {(entry?.flows ?? []).map((f) => <FlowRow key={f.inputId} f={f} line={withCarries(lines.get(f.inputId) ?? null)} stepOps={ops} opId={op.id} per={per} busy={busy} edit={edit} modelling={modelling} draft={draft} lists={lists} />)}
       {(entry?.made ?? []).map((m) => (
-        <div key={m.inputId} className="ws-flow" data-testid="step-made">
+        <MadeRow key={m.inputId} m={m} line={lines.get(m.inputId) ?? null} busy={busy} draft={!!draft} lists={lists}>
           <div className="ws-flow-top"><span className="ws-flow-name">{m.label}</span><span className="ds-mono" style={{ fontSize: 13 }}>{amount(m)}</span></div>
           <div className="ws-source">{TIER_LABEL.subprocess}: made here, its own steps are drawn beside this one.</div>
           <div className="ws-sum">{known('cost', m) ? usd(m.cost) : 'cost not known'} and {known('kg', m) ? kgs(m.kg) : 'carbon not known'} for {amount(m)}</div>
-        </div>
+        </MadeRow>
       ))}
       {unworked.map((i: any) => (
         <div key={i.id} className="ws-flow"><div className="ws-flow-top"><span className="ws-flow-name">{i.label}</span><span className="ds-mono" style={{ fontSize: 13 }}>{i.quantity ?? 'not known'} {i.unit}</span></div><div className="ws-source">Not worked out yet.</div></div>

@@ -81,7 +81,25 @@ export const isBomStructure = (t: Table): boolean => { const hs = new Set(t.head
 export const AN_ASSEMBLY = /(?<![\p{L}\p{N}])(sub-?)?(assembl(y|ies)|ass(y|ies|'y)|asm|pcba|harness(es)?|complete|packag(ed|ing)|(w\/|with) ?inserts?|kits?|sets?|modules?|baugruppen?|conjuntos?|ensembles?|montagem?)(?![\p{L}\p{N}])/iu
 /** Which lines are made of other lines of the list, by row, and the one each line goes straight into. `loose`: lines with
  *  nothing one level up above them. `two`: lines that give two levels. */
-export interface Nesting { by: string; heads: Set<number>; headOf: (row: number) => number | null; loose?: number[]; two?: number[] }
+export interface Nesting { by: string; heads: Set<number>; headOf: (row: number) => number | null; loose?: number[]; two?: number[]; names?: Map<number, string> }
+/**
+ * A sheet that lists many made parts one under another (LulzBot's "Sub-Assemblies": 18 harnesses and kits), a blank row
+ * between them. The first line of each gives the made part's number and how many, and its name out of the names' column; the
+ * lines under it are what it is made of. Only where nearly every group on the sheet opens so, and nearly no other line does.
+ */
+export function blocks(t: Table, of: { names: string[]; part?: string; count?: string }): Nesting | null {
+  const { part, count } = of
+  if (!part || !count || !of.names.length || t.lists) return null
+  const groups: Array<typeof t.rows> = []
+  // A row of numbers alone (a total over the list) parts two groups as a blank one does.
+  for (const r of t.rows.filter((x) => t.headers.some((h) => /\p{L}{2}/u.test(x.cells[h] ?? '')))) { const g = groups[groups.length - 1]; if (g && g[g.length - 1].row === r.row - 1) g.push(r); else groups.push([r]) }
+  const nameOf = (r: (typeof t.rows)[number]) => t.headers.filter((h) => h !== part && h !== count).map((h) => told(r.cells[h])).filter((v) => /\p{L}{3}/u.test(v)).sort((a, b) => b.length - a.length)[0] ?? ''
+  const opens = (r: (typeof t.rows)[number]) => of.names.every((h) => !told(r.cells[h])) && codeOf(r.cells[part]) !== '' && amountIn(r.cells[count]) !== null && nameOf(r) !== ''
+  const several = groups.filter((g) => g.length > 1), made = several.filter((g) => opens(g[0])), under = made.flatMap((g) => g.slice(1))
+  if (made.length < 2 || made.length < 0.8 * several.length || under.filter((r) => of.names.some((h) => told(r.cells[h]))).length < 0.9 * under.length || under.some(opens)) return null
+  const above = new Map(made.flatMap((g) => g.slice(1).map((r) => [r.row, g[0].row] as const)))
+  return { by: part, heads: new Set(made.map((g) => g[0].row)), headOf: (row) => above.get(row) ?? null, names: new Map(made.map((g) => [g[0].row, nameOf(g[0])])) }
+}
 /**
  * A list that gives each line's level: a line goes into the nearest one above it that is a level up. Only where the levels
  * can say so. A list whose levels skip on many lines, or are sorted so that nothing shows which line is inside which, or go against its
@@ -345,6 +363,10 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   const ones = Object.keys(out).find((h) => out[h].value === 'quantity' && t.rows.length >= 3 && same(h).size === 1 && same(h).has(1))
   const varies = ones ? free().find((p) => QTY.test(low(p.header)) && numbers(p) && p.filled >= 0.9 * t.rows.length && !TO_ORDER.test(low(p.header)) && !NO_AMOUNT.test(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && same(p.header).size > 1) : undefined
   if (ones && varies) { delete out[ones]; take(varies, 'quantity', `header names a quantity, and "${ones}" is 1 on every line`) }
+  // "QTY 100" beside "Quantity", each amount a hundred times the other's: what a hundred of the product take, not one.
+  const batch = Object.keys(out).find((h) => out[h].value === 'quantity'), sized = batch ? (low(batch).match(/\d+/g) ?? []).map(Number).filter((n) => n > 1) : []
+  const forOne = sized.length ? free().find((p) => headed(p.header) && !LINE_TOTAL.test(low(p.header)) && sized.some((n) => { const both = t.rows.flatMap((r) => { const a = amountIn(r.cells[p.header]), b = amountIn(r.cells[batch!]); return a && b ? [[a.n, b.n]] : [] }); return both.length >= 3 && both.length >= 0.9 * t.rows.length && both.every(([a, b]) => Math.abs(a * n - b) < 1e-6 * Math.max(1, b)) })) : undefined
+  if (batch && forOne) { delete out[batch]; take(forOne, 'quantity', `header names a quantity, and "${batch}" is the same for more than one of the product`) }
   // A shop's own "Quantity" beside a mark for every part, or one filled on a few rows only, is what to order: the marks are the count.
   const q = Object.keys(out).find((h) => out[h].value === 'quantity'), qp = profiles.find((p) => p.header === q), marks = () => Object.keys(out).find((h) => out[h].value === 'reference_designators')
   const every = (h: string | undefined) => !!h && t.rows.filter((r) => told(r.cells[h])).length >= 0.9 * t.rows.length
@@ -549,6 +571,8 @@ export function partsListChecks(t: Table, roles: Record<string, string>): string
   const top = wholeProduct(t), levels = levelsSaid(t)
   if (top) said.push(`Row ${top} is the whole product, so it is not counted as a part of itself.`)
   if (levels) said.push(levels)
+  const many = levels || top ? null : blocks(t, { names: ['description', 'name'].map(col).filter((h): h is string => !!h), part: col('part_number'), count: q })
+  if (many) said.push(`${many.heads.size} lines each name a made part, and the lines under one are what it is made of: ${list([...many.names!.values()].slice(0, 3).map((n) => `"${n}"`))}${many.heads.size > 3 ? ' and others' : ''}. Each can be joined to the product that takes it.`)
   const left = t.headers.find((h) => /^(dnp|dnf|dni|do not (populate|fit|place)|not fitted)$/.test(low(h)) && t.rows.some((r) => r.cells[h]))
   if (left) said.push(`"${left}" marks parts that are not fitted. They are left out of the product, and named.`)
   const shop = q ? undefined : t.headers.find((h) => !roles[h] && QTY.test(low(h)) && t.rows.some((r) => amountIn(r.cells[h]))), d = col('reference_designators')

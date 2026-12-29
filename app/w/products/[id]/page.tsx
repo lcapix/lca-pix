@@ -42,6 +42,12 @@ export default function ProductPage() {
     try { const out = await ws.post(`/products/${id}${path}`, { ...body, rev: data?.product?.revision }); setData(out); setError(null); return out } catch (e: any) { setError(e.message); return null } finally { setBusy(false) }
   }
   const edit = (action: string, args: Record<string, unknown>) => act('/edit', { action, args })
+  // A part's own list joined to it: a version of its own, and of every other product that makes the part.
+  const join = async (path: string, body: Record<string, unknown>) => {
+    const out = await act(path, body), v = out?.versions?.[out.versions.length - 1]
+    if (out) setSaid(`Saved${v ? ` as version ${v.version}` : ''}${out.alsoSaved?.length ? `, with a new version of ${out.alsoSaved.join(', ')}` : ''}.`)
+    return out
+  }
   // The browser tab names the product (UI-2).
   useEffect(() => { if (data?.product?.name) document.title = `${data.product.name} · LCAPIX` }, [data?.product?.name])
   // ?step=<operation id> opens that step's panel (the plant map's "Steps done here" links to it).
@@ -117,7 +123,7 @@ export default function ProductPage() {
           { id: 'made', label: 'As made' }, { id: 'inventory', label: 'Inventory' }, { id: 'results', label: 'Results' }, { id: 'recipe', label: 'Recipe' }, { id: 'scenarios', label: 'Scenarios' }, { id: 'history', label: 'History', badge: data.versions.length },
         ]} />
         <div style={{ marginTop: 16 }}>
-          {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} act={act} selected={selected} setSelected={setSelected} modelling={modelling} />}
+          {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} act={act} join={join} selected={selected} setSelected={setSelected} modelling={modelling} />}
           {tab === 'inventory' && <><ProductInventory result={shown} lines={new Map(operationsOf(data.model, data.recipeId).flatMap((o) => o.inputs).map((i: any) => [i.id, i]))} per={data.product.name} busy={busy} edit={edit} onOpenStep={(key) => { setSelected(key); setTab('made') }} /><Parameters m={modelling} draft={!!draft} /></>}
           {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} reload={reload} setError={setError} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} id={id} unsaved={!!draft} /><AfterUse m={modelling} per={data.product.name} /></>}
           {tab === 'scenarios' && <Scenarios m={modelling} library={data.library ?? []} per={data.product.name} draft={!!draft} />}
@@ -152,7 +158,7 @@ function operationsOf(model: any, recipeId: string) {
   return [...own, ...rest] as any[]
 }
 
-function AsMade({ data, shown, busy, edit, act, selected, setSelected, modelling }: { modelling: Modelling; data: any; shown: any; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void; act: (path: string, body: Record<string, unknown>) => void; selected: string | null; setSelected: (id: string | null) => void }) {
+function AsMade({ data, shown, busy, edit, act, join, selected, setSelected, modelling }: { modelling: Modelling; data: any; shown: any; busy: boolean; edit: (a: string, x: Record<string, unknown>) => void; act: (path: string, body: Record<string, unknown>) => void; join: (path: string, body: Record<string, unknown>) => Promise<any>; selected: string | null; setSelected: (id: string | null) => void }) {
   const [newOp, setNewOp] = useState({ name: '', seq: '', group: '' })
   const [grouping, setGrouping] = useState<{ ids: string[]; name: string }>({ ids: [], name: '' })
   const ops = operationsOf(data.model, data.recipeId)
@@ -173,7 +179,7 @@ function AsMade({ data, shown, busy, edit, act, selected, setSelected, modelling
         {shareOp ? (
           <SharePanel op={shareOp} onClose={() => setSelected(null)} />
         ) : op ? (
-          <ProductStepPanel key={`${op.id}:${data.product.revision ?? 0}`} entry={stepEntries(shown).find((e) => e.key === selected) ?? null} op={op} ops={ops} places={data.places ?? []} library={data.library} per={madeBy(data.model, op.id) ?? data.product.name} busy={busy} edit={edit} onClose={() => setSelected(null)} modelling={modelling} draft={data.product.draft.length > 0} />
+          <ProductStepPanel key={`${op.id}:${data.product.revision ?? 0}`} entry={stepEntries(shown).find((e) => e.key === selected) ?? null} op={op} ops={ops} places={data.places ?? []} library={data.library} per={madeBy(data.model, op.id) ?? data.product.name} busy={busy} edit={edit} onClose={() => setSelected(null)} modelling={modelling} draft={data.product.draft.length > 0} lists={{ productId: data.product.id, act: join }} />
         ) : (
           <>
             <Why id="add-operation" label="Add an operation" open={!ops.length}>
