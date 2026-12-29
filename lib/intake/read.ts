@@ -8,7 +8,8 @@ import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Row, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { A_CHOICE, A_DOCUMENT, amountIn, blocks, codeOf, cutLength, HOURS, IN_ITS_PLACE, isLeftOff, isBomStructure, isMeasure, isOfThePart, levels, levelsSaid, marksShare, nameLeads, namesASort, noneHere, notFitted, notItsName, numbersItsLines, onlyAKind, onTheBoard, OPTIONAL, OR_SIMILAR, otherSource, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysLeaveOut, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { isLeftOff } from './left-off'
+import { A_CHOICE, A_DOCUMENT, amountIn, blocks, codeOf, cutLength, HOURS, IN_ITS_PLACE, isBomStructure, isMeasure, isOfThePart, levels, levelsSaid, marksShare, nameLeads, namesASort, noneHere, notFitted, notItsName, numbersItsLines, onlyAKind, onTheBoard, OPTIONAL, OR_SIMILAR, otherSource, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysLeaveOut, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
 import { inside, type Assembly, type Made } from './inside'
 import { groupOut, isCharge, isTool, isWork, NOT_A_PART, oddQuestion, type OddRow } from './odd'
 import type { LedgerCheck } from './ledger'
@@ -503,6 +504,11 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   if (second.length) (out.notes ??= []).push(`a remark names another maker, seller or part that could be bought instead, and what the line itself names is counted: ${rowsSaid(second.map((x) => `row ${x}`))}`)
   if (byOther.length) (out.notes ??= []).push(`no name in its own column, so called by the words beside it: ${byOther.length > 30 ? rowsSaid(byOther.map((x) => x.replace(/ \([\s\S]*$/, ''))) : byOther.join(', ')}`)
   if (!order && t.beside) out.flags.push({ code: 'side_by_side', text: `two lists stand side by side on this sheet, and only the one on the left is read: "${t.beside}" is the amount of the other. Put one under the other, and drop the file again` })
+  if (!order && t.runOn) {
+    const by = [...new Set(t.runOn.map((x) => x.to))].map((to) => ({ to, rows: t.runOn!.filter((x) => x.to === to).map((x) => x.row) })), money = t.runOn.filter((x) => x.money).map((x) => `row ${x.row}`)
+    ;(out.notes ??= []).push(`only more places of the line above, so read with it and not as a part: ${by.map((x) => `row${x.rows.length > 1 ? 's' : ''} ${x.rows.join(', ')} with row ${x.to}`).join('; ')}`)
+    if (money.length) out.notes.push(`figures beside places that only go on from the line above are not used: ${rowsSaid(money)}`)
+  }
   if (saidNot.length) (out.notes ??= []).push(`left out, as the person said: ${saidNot.join(', ')}`)
   if (saidPart.length) (out.notes ??= []).push(`a part, as the person said: ${saidPart.join(', ')}`)
   if (moneyOnly.length) (out.notes ??= []).push(`left out, amounts of money with no name and no quantity, as a total is: row${moneyOnly.length > 1 ? 's' : ''} ${moneyOnly.join(', ')}`)

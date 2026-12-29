@@ -5,6 +5,7 @@
  * from the header words. Every cell keeps its sheet and row.
  */
 import * as XLSX from 'xlsx'
+import { isLeftOff } from './left-off'
 
 export interface Row {
   /** 1-based row in the sheet (the header is a row too). */
@@ -34,6 +35,8 @@ export interface Table {
   beside?: string
   /** Rows with one cell filled, beside the names and not in their column: more words for the row above. */
   loose?: number[]
+  /** Rows that only go on with the places of the line above ("C1, C2," then "C3, C4"), joined to it; `money` where one held figures too. */
+  runOn?: Array<{ row: number; to: number; money?: true }>
   /** The column that holds only titles ("Section"), filled on the first row of each group or on a row of its own. */
   titleColumn?: string
   /** Several lists one under another on the sheet, each with its own title and its own headings. */
@@ -259,13 +262,41 @@ const titleOf = (r: string[] | undefined) => {
   return filled.length === 1 && toNumber(filled[0]) === null && /[A-Za-z]/.test(filled[0]) ? filled[0] : null
 }
 
+/** Places on a board and nothing else: "C1, C2,", "R1-R4". */
+const PLACES = /^[,; ]*[A-Z]{1,5}\d{1,5}[A-Z]?(?:[,;\s-]+[A-Z]{1,5}\d{1,5}[A-Z]?)*[,; ]*$/
+/** The letters its places begin with: "C1, C2, R4" is C and R. */
+const kinds = (s: string) => [...new Set(s.match(/[A-Z]+(?=\d)/g) ?? [])]
+/**
+ * A drawing program wraps a line's long list of places onto the rows under it: "C1, C2," with the amount, then "C3, C4" with
+ * nothing before it and no amount. Such a row is joined to the line it goes on with, and is no line and no title.
+ */
+function joinRunOn(rows: string[][], h: number): NonNullable<Table['runOn']> {
+  const count = (rows[h] ?? []).findIndex((c) => COUNTS.test(c)), out: NonNullable<Table['runOn']> = []
+  let line = -1
+  for (let i = h + 1; i < rows.length; i++) {
+    const c = rows[i].findIndex((x) => x)
+    if (c < 0) { line = -1; continue }
+    // Alone on its row it goes on with whichever cell of the line stopped at a comma: a wrapped export can start in another column.
+    const alone = rows[i].filter((x) => x).length === 1, open = alone && line >= 0 ? rows[line].flatMap((x, j) => (PLACES.test(x) && /[,;]\s*$/.test(x) ? [j] : [])) : []
+    const at = open.length === 1 && !PLACES.test(rows[line][c] ?? '') && kinds(rows[i][c]).every((k) => kinds(rows[line][open[0]]).includes(k)) ? open[0] : c, above = line >= 0 ? rows[line][at] ?? '' : ''
+    if (above && PLACES.test(rows[i][c]) && !(count >= 0 && rows[i][count]) && !rows[i].some((x, j) => j !== c && /\p{L}/u.test(x)) && PLACES.test(above) && (/[,;]\s*$/.test(above) || /^[,;]/.test(rows[i][c]))) {
+      rows[line][at] = `${above.trim()} ${rows[i][c].trim()}`
+      out.push({ row: i + 1, to: line + 1, ...(rows[i].some((x, j) => j !== c && (toNumber(x) ?? 0) !== 0) ? { money: true as const } : {}) })
+      rows[i] = []
+      continue
+    }
+    line = i
+  }
+  return out
+}
+
 /**
  * The sheet as a table. A sheet that holds several sections (an electronics BOM with one per board) has a title row
  * before each and may repeat its header row: titles become each row's section, repeated headers are not data.
  */
 export function toTable(buf: Buffer, name: string): Table {
   const { sheet, rows } = readRows(buf, name)
-  const h = findHeader(rows)
+  const h = findHeader(rows), runOn = joinRunOn(rows, h), wrapped = new Set(runOn.map((x) => x.row))
   // T3: two columns under one header keep their own values: the second is "Total Cost (2)". Before, the later column
   // wrote over the earlier one, so a parts list's line totals were lost to an empty column of the same name.
   const times = new Map<string, number>()
@@ -312,7 +343,9 @@ export function toTable(buf: Buffer, name: string): Table {
   rows.slice(h + 1).forEach((r, i) => {
     if (!r.some((c) => c)) return
     // A list of two columns that opens with a name alone names its groups so ("Y Axis", then its parts).
-    const row = h + 2 + i, as = width > 2 || begins ? kindOf(r) : null
+    const row = h + 2 + i, kind = width > 2 || begins ? kindOf(r) : null, words = titleOf(r)
+    // Under a title for what is not fitted, the next name alone in its column is the title that ends it.
+    const as = words && kind !== 'loose' && (isLeftOff(words) || (kind === 'part' && section && isLeftOff(section))) ? 'title' : kind
     if (as === 'title') { section = titleOf(r)!; titles.push({ row, text: section, rows: 0 }); return }
     if (as === 'loose') { loose.push(row); return }
     if (moves(h + 1 + i) || isHeaderAgain(r)) {
@@ -333,7 +366,7 @@ export function toTable(buf: Buffer, name: string): Table {
     if (named) { section = named; titles.push({ row, text: named, rows: 0 }) }
     const here = place, one: Row = { row, cells: Object.fromEntries(here ? [...headers.map((hd) => [hd, '']), ...r.flatMap((c, j) => (here[j] && c ? [[here[j]!, c]] : []))] : headers.map((hd, j) => [hd, j < width ? r[j] ?? '' : ''])), ...(section ? { section } : {}) }
     if (as === 'part') {
-      if (!(rows[h + i] ?? []).some((c) => c) && (rows[h + 2 + i] ?? []).filter((c) => c).length > 1) one.apart = true
+      if (!(rows[h + i] ?? []).some((c) => c) && !wrapped.has(row - 1) && (rows[h + 2 + i] ?? []).filter((c) => c).length > 1) one.apart = true
       lone.push(one)
       return
     }
@@ -346,7 +379,7 @@ export function toTable(buf: Buffer, name: string): Table {
   // A title that titles nothing: not one over headings, over another title that has lines, or a total's word.
   const bare: Row[] = titles.flatMap((x, i) => {
     const next = titles[i + 1]
-    if (x.rows > 0 || x.row <= h || heads.has(x.row + 1) || /^\W*(sub-?|grand )?totals?\b/i.test(x.text) || /:$/.test(x.text) || x.text.length > 80 || (next && next.rows > 0 && rows.slice(x.row, next.row - 1).every((r) => !r.some((c) => c)))) return []
+    if (x.rows > 0 || x.row <= h || isLeftOff(x.text) || heads.has(x.row + 1) || /^\W*(sub-?|grand )?totals?\b/i.test(x.text) || /:$/.test(x.text) || x.text.length > 80 || (next && next.rows > 0 && rows.slice(x.row, next.row - 1).every((r) => !r.some((c) => c)))) return []
     const c = (rows[x.row - 1] ?? []).findIndex((v) => v)
     return [{ row: x.row, cells: Object.fromEntries(headers.map((hd, j) => [hd, j === c ? x.text : ''])) }]
   })
@@ -357,7 +390,7 @@ export function toTable(buf: Buffer, name: string): Table {
   const preamble = rows.slice(0, h).map((r) => r.filter((c) => c).join(' ').trim()).filter(Boolean)
   return {
     sheet, headerRow: h + 1, headers, rows: body, ...(preamble.length ? { preamble } : {}), ...(titles.length ? { titles } : {}), ...(lone.length ? { lone } : {}), ...(bare.length ? { bare } : {}), ...(at2 ? { beside: at2 } : {}),
-    ...(loose.length ? { loose } : {}), ...(own !== undefined && titles.length ? { titleColumn: headers[own] } : {}), ...(lists.length > 1 && lists[0].row === h + 1 ? { lists } : {}),
+    ...(loose.length ? { loose } : {}), ...(runOn.length ? { runOn } : {}), ...(own !== undefined && titles.length ? { titleColumn: headers[own] } : {}), ...(lists.length > 1 && lists[0].row === h + 1 ? { lists } : {}),
   }
 }
 

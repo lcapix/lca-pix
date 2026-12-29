@@ -470,6 +470,29 @@ small one (12, 19) are exact. The two large boards were not read right, the same
 - Dexter motor board, 319 pieces for 319 but 92 lines for 66: the place names of a line run on over the rows under it, and each such row is asked about and proposed as a part. The place names are
   also taken for the part numbers, so the three numbers it shares with the small board are not named. The check for counting twice is only as good as the numbers read.
 
+**Both are put right (2026-12-29).** TERES's main board is 81 lines and 367 pieces and its laptop 111 and 431; Dexter's motor board is 66 and 319. All are as counted by hand.
+- A row that only says parts are not fitted ("List of d.n.p. components", "Components not fitted") is a title. The lines under it are left out and named, up to the next title.
+- A row of places alone goes on from the line above where that line stopped at a comma, and is read with it. The app says which rows it joined.
+- Dexter's first sheet has two headings over each other's columns: "Part Number" stands over the places and "Reference" over the numbers. The cells tell which is which, the person
+  confirms it, and the three numbers its boards share are named.
+
+**A first run on lists not read before**, 13 of them from BeagleBoard.org, Parallella, MyriadRF and Olimex,
+counted by hand from the raw rows first:
+
+| Lists | First run |
+|---|---|
+| BeagleBoard-xM, X15, BeagleBone AI (one of its two files), BeagleBone Black, PocketBeagle, five Parallella boards | 10 exact, from 10 lines to 149. In X15 one line of 83 places says "DO NOT INSTALL", and is left out. X15 was first read with the fixes below in, as the check had opened its page of changes |
+| Olimex A64-OLinuXino | pieces right and **2 lines too many:** its wrapped places start in another column than the places they go on from |
+| BeagleBone AI, the other file | **23 lines, 75 pieces too many:** "NI" (not installed) under "ASSY" was not known, and was taken for the name of an assembly |
+| MyriadRF's board for Parallella | **5 lines, 12 pieces too many:** "NOFIT" was not known |
+
+All three were put right, and are no longer a first run. The A64 now has the 77 and 70 places its two long lines state; it is 76 lines and 333 pieces where the count by hand said 79 and 337, as
+the hand count had taken three solder bridges ("Opened", "Soldered") for parts, and the app asks about them. Two LimeSDR lists (a known maker) were run after that: 59 and 60 places not fitted,
+which are the totals the files give for themselves. Each is one line short of the hand count, the printed marks ("Fiducial") that the app asks about.
+
+A column that only says whether a part is put on is no longer taken for the name of its assembly. That changed 7 of the known tabs: four boards had their parts in an assembly called "MOUNT", "DNP"
+or "DO NOT POPULATE". Their lines and amounts did not move, and nor did anything in the other 461 parts lists.
+
 **What the suites caught.** Adding a list to a product already made failed on the database, as its rows had not been loaded for that request. The unit tests could not see it.
 
 **Not proven.** All are electronics or hobby machines, none a customer's own file. The app does not guess which lists belong together, and does not say which were left unticked.

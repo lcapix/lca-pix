@@ -7,6 +7,7 @@
  */
 import { activityLogOf, activityRoles } from './activity'
 import { ledgerRoles } from './ledger'
+import { saysIfFitted } from './left-off'
 import type { ColumnProfile, Table } from './table'
 import { A_PLAIN_PART, fillPartsList, hasLevels, marksShare, NO_MONEY, notItsName, numbersItsLines, onlyAKind, ordinaryPartsList, outlineColumn, PAID_ONCE } from './parts-list'
 
@@ -474,7 +475,7 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   const des = find((h, p) => /^(?:ref(?:erence)?\.?\s*)?designators?$|^ref(?:erence)?(?:s|\(s\))?\.?$|^ref\s*des$/.test(h.trim()) && (p.filled === 0 || marks(p.header) >= 0.2)) ??
     find((h, p) => /\b(ref(erence)?s?|designators?|locations?|positions?)\b/.test(h) && !/customer|client|order/.test(h) && marks(p.header) >= 0.6)
   if (des) take(des, 'reference_designators', 'header names the reference designators (R1, C3, SW5)')
-  const group = find((h, p) => /assembly|assy|group|section|subassembly/.test(h) && share(p, p.numeric) === 0 && p.distinct <= Math.max(2, p.filled / 3) && !t.rows.every((r) => /^(yes|no|y|n|x|true|false|)$/i.test(r.cells[p.header] ?? '')))
+  const group = find((h, p) => /assembly|assy|group|section|subassembly/.test(h) && share(p, p.numeric) === 0 && p.distinct <= Math.max(2, p.filled / 3) && !t.rows.every((r) => saysIfFitted(r.cells[p.header] ?? '')))
   if (group) take(group, 'group', 'a few repeated names: the assembly each line belongs to')
   // R5: a parts list by product (no part numbers), "Part" or "Component" holding names: each line's part, by its name.
   if (product && !lineName) {

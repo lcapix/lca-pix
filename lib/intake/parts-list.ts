@@ -5,7 +5,8 @@
  * every other kind's own rule has said no. It is always proposed, never sure: the person confirms it.
  */
 import type { Proposal } from './rules'
-import type { ColumnProfile, Table } from './table'
+import type { ColumnProfile, Row, Table } from './table'
+import { OFF, saysIfFitted } from './left-off'
 import { toNumber } from './table'
 
 type Roles = Record<string, Proposal<string>>
@@ -384,7 +385,7 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   // A column headed "Unit" whose cells name what the part goes into ("Hand", "Socket") is no unit of anything.
   const unitHead = Object.keys(out).find((h) => out[h].value === 'unit'), unitSaid = unitHead ? t.rows.map((r) => (r.cells[unitHead] ?? '').trim()).filter(Boolean) : []
   if (unitHead && unitSaid.length && unitSaid.filter(saysUnit).length < unitSaid.length / 3 && unitSaid.filter((v) => /\p{L}{4}/u.test(v)).length >= unitSaid.length / 2) delete out[unitHead]
-  const named = into.filter((h) => !out[h])
+  const named = into.filter((h) => !out[h] && !t.rows.every((r) => saysIfFitted(r.cells[h] ?? '')))
   if (named.length && !Object.values(out).some((p) => p.value === 'group')) out[named.find((h) => /name|desc/.test(low(h))) ?? named[0]] = { value: 'group', reason: 'header names the part or assembly each line goes into', sure: false }
   // "Line cost" is what the whole line comes to, never the price of one, whatever its amounts look like.
   const line = Object.keys(out).find((h) => out[h].value === 'unit_price' && LINE_TOTAL.test(low(h)) && (TIMES.test(low(h)) || !/unit|each|\bper\b|\bpp\b/.test(low(h))))
@@ -432,6 +433,18 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   const board = t.headers.some((h) => /^device$/.test(low(h))) && t.headers.some((h) => /^(value|package)$/.test(low(h)))
   if (!has('reference_designators')) take(profiles.find((p) => p.filled > 0 && (!out[p.header] || own(p.header)) && /^(parts?|((component|part|item) )?ref(s|erences?|erence\(s\))?|marks?|positions?|locations?)$/.test(low(p.header)) &&
     (t.rows.filter((r) => MARKS.test(r.cells[p.header])).length / p.filled >= 0.8 || marksShare(t, p.header) >= 0.6 || (board && /^parts$/.test(low(p.header))))), 'reference_designators', 'its values are marks on a board (R1, C3)')
+  // Two headings set over each other's columns: under "Part Number" stand places, as many as the amount says, and under
+  // "Reference" stand codes. What the cells hold goes before what the heading says, and the person confirms it.
+  const numbered = Object.keys(out).find((h) => out[h].value === 'part_number'), counted = Object.keys(out).find((h) => out[h].value === 'quantity')
+  if (numbered && counted && !has('reference_designators') && marksShare(t, numbered) >= 0.9) {
+    const inPlaces = (r: Row) => r.cells[numbered].split(/[\s,;]+/).filter(Boolean)
+    const said = t.rows.filter((r) => told(r.cells[numbered]) && amountIn(r.cells[counted])), many = said.filter((r) => inPlaces(r).length > 1), ties = (rs: typeof said) => rs.filter((r) => inPlaces(r).length === amountIn(r.cells[counted])!.n).length
+    if (many.length >= 3 && ties(many) >= 0.8 * many.length && ties(said) >= 0.8 * said.length) {
+      const swapped = profiles.find((p) => p.header !== numbered && REFERENCE.test(low(p.header)) && p.filled >= 0.8 * said.length && t.rows.filter((r) => /^\S*\d\S*$/.test(r.cells[p.header]) && r.cells[p.header].length >= 4).length >= 0.8 * p.filled)
+      out[numbered] = { value: 'reference_designators', reason: `its values are marks on a board (R1, C3), as many as the amount says, though the heading is "${numbered}"`, sure: false }
+      if (swapped) out[swapped.header] = { value: 'part_number', reason: `its values are codes, and the marks stand under "${numbered}": the two headings look swapped`, sure: false }
+    }
+  }
   if (!NAMING.slice(0, 1).concat('manufacturer_part_number', 'supplier_part_number').some(has)) {
     // A maker's code has no spaces and has digits in it; one part can sit on two boards of a list, so some repeat.
     // A shorter one ("A-1") is a code too where a description beside it says in words what the part is.
@@ -474,9 +487,6 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   return out
 }
 
-/** Words that say a part is on the drawing and not put on: the whole of a cell, or how a cell begins. */
-const OFF = '(nicht (bestuckt|bestucken|bestückt|bestücken|montiert)|no montar|nao montar|não montar|ne pas (monter|souder)|niet plaatsen|dnp|dnf|dni|no ?pop|do not (populate|fit|place|install|mount|stuff)|not (to be )?(fitted|mounted|populated|placed|installed)|un(mounted|populated|fitted|placed))'
-export const isLeftOff = (s: string) => LEFT_OFF.test(s.trim())
 const LEFT_OFF = new RegExp(`^\\W*${OFF}\\W*$`, 'i'), BEGINS_OFF = new RegExp(`^\\W*(${OFF}\\b|(na|nc|nf|nm|np|ns)\\s?\\(|n[af]/(?=\\w))`, 'i')
 /** The same at the end of what a part is called ("0R - DNP", "10k (NF)"), after a space, a dash or a bracket. */
 const ENDS_OFF = new RegExp(`[\\s,;(\\[-]${OFF}\\W*$`, 'i'), ENDS_NF = /(\s-\s*|\()NF\W*$|^[\d.,]+\s?[a-zA-ZΩµ%]{0,4}\s?\(NA\)$/
@@ -520,6 +530,8 @@ export function notFitted(t: Table, cells: Record<string, string>, naming: strin
   const says = naming.map((h) => (cells[h] ?? '').trim()).find((v) => BEGINS_OFF.test(v) || ENDS_OFF.test(v) || ENDS_NF.test(v))
     // "NF" with a cell to itself, on a board's list and under a heading about putting it together (elsewhere it is a thread or a unit).
     ?? (marked ? t.headers.filter((h) => /assembl|\bfit|mount|popul|note|comment|remark|status|variant|config/i.test(h)).map((h) => (cells[h] ?? '').trim()).find((v) => /^N\/?F$/.test(v)) : undefined)
+    // "NI", not installed, only under a heading that is about putting it on: elsewhere it is nickel.
+    ?? (marked ? t.headers.filter((h) => /assembl|\bassy\b|\bfit|mount|popul|install|stuff/i.test(h)).map((h) => (cells[h] ?? '').trim()).find((v) => v === 'NI') : undefined)
     // "NA" for the value of a part with marks and no number anywhere: beside a number it only means that no value applies.
     ?? (marked && marksShare(t, marked) >= 0.5 && !codes.some((h) => told(cells[h])) ? naming.map((h) => (cells[h] ?? '').trim()).find((v) => v === 'NA') : undefined)
   return says ? { how: 'maybe', said: says } : null
