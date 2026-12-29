@@ -22,6 +22,10 @@ export interface Made { row: number; ref: string; name: string; code: string; n:
 type Row = Table['rows'][number]
 interface Says {
   file: string; q?: string; said?: string | null
+  /** Where the system that printed the list gives the amounts as each assembly's own bill has them: how to say so. */
+  known?: string
+  /** Whether the list says of a line that it is made, and not bought. */
+  made: (r: Row) => boolean
   /** What the person said of a row that does not look like the others (odd.ts). */
   decided: Map<number, boolean>
   called: (r: Row) => string; code: (r: Row) => string; amount: (r: Row) => number | null; unit: (r: Row) => string | null
@@ -45,13 +49,17 @@ export function inside(t: Table, nest: Nesting, say: Says) {
    * such a line is a part, the lines inside it are counted beside it.
    */
   const odd = new Map<number, { part: boolean; why: string }>(), rows = [...nest.heads].filter((h) => !say.out(rowOf.get(h)!)), called = rows.filter((h) => AN_ASSEMBLY.test(nameOf(h)))
-  const mostSay = called.length >= 3 && called.length > rows.length / 2
+  // Not where the system lists only what a thing is made of, nor where the list says the line is made. Nor one that is another
+  // line with something done to it: "Laser etched cover" with "Cover" inside it.
+  const words = (s: string) => new Set(s.toLowerCase().match(/\p{L}{3,}/gu) ?? [])
+  const takesIn = (h: number) => (straight.get(h) ?? []).some((r) => { const its = words(nameOf(r.row)), all = words(nameOf(h)); return its.size > 0 && all.size > its.size && [...its].every((w) => all.has(w)) })
+  const mostSay = !say.known && called.length >= 3 && called.length > (2 / 3) * rows.length
   for (const h of rows) {
     const n = say.amount(rowOf.get(h)!), under = (straight.get(h) ?? []).filter((r) => (say.amount(r) ?? 0) > 0)
     const first = under[0] ?? straight.get(h)?.[0], eg = first ? `row ${first.row} (${short(nameOf(first.row))})${(straight.get(h)?.length ?? 0) > 1 ? ' and others are' : ' is'} listed inside it` : ''
     if (n !== null && n <= 0) {
       if (under.length) odd.set(h, { part: (nest.loose ?? []).some((x) => x > h && !t.rows.some((r) => r.row > h && r.row < x && nest.headOf(r.row) !== h && !(nest.loose ?? []).includes(r.row))), why: `the product takes none of it, and ${eg} with an amount. "a part" keeps those lines in the product, and "not a part" leaves them out with it` })
-    } else if (mostSay && !AN_ASSEMBLY.test(nameOf(h))) odd.set(h, { part: true, why: `it is not called an assembly as the others are, and ${eg}. "a part" counts it and those lines, and "not a part" counts only those lines` })
+    } else if (mostSay && !AN_ASSEMBLY.test(nameOf(h)) && !say.made(rowOf.get(h)!) && !takesIn(h)) odd.set(h, { part: true, why: `it is not called an assembly as the others are, and ${eg}. "a part" counts it and those lines, and "not a part" counts only those lines` })
   }
   const apart = (row: number) => { const o = odd.get(row); return !!o && (say.decided.get(row) ?? o.part) }
   /** The assembly a row is in, past any line that is a part itself; and how many of all it is in the product takes, where amounts are for one. */
@@ -86,12 +94,14 @@ export function inside(t: Table, nest: Nesting, say: Says) {
   // Whole pieces, straight inside an assembly the product takes a whole number of.
   const pieces = parts.filter((x) => Number.isInteger(x.n) && x.n > 0 && !say.unit(x.r) && Number.isInteger(countOf(x.h)) && countOf(x.h) > 1 && !say.unit(rowOf.get(x.h)!))
   const fewer = pieces.find((x) => x.n < countOf(x.h)), same = pieces.filter((x) => x.n % countOf(x.h) === 0)
-  const looksAll = !fewer && same.length > 0
-  const forOne = !several.length || !!total || (answered ? saysOne : !looksAll)
+  // Going evenly into the number of assemblies is a sign of it only where chance would seldom do as much: 90 in each of 5 does too.
+  const byChance = same.reduce((a, x) => a / (x.n === countOf(x.h) ? countOf(x.h) ** 2 : countOf(x.h)), 1)
+  const looksAll = !fewer && same.length > 0 && byChance < 0.15
+  const forOne = !several.length || !!total || !!say.known || (answered ? saysOne : !looksAll)
   for (const h of heads) if (forOne) h.times *= around(h.row)
 
   let question: Question | null = null
-  if (several.length && !total) {
+  if (several.length && !total && !say.known) {
     const eg = fewer ?? same[0] ?? parts.find((x) => several.includes(x.h)), h = eg?.h ?? several[0], hn = countOf(h), hu = say.unit(rowOf.get(h)!)
     const why = fewer ? `Row ${fewer.r.row} says ${plain(fewer.n)} for ${plain(hn)} of "${short(nameOf(h))}", too few to be for all of them.`
       : looksAll ? `${same.length === 1 ? 'The amount inside goes' : `${same.length} amounts inside go`} evenly into the number of assemblies, as amounts for all of them do.`
@@ -142,6 +152,7 @@ export function inside(t: Table, nest: Nesting, say: Says) {
       if (nest.loose?.length) flags.push({ code: 'no_level_above', text: `at a level with nothing one level up above it, so counted as a part of the product itself: check where it goes, on ${some(nest.loose.map((x) => `row ${x} (${short(nameOf(x))})`))}` })
       if (nest.two?.length) notes.push(`two levels are given, and the first is used, on ${some(nest.two.map((x) => `row ${x} (${short(nameOf(x))})`))}`)
       if (total) notes.push(`"${total}" is "${say.q}" times the assemblies a line is in, so the amounts inside an assembly are for one of it`)
+      else if (several.length && say.known) notes.push(`the amounts inside an assembly are for one of it, as its own bill has them ${say.known}. The export does not say where a bill makes several at once, so check any assembly that is made in batches`)
       else if (several.length && answered) notes.push(`the amounts inside an assembly are ${forOne ? 'for one of it' : 'for all of them together'}, as the person said`)
       else if (several.length && say.said) flags.push({ code: NOT_SAID, text: `"${say.said}" does not say whether the amounts inside an assembly are "${FOR_ONE}" or "${FOR_ALL}", so it is asked again` })
       return {

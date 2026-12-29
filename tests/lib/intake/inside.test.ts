@@ -5,6 +5,8 @@
 import { describe, expect, it } from 'vitest'
 import { answer, intake, type IntakeContext, type IntakeResult } from '@/lib/intake'
 import { partsListModel } from '@/lib/intake/map'
+import { outlineColumn } from '@/lib/intake/parts-list'
+import { toTable } from '@/lib/intake/table'
 import { evaluate } from '@/lib/model/engine'
 import type { ProductResult } from '@/lib/model/types'
 
@@ -179,5 +181,57 @@ describe('an assembly with a price, or with none of it', () => {
     const m = partsListModel(r, { pack: 'pieces' }, { id: 'p', name: 'P' })
     expect(Object.values(m.items).filter((i) => i.category === 'made').map((i) => [i.name, i.code]).sort()).toEqual([['Left leg', 'L-1'], ['P', undefined], ['Right leg', 'R-1'], ['Wheel set', 'W-1']])
     expect(counts(r)).toEqual({ Tyre: 2, Brake: 1 })
+  })
+})
+
+/** Odoo's BoM Structure export, in the columns and marks its own code writes (OCA, mrp_bom_structure_xlsx). */
+const ODOO = 'BoM Name,Level,Product Reference,Product Name,Quantity,Unit of Measure,BoM Reference'
+describe("Odoo's BoM Structure export", () => {
+  it('is read whole: arrows are levels, and each line is called by its own name', async () => {
+    const r = await read(table(ODOO, 'Printer,,KT-1,Printer,1,PCE,', ',>,AS-1,[AS-1] Fan harness,2,PCE,', ',> >,FN-1,[FN-1] Fan,1,PCE,', ',> >,WR-1,[WR-1] Wire,16,cm,', ',>,AS-2,[AS-2] Printed leg,4,PCE,', ',> >,RM-1,[RM-1] Filament,1.5,g,', ',>,SC-1,[SC-1] Screw,8,PCE,'))
+    // 2 fans; 2 x 16 cm of wire; 4 x 1.5 g of filament; 8 screws.
+    expect(counts(r)).toEqual({ Fan: 2, Wire: 32, Filament: 6, Screw: 8 })
+    expect(r.read.lines.map((l) => [l.fields.part_number, l.fields.name])).toEqual([['FN-1', 'Fan'], ['WR-1', 'Wire'], ['RM-1', 'Filament'], ['SC-1', 'Screw']])
+    // The format settles what the amounts inside an assembly are for, and that a line with others inside it is made of them.
+    expect([asks(r), r.asked.filter((q) => q.code.startsWith('odd_rows'))]).toEqual([undefined, []])
+    expect(r.read.notes!.join(' ')).toMatch(/row 2 is the whole product, by its level.*as its own bill has them in Odoo's BoM Structure export\. The export does not say where a bill makes several at once/)
+  })
+  it('one level only: the product is still no part of itself', async () => {
+    expect(counts(await read(table(ODOO, 'Printer,,KT-1,Printer,1,PCE,', ',>,FN-1,[FN-1] Fan,2,PCE,', ',>,SC-1,[SC-1] Screw,8,PCE,', ',>,LG-1,[LG-1] Leg,4,PCE,')))).toEqual({ Fan: 2, Screw: 8, Leg: 4 })
+  })
+  it('a bill for ten products is read for one', async () => {
+    const r = await read(table(ODOO, 'Printer,,KT-1,Printer,10,PCE,', ',>,AS-1,[AS-1] Fan harness,20,PCE,', ',> >,FN-1,[FN-1] Fan,1,PCE,', ',> >,WR-1,[WR-1] Plug,3,PCE,', ',>,SC-1,[SC-1] Screw,80,PCE,'))
+    // 20 harnesses for ten printers are 2 for one, each with 1 fan and 3 plugs.
+    expect(counts(r)).toEqual({ Fan: 2, Plug: 6, Screw: 8 })
+    expect([r.read.notes!.some((n) => n === 'row 2 says the bill makes 10 of the product, so the amounts straight under it are divided by 10'), flags(r).product_amount]).toEqual([true, undefined])
+  })
+  it("another product's list printed under the first is not mixed into it", async () => {
+    const r = await read(table(ODOO, 'Printer,,KT-1,Printer,1,PCE,', ',>,FN-1,[FN-1] Fan,2,PCE,', ',>,SC-1,[SC-1] Screw,8,PCE,', ',>,LG-1,[LG-1] Leg,4,PCE,', 'Lamp,,KT-2,Lamp,1,PCE,', ',>,BU-1,[BU-1] Bulb,1,PCE,'))
+    expect([counts(r), flags(r).other_products]).toEqual([{ Fan: 2, Screw: 8, Leg: 4 }, "another product's list begins on row 6, so only the first is read, down to row 5: export each product on its own"])
+  })
+})
+
+describe('parts inside other parts, by outline numbers', () => {
+  const N = 'Item,Qty,Part Number,Description,U/M'
+  it('"1.01.00" heads 1.01.01, a failed look-up says nothing, and one of several in a place is a line of its own', async () => {
+    const r = await read(table(N, '0,,"Printer, packaged",#N/A,#N/A', '1.01.00,1,"Printer, complete",#N/A,#N/A', '1.01.01,2,Leg assembly,#N/A,#N/A', '1.01.01.01,1,LG-1,Leg,PCE', '1.01.01.02,3,SC-1,Screw,PCE', '1.02.00,1,Packaging,#N/A,#N/A', '1.02.01,1,BX-1,Box,PCE', '1.02.02-1,1,CB-1,Cord US,PCE', '1.02.02-2,1,CB-2,Cord UK,PCE'), 'for one of it')
+    expect(counts(r)).toEqual({ Leg: 2, Screw: 6, Box: 1, 'Cord US': 1, 'Cord UK': 1 })
+    // An assembly whose name was not found is called by what stands under its number, never "1.01.01" and never "#N/A".
+    expect(r.read.assemblies!.map((a) => a.name)).toEqual(['Printer, complete', 'Leg assembly', 'Packaging'])
+    expect(r.read.lines.filter((l) => String(l.fields.unit ?? '').includes('#'))).toEqual([])
+  })
+  it('a number that stands on two lines: a part goes into the nearest one above it', async () => {
+    const r = await read(table(N, '1,1,LG-0,Leg assembly,', '1.1,2,BT-1,Bolt,', '1.1,1,PL-0,Pulley assembly,', '1.1.1,1,PL-1,Wheel,', '1.1.2,2,PL-2,Bearing,', '2,1,DK-1,Deck,'), 'for one of it')
+    expect(counts(r)).toEqual({ Bolt: 2, Wheel: 1, Bearing: 2, Deck: 1 })
+  })
+  it('amounts under "Number" are no outline, and numbers that go on down the list are one', () => {
+    const by = (...ns: string[]) => outlineColumn(toTable(table('Number,Description,Qty', ...ns.map((n, i) => `${n},Part ${'abcdef'[i]},1`)), 'a.csv'))
+    expect([by('1.5', '0.25', '8', '2.5', '1.25', '0.5'), by('1', '1.1', '1.2', '2', '2.1', '2.2')]).toEqual([null, 'Number'])
+  })
+  it('what the list says is made is not asked about, whatever it is called', async () => {
+    const M = 'Item,Qty,Part Number,Description,Item Type'
+    const rows = ['1,1,A-1,Fan assembly,Make', '1.1,1,A-2,Fan,Buy', '1.2,1,A-3,Guard,Buy', '2,1,B-1,Leg assembly,Make', '2.1,1,B-2,Foot,Buy', '2.2,1,B-3,Tube,Buy', '3,1,C-1,Lid assembly,Make', '3.1,1,C-2,Pin,Buy', '3.2,1,C-3,Knob,Buy', '4,1,D-1,Spool hinge,Make', '4.1,1,D-2,Bracket,Buy', '4.2,1,D-3,Nut,Buy']
+    const odd = async (rs: string[]) => (await read(table(M, ...rs))).asked.filter((q) => q.code.startsWith('odd_rows')).length
+    expect([await odd(rows), await odd(rows.map((x) => x.replace(/,(Make|Buy)$/, ',')))]).toEqual([0, 1])
   })
 })

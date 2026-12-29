@@ -17,8 +17,13 @@ const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} a
 /** The roles a line needs one of, to say which part it is. */
 export const NAMING = ['part_number', 'name', 'description', 'manufacturer_part_number', 'supplier_part_number', 'reference_designators']
 
-/** The row that is the product itself, on a list that gives each line's level: the first, when it alone is at the top. */
+/** The row that is the product itself, on a list that gives each line's level or outline number: the first, when it alone is at the top. */
 export function wholeProduct(t: Table): number | null {
+  const by = outlineColumn(t)
+  if (by) {
+    const [first, ...rest] = t.rows.map((r) => inOutline(r.cells[by])).filter(Boolean)
+    return inOutline(t.rows[0].cells[by]) && rest.length > 1 && rest.every((n) => (/^0+$/.test(first) ? !/^0+(\.|$)/.test(n) : n.startsWith(`${first}.`))) ? t.rows[0].row : null
+  }
   const level = levelsOf(t), ns = level ? t.rows.map(level.of) : [], given = ns.filter((n) => n !== null)
   return ns.length > 2 && ns[0] !== null && given.length >= 0.9 * ns.length && given.slice(1).every((n) => n > ns[0]!) ? t.rows[0].row : null
 }
@@ -33,6 +38,8 @@ export function levelsSaid(t: Table): string | null {
 const levelColumn = (t: Table) => t.headers.find((h) => /^((bom|explosion|structure|indent(ed)?|hierarchy) )?(level|lvl|indent|stufe|ebene|niveau|nivel)( (no|nr|number))?\.?$/.test(low(h)))
 /** A line's level: "2", "2.0", and as SAP and others print it, ".2" or "..2". */
 const levelOf = (cell: string | undefined): number | null => { const m = /^[.\s*>+-]*(?:l|lvl|level)?\s?(\d{1,2})(\.0+)?$/i.exec((cell ?? '').trim()); return m ? Number(m[1]) : null }
+/** Marks with no number, one for each level down: "> > >", as Odoo's BoM Structure export prints it, or "***". */
+const marksOf = (cell: string | undefined): number | null => { const s = (cell ?? '').replace(/\s+/g, ''); return /^([>.*+\u00bb])\1*$/.test(s) ? s.length : null }
 /**
  * Each line's level. A heading that stands over several columns with no heading of their own is a stair: the 1s stand in
  * its first column, the 2s in the next. A line with two numbers on the stair is at the first of them.
@@ -40,6 +47,9 @@ const levelOf = (cell: string | undefined): number | null => { const m = /^[.\s*
 function levelsOf(t: Table): { by: string; of: (r: Table['rows'][number]) => number | null; two: number[] } | null {
   const by = levelColumn(t)
   if (!by) return null
+  // Marks in place of numbers. The first line, with none, is what all the others go into.
+  const filled = t.rows.filter((r) => (r.cells[by] ?? '').trim()), marks = filled.map((r) => marksOf(r.cells[by]))
+  if (filled.length >= 3 && marks.filter((n) => n !== null).length >= 0.9 * filled.length && (new Set(marks).size > 1 || (!(t.rows[0].cells[by] ?? '').trim() && filled.length >= 0.6 * (t.rows.length - 1)))) return { by, two: [], of: (r) => marksOf(r.cells[by]) ?? (r === t.rows[0] && !(r.cells[by] ?? '').trim() ? 0 : null) }
   const steps = [by]
   for (let i = t.headers.indexOf(by) + 1; /^Column \d+$/.test(t.headers[i] ?? ''); i++) steps.push(t.headers[i])
   const on = t.rows.flatMap((r) => steps.map((h, i) => ({ row: r.row, i, n: levelOf(r.cells[h]) })).filter((x): x is { row: number; i: number; n: number } => x.n !== null))
@@ -47,8 +57,28 @@ function levelsOf(t: Table): { by: string; of: (r: Table['rows'][number]) => num
   if (!stair) return { by, of: (r) => levelOf(r.cells[by]), two: [] }
   return { by, of: (r) => steps.map((h) => levelOf(r.cells[h])).find((n) => n !== null) ?? null, two: [...new Set(on.filter((x, k) => on[k - 1]?.row === x.row).map((x) => x.row))] }
 }
-/** A name that says the thing is put together from others: "Fan assembly", "Main PCBA", "Screw kit". */
-export const AN_ASSEMBLY = /(?<![\p{L}\p{N}])(sub-?)?(assembl(y|ies)|ass(y|ies|'y)|asm|pcba|kits?|sets?|modules?|baugruppen?|conjuntos?|ensembles?|montagem?)(?![\p{L}\p{N}])/iu
+/** Whether a list says of each line that it is made or bought ("Make", "Buy"), and which it says are made. */
+export function saysMade(t: Table): (r: Table['rows'][number]) => boolean {
+  const made = /^(make|made|manufactured?|in[- ]?house|produced?)\b/i, bought = /^(buy|bought|purchased?|outsourced?|standard)\b/i
+  const by = t.headers.find((h) => {
+    const v = t.rows.map((r) => (r.cells[h] ?? '').trim()).filter(Boolean)
+    return v.length >= 0.5 * t.rows.length && v.filter((x) => made.test(x) || bought.test(x)).length >= 0.9 * v.length && v.some((x) => made.test(x)) && v.some((x) => bought.test(x))
+  })
+  return (r) => !!by && made.test((r.cells[by] ?? '').trim())
+}
+/** Whether a list gives its lines levels, two or more of them: then every line is a part or an assembly of the one product. */
+export function hasLevels(t: Table): boolean {
+  const level = levelsOf(t)
+  return !!level && new Set(t.rows.map(level.of).filter((n) => n !== null)).size > 1
+}
+/**
+ * Odoo's BoM Structure export (OCA's mrp_bom_structure_xlsx): one line per component, an arrow for each level down, every
+ * line's name under "Product Name", and every amount as the bill of what the line is in gives it, as its own code writes them.
+ * A bill can be for several at once: how many is printed on the product's own row, and nowhere for an assembly.
+ */
+export const isBomStructure = (t: Table): boolean => { const hs = new Set(t.headers.map(low)); return ['bom name', 'level', 'product reference', 'product name', 'quantity'].every((h) => hs.has(h)) }
+/** A name that says the thing is put together from others: "Fan assembly", "Main PCBA", "Screw kit", "Fan harness", "Mount with inserts". */
+export const AN_ASSEMBLY = /(?<![\p{L}\p{N}])(sub-?)?(assembl(y|ies)|ass(y|ies|'y)|asm|pcba|harness(es)?|complete|packag(ed|ing)|(w\/|with) ?inserts?|kits?|sets?|modules?|baugruppen?|conjuntos?|ensembles?|montagem?)(?![\p{L}\p{N}])/iu
 /** Which lines are made of other lines of the list, by row, and the one each line goes straight into. `loose`: lines with
  *  nothing one level up above them. `two`: lines that give two levels. */
 export interface Nesting { by: string; heads: Set<number>; headOf: (row: number) => number | null; loose?: number[]; two?: number[] }
@@ -106,6 +136,8 @@ export function told(v: unknown): string {
   // A drawing program prints "[NoValue]" where a part has no value, often over and over and with words to itself: no name.
   if (/^\[no ?(value|param(eter)?( found)?)\]/i.test(String(v ?? '').trim())) return ''
   const s = String(v ?? '').trim()
+  // What a spreadsheet prints where a look-up found nothing ("#N/A") is no name, number or unit.
+  if (/^#(n\/a|ref!|value!|name\?|div\/0!|null!|num!)$/i.test(s)) return ''
   // Who may buy it, or who sends it ("OEMs, CMs ONLY (NO BROKERS)", "Part to be free issued by customer"), says nothing of what it is.
   if (/^\W*(oems?|cms?)\b.*\bonly\b|^(the )?(parts?|components?|items?)\b.{0,20}\bfree[- ]issued?\b|^free[- ]issued?$/i.test(s)) return ''
   return /[\p{L}\p{N}]/u.test(s) && !/^(n[./]?\s?a|none|nil|null|nan|undefined|tbd|tba|tbc|unknown|unspecified|generic|various|any|not applicable|nicht zutreffend|no aplica)\.?$/i.test(s) ? s : ''
@@ -212,8 +244,9 @@ export function amountIn(cell: string | undefined): { n: number; unit: string } 
   return AMOUNTS.test(m![2]) ? { n, unit: m![2].replace(/\.$/, '') } : null
 }
 
-/** A column that only numbers its lines: 1, 2, 3 and on down the rows. Never a part number, and never a quantity. */
+/** A column that only numbers its lines: 1, 2, 3 and on down the rows, or 1, 1.1, 1.2. Never a part number, and never a quantity. */
 export function numbersItsLines(t: Table, header: string): boolean {
+  if (header === outlineColumn(t)) return true
   const ns = t.rows.map((r) => r.cells[header]).filter((v) => v !== '').map(toNumber)
   return ns.length >= 3 && ns.every((n, i) => n !== null && n === ns[0]! + i) && ns[0]! <= 1
 }
@@ -289,7 +322,8 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
     if (!Object.values(out).some((p) => p.value === 'extended_price')) out[line] = { value: 'extended_price', reason: 'header says it is for the whole line', sure: false }
   }
   const has = (role: string) => Object.values(out).some((p) => p.value === role)
-  const free = () => profiles.filter((p) => !out[p.header] && p.filled > 0)
+  // The outline numbers of a list say where a line goes, never what it is or how many.
+  const free = () => profiles.filter((p) => !out[p.header] && p.filled > 0 && p.header !== outlineColumn(t))
   const numbers = (p: ColumnProfile) => p.numeric / p.filled >= 0.9
   const take = (p: ColumnProfile | undefined, value: string, reason: string) => { if (p) out[p.header] = { value, reason, sure: false } }
 
@@ -390,30 +424,48 @@ export function placesIn(cell: string | undefined): number | null {
   }
   return n || null
 }
+/** An outline number: "2", "2.1", "2.1.3.", and one of several in one place ("2.1-1", "2.1-2"). */
+const OUTLINE = /^\d+(\.\d+)*(-\d+)?\.?$/
+/** The number a line stands at. "1.01.00" is the heading of 1.01.01 and 1.01.02, so it stands at 1.01. */
+const inOutline = (cell: string | undefined): string => { const n = (cell ?? '').trim().replace(/\.$/, ''); return OUTLINE.test(n) ? n.replace(/(\.0+)+$/, '') : '' }
+/** Whether numbers go on down the list as an outline's do. Amounts under "Number" (1.5, 0.25, 3) go up and down. */
+const climbs = (v: string[]): boolean => {
+  const at = v.map(inOutline).filter(Boolean).map((n) => n.split(/[.-]/).map(Number))
+  const after = at.slice(1).filter((b, i) => { const a = at[i], k = b.findIndex((n, j) => n !== a[j]); return k < 0 || a[k] === undefined || b[k] > a[k] })
+  return after.length >= 0.85 * (at.length - 1)
+}
+const columns = new WeakMap<Table, string | null>()
+/** The column that numbers a list's lines as an outline (1, 1.1, 1.2, 2, 2.1), if it has one. A few lines may break its pattern. */
+export function outlineColumn(t: Table): string | null {
+  const had = columns.get(t)
+  if (had !== undefined) return had
+  const heads = t.headers.filter((x) => /^(#|no|nr|num|number|item|pos|position|id|index|line|(item|pos|line) (no|number))\.?$/.test(low(x)))
+    .map((x) => ({ x, v: t.rows.map((r) => (r.cells[x] ?? '').trim()).filter(Boolean) })).filter(({ v }) => v.length >= 5 && v.length >= 0.9 * t.rows.length && v.filter((n) => OUTLINE.test(n)).length >= 0.95 * v.length && climbs(v))
+  const by = heads.find(({ v }) => v.filter((n) => /^\d+\.\d/.test(n)).length >= 0.5 * v.length) ??
+    // Or a plain count (1, 2, 3) with one line among them that others are numbered under (15, then 15.1, 15.2).
+    heads.find(({ v }) => v.map((n) => n.replace(/\.$/, '')).some((n, i, all) => all[i + 1] === `${n}.1` && all[i + 2] === `${n}.2`))
+  columns.set(t, by?.x ?? null)
+  return by?.x ?? null
+}
 /**
- * A list whose lines are numbered as an outline (1, 1.1, 1.2, 2, 2.1). A line that others are numbered under is made of them:
- * it heads them, and is no part of its own beside them. Gives, for a row, whether it is such a head, and the head it is under.
+ * A list whose lines are numbered as an outline. A line that others are numbered under is made of them: it heads them, and is
+ * no part of its own beside them. Gives which lines are such heads, and the head each line is under. A number can stand on
+ * two lines (a bolt, then an assembly added later): a line goes into the nearest one above it.
  */
 export function outline(t: Table): Nesting | null {
-  const h = t.headers.find((x) => {
-    const v = t.rows.map((r) => r.cells[x]).filter(Boolean)
-    return /^(#|no|nr|num|number|item|pos|position|id|index|line|(item|pos|line) (no|number))\.?$/.test(low(x)) && v.length >= 5 && v.length >= 0.9 * t.rows.length &&
-      v.every((n) => /^\d+(\.\d+)*\.?$/.test(n)) && v.filter((n) => /^\d+\.\d/.test(n)).length >= 0.5 * v.length
-  })
-  // Or a plain count (1, 2, 3) with one line among them that others are numbered under (15, then 15.1, 15.2).
-  const few = h ? undefined : t.headers.find((x) => {
-    const v = t.rows.map((r) => (r.cells[x] ?? '').replace(/\.$/, '')).filter(Boolean)
-    return /^(#|no|nr|num|number|item|pos|position|id|index|line|(item|pos|line) (no|number))\.?$/.test(low(x)) && v.length >= 5 && v.length >= 0.9 * t.rows.length && v.every((n) => /^\d+(\.\d+)*$/.test(n)) &&
-      v.some((n, i) => v[i + 1] === `${n}.1` && v[i + 2] === `${n}.2`)
-  })
-  const by = h ?? few
+  const by = outlineColumn(t), top = wholeProduct(t)
   if (!by) return null
-  const all = t.rows.map((r) => ({ row: r.row, n: (r.cells[by] ?? '').replace(/\.$/, '') })).filter((x) => x.n)
-  const heads = all.filter((x) => all.some((y) => y.n.startsWith(`${x.n}.`)))
-  return heads.length ? {
-    by, heads: new Set(heads.map((x) => x.row)),
-    headOf: (row) => { const n = all.find((x) => x.row === row)?.n; return n ? heads.filter((x) => n.startsWith(`${x.n}.`)).sort((x, y) => y.n.length - x.n.length)[0]?.row ?? null : null },
-  } : null
+  const seen = new Map<string, number>(), all = t.rows.map((r) => ({ row: r.row, n: inOutline(r.cells[by]), said: (r.cells[by] ?? '').trim() }))
+  const later = new Map(all.filter((x) => x.n).reverse().map((x) => [x.n, x.row])), above = new Map<number, number>()
+  const over = (n: string) => { for (let up = n.replace(/\.?[^.]*$/, ''); up; up = up.replace(/\.?[^.]*$/, '')) { const at = seen.get(up) ?? later.get(up); if (at !== undefined) return at } return null }
+  for (const x of all) {
+    if (!x.n) continue
+    const at = over(x.n)
+    if (at !== null && at !== x.row && at !== top) above.set(x.row, at)
+    seen.set(x.n, x.row)
+  }
+  const heads = new Set(above.values())
+  return heads.size ? { by, heads, headOf: (row) => above.get(row) ?? null, loose: all.filter((x) => x.said && !x.n).map((x) => x.row) } : null
 }
 /** A shape drawn on a board: a hole, a mark for a machine, two pads to join with solder. Listed with parts, and nothing to buy. */
 export const ON_THE_BOARD = /mounting ?hole|\bfiducial|solder ?(jumper|bridge)|\btooling hole|\bnet ?tie/i

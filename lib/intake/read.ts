@@ -8,7 +8,7 @@ import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Row, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { A_CHOICE, A_DOCUMENT, amountIn, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isOfThePart, LEAVE_OUT, levels, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, ON_THE_BOARD, OPTIONAL, OR_SIMILAR, otherAmounts, outline, partName, placesIn, plainly, sameName, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { A_CHOICE, A_DOCUMENT, amountIn, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isBomStructure, isOfThePart, LEAVE_OUT, levels, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, ON_THE_BOARD, OPTIONAL, OR_SIMILAR, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
 import { inside, type Assembly, type Made } from './inside'
 import { groupOut, isCharge, isTool, isWork, NOT_A_PART, oddQuestion, type OddRow } from './odd'
 import type { LedgerCheck } from './ledger'
@@ -145,7 +145,19 @@ export { NOT_A_PART }
  * the rows that do not look like the others (odd.ts), by row: a part, or not.
  */
 export function readPartsList(t: Table, roles: Roles, file: string, order = false, decided: Map<number, boolean> = new Map(), insideSaid?: string | null): Read {
-  const out = empty()
+  const out = empty(), structure = !order && isBomStructure(t)
+  if (structure) {
+    // Odoo prints a name with its number before it ("[HD-WA0038] Flat washer"), and one product's list under another's.
+    const code = column(roles, 'part_number'), name = column(roles, 'name'), next = t.rows.find((r, i) => i > 0 && told(r.cells[t.headers.find((h) => /^bom name$/i.test(h.trim()))!]))
+    if (next) out.flags.push({ code: 'other_products', text: `another product's list begins on row ${next.row}, so only the first is read, down to row ${next.row - 1}: export each product on its own` })
+    const plain = (r: Row): Row => { const c = code ? r.cells[code] : '', n = name ? r.cells[name] : ''; return c && name && n.startsWith(`[${c}]`) ? { ...r, cells: { ...r.cells, [name]: n.slice(c.length + 2).trim() } } : r }
+    // The product's own row says how many of it the bill is for, and the lines straight under it are for all of those.
+    const amount = column(roles, 'quantity'), level = t.headers.find((h) => /^level$/i.test(h.trim()))!, batch = amount ? toNumber(t.rows[0]?.cells[amount] ?? '') : null
+    const many = batch !== null && batch > 0 && batch !== 1
+    if (many) (out.notes ??= []).push(`row ${t.rows[0].row} says the bill makes ${batch} of the product, so the amounts straight under it are divided by ${batch}`)
+    const one = (r: Row, i: number): Row => { const n = many && amount ? toNumber(r.cells[amount]) : null; return n === null || !amount || (i > 0 && r.cells[level].replace(/\s/g, '') !== '>') ? r : { ...r, cells: { ...r.cells, [amount]: String(n / batch!) } } }
+    t = { ...t, rows: t.rows.filter((r) => !next || r.row < next.row).map(one).map(plain), ...(t.lone ? { lone: t.lone.filter((r) => !next || r.row < next.row) } : {}), ...(t.bare ? { bare: t.bare.filter((r) => !next || r.row < next.row) } : {}) }
+  }
   const q = column(roles, 'quantity'), m = column(roles, 'group_multiplier'), p = column(roles, 'unit_price')
   // A column of titles ("Section", filled on the first line of each group) says the group of the lines below it too.
   const groupCol = column(roles, 'group'), g = !order && groupCol && t.titleColumn === groupCol ? undefined : groupCol, part = column(roles, 'part_number') ?? column(roles, 'supplier_part_number') ?? column(roles, 'manufacturer_part_number')
@@ -170,8 +182,10 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   let lastSection: string | undefined
   const lengths: string[] = []
   const whole = order ? null : wholeProduct(t)
-  if (whole) (out.notes ??= []).push(`row ${whole} is the whole product, by its level, so it is not counted as a part of itself`)
+  if (whole) (out.notes ??= []).push(`row ${whole} is the whole product, by its ${outlineColumn(t) ? 'number' : 'level'}, so it is not counted as a part of itself`)
   const top = whole ? t.rows.find((r) => r.row === whole)! : null
+  const makes = top && q && !structure ? toNumber(top.cells[q]) : null
+  if (makes !== null && makes !== 1 && makes > 0) out.flags.push({ code: 'product_amount', text: `row ${whole} gives an amount of ${makes} for the product itself, and the amounts under it are read as for one product: if they are for all ${makes}, divide them first` })
   const product = new Set(top ? ['name', 'description', 'part_number'].map((k) => column(roles, k)).map((c) => (c ? told(top.cells[c]).toLowerCase() : '')).filter(Boolean) : [])
   const nameless: Array<{ line: Line; row: number; others: string[] }> = []
   // What a row calls its part, and which of its cells are a code for it.
@@ -197,7 +211,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const priceIn = (cells: Record<string, string>, n: number): number | null => { const one = p ? toNumber(cells[p]) : ext && n > 0 ? toNumber(cells[ext]) : null; return one === null ? null : p ? one : Number((one / n).toPrecision(12)) }
   // What each line that is made of others is called, how many of it there are, and what the amounts under it are for.
   const made = nest ? inside(t, nest, {
-    file, q, said: insideSaid, decided, called: (r) => called(r.cells), code: (r) => (part ? codeOf(r.cells[part]) : ''),
+    file, q, said: insideSaid, known: structure ? "in Odoo's BoM Structure export" : undefined, made: saysMade(t), decided, called: (r) => called(r.cells), code: (r) => (part ? codeOf(r.cells[part]) : ''),
     amount: (r) => (q ? amountIn(r.cells[q])?.n ?? null : d ? designators(r.cells[d]).length || null : null),
     unit: (r) => { const u = plainUnit((unitCol && saysUnit(told(r.cells[unitCol])) ? told(r.cells[unitCol]) : '') || (q ? amountIn(r.cells[q])?.unit ?? '' : '')); return u && !isPiece(u) && !saysPieces(u) && !/^(no|nos|pce|pces|x|-)\.?$/i.test(u) ? u : null },
     price: (r, n) => priceIn(r.cells, n), out: (r) => notFitted(t, r.cells, naming)?.how === 'off',

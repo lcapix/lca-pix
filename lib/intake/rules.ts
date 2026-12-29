@@ -8,7 +8,7 @@
 import { activityLogOf, activityRoles } from './activity'
 import { ledgerRoles } from './ledger'
 import type { ColumnProfile, Table } from './table'
-import { fillPartsList, marksShare, notItsName, numbersItsLines, ordinaryPartsList, PAID_ONCE } from './parts-list'
+import { fillPartsList, hasLevels, marksShare, notItsName, numbersItsLines, ordinaryPartsList, outlineColumn, PAID_ONCE } from './parts-list'
 
 export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time' | 'production_log'
@@ -400,7 +400,7 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
     return out
   }
   const byHeader = new Map(profiles.map((p) => [p.header, p]))
-  const free = new Set(t.headers)
+  const free = new Set(t.headers.filter((h) => h !== outlineColumn(t)))
   const take = (h: string, value: string, reason: string, sure = true) => {
     out[h] = { value, reason, sure }
     free.delete(h)
@@ -410,13 +410,17 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   const url = find((_, p) => share(p, p.url) > 0.8)
   if (url) take(url, 'url', 'its values are web links')
   // Two part numbers side by side: the maker's and the seller's.
-  const maker = find((h) => /manufacturer|mfr|mpn/.test(h) && /part|number|no/.test(h))
+  const maker = find((h) => /manufacturer|mfr|mpn/.test(h) && /part|number|no|\bref/.test(h))
   if (maker) take(maker, 'manufacturer_part_number', 'header names the manufacturer\'s part number')
   // R5: a sheet with a product column lists parts for several products; there a "Part" of names is each line's part
   // (its name, below), not a key. A one-product list keeps "Part" as its key, codes or names, as before.
   const byProduct = t.headers.some((h) => /^(product|product name|finished (good|product)|item made|made item|parent( item)?)$/.test(low(h)))
   // Never the column that only numbers the lines ("Item no." 1, 2, 3), which hid the real part number beside it.
   const part = find((h, p) => !numbersItsLines(t, p.header) && ((/part|sku|item/.test(h) && /#|no\b|num|number|code|^sku$/.test(h)) || (h === 'part' && !byProduct) || (/^part/.test(h) && share(p, p.code) > 0.8)))
+  // On a list with levels every line is a "product" of the system that printed it: its reference is its part number, and its name its own.
+  const nested = kind === 'bom' && hasLevels(t)
+  const ref = nested && !part ? find((h, p) => /^(product|item|component|internal) (ref|reference|code)\.?$/.test(h) && p.filled >= 0.5 * t.rows.length) : undefined
+  if (ref) take(ref, 'part_number', "header names each line's reference, on a list that gives its levels")
   if (part) {
     const seller = maker && byHeader.get(part)!.samples.some((s) => /-ND$/i.test(s))
     const coded = share(byHeader.get(part)!, byHeader.get(part)!.code) > 0.5
@@ -428,7 +432,9 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   // was no kind at all. Each rule asks for the header's words and values of the right sort.
   const text = (p: ColumnProfile) => share(p, p.numeric) === 0 && p.filled > 0
   const product = find((h, p) => /^(product|product name|finished (good|product)|item made|made item|parent( item)?)$/.test(h) && text(p))
-  if (product) take(product, 'product', 'header names the product made, and every value is a name')
+  const lineName = nested && product && /^product( name)?$/.test(low(product)) ? product : undefined
+  if (lineName) take(lineName, 'name', "header names each line's part, on a list that gives its levels")
+  else if (product) take(product, 'product', 'header names the product made, and every value is a name')
   const seq = find((h, p) => /^(step|step no\.?|step number|seq|seq\.|sequence|op no\.?|op #|operation no\.?|operation number)$/.test(h) && share(p, p.integer) === 1)
   if (seq) take(seq, 'sequence', "header names the step's number, and every value is a whole number")
   const wcCol = find((h, p) => /^work ?cent(er|re)s?$|^workcent(er|re)$/.test(h) && text(p))
@@ -464,7 +470,7 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   const group = find((h, p) => /assembly|assy|group|section|subassembly/.test(h) && share(p, p.numeric) === 0 && p.distinct <= Math.max(2, p.filled / 3) && !t.rows.every((r) => /^(yes|no|y|n|x|true|false|)$/i.test(r.cells[p.header] ?? '')))
   if (group) take(group, 'group', 'a few repeated names: the assembly each line belongs to')
   // R5: a parts list by product (no part numbers), "Part" or "Component" holding names: each line's part, by its name.
-  if (product) {
+  if (product && !lineName) {
     const partName = find((h, p) => /^(part|parts|part name|component|component name|item|material)$/.test(h) && text(p))
     if (partName) take(partName, 'name', 'header names the part, and its values are names, not codes')
   }
@@ -473,9 +479,9 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   // Who makes or sells a part, its footprint, or what is still to settle about it is never what it is (T6-reader-batch.md).
   const says = texts.filter((p) => !notItsName(p.header) && marks(p.header) < 0.5)
   const mostly = (p: ColumnProfile) => p.filled > 0 && p.url === 0 && share(p, p.numeric) <= 0.2
-  const desc = texts.find((p) => /desc|long/.test(low(p.header))) ?? [...free].map((h) => byHeader.get(h)!).find((p) => /\bdesc/.test(low(p.header)) && mostly(p)) ?? (texts.length >= 2 && says.length >= 2 ? [...says].sort((a, b) => b.meanLength - a.meanLength)[0] : undefined)
+  const desc = texts.find((p) => /desc|long/.test(low(p.header))) ?? [...free].map((h) => byHeader.get(h)!).find((p) => /\bdesc/.test(low(p.header)) && mostly(p)) ?? (!lineName && texts.length >= 2 && says.length >= 2 ? [...says].sort((a, b) => b.meanLength - a.meanLength)[0] : undefined)
   if (desc) take(desc.header, 'description', /desc|long/.test(low(desc.header)) ? 'header says description' : 'the longer of the text columns')
   const nm = [...free].map((h) => byHeader.get(h)!).find((p) => share(p, p.numeric) === 0 && p.filled > 0 && /name|short/.test(low(p.header)) && !notItsName(p.header) && !/\b(num|no|number|code|id)\b|#/.test(low(p.header)))
-  if (nm) take(nm.header, 'name', 'header says name')
+  if (nm && !lineName) take(nm.header, 'name', 'header says name')
   return out
 }
