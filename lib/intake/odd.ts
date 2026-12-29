@@ -38,7 +38,7 @@ export function isCharge(cell: string | undefined): boolean {
   return s !== '' && s.length <= 80 && !A_THING.test(s) && !/\bfree (shipping|delivery|postage)\b/.test(s) && (CHARGE.test(s) || ENDS.test(s))
 }
 /** Whether a cell names work done on a part, bought as a service: a few plain words, never a part's own long description. */
-export const isWork = (cell: string | undefined): boolean => { const s = flat(cell ?? ''); return !/^[^\s]*_[^\s]*$/.test((cell ?? '').trim()) && !/[,;/(]|(?<!\b)\d|\d(?!d\b)/.test(s) && WORK.test(s) }
+export const isWork = (cell: string | undefined): boolean => { const s = flat(cell ?? ''); return !/[,;/(]|(?<!\b)\d|\d(?!d\b)/.test(s) && WORK.test(s) }
 
 /** Hand tools and what wears out in making the thing: listed so that a person has them to hand, and in no product they make. */
 const TOOL = /^(?:(?!for\b|with\b)\S+ ){0,4}(?:screw ?drivers?|solder(?:ing)? ?-?(?:irons?|stations?)|pliers|wrench(?:es)?|spanners?|hammers?|mallets?|multi ?meters?|callipers?|calipers?|(?:wire|cable) ?-?(?:strippers?|cutters?)|crimp(?:ing|er)? ?-?(?:tools?|pliers)|crimpers?|tweezers|(?:pillar |hand |cordless |battery |electric |power )?drills?(?: press)?|reamers?|utility kni(?:fe|ves)|hack ?-?saws?|(?:allen|hex|torx|hexagon) keys?|measuring tapes?|tape measures?|rivet guns?|rivett?ing tools?|deburring tools?|heat guns?|glue guns?|tap(?:ping)? (?:bits?|sets?|wrench(?:es)?)|(?:mill(?:ing)?|drill|chamfer|router|engraving|tapping) bits?|end ?-?mills?|tool ?kits?|third hands?|helping hands?|safety glasses|destornillador(?:es)?|alicates|martillos?|llaves? allen|taladros?|chaves? (?:de fenda|allen|philips)|alicate|schraub(?:en)?dreher|zangen?|bohrmaschine|tournevis|pinces?)(?: ?-?sets?| kits?| up-?cut)?$/

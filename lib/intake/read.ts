@@ -408,7 +408,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       if (isPart) { /* settled by the person: neither flagged nor asked about in another way */ }
       else if (qty === 0) { /* none of it goes in, and that is said on the reading */ }
       else if (charge) ask(r, false, 'a charge by its name, and not a part')
-      else if (naming.some((h) => isWork(told(r.cells[h])))) ask(r, false, 'work done on a part by its name, and not a part of its own')
+      // A drawing's own name for a part with a place on the board ("PWR_JACK_UNI_MILLING") is no work.
+      else if (naming.some((h) => isWork(told(r.cells[h])) && !(marked && told(r.cells[marked]) && /_/.test(r.cells[h])))) ask(r, false, 'work done on a part by its name, and not a part of its own')
       else if (HOURS.test(said)) ask(r, false, `its amount is in ${said.toLowerCase()}, as work or hire is`)
       else if (!inKit && naming.some((h) => isTool(r.cells[h]))) ask(r, false, 'a tool by its name, used to make the product and not in it')
       else if (sort) ask(r, false, `the list files it under "${sort}"`)

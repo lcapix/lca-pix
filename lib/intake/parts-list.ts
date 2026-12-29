@@ -440,7 +440,7 @@ const OFF = '(nicht (bestuckt|bestucken|bestückt|bestücken|montiert)|no montar
 export const isLeftOff = (s: string) => LEFT_OFF.test(s.trim())
 const LEFT_OFF = new RegExp(`^\\W*${OFF}\\W*$`, 'i'), BEGINS_OFF = new RegExp(`^\\W*(${OFF}\\b|(na|nc|nf|nm|np|ns)\\s?\\(|n[af]/(?=\\w))`, 'i')
 /** The same at the end of what a part is called ("0R - DNP", "10k (NF)"), after a space, a dash or a bracket. */
-const ENDS_OFF = new RegExp(`[\\s,;(\\[-]${OFF}\\W*$`, 'i'), ENDS_NF = /(\s-\s*|\()NF\W*$/
+const ENDS_OFF = new RegExp(`[\\s,;(\\[-]${OFF}\\W*$`, 'i'), ENDS_NF = /(\s-\s*|\()NF\W*$|^[\d.,]+\s?[a-zA-ZΩµ%]{0,4}\s?\(NA\)$/
 /** "NF" and its like before marks, or around them: too short to be read alone, and plain beside a line's own marks. */
 const OFF_AT = `(?:${OFF}|n/?f|n/?[ams]|np|ni)`
 const OFF_THEN = new RegExp(`(?<![\\p{L}\\p{N}])${OFF_AT}(?![\\p{L}\\p{N}])[\\s:=(\\[-]*([^()\\[\\]\\n]+)`, 'giu'), THEN_OFF = new RegExp(`^([^()\\[\\]\\n]+?)[\\s:=(\\[-]+(?:is |are )?${OFF_AT}\\W*$`, 'iu')
