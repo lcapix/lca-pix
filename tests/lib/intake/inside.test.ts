@@ -242,4 +242,8 @@ describe('parts inside other parts, by outline numbers', () => {
     // Nothing to ask: what is in stock is still in the product, and a mass is no price that has to tie.
     expect([r.asked.filter((q) => q.code.startsWith('odd_rows')), Object.keys(flags(r))]).toEqual([[], ['made_of']])
   })
+  it('tape measured in mm is no number of packs, though its name says "10 Pack"', async () => {
+    const pack = async (unit: string) => (await read(table('Part Number,Description,Qty,U/M,Unit Price', `TP-1,"Gummed tape with printed logo, 10 Pack",144,${unit},0.10`, 'SC-1,Screw,8,PCE,0.10', 'PL-1,Plate,1,PCE,4.00'))).asked.filter((q) => q.code === 'pack').length
+    expect([await pack('mm'), await pack('PCE')]).toEqual([0, 1])
+  })
 })

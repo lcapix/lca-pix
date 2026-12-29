@@ -8,7 +8,7 @@ import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Row, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { A_CHOICE, A_DOCUMENT, amountIn, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isBomStructure, isOfThePart, LEAVE_OUT, levels, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, ON_HAND, ON_THE_BOARD, OPTIONAL, OR_SIMILAR, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { A_CHOICE, A_DOCUMENT, amountIn, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isBomStructure, isMeasure, isOfThePart, LEAVE_OUT, levels, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, ON_HAND, ON_THE_BOARD, OPTIONAL, OR_SIMILAR, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
 import { inside, type Assembly, type Made } from './inside'
 import { groupOut, isCharge, isTool, isWork, NOT_A_PART, oddQuestion, type OddRow } from './odd'
 import type { LedgerCheck } from './ledger'
@@ -408,7 +408,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     if (!lengthUnit && !measured && qty !== null) units += qty * mult
     out.lines.push(line)
     const size = packSize(...texts.map((c) => r.cells[c]))
-    if (size && size > 1 && qty !== null) {
+    if (size && size > 1 && qty !== null && (order || !isMeasure(String(line.fields.quantity_unit ?? '')))) {
       packs.push({ ref, size })
       line.fields.pack_size = size
     }

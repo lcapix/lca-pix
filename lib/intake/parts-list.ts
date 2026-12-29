@@ -200,6 +200,8 @@ export const saysUnit = (v: string): boolean => PIECES.test(v.trim()) || AMOUNTS
 export const HOURS = /^(h|hrs?|hours?|man-?hours?|stunden|std|horas?|heures?|ore|uur|days?|dias?|tage?|jours?)\.?$/i
 /** Words beside a number that say it is an amount of something else: a length, an area, a weight, a volume, or what it comes in. */
 const AMOUNTS = /^(mm|cm|dm|m|metres?|meters?|metros?|mtrs?|in|inch(es)?|ft|feet|foot|yd|yards?|m2|m²|sq ?(m|ft|in)|ft2|ft²|mg|g|grs?|grams?|gramos?|kg|kgs|kilos?|lbs?|oz|t|ml|cl|l|ltrs?|lit(er|re)s?|gal(lons?)?|qt|pt|fl ?oz|cc|cm3|cm³|m3|m³|rolls?|reels?|spools?|sheets?|sets?|pairs?|packs?|bags?|box(es)?|bottles?|tubes?|cans?|lengths?|strips?|bars?|rods?)\.?$/i
+/** A length, an area, a weight or a volume, and not what a thing comes in: 144 mm of tape is no number of packs, whatever its name says. */
+export const isMeasure = (unit: string): boolean => AMOUNTS.test(unit.trim()) && !/^(rolls?|reels?|spools?|sheets?|sets?|pairs?|packs?|bags?|box(es)?|bottles?|tubes?|cans?|lengths?|strips?|bars?|rods?)\.?$/i.test(unit.trim())
 
 const LENGTH = '(mm|cm|dm|m|met(?:re|er)s?|in|inch(?:es)?|ft|feet|foot|yd|yards?)'
 /** A length that says it is one: "325.4mm L", "2 m long", "L=40 mm". */
