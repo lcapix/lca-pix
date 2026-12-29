@@ -165,14 +165,17 @@ describe('rows that are no part of the product', () => {
     for (const [x, pn] of [['NA', 'MC-306'], ['100 NF', ''], ['SS-6466-NF', ''], ['N/A', 'MC-306']]) expect([x, lines((await read(list(x, pn))).r).length]).toEqual([x, 5])
   })
   it('a link of solder is no part, and a part whose drawing name ends in a kind of work is one', async () => {
-    const { r } = await read(table('Qty,Value,Device,Parts', '2,10k,R0402,"R1, R2"', '1,100nF,C0402,C1', '1,Closed,SJSJ_1_SMALLER_CLOSE,NAND_E', '1,PC3:Closed/PB8:Opened,SJ2W5,PC3/PB8', '1,PWRJ-2mm(YDJ-1134),PWR-JAKPWR_JACK_UNI_MILLING,PWR_JACK', '1,0R(Board_Mounted),R_0R0R(NA),R83', '1,LM75,SOT23,U1', '1,BC817,SOT23,Q1'))
+    const { r } = await read(table('Qty,Value,Device,Parts', '2,10k,R0402,"R1, R2"', '1,100nF,C0402,C1', '1,Closed,SJSJ_1_SMALLER_CLOSE,NAND_E', '1,PC3:Closed/PB8:Opened,SJ2W5,PC3/PB8', '1,Opened(2-3)/Soldered(1-2),SJ_2_SMALL,BAT/BUT1', '1,PWRJ-2mm(YDJ-1134),PWR-JAKPWR_JACK_UNI_MILLING,PWR_JACK', '1,0R(Board_Mounted),R_0R0R(NA),R83', '1,LM75,SOT23,U1', '1,BC817,SOT23,Q1'))
     expect(lines(r)).toHaveLength(6)
   })
   it('logos, signs, holes, pads and solder links on a board are proposed as no parts, and a thing with a logo is one', async () => {
     const { r, asked } = await read(table('Id;Designator;Footprint;Quantity;Designation'.replaceAll(';', ','), '1,"R1, R2",R_0402,2,10k', '2,C1,C_0402,1,100nF', '3,U1,SOT23,1,LM75', '4,Logo_OSHW,LOGO_OPENHARDWARE_8x8,1,', '5,CE,CE_Sign,1,CE_Sign', '6,Sign_PB-Free,LOGO_PBFREE,1,', '7,"MH1, MH2",NPTH_2.2mm,2,Mounting_Hole_NPTH', '8,"TP1, TP2",TestPoint:TestPoint_Pad_D1.5mm,2,TestPoint', '9,E1,SJ_1_SMALLER,1,Opened', '10,"R3, R4",R_0402,2,NA/R0402', '11,J1,HN1x10,1,NS(HN1x10)', '12,J2,Logos_Conn,1,Logosconn 4 pin', '13,"D1, D2",SMA,2,SMAJ58A', '14,H1,,1,Front plate with logo', '15,TP3,TestPoint_Loop,1,TestPoint', '16,Q1,SOT23,1,BC817', '17,C2,C_0603,1,1uF', '18,L1,L_0805,1,FB0805', '19,PCB1,,1,"PCB, matte black, white silkscreen, with logo"', '20,SYM1,Symbol:OSHW-Symbol_6.7x6mm_SilkScreen,1,SYM'))
     expect(lines(r).map(([name]) => name)).toEqual(['10k', '100nF', 'LM75', 'Logosconn 4 pin', 'SMAJ58A', 'Front plate with logo', 'TestPoint', 'BC817', '1uF', 'FB0805', 'PCB, matte black, white silkscreen, with logo'])
     expect(asked.odd_rows).toContain('5')
-    // Off a board's list, and with a part number on one, a logo is on something bought.
+    // An older drawing program's list: its own name for the thing stands under "Part", and is no number to buy it by.
+    const old = await read(table('Component,Description,Part,References,Value,Footprint,Quantity Per PCB,PartNumber', '1,Capacitor,C,"C3, C4",100n,C_0603,2,CC0603', '2,Capacitor,C,C2,10n,C_0603,1,CC0604', '3,Libre Solar Logo,LIBRE_SOLAR,LOGO2,LIBRE_SOLAR,LIBRESOLAR_LOGO,1,', '4,Hardware Logo,OPEN_HARDWARE_1,LOGO1,OPEN_HARDWARE_1,OSHW-Logo_5.7x6mm_SilkScreen,1,', '5,Diode,D_Schottky,"D1, D2",SMCJ24A,D_SMC,2,SMCJ24A', '6,Chip,BQ76200,U1,BQ76200,TSSOP-16,1,BQ76200PWR', '7,Test pad,TESTPAD,TP1,TESTPAD,TESTPAD_40-ROUND,1,', '8,Test loop,TP,TP2,5000,TestPoint_Loop,1,5000'))
+    expect(lines(old.r)).toHaveLength(5)
+    // With a part number on it, a logo is on something bought, and so it is off a board's list.
     expect(lines((await read(table('Item,Qty,Price', 'Logo 3 inch,2,1', 'Frame,1,30', 'Screw M4,8,0.1'))).r)).toHaveLength(3)
   })
   it('"(not needed)" about a rating leaves the part in, and about the part does not', async () => {

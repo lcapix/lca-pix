@@ -542,18 +542,22 @@ export function outline(t: Table): Nesting | null {
   return heads.size ? { by, heads, headOf: (row) => above.get(row) ?? null, loose: all.filter((x) => x.said && !x.n).map((x) => x.row) } : null
 }
 /** A shape drawn on a board: a hole, a mark for a machine, two pads to join with solder. Listed with parts, and nothing to buy. */
-const ON_THE_BOARD = /mounting[ _]?hole|\bfiducial|solder[ _]?(jumper|bridge)|\btooling[ _]hole|\bnet[ _]?tie|\btest[ _]?point_pad/i
+const ON_THE_BOARD = /mounting[ _]?hole|\bfiducial|solder[ _]?(jumper|bridge)|\btooling[ _]hole|\bnet[ _]?tie|\btest[ _]?(point_)?pad/i
 /** A logo or a sign printed on a board, which its drawing program lists with the parts ("LOGO_PBFREE", "CE_Sign"). */
 const PRINTED = /(?<!\p{L})logo(?!\p{L})|_silk_?screen(?!\p{L})|(?<!\p{L})sign_|_sign(?!\p{L})/iu
 /** What a logo is put on, or made as: a thing of its own ("Logo sticker", "Front plate with logo"). */
 const HAS_A_LOGO = /(?<!\p{L})(label|sticker|decal|badge|emblem|plate|panel|cover|case|lid|chassis|housing|enclosure|tape|bag|box|card|sheet|sleeve|magnet|knob|key ?cap|led|light|lamp|display|module|pcb|etch\w*|engrav\w*)s?(?!\p{L})/iu
+/** How a link of solder is left: "Opened", "PC3:Closed/PB8:Opened", "Closed(1-2)/Opened(2-3)". */
+const LINK = /^([\w.]+:)?(open(ed)?|closed?|soldered)(\([\d-]+\))?(\/([\w.]+:)?(open(ed)?|closed?|soldered)(\([\d-]+\))?)*$/i
 /** On a board's list, what is on the board itself and never bought: 'printed', or 'shape' (a hole, a mark, a pad, a link of solder). */
-export function onTheBoard(t: Table, cells: Record<string, string>, naming: string[], marked: string | undefined): 'printed' | 'shape' | null {
+export function onTheBoard(t: Table, cells: Record<string, string>, naming: string[], marked: string | undefined, codes: string[]): 'printed' | 'shape' | null {
   const said = t.headers.map((h) => cells[h] ?? '')
+  // A number to buy it by makes it a part. The drawing's own name for it, told again or with no digit, is none.
+  if (codes.some((c) => { const v = told(cells[c]); return v && c !== marked && /\d/.test(v) && !PRINTED.test(v) && !naming.some((h) => h !== c && (cells[h] ?? '').trim() === v) })) return null
   if (said.some((v) => ON_THE_BOARD.test(v))) return 'shape'
   if (!marked || marksShare(t, marked) < 0.5) return null
   // Eagle's solder link: two pads, drawn open or closed.
-  if (said.some((v) => /^(SJ){1,2}(_|\d*W|$)/.test(v)) && naming.some((h) => /^([\w.]+:)?(open(ed)?|closed?)(\/([\w.]+:)?(open(ed)?|closed?))*$/i.test((cells[h] ?? '').trim()))) return 'shape'
+  if (said.some((v) => /^(SJ){1,2}(_|\d*W|$)/.test(v)) && naming.some((h) => LINK.test((cells[h] ?? '').trim()))) return 'shape'
   return said.some((v) => PRINTED.test(v)) && !said.some((v) => HAS_A_LOGO.test(v)) ? 'printed' : null
 }
 /** A line that says it is one of two choices, or may be left out. */

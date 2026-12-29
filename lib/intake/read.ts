@@ -403,7 +403,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       // On a sheet of made parts, a tool kit's tools are what the kit is made of (LulzBot's), and no tools of the maker's.
       const inKit = !!many && many.headOf(r.row) !== null
       const sort = [r.section, ...sorts.map((h) => r.cells[h])].find((x) => { const g = groupOut(x); return g && !(inKit && g === 'tools') }), remark = [...naming, ...remarks].flatMap((h) => (r.cells[h] ?? '').split(/[.\n](?=\s|$)/)).map((x) => x.trim())
-      const onBoard = onTheBoard(t, r.cells, naming, marked)
+      const onBoard = onTheBoard(t, r.cells, naming, marked, codes)
       const leave = remark.find(saysLeaveOut), some = remark.find((x) => SOME_BUILDS.test(x))
       if (isPart) { /* settled by the person: neither flagged nor asked about in another way */ }
       else if (qty === 0) { /* none of it goes in, and that is said on the reading */ }
@@ -415,7 +415,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       else if (leave) ask(r, false, `a remark beside it says "${leave.length > 80 ? `${leave.slice(0, 77)}...` : leave}"`)
       else if (some) ask(r, !/\boption only\b/i.test(some), `it is for some builds only: "${some.length > 80 ? `${some.slice(0, 77)}...` : some}"`)
       else if (naming.some((h) => IN_ITS_PLACE.test(told(r.cells[h])))) ask(r, false, 'it says it goes in the place of another line')
-      else if (!codes.some((c) => c !== marked && told(r.cells[c])) && onBoard) { shapes.push(at); ask(r, false, onBoard === 'printed' ? 'a logo or a sign printed on the board by its name, with no part number' : 'a shape on the board itself by its name, with no part number') }
+      else if (onBoard) { shapes.push(at); ask(r, false, onBoard === 'printed' ? 'a logo or a sign printed on the board by its name, with no part number' : 'a shape on the board itself by its name, with no part number') }
       else if (rivals.has(r.row)) ask(r, false, `it and row ${rivals.get(r.row)} are given as alternatives, and one of the two goes in`)
       else if (text.some((x) => OPTIONAL.test(x)) || t.headers.some((h) => (naming.includes(h) || REMARK.test(h)) && A_CHOICE.test(own(r, h)) && !OR_SIMILAR.test(own(r, h)))) {
         choices.push(`${at} (${called(r.cells).split('\n')[0]})`)
