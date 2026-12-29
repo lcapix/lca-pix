@@ -32,15 +32,15 @@ export interface Joined {
   held: number; beside: number; of: number
 }
 
-const ROOT = 'joined-list'
-const key = (s: unknown) => String(s ?? '').trim().toLowerCase()
-const usd = (n: Decimal) => `$${n.toDecimalPlaces(n.abs().lt(1) ? 4 : 2).toNumber().toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
-const few = (xs: string[]) => (xs.length > 3 ? `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more` : xs.join(', '))
-const inputsOf = (r: Recipe) => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]
+export const ROOT = 'joined-list'
+export const key = (s: unknown) => String(s ?? '').trim().toLowerCase()
+export const usd = (n: Decimal) => `$${n.toDecimalPlaces(n.abs().lt(1) ? 4 : 2).toNumber().toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
+export const few = (xs: string[]) => (xs.length > 3 ? `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more` : xs.join(', '))
+export const inputsOf = (r: Recipe) => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]
 const every = (n: number) => (n === 1 ? 'the one part' : `all ${n} parts`)
-const component = (i: Input) => i.kind === 'component' && !i.leg
-const recipesOf = (m: Model, id: string) => Object.values(m.recipes).filter((r) => r.itemId === id)
-const made = (m: Model, id: string) => recipesOf(m, id).length > 0
+export const component = (i: Input) => i.kind === 'component' && !i.leg
+export const recipesOf = (m: Model, id: string) => Object.values(m.recipes).filter((r) => r.itemId === id)
+export const made = (m: Model, id: string) => recipesOf(m, id).length > 0
 const priceOf = (i: Item) => i.prices.find((p) => Number(p.value) > 0)
 /** Pieces and packs count together; a length stays apart from a weight. */
 const sort = (unit: string) => (isPiece(unit) || isPack(unit) ? 'piece' : unitFamily(unit) ?? key(unit))
@@ -75,7 +75,7 @@ export function countOf(m: Model, id: string): { lines: number; pieces: number }
 }
 
 /** Of the parts under some lines, all the way down: how many there are, and the ones with no price. */
-function pricedOf(m: Model, inputs: Input[]): { parts: number; none: string[]; any: boolean } {
+export function pricedOf(m: Model, inputs: Input[]): { parts: number; none: string[]; any: boolean } {
   const none: string[] = []
   let parts = 0
   const walk = (xs: Input[]) => {
@@ -87,6 +87,40 @@ function pricedOf(m: Model, inputs: Input[]): { parts: number; none: string[]; a
   }
   walk(inputs)
   return { parts, none, any: none.length < parts }
+}
+
+/** Carries a list's items into a product's model: what each one is there, and which the product's own list prices another way. */
+export function carrier(m: Model, from: Model) {
+  const taken = new Set(Object.values(m.recipes).flatMap(inputsOf).map((i) => i.id)), dearer: string[] = [], brought = new Map<string, string>()
+  const fresh = (id: string) => { let k = id; for (let n = 2; taken.has(k); n++) k = `${id.slice(0, 190)}~${n}`; taken.add(k); return k }
+  const free = (id: string) => { let k = id; for (let n = 2; m.items[k]; n++) k = `${id}-${n}`; return k }
+  /** An item of the list as the product holds it: one number is one part, unless the two lists count it in ways that do not add. */
+  const bring = (id: string): string => {
+    const had = brought.get(id)
+    if (had) return had
+    const item = from.items[id], here = m.items[id], put = (as: string) => { brought.set(id, as); return as }
+    if (!made(from, id)) {
+      const sorts = here ? sortsOf(m, id) : new Set<string>(), a = here ? priceOf(here) : undefined, b = priceOf(item)
+      const differ = !!a && !!b && a.perUnit === b.perUnit && new Decimal(a.value).minus(b.value).abs().gt(new Decimal(a.value).times(0.005))
+      if (here && !made(m, id) && String(here.perPurchase ?? '1') === String(item.perPurchase ?? '1') && (!sorts.size || [...sortsOf(from, id)].every((s) => sorts.has(s))) && !(differ && item.category === 'charge')) {
+        if (differ) dearer.push(here.name)
+        if (!a && b) here.prices = [...here.prices, ...structuredClone(item.prices)]
+        if (!here.material && item.material) here.material = item.material
+        return put(id)
+      }
+      const as = free(id)
+      m.items[as] = { ...structuredClone(item), id: as }
+      return put(as)
+    }
+    const r = recipesOf(from, id)[0], inside = inputsOf(r).map((i) => ({ ...i, itemId: bring(i.itemId) }))
+    const says = (xs: Input[]) => JSON.stringify(xs.map((i) => [i.itemId, i.quantity, i.unit]))
+    if (here && recipesOf(m, id).length === 1 && says(inputsOf(recipesOf(m, id)[0])) === says(inside)) return put(id)
+    const as = free(id)
+    m.items[as] = { ...structuredClone(item), id: as }
+    m.recipes[`${as}-v1`] = { ...structuredClone(r), id: `${as}-v1`, itemId: as, operations: [{ ...structuredClone(r.operations[0]), id: `${as}-op`, inputs: inside.map((i) => ({ ...i, id: fresh(i.id) })) }] }
+    return put(as)
+  }
+  return { bring, fresh, free, dearer }
 }
 
 /**
@@ -111,35 +145,7 @@ export function joinParts(model: Model, productId: string, itemId: string, own: 
 
   const from = contentOf(own), all = countOf(from.model, from.root)
   if (!from.inputs.length) throw new JoinError(own.part ? `no part is read under ${own.list.read.assemblies?.find((a) => a.ref === own.part)?.name ?? 'it'} on ${own.list.file}: open the list on Records and say which of its rows are parts` : `${own.list.file} has no line to add`)
-  const taken = new Set(Object.values(m.recipes).flatMap(inputsOf).map((i) => i.id)), dearer: string[] = [], brought = new Map<string, string>()
-  const fresh = (id: string) => { let k = id; for (let n = 2; taken.has(k); n++) k = `${id.slice(0, 190)}~${n}`; taken.add(k); return k }
-  const free = (id: string) => { let k = id; for (let n = 2; m.items[k]; n++) k = `${id}-${n}`; return k }
-  /** An item of the list as the product holds it: one number is one part, unless the two lists count it in ways that do not add. */
-  const bring = (id: string): string => {
-    const had = brought.get(id)
-    if (had) return had
-    const item = from.model.items[id], here = m.items[id], put = (as: string) => { brought.set(id, as); return as }
-    if (!made(from.model, id)) {
-      const sorts = here ? sortsOf(m, id) : new Set<string>(), a = here ? priceOf(here) : undefined, b = priceOf(item)
-      const differ = !!a && !!b && a.perUnit === b.perUnit && new Decimal(a.value).minus(b.value).abs().gt(new Decimal(a.value).times(0.005))
-      if (here && !made(m, id) && String(here.perPurchase ?? '1') === String(item.perPurchase ?? '1') && (!sorts.size || [...sortsOf(from.model, id)].every((s) => sorts.has(s))) && !(differ && item.category === 'charge')) {
-        if (differ) dearer.push(here.name)
-        if (!a && b) here.prices = [...here.prices, ...structuredClone(item.prices)]
-        if (!here.material && item.material) here.material = item.material
-        return put(id)
-      }
-      const as = free(id)
-      m.items[as] = { ...structuredClone(item), id: as }
-      return put(as)
-    }
-    const r = recipesOf(from.model, id)[0], inside = inputsOf(r).map((i) => ({ ...i, itemId: bring(i.itemId) }))
-    const says = (xs: Input[]) => JSON.stringify(xs.map((i) => [i.itemId, i.quantity, i.unit]))
-    if (here && recipesOf(m, id).length === 1 && says(inputsOf(recipesOf(m, id)[0])) === says(inside)) return put(id)
-    const as = free(id)
-    m.items[as] = { ...structuredClone(item), id: as }
-    m.recipes[`${as}-v1`] = { ...structuredClone(r), id: `${as}-v1`, itemId: as, operations: [{ ...structuredClone(r.operations[0]), id: `${as}-op`, inputs: inside.map((i) => ({ ...i, id: fresh(i.id) })) }] }
-    return put(as)
-  }
+  const { bring, fresh, free, dearer } = carrier(m, from.model)
   const lines = from.inputs.map((i) => ({ ...i, itemId: bring(i.itemId) })), cost = pricedOf(m, lines)
   const near = new Set(uses.flatMap((u) => inputsOf(u.r)).filter((i) => component(i) && i.itemId !== itemId).map((i) => i.itemId)), beside = lines.filter((i) => near.has(i.itemId))
   // A flat list that shows a board and then the board's own parts: with every one of them there in the same amount, they are counted already.
@@ -210,14 +216,25 @@ export function asideOf(name: string): string | null {
   return null
 }
 /** A list to choose from: a file's whole list, or one made part on it. */
-export interface Choice { fileId: string; part?: string; file: string; name: string; number?: string; lines: number; pieces: number; aside?: string }
+export interface Choice {
+  fileId: string; part?: string; file: string; name: string; number?: string; lines: number; pieces: number; aside?: string
+  /** It may stand in the product as an assembly of its own (lib/intake/beside.ts), and what it is called there unless the person says. */
+  called?: string
+}
 
+/** What a list is of, as its file is called: "BOM_control-board.csv" is of a control board, and "Sheet1" says nothing, so its workbook does. */
+export function calledBy(file: string): string {
+  const [book, tab] = file.split(' › '), words = (x: string) => x.replace(/\.(csv|xlsx?|xlsm|tsv|ods)$/i, '').replace(/[_\s]+/g, ' ').replace(/(?<=\p{L})-(?=\p{L})/gu, ' ').trim()
+  const bare = (x: string) => words(x).replace(/(?<![\p{L}\p{N}])(m?boms?|bill of materials?|parts? ?lists?|st(ü|ue)cklisten?)(?![\p{L}\p{N}])/giu, ' ').replace(/\s+/g, ' ').replace(/^[ .,-]+|[ .,-]+$/g, '')
+  const name = [tab && !/^(sheet|tabelle|feuil|hoja|foglio|blad|plan|parts?)? ?\d*$/i.test(bare(tab)) ? bare(tab) : '', bare(book), words(book)].find((x) => x)!
+  return name[0].toUpperCase() + name.slice(1)
+}
 /** What of a file can be a part's own list. */
 export function choicesOf(fileId: string, own: OwnList): Choice[] {
   const { read, file } = own.list, all = partsListModel(own.list, { pack: own.pack }, { id: ROOT, name: file }), aside = asideOf(file), tail = aside ? { aside } : {}, out: Choice[] = []
-  if (!read.apart) out.push({ fileId, file, name: read.whole?.name ?? '', ...(read.whole?.number ? { number: read.whole.number } : {}), ...countOf(all, ROOT), ...tail })
+  if (!read.apart) out.push({ fileId, file, name: read.whole?.name ?? '', called: read.whole?.name || calledBy(file), ...(read.whole?.number ? { number: read.whole.number } : {}), ...countOf(all, ROOT), ...tail })
   const uses = new Map(Object.values(all.recipes).flatMap(inputsOf).map((i) => [i.id, i.itemId]))
-  for (const a of read.assemblies ?? []) { const id = uses.get(`use-${a.ref.slice(-180)}`); if (id) out.push({ fileId, part: a.ref, file, name: a.name, ...(a.code ? { number: a.code } : {}), ...countOf(all, id), ...tail }) }
+  for (const a of read.assemblies ?? []) { const id = uses.get(`use-${a.ref.slice(-180)}`); if (id) out.push({ fileId, part: a.ref, file, name: a.name, ...(read.apart ? { called: a.name } : {}), ...(a.code ? { number: a.code } : {}), ...countOf(all, id), ...tail }) }
   return out
 }
 

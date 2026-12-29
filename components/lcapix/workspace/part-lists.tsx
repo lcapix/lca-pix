@@ -3,16 +3,20 @@
 // A part's own list (lib/intake/join.ts): a board, a harness or a kit whose parts are on another list. The app puts
 // forward what it matched; the person ticks each one that is right, on a new product, or adds one to a product already
 // made, as a new version. What is not ticked stays one part. Nothing is joined on its own.
+//
+// A product can also come as several lists that never name each other (lib/intake/beside.ts). The person ticks the ones
+// that belong, says what each is and how many go into one product, and each goes in as an assembly of its own.
 
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
-import { ws } from '@/components/lcapix/workspace/ws'
+import { Field, ws } from '@/components/lcapix/workspace/ws'
 
-interface Choice { fileId: string; part?: string; file: string; name: string; number?: string; lines: number; pieces: number; aside?: string }
+interface Choice { fileId: string; part?: string; file: string; name: string; number?: string; lines: number; pieces: number; aside?: string; called?: string }
 interface Preview { lines: number; pieces: number; said: string[]; not?: string }
 interface Part { itemId: string; name: string; code: string | null; takes: string | null; inside: number; by: Array<Preview & { choice: Choice; on: 'number' | 'name' }>; board: boolean; keep: boolean }
 interface Offers { parts: Part[]; lists: Choice[]; others: Array<{ itemId: string; name: string; code: string | null; takes: string | null }>; waiting: Array<{ file: string; why: string }> }
 export interface Join { itemId: string; fileId: string; part?: string; keep?: boolean }
+export interface SideList { fileId: string; part?: string; name: string; amount: string }
 
 const n = (v: number | string) => Number(v).toLocaleString('en-US', { maximumFractionDigits: 3 })
 const many = (v: number, word: string) => `${n(v)} ${word}${v === 1 ? '' : 's'}`
@@ -36,23 +40,23 @@ function ListPick({ part, lists, value, label, onPick }: { part: Pick<Part, 'by'
 }
 
 /** What joining the chosen list would do, with the list named in full: this is what the person says yes to. */
-function What({ p, from }: { p: Preview | null | undefined; from?: Choice }) {
+function What({ p, from, not = 'Cannot be joined' }: { p: Preview | null | undefined; from?: Choice; not?: string }) {
   if (!p) return null
-  if (p.not) return <span style={small}>Cannot be joined: {p.not}.</span>
+  if (p.not) return <span role="alert" style={{ ...small, overflowWrap: 'anywhere' }}>{not}: {p.not}.</span>
   return <span style={{ fontSize: 13, overflowWrap: 'anywhere' }}>{from && <span style={{ display: 'block', ...small }}>{titleOf(from)}</span>}{many(p.lines, 'line')}, {many(p.pieces, 'piece')} for one{p.said.map((s) => <span key={s} style={{ display: 'block', ...small }}>{s[0].toUpperCase() + s.slice(1)}.</span>)}</span>
 }
 
 type Row = { part: Part; pick: string; keep: boolean; ticked: boolean; what?: Preview | null }
 
 /** On a new product from a parts list: each part that may have its own list, with a tick the person sets. */
-export function PartLists({ listFileId, name, onChange }: { listFileId: string; name: string; onChange: (joins: Join[]) => void }) {
+export function PartLists({ listFileId, name, onChange, onLists }: { listFileId: string; name: string; onChange: (joins: Join[]) => void; onLists: (lists: SideList[]) => void }) {
   const [offers, setOffers] = useState<Offers | null>(null)
   const [rows, setRows] = useState<Row[]>([])
   const [error, setError] = useState<string | null>(null)
   const to = { list: listFileId, name: name || 'New product' }
   useEffect(() => {
     let live = true
-    setOffers(null); setRows([]); setError(null); onChange([])
+    setOffers(null); setRows([]); setError(null); onChange([]); onLists([])
     ws.get(`/joins?${new URLSearchParams({ list: listFileId })}`).then((o: Offers) => {
       if (!live) return
       setOffers(o)
@@ -66,7 +70,8 @@ export function PartLists({ listFileId, name, onChange }: { listFileId: string; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listFileId])
   const joinOf = (r: Row): Join => { const [fileId, part] = [r.pick.slice(0, r.pick.indexOf('|')), r.pick.slice(r.pick.indexOf('|') + 1)]; return { itemId: r.part.itemId, fileId, ...(part ? { part } : {}), ...(r.keep ? { keep: true } : {}) } }
-  const put = (next: Row[]) => { setRows(next); onChange(next.filter((r) => r.ticked && r.pick && r.what && !r.what.not).map(joinOf)) }
+  const joinsOf = (rs: Row[]) => rs.filter((r) => r.ticked && r.pick && r.what && !r.what.not).map(joinOf)
+  const put = (next: Row[]) => { setRows(next); onChange(joinsOf(next)) }
   const change = (i: number, patch: Partial<Row>) => {
     const row = { ...rows[i], ...patch }
     // Another list, or the bare board kept or not, is another match: it is confirmed again.
@@ -112,7 +117,106 @@ export function PartLists({ listFileId, name, onChange }: { listFileId: string; 
       )}
       {ticked > 0 && <p role="status" style={{ fontSize: 13, margin: '8px 0 0' }} data-testid="part-lists-said">{many(ticked, 'list')} to join when the product is made.</p>}
       {already.length > 0 && <p style={{ ...small, margin: '8px 0 0' }} data-testid="part-lists-already">Shown with {already.length === 1 ? 'its' : 'their'} parts already, so nothing to join: {already.map((p) => p.name).join(', ')}.</p>}
+      <OtherLists to={{ list: listFileId }} lists={offers.lists.filter((c) => c.called && !c.aside)} joins={joinsOf(rows)} onChange={onLists} />
       <Waiting list={offers.waiting} />
+    </div>
+  )
+}
+
+type Side = { choice: Choice; ticked: boolean; name: string; amount: string; what?: Preview | null }
+const sideOf = (c: Choice, name: string, amount: string): SideList => ({ fileId: c.fileId, ...(c.part ? { part: c.part } : {}), name, amount })
+const SHOWN = 8
+
+/** The lists that no part here names: each one the person ticks goes in as an assembly of its own, under the name they give it. */
+function OtherLists({ to, lists, joins, onChange }: { to: Record<string, string>; lists: Choice[]; joins: Join[]; onChange: (lists: SideList[]) => void }) {
+  const [rows, setRows] = useState<Side[]>(() => lists.map((choice) => ({ choice, ticked: false, name: choice.called ?? '', amount: '1' })))
+  const [all, setAll] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const ticked = rows.filter((r) => r.ticked), ask = JSON.stringify(ticked.map((r) => sideOf(r.choice, r.name, r.amount))), told = JSON.stringify(joins)
+  // Every ticked list is worked out again when one changes, as each is weighed against the ones before it and the matches above.
+  useEffect(() => {
+    if (ask === '[]') return
+    let live = true
+    const t = setTimeout(() => ws.get(`/joins?${new URLSearchParams({ ...to, joins: told, lists: ask })}`).then((o: { lists: Preview[] }) => {
+      if (!live) return
+      setError(null)
+      setRows((now) => { let i = 0; return now.map((r) => (r.ticked ? { ...r, what: o.lists[i++] } : r)) })
+    }).catch((e) => { if (live) setError(e.message) }), 250)
+    return () => { live = false; clearTimeout(t) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ask, told])
+  const change = (i: number, patch: Partial<Side>) => {
+    const next = rows.map((r, k) => (k === i ? { ...r, ...patch } : r)).map((r) => ({ ...r, what: null }))
+    setRows(next); onChange(next.filter((r) => r.ticked).map((r) => sideOf(r.choice, r.name, r.amount)))
+  }
+  if (!rows.length) return null
+  return (
+    <div style={{ marginTop: 16 }} data-testid="other-lists">
+      <h3 style={{ fontSize: 14, margin: '4px 0 2px' }}>Other lists for this product</h3>
+      <p style={{ ...small, margin: '0 0 8px' }}>If this product comes as several lists, tick each one that belongs. It goes in as an assembly of its own, with its parts inside.</p>
+      {error && <p role="alert" style={{ ...small, margin: '0 0 8px' }}>{error}</p>}
+      <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+        {rows.map((r, i) => (all || i < SHOWN || r.ticked) && (
+          <li key={keyOf(r.choice)} data-testid="other-list-row" style={{ padding: '10px 0', borderTop: '1px solid var(--ds-border-subtle)', display: 'grid', gridTemplateColumns: '20px minmax(0, 1fr)', columnGap: 8, rowGap: 6 }}>
+            <input id={`side-${i}`} type="checkbox" style={{ marginTop: 3 }} checked={r.ticked} onChange={(e) => change(i, { ticked: e.target.checked })} />
+            <label htmlFor={`side-${i}`} style={{ fontSize: 13, overflowWrap: 'anywhere' }}><strong>{titleOf(r.choice)}</strong><span style={{ display: 'block', ...small }}>{many(r.choice.lines, 'line')}, {many(r.choice.pieces, 'piece')}</span></label>
+            {r.ticked && (
+              <div style={{ gridColumn: 2, display: 'grid', gap: 6 }}>
+                <SideFields name={r.name} amount={r.amount} onName={(name) => change(i, { name })} onAmount={(amount) => change(i, { amount })} />
+                {!r.what && !error ? <span style={small}>Working it out.</span> : <What p={r.what} not="Cannot be added" />}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!all && rows.length > SHOWN && <button type="button" className="ds-link" onClick={() => setAll(true)}>Show all {rows.length} lists</button>}
+      {ticked.length > 0 && <p role="status" style={{ fontSize: 13, margin: '8px 0 0' }} data-testid="other-lists-said">{many(ticked.length, 'list')} to add when the product is made.</p>}
+    </div>
+  )
+}
+
+function SideFields({ name, amount, onName, onAmount }: { name: string; amount: string; onName: (v: string) => void; onAmount: (v: string) => void }) {
+  return (
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <Field label="What it is" value={name} onChange={onName} width={220} />
+      <Field label="How many in one product" value={amount} onChange={onAmount} width={150} />
+    </div>
+  )
+}
+
+/** On a product already made: another of its lists, added as an assembly in a new version when the person saves it. */
+export function AddList({ productId, draft, busy, act }: { productId: string; draft: boolean; busy: boolean; act: (path: string, body: Record<string, unknown>) => Promise<any> }) {
+  const [offers, setOffers] = useState<Offers | null>(null)
+  const [pick, setPick] = useState('')
+  const [name, setName] = useState('')
+  const [amount, setAmount] = useState('1')
+  const [what, setWhat] = useState<Preview | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    ws.get(`/joins?${new URLSearchParams({ product: productId })}`).then((o: Offers) => { if (live) setOffers(o) }).catch((e) => { if (live) setError(e.message) })
+    return () => { live = false }
+  }, [productId])
+  const lists = offers?.lists.filter((c) => c.called) ?? [], choice = lists.find((c) => keyOf(c) === pick), ask = choice ? JSON.stringify([sideOf(choice, name, amount)]) : ''
+  useEffect(() => {
+    setWhat(null)
+    if (!ask) return
+    let live = true
+    const t = setTimeout(() => ws.get(`/joins?${new URLSearchParams({ product: productId, lists: ask })}`).then((o: { lists: Preview[] }) => { if (live) { setError(null); setWhat(o.lists[0]) } }).catch((e) => { if (live) setError(e.message) }), 250)
+    return () => { live = false; clearTimeout(t) }
+  }, [ask, productId])
+  return (
+    <div style={{ marginTop: 6, display: 'grid', gap: 6 }} data-testid="add-list">
+      <p style={{ ...small, margin: 0 }}>For a product that comes as several lists. The one you choose goes in as an assembly of its own, with its parts inside.</p>
+      {error && <p role="alert" style={{ ...small, margin: 0 }}>{error}</p>}
+      {!offers && !error && <span style={small}>Looking through the parts lists.</span>}
+      {offers && !lists.length && <span style={small}>No other parts list is confirmed yet: drop it on Records first.</span>}
+      {lists.length > 0 && <ListPick part={null} lists={lists} value={pick} label="The list to add" onPick={(k) => { setPick(k); setName(lists.find((c) => keyOf(c) === k)?.called ?? '') }} />}
+      {choice && <SideFields name={name} amount={amount} onName={setName} onAmount={setAmount} />}
+      {choice && !what && !error && <span style={small}>Working it out.</span>}
+      <What p={what} from={choice} not="Cannot be added" />
+      {choice && <div><Button size="small" variant="primary" busy={busy} disabled={draft || !what || !!what.not} disabledReason={draft ? 'Save or discard the open draft first' : undefined} onClick={async () => { if (await act('/list', { ...sideOf(choice, name, amount) })) { setPick(''); setAmount('1') } }}>Save as a new version</Button></div>}
+      {offers && <Waiting list={offers.waiting} />}
     </div>
   )
 }

@@ -10,6 +10,7 @@ import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Segmented, Tabs } from '@/components/lcapix/ds'
 import { AsMadeDrawing } from '@/components/lcapix/workspace/as-made-drawing'
+import { AddList } from '@/components/lcapix/workspace/part-lists'
 import { ProductStepPanel } from '@/components/lcapix/workspace/product-step-panel'
 import { ProductInventory } from '@/components/lcapix/workspace/product-inventory'
 import { ProductQuality } from '@/components/lcapix/workspace/product-quality'
@@ -196,6 +197,7 @@ function AsMade({ data, shown, busy, edit, act, join, selected, setSelected, mod
               <Button size="small" busy={busy} disabled={!newOp.name.trim()} onClick={() => { edit('addOperation', { name: newOp.name, seq: Number(newOp.seq || nextSeq), ...((data.places ?? []).length ? { workCentre: newOp.group || undefined } : { group: newOp.group }) }); setNewOp({ name: '', seq: '', group: '' }) }}>Add</Button>
             </div>
             </Why>
+            {ops.length > 0 && <Why id="add-list-why" label="Add another parts list"><AddList key={data.product.revision ?? 0} productId={data.product.id} draft={data.product.draft.length > 0} busy={busy} act={join} /></Why>}
             {(data.places ?? []).length > 0 && (
               <Why id="made-at-why" label="Where it is made">
               <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', marginTop: 4 }} data-testid="made-at">

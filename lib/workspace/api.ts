@@ -20,7 +20,7 @@ import type { SiteBooks } from './site-books'
 import type { TargetState } from '@/lib/site/targets'
 import { initiativeOf, planAnswer, setStatus } from './plan'
 import { regionWords } from '@/lib/carbon/grid-regions'
-import { attachDocumentFactor, setDensity, setMadeAt, setWeight, setCitedFactor, madeItems, discardDraft, editor, joinAsked, joinOffers, joinPreview, joinToProduct, latestModel, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, putFactor, putFactors, boughtItems } from './products'
+import { attachDocumentFactor, setDensity, setMadeAt, setWeight, setCitedFactor, madeItems, discardDraft, editor, joinAsked, joinOffers, joinPreview, joinToProduct, latestModel, listAsked, listPreviews, listToProduct, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, putFactor, putFactors, boughtItems } from './products'
 import { datasetsOf, isViewMethod, methodView, missingNames, refuseMixed, USUAL, VIEW_METHODS, type MethodValues, type ViewMethod } from './method-view'
 import { offerRecords, recordOf, suggestionItems, suggestionRows, weightCovered } from './suggestions'
 import { factorOfDataset, factorOfMatch, factorUnit, type CatalogueDataset } from '@/lib/factors/materials'
@@ -451,9 +451,14 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     }
   }
 
-  // ── A part's own list: what may be joined to a product, or to the one a list would make; with `item`, what one match would do ──
+  // ── A part's own list: what may be joined to a product, or to the one a list would make; with `item`, what one match would do;
+  // with `lists`, what each list that stands beside the product's own would add ──
   if (a === 'joins' && !b && GET) {
     const to = { productId: q.product || undefined, listFileId: q.list || undefined, name: q.name }
+    if (q.lists) {
+      const read = (x: string | undefined): any[] => { try { const v = JSON.parse(x || '[]'); return Array.isArray(v) ? v : [] } catch { return [] } }
+      return ok({ lists: listPreviews(ws, to, read(q.joins).map(joinAsked), read(q.lists).map(listAsked)) })
+    }
     return ok(q.item ? joinPreview(ws, to, joinAsked({ itemId: q.item, fileId: q.file, part: q.part, keep: q.keep })) : joinOffers(ws, to))
   }
 
@@ -462,7 +467,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     if (!b && GET) return ok({ question: 'What do our products cost and emit?', products: productRows(ws) })
     if (!b && POST) {
       const from = String(body.from ?? '')
-      if (from === 'parts-list') { const p = productFromPartsList(ws, { listFileId: body.listFileId ? String(body.listFileId) : '', specsFileId: body.specsFileId ? String(body.specsFileId) : undefined, name: String(body.name || 'New product'), joins: Array.isArray(body.joins) ? body.joins.map(joinAsked) : [] }); return ok({ products: [productRow(ws, p.id)] }, true) }
+      if (from === 'parts-list') { const p = productFromPartsList(ws, { listFileId: body.listFileId ? String(body.listFileId) : '', specsFileId: body.specsFileId ? String(body.specsFileId) : undefined, name: String(body.name || 'New product'), joins: Array.isArray(body.joins) ? body.joins.map(joinAsked) : [], lists: Array.isArray(body.lists) ? body.lists.map(listAsked) : [] }); return ok({ products: [productRow(ws, p.id)] }, true) }
       if (from === 'odoo') { const ps = productsFromOdoo(ws, body); return ok({ products: productRows(ws, ps) }, true) }
       if (from === 'blank') { const p = newProduct(ws, { name: String(body.name || 'New product') }); return ok({ products: [productRow(ws, p.id)] }, true) }
       if (from === 'site') { const ps = productFromSite(ws); return ok({ products: productRows(ws, ps) }, true) }
@@ -485,7 +490,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const other = q.with ? productById(ws, q.with) : null
       return ok({ methods: VIEW_METHODS, view: await viewOf(ctx, p, m, asOf), ...(other ? { with: { id: other.id, name: other.name, view: await viewOf(ctx, other, m, asOf) } } : {}) })
     }
-    if (b && (c === 'edit' || c === 'save' || c === 'discard' || c === 'join') && POST) {
+    if (b && (c === 'edit' || c === 'save' || c === 'discard' || c === 'join' || c === 'list') && POST) {
       const p = productById(ws, b)
       if (body.rev != null && Number(body.rev) !== (p.revision ?? 0)) return fail(409, `${p.name} changed since you opened it (another person or tab saved first): reload it and make the change again`)
       p.revision = (p.revision ?? 0) + 1
@@ -510,6 +515,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     }
     if (b && c === 'save' && POST) { saveProductDraft(ws, productById(ws, b), body.note); return ok(productDetail(ws, b, asOf), true) }
     if (b && c === 'join' && POST) { const { alsoSaved } = joinToProduct(ws, productById(ws, b), joinAsked(body)); return ok({ ...productDetail(ws, b, asOf), alsoSaved }, true) }
+    if (b && c === 'list' && POST) { const { alsoSaved } = listToProduct(ws, productById(ws, b), listAsked(body)); return ok({ ...productDetail(ws, b, asOf), alsoSaved }, true) }
     if (b && c === 'discard' && POST) { discardDraft(productById(ws, b)); return ok(productDetail(ws, b, asOf), true) }
     if (b && c === 'modelling' && (GET || POST)) {
       if (!ctx.books?.modelling) return fail(400, 'this is worked out in the books (the HTTP route or a journey on the database)')

@@ -15,6 +15,7 @@ import { IMPACT_CODES, type ImpactCode } from '@/lib/model/impacts'
 import { applySpecs, odooModel, partsListModel, type MovedAnswer } from '@/lib/intake/map'
 import { INSIDE } from '@/lib/intake/inside'
 import type { IntakeResult } from '@/lib/intake'
+import { addList } from '@/lib/intake/beside'
 import { choicesOf, JoinError, joinParts, takers, type Choice, type OwnList, type Takes } from '@/lib/intake/join'
 import { ODD_ROWS } from '@/lib/intake/odd'
 import { LISTS, PART_NAME } from '@/lib/intake/read'
@@ -226,8 +227,8 @@ function readyList(ws: Workspace, fileId: string, then = 'make the product'): { 
   return { name, list, pack }
 }
 
-/** A parts list (confirmed) and, if dropped, its spec records with the person's answers about pages that moved; and the parts whose own lists the person joined. */
-export function productFromPartsList(ws: Workspace, opts: { listFileId: string; specsFileId?: string; name: string; joins?: JoinAsked[] }): Product {
+/** A parts list (confirmed) and, if dropped, its spec records with the person's answers about pages that moved; and the parts whose own lists the person joined, then the lists that stand beside it. */
+export function productFromPartsList(ws: Workspace, opts: { listFileId: string; specsFileId?: string; name: string; joins?: JoinAsked[]; lists?: ListAsked[] }): Product {
   if (!opts.listFileId) throw new WorkspaceError('choose the parts list first (a parts list whose columns are confirmed on Records)')
   const { list, pack } = readyList(ws, opts.listFileId)
   const id = uniqueId(ws, opts.name)
@@ -249,6 +250,12 @@ export function productFromPartsList(ws: Workspace, opts: { listFileId: string; 
     done.push(r.note)
     if (!files.includes(j.fileId)) files.push(j.fileId)
   }
+  for (const l of opts.lists ?? []) {
+    const r = listed(ws, model, id, l, files)
+    model = r.model
+    done.push(r.note)
+    if (!files.includes(l.fileId)) files.push(l.fileId)
+  }
   if (done.length) note = clip(`${note}; ${done.join('; ')}`, 1000)
   return addProduct(ws, { id, name: opts.name, itemId: id, versions: [{ version: 1, savedAt: now(), note, model }], files, answers })
 }
@@ -267,6 +274,44 @@ function joined(ws: Workspace, model: Model, productItemId: string, j: JoinAsked
   } catch (e) {
     throw e instanceof JoinError ? new WorkspaceError(e.message) : e
   }
+}
+
+// ── A list that stands beside the product's own (lib/intake/beside.ts) ──
+
+/** One list the person added: what it is a list of, and how many of it go into one product. */
+export interface ListAsked { fileId: string; part?: string; name: string; amount: string }
+export const listAsked = (x: any): ListAsked => ({ fileId: String(x?.fileId ?? ''), ...(x?.part ? { part: String(x.part) } : {}), name: String(x?.name ?? ''), amount: String(x?.amount ?? '1') })
+
+function listed(ws: Workspace, model: Model, productItemId: string, l: ListAsked, files: string[]) {
+  const { name, list, pack } = readyList(ws, l.fileId, 'add it')
+  if (!l.part && files.includes(l.fileId)) throw new WorkspaceError(`${name} is in this product already`)
+  try {
+    const r = addList(model, productItemId, { list, pack, part: l.part }, { name: l.name, amount: l.amount, asOf: today() })
+    return { ...r, note: `${l.amount.trim() === '1' ? '' : `${l.amount.trim()} of `}${r.model.items[r.itemId].name} from ${name}` }
+  } catch (e) {
+    throw e instanceof JoinError ? new WorkspaceError(e.message) : e
+  }
+}
+
+/** What each list would add, one after another, with the matches the person ticked first: a list is weighed against the ones before it. */
+export function listPreviews(ws: Workspace, o: { productId?: string; listFileId?: string; name?: string }, joins: JoinAsked[], lists: ListAsked[]): JoinPreview[] {
+  const to = joinTo(ws, o), files = [...to.files]
+  let model = to.model
+  const step = <T extends { model: Model }>(fileId: string, run: () => T): T => { const r = run(); model = r.model; files.push(fileId); return r }
+  for (const j of joins) try { step(j.fileId, () => joined(ws, model, to.itemId, j)) } catch (e) { if (!(e instanceof WorkspaceError || e instanceof ModelError)) throw e }
+  return lists.map((l) => {
+    try { const r = step(l.fileId, () => listed(ws, model, to.itemId, l, files)); return { lines: r.lines, pieces: r.pieces, said: r.said } } catch (e) {
+      if (e instanceof WorkspaceError || e instanceof ModelError) return { lines: 0, pieces: 0, said: [], not: e.message }
+      throw e
+    }
+  })
+}
+
+/** Add a list to a product that is already made: its next version. */
+export function listToProduct(ws: Workspace, p: Product, l: ListAsked): { alsoSaved: string[] } {
+  if (p.draft.length) throw new WorkspaceError(`${p.name} has an open draft: save or discard it first`)
+  const before = latestModel(p), r = listed(ws, before, p.itemId, l, p.files)
+  return saveWithFile(ws, p, before, r.model, `added ${r.note}`, l.fileId)
 }
 
 /** What the parts are looked for in: a product that is made, or the one a list would make. */
@@ -335,9 +380,12 @@ function usedPieces(m: Model, productItemId: string): JoinOffers['others'] {
 export function joinToProduct(ws: Workspace, p: Product, j: JoinAsked): { alsoSaved: string[] } {
   if (p.draft.length) throw new WorkspaceError(`${p.name} has an open draft: save or discard it first`)
   const before = latestModel(p), r = joined(ws, before, p.itemId, j)
-  const also = saveShared(ws, p, before, r.model, () => commitVersion(p, r.model, clip(`added ${r.note}`, 1000)))
-  const file = fileById(ws, j.fileId)
-  if (!p.files.includes(j.fileId)) p.files.push(j.fileId)
+  return saveWithFile(ws, p, before, r.model, `added ${r.note}`, j.fileId)
+}
+/** The next version, with the list it came from kept as one of the product's files. */
+function saveWithFile(ws: Workspace, p: Product, before: Model, model: Model, note: string, fileId: string): { alsoSaved: string[] } {
+  const also = saveShared(ws, p, before, model, () => commitVersion(p, model, clip(note, 1000))), file = fileById(ws, fileId)
+  if (!p.files.includes(fileId)) p.files.push(fileId)
   if (!file.usedBy.includes(p.id)) file.usedBy.push(p.id)
   return { alsoSaved: also }
 }
