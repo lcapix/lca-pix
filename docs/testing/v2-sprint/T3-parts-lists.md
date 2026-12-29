@@ -243,7 +243,7 @@ the carbon beside each, and 0.03540, 0.02124 and 0.01416 kg after use. All are e
 
 ## Limits found, not corrected
 
-- A list that shows parts inside other parts (Mekanika's) is read flat. A made part and its own parts are both counted, and what
+- *(Put right 2026-12-28: see T6-reader-batch.md, "Lists with levels".)* A list that shows parts inside other parts (Mekanika's) is read flat. A made part and its own parts are both counted, and what
   goes into two of something is counted once. The page says that both are counted.
 - A layout confirmed while its price or unit column was empty is remembered without that column. A later file of the same
   columns with prices in it shows the cost as not known, and does not say why.

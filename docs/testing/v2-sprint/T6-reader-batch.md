@@ -215,7 +215,7 @@ failed; P5 needs a Mac and was not run.
 ## Lists with levels (2026-12-28)
 
 A line that others are inside is now made of those lines and is no part beside them, to any depth, on lists that give levels
-(1, 2, .2, ..2, or a stair of columns under one heading) and on lists numbered 1, 1.1, 1.2. No table or column was added.
+(1, 2, .2, ..2, an arrow for each level, or a stair of columns under one heading) and on lists numbered 1, 1.1, 1.2. No table or column was added.
 
 - **How many.** Some systems print how many go into one assembly, others how many the whole product takes. Where the product takes
   more than one of an assembly the person is asked, once for a layout, with both outcomes; a product is not made until then.
@@ -233,8 +233,23 @@ A line that others are inside is now made of those lines and is no part beside t
 | Google's Amber headset, eight exports of its parts system; unseen, one run on 551b09bd | every part's count | 7 of 8 lists right. One counted an assembly beside its part |
 | OpenCellular Connect-1, Facebook's base station; unseen, one run on 551b09bd | every line's count | **failed**: its levels are a stair of columns, not seen, so 20 assemblies were counted beside their parts and nothing said so |
 | The same two, after the causes were put right (no longer unseen) | the same | 8 of 8; Connect-1's 91 counted lines, 275 pieces, all right |
+| LulzBot's Mini printers, two Odoo exports and three lists by outline number; unseen, one run on 2eab4de6 | how it was read | **failed**: the exports were read as 1 line each; two outline lists counted every assembly beside its parts, and nothing said so |
+| The same five, after the causes were put right (no longer unseen) | every bottom line's count | 1,791 lines, all right |
+| LulzBot's TAZ 6.02 and 6.03, two Odoo exports; unseen, one run on 3d45cba5 | every bottom line's count | 418 of 418 lines right, on both |
+| LulzBot's TAZ 6.02, by outline number; unseen, one run on 3d45cba5 | every bottom line's count | 478 of 478 right, and 5 plates counted twice (a plate, then the same plate engraved). Each was asked about, with the wrong answer proposed |
+| The same, after that was put right in 3b24a361 (no longer unseen) | the same | 478 of 478, none twice |
 
-The corrected code has **not** met a list it had not seen. Connect-1 is `hardware/connect-1/bom.xls`, tab "BOM",
+**Against the company's own second account.** LulzBot's outline list and its Odoo export describe the same TAZ 6.02. Seven counted parts sit
+inside something the printer takes more than once. For all 7 the reader's count from the outline list is the count in the Odoo export;
+the outline list's own purchasing tab, which adds the column up without multiplying, agrees with it on none. The two lists
+differ on 13 other parts of the 159 on both. Seven of those are connectors and crimps, likely because the outline list goes inside
+bought cable harnesses and the export does not (inferred from the names, not traced one by one).
+
+**What this does not show.** The fixes made after the TAZ 6.02 outline list have not met a fresh outline list: the 6.03 one is the same but
+for 2 rows. Odoo's export does not print how many an assembly's own bill makes, so an assembly made in batches would be read
+too high; the reading says to check it. The lists' addresses and hashes are in the corpus, `SOURCES.md`.
+
+Connect-1 is `hardware/connect-1/bom.xls`, tab "BOM",
 github.com/Telecominfraproject/OpenCellular at 0d5d7b0, sha256
 303228b1c3f976ed06e7d99ac4e7048af090acb2851a191088b050c836a2ec02. Amber's are the "BOM" and "agile" .xls files under `hardware/`,
 github.com/google/x-amber at 351e5e9.
