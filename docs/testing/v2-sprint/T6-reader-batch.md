@@ -254,5 +254,36 @@ github.com/Telecominfraproject/OpenCellular at 0d5d7b0, sha256
 303228b1c3f976ed06e7d99ac4e7048af090acb2851a191088b050c836a2ec02. Amber's are the "BOM" and "agile" .xls files under `hardware/`,
 github.com/google/x-amber at 351e5e9.
 
-**Left.** An assembly whose own parts are on another list is named, and its missing parts are not guessed: Connect-1's five circuit
-boards show only their bare board.
+**Left on 2026-12-28.** An assembly whose own parts are on another list was named, and its missing parts not guessed. Joined on
+2026-12-29, below.
+
+### An assembly whose parts are on a list of its own (2026-12-29)
+
+The app matches a part to its list by number and shows what joining would add. Nothing is joined until the person ticks that match,
+when the product is made or later from the product page (saved as a new version). A sheet of made parts one under another is read as
+each of them. No new table or column: a made part inside a product was already stored.
+
+| Data | What was checked | Result |
+|---|---|---|
+| Connect-1 and its five board lists (OpenCellular) | lines and pieces joined, against the lists | 887 of 887 lines; 275 pieces become 4,659. No not-fitted tab is put forward or joined. The board lists give no number, so the person chooses each |
+| LulzBot TAZ 4.0, main list and "Sub-Assemblies" sheet | each sub-assembly to its line, by number | 18 of 18, five of one wire set taken five times. The tool kit is proposed as not a part and has to be answered as one |
+| LulzBot TAZ 3.0 and 3.1, the same layout | the same | 12 of 12 on each |
+| Google's Amber, lists that overlap | nothing counted twice | 6 of 6 matches refused, as the bigger list shows those parts already |
+| 307 older files, 423 tabs | read as before | the same, but for LulzBot's "Sub-Assemblies" sheets, the change meant |
+| On screen, in a company made for it | both ways, on Connect-1 and TAZ 4.0 | 18 matches filled in and none ticked; the LED board's 9 lines added as version 2 |
+
+**Three more makers, one run each on 23dbacaf.** Libre Solar's and COSI's lists were unseen; NASA JPL's main list was not (stage T3 used it),
+and only its control board's lists were new. None tests the join: none of their main lists names the assembly the other list is
+for, so there is no part to join to, and nothing was put forward.
+
+| Maker | What the lists are | What the run showed |
+|---|---|---|
+| Libre Solar, battery controller C1 | mechanical list, board list | **failed in the reader**: remarks naming a second source were taken for "one of two choices", and 19 real rows were proposed as not parts, 8 power transistors among them |
+| NASA JPL, open source rover | main list, two lists for the control board | the same fault on 3 rows |
+| COSI Measure, field-mapping robot | mechanical list, cabinet list | **failed in the reader**: "Number", the row number, was proposed as the amount and not "Pcs". Accepted as proposed the cost reads 8,353.73; the list's own total is 1,345.97 |
+
+Both faults are in what is proposed, which a person confirms, and neither is put right yet. No fresh list that names its assemblies has met the
+join, so its matching is shown on lists it was built on, and no more.
+
+**Left.** Lists side by side, where the main one does not name the other (all three above), cannot be put under one product. A row with
+"shipping" in a part's name ("shipping clamp") is proposed as a charge.
