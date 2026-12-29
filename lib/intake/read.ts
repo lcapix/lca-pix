@@ -8,7 +8,7 @@ import { activityLogRows } from './activity'
 import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Row, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
-import { A_CHOICE, A_DOCUMENT, amountIn, blocks, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isBomStructure, isMeasure, isOfThePart, LEAVE_OUT, levels, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, ON_HAND, ON_THE_BOARD, OPTIONAL, OR_SIMILAR, otherSource, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { A_CHOICE, A_DOCUMENT, amountIn, blocks, codeOf, HOURS, IN_ITS_PLACE, isLeftOff, isBomStructure, isMeasure, isOfThePart, levels, levelsSaid, marksShare, nameLeads, noneHere, notFitted, notItsName, numbersItsLines, onTheBoard, OPTIONAL, OR_SIMILAR, otherSource, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysLeaveOut, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
 import { inside, type Assembly, type Made } from './inside'
 import { groupOut, isCharge, isTool, isWork, NOT_A_PART, oddQuestion, type OddRow } from './odd'
 import type { LedgerCheck } from './ledger'
@@ -212,7 +212,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const countable = t.rows.some((r) => (q ? amountIn(r.cells[q]) !== null : d ? designators(r.cells[d]).length > 0 : false))
   const unknown: string[] = [], elsewhere: string[] = [], nameOnly: string[] = [], nameNone: string[] = []
   // T6-reader-batch.md: what else real lists hold beside their parts, each named on the reading and never dropped in silence.
-  const off: string[] = [], maybeOff: string[] = [], beside: string[] = [], heads: string[] = [], readAs: string[] = [], shapes: string[] = [], choices: string[] = [], twoInOne: string[] = [], places: Array<{ said: string; ties: boolean }> = []
+  const off: string[] = [], maybeOff: string[] = [], someEmpty: string[] = [], beside: string[] = [], heads: string[] = [], readAs: string[] = [], shapes: string[] = [], choices: string[] = [], twoInOne: string[] = [], places: Array<{ said: string; ties: boolean }> = []
   const byNumber = order ? null : outline(t), levelled = order || byNumber ? null : levels(t), many = order || byNumber || levelled || whole ? null : blocks(t, { names: naming, part, count: q }), nest = byNumber ?? (levelled && 'heads' in levelled ? levelled : null) ?? many, rowOf = new Map(t.rows.map((r) => [r.row, r]))
   const priceIn = (cells: Record<string, string>, n: number): number | null => { const one = p ? toNumber(cells[p]) : ext && n > 0 ? toNumber(cells[ext]) : null; return one === null ? null : p ? one : Number((one / n).toPrecision(12)) }
   if (many) out.apart = true
@@ -221,7 +221,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     file, q, said: insideSaid, known: structure ? "in Odoo's BoM Structure export" : undefined, made: many ? () => true : saysMade(t), decided, called: (r) => many?.names?.get(r.row) ?? called(r.cells), code: (r) => (part ? codeOf(r.cells[part]) : ''),
     amount: (r) => (q ? amountIn(r.cells[q])?.n ?? null : d ? designators(r.cells[d]).length || null : null),
     unit: (r) => { const u = plainUnit((unitCol && saysUnit(told(r.cells[unitCol])) ? told(r.cells[unitCol]) : '') || (q ? amountIn(r.cells[q])?.unit ?? '' : '')); return u && !isPiece(u) && !saysPieces(u) && !/^(no|nos|pce|pces|x|-)\.?$/i.test(u) ? u : null },
-    price: (r, n) => priceIn(r.cells, n), out: (r) => notFitted(t, r.cells, naming)?.how === 'off',
+    price: (r, n) => priceIn(r.cells, n), out: (r) => notFitted(t, r.cells, naming, marked)?.how === 'off',
   }) : null
   const withAmount = order || !q ? [] : t.rows.filter((r) => amountIn(r.cells[q]))
   /** The columns nearly every line with an amount fills, and the ones that number the lines or give their marks. */
@@ -267,6 +267,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     if (r.section !== lastSection) { lastSection = r.section; current = r.section }
     if (r.row === whole) continue
     let head: Made | null = null
+    let empty: { n: number; of: number; said: string } | null = null
     if (!order) {
       const name = many?.names?.get(r.row) ?? called(r.cells), at = `row ${r.row}${name ? ` (${name})` : ''}`
       const itself = made?.is(r.row), view = made?.odd.get(r.row)
@@ -276,10 +277,11 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       head = made?.of(r.row) ?? null
       if (made) current = head ? many?.names?.get(head.row) ?? (called(rowOf.get(head.row)!.cells) || r.section) : r.section
       if (head?.left) { off.push(`${at}, inside row ${head.row}, which is left out`); continue }
-      const not = notFitted(t, r.cells, naming)
+      const not = notFitted(t, r.cells, naming, marked)
       if (not?.how === 'off') { off.push(`row ${r.row} ("${not.said}")`); continue }
+      if (not?.how === 'some') empty = not
       if (r.section && isLeftOff(r.section)) { off.push(`row ${r.row}${name ? ` (${name})` : ''}, under "${r.section}"`); continue }
-      if (not && !decided.has(r.row)) { maybeOff.push(`row ${r.row} ("${not.said}")`); ask(r, false, 'it says it is not fitted, and gives an amount') }
+      if (not?.how === 'maybe' && !decided.has(r.row)) { maybeOff.push(`row ${r.row} ("${not.said}")`); ask(r, false, 'it says it is not fitted, and gives an amount') }
       // A number alone on its row that is how many lines stand above it, or their amounts added up: the list counting itself.
       const only = t.headers.filter((h) => r.cells[h]), bare = only.length === 1 && only[0] !== q ? toNumber(r.cells[only[0]]) : null
       if (bare !== null && (bare === out.lines.length - since || bare === out.lines.length || Math.abs(bare - sum) < 1e-9)) { totals.push(r.row); since = out.lines.length; continue }
@@ -312,7 +314,11 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     const counted = d ? designators(r.cells[d]).length : 0
     // "2x", "4 pcs" and "1.5 m" are amounts with their word beside them (an order is read as it was).
     const amountSaid = q && !order ? amountIn(r.cells[q]) : null
-    const qty = q ? (order ? toNumber(r.cells[q]) : amountSaid?.n ?? null) : counted > 0 ? counted : null
+    const given = q ? (order ? toNumber(r.cells[q]) : amountSaid?.n ?? null) : counted > 0 ? counted : null
+    // Of 18 places 7 are left empty, so 11 go in. An amount that is 11 already is left as it is, and any other is asked to be checked.
+    const unfitted = empty && given === empty.of ? empty.n : 0, qty = given === null ? null : given - unfitted
+    if (unfitted) someEmpty.push(`row ${r.row} (${given} less ${unfitted}, so ${qty})`)
+    else if (empty && given !== empty.of - empty.n) maybeOff.push(`row ${r.row} ("${empty.said}")`)
     const cell = q ? (r.cells[q] ?? '').trim() : ''
     if (qty === null) {
       const head = (r.cells[first] ?? '').trim()
@@ -353,7 +359,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     }
     if (!order && qty !== null && qty < 0) { below.push(`row ${r.row}`); continue }
     // The list's own total row ("Total", 167) is not a part.
-    if (!order && t.headers.some((h) => OWN_TOTAL.test((r.cells[h] ?? '').trim()))) { totals.push(r.row); if (q && qty !== null) { sum -= qty; ownTotals.push({ row: r.row, n: qty, sum }) } continue }
+    if (!order && t.headers.some((h) => OWN_TOTAL.test((r.cells[h] ?? '').trim()))) { totals.push(r.row); if (q && qty !== null) { sum -= given!; ownTotals.push({ row: r.row, n: given!, sum }) } continue }
     if (d && qty !== null) byDesignator++
     // C2.12: a name ending in a unit on its own ("2020 Aluminum extrusion mm", not "M3 bolt 8mm") gives the quantity a
     // length: kept with its unit, never counted as parts (the contact printer, held-out batch 5).
@@ -368,8 +374,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     let price = p ? toNumber(r.cells[p]) : null
     const ref = `${file} row ${r.row}`
     const lineTotal = ext ? toNumber(r.cells[ext]) : null
-    if (qty !== null && lineTotal !== null && price !== null && Math.abs(qty * price - lineTotal) >= 0.011 && Math.abs(qty * mult * price - lineTotal) >= 0.011) untied.push(`row ${r.row}`)
-    if (qty !== null && lineTotal !== null && !p && !m && qty > 0) { price = Number((lineTotal / qty).toPrecision(12)); worked.push(ref) }
+    if (given !== null && lineTotal !== null && price !== null && [given, given * mult, qty!, qty! * mult].every((n) => Math.abs(n * price! - lineTotal) >= 0.011)) untied.push(`row ${r.row}`)
+    if (given !== null && lineTotal !== null && !p && !m && given > 0) { price = Number((lineTotal / given).toPrecision(12)); worked.push(ref) }
     if (!order && qty === 0) zero.push(`row ${r.row}`)
     if (!order && price !== null && price < 0) { credit.push(`row ${r.row}`); price = null }
     const line: Line = { ref, fields: { ...(qty === null ? {} : { quantity: qty }), multiplier: mult, ...(qty === null ? {} : { purchase_units: qty * mult }) } }
@@ -392,12 +398,13 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     if (!word && lead && told(line.fields.name) && line.fields.description !== undefined) { if (told(line.fields.description)) line.fields.details = line.fields.description; delete line.fields.description }
     if (!order) {
       const at = `row ${r.row}`, text = naming.map((h) => r.cells[h] ?? '')
-      if (cell && qty !== null && plainly(cell).changed) readAs.push(`${at} ("${cell}" as ${qty})`)
+      if (cell && qty !== null && plainly(cell).changed) readAs.push(`${at} ("${cell}" as ${given})`)
       const charge = [...naming, ...codes].find((h) => isCharge(told(r.cells[h])))
       // On a sheet of made parts, a tool kit's tools are what the kit is made of (LulzBot's), and no tools of the maker's.
       const inKit = !!many && many.headOf(r.row) !== null
       const sort = [r.section, ...sorts.map((h) => r.cells[h])].find((x) => { const g = groupOut(x); return g && !(inKit && g === 'tools') }), remark = [...naming, ...remarks].flatMap((h) => (r.cells[h] ?? '').split(/[.\n](?=\s|$)/)).map((x) => x.trim())
-      const leave = remark.find((x) => LEAVE_OUT.test(x) && !ON_HAND.test(x)), some = remark.find((x) => SOME_BUILDS.test(x))
+      const onBoard = onTheBoard(t, r.cells, naming, marked)
+      const leave = remark.find(saysLeaveOut), some = remark.find((x) => SOME_BUILDS.test(x))
       if (isPart) { /* settled by the person: neither flagged nor asked about in another way */ }
       else if (qty === 0) { /* none of it goes in, and that is said on the reading */ }
       else if (charge) ask(r, false, 'a charge by its name, and not a part')
@@ -408,7 +415,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       else if (leave) ask(r, false, `a remark beside it says "${leave.length > 80 ? `${leave.slice(0, 77)}...` : leave}"`)
       else if (some) ask(r, !/\boption only\b/i.test(some), `it is for some builds only: "${some.length > 80 ? `${some.slice(0, 77)}...` : some}"`)
       else if (naming.some((h) => IN_ITS_PLACE.test(told(r.cells[h])))) ask(r, false, 'it says it goes in the place of another line')
-      else if (!codes.some((c) => c !== marked && told(r.cells[c])) && t.headers.some((h) => ON_THE_BOARD.test(r.cells[h] ?? ''))) { shapes.push(at); ask(r, false, 'a shape on the board itself by its name, with no part number') }
+      else if (!codes.some((c) => c !== marked && told(r.cells[c])) && onBoard) { shapes.push(at); ask(r, false, onBoard === 'printed' ? 'a logo or a sign printed on the board by its name, with no part number' : 'a shape on the board itself by its name, with no part number') }
       else if (rivals.has(r.row)) ask(r, false, `it and row ${rivals.get(r.row)} are given as alternatives, and one of the two goes in`)
       else if (text.some((x) => OPTIONAL.test(x)) || t.headers.some((h) => (naming.includes(h) || REMARK.test(h)) && A_CHOICE.test(own(r, h)) && !OR_SIMILAR.test(own(r, h)))) {
         choices.push(`${at} (${called(r.cells).split('\n')[0]})`)
@@ -419,8 +426,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       }
       kept.push(r)
       if (text.some((x) => TWO_IN_ONE.test(x))) twoInOne.push(`${at} ("${text.find((x) => TWO_IN_ONE.test(x))!.split('\n')[0]}")`)
-      const n = q && marked && qty !== null && !said ? placesIn(r.cells[marked]) : null
-      if (n !== null) places.push({ said: `${at} (${qty} for ${n} place${n === 1 ? '' : 's'})`, ties: n === qty })
+      const n = q && marked && given !== null && !said ? placesIn(r.cells[marked]) : null
+      if (n !== null) places.push({ said: `${at} (${given} for ${n} place${n === 1 ? '' : 's'})`, ties: n === given })
     }
     if (!order && !partName(line.fields)) {
       // No name, description or number in this row: its marks on the drawing, or its maker's or seller's number, say which
@@ -487,6 +494,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   }
   const say = (code: string, text: string, rows: string[]) => { if (rows.length) out.flags.push({ code, text: `${text}, on ${rows.length > 30 ? rowsSaid(rows.map((x) => x.replace(/ \([\s\S]*$/, ''))) : rows.join(', ')}` }) }
   say('not_fitted', 'marked as not fitted, so left out of the product', off)
+  say('some_not_fitted', 'some of its places are marked as not fitted, so those are not counted', someEmpty)
   say('maybe_not_fitted', 'said to be not fitted, yet given with an amount, so counted: check it', maybeOff)
   say('made_of', `made of the lines ${byNumber ? 'numbered' : 'listed'} under it, so counted by those and not as a part beside them`, heads)
   say('beside', 'a note, a document or words beside the list and not a line of it, so left out', beside)

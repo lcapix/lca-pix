@@ -137,6 +137,40 @@ describe('rows that are no part of the product', () => {
     // Under a heading that says how many, 1, 2, 3 and so on with one twice are amounts.
     expect(lines((await read(table('Part,Qty', ...[1, 2, 3, 4, 5, 5, 6, 7, 8].map((n) => `Part ${'ABCDEFGHI'[n]}${n} plate,${n}`)))).r).map(([, n]) => n)).toEqual([1, 2, 3, 4, 5, 5, 6, 7, 8])
   })
+  it('places a line says are not fitted come off its amount, and a line with none left is left out', async () => {
+    const flag = (r: { read: { flags: Array<{ code: string; text: string }> } }, code: string) => r.read.flags.find((f) => f.code === code)?.text
+    const list = (head: string, a: string, b: string, c: string) => table(`#,Comment,Quantity,Designator,Part Number,Price,Total,${head}`, `1,Capacitor 100n,4,"C1, C2, C3, C4",GRM155,0.10,0.40,${a}`, `2,Resistor 10k,2,"R1, R2",RC0402,0.05,0.10,${b}`, `3,Fan,1,FAN1,MC30060,3,3,${c}`, '4,Diode,2,"D1, D2",1N4148,0.02,0.04,', '5,Chip,1,U1,LM75,1.5,1.5,')
+    for (const [head, a, b, c] of [['Assembly Info', 'NF(C2 C4)', '', 'NF(FAN1)'], ['Notes', '"DNP: C2, C4"', '', 'DNP FAN1'], ['Notes', '"C2, C4 not fitted"', '', 'FAN1 (DNP)'], ['DNP', '"C2, C4"', '', 'FAN1'], ['Notes', 'NF(C2-C3)', '', 'FAN1 is not fitted']]) {
+      const { r } = await read(list(head, a, b, c))
+      expect([a, ...lines(r).map(([name, n]) => [name, n])]).toEqual([a, ['Capacitor 100n', 2], ['Resistor 10k', 2], ['Diode', 2], ['Chip', 1]])
+      expect(r.read.lines[0].fields.unit_price).toBe(0.1)
+      expect(flag(r, 'some_not_fitted')).toBe('some of its places are marked as not fitted, so those are not counted, on row 2 (4 less 2, so 2)')
+      expect(flag(r, 'not_fitted')).toMatch(/on row 4 \(/)
+      expect(flag(r, 'total_mismatch') ?? flag(r, 'maybe_not_fitted')).toBeUndefined()
+    }
+    // Its amount leaves them out already; then one that is neither, and words that make it unsure: used as given, the last two with a word.
+    const net = await read(table('Name,Quantity,Designator,Part Number,Notes', 'Capacitor,2,"C1, C2, C3",GRM155,NF(C3)', 'Resistor,9,"R1, R2, R3",RC0402,NF(R3)', 'Diode,2,"D1, D2",1N4148,DNP D2 on the small one', 'Chip,1,U1,LM75,NF(U7)'))
+    expect(lines(net.r).map(([, n]) => n)).toEqual([2, 9, 1])
+    expect(net.asked.odd_rows).toContain('4')
+    expect(flag(net.r, 'maybe_not_fitted')).toContain('row 3 ("NF(R3)")')
+  })
+  it('"NF" with a cell to itself is asked about on a board, and is a thread or a unit elsewhere', async () => {
+    const board = await read(table('Name,Quantity,Designator,Part Number,Assembly', 'Capacitor,2,"C1, C2",GRM155,', 'Resistor,1,R1,RC0402,NF', 'Chip,1,U1,LM75,'))
+    expect(lines(board.r).map(([name]) => name)).toEqual(['Capacitor', 'Chip'])
+    expect(lines((await read(table('Name,Quantity,Part Number,Note,Price', 'Bolt 1/2,2,B-12,NF,1', 'Nut 1/2,2,N-12,NF,1', 'Plate,1,P-1,,4'))).r)).toHaveLength(3)
+  })
+  it('logos, signs, holes, pads and solder links on a board are proposed as no parts, and a thing with a logo is one', async () => {
+    const { r, asked } = await read(table('Id;Designator;Footprint;Quantity;Designation'.replaceAll(';', ','), '1,"R1, R2",R_0402,2,10k', '2,C1,C_0402,1,100nF', '3,U1,SOT23,1,LM75', '4,Logo_OSHW,LOGO_OPENHARDWARE_8x8,1,', '5,CE,CE_Sign,1,CE_Sign', '6,Sign_PB-Free,LOGO_PBFREE,1,', '7,"MH1, MH2",NPTH_2.2mm,2,Mounting_Hole_NPTH', '8,"TP1, TP2",TestPoint:TestPoint_Pad_D1.5mm,2,TestPoint', '9,E1,SJ_1_SMALLER,1,Opened', '10,"R3, R4",R_0402,2,NA/R0402', '11,J1,HN1x10,1,NS(HN1x10)', '12,J2,Logos_Conn,1,Logosconn 4 pin', '13,"D1, D2",SMA,2,SMAJ58A', '14,H1,,1,Front plate with logo', '15,TP3,TestPoint_Loop,1,TestPoint', '16,Q1,SOT23,1,BC817', '17,C2,C_0603,1,1uF', '18,L1,L_0805,1,FB0805', '19,PCB1,,1,"PCB, matte black, white silkscreen, with logo"', '20,SYM1,Symbol:OSHW-Symbol_6.7x6mm_SilkScreen,1,SYM'))
+    expect(lines(r).map(([name]) => name)).toEqual(['10k', '100nF', 'LM75', 'Logosconn 4 pin', 'SMAJ58A', 'Front plate with logo', 'TestPoint', 'BC817', '1uF', 'FB0805', 'PCB, matte black, white silkscreen, with logo'])
+    expect(asked.odd_rows).toContain('5')
+    // Off a board's list, and with a part number on one, a logo is on something bought.
+    expect(lines((await read(table('Item,Qty,Price', 'Logo 3 inch,2,1', 'Frame,1,30', 'Screw M4,8,0.1'))).r)).toHaveLength(3)
+  })
+  it('"(not needed)" about a rating leaves the part in, and about the part does not', async () => {
+    const one = async (remark: string) => lines((await read(table('Reference,Value,Qty,PartNumber,Remarks', `"C4, C7",10n,2,GCM188,"${remark}"`, 'R1,10k,1,RC0603,', 'U1,LM75,1,LM75BTP,'))).r).length
+    for (const x of ['100V, X7R 100V (not needed), X7R', 'X7R (not required)', '1% (not necessary)', '0.5 W (not needed)', 'rating not needed']) expect([x, await one(x)]).toEqual([x, 3])
+    for (const x of ['not needed', '100V, not needed', 'TL3305A (not needed)', '3.3V regulator (not needed)', '100V (not needed), do not order', 'Not needed to order']) expect([x, await one(x)]).toEqual([x, 2])
+  })
   it('a name alone with no line under it is asked about, and likely a part when it is a code or a size', async () => {
     const { r, asked } = await read(table('Group,Item,Quantity,Note', 'Bars,,,', ',X rail,2,', ',Y rail,2,', ',Z rail,2,', '608ZZ,,,', ',Total,,', 'Belts,,,', ',X belt,1,', ',Y belt,1,'))
     expect(asked.odd_rows).toBe('a part: 6')

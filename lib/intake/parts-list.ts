@@ -438,28 +438,61 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
 /** Words that say a part is on the drawing and not put on: the whole of a cell, or how a cell begins. */
 const OFF = '(nicht (bestuckt|bestucken|bestückt|bestücken|montiert)|no montar|nao montar|não montar|ne pas (monter|souder)|niet plaatsen|dnp|dnf|dni|no ?pop|do not (populate|fit|place|install|mount|stuff)|not (to be )?(fitted|mounted|populated|placed|installed)|un(mounted|populated|fitted|placed))'
 export const isLeftOff = (s: string) => LEFT_OFF.test(s.trim())
-const LEFT_OFF = new RegExp(`^\\W*${OFF}\\W*$`, 'i'), BEGINS_OFF = new RegExp(`^\\W*(${OFF}\\b|(na|nc|nf|nm|np)\\s?\\()`, 'i')
-/** What a row says about its part not being fitted: 'off' (a cell of its own, or a tick under "DNP"), 'maybe' (it only begins so), or null. */
-export function notFitted(t: Table, cells: Record<string, string>, naming: string[]): { how: 'off' | 'maybe'; said: string } | null {
+const LEFT_OFF = new RegExp(`^\\W*${OFF}\\W*$`, 'i'), BEGINS_OFF = new RegExp(`^\\W*(${OFF}\\b|(na|nc|nf|nm|np|ns)\\s?\\(|n[af]/(?=\\w))`, 'i')
+/** "NF" and its like before marks, or around them: too short to be read alone, and plain beside a line's own marks. */
+const OFF_AT = `(?:${OFF}|n/?f|n/?[ams]|np|ni)`
+const OFF_THEN = new RegExp(`(?<![\\p{L}\\p{N}])${OFF_AT}(?![\\p{L}\\p{N}])[\\s:=(\\[-]*([^()\\[\\]\\n]+)`, 'giu'), THEN_OFF = new RegExp(`^([^()\\[\\]\\n]+?)[\\s:=(\\[-]+(?:is |are )?${OFF_AT}\\W*$`, 'iu')
+/**
+ * The places of a line that are left empty, by its own marks: "NF(C12 C19)", "DNP: R1-R3", "R4 not fitted", or marks under "DNP".
+ * Null where none is named; `sure` is false where other words stand with them ("DNP R1 on the small one").
+ */
+function leftEmpty(t: Table, cells: Record<string, string>, marked: string): { said: string; n: number; of: number; sure: boolean } | null {
+  const split = (c: string) => placesOf(c.replace(/[.;,]\s*$/, '')) ?? c.split(/[,;\s]+/).filter(Boolean), own = new Set(split((cells[marked] ?? '').toUpperCase()))
+  if (!own.size) return null
+  const at = new Set<string>()
+  let sure = true, said = ''
   for (const h of t.headers) {
     const v = (cells[h] ?? '').trim()
-    if (LEFT_OFF.test(v)) return { how: 'off', said: v }
+    if (h === marked || !v) continue
+    for (const x of LEFT_OFF.test(low(h)) ? [v] : [...[...v.matchAll(OFF_THEN)].map((m) => m[m.length - 1]), ...[THEN_OFF.exec(v)?.[1] ?? '']]) {
+      const named = split(x.toUpperCase()), mine = named.filter((m) => own.has(m))
+      if (!mine.length) continue
+      mine.forEach((m) => at.add(m)); said ||= v
+      if (mine.length < named.length) sure = false
+    }
+  }
+  return at.size ? { said, n: at.size, of: own.size, sure } : null
+}
+/**
+ * What a row says about its part not being fitted: 'off' (a cell of its own, a tick under "DNP", or every place of it named), 'some'
+ * (n of its places), 'maybe' (it only begins so, or it is not plain which places), or null.
+ */
+export function notFitted(t: Table, cells: Record<string, string>, naming: string[], marked?: string): { how: 'off' | 'maybe'; said: string } | { how: 'some'; said: string; n: number; of: number } | null {
+  const alone = t.headers.map((h) => (cells[h] ?? '').trim()).find((v) => LEFT_OFF.test(v))
+  if (alone) return { how: 'off', said: alone }
+  const empty = marked ? leftEmpty(t, cells, marked) : null
+  if (empty) return !empty.sure ? { how: 'maybe', said: empty.said } : empty.n === empty.of ? { how: 'off', said: empty.said } : { how: 'some', said: empty.said, n: empty.n, of: empty.of }
+  for (const h of t.headers) {
+    const v = (cells[h] ?? '').trim()
     if (LEFT_OFF.test(low(h)) && v && !/^(no?|0|false|-|n\/a|fitted|fit|populate)$/i.test(v)) return { how: 'off', said: `${h}: ${v}` }
   }
   const says = naming.map((h) => (cells[h] ?? '').trim()).find((v) => BEGINS_OFF.test(v))
+    // "NF" with a cell to itself, on a board's list and under a heading about putting it together (elsewhere it is a thread or a unit).
+    ?? (marked ? t.headers.filter((h) => /assembl|\bfit|mount|popul|note|comment|remark|status|variant|config/i.test(h)).map((h) => (cells[h] ?? '').trim()).find((v) => /^N\/?F$/.test(v)) : undefined)
   return says ? { how: 'maybe', said: says } : null
 }
 /** How many places a cell of marks names: "C1, C2" is 2, "R1-R4" is 4; null when any of it is not a mark. */
-export function placesIn(cell: string | undefined): number | null {
-  const s = (cell ?? '').trim()
-  let n = 0
-  for (const x of s.split(/[,;\s]+/).filter(Boolean)) {
+export const placesIn = (cell: string | undefined): number | null => placesOf(cell)?.length ?? null
+/** Those places, each by its own mark, with a run written out ("R1-R3" is R1, R2 and R3). */
+function placesOf(cell: string | undefined): string[] | null {
+  const out: string[] = []
+  for (const x of (cell ?? '').trim().split(/[,;\s]+/).filter(Boolean)) {
     const run = /^([A-Z]{1,4})(\d{1,4})-(?:\1)?(\d{1,4})$/i.exec(x)
-    if (run && Number(run[3]) > Number(run[2])) n += Number(run[3]) - Number(run[2]) + 1
-    else if (/^[A-Z]{1,4}\d{1,4}[A-Z]?$/i.test(x)) n++
+    if (run && Number(run[3]) > Number(run[2])) for (let n = Number(run[2]); n <= Number(run[3]); n++) out.push(`${run[1]}${n}`)
+    else if (/^[A-Z]{1,4}\d{1,4}[A-Z]?$/i.test(x)) out.push(x)
     else return null
   }
-  return n || null
+  return out.length ? out : null
 }
 /** An outline number: "2", "2.1", "2.1.3.", and one of several in one place ("2.1-1", "2.1-2", or "2.1-" on each). */
 const OUTLINE = /^\d+(\.\d+)*(-\d*)?\.?$/
@@ -505,7 +538,20 @@ export function outline(t: Table): Nesting | null {
   return heads.size ? { by, heads, headOf: (row) => above.get(row) ?? null, loose: all.filter((x) => x.said && !x.n).map((x) => x.row) } : null
 }
 /** A shape drawn on a board: a hole, a mark for a machine, two pads to join with solder. Listed with parts, and nothing to buy. */
-export const ON_THE_BOARD = /mounting ?hole|\bfiducial|solder ?(jumper|bridge)|\btooling hole|\bnet ?tie/i
+const ON_THE_BOARD = /mounting[ _]?hole|\bfiducial|solder[ _]?(jumper|bridge)|\btooling[ _]hole|\bnet[ _]?tie|\btest[ _]?point_pad/i
+/** A logo or a sign printed on a board, which its drawing program lists with the parts ("LOGO_PBFREE", "CE_Sign"). */
+const PRINTED = /(?<!\p{L})logo(?!\p{L})|_silk_?screen(?!\p{L})|(?<!\p{L})sign_|_sign(?!\p{L})/iu
+/** What a logo is put on, or made as: a thing of its own ("Logo sticker", "Front plate with logo"). */
+const HAS_A_LOGO = /(?<!\p{L})(label|sticker|decal|badge|emblem|plate|panel|cover|case|lid|chassis|housing|enclosure|tape|bag|box|card|sheet|sleeve|magnet|knob|key ?cap|led|light|lamp|display|module|pcb|etch\w*|engrav\w*)s?(?!\p{L})/iu
+/** On a board's list, what is on the board itself and never bought: 'printed', or 'shape' (a hole, a mark, a pad, a link of solder). */
+export function onTheBoard(t: Table, cells: Record<string, string>, naming: string[], marked: string | undefined): 'printed' | 'shape' | null {
+  const said = t.headers.map((h) => cells[h] ?? '')
+  if (said.some((v) => ON_THE_BOARD.test(v))) return 'shape'
+  if (!marked || marksShare(t, marked) < 0.5) return null
+  // Eagle's solder link: two pads, drawn open or closed.
+  if (said.some((v) => /^SJ(_|$)/.test(v)) && naming.some((h) => /^(open(ed)?|closed?)$/i.test((cells[h] ?? '').trim()))) return 'shape'
+  return said.some((v) => PRINTED.test(v)) && !said.some((v) => HAS_A_LOGO.test(v)) ? 'printed' : null
+}
 /** A line that says it is one of two choices, or may be left out. */
 export const A_CHOICE = /^(option|variant) [a-z0-9]\b|\balternatives?\b|(^|\n)\s*OR\s*(\n|$)/i, OPTIONAL = /\boptional\b|\bopcional\b|\boptionnel(le)?\b/i
 /** A line whose name begins with "OR" ("OR 2.2 kW motor"), or that says it stands in another's place: the line above it, or that other, goes in. */
@@ -527,10 +573,14 @@ export function otherSource(cell: string | undefined, names: boolean): { before:
   if (names && !/\p{L}{2}|\d{2}/u.test(before)) return null
   return named && !/^(yes|y|x|true|ja|si|sí|oui)\W*$|^(to|for)\b|^(see |use |as )?(the )?(row|line|item|pos(ition)?|no\.?|#) ?\d/i.test(named) ? { before, named } : null
 }
+/** "100V (not needed)": of a rating, that a lower one would do. It says nothing about the part. */
+const A_RATING_ONLY = /((?<![\w.-])\d+([.,]\d+)?\s?[kmµu]?(V|W|A|%|°C|ppm)(\s?(AC|DC))?|\b(C0G|NP0|[XYZ]\d[A-Z])|\b([Rr]ating|[Tt]olerance))\s*(\((is |are )?[Nn]ot (needed|required|necessary)\)|(?<=([Rr]ating|[Tt]olerance)\s+)(is |are )?not (needed|required|necessary)\b)/g
+/** Whether a remark says to leave the part out. */
+export const saysLeaveOut = (x: string): boolean => LEAVE_OUT.test(x.replace(A_RATING_ONLY, ' ')) && !ON_HAND.test(x)
 /** A remark that says to leave the line out: "do not order for now", "omit for the small frame". */
-export const LEAVE_OUT = /\bdo(n[o']?t| not) (order|buy|purchase|use|need)\b|\bomit\b(?! (for|if|when|with|on)\b)|\bleave (it |this )?out\b|\bnot (needed|required|necessary|used)\b|\bno (longer|más) (used|needed)\b/i
+const LEAVE_OUT = /\bdo(n[o']?t| not) (order|buy|purchase|use|need)\b|\bomit\b(?! (for|if|when|with|on)\b)|\bleave (it |this )?out\b|\bnot (needed|required|necessary|used)\b|\bno (longer|más) (used|needed)\b/i
 /** A remark that there is enough of it on the shelf ("stock on hand to cover this build, do not order"): not bought, but in the product. */
-export const ON_HAND = /\b(on|in) hand\b|\bin stock\b|\bstock (is )?available\b|\b(use|from) (existing |current |our )?stock\b|\balready (have|in house|bought|purchased|ordered)\b/i
+const ON_HAND = /\b(on|in) hand\b|\bin stock\b|\bstock (is )?available\b|\b(use|from) (existing |current |our )?stock\b|\balready (have|in house|bought|purchased|ordered)\b/i
 /** Two parts named in one place ("160k+560k in parallel"). */
 export const TWO_IN_ONE = /\bin (parallel|series)\b/i
 /** The number of the design's own document, on a list of its parts. */
