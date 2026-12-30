@@ -55,15 +55,15 @@ export const ws = {
   },
 }
 
-/** Load a path; reload on demand. */
+/** Load a path; reload on demand (the promise ends when the new data is on the page). */
 export function useWs<T = any>(path: string | null) {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const load = useCallback(() => {
+  const load = useCallback(async (): Promise<void> => {
     if (path == null) return
-    ws.get(path).then((d) => { setData(d); setError(null) }).catch((e) => setError(e.message))
+    await ws.get(path).then((d) => { setData(d); setError(null) }).catch((e) => setError(e.message))
   }, [path])
-  useEffect(load, [load])
+  useEffect(() => { void load() }, [load])
   return { data, setData, error, setError, reload: load }
 }
 

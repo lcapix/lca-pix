@@ -16,7 +16,7 @@ export const INSIDE = 'inside_amounts', FOR_ONE = 'for one of it', FOR_ALL = 'fo
 export const NOT_SAID = 'inside_not_said'
 
 /** A line of the list that is made of the lines inside it. `times` is how many the whole product takes. */
-export interface Assembly { ref: string; name: string; code?: string; times: number; unit?: string; into?: string; price?: number }
+export interface Assembly { ref: string; name: string; code?: string; times: number; unit?: string; into?: string; price?: number; /** Its price is for putting it together, on top of what its parts cost. */ onTop?: boolean; /** What one weighs, in kg, as the list says. */ weighs?: number }
 /** The same while the list is read. `left`: it, or one it is inside, is not in this product. */
 export interface Made { row: number; ref: string; name: string; code: string; n: number | null; times: number; unit: string | null; price: number | null; left: boolean; up: Made | null }
 type Row = Table['rows'][number]
@@ -30,6 +30,10 @@ interface Says {
   decided: Map<number, boolean>
   called: (r: Row) => string; code: (r: Row) => string; amount: (r: Row) => number | null; unit: (r: Row) => string | null
   price: (r: Row, n: number) => number | null; out: (r: Row) => boolean
+  /** What one of a line weighs, in kg, where the list says. */
+  weighs?: (r: Row) => number | null
+  /** Whether what the list gives an assembly as its cost is on top of its parts' (its total is every row added up). */
+  onTop?: boolean
 }
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b))
 const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
@@ -81,7 +85,22 @@ export function inside(t: Table, nest: Nesting, say: Says) {
   }
   for (const row of nest.heads) if (!apart(row)) make(row)
   const heads = [...all.values()].sort((a, b) => a.row - b.row), live = heads.filter((h) => !h.left)
-  const several = [...nest.heads].filter((h) => (all.has(h) ? !all.get(h)!.left : true) && !near(countOf(h), 1)).sort((a, b) => a - b)
+  const many = [...nest.heads].filter((h) => (all.has(h) ? !all.get(h)!.left : true) && !near(countOf(h), 1)).sort((a, b) => a - b)
+  /**
+   * What an assembly's own lines weigh, by the amounts beside them, against what one of it weighs: where one of the two readings
+   * ties and the other does not, the list has said which its amounts are, and nobody is asked.
+   */
+  const weighed = new Map<number, boolean>(), linesKg = (h: number): number | null => {
+    const kg = (straight.get(h) ?? []).filter((r) => !say.out(r)).map((r) => { const w = say.weighs?.(r) ?? null, n = say.amount(r); return w === null || n === null ? null : n * w }).filter((x): x is number => x !== null)
+    return kg.length ? kg.reduce((a, x) => a + x, 0) : null
+  }
+  for (const h of many) {
+    const own = say.weighs?.(rowOf.get(h)!) ?? null, sum = linesKg(h), n = countOf(h)
+    if (own === null || sum === null || n <= 0) continue
+    const one = Math.abs(sum - own) / own, whole = Math.abs(sum / n - own) / own
+    if (Math.min(one, whole) <= 0.05 && Math.max(one, whole) >= 0.2) weighed.set(h, one < whole)
+  }
+  const several = many.filter((h) => !weighed.has(h))
   const parts = t.rows.filter((r) => !all.has(r.row)).map((r) => ({ r, h: nest.headOf(r.row), n: say.amount(r) })).filter((x): x is { r: Row; h: number; n: number } => { const up = headOf(x.r.row); return x.h !== null && x.n !== null && !(up !== null && all.get(up)!.left) })
 
   // A second column that is every amount times the assemblies it is in says that the amounts are for one.
@@ -95,13 +114,19 @@ export function inside(t: Table, nest: Nesting, say: Says) {
   const answered = saysAll !== saysOne
 
   // Whole pieces, straight inside an assembly the product takes a whole number of.
-  const pieces = parts.filter((x) => Number.isInteger(x.n) && x.n > 0 && !say.unit(x.r) && Number.isInteger(countOf(x.h)) && countOf(x.h) > 1 && !say.unit(rowOf.get(x.h)!))
+  const pieces = parts.filter((x) => !weighed.has(x.h) && Number.isInteger(x.n) && x.n > 0 && !say.unit(x.r) && Number.isInteger(countOf(x.h)) && countOf(x.h) > 1 && !say.unit(rowOf.get(x.h)!))
   const fewer = pieces.find((x) => x.n < countOf(x.h)), same = pieces.filter((x) => x.n % countOf(x.h) === 0)
   // Going evenly into the number of assemblies is a sign of it only where chance would seldom do as much: 90 in each of 5 does too.
   const byChance = same.reduce((a, x) => a / (x.n === countOf(x.h) ? countOf(x.h) ** 2 : countOf(x.h)), 1)
   const looksAll = !fewer && same.length > 0 && byChance < 0.15
   const forOne = !several.length || !!total || !!say.known || (answered ? saysOne : !looksAll)
-  for (const h of heads) if (forOne) h.times *= around(h.row)
+  /** How many of all a line is in the product takes, going up through each assembly by what its amounts are for. */
+  const timesFor = (row: number): number => { const h = nest.headOf(row); return h === null ? 1 : (weighed.get(h) ?? forOne ? countOf(h) : 1) * timesFor(h) }
+  for (const h of heads) {
+    const n = timesFor(h.row)
+    h.times *= n
+    if (say.onTop && h.price !== null) h.price /= n
+  }
 
   let question: Question | null = null
   if (several.length && !total && !say.known) {
@@ -120,7 +145,7 @@ export function inside(t: Table, nest: Nesting, say: Says) {
     /** Rows the person is asked about, each with the reader's view of it. */
     odd,
     /** How many of a line the product takes for each one its own amount says. */
-    timesFor: (row: number): number => (forOne ? around(row) : 1),
+    timesFor,
     /** The assembly a row is, or null. */
     is: (row: number): Made | null => all.get(row) ?? null,
     /** The assembly a row goes straight into, or null. */
@@ -139,20 +164,30 @@ export function inside(t: Table, nest: Nesting, say: Says) {
       /** What is counted of an assembly, for all of it: its lines, or its own price where nothing inside it has one. */
       const cost = (h: Made): number => {
         const price = h.price ?? 0
+        if (say.onTop) { if (price > 0) { bought.add(h); amount += price * h.times } for (const x of subs.get(h) ?? []) if (kept.includes(x)) cost(x); return 0 }
         if (price > 0 && !priced(h)) { bought.add(h); amount += price * h.times; return price * h.times }
         const sum = (own.get(h.ref) ?? []).reduce((a, l) => a + Number(l.fields.unit_price ?? 0) * Number(l.fields.purchase_units ?? 0), 0) + (subs.get(h) ?? []).filter((x) => kept.includes(x)).reduce((a, x) => a + cost(x), 0)
         if (price > 0 && Math.abs(price - sum / h.times) > Math.max(0.011, 0.005 * price)) off.push(`row ${h.row} (${short(h.name)}: ${usd(price)}, its parts ${usd(sum / h.times)})`)
         return sum
       }
       for (const h of subs.get(null) ?? []) if (kept.includes(h)) cost(h)
-      if (bought.size) flags.push({ code: 'own_price', text: `no line inside it has a price, so the assembly's own price is counted, once, on ${[...bought].map(at).join(', ')}` })
+      if (bought.size && say.onTop) notes.push(`the list's total is every row added up, so what it gives ${bought.size} assembl${bought.size === 1 ? 'y' : 'ies'} is the cost of putting ${bought.size === 1 ? 'it' : 'each'} together, on top of its parts, and is counted`)
+      else if (bought.size) flags.push({ code: 'own_price', text: `no line inside it has a price, so the assembly's own price is counted, once, on ${[...bought].map(at).join(', ')}` })
       if (off.length) flags.push({ code: 'price_left_out', text: `the assembly's own price is not what its parts come to, and the prices of its parts are used: check it, on ${off.join(', ')}` })
       if (empty.length) flags.push({ code: 'empty_assembly', text: `every line inside it was left out, so nothing of it is counted, on ${empty.map(at).join(', ')}` })
+      const by = (one: boolean) => [...weighed].filter(([, x]) => x === one).map(([h]) => `row ${h} (${short(nameOf(h))}, ${plain(countOf(h))} of it)`)
+      if (by(true).length) notes.push(`the lines inside weigh what one of it weighs, so their amounts are for one, on ${some(by(true))}`)
+      if (by(false).length) notes.push(`the lines inside weigh what all of it weighs, so their amounts are for all of them together, on ${some(by(false))}`)
+      // An assembly that says what it weighs, and lines that come to something else: a line is missing, or a weight is wrong.
+      const kgOff = kept.flatMap((h) => { const own = say.weighs?.(rowOf.get(h.row)!) ?? null, sum = linesKg(h.row), n = weighed.get(h.row) ?? forOne ? 1 : countOf(h.row); return own === null || sum === null || Math.abs(sum / n - own) <= 0.05 * own ? [] : [{ h, own, sum: sum / n }] }).sort((a, b) => Math.abs(b.sum - b.own) - Math.abs(a.sum - a.own))
+      const kgSaid = (x: typeof kgOff[number]) => `row ${x.h.row} (${short(x.h.name)}: ${plain(Number(x.own.toPrecision(4)))} kg, its lines ${plain(Number(x.sum.toPrecision(4)))} kg)`
+      if (kgOff.length) flags.push({ code: 'weight_apart', text: `an assembly's own weight is not what its lines come to, and the lines are used: check ${kgOff.length > 1 ? `these ${kgOff.length}` : 'it'}, on ${kgOff.slice(0, 10).map(kgSaid).join(', ')}${kgOff.length > 10 ? ` and ${kgOff.length - 10} more with less between them` : ''}` })
       const blank = kept.filter((h) => h.n === null)
       if (blank.length) notes.push(`no amount is given for the assembly itself, so the product takes one of it, on ${some(blank.map(at))}`)
       const lonely = kept.filter((h) => AN_ASSEMBLY.test(h.name) && straight.get(h.row)?.length === 1)
       if (lonely.length) flags.push({ code: 'one_inside', text: `called an assembly with only one line inside it, so the rest of it may be on another list: check it, on ${some(lonely.map(at))}` })
-      if (nest.loose?.length) flags.push({ code: 'no_level_above', text: `at a level with nothing one level up above it, so counted as a part of the product itself: check where it goes, on ${some(nest.loose.map((x) => `row ${x} (${short(nameOf(x))})`))}` })
+      const loose = (nest.loose ?? []).filter((x) => say.called(rowOf.get(x)!))
+      if (loose.length) flags.push({ code: 'no_level_above', text: `at a level with nothing one level up above it, so counted as a part of the product itself: check where it goes, on ${some(loose.map((x) => `row ${x} (${short(nameOf(x))})`))}` })
       if (nest.two?.length) notes.push(`two levels are given, and the first is used, on ${some(nest.two.map((x) => `row ${x} (${short(nameOf(x))})`))}`)
       if (total) notes.push(`"${total}" is "${say.q}" times the assemblies a line is in, so the amounts inside an assembly are for one of it`)
       else if (several.length && say.known) notes.push(`the amounts inside an assembly are for one of it, as its own bill has them ${say.known}. The export does not say where a bill makes several at once, so check any assembly that is made in batches`)
@@ -160,7 +195,7 @@ export function inside(t: Table, nest: Nesting, say: Says) {
       else if (several.length && say.said) flags.push({ code: NOT_SAID, text: `"${say.said}" does not say whether the amounts inside an assembly are "${FOR_ONE}" or "${FOR_ALL}", so it is asked again` })
       return {
         flags, notes, question, amount,
-        assemblies: kept.map((h) => ({ ref: h.ref, name: h.name, ...(h.code ? { code: h.code } : {}), times: h.times, ...(h.unit ? { unit: h.unit } : {}), ...(h.up ? { into: h.up.ref } : {}), ...(bought.has(h) ? { price: h.price! } : {}) })),
+        assemblies: kept.map((h) => ({ ref: h.ref, name: h.name, ...(h.code ? { code: h.code } : {}), times: h.times, ...(h.unit ? { unit: h.unit } : {}), ...(h.up ? { into: h.up.ref } : {}), ...(bought.has(h) ? { price: h.price!, ...(say.onTop ? { onTop: true } : {}) } : {}), ...((w) => (w ? { weighs: w } : {}))(say.weighs?.(rowOf.get(h.row)!)) })),
       }
     },
   }

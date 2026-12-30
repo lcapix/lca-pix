@@ -7,7 +7,7 @@
 import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, Segmented } from '@/components/lcapix/ds'
-import type { Fill, FillGroup, WeightPart, WeightPicture } from '@/lib/workspace/weights'
+import type { Fill, FillGroup, WeightPart, WeightPicture, WholeOffer } from '@/lib/workspace/weights'
 import { squarify, type Box } from '@/lib/workspace/treemap'
 import { noEnter, SideCard, TextBox, useHold } from './side-form'
 import { Problem, Section, useWs, Why, ws } from './ws'
@@ -148,7 +148,7 @@ function PartPanel({ p, g, busy, go, onClose }: { p: WeightPart; g: Gaps; busy: 
         <p style={{ margin: 0 }}><i className="wm-key" data-state={p.state} aria-hidden /><strong>{STATE[p.state]}</strong></p>
         <p style={quiet}>{[count(p) && `${count(p)} in one ${g.unit === 'piece' ? 'product' : g.unit}`, p.kg == null ? `no weight${p.why ? ` (${p.why})` : ''}` : `${weightWords(Number(p.kg))} in all${one != null && n !== 1 ? `, ${weightWords(one)} a piece` : ''}`, p.material && `made of ${p.material}`, p.code && `number ${p.code}`].filter(Boolean).join('; ')}.</p>
         {p.factor && <p style={quiet}>{p.factor}</p>}
-        {p.state === 'estimate' && <p style={quiet}>Your supplier&apos;s own figure takes its place once it is on the Library.</p>}
+        {p.state === 'estimate' && !p.whole && <p style={quiet}>Your supplier&apos;s own figure takes its place once it is on the Library.</p>}
         {p.state === 'missing' && p.hasFactor && <p style={quiet}>{p.noStep ? 'It has a factor, but stands on no step. Put it on one in As made.' : 'It has a factor. Only its weight is missing.'}</p>}
       </div>
       {p.state === 'missing' && !p.hasFactor && (
@@ -179,15 +179,39 @@ function PartPanel({ p, g, busy, go, onClose }: { p: WeightPart; g: Gaps; busy: 
           </div>
         </Why>
       )}
-      <div>
+      {p.whole ? (
+        <div style={{ ...stack(8), fontSize: 13 }}>
+          <span>One figure stands for the whole of it. Its parts keep their cost.</span>
+          <div><Button size="small" busy={busy === `whole-${p.itemId}`} disabled={!!busy || g.draft} onClick={async () => { if (await go(`whole-${p.itemId}`, 'whole', { itemId: p.itemId, whole: false }, `Saved. ${p.name} is counted by its parts again.`)) onClose() }}>Count its parts instead</Button></div>
+        </div>
+      ) : <div>
         {off ? (
           <div style={{ ...stack(8), fontSize: 13 }}>
             <span>It leaves the parts list in a new version, and its cost leaves with it.</span>
             <span style={{ display: 'flex', gap: 8 }}><Button size="small" variant="danger" busy={busy === 'off'} disabled={!!busy || g.draft} onClick={async () => { if (await go('off', 'not-part', { inputIds: p.lines }, `Saved. ${p.name} is not part of it.`)) onClose() }}>Take it off</Button><Button size="small" onClick={() => setOff(false)}>Keep it</Button></span>
           </div>
         ) : <button type="button" className="ds-link" onClick={() => setOff(true)}>Not part of this product</button>}
-      </div>
+      </div>}
     </SideCard>
+  )
+}
+
+/** An assembly one figure can count whole, or does: what it would stand for, before it is used, and the way back. */
+function Whole({ x, g, busy, go }: { x: WholeOffer; g: Gaps; busy: string | null; go: Go }) {
+  const key = `whole-${x.itemId}`
+  return (
+    <article className="wm-group" data-testid="weight-whole">
+      <div style={{ ...stack(4), flex: '1 1 320px' }}>
+        <strong>{x.name}, {weightWords(Number(x.kg))}</strong>
+        {x.fill ? (<>
+          <span style={{ fontSize: 13 }}><FillWords f={x.fill} /></span>
+          <span style={quiet}>{many(x.parts, 'part')} {x.parts === 1 ? 'is' : 'are'} listed in it, and {weightWords(Number(x.leftKg))} of that is not counted. This figure takes the place of theirs. Their cost stays.</span>
+        </>) : <span style={quiet}>Counted whole. {x.factor}. Its {many(x.parts, 'part')} keep their cost.</span>}
+      </div>
+      {x.fill
+        ? <Button size="small" variant="primary" busy={busy === key} disabled={!!busy || g.draft} onClick={() => go(key, 'whole', { itemId: x.itemId, whole: true }, `Saved. ${x.name} is counted whole, at ${x.fill!.name}.`)}>Count it whole</Button>
+        : <Button size="small" busy={busy === key} disabled={!!busy || g.draft} onClick={() => go(key, 'whole', { itemId: x.itemId, whole: false }, `Saved. ${x.name} is counted by its parts again.`)}>Count its parts instead</Button>}
+    </article>
   )
 }
 
@@ -291,14 +315,17 @@ export function WeightAndGaps({ id, name, revision, onSaved }: { id: string; nam
   const [said, setSaid] = useState<string | null>(null)
   const [groupsAll, setGroupsAll] = useState(false)
   // Another change to the product (a draft opened or saved) is another picture.
-  const first = useRef(true)
-  useEffect(() => { if (first.current) { first.current = false; return } reload() }, [revision, reload])
+  const shows = useRef<number | null>(null)
+  shows.current = g?.rev ?? null
+  useEffect(() => { if (shows.current != null && shows.current !== revision) void reload() }, [revision, reload])
   if (!g) return error ? <Problem error={error} /> : <p style={quiet}>Weighing the parts.</p>
   const go: Go = async (key, path, body, words) => {
     setBusy(key); setSaid(null)
     try {
-      await ws.post(path === 'not-part' ? `/products/${id}/not-part` : path, path === 'not-part' ? { ...body, rev: g.rev } : body)
-      setError(null); setSaid(words); reload(); onSaved()
+      const own = path === 'not-part' || path === 'whole'
+      await ws.post(own ? `/products/${id}/${path}` : path, own ? { ...body, rev: g.rev } : body)
+      // Busy until the new list is on the page: the old one's button, live again, would be pressed twice.
+      setError(null); await reload(); setSaid(words); onSaved()
       return true
     } catch (e: any) { setError(e.message); return false } finally { setBusy(null) }
   }
@@ -328,11 +355,16 @@ export function WeightAndGaps({ id, name, revision, onSaved }: { id: string; nam
         <div id="wm-no-weight" style={{ scrollMarginTop: 120 }}>
           <Section title="Parts with no weight" aside={many(none.length, 'part')}>
             <div style={stack(16)}>
-              <WeighFrom3D parts={g.parts.filter(byPiece).map((p) => ({ itemId: p.itemId, name: p.name, code: p.code, quantity: p.quantity, material: p.material, weighed: p.kg != null }))} blocked={g.draft} onSaved={() => { setSaid(null); reload(); onSaved() }} />
+              <WeighFrom3D parts={g.parts.filter(byPiece).map((p) => ({ itemId: p.itemId, name: p.name, code: p.code, quantity: p.quantity, material: p.material, weighed: p.kg != null }))} blocked={g.draft} onSaved={() => { setSaid(null); void reload().then(onSaved) }} />
               <Why id="type-weights" label="Or type them" open={none.length <= 15}><NoWeight parts={none} g={g} busy={busy} go={go} /></Why>
             </div>
           </Section>
         </div>
+      )}
+      {g.wholes.length > 0 && (
+        <Section title="Counted as one">
+          <div style={stack(0)}>{g.wholes.map((x) => <Whole key={x.itemId} x={x} g={g} busy={busy} go={go} />)}</div>
+        </Section>
       )}
       {g.groups.length > 0 && (
         <Section title="Fill the gaps" aside={`${many(g.groups.reduce((n, x) => n + x.itemIds.length, 0), 'part')} in ${many(g.groups.length, 'group')}`}>

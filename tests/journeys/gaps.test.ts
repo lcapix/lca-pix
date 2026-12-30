@@ -142,3 +142,58 @@ describe('from a parts list to a carbon total, on the database', () => {
     expect(after.factor).toMatch(/^stand-in: USLCI: Steel; hot rolled coil/)
   })
 })
+
+describe('an assembly counted whole, on the database', () => {
+  it('one figure takes the place of its parts\', its cost stays, and it goes back to its parts', async () => {
+    co = await company('Whole')
+    id = await fromList('Scooter', [['Level', 'Part Number', 'Description', 'Quantity', 'Unit Weight (kg)', 'Unit Price', 'Material'], [0, 'S-0', 'Scooter', 1, 9, '', ''],
+      [1, 'S-2', 'Battery Pack', 1, 4, '', ''], [2, 'S-3', 'Housing_Battery Pack', 1, 1.5, 6, 'Aluminum'], [2, 'S-4', 'Cell Core', 40, 0.05, 2, ''], [2, 'S-5', 'Filler', 1, 0.5, 1, ''], [1, 'S-1', 'Frame', 1, 5, 20, 'Aluminum']])
+    const at = (path: string, body: unknown) => call(co, 'POST', `/products/${id}/${path}`, body)
+    const g = await gaps(), before = await versions(), metal = g.groups.find((x: any) => x.fill.kind === 'dataset')
+    ok(await call(co, 'POST', '/library/fill', { items: metal.itemIds.map((itemId: string) => ({ itemId, datasetId: metal.fill.id })) }))
+    const was = await gaps(), w = was.wholes[0], cost = (await listed()).cost
+    // The frame and the housing are counted, 6.5 of 9 kg; the cells and the filler, 40 x 0.05 + 0.5, are not.
+    expect([was.wholes.length, w.name, w.kg, w.parts, w.leftKg, w.fill.id, was.countedKg]).toEqual([1, 'Battery Pack', '4', 3, '2.5', 'battery_li', '6.5'])
+    expect((await at('whole', { itemId: w.itemId, whole: false, rev: was.rev })).json.error).toBe('that is counted by its parts already')
+    expect((await at('whole', { itemId: part(was, 'Frame').itemId, rev: (await gaps()).rev })).status).toBe(400)
+    expect((await at('whole', { itemId: w.itemId, rev: was.rev + 7 })).status).toBe(409)
+    ok(await at('whole', { itemId: w.itemId, rev: (await gaps()).rev }))
+    const now = await gaps(), frame = Number(part(now, 'Frame').carbon)
+    expect([now.countedKg, now.ready?.ready ?? true, part(now, 'Battery Pack').carbon, part(now, 'Battery Pack').whole, part(now, 'Housing_Battery Pack'), now.wholes[0].fill]).toEqual(['9', true, '41.52', true, undefined, null])
+    // 5 kg of aluminium and 4 x 10.38; 20 + 6 + 80 + 1 is still what it costs.
+    expect([Number((await listed()).kg).toFixed(6), Number((await listed()).cost), Number(cost)]).toEqual([(frame + 41.52).toFixed(6), 107, 107])
+    ok(await at('whole', { itemId: w.itemId, whole: false, rev: now.rev }))
+    const back = await gaps()
+    expect([back.countedKg, back.wholes, back.parts]).toEqual([was.countedKg, was.wholes, was.parts])
+    expect([await versions(), (await listed()).kg]).toEqual([before + 3, null])
+    // And once more: what was ended the same day is used again.
+    ok(await at('whole', { itemId: w.itemId, rev: back.rev }))
+    expect((await gaps()).countedKg).toBe('9')
+  })
+})
+
+describe('a workbook of a very wide list and hidden look-ups, on the database', () => {
+  it('its columns are confirmed once, whatever is saved after, and nobody is asked about the hidden tab', async () => {
+    co = await company('Wide')
+    const notes = Array.from({ length: 24 }, (_, i) => `Notes ${i + 1}, what the person taking it apart saw of how this part is held in its place, what it is joined to and what was new`)
+    const row = (n: number, name: string, code: string, qty: number, kg: number, cls = 'Part') => [n, code, name, cls, qty, kg, qty * kg, 'Aluminum', ...notes.map(() => '-----')]
+    const list = [['Item', 'Part Number', 'Part Name/Description', 'Class', 'Qty', 'Unit Mass "kg"', 'Mass Total "kg"', 'Material', ...notes], ...Array.from({ length: 24 }, (_, i) => row(i + 1, `Bracket ${i + 1}`, `B-${100 + i}`, 1 + (i % 3), 0.25)), row(25, 'Screwdriver', 'B-200', 1, 0)]
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(list), 'BOM')
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Zone', 'Rank', 'Tint'], ['a', 1, 'red'], ['b', 2, 'blue'], ['c', 3, 'green']]), 'Lists')
+    wb.Workbook = { Sheets: [{ name: 'BOM', Hidden: 0 }, { name: 'Lists', Hidden: 1 }] } as any
+    const book = ok(await request(co, { method: 'POST', path: ['files'], file: { buf: XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }), name: 'bracket-set.xlsx' } } as any))
+    const files = async () => ok(await call(co, 'GET', '/files')).files as any[]
+    const bom = (await files()).find((f) => /BOM\.csv$/.test(f.name)), hidden = (await files()).find((f) => /Lists\.csv$/.test(f.name))
+    expect([book.result.asked, hidden.state, bom.state]).toEqual([[], 'nothing read', 'needs you'])
+    const one = async () => ok(await call(co, 'GET', `/files/${bom.id}`)), asked = async () => (await one()).result.asked as any[]
+    expect(notes.join('').length).toBeGreaterThan(2000)
+    expect((await asked()).map((q) => q.code)).toEqual(['confirm_columns'])
+    ok(await call(co, 'POST', `/files/${bom.id}/answers`, { answers: { confirm_columns: (await asked())[0].proposed } }))
+    const odd = (await asked()).find((q) => q.code.startsWith('odd_rows'))
+    expect(odd.proposed).toMatch(/not a part: 26/)
+    // Saved after it, the rows' answer does not lose the columns'.
+    ok(await call(co, 'POST', `/files/${bom.id}/answers`, { answers: { [odd.code]: odd.proposed } }))
+    expect([await asked(), (await one()).result.read.lines.length]).toEqual([[], 24])
+  })
+})

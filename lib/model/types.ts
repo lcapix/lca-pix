@@ -202,6 +202,8 @@ export type Change =
   | { kind: 'input.remove'; inputId: string; note: string }
   | { kind: 'item.price'; itemId: string; price: DatedValue; note: string }
   | { kind: 'item.factor'; itemId: string; factor: FactorValue; note: string }
+  /** An item's factor of one rule no longer used, and nothing in its place (an assembly counted by its parts again). */
+  | { kind: 'item.factor.end'; itemId: string; rule: FactorRule; note: string }
   | { kind: 'operation.add'; recipeId: string; operation: Operation; note: string }
   /** An item brought into the product from the company's Library (the editor's "add from the Library"). */
   | { kind: 'item.add'; item: Item; note: string }
@@ -247,6 +249,10 @@ export interface InputResult {
   traceExact?: string
   /** A made component's own result. */
   made?: ProductResult
+  /** The assembly whose one figure carries this line's carbon (lib/model/whole.ts); its own is then 0, and its cost its own. */
+  inWhole?: string
+  /** The one line that carries the carbon, and the weight, of an assembly counted whole. */
+  whole?: true
   /** A made component: how many of its declared unit this input stands for (2 kg of a premix made per kg is 2). */
   madeQuantity?: string | null
   /** R2: a line the step's place gave it (the driver, its basis and how much per basis). */

@@ -9,7 +9,7 @@ import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Row, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
 import { isLeftOff } from './left-off'
-import { A_CHOICE, A_DOCUMENT, amountIn, blocks, codeOf, cutLength, HOURS, IN_ITS_PLACE, isBomStructure, isMeasure, isOfThePart, levels, levelsSaid, marksShare, nameLeads, namesASort, noneHere, notFitted, notItsName, numbersItsLines, onlyAKind, onTheBoard, OPTIONAL, OR_SIMILAR, otherSource, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysLeaveOut, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, weighsKg, WEIGHT_ROLES, wholeProduct } from './parts-list'
+import { A_CHOICE, A_DOCUMENT, amountIn, beginsWork, blocks, codeOf, cutLength, HOURS, IN_ITS_PLACE, isBomStructure, isMeasure, isOfThePart, levels, levelsSaid, madeOfSeveral, marksShare, materialSets, nameLeads, namesASort, noneHere, notFitted, notItsName, numbersItsLines, onlyAKind, onTheBoard, OPTIONAL, OR_SIMILAR, otherSource, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysLeaveOut, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, weighsKg, WEIGHT_ROLES, wholeProduct, workOnly } from './parts-list'
 import { inside, type Assembly, type Made } from './inside'
 import { groupOut, isCharge, isTool, isWork, NOT_A_PART, oddQuestion, type OddRow } from './odd'
 import type { LedgerCheck } from './ledger'
@@ -18,6 +18,8 @@ export interface Line {
   /** Where the line is: "parts_list.csv row 5", "ASSESS!P22871", "InvoiceLine 2". */
   ref: string
   fields: Record<string, string | number>
+  /** What a part of several materials is made of, each with its share of the part's weight (0 to 1). */
+  mix?: Array<{ material: string; share: string }>
 }
 export interface Question {
   code: string
@@ -28,6 +30,8 @@ export interface Question {
   reason: string
   /** A proposed answer for each covered ref, shown to the person; never taken without their answer. */
   proposals?: Record<string, { value: string; reason: string }>
+  /** Nobody has to answer it for the file to stand: a hidden tab no rule knew (lib/workspace/files.ts). */
+  canWait?: boolean
 }
 export interface Flag {
   code: string
@@ -69,7 +73,7 @@ export interface Read {
   /** A parts list that shows parts inside other parts: the lines made of the lines under them (lib/intake/inside.ts). */
   assemblies?: Assembly[]
   /** The product itself, where the list's first line is it: its number and name. */
-  whole?: { number?: string; name?: string }
+  whole?: { number?: string; name?: string; weighs_kg?: number; row?: number }
   /** A sheet of made parts one under another: each is a list of its own, and the sheet is no one product. */
   apart?: true
   /** T9: a ledger's debits against its credits, whole and by fund, company and entry (lib/intake/ledger.ts). */
@@ -172,12 +176,13 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const zero: string[] = [], totals: number[] = [], worked: string[] = [], untied: string[] = [], below: string[] = [], credit: string[] = []
   const texts = ['name', 'description', 'url'].map((r) => column(roles, r)).filter(Boolean) as string[]
   // What each part is made of, and what one of it weighs, where the list has a column for them.
-  const made_of = order ? undefined : column(roles, 'material'), weighs = order ? undefined : Object.keys(WEIGHT_ROLES).map((k) => column(roles, k)).find(Boolean)
+  const made_of = order || materialSets(t).length ? undefined : column(roles, 'material'), weighs = order ? undefined : Object.keys(WEIGHT_ROLES).map((k) => column(roles, k)).find(Boolean)
   // No quantity column but a reference-designator one (C2.10, JLCPCB's layout, held-out batch 6): one part for each
   // designator in the cell. A quantity column, when there is one, is always the count.
   const d = q ? undefined : column(roles, 'reference_designators')
   const designators = (cell: string | undefined) => (cell ?? '').split(/[\s,;]+/).filter((x) => x !== '' && x !== '~')
   const marked = column(roles, 'reference_designators')
+  const mostWeighed = !!weighs && t.rows.filter((r) => weighsKg(r.cells[weighs], roles[weighs].value)).length >= 0.6 * t.rows.length
   let byDesignator = 0
   let units = 0, amount = 0
   const groups = new Set<string>()
@@ -192,7 +197,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   if (whole) (out.notes ??= []).push(`row ${whole} is the whole product, by its ${outlineColumn(t) ? 'number' : 'level'}, so it is not counted as a part of itself`)
   const top = whole ? t.rows.find((r) => r.row === whole)! : null
   // What the list is the parts of, by its own first line: another list that takes it is matched on this number (join.ts).
-  if (top) { const number = part ? codeOf(top.cells[part]) : '', name = ['description', 'name'].map((k) => column(roles, k)).map((c) => (c ? told(top.cells[c]) : '')).find(Boolean) ?? ''; if (number || name) out.whole = { ...(number ? { number } : {}), ...(name ? { name } : {}) } }
+  if (top) { const number = part ? codeOf(top.cells[part]) : '', name = ['description', 'name'].map((k) => column(roles, k)).map((c) => (c ? told(top.cells[c]) : '')).find(Boolean) ?? ''; const kg = weighs ? weighsKg(top.cells[weighs], roles[weighs].value) : null; if (number || name || kg) out.whole = { ...(number ? { number } : {}), ...(name ? { name } : {}), ...(kg ? { weighs_kg: Number(kg), row: top.row } : {}) } }
   const makes = top && q && !structure ? toNumber(top.cells[q]) : null
   if (makes !== null && makes !== 1 && makes > 0) out.flags.push({ code: 'product_amount', text: `row ${whole} gives an amount of ${makes} for the product itself, and the amounts under it are read as for one product: if they are for all ${makes}, divide them first` })
   const product = new Set(top ? ['name', 'description', 'part_number'].map((k) => column(roles, k)).map((c) => (c ? told(top.cells[c]).toLowerCase() : '')).filter(Boolean) : [])
@@ -205,7 +210,7 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const naming = madeOf ? roleCols('name') : lead ? roleCols('name', 'description') : roleCols('description', 'name'), codes = roleCols('part_number', 'reference_designators', 'manufacturer_part_number', 'supplier_part_number')
   const called = (cells: Record<string, string>) => [...naming, ...codes, ...spare].map((c) => told(cells[c])).find(Boolean) ?? ''
   // Words left of the amounts under a heading this reader does not know: what a row is called when its own name is blank.
-  const spare = order || !q ? [] : t.headers.slice(0, t.headers.indexOf(q)).filter((h) => !roles[h] && !notItsName(h) && h !== t.titleColumn && t.rows.filter((r) => /\p{L}{2}/u.test(r.cells[h] ?? '')).length >= 3)
+  const spare = order || !q ? [] : t.headers.slice(0, t.headers.indexOf(q)).filter((h) => !roles[h] && !notItsName(h) && h !== t.titleColumn && t.rows.filter((r) => /\p{L}{2}/u.test(r.cells[h] ?? '')).length >= 3 && !(t.rows.length >= 20 && new Set(t.rows.map((r) => r.cells[h]).filter(Boolean)).size < 4))
   const byOther: string[] = []
   // What sort of thing a row is, by a column for it ("Type", "Category", "Module") or by its own cell for a group.
   const sorts = order ? [] : t.headers.filter((h) => h !== q && (roles[h]?.value === 'group' || /^(type|category|class|module|section|group|kind|sort|tipo|categoria|modulo|grupo|typ|art|kategorie|gruppe|类目|类别)$/i.test(h.trim())))
@@ -219,12 +224,17 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const byNumber = order ? null : outline(t), levelled = order || byNumber ? null : levels(t), many = order || byNumber || levelled || whole ? null : blocks(t, { names: naming, part, count: q }), nest = byNumber ?? (levelled && 'heads' in levelled ? levelled : null) ?? many, rowOf = new Map(t.rows.map((r) => [r.row, r]))
   const priceIn = (cells: Record<string, string>, n: number): number | null => { const one = p ? toNumber(cells[p]) : ext && n > 0 ? toNumber(cells[ext]) : null; return one === null ? null : p ? one : Number((one / n).toPrecision(12)) }
   if (many) out.apart = true
+  // What the list gives for the whole product is every other row added up, the assemblies' too: then theirs is a cost of its own.
+  const cents_ = (r: Row) => (ext ? toNumber(r.cells[ext]) ?? 0 : 0), rest = top && ext && nest ? t.rows.filter((r) => r.row !== whole) : []
+  const onTop = !p && !!top && cents_(top) > 0 && rest.some((r) => nest!.heads.has(r.row) && cents_(r) > 0) && Math.abs(rest.reduce((a, r) => a + cents_(r), 0) - cents_(top)) <= 0.001 * cents_(top)
+  // Lines with a word for a step of the work where the others have their number: work, unless the list files them as parts.
+  const steps = nest?.steps ?? new Set<number>(), work = steps.size ? workOnly(t, steps) : steps, done: string[] = [], mixOff: string[] = [], mixNot: string[] = []
   // What each line that is made of others is called, how many of it there are, and what the amounts under it are for.
   const made = nest ? inside(t, nest, {
-    file, q, said: insideSaid, known: structure ? "in Odoo's BoM Structure export" : undefined, made: many ? () => true : saysMade(t), decided, called: (r) => many?.names?.get(r.row) ?? called(r.cells), code: (r) => (part ? codeOf(r.cells[part]) : ''),
+    file, q, said: insideSaid, known: structure ? "in Odoo's BoM Structure export" : undefined, made: many ? () => true : ((says) => (r: Row) => says(r) || !!nest.marked?.has(r.row))(saysMade(t)), decided, called: (r) => many?.names?.get(r.row) ?? called(r.cells), code: (r) => (part ? codeOf(r.cells[part]) : ''),
     amount: (r) => (q ? amountIn(r.cells[q])?.n ?? null : d ? designators(r.cells[d]).length || null : null),
     unit: (r) => { const u = plainUnit((unitCol && saysUnit(told(r.cells[unitCol])) ? told(r.cells[unitCol]) : '') || (q ? amountIn(r.cells[q])?.unit ?? '' : '')); return u && !isPiece(u) && !saysPieces(u) && !/^(no|nos|pce|pces|x|-)\.?$/i.test(u) ? u : null },
-    price: (r, n) => priceIn(r.cells, n), out: (r) => notFitted(t, r.cells, naming, marked, codes.filter((c) => c !== marked))?.how === 'off',
+    price: (r, n) => priceIn(r.cells, n), onTop, weighs: (r) => { const kg = weighs ? weighsKg(r.cells[weighs], roles[weighs].value) : null; return kg ? Number(kg) : null }, out: (r) => notFitted(t, r.cells, naming, marked, codes.filter((c) => c !== marked))?.how === 'off',
   }) : null
   const withAmount = order || !q ? [] : t.rows.filter((r) => amountIn(r.cells[q]))
   /** The columns nearly every line with an amount fills, and the ones that number the lines or give their marks. */
@@ -275,6 +285,12 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       const name = many?.names?.get(r.row) ?? called(r.cells), at = `row ${r.row}${name ? ` (${name})` : ''}`
       const itself = made?.is(r.row), view = made?.odd.get(r.row)
       if (view) ask(r, decided.get(r.row) ?? view.part, decided.has(r.row) ? 'as you said' : view.why)
+      if (steps.has(r.row) && !(weighs && weighsKg(r.cells[weighs], roles[weighs].value))) {
+        if (work.has(r.row) && !((priceIn(r.cells, 1) ?? 0) > 0)) { done.push(at); continue }
+        // With no weight and no cost, nothing but its class says it is a part: it changes no total either way, so the step it is numbered as wins.
+        const costs = (priceIn(r.cells, 1) ?? 0) > 0
+        ask(r, decided.get(r.row) ?? (costs && !beginsWork(name)), decided.has(r.row) ? 'as you said' : `the list numbers it as a step of the work and files it as a part, and gives it no weight${costs ? '' : ' and no cost'}`)
+      }
       if (itself) { (!itself.left ? heads : itself.n === 0 ? zero : off).push(at); continue }
       if (view && q && amountIn(r.cells[q])?.n === 0) { zero.push(at); continue }
       head = made?.of(r.row) ?? null
@@ -378,7 +394,10 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     const ref = `${file} row ${r.row}`
     const lineTotal = ext ? toNumber(r.cells[ext]) : null
     if (given !== null && lineTotal !== null && price !== null && [given, given * mult, qty!, qty! * mult].every((n) => Math.abs(n * price! - lineTotal) >= 0.011)) untied.push(`row ${r.row}`)
-    if (given !== null && lineTotal !== null && !p && !m && given > 0) { price = Number((lineTotal / given).toPrecision(12)); worked.push(ref) }
+    if (given !== null && lineTotal !== null && !p && !m && given > 0) {
+      // A list whose total is every row added up gives each row's cost for all of it in the product, whatever its amount is for.
+      price = Number((lineTotal / given / (onTop ? mult : 1)).toPrecision(12)); worked.push(ref)
+    }
     if (!order && qty === 0) zero.push(`row ${r.row}`)
     if (!order && price !== null && price < 0) { credit.push(`row ${r.row}`); price = null }
     const line: Line = { ref, fields: { ...(qty === null ? {} : { quantity: qty }), multiplier: mult, ...(qty === null ? {} : { purchase_units: qty * mult }) } }
@@ -397,6 +416,14 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     if (made_of && told(r.cells[made_of])) line.fields.material = told(r.cells[made_of])
     const kg = weighs && !measured ? weighsKg(r.cells[weighs], roles[weighs].value) : null
     if (kg) line.fields.weighs_kg = Number(kg)
+    // A part of several materials: each with its share of what one weighs. One material is the part's own, as from a column for it.
+    const several = order || !materialSets(t).length ? null : madeOfSeveral(t, r.cells)
+    if (several?.of.length === 1) line.fields.material = several.of[0].material
+    else if (several && several.of.length > 1) {
+      if (kg && several.of.every((x) => x.share)) line.mix = several.of.map((x) => ({ material: x.material, share: x.share! }))
+      else { line.fields.material = several.of.map((x) => x.material).join(' and '); mixNot.push(`row ${r.row}`) }
+    }
+    if (several?.kg && kg && qty !== null && qty > 0 && [1, qty].every((n) => Math.abs(several.kg! - n * Number(kg)) > 0.05 * n * Number(kg))) mixOff.push(`row ${r.row}`)
     const word = wordy(r.cells)
     if (word) { const more = told(line.fields.description) || told(line.fields.name); if (more) line.fields.details = more; line.fields.name = word; delete line.fields.description; delete line.fields.reference_designators }
     if (!word && madeOf && line.fields.description !== undefined) { if (told(line.fields.description)) line.fields.details = line.fields.description; delete line.fields.description }
@@ -417,7 +444,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
       // A drawing's own name for a part with a place on the board ("PWR_JACK_UNI_MILLING") is no work.
       else if (naming.some((h) => isWork(told(r.cells[h])) && !(marked && told(r.cells[marked]) && /_/.test(r.cells[h])))) ask(r, false, 'work done on a part by its name, and not a part of its own')
       else if (HOURS.test(said)) ask(r, false, `its amount is in ${said.toLowerCase()}, as work or hire is`)
-      else if (!inKit && naming.some((h) => isTool(r.cells[h]))) ask(r, false, 'a tool by its name, used to make the product and not in it')
+      // A list that weighs its parts weighs none of the tools: a brake's calliper is a part of the car.
+      else if (!inKit && !(kg && mostWeighed) && naming.some((h) => isTool(r.cells[h]))) ask(r, false, 'a tool by its name, used to make the product and not in it')
       else if (sort) ask(r, false, `the list files it under "${sort}"`)
       else if (leave) ask(r, false, `a remark beside it says "${leave.length > 80 ? `${leave.slice(0, 77)}...` : leave}"`)
       else if (some) ask(r, !/\boption only\b/i.test(some), `it is for some builds only: "${some.length > 80 ? `${some.slice(0, 77)}...` : some}"`)
@@ -459,7 +487,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     // A row without the number that nearly every other row has, or without a name and most of the rest.
     const has = (r: { cells: Record<string, string> }, hs: string[]) => hs.some((h) => told(r.cells[h])), most = (hs: string[]) => hs.length > 0 && kept.length >= 5 && kept.filter((r) => has(r, hs)).length >= 0.9 * kept.length
     const open = kept.filter((r) => !decided.has(r.row) && !nameless.some((x) => x.row === r.row))
-    if (most(codes)) for (const r of open) if (!has(r, codes)) ask(r, true, `it has no ${codes.some((c) => c !== marked) ? 'part number' : 'mark'}, and nearly every other row has one`)
+    // On a list that weighs its parts, a row with a weight of its own is one, numbered or not.
+    if (most(codes)) for (const r of open) if (!has(r, codes) && !(mostWeighed && weighsKg(r.cells[weighs!], roles[weighs!].value))) ask(r, true, `it has no ${codes.some((c) => c !== marked) ? 'part number' : 'mark'}, and nearly every other row has one`)
     if (most(naming)) for (const r of open) if (!has(r, naming) && aNote(r.cells)) ask(r, true, 'it has no name, and lacks most of what the other rows fill in')
   }
   // A column headed "Part" may hold names ("M4 x 12 screw"). A number on two rows is one part twice; a name on two rows does
@@ -530,6 +559,11 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   say('some_not_fitted', 'some of its places are marked as not fitted, so those are not counted', someEmpty)
   say('maybe_not_fitted', 'said to be not fitted, yet given with an amount, so counted: check it', maybeOff)
   say('made_of', `made of the lines ${byNumber ? 'numbered' : 'listed'} under it, so counted by those and not as a part beside them`, heads)
+  if (done.length) (out.notes ??= []).push(`left out, a step of the work and not a part, with no weight and no cost: ${rowsSaid(done.map((x) => x.replace(/ \([\s\S]*$/, '')))}`)
+  const mixed = out.lines.filter((l) => l.mix).length
+  if (mixed) (out.notes ??= []).push(`${mixed} part${mixed === 1 ? ' is' : 's are'} of several materials, so counted by each material's share of the weight`)
+  say('materials_apart', 'its materials do not come to what it weighs, so their shares are used on its own weight: check it', mixOff)
+  say('materials_no_share', 'several materials with no weight for each, so read as the first of them: say how much of each if it matters', mixNot)
   say('beside', 'a note, a document or words beside the list and not a line of it, so left out', beside)
   say('read_as', 'an amount written with a sign round it or added up in its cell, read as a plain number: check it', readAs)
   say('two_in_one', 'two parts named in one place, and counted as one line: check it', twoInOne)

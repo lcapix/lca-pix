@@ -80,7 +80,7 @@ export function walkInputs(res: ProductResult, model: Model): WalkedInput[] {
   return out
 }
 /** The parts the mass is weighed by: the walk's components, packaging and deliveries left out. */
-const partsOf = (res: ProductResult, model: Model) => walkInputs(res, model).filter((w) => w.input.kind === 'component' && !w.packaging && !w.delivery)
+const partsOf = (res: ProductResult, model: Model) => walkInputs(res, model).filter((w) => w.input.kind === 'component' && !w.packaging && !w.delivery && !w.input.inWhole)
 
 /**
  * CHK-1: how much of a product a cost or a carbon figure covers. Every input down to the bought ones (a made part counted

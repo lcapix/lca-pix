@@ -21,6 +21,8 @@ export interface MaterialMatch {
 export interface NoDataset {
   material: string
   answer: string
+  /** How it was read, where the words do not say the material outright ("nylon with 35% glass fibre, counted as nylon"). */
+  read?: string
 }
 
 const R = (test: RegExp, pick: PickKey, why: string) => ({ test, pick, why })
@@ -36,7 +38,7 @@ const RULES: { test: RegExp; pick: PickKey; why: string }[] = [
   R(/cold[- ]rolled|cold[- ]roll|\bcrs\b|\bcrca\b|\bcr steel\b/, 'steel_crc', 'cold-rolled steel'),
   R(/\bsteel\b.*\bplate\b|\bplate\b.*\bsteel\b|\ba36\b|\ba572\b/, 'steel_plate', 'steel plate'),
   R(/\bsteel\b.*\b(beam|channel|angle|section|i-beam|wide flange)s?\b|structural steel|\b(beam|channel|angle)s?\b.*\bsteel\b/, 'steel_sections', 'steel sections (beams, channels, angles)'),
-  R(/cast iron|iron casting|gr[ae]y iron|ductile iron|\bcast-iron\b/, 'iron_cast', 'cast iron (sand cast)'),
+  R(/cast iron|iron casting|\biron\b.*\bcast\b|gr[ae]y iron|ductile iron|\bcast-iron\b/, 'iron_cast', 'cast iron (sand cast)'),
   R(/\bsteel\b|\bhrs\b|hot[- ]rolled|mild steel|carbon steel|\b10[0-9]{2}\b steel|\bss400\b/, 'steel_hrc', 'steel; the form is not stated, so hot-rolled coil, the base steel product'),
   R(new RegExp(`(${AL}).*(extru|profile)|extru.*(${AL})`), 'al_extrusion', 'aluminium extrusion'),
   R(new RegExp(`(${AL}).*(die[- ]?cast|casting|\\bcast\\b)|cast (${AL})`), 'al_casting', 'cast aluminium (semi-permanent mould, the nearest USLCI has)'),
@@ -83,7 +85,7 @@ const RULES: { test: RegExp; pick: PickKey; why: string }[] = [
 ]
 
 const NONE: { test: RegExp; material: string }[] = [
-  { test: /copper|\bcu\b|\bc110\b/, material: 'copper' },
+  { test: /copper|\bcu\b|\bc110\b|\bmagnet wire\b|\benamell?ed wire\b/, material: 'copper' },
   { test: /brass|bronze/, material: 'brass or bronze' },
   { test: /nylon|polyamide|\bpa ?6/, material: 'nylon' },
   { test: /polycarbonate/, material: 'polycarbonate' },
@@ -93,12 +95,16 @@ const NONE: { test: RegExp; material: string }[] = [
   { test: /\bargon\b/, material: 'argon' },
   { test: /\bnitrogen\b/, material: 'nitrogen' },
   { test: /silicone/, material: 'silicone' },
+  // What is poured in, not what holds or moves it: an "oil pump" and an "oil seal" are parts.
+  { test: /\b(?:mineral|engine|motor|gear(?: ?box)?|hydraulic|lubricating|transmission) (?:oil|fluid)(?=$| ?[,(0-9])/, material: 'mineral oil' },
   { test: /polyurethane|\bpu\b|\btpu\b/, material: 'polyurethane' },
   { test: /titanium/, material: 'titanium' },
   { test: /\bptfe\b|teflon/, material: 'PTFE' },
   { test: /^(?!.*butadiene).*(\brubber\b|\bepdm\b|neoprene|\bnitrile\b)/, material: 'rubber' },
   { test: /powder coat|\bpaint\b|lacquer|primer/, material: 'paint or powder coating' },
 ]
+
+const noData = (material: string): NoDataset => ({ material, answer: `USLCI has no ${material} in this release: its supplier's EPD, or a factor you state with its source, is needed` })
 
 /** Composites USLCI has no data for. Read before everything else: the dataset of one part of a composite is not the composite's. */
 const COMPOSITES: { test: RegExp; material: string }[] = [
@@ -109,6 +115,43 @@ const COMPOSITES: { test: RegExp; material: string }[] = [
   // A printing plastic with carbon fibre in it ("PETG-CF"): a kilogram of the fibre carries many times the carbon of the plastic.
   { test: /\b(?:petg?|pla|abs|asa|pc|pp|ppa|pps|peek|nylon|pa ?-?\d{0,3})[- ]?cf ?\d{0,2}\b/, material: 'plastic filled with carbon fibre' },
 ]
+
+/**
+ * A plastic by its code, as a drawing, a teardown or the mark moulded in the part has it (ISO 1043: ">PA6-GF30<", "PP-TD20",
+ * "Polymer Thermoplastic PC"). Read only beside a word or a filler that says it is a plastic: "PC" alone is a computer. The
+ * first code said is the one read, as in a blend ("PP/PE") or a class with its grade ("PA (PA6-EPDM)").
+ */
+const SAYS_PLASTIC = /\bpolymers?\b|\bthermo(?:plastic|set)s?\b|\belastomers?\b|-(?:l?gf|td|md|gb)[- ]?[0-9]{1,2}\b|>[a-z0-9 ,+/-]+</
+const CODES: Array<{ test: RegExp; pick?: PickKey; material?: string; said?: string }> = [
+  { test: /\bpa[- ]?[0-9]{0,3}t?\b/, material: 'nylon' },
+  { test: /\bpc\b/, material: 'polycarbonate' },
+  { test: /\bpom\b/, material: 'acetal (POM)' },
+  { test: /\bpmma\b/, material: 'acrylic (PMMA)' },
+  { test: /\bpur?\b|\btpu\b/, material: 'polyurethane' },
+  { test: /\bthermoset foams?\b/, material: 'polyurethane', said: 'a thermoset foam, read as polyurethane, which most are' },
+  { test: /\belastomers?\b|\bepdm\b|\bnbr\b|\bsbr\b|\btp[ceosv]\b|\brubbers?\b/, material: 'rubber' },
+  { test: /\bfr-?4\b/, material: 'circuit board (FR-4)' },
+  { test: /\bpe[- ]?hd\b|\bhdpe\b/, pick: 'hdpe', said: 'high-density polyethylene (HDPE)' },
+  { test: /\bpe[- ]?ld\b|\bldpe\b/, pick: 'ldpe', said: 'low-density polyethylene (LDPE)' },
+  { test: /\bpe\b/, pick: 'hdpe', said: 'polyethylene; the grade is not stated, so HDPE' },
+  { test: /\bpet\b/, pick: 'pet', said: 'PET' },
+  { test: /\bpp\b/, pick: 'pp', said: 'polypropylene (PP)' },
+  { test: /\bpvc\b/, pick: 'pvc', said: 'PVC' },
+  { test: /\babs\b/, pick: 'abs', said: 'ABS plastic' },
+  { test: /\bps\b/, pick: 'gpps', said: 'polystyrene (general purpose)' },
+  ...['ppa', 'pbt', 'asa', 'san', 'pps', 'peek', 'lcp', 'ppe', 'ppo', 'pei'].map((x) => ({ test: new RegExp(`\\b${x}\\b`), material: `${x.toUpperCase()} plastic` })),
+]
+const FILLED = /-(l?gf|gb|td|md)[- ]?([0-9]{1,2})\b/
+function plasticIn(t: string): MaterialMatch | NoDataset | null {
+  if (!SAYS_PLASTIC.test(t)) return null
+  const at = CODES.map((c) => ({ c, i: t.search(c.test) })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i)[0]?.c
+  if (!at) return null
+  // Glass or a mineral carries less than the plastic it takes the place of, so the whole at the plastic's figure is no less than it is.
+  const f = FILLED.exec(t), filler = f && `${Number(f[2])}% ${/^[tm]d$/.test(f[1]) ? 'mineral' : 'glass'} in it, counted as the plastic`
+  if (at.pick) return { pick: at.pick, why: [at.said!, filler].filter(Boolean).join(', with '), ...(filler ? { standIn: true } : {}) }
+  const read = [at.said ?? (filler && at.material), filler].filter(Boolean).join(', with ')
+  return { ...noData(at.material!), ...(read ? { read } : {}) }
+}
 
 // How a part is packed is not what it is made of: "screws, carton of 100" names no corrugated board.
 const PACKED = /\b(?:box|carton|case|bag|roll|pack|pail|drum)s? of [0-9][0-9,]*\b|\b[0-9]+[- ]?(?:pack|pk|pcs)\b/g
@@ -126,14 +169,13 @@ export function matchMaterial(text: string | null | undefined): MaterialMatch | 
     if (c.test.test(t)) return { material: c.material, answer: `USLCI has no ${c.material}, and the dataset of one of its materials alone would be wrong: its supplier's EPD, or a factor you state with its source, is needed` }
   }
   // A material with no data wins over a looser rule (a "copper-plated steel" part is still steel; a "brass fitting" is not).
-  for (const n of NONE) {
-    if (n.test.test(t) && !/steel|alumin/.test(t)) {
-      return { material: n.material, answer: `USLCI has no ${n.material} in this release: its supplier's EPD, or a factor you state with its source, is needed` }
-    }
-  }
+  const plastic = plasticIn(t)
+  if (plastic) return plastic
+  for (const n of NONE) if (n.test.test(t) && !/steel|alumin/.test(t)) return noData(n.material)
   for (const r of RULES) if (r.test.test(t)) return { pick: r.pick, why: r.why }
   // "Plastic" with no type: a person says which (ABS, PP, PE, PVC...); the type is never guessed.
   if (/\bplastics?\b|\bpolymer\b|\bresin\b/.test(t)) return { material: 'plastic of a type not stated', answer: 'the plastic is not named: say which (ABS, PP, PE, PVC, PET, polystyrene) and its dataset is offered' }
+  if (/\bglass\b/.test(t) && !/fib(?:er|re)|wool|\bbeads?\b/.test(t)) return noData('glass')
   if (/\bepp\b|\bexpanded polypropylene\b/.test(t)) return { material: 'expanded polypropylene foam', answer: "USLCI has no expanded polypropylene foam in this release: its supplier's EPD, or a factor you state with its source, is needed" }
   if (/\bcomposites?\b/.test(t)) return { material: 'composite of a kind not stated', answer: 'the composite is not named: say which fibre and resin; USLCI has carbon-fibre and glass-fibre reinforced polymer only' }
   return null
@@ -144,9 +186,11 @@ export const isMatch = (m: MaterialMatch | NoDataset | null): m is MaterialMatch
  * A stated material, which may be a mix ("Aluminum Housing, High-Carbon Steel Bearing"): one material reads as itself;
  * a mix reads at its first-named material as a stand-in, said so in the reason (the rule 03b used, now a USLCI dataset).
  */
+/** The materials a stated one names; what stands in brackets (a grade: "PP (PP/PE-TD15)") is not another one. */
+export const materialsIn = (stated: string): string[] => stated.split(/(?:,|\bwith\b|\band\b|\/)(?![^(]*\))/i).map((x) => x.trim()).filter(Boolean)
 export function suggestFromMaterial(stated: string | null | undefined): MaterialMatch | NoDataset | null {
   if (!stated || !stated.trim()) return null
-  const parts = stated.split(/,|\bwith\b|\band\b|\//i).map((x) => x.trim()).filter(Boolean)
+  const parts = materialsIn(stated)
   const first = matchMaterial(parts[0])
   if (parts.length < 2 || !isMatch(first)) return first
   return { ...first, standIn: true, why: `a mix (${parts.join('; ')}): the first-named, ${first.why}, stands in for the whole` }

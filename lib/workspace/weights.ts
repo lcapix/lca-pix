@@ -12,10 +12,11 @@
  * Packaging and deliveries are left out, as the mass check leaves them out. Pure: nothing is read or written here.
  */
 import Decimal from 'decimal.js'
-import { offersFor } from '@/lib/factors/offers'
+import { offersFor, wholeStudy } from '@/lib/factors/offers'
 import { rangeOf, STUDIES, type Study, type StudyKey } from '@/lib/factors/studies'
 import { PICKED, type PickKey } from '@/lib/factors/uslci-picked'
 import { inForce, itemOf } from '@/lib/model/engine'
+import { partsWeigh } from '@/lib/model/whole'
 import type { Item, Model, ProductResult } from '@/lib/model/types'
 import { walkInputs, type WalkedInput } from './plausibility'
 
@@ -24,7 +25,7 @@ const D = (x: Decimal.Value) => new Decimal(x)
 export const READY = D('0.95')
 export const MAY_LEAVE_OUT = D('0.03')
 
-const partsIn = (res: ProductResult, model: Model) => walkInputs(res, model).filter((w) => w.input.kind === 'component' && !w.packaging && !w.delivery)
+const partsIn = (res: ProductResult, model: Model) => walkInputs(res, model).filter((w) => w.input.kind === 'component' && !w.packaging && !w.delivery && !w.input.inWhole)
 /** In the total: it has carbon, and stands on a step. A part on no step yet has its own carbon worked out but is in no total. */
 const isIn = (p: WalkedInput) => p.input.kg != null && p.input.operationId !== ''
 const add = (xs: Array<Decimal | null>) => xs.reduce<Decimal>((a, x) => (x ? a.plus(x) : a), D(0))
@@ -172,6 +173,8 @@ export interface WeightPart {
   /** Why it has no weight. */
   why: string | null
   material: string | null
+  /** An assembly counted by one figure for the whole of it: its own line stands for its parts'. */
+  whole?: true
   lines: string[]
   carbon: string | null
   factor: string | null
@@ -182,6 +185,19 @@ export interface WeightPart {
   /** Its number on the company's own list. */
   code: string | null
   fills: Fill[]
+}
+/** An assembly whose name says what it is (a battery pack), and one figure that could count, or counts, the whole of it. */
+export interface WholeOffer {
+  itemId: string
+  name: string
+  /** What all of it in one product weighs. */
+  kg: string
+  /** How many parts the list gives inside it, and what those not counted weigh. */
+  parts: number
+  leftKg: string
+  /** Null once it is used: then `factor` says what it is counted at. */
+  fill: Fill | null
+  factor: string | null
 }
 export interface FillGroup { fill: Fill; itemIds: string[]; kg: string; noWeight: number }
 export interface WeightPicture {
@@ -198,6 +214,7 @@ export interface WeightPicture {
   groups: FillGroup[]
   ready: CarbonReady | null
   estimates: Estimates | null
+  wholes: WholeOffer[]
 }
 
 export const studyFill = (key: StudyKey, why: string, stated: boolean): Fill => {
@@ -224,6 +241,51 @@ function groupsOf(parts: WeightPart[]): FillGroup[] {
     .sort((a, b) => D(b.kg).comparedTo(a.kg) || b.itemIds.length - a.itemIds.length)
 }
 
+/** Every line of a result, those on no step included. */
+const linesIn = (r: ProductResult) => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]
+/** A part of several materials, as a parts list gives it ("Make ..."): its materials say what it is, better than its name. */
+const isMix = (made: ProductResult) => made.operations.length > 0 && made.operations.every((o) => /^Make /.test(o.name))
+/** How many parts a list gives inside an assembly; a part of several materials is one. */
+const listedIn = (made: ProductResult): number => linesIn(made).reduce((n, i) => n + (i.whole ? 0 : i.made && !isMix(i.made) ? listedIn(i.made) : 1), 0)
+/** Bought and put together: nothing in it but parts and money. A step of the company's own draws energy or takes time, which one figure would hide. */
+const boughtWhole = (made: ProductResult, model: Model): boolean =>
+  made.operations.length > 0 && !isMix(made) && walkInputs(made, model).every((w) => w.input.kind === 'component' || itemOf(model, w.input.itemId)?.category === 'charge')
+
+/** The figure that could count one assembly whole, and what it would be counted by; null when its name says no kind a study covers, or its weight is not known. */
+function wholeOf(made: ProductResult, itemId: string, model: Model): { study: StudyKey; why: string; name: string; kg: Decimal } | null {
+  const item = itemOf(model, itemId), study = item && wholeStudy(item.name)
+  if (!study || !boughtWhole(made, model)) return null
+  const own = made.ownMassKg != null && D(made.ownMassKg).gt(0) ? D(made.ownMassKg) : partsWeigh(made)
+  return own && { ...study, name: item.name, kg: own }
+}
+/**
+ * The assemblies one figure could count whole, and those it does: the name says what it is, and what is not counted inside it
+ * is 1% of the product or more. The outermost only: a battery's modules are in the battery. But where nearly all of it is one
+ * more of the same (a battery pack in its module, with a few brackets), that one: the figure is for the pack.
+ */
+function wholesIn(res: ProductResult, model: Model, of: Decimal): WholeOffer[] {
+  const out = new Map<string, WholeOffer>()
+  const put = (w: WholeOffer) => { const had = out.get(w.itemId); out.set(w.itemId, had ? { ...had, kg: D(had.kg).plus(w.kg).toFixed(), leftKg: D(had.leftKg).plus(w.leftKg).toFixed() } : w) }
+  const walk = (r: ProductResult, scale: Decimal) => {
+    for (const i of linesIn(r)) {
+      const made = i.made
+      if (!made || i.madeQuantity == null || i.notCounted.length) continue
+      const times = scale.times(i.madeQuantity), one = made.operations[0]?.inputs.find((x) => x.whole)
+      if (one) {
+        put({ itemId: i.itemId, name: itemOf(model, i.itemId)?.name ?? i.label, kg: D(one.massKg!).times(times).toFixed(), parts: listedIn(made), leftKg: '0', fill: null, factor: one.factor!.source.label })
+        continue
+      }
+      const w = wholeOf(made, i.itemId, model)
+      const another = w && linesIn(made).some((x) => { const inner = x.made && wholeOf(x.made, x.itemId, model); return !!inner && inner.study === w.study && inner.kg.times(x.madeQuantity ?? 0).gte(w.kg.times('0.9')) })
+      const left = w && !another ? add(partsIn(made, model).filter((p) => !isIn(p)).map((p) => p.kg)).times(times) : D(0)
+      if (w && left.gt(0) && left.gte(of.times('0.01'))) put({ itemId: i.itemId, name: w.name, kg: w.kg.times(times).toFixed(), parts: listedIn(made), leftKg: left.toFixed(), fill: studyFill(w.study, w.why, false), factor: null })
+      else walk(made, times)
+    }
+  }
+  walk(res, D(1))
+  return [...out.values()].sort((a, b) => D(b.kg).comparedTo(a.kg))
+}
+
 /** Every part of one product by weight, biggest gap first, then what is counted, heaviest first. */
 export function weightPicture(res: ProductResult, model: Model): WeightPicture {
   const parts = partsIn(res, model)
@@ -240,7 +302,7 @@ export function weightPicture(res: ProductResult, model: Model): WeightPicture {
       why: kg ? null : ws.find((w) => w.kg == null)?.why ?? null, material: item?.material ?? null, lines: ws.map((w) => w.input.inputId),
       carbon: missing ? null : add(ws.map((w) => D(w.input.kg!).times(w.scale))).toFixed(), factor: missing ? null : i.factor?.source.label ?? null,
       noStep: ws.some((w) => w.input.operationId === ''),
-      hasFactor: !!item && inForce(item.factors, res.asOf).length > 0, code: item?.code ?? null,
+      ...(i.whole ? { whole: true as const } : {}), hasFactor: !!item && inForce(item.factors, res.asOf).length > 0, code: item?.code ?? null,
       fills: missing && item && !inForce(item.factors, res.asOf).length ? fillsFor(item) : [],
     }
   })
@@ -250,6 +312,6 @@ export function weightPicture(res: ProductResult, model: Model): WeightPicture {
   return {
     unit: res.unit, ownKg: own?.toFixed() ?? null, ownFrom: itemOf(model, res.itemId)?.weightSource?.label ?? res.ownMassFrom ?? null, knownKg: known.toFixed(),
     countedKg: add(parts.filter(isIn).map((p) => p.kg)).toFixed(), restKg: own ? Decimal.max(own.minus(known), 0).toFixed() : null,
-    parts: rows, groups: groupsOf(rows), ready: carbonReady(res, model), estimates: estimatesIn(res, model),
+    parts: rows, groups: groupsOf(rows), wholes: wholesIn(res, model, own ?? known), ready: carbonReady(res, model), estimates: estimatesIn(res, model),
   }
 }

@@ -100,24 +100,37 @@ export async function suggestionStates(conn: Conn, orgId: number): Promise<Map<s
 
 /** Suggestions made: kept as held on each stock row of the item, once (a later listing adds nothing). */
 export async function holdSuggestions(conn: Conn, orgId: number, list: SuggestionRecord[]): Promise<void> {
-  for (const s of list) {
+  // A stock key and what is suggested for it, a row each, a few hundred to a statement: a car's list has thousands.
+  const rows = list.flatMap((s) => s.keys.map((k) => [k, s.datasetId, s.on, s.text.slice(0, 255), s.why.slice(0, 500), s.standIn]))
+  for (let k = 0; k < rows.length; k += MANY) {
+    const part = rows.slice(k, k + MANY)
     await conn.query(
       `INSERT INTO item_factor_suggestions (org_id, item_id, dataset_id, matched_on, matched_text, why, stand_in)
-       SELECT ?, item_id, ?, ?, ?, ?, ? FROM stock_items WHERE org_id = ? AND item_key = ANY(?)
+       SELECT s.org_id, s.item_id, v.dataset_id, v.matched_on, v.matched_text, v.why, v.stand_in
+         FROM (VALUES ${part.map(() => '(?::text, ?::text, ?::text, ?::text, ?::text, ?::boolean)').join(', ')}) AS v(item_key, dataset_id, matched_on, matched_text, why, stand_in)
+         JOIN stock_items s ON s.org_id = ? AND s.item_key = v.item_key
        ON CONFLICT (org_id, item_id, dataset_id) DO NOTHING`,
-      [orgId, s.datasetId, s.on, s.text.slice(0, 255), s.why.slice(0, 500), s.standIn, orgId, s.keys],
+      [...part.flat(), orgId],
     )
   }
 }
+const MANY = 1000
 
-/** A person's decision on a suggestion, by whom and when, on each stock row of the item; the rows it changed. */
-export async function decideSuggestion(conn: Conn, orgId: number, userId: number, s: SuggestionRecord, status: 'used' | 'declined'): Promise<number> {
-  await holdSuggestions(conn, orgId, [s])
-  const [r] = await conn.query(
-    `UPDATE item_factor_suggestions f SET status = ?, decided_by = ?, decided_at = now()
-       FROM stock_items s
-      WHERE f.org_id = ? AND f.dataset_id = ? AND s.org_id = f.org_id AND s.item_id = f.item_id AND s.item_key = ANY(?)`,
-    [status, userId || null, orgId, s.datasetId, s.keys],
-  )
-  return Number((r as any).affectedRows ?? (r as any).rowCount ?? 0)
+/** A person's decisions on suggestions, by whom and when, on each stock row of each item; the rows they changed. */
+export async function decideSuggestions(conn: Conn, orgId: number, userId: number, list: Array<{ s: SuggestionRecord; status: 'used' | 'declined' }>): Promise<number> {
+  await holdSuggestions(conn, orgId, list.map((x) => x.s))
+  // One decision for a stock key and a dataset, the last one said.
+  const rows = [...new Map(list.flatMap(({ s, status }) => s.keys.map((k) => [`${k}\n${s.datasetId}`, [k, s.datasetId, status]] as const))).values()]
+  let changed = 0
+  for (let k = 0; k < rows.length; k += MANY) {
+    const part = rows.slice(k, k + MANY)
+    const [r] = await conn.query(
+      `UPDATE item_factor_suggestions f SET status = v.status, decided_by = ?, decided_at = now()
+         FROM stock_items s JOIN (VALUES ${part.map(() => '(?::text, ?::text, ?::text)').join(', ')}) AS v(item_key, dataset_id, status) ON v.item_key = s.item_key
+        WHERE f.org_id = ? AND f.dataset_id = v.dataset_id AND s.org_id = f.org_id AND s.item_id = f.item_id`,
+      [userId || null, ...part.flat(), orgId],
+    )
+    changed += Number((r as any).affectedRows ?? (r as any).rowCount ?? 0)
+  }
+  return changed
 }

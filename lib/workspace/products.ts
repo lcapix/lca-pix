@@ -9,6 +9,8 @@
 import { clip } from '@/lib/text/clip'
 import Decimal from 'decimal.js'
 import { countsAs } from '@/lib/workspace/shares'
+import { countsWhole, wholeFactor } from '@/lib/model/whole'
+import { factorOfStudy, STUDIES, type StudyKey } from '@/lib/factors/studies'
 import { applyChanges, checkModel, currentFirst, evaluate, explode, factorOf, inForce, isPack, isPiece, isStepTimeBasis, itemsUsed, ModelError, modelOf } from '@/lib/model/engine'
 import type { Change, DatedValue, FactorValue, Input, InputResult, Item, Model, Operation, ProductResult, Recipe, Source } from '@/lib/model/types'
 import { IMPACT_CODES, type ImpactCode } from '@/lib/model/impacts'
@@ -615,6 +617,27 @@ export function putFactors(ws: Workspace, list: Array<{ itemId: string; factor: 
     if (first && first.rule !== x.factor.rule) outranked.push({ itemId: x.itemId, by: `${first.source.label} (${first.rule === 'supplier' ? "a supplier's own figure" : first.rule === 'industry' ? 'an industry or regional average' : 'a global average'}) comes first` })
   }
   return { products: using.map((p) => p.id), outranked }
+}
+
+/**
+ * An assembly counted by one published figure for the whole of it (a study), or, with none, by its parts again. Its parts,
+ * their cost and their own factors stay as they are; every product holding it takes the change in one new version.
+ */
+export function countWhole(ws: Workspace, o: { itemId: string; study: StudyKey | null }): { products: string[] } {
+  const using = ws.products.filter((p) => latestModel(p).items[o.itemId]), item = using[0] && latestModel(using[0]).items[o.itemId]
+  if (!item) throw new WorkspaceError(`no assembly ${o.itemId} in a product`)
+  if (o.study) return { products: putFactors(ws, [{ itemId: o.itemId, factor: wholeFactor(factorOfStudy(o.study)), note: `${item.name}: counted whole at a published study's figure (${STUDIES[o.study].name}), in place of its parts' own` }]).products }
+  const used = item.factors.find(countsWhole)
+  if (!used) throw new WorkspaceError(`${item.name} is counted by its parts already`)
+  const open = using.find((p) => p.draft.length)
+  if (open) throw new WorkspaceError(`${open.name} has an open draft: save or discard it first`)
+  const lib = ws.library[o.itemId]
+  if (lib) lib.factors = lib.factors.filter((f) => f.rule !== used.rule)
+  for (const p of using) {
+    p.draft = [{ kind: 'item.factor.end', itemId: o.itemId, rule: used.rule, note: `${item.name}: counted by its parts again, not by one figure for the whole` }]
+    saveDraft(p)
+  }
+  return { products: using.map((p) => p.id) }
 }
 
 /** lb per US gallon in kg per litre, exactly: 0.45359237 kg / 3.785411784 L. */

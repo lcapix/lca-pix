@@ -27,6 +27,20 @@ export const costFactors = (o: OperationResult) => o.inputs.filter((i) => i.kind
 
 export interface AsMadeFrame { line: string | null; ops: Array<OperationResult & { run: { cost: string; kg: string }; draw: { own: Drawn; run: Drawn }; chips: InputResult[]; rates: InputResult[]; made: InputResult[] }> }
 
+/** Past this many made parts a product is drawn folded: a car has 367, and all of them open is a wall of empty frames. */
+export const FOLD_PAST = 40
+/** How many of a step's made parts a folded drawing shows by name, the largest first; the others are one box. */
+export const FOLD_SHOWS = 12
+/** Made parts in a product, those inside others too. */
+export const madeIn = (r: ProductResult): number => r.operations.reduce((n, o) => n + o.inputs.reduce((k, i) => k + (i.made ? 1 + madeIn(i.made) : 0), 0), 0)
+/** A step's made parts as a folded drawing shows them: the largest by the figure shown, then the rest and what they come to. */
+export function foldedParts(made: InputResult[], by: 'cost' | 'kg', all = false): { shown: InputResult[]; rest: InputResult[]; restIs: Drawn } {
+  const size = (i: InputResult) => Number(i[by] ?? 0), sorted = [...made].sort((a, b) => size(b) - size(a))
+  const shown = all || made.length <= FOLD_SHOWS + 1 ? sorted : sorted.slice(0, FOLD_SHOWS), rest = sorted.slice(shown.length)
+  const sum = (k: 'cost' | 'kg') => rest.reduce((a, i) => a.plus(i[k] ?? 0), new Decimal(0)).toFixed()
+  return { shown, rest, restIs: { cost: known('cost', ...rest) ? sum('cost') : null, kg: known('kg', ...rest) ? sum('kg') : null } }
+}
+
 /** The drawing's arithmetic, pure (tests/journeys/cross-screen.test.ts ties it to the engine): the steps in order, framed by
  *  line, each with its running total from the first step up; its cost factors (rates), its chips (the elemental tasks:
  *  what flows in) and its made parts; what no step

@@ -32,6 +32,8 @@ describe('each figure, worked out again from what its source prints', () => {
   it('the UK Government\'s, a tonne to a kilogram', () => {
     expect([two(24865.47556 / 1000), two(5647.94563 / 1000), two(3170.5068 / 1000), two(3267 / 1000), two(6308 / 1000)])
       .toEqual([STUDIES.electronics.value, STUDIES.electrical.value, STUDIES.plastic.value, STUDIES.electrical.low, STUDIES.battery_li.low])
+    // Glass and mineral oil, each new and from used.
+    expect([(1402.76667 / 1000).toFixed(1), two(823.18954 / 1000), (1401 / 1000).toFixed(1), two(676 / 1000)]).toEqual([STUDIES.glass.value, STUDIES.glass.low, STUDIES.oil.value, STUDIES.oil.low])
   })
 })
 
@@ -74,6 +76,23 @@ describe('which study is offered', () => {
       .toEqual(['battery_li', 'motor', 'motor', 'pcb', 'electronics', 'electronics', 'electrical', 'pcb'])
     expect([of('Nema34 Stepper Motor 6A 12.7mm Shaft'), of('Motor shaft 12.7mm')]).toEqual(['motor', null])
     expect([of('y1-motor-harness'), of('top-camera-cable'), of('Rubber foot'), of('Brass standoff M3x10'), of('Plywood board 18mm'), of('Clear acrylic cover')]).toEqual(['cable', 'cable', 'rubber', 'brass', 'plywood', 'acrylic'])
+  })
+  it('a plastic by its ISO 1043 code, where the list says it is a plastic; the same letters elsewhere are not read as one', () => {
+    expect([of('Clip', 'Polymer Thermoplastic PA (PA6-GF35)'), of('Lens', 'Polymer Thermoplastic PC'), of('Gear', '>POM<'), of('Case', 'Polymer Thermoplastic PBT (PBT-GF30)'), of('Seal', 'Rubber (EPDM)'), of('Pane', 'Glass'), of('Pad', 'Polymer Thermoset Foam')])
+      .toEqual(['nylon', 'polycarbonate', 'acetal', 'plastic', 'rubber', 'glass', 'polyurethane'])
+    expect([of('PA system speaker bracket'), of('PC mount'), of('Glass fibre mat')]).toEqual([null, null, null])
+    const pp = offersFor({ name: 'Shield', material: 'Polymer Thermoplastic PP (PP-GF40)' })
+    expect([pp.offers[0]?.pick, /40% glass/.test(pp.offers[0]?.why ?? '')]).toEqual(['pp', true])
+  })
+  it('oil that is in it, never what moves or seals oil', () => {
+    expect([of('Gear Oil'), of('Gearbox Oil, 1 L'), of('Oil Pump'), of('Oil Seal'), of('Gear Oil Pump')]).toEqual(['oil', 'oil', null, null, null])
+  })
+  it('a name that says where a part goes is read by the part, not by the place', () => {
+    expect([of('Housing_Battery Pack'), of('Front Plate_Battery Module_Battery Pack'), of('Bolt_Drive Motor Mount'), of('Circuit Board 4_OBC'), of('Battery Module_Battery Pack')]).toEqual([null, null, null, 'pcb', 'battery_li'])
+    // With no spaces an underscore is one.
+    expect([of('Stepper_Motor_Nema17'), of('main_circuit_board')]).toEqual(['motor', 'pcb'])
+    // The side of a car it is on has nothing to drive in it.
+    expect(offersFor({ name: 'Bolt_Driver Side Panel' }).offers[0]?.basis).toBe('kind')
   })
   it('never for what holds or joins one, nor where a dataset is offered', () => {
     for (const n of ['Foldable Motor Arm Connector', 'Motor mount', 'Battery holder', 'Camera bracket', 'Cable tie 100mm', 'Cable chain 15x20', 'Cable gland M12', 'Steel cable', 'PCB standoff', 'Plastic Head Thumb Screw', 'Alkaline battery AA', 'solenoid-valve']) expect(of(n), n).toBeNull()

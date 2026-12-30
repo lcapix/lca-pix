@@ -264,15 +264,16 @@ export function productCheck(ws: Workspace, p: Product, res = productAnswer(p).s
  * or a unit that does not convert, warns, naming the products; one every product counts passes.
  */
 export function itemVerdicts(ws: Workspace, asOf = today()): Map<string, ObjectVerdict> {
-  const seen = new Map<string, { name: string; noPrice: Set<string>; noFactor: Set<string>; units: Set<string>; products: Set<string> }>()
+  const seen = new Map<string, { name: string; noPrice: Set<string>; noFactor: Set<string>; units: Set<string>; products: Set<string>; inWhole: Set<string> }>()
   for (const p of ws.products) {
     let res: ProductResult
     try { res = productAnswer(p, asOf).saved } catch { continue }
     const walk = (r: ProductResult) => {
       for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
         if (i.made && i.madeQuantity != null && !i.notCounted.length) { walk(i.made); continue }
-        const e = seen.get(i.itemId) ?? { name: i.label, noPrice: new Set<string>(), noFactor: new Set<string>(), units: new Set<string>(), products: new Set<string>() }
+        const e = seen.get(i.itemId) ?? { name: i.label, noPrice: new Set<string>(), noFactor: new Set<string>(), units: new Set<string>(), products: new Set<string>(), inWhole: new Set<string>() }
         e.products.add(p.name)
+        if (i.inWhole) e.inWhole.add(i.inWhole)
         for (const why of i.notCounted) {
           if (isUnitProblem(why)) e.units.add(`${p.name}: ${why}`)
           else if (/^no price for /.test(why)) e.noPrice.add(p.name)
@@ -292,6 +293,7 @@ export function itemVerdicts(ws: Workspace, asOf = today()): Map<string, ObjectV
       : { check: 'price', verdict: 'passes', short: 'priced', said: 'Priced wherever it is used.' })
     f.push(e.noFactor.size
       ? { check: 'factor', verdict: 'warns', short: 'no factor', said: `No carbon factor, so not in the carbon of ${names([...e.noFactor], 3)}.`, rows: [...e.noFactor] }
+      : e.inWhole.size ? { check: 'factor', verdict: 'passes', short: 'in the whole', said: `Its carbon is in the figure for the whole ${names([...e.inWhole], 3)}.` }
       : { check: 'factor', verdict: 'passes', short: 'factored', said: 'Has a carbon factor wherever it is used.' })
     out.set(id, verdictOf({ kind: 'item', id, name: e.name }, f))
   }

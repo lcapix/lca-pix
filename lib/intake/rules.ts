@@ -8,8 +8,8 @@
 import { activityLogOf, activityRoles } from './activity'
 import { ledgerRoles } from './ledger'
 import { saysIfFitted } from './left-off'
-import type { ColumnProfile, Table } from './table'
-import { A_PLAIN_PART, fillPartsList, hasLevels, isNoMoney, marksShare, NO_MONEY, notItsName, numbersItsLines, onlyAKind, ordinaryPartsList, outlineColumn, PAID_ONCE } from './parts-list'
+import { toNumber, type ColumnProfile, type Table } from './table'
+import { A_PLAIN_PART, fillPartsList, hasLevels, isNoMoney, marksShare, NO_MONEY, notItsName, numbersItsLines, onlyAKind, ordinaryPartsList, outlineColumn, PAID_ONCE, manyCosts, told } from './parts-list'
 
 export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time' | 'production_log'
@@ -408,7 +408,7 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   }
   const find = (test: (h: string, p: ColumnProfile) => boolean) => [...free].find((h) => test(low(h), byHeader.get(h)!))
 
-  const url = find((_, p) => share(p, p.url) > 0.8)
+  const url = find((_, p) => share(p, p.url) > 0.8 && !(t.rows.length >= 200 && p.filled < 0.02 * t.rows.length))
   if (url) take(url, 'url', 'its values are web links')
   // Two part numbers side by side: the maker's and the seller's.
   const maker = find((h) => /manufacturer|mfr|mpn/.test(h) && /part|number|no|\bref/.test(h))
@@ -422,7 +422,8 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   const sellers = (h: string) => /dist|supplier|vendor|seller/.test(h) && numbered(h), sold = kind === 'bom' ? find(sellers) : undefined
   const own = sold ? find((h, p) => /^(part |item |component )?id$/.test(h) && !numbersItsLines(t, p.header) && p.filled >= 0.9 * t.rows.length && p.distinct === p.filled && t.rows.every((r) => !/\s/.test((r.cells[p.header] ?? '').trim()))) ?? find((h, p) => numbered(h) && !sellers(h) && !numbersItsLines(t, p.header) && p.filled >= 0.5 * t.rows.length) : undefined
   if (sold && own) { take(own, 'part_number', "the list's own number for each part, beside its supplier's"); take(sold, 'supplier_part_number', "header names the supplier's part number") }
-  const first = own ? undefined : find((h, p) => !numbersItsLines(t, p.header) && (numbered(h) || (h === 'part' && !byProduct) || (/^part/.test(h) && share(p, p.code) > 0.8)))
+  // On a long list, a heading for a number that hardly any line fills in names none of them.
+  const first = own ? undefined : find((h, p) => !(t.rows.length >= 200 && p.filled < 0.1 * t.rows.length) && !numbersItsLines(t, p.header) && (numbered(h) || (h === 'part' && !byProduct) || (/^part/.test(h) && share(p, p.code) > 0.8)))
   // A plain "Part" may hold the kind or the value of each part ("C", "0.1uF"), several parts to each: beside it, a heading that
   // says number is the number; with none, such a column is no number at all.
   const plain = kind === 'bom' && !!first && A_PLAIN_PART.test(low(first))
@@ -451,10 +452,15 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   if (wcCol) take(wcCol, 'work_centre', 'header names the work centre')
   const opCol = find((h, p) => /^(operation|operation name|process|step name|used at|used in|consumed (at|in)( operation)?)$/.test(h) && text(p))
   if (opCol) take(opCol, 'operation', /used|consumed/.test(low(opCol)) ? 'header names the operation the part is used at' : 'header names the operation')
-  const minCol = find((h, p) => /\bmin(ute)?s?\b|cycle time|run time/.test(h) && !/setup|set-up|clean/.test(h) && share(p, p.numeric) === 1)
+  const minCol = find((h, p) => /\bmin(ute)?s?\b|cycle time|run time/.test(h) && !/setup|set-up|clean|\((s|secs?|seconds?)\)|\bseconds?\b/.test(h) && share(p, p.numeric) === 1)
   if (minCol) take(minCol, 'minutes', 'header names minutes, and every value is a number')
   const unitCol = find((h, p) => /^(unit|units|uom|u\/m|unit of measure)$/.test(h) && text(p))
-  const ext = find((h, p) => /extended|ext\b|line total|total/.test(h) && !/qty|quantity/.test(h) && !NO_MONEY.test(h) && share(p, p.numeric) > 0.9)
+  const total = (h: string, p: ColumnProfile) => /extended|ext\b|line total|total/.test(h) && !/qty|quantity/.test(h) && !NO_MONEY.test(h) && share(p, p.numeric) > 0.9
+  // Of several totals of cost, the one that is another of them and more: "Total mfg cost" is the direct cost and the indirect.
+  const totals = [...free].filter((h) => total(low(h), byHeader.get(h)!)), amountOf = (h: string) => t.rows.map((r) => toNumber(r.cells[h] ?? '') ?? 0)
+  const costs = totals.length > 2 ? totals.filter((h) => /cost/.test(low(h))).map((h) => ({ h, v: amountOf(h) })) : []
+  const all = costs.find((c) => costs.some((a) => costs.some((b) => a !== b && a !== c && b !== c && a.v.some(Boolean) && b.v.some(Boolean) && c.v.every((x, i) => Math.abs(x - a.v[i] - b.v[i]) <= 0.005 + 1e-6 * Math.abs(x)))))
+  const ext = all?.h ?? totals[0]
   if (ext) take(ext, 'extended_price', 'header says extended or total and its values are amounts')
   // A multiplier only beside a quantity: a sheet whose one number column is "Qty per unit" gives each part's quantity
   // (R6.14 item 5: renamed from "Quantity per piece", it was read as a multiplier with no quantity, so no kind at all).
@@ -465,7 +471,7 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   // A price column: the header says price (any precision, as distributors quote 0.16400), or cost/each/pp with money values.
   // Of several, the one that says it is for one ("Unit Cost"); a cost paid once ("Fixed Cost", "Tooling cost") is the price of none (T6-closed-file-5.md).
   const isPrice = (h: string, p: ColumnProfile) => share(p, p.numeric) > 0.9 && (/price/.test(h) || (/cost|\bpp\b|each/.test(h) && !isNoMoney(h) && share(p, p.money) > 0.5))
-  const price = find((h, p) => isPrice(h, p) && /\bunit\b|\beach\b|\bea\b|\bper\b|\bpp\b/.test(h)) ?? find((h, p) => isPrice(h, p) && !PAID_ONCE.test(h))
+  const price = find((h, p) => isPrice(h, p) && /\bunit\b|\beach\b|\bea\b|\bper\b|\bpp\b/.test(h)) ?? find((h, p) => isPrice(h, p) && !PAID_ONCE.test(h) && !(ext && manyCosts(t)))
   if (price) take(price, 'unit_price', 'header names a price or cost and its values are amounts')
   // A bare "#" is as often the line's own number, so any heading that says how many goes before it.
   const counts = (words: RegExp) => find((h, p) => words.test(h) && share(p, p.numeric) === 1 && (/qty|quantity/.test(h) || !numbersItsLines(t, p.header)))
@@ -479,7 +485,7 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   const des = find((h, p) => /^(?:ref(?:erence)?\.?\s*)?designators?$|^ref(?:erence)?(?:s|\(s\))?\.?$|^ref\s*des$/.test(h.trim()) && (p.filled === 0 || marks(p.header) >= 0.2)) ??
     find((h, p) => /\b(ref(erence)?s?|designators?|locations?|positions?)\b/.test(h) && !/customer|client|order/.test(h) && marks(p.header) >= 0.6)
   if (des) take(des, 'reference_designators', 'header names the reference designators (R1, C3, SW5)')
-  const group = find((h, p) => /assembly|assy|group|section|subassembly/.test(h) && share(p, p.numeric) === 0 && p.distinct <= Math.max(2, p.filled / 3) && !t.rows.every((r) => saysIfFitted(r.cells[p.header] ?? '')))
+  const group = find((h, p) => /assembly|assy|group|section|subassembly/.test(h) && !/\b(notes?|remarks?|comments?|process)\b/.test(h) && share(p, p.numeric) === 0 && p.distinct <= Math.max(2, p.filled / 3) && !t.rows.every((r) => saysIfFitted(r.cells[p.header] ?? '')))
   if (group) take(group, 'group', 'a few repeated names: the assembly each line belongs to')
   // R5: a parts list by product (no part numbers), "Part" or "Component" holding names: each line's part, by its name.
   if (product && !lineName) {
@@ -487,7 +493,7 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
     if (partName) take(partName, 'name', 'header names the part, and its values are names, not codes')
   }
   // Two text columns of names: the shorter is the name, the longer the description.
-  const texts = [...free].map((h) => byHeader.get(h)!).filter((p) => share(p, p.numeric) === 0 && p.filled > 0 && p.url === 0)
+  const texts = [...free].map((h) => byHeader.get(h)!).filter((p) => share(p, p.numeric) === 0 && p.filled > 0 && p.url === 0 && t.rows.some((r) => told(r.cells[p.header])))
   // Who makes or sells a part, its footprint, or what is still to settle about it is never what it is (T6-reader-batch.md).
   const says = texts.filter((p) => !notItsName(p.header) && marks(p.header) < 0.5)
   const mostly = (p: ColumnProfile) => p.filled > 0 && p.url === 0 && share(p, p.numeric) <= 0.2

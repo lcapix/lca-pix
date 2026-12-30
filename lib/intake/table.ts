@@ -230,12 +230,22 @@ const oneHeading = (rows: string[][], i: number) => {
   return filled.length >= 2 && filled.every((c) => c.length <= 60 && toNumber(c) === null) && filled.some((c) => HEADINGS.test(c) && !COUNTS.test(c)) && countsBelow(rows, i)
 }
 
+/**
+ * The headings of a wide sheet (a car's list has 267 columns): some stand twice, some are a sentence, and many break over
+ * lines, so none of the rules above knows them. How many, over numbers, beside three or more headings a parts list has.
+ */
+const wideHeadings = (rows: string[][], i: number) => {
+  const filled = rows[i].filter((c) => c).map((c) => c.replace(/\s+/g, ' '))
+  return filled.length >= 20 && filled.filter((c) => toNumber(c) === null).length >= 0.9 * filled.length && filled.filter((c) => c.length <= 60).length >= 0.8 * filled.length &&
+    filled.some((c) => COUNTS.test(c)) && filled.filter((c) => HEADINGS.test(c)).length >= 3 && countsBelow(rows, i)
+}
+
 export function findHeader(rows: string[][]): number {
   const from = Math.max(rows.findIndex((r) => r.some((c) => c)), 0), top = Math.min(rows.length - 1, from + 10)
   const first = firstHeader(rows, from, top)
   // A row of group words ("Shop A", "Shop B") can stand above the headings themselves: the row that says how many is theirs.
   if (first !== null && (listHeadings(rows[first]) || rows[first].some((c) => COUNTS.test(c)))) return first
-  for (let i = (first ?? from - 1) + 1; i < top; i++) if (listHeadings(rows[i]) || oneHeading(rows, i)) return i
+  for (let i = (first ?? from - 1) + 1; i < top; i++) if (listHeadings(rows[i]) || oneHeading(rows, i) || wideHeadings(rows, i)) return i
   // A page of words can stand above the list (what it is for, how to buy): its headings are looked for further down.
   for (let i = top; i < Math.min(rows.length - 1, from + 40); i++) if (listHeadings(rows[i]) && countsBelow(rows, i)) return i
   return first ?? from
@@ -294,9 +304,21 @@ function joinRunOn(rows: string[][], h: number): NonNullable<Table['runOn']> {
  * The sheet as a table. A sheet that holds several sections (an electronics BOM with one per board) has a title row
  * before each and may repeat its header row: titles become each row's section, repeated headers are not data.
  */
+/**
+ * A wide sheet that puts a mark in every cell nobody filled ("-----", "*"): those cells are blank, or a column of marks
+ * would be taken for one that says something. Only where such marks stand all over it: on a small list a "-" is left as it is.
+ */
+function withoutMarks(rows: string[][], h: number): string[][] {
+  if ((rows[h] ?? []).filter((c) => c).length < 20) return rows
+  const mark = (c: string) => c.length <= 12 && !/[\p{L}\p{N}]/u.test(c), at = new Set<number>()
+  let filled = 0, marks = 0
+  for (const r of rows.slice(h + 1)) r.forEach((c, i) => { if (!c) return; filled++; if (mark(c)) { marks++; at.add(i) } })
+  return marks >= 0.2 * filled && at.size >= 10 ? rows.map((r, i) => (i <= h ? r : r.map((c) => (c && mark(c) ? '' : c)))) : rows
+}
+
 export function toTable(buf: Buffer, name: string): Table {
-  const { sheet, rows } = readRows(buf, name)
-  const h = findHeader(rows), runOn = joinRunOn(rows, h), wrapped = new Set(runOn.map((x) => x.row))
+  const read = readRows(buf, name), sheet = read.sheet, h = findHeader(read.rows), rows = withoutMarks(read.rows, h)
+  const runOn = joinRunOn(rows, h), wrapped = new Set(runOn.map((x) => x.row))
   // T3: two columns under one header keep their own values: the second is "Total Cost (2)". Before, the later column
   // wrote over the earlier one, so a parts list's line totals were lost to an empty column of the same name.
   const times = new Map<string, number>()
@@ -411,7 +433,7 @@ function titleRules(rows: string[][], width: number, titled: boolean) {
   const own = Array.from({ length: names }, (_, c) => c).find((c) => {
     const said = words(c).map((r) => r[c])
     if (share(c) >= 0.3) return false
-    return at.includes(c) || (said.length >= 2 && new Set(said).size === said.length && !!full[0]?.[c] && toNumber(full[0][c]) === null && !at.some((x) => x < names))
+    return at.includes(c) || (said.length >= (width >= 20 ? Math.max(2, full.length / 100) : 2) && new Set(said).size === said.length && !!full[0]?.[c] && toNumber(full[0][c]) === null && !at.some((x) => x < names))
   })
   const shouted = (s: string) => /[A-Z]{3}/.test(s) && s === s.toUpperCase() || /:$/.test(s)
   // A list that begins with parts under no title has no titles, unless a later one is written as one (in capitals, or "Frame:").

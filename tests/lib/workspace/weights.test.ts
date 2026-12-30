@@ -7,6 +7,8 @@ import { productVerdict } from '@/lib/checks/verdict'
 import { factorOfStudy } from '@/lib/factors/studies'
 import { evaluate } from '@/lib/model/engine'
 import type { FactorValue, Item, Model } from '@/lib/model/types'
+import { applyChanges } from '@/lib/model/engine'
+import { countsWhole, wholeFactor } from '@/lib/model/whole'
 import { carbonReady, estimatesIn, weightPicture } from '@/lib/workspace/weights'
 
 const src = { label: 'the list', kind: 'record' as const }
@@ -89,5 +91,63 @@ describe('estimates and the picture', () => {
     expect(pic.parts.map((p) => [p.name, p.state, p.kg])).toEqual([['Battery', 'missing', '10'], ['Enclosure', 'missing', '1'], ['Harness', 'missing', null], ['Frame', 'counted', '4'], ['Motor', 'estimate', '2']])
     expect(pic.parts.slice(0, 3).map((p) => p.fills.map((f) => f.id))).toEqual([['battery_li'], ['cf_plastic'], ['cable']])
     expect([pic.ownKg, pic.knownKg, pic.countedKg, pic.restKg]).toEqual(['20', '17', '6', '3'])
+  })
+})
+
+/** A scooter: a 5 kg frame at 2 a kilogram, and a battery pack of a housing, forty cells and an electrolyte nobody has a factor for. */
+function scooter(o: { stated?: boolean; ownStep?: boolean; packs?: number; cells?: string } = {}): Model {
+  const part = (id: string, name: string, kg: string | null, f?: string): Item => ({ id, name, category: 'part', material: null, prices: [{ value: '1', perUnit: 'piece', source: src }], factors: f ? [{ value: f, perUnit: 'kg', rule: 'industry', source: src }] : [], ...(kg ? { weightKg: kg, weightSource: src } : {}) }) as unknown as Item
+  const line = (id: string, itemId: string, label: string, n: number) => ({ id, itemId, label, kind: 'component' as const, quantity: String(n), unit: 'piece', source: src })
+  const pack = { id: 'pack', name: 'Battery Pack', category: 'made', recipeId: 'rp', prices: [], factors: [], ...(o.stated === false ? {} : { weightKg: '4', weightSource: src }) } as unknown as Item
+  return {
+    items: {
+      m: { id: 'm', name: 'Scooter', category: 'made', recipeId: 'r', prices: [], factors: [] } as unknown as Item, frame: part('frame', 'Frame', '5', '2'), pack,
+      housing: part('housing', 'Housing_Battery Pack', '1.5', '3'), cell: part('cell', 'Cell Core', o.cells ?? '0.05'), fluid: part('fluid', 'Filler', '0.5'),
+      power: { id: 'power', name: 'Electricity', category: 'energy', prices: [], factors: [{ value: '0.4', perUnit: 'kWh', rule: 'industry', source: src }] } as unknown as Item,
+    },
+    recipes: {
+      r: { id: 'r', itemId: 'm', version: '1', baseQuantity: '1', unit: 'piece', unallocated: [], operations: [{ id: 'o', seq: 10, name: 'Assemble', inputs: [line('l1', 'frame', 'Frame', 1), line('l2', 'pack', 'Battery Pack', o.packs ?? 1)] }] },
+      rp: { id: 'rp', itemId: 'pack', version: '1', baseQuantity: '1', unit: 'piece', unallocated: [], operations: [{ id: 'op', seq: 10, name: 'Assemble Battery Pack', inputs: [line('p1', 'housing', 'Housing_Battery Pack', 1), line('p2', 'cell', 'Cell Core', 40), line('p3', 'fluid', 'Filler', 1), ...(o.ownStep ? [{ id: 'p4', itemId: 'power', label: 'Electricity', kind: 'driver' as const, quantity: '2', unit: 'kWh', source: src }] : [])] }] },
+    },
+  } as unknown as Model
+}
+const see = (m: Model) => { const res = evaluate(m, 'm', { asOf: '2026-12-30' }); return { m, res, pic: weightPicture(res, m) } }
+const use = { kind: 'item.factor' as const, itemId: 'pack', factor: wholeFactor(factorOfStudy('battery_li')), note: '' }
+
+describe('an assembly counted by one figure for the whole of it', () => {
+  it('is offered by its name, with what its parts leave out', () => {
+    const { res, pic } = see(scooter())
+    // 5 x 2 + 1.5 x 3 = 14.5; the cells and the filler, 40 x 0.05 + 0.5 = 2.5 kg, are not counted.
+    expect([res.kg, pic.ready?.why, pic.wholes.map((w) => [w.name, w.kg, w.parts, w.leftKg, w.fill?.id, w.factor])]).toEqual(['14.5', 'weight', [['Battery Pack', '4', 3, '2.5', 'battery_li', null]]])
+  })
+  it('its weight times that figure takes the place of its parts\' carbon, once, and their cost stays', () => {
+    const was = see(scooter()), { res, pic } = see(applyChanges(was.m, [use]))
+    // 10 + 4 x 10.38 = 51.52, and nothing of the housing's 4.5.
+    expect([res.kg, res.kgByRule.proxy, res.massKg, res.cost === was.res.cost]).toEqual(['51.52', '41.52', '9', true])
+    expect([pic.ready?.ready ?? true, pic.countedKg, pic.parts.map((p) => [p.name, p.state, p.kg, p.whole ?? false])]).toEqual([true, '9', [['Frame', 'counted', '5', false], ['Battery Pack', 'estimate', '4', true]]])
+    // Its range is the study's: 10 + 4 x 6.31 and 10 + 4 x 15.1.
+    expect([pic.estimates?.low, pic.estimates?.high]).toEqual(['35.24', '70.4'])
+    expect(pic.wholes.map((w) => [w.kg, w.parts, w.leftKg, w.fill, /for the whole of it/.test(w.factor ?? '')])).toEqual([['4', 3, '0', null, true]])
+    const inside = res.operations[0].inputs[1].made!.operations[0].inputs
+    expect(inside.map((i) => [i.label, i.kg, i.inWhole ?? null, i.notCounted])).toEqual([['Battery Pack, counted whole', '41.52', null, []], ['Housing_Battery Pack', '0', 'Battery Pack', []], ['Cell Core', '0', 'Battery Pack', []], ['Filler', '0', 'Battery Pack', []]])
+  })
+  it('two of it are counted twice, and by its parts again is what it was before', () => {
+    const two = applyChanges(scooter({ packs: 2 }), [use])
+    expect(see(two).res.kg).toBe('93.04') // 10 + 2 x 41.52
+    const back = applyChanges(two, [{ kind: 'item.factor.end', itemId: 'pack', rule: 'proxy', note: '' }])
+    expect([see(back).res, see(back).pic]).toEqual([see(scooter({ packs: 2 })).res, see(scooter({ packs: 2 })).pic])
+  })
+  it('with no weight of its own, by its parts\' added up; and not at all when one of them has none', () => {
+    const own = applyChanges(scooter({ stated: false }), [use])
+    expect(see(own).res.kg).toBe('51.52')
+    const m = scooter({ stated: false }); delete (m.items.fluid as { weightKg?: string }).weightKg
+    expect([see(m).pic.wholes, see(applyChanges(m, [use])).res.kg]).toEqual([[], '14.5'])
+  })
+  it('is not offered where the company\'s own step draws power in it, nor where little is left out, nor for a plain factor on it', () => {
+    expect(see(scooter({ ownStep: true })).pic.wholes).toEqual([])
+    const m = scooter({ cells: '0.0001' }); m.items.fluid.weightKg = '0.01'
+    expect(see(m).pic.wholes).toEqual([])
+    const plain = factorOfStudy('battery_li')
+    expect([countsWhole(plain), countsWhole(wholeFactor(plain)), see(applyChanges(scooter(), [{ ...use, factor: plain }])).res.kg]).toEqual([false, true, '14.5'])
   })
 })

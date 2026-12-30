@@ -16,6 +16,7 @@ import { ProductInventory } from '@/components/lcapix/workspace/product-inventor
 import { ProductQuality } from '@/components/lcapix/workspace/product-quality'
 import { AfterUse, Parameters, Scenarios, useModelling, type Modelling } from '@/components/lcapix/workspace/product-modelling'
 import { stepEntries } from '@/lib/workspace/step-tree'
+import { heldOf, isHeldTotal, type Held } from '@/lib/workspace/held'
 import { known, moreRows, withoutAFigure } from '@/lib/workspace/known'
 import { Field, Num, Pad, Panel, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
 import { EstimateWords, WeightAndGaps } from '@/components/lcapix/workspace/weight-map'
@@ -73,6 +74,7 @@ export default function ProductPage() {
   const heldCost = held('cost'), heldCarbon = held('carbon')
   const bothHeld = heldCost && heldCarbon && heldCost === heldCarbon
   // Under 95% of the weight counted there is no carbon total (her yes of 2026-12-30): the share stands where it would.
+  const heldHere = heldOf(draft ? data.draftCheck : data.check)
   const notReady = heldCarbon && data.check?.ready && !data.check.ready.ready ? data.check.ready : null
   // One version a day (Shreya, 2026-11-18): a save on the day of the latest version replaces it.
   const last = data.versions[data.versions.length - 1]
@@ -132,14 +134,14 @@ export default function ProductPage() {
         <div style={{ marginTop: 16 }}>
           {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} act={act} join={join} selected={selected} setSelected={setSelected} modelling={modelling} />}
           {tab === 'weight' && <WeightAndGaps id={id} name={data.product.name} revision={data.product.revision ?? 0} onSaved={reload} />}
-          {tab === 'inventory' && <><ProductInventory result={shown} lines={new Map(operationsOf(data.model, data.recipeId).flatMap((o) => o.inputs).map((i: any) => [i.id, i]))} per={data.product.name} busy={busy} edit={edit} onOpenStep={(key) => { setSelected(key); setTab('made') }} /><Parameters m={modelling} draft={!!draft} /></>}
-          {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} reload={reload} setError={setError} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} id={id} unsaved={!!draft} /><AfterUse m={modelling} per={data.product.name} /></>}
+          {tab === 'inventory' && <><ProductInventory result={shown} lines={new Map(operationsOf(data.model, data.recipeId).flatMap((o) => o.inputs).map((i: any) => [i.id, i]))} per={data.product.name} busy={busy} edit={edit} held={heldHere} onOpenStep={(key) => { setSelected(key); setTab('made') }} /><Parameters m={modelling} draft={!!draft} /></>}
+          {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} reload={reload} setError={setError} /><Hotspots h={data.hotspots} held={heldHere} /><Results r={shown} held={heldHere} notCounted={data.notCounted} id={id} unsaved={!!draft} /><AfterUse m={modelling} per={data.product.name} /></>}
           {tab === 'scenarios' && <Scenarios m={modelling} library={data.library ?? []} per={data.product.name} draft={!!draft} />}
           {tab === 'recipe' && <Recipe ex={data.explosion} name={data.product.name} notes={data.product.notes ?? []} />}
           {tab === 'history' && <Panel><Table head={['Version', 'Saved', `Cost per ${per}`, `kg CO2e per ${per}`, 'What changed']} rows={[...data.versions].reverse().map((v: any, i: number) => {
             // The version in force shows today's figure, as the header does (the plant's places, pools and bills as they
             // stand now); the figure kept when it was saved shows under it when the two differ (doc 17 P1).
-            const now = i === 0 ? { cost: known('cost', saved) ? saved.cost : null, kg: known('kg', saved) ? saved.kg : null } : null
+            const now = i === 0 ? { cost: known('cost', saved) && !heldCost ? saved.cost : null, kg: known('kg', saved) && !heldCarbon ? saved.kg : null } : null
             const fig = (k: 'cost' | 'kg', unit?: string, dp?: number) => {
               const v0 = now ? now[k] : v[k]
               if (v0 == null) return <span key={k} data-testid={k === 'cost' ? 'version-no-cost' : 'version-no-carbon'}>no number</span>
@@ -176,18 +178,19 @@ function AsMade({ data, shown, busy, edit, act, join, selected, setSelected, mod
   const shareOp = opId === 'site-share' ? shown.operations.find((o: any) => o.operationId === 'site-share') ?? null : null
   const [madeAt, setMadeAt] = useState<string>(data.madeAt?.id ?? '')
   const nextSeq = (Math.max(0, ...ops.map((o) => o.seq)) + 10).toString()
+  const held = heldOf(data.answer.draft ? data.draftCheck : data.check)
   const canvasKey = useMemo(() => JSON.stringify(data.canvas.flat.map((n: any) => n.id)), [data.canvas])
   return (
     <div className="as-made-cols">
       <div className="ds-canvas-frame" style={{ position: 'relative', height: 560 }}>
         {/* F9: bottom up, as made (the first step at the bottom, the product at the top, the site's share beside it). */}
-        <AsMadeDrawing key={canvasKey} name={data.product.name} result={shown} items={data.model.items} selected={selected} onSelect={setSelected} />
+        <AsMadeDrawing key={canvasKey} name={data.product.name} result={shown} items={data.model.items} selected={selected} onSelect={setSelected} held={held} />
       </div>
       <aside className={op && !shareOp ? 'ds-card' : 'ds-card ds-card-pad'} style={{ alignSelf: 'start', overflow: 'hidden' }}>
         {shareOp ? (
           <SharePanel op={shareOp} onClose={() => setSelected(null)} />
         ) : op ? (
-          <ProductStepPanel key={`${op.id}:${data.product.revision ?? 0}`} entry={stepEntries(shown).find((e) => e.key === selected) ?? null} op={op} ops={ops} places={data.places ?? []} library={data.library} per={madeBy(data.model, op.id) ?? data.product.name} busy={busy} edit={edit} onClose={() => setSelected(null)} modelling={modelling} draft={data.product.draft.length > 0} lists={{ productId: data.product.id, act: join }} />
+          <ProductStepPanel key={`${op.id}:${data.product.revision ?? 0}`} entry={stepEntries(shown).find((e) => e.key === selected) ?? null} op={op} ops={ops} places={data.places ?? []} library={data.library} per={madeBy(data.model, op.id) ?? data.product.name} busy={busy} edit={edit} onClose={() => setSelected(null)} modelling={modelling} draft={data.product.draft.length > 0} lists={{ productId: data.product.id, act: join }} held={(o) => ({ cost: isHeldTotal(held, shown, o, 'cost'), kg: isHeldTotal(held, shown, o, 'kg') })} />
         ) : (
           <>
             <Why id="add-operation" label="Add an operation" open={!ops.length}>
@@ -278,8 +281,10 @@ const cents = (v: unknown) => (v != null && Math.abs(Number(v)) < 1 ? 4 : 2)
 const when = (iso: string) => { const d = new Date(iso); return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` }
 
 
-function Hotspots({ h }: { h: any }) {
+function Hotspots({ h, held }: { h: any; held: Held }) {
   const [by, setBy] = useState<'bySteps' | 'byItems' | 'byCentres'>('byItems')
+  // One step, or one line, that is all of the product: its figure is the total the checks hold back.
+  const all = by !== 'byItems' && h[by].length === 1
   return (
     <div className="ds-card ds-sec" style={{ marginBottom: 18 }} data-testid="hotspots">
       <div className="ds-sec-head" style={{ flexWrap: 'wrap' }}>
@@ -287,7 +292,7 @@ function Hotspots({ h }: { h: any }) {
         <Segmented<'bySteps' | 'byItems' | 'byCentres'> label="Hotspots by" value={by} onChange={setBy} options={[{ value: 'byItems', label: 'Items' }, { value: 'bySteps', label: 'Steps' }, { value: 'byCentres', label: 'Lines' }]} />
       </div>
       <div className="ds-sec-body ds-sec-body--flush">
-      <Table head={['', 'kg CO2e', '% of carbon', 'Cost $', '% of cost']} rows={h[by].slice(0, 15).map((r: any) => [r.name, <Num key="k" v={r.kgKnown === false ? null : r.kg} dp={4} />, r.kgKnown === false ? '' : r.kgShare ?? '', <Num key="c" v={r.costKnown === false ? null : r.cost} dp={4} />, r.costKnown === false ? '' : r.costShare ?? ''])} />
+      <Table head={['', 'kg CO2e', '% of carbon', 'Cost $', '% of cost']} rows={h[by].slice(0, 15).map((r: any) => [r.name, all && held.kg && r.kgKnown !== false ? 'not ready' : <Num key="k" v={r.kgKnown === false ? null : r.kg} dp={4} />, r.kgKnown === false ? '' : r.kgShare ?? '', all && held.cost && r.costKnown !== false ? 'not ready' : <Num key="c" v={r.costKnown === false ? null : r.cost} dp={4} />, r.costKnown === false ? '' : r.costShare ?? ''])} />
       {h[by].length > 15 && <p style={{ fontSize: 12, color: 'var(--ds-text-2)' }}>{moreRows(h[by].slice(15))}</p>}
       <Why id="hotspots-why"><p style={{ margin: 0 }}>{h.note}</p></Why>
       </div>
@@ -295,17 +300,17 @@ function Hotspots({ h }: { h: any }) {
   )
 }
 
-function Results({ r, notCounted, id, unsaved }: { r: any; notCounted: any[]; id: string; unsaved: boolean }) {
+function Results({ r, held, notCounted, id, unsaved }: { r: any; held: Held; notCounted: any[]; id: string; unsaved: boolean }) {
   return (
     <div style={{ display: 'grid', gap: 20 }}>
-      <Panel><Table head={['Operation', 'Cost $', 'kg CO2e']} rows={r.operations.map((o: any) => [stepName(o), <Num key="c" v={known('cost', o) ? o.cost : null} dp={4} />, <Num key="k" v={known('kg', o) ? o.kg : null} dp={4} />])} /></Panel>
+      <Panel><Table head={['Operation', 'Cost $', 'kg CO2e']} rows={r.operations.map((o: any) => [stepName(o), isHeldTotal(held, r, o, 'cost') ? 'not ready' : <Num key="c" v={known('cost', o) ? o.cost : null} dp={4} />, isHeldTotal(held, r, o, 'kg') ? 'not ready' : <Num key="k" v={known('kg', o) ? o.kg : null} dp={4} />])} /></Panel>
       <Why id="results-rules-why" label="By factor rule and cost category">
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
         <Panel><Table head={['Factor rule', 'kg CO2e']} rows={[...(r.kgFromSiteRecords ? [["the site's own records (its energy bills)", r.kgFromSiteRecords]] : []), ...Object.entries(r.kgByRule).map(([k, v]) => [RULE_WORDS[k] ?? k, v])].map(([k, v]) => [k, <Num key="k" v={v as string} dp={4} />])} /></Panel>
         <Panel><Table head={['Cost category', '$']} rows={Object.entries(r.costByCategory).map(([k, v]) => [CATEGORY_WORDS[k] ?? k, <Num key="c" v={v as string} dp={4} />])} /></Panel>
       </div>
       </Why>
-      {r.impacts ? <MethodResults id={id} unsaved={unsaved} usual={<Impacts r={r} />} /> : null}
+      {r.impacts ? <MethodResults id={id} unsaved={unsaved} usual={<Impacts r={r} held={held.kg} />} /> : null}
       <Panel><Table head={['Not counted', 'In', 'Mass kg', 'Why']} rows={notCounted.map((i: any) => [i.label, i.under ?? 'the product', i.massKg ?? '', i.why])} empty="Everything in the recipe is counted." /></Panel>
 
     </div>
@@ -344,7 +349,7 @@ const RULE_WORDS: Record<string, string> = { supplier: 'primary (supplier)', ind
  * one. An input whose factor gives carbon alone is named, and the other totals leave it out; so is the site's share of
  * its bills (carbon at the grid and fuel factors) until the plant model carries it (R2).
  */
-function Impacts({ r }: { r: any }) {
+function Impacts({ r, held }: { r: any; held: boolean }) {
   if (!r.impacts) return null
   const carbonOnly: string[] = [...(r.carbonOnly ?? []), ...(r.kgFromSiteRecords ? ["the site's share of its own bills"] : [])]
   return (
@@ -354,8 +359,8 @@ function Impacts({ r }: { r: any }) {
       <Table
         head={['Category', 'Per one', 'Unit']}
         rows={[
-          ['Climate change', <Num key="k" v={known('kg', r) ? r.kg : null} dp={4} />, 'kg CO2e'],
-          ...IMPACTS.map((i) => [`${i.label}${i.indicative ? ' (indicative)' : ''}`, <span key={i.code}>{known('kg', r) ? sci(r.impacts[i.code]) : 'not known'}</span>, i.unit]),
+          ['Climate change', <Num key="k" v={known('kg', r) ? r.kg : null} dp={4} />, 'kg CO2e'].map((x, n) => (n === 1 && held && known('kg', r) ? 'not ready' : x)),
+          ...IMPACTS.map((i) => [`${i.label}${i.indicative ? ' (indicative)' : ''}`, <span key={i.code}>{!known('kg', r) ? 'not known' : held ? 'not ready' : sci(r.impacts[i.code])}</span>, i.unit]),
         ]}
       />
     </Panel>

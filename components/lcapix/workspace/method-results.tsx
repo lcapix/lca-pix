@@ -57,6 +57,10 @@ function Pick({ label, value, onChange, options }: { label: string; value: strin
 
 function OneMethod({ id, view, against }: { id: string; view: any; against?: { name: string; view: any } }) {
   const warned = view.categories.filter((c: any) => c.warn)
+  const short = [view.held ? 'this product' : '', against?.view.held ? against.name : ''].filter(Boolean)
+  if (short.length) return (
+    <Panel><div data-testid={`method-${view.method}`}><strong style={{ fontSize: 13 }}>{view.method}</strong><p style={{ margin: '4px 0 0', fontSize: 13 }} data-testid="method-held">No totals yet for {short.join(' and ')}. {view.held ?? against!.view.held}</p><NoFactor id={id} view={view} /></div></Panel>
+  )
   return (
     <Panel>
       <div data-testid={`method-${view.method}`}>

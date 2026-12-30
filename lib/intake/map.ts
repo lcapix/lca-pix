@@ -93,6 +93,13 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     ids.set(id, id)
     return id
   }
+  /** A material's own id, apart from any part's or group's of the same name. */
+  const materials = new Map<string, string>()
+  const materialId = (name: string): string => {
+    const k = name.toLowerCase()
+    if (!materials.has(k)) materials.set(k, groupId(`material ${name}`))
+    return materials.get(k)!
+  }
   const inputOf = (l: (typeof r.read.lines)[number], perGroup: Decimal | null): Input => {
     // A row that says nothing of the part in one cell says it in another (partName); only a row with no word at all, which
     // Records asks about first, is called by its row.
@@ -102,7 +109,8 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     const byPack = !!size && answers.pack === 'packs'
     // T3: the line's own unit, when it is not pieces (0.8 m of cable): its price is then per one of that unit.
     const unit = l.fields.quantity_unit ? String(l.fields.quantity_unit) : 'piece'
-    if (!items[id]) {
+    const fresh = !items[id]
+    if (fresh) {
       // What the list says beside the part's name ("6061 aluminium, anodised") is its material where it names one and the name
       // does not: it is the words a dataset is offered on, and the part is still called by its name.
       // A column of its own for the material is taken as it stands, whatever the name says.
@@ -117,6 +125,18 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     }
     // One part on several lines: what the first does not say of it, a later one may.
     const it = items[id]
+    // Made of several materials: the part is what it is made of, a kilogram share of each, and each material is one item wherever it is used.
+    if (l.mix && fresh && l.fields.weighs_kg !== undefined) {
+      const inputs: Input[] = l.mix.map((x, i) => {
+        const of = materialId(x.material)
+        items[of] ??= { id: of, name: x.material, category: 'material', material: x.material, perPurchase: '1', prices: [], factors: [] }
+        return { id: `${id}-m${i + 1}`, itemId: of, label: x.material, kind: 'component', quantity: new Decimal(String(l.fields.weighs_kg)).times(x.share).toDecimalPlaces(9).toFixed(), unit: 'kg', source: rec(`${l.ref}, its share of the weight`) }
+      })
+      if (it.prices.length) { items[`${id}-price`] = { id: `${id}-price`, name: `${it.name}, bought whole`, category: 'charge', prices: it.prices, factors: [] }; inputs.push({ id: `${id}-price`, itemId: `${id}-price`, label: `${it.name}, bought whole`, kind: 'driver', quantity: '1', unit: 'piece', source: rec(l.ref) }) }
+      Object.assign(it, { category: 'made', prices: [] })
+      recipes[`${id}-v1`] = { id: `${id}-v1`, itemId: id, version: r.file, baseQuantity: '1', unallocated: [], operations: [{ id: `${id}-op`, seq: 10, name: `Make ${it.name}`, group: it.name, inputs }] }
+      Object.assign(it, { weightKg: String(l.fields.weighs_kg), weightSource: rec(`${l.ref}, weight of one`) })
+    }
     if (it.category === 'part' && !it.material && told(l.fields.material)) it.material = told(l.fields.material)
     if (it.category === 'part' && !it.weightKg && l.fields.weighs_kg !== undefined) Object.assign(it, { weightKg: String(l.fields.weighs_kg), weightSource: rec(`${l.ref}, weight of one`) })
     return {
@@ -160,18 +180,21 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
       same.set(key, id)
       const taken = names.has(a.name.toLowerCase()), name = taken ? `${a.name} (${a.code || a.ref.match(/row \d+$/)?.[0]})` : a.name
       names.set(a.name.toLowerCase(), id)
-      items[id] = { id, name, category: 'made', ...(a.code ? { code: a.code } : {}), perPurchase: '1', prices: [], factors: [] }
+      items[id] = { id, name, category: 'made', ...(a.code ? { code: a.code } : {}), perPurchase: '1', prices: [], factors: [], ...(a.weighs ? { weightKg: String(a.weighs), weightSource: rec(`${a.ref}, weight of one`) } : {}) }
+      // What putting it together costs, on top of its parts, is a cost of its own too.
+      const whole = a.onTop ? `${name}, putting it together` : `${name}, bought whole`
       // Bought whole at its own price, with no price on what is inside: the price is a cost of its own, and no part.
       if (a.price !== undefined) {
-        items[`${id}-price`] = { id: `${id}-price`, name: `${name}, bought whole`, category: 'charge', prices: [{ value: String(a.price), perUnit: a.unit ?? 'piece', source: rec(`${a.ref}, price of the assembly`) }], factors: [] }
-        inputs.push({ id: `${id}-price`, itemId: `${id}-price`, label: `${name}, bought whole`, kind: 'driver', quantity: '1', unit: a.unit ?? 'piece', source: rec(a.ref) })
+        items[`${id}-price`] = { id: `${id}-price`, name: whole, category: 'charge', prices: [{ value: String(a.price), perUnit: a.unit ?? 'piece', source: rec(`${a.ref}, price of the assembly`) }], factors: [] }
+        inputs.push({ id: `${id}-price`, itemId: `${id}-price`, label: whole, kind: 'driver', quantity: '1', unit: a.unit ?? 'piece', source: rec(a.ref) })
       }
       recipes[`${id}-v1`] = { id: `${id}-v1`, itemId: id, version: r.file, baseQuantity: '1', ...(a.unit ? { unit: a.unit } : {}), unallocated: [], operations: [{ id: `${id}-op`, seq: 10, name: `Assemble ${name}`, group: name, inputs }] }
     }
     return { id: `use-${a.ref.slice(-180)}`, itemId: id, label: items[id].name, kind: 'component', quantity: String(a.times), unit: a.unit ?? 'piece', source: rec(a.ref) }
   }
   for (const a of assemblies.filter((x) => !x.into)) top.push(build(a))
-  items[product.id] = { id: product.id, name: product.name, category: 'made', prices: [], factors: [] }
+  const own = r.read.whole
+  items[product.id] = { id: product.id, name: product.name, category: 'made', prices: [], factors: [], ...(own?.weighs_kg ? { weightKg: String(own.weighs_kg), weightSource: rec(`${r.file} row ${own.row}, weight of the whole product`) } : {}) }
   recipes[`${product.id}-v1`] = {
     id: `${product.id}-v1`, itemId: product.id, version: r.file, baseQuantity: '1', unallocated: [],
     operations: [{ id: `${product.id}-final`, seq: 10, name: 'Final assembly (no times in the file)', inputs: top }],

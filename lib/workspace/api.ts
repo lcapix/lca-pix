@@ -20,11 +20,11 @@ import type { SiteBooks } from './site-books'
 import type { TargetState } from '@/lib/site/targets'
 import { initiativeOf, planAnswer, setStatus } from './plan'
 import { regionWords } from '@/lib/carbon/grid-regions'
-import { attachDocumentFactor, setDensity, setMadeAt, setWeight, setWeights, notPart, setCitedFactor, madeItems, discardDraft, editor, joinAsked, joinOffers, joinPreview, joinToProduct, latestModel, listAsked, listPreviews, listToProduct, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, putFactor, putFactors, boughtItems } from './products'
+import { attachDocumentFactor, setDensity, setMadeAt, setWeight, setWeights, notPart, setCitedFactor, countWhole, madeItems, discardDraft, editor, joinAsked, joinOffers, joinPreview, joinToProduct, latestModel, listAsked, listPreviews, listToProduct, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, putFactor, putFactors, boughtItems } from './products'
 import { datasetsOf, isViewMethod, methodView, missingNames, refuseMixed, USUAL, VIEW_METHODS, type MethodValues, type ViewMethod } from './method-view'
 import { allStudies, offerRecords, recordOf, suggestionItems, suggestionRows, weightCovered } from './suggestions'
 import { allDatasets, pickOf, estimatesIn, weightPicture } from './weights'
-import { factorOfStudy, isStudy, STUDIES } from '@/lib/factors/studies'
+import { factorOfStudy, isStudy, STUDIES, type StudyKey } from '@/lib/factors/studies'
 import { partsListed } from '@/lib/intake/map'
 import { factorOfDataset, factorOfMatch, factorUnit, type CatalogueDataset } from '@/lib/factors/materials'
 import { PICKED } from '@/lib/factors/uslci-picked'
@@ -68,7 +68,7 @@ export interface BooksHooks {
   methodValues(method: string, ids: string[]): Promise<MethodValues>
   suggestionStates(): Promise<Map<string, Map<string, SuggestionStatus>>>
   holdSuggestions(list: SuggestionRecord[]): Promise<void>
-  decideSuggestion(s: SuggestionRecord, status: 'used' | 'declined'): Promise<number>
+  decideSuggestions(list: Array<{ s: SuggestionRecord; status: 'used' | 'declined' }>): Promise<number>
   /** S7, LNK-6: the names no rule could match to an item, each with its candidates. */
   names(): Promise<unknown[]>
   /** A person says which item a waiting name is (an item's key, or a new Library item); its lines' carbon runs again. */
@@ -243,7 +243,10 @@ const wordsOf = (p: Product) => ({ contact: p.reportWords?.contact ?? '', purpos
 /** R8: a product's saved result read by one method, with the catalogue's results for the datasets it uses. */
 async function viewOf(ctx: ApiCtx, p: Product, m: ViewMethod, asOf: string) {
   const res = productAnswer(p, asOf).saved
-  return methodView(res, m, m === USUAL || !ctx.books ? new Map() : await ctx.books.methodValues(m, datasetsOf(res)))
+  const view = methodView(res, m, m === USUAL || !ctx.books ? new Map() : await ctx.books.methodValues(m, datasetsOf(res)))
+  // Held back as the header holds its carbon: the page shows the reason in place of every category's total.
+  const why = productCheck(ctx.ws, p, res).findings.find((f) => f.verdict === 'fails' && f.withholds?.includes('carbon'))
+  return why ? { ...view, held: why.said } : view
 }
 
 async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
@@ -395,11 +398,11 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
           note: `${item.name}: ${rec.standIn ? 'stand-in ' : ''}dataset used, read from its ${rec.on === 'name' ? 'name' : 'spec sheet'} ("${rec.text}")${rec.basis === 'kind' ? ': a guess from the sort of part, no material is stated' : ''}`,
         })))
         // The one used, and the others offered beside it turned down with it.
-        if (ctx.books) for (const { item, rec } of picked) for (const r of offerRecords(ws, item)) await ctx.books.decideSuggestion(r, r.datasetId === rec.datasetId ? 'used' : 'declined')
+        if (ctx.books) await ctx.books.decideSuggestions(picked.flatMap(({ item, rec }) => offerRecords(ws, item).map((s) => ({ s, status: s.datasetId === rec.datasetId ? 'used' as const : 'declined' as const }))))
         return ok({ ...out, items: ids, status: 'used' }, true)
       }
       // "None of these": every dataset offered for the item.
-      if (ctx.books) for (const { item } of picked) for (const r of offerRecords(ws, item)) await ctx.books.decideSuggestion(r, 'declined')
+      if (ctx.books) await ctx.books.decideSuggestions(picked.flatMap(({ item }) => offerRecords(ws, item).map((s) => ({ s, status: 'declined' as const }))))
       return ok({ items: ids, status: 'declined' })
     }
     // Gaps filled, one or many at once: each item with a dataset offered for it, or a published study's estimate (any of them,
@@ -431,7 +434,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       }
       const offered = picked.map((x) => ({ used: x.used, recs: offerRecords(ws, x.item) }))
       const out = putFactors(ws, picked.map((x) => x.put))
-      if (ctx.books) for (const { used, recs } of offered) for (const r of recs) await ctx.books.decideSuggestion(r, r.datasetId === used ? 'used' : 'declined')
+      if (ctx.books) await ctx.books.decideSuggestions(offered.flatMap(({ used, recs }) => recs.map((s) => ({ s, status: s.datasetId === used ? 'used' as const : 'declined' as const }))))
       return ok({ ...out, items: asked.map((x) => String(x.itemId)) }, true)
     }
     // R1: the catalogue, searched by the words of a dataset's name (steel, "cold rolled", corrugated).
@@ -459,7 +462,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const factor = factorOfDataset({ ...d, unit })
       const out = putFactor(ws, itemId, factor, `${item.name}: dataset chosen from the catalogue (${d.name})`)
       // A choice made where a suggestion was offered is that suggestion used, or the offer declined.
-      for (const rec of offerRecords(ws, item)) await ctx.books.decideSuggestion(rec, rec.datasetId === d.id ? 'used' : 'declined')
+      await ctx.books.decideSuggestions(offerRecords(ws, item).map((s) => ({ s, status: s.datasetId === d.id ? 'used' as const : 'declined' as const })))
       return ok(out, true)
     }
     if (b === 'items' && POST) return ok({ item: addLibraryItem(ws, { name: String(body.name ?? ''), category: body.category ? String(body.category) : undefined }) }, true)
@@ -546,7 +549,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const other = q.with ? productById(ws, q.with) : null
       return ok({ methods: VIEW_METHODS, view: await viewOf(ctx, p, m, asOf), ...(other ? { with: { id: other.id, name: other.name, view: await viewOf(ctx, other, m, asOf) } } : {}) })
     }
-    if (b && (c === 'edit' || c === 'save' || c === 'discard' || c === 'join' || c === 'list' || c === 'not-part') && POST) {
+    if (b && (c === 'edit' || c === 'save' || c === 'discard' || c === 'join' || c === 'list' || c === 'not-part' || c === 'whole') && POST) {
       const p = productById(ws, b)
       if (body.rev != null && Number(body.rev) !== (p.revision ?? 0)) return fail(409, `${p.name} changed since you opened it (another person or tab saved first): reload it and make the change again`)
       p.revision = (p.revision ?? 0) + 1
@@ -573,6 +576,13 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     if (b && c === 'join' && POST) { const { alsoSaved } = joinToProduct(ws, productById(ws, b), joinAsked(body)); return ok({ ...productDetail(ws, b, asOf), alsoSaved }, true) }
     if (b && c === 'list' && POST) { const { alsoSaved } = listToProduct(ws, productById(ws, b), listAsked(body)); return ok({ ...productDetail(ws, b, asOf), alsoSaved }, true) }
     if (b && c === 'not-part' && POST) { notPart(productById(ws, b), Array.isArray(body.inputIds) ? body.inputIds.map(String) : []); return ok(productDetail(ws, b, asOf), true) }
+    if (b && c === 'whole' && POST) {
+      const p = productById(ws, b), itemId = String(body.itemId ?? ''), use = body.whole !== false
+      const w = weightPicture(productAnswer(p, asOf).saved, latestModel(p)).wholes.find((x) => x.itemId === itemId)
+      if (!w || (use && !w.fill) || (!use && !w.factor)) return fail(400, use ? 'no one figure fits the whole of that part of the product' : 'that is counted by its parts already')
+      const { products } = countWhole(ws, { itemId, study: use ? w.fill!.id as StudyKey : null })
+      return ok({ ...productDetail(ws, b, asOf), alsoSaved: products.filter((x) => x !== b) }, true)
+    }
     if (b && c === 'discard' && POST) { discardDraft(productById(ws, b)); return ok(productDetail(ws, b, asOf), true) }
     if (b && c === 'modelling' && (GET || POST)) {
       if (!ctx.books?.modelling) return fail(400, 'this is worked out in the books (the HTTP route or a journey on the database)')

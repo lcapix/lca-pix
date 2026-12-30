@@ -369,11 +369,16 @@ function ReadingStep({ reading, kinds, log, busy, onConfirm }: { reading: any; k
   const [kind, setKind] = useState<string>(reading.kind ?? '')
   const [changing, setChanging] = useState(false)
   const [roles, setRoles] = useState<Record<string, string>>(reading.roles)
+  const [allUnused, setAllUnused] = useState(false)
+  const [find, setFind] = useState('')
   const as = kinds.find((k: any) => k.kind === kind)
   const nothing = kind === 'unknown'
   const all: string[] = as ? [...as.columns.map((c: any) => c.column), ...as.unused] : []
   // In the file's own order, so the list to change reads like the sheet.
   const inOrder = Object.keys(reading.cells).filter((h) => all.includes(h))
+  // A sheet of hundreds of columns shows the ones read, and any other by a word of its heading.
+  const wide = inOrder.length > 40, word = find.trim().toLowerCase()
+  const shown = !wide ? inOrder : inOrder.filter((h) => (word ? h.toLowerCase().includes(word) : !!roles[h] || !!as?.roles[h]))
   const changed = !!as && all.some((h) => (roles[h] ?? '') !== (as.roles[h] ?? ''))
   // As the app proposed it, a reading stands; one a person changed must say what its kind cannot be read without.
   const needs = as && !nothing && (changed || kind !== reading.kind) ? stillNeeds(kind, roles) : null
@@ -395,10 +400,23 @@ function ReadingStep({ reading, kinds, log, busy, onConfirm }: { reading: any; k
         </select>
       </label>
       {as && !nothing && !changing && as.columns.length > 0 && <Table head={['Column in your file', 'What we read it as', value]} rows={as.columns.map((c: any) => [c.column, c.as, c.row1])} />}
-      {as && !nothing && !changing && as.unused.length > 0 && <p style={{ fontSize: 13, margin: '6px 0' }}>Not used: {as.unused.join(', ')}.</p>}
+      {as && !nothing && !changing && as.unused.length > 0 && (as.unused.length <= 30
+        ? <p style={{ fontSize: 13, margin: '6px 0' }}>Not used: {as.unused.join(', ')}.</p>
+        : (
+          <div style={{ margin: '6px 0' }} data-testid="unused-columns">
+            <p style={{ fontSize: 13, margin: '0 0 6px' }}>{as.unused.length} other columns are not used{allUnused ? `: ${as.unused.join(', ')}.` : '.'}</p>
+            <Button size="small" onClick={() => setAllUnused(!allUnused)}>{allUnused ? 'Hide their names' : 'Show their names'}</Button>
+          </div>
+        ))}
+      {as && !nothing && changing && wide && (
+        <div style={{ margin: '0 0 8px' }}>
+          <Field label="Find a column by its heading" value={find} width={320} onChange={setFind} />
+          <p role="status" style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '4px 0 0' }}>{word ? `${shown.length} of ${inOrder.length} columns have "${find.trim()}" in the heading.` : `These ${shown.length} are read. The other ${inOrder.length - shown.length} are not used.`}</p>
+        </div>
+      )}
       {as && !nothing && changing && (
         <ul data-testid="columns-to-change" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-          {inOrder.map((h) => (
+          {shown.map((h) => (
             <li key={h} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 3fr)', gap: 10, alignItems: 'center', borderTop: '1px solid var(--ds-border-subtle)', padding: '8px 0' }}>
               <span style={{ fontSize: 13, overflowWrap: 'anywhere' }}>{h}
                 <span style={{ display: 'block', fontSize: 12, color: 'var(--ds-text-2)' }}>{reading.cells[h] ? `${reading.row ? `row ${reading.row}` : 'first row'}: ${String(reading.cells[h]).slice(0, 60)}` : 'empty on the first row'}</span>

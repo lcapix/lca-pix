@@ -9,7 +9,7 @@
  *
  * Nothing here sets a factor, and price is never read (D2). A person uses one, or says none of these.
  */
-import { CU_IN_A_CODE, isMatch, matchMaterial, suggestFor, suggestFromMaterial, type MaterialMatch, type NoDataset } from './materials'
+import { CU_IN_A_CODE, isMatch, matchMaterial, materialsIn, suggestFor, suggestFromMaterial, type MaterialMatch, type NoDataset } from './materials'
 import { STUDIES, type StudyKey } from './studies'
 import type { PickKey } from './uslci-picked'
 
@@ -47,11 +47,19 @@ const plain = (name: string) => name.toLowerCase().replace(/[-_/]+/g, ' ').repla
 /** What the part is for, or what comes with it, to the end of that phrase: a "wheel with steel bearings" is a wheel. */
 const BESIDE = /\s(?:for|with|incl(?:uding|\.)?|w\/)\s.*?(?=,|\(|\s-\s|$)/gi
 /** What the part is, without what it is for or with, and without its brackets: a "pulley for 6mm belt" is a pulley. */
-const itself = (name: string) => name.replace(BESIDE, ' ').split('(')[0]
+/** Which side of the thing a part is on says nothing of what it is: the "driver side" of a car has no nut driver. */
+const SIDE = /[ _-]+(?:driver|passenger|left|right)(?:'?s)?[ _-]+(?:hand[ _-]+)?side\b/gi
+/**
+ * "Housing_Battery Pack": where a name has spaces as well, an underscore stands between the part and what it is on, and the
+ * part is what comes first. With no spaces ("Stepper_Motor_Nema17") it stands for them.
+ */
+const PLACED = /^[^_]*[^_\s]\s*_+\s*[^_\s]/
+const partOf = (name: string) => (/\s/.test(name.trim()) && PLACED.test(name) ? name.replace(/\s*_+\s*/g, ' - ') : name)
+const itself = (name: string) => partOf(name.replace(SIDE, ' ')).replace(BESIDE, ' ').split('(')[0]
 /** A name's phrases ("Mill - Washer bag - M6x18" has three), each without the sizes and single letters it ends in. */
 const phrases = (name: string) => itself(name).split(/,|\s-\s/).map((x) => plain(x).replace(/(?:\s+(?:m?[0-9][^\s]*|[a-z]))+$/, ''))
 /** The phrases that say what the part is: the first, and the one a rule read, which a project's name may stand before. */
-const heads = (name: string, read: (phrase: string) => boolean) => { const all = phrases(name); return [all[0], ...all.filter(read).slice(0, 1)] }
+const heads = (name: string, read: (phrase: string) => boolean) => { const all = phrases(name), on = partOf(name) !== name; return [all[0], ...(on ? [] : all.filter(read).slice(0, 1))] }
 
 /** A part that holds or carries another is not that other part: a "motor mount", a "nozzle rack". */
 const HOLDERS = 'mount|holder|clamp|clip|cover|lid|case|box|rack|feeder|support|guide|adapter|arm|plate|bracket|bag|tray|token|mask|bin'
@@ -73,6 +81,7 @@ const NOT_MACHINED = /\b(?:hose|pipe|air|water|fluid|pneumatic|quick|garden|usb|
 const KINDS: { test: RegExp; not?: RegExp; offers: Array<[PickKey, string]> }[] = [
   { test: BRASS_OR_PLASTIC, offers: [] },
   { test: RETAINING, offers: [['steel_crc', 'no material is stated; retaining clips and rings are spring steel, and cold-rolled steel is the nearest USLCI has'], ['steel_hrc', 'no material is stated; the base steel product'], ['stainless_coil', 'no material is stated; right if it is stainless']] },
+  { test: /\blaminations?\b/, offers: [['steel_crc', 'no material is stated; motor laminations are electrical steel sheet, and cold-rolled steel is the nearest USLCI has']] },
   { test: /\bshims?\b/, offers: [['steel_crc', 'no material is stated; shims are mostly thin cold-rolled steel'], ['stainless_coil', 'no material is stated; right if it is stainless'], ['al_cold_rolled', 'no material is stated; right if it is aluminium']] },
   { test: /\b(?:allen|hex|torx) (?:key|wrench)(?:e?s)?\b|\b(?:spanner|wrench)(?:e?s)?\b/, offers: [['steel_hrc', 'no material is stated; hex keys, spanners and wrenches are hardened steel'], ['steel_crc', 'no material is stated; the same steel cold-rolled'], ['stainless_coil', 'no material is stated; right if it is stainless']] },
   { test: /\b(?:stand ?offs?|spacers?)\b/, not: COLOURED, offers: [['al_ingot_mix', 'no material is stated; right for an aluminium one. Brass and nylon ones are common too, and USLCI has neither'], ['steel_hdg', 'no material is stated; right for a zinc-plated steel one'], ['stainless_coil', 'no material is stated; right if it is stainless']] },
@@ -105,7 +114,7 @@ const PRINT: Array<[PickKey, string]> = [['pla', 'a 3D print with no plastic sta
 const many = (name: string, read: (phrase: string) => boolean) => heads(name, read).some((x) => MANY.test(x) && !RETAINING.test(x))
 const kindOffers = (name: string): Array<[PickKey, string]> | null => {
   // A fastener's size can follow its name ("Screw M3x16"), so its words are read anywhere; a drag chain is no chain link.
-  const said = plain(itself(name))
+  const said = plain(partOf(name) === name ? itself(name) : itself(name).split(' - ')[0])
   const kind = KINDS.find((x) => x.test.test(said) && !x.not?.test(said))
   if (!kind) return itself(name).split(/,|\s-\s/).some((x) => bareThread(plain(x))) && !COLOURED.test(said) ? SCREWS : null
   // The part is what its phrase ends by saying it is: a "washer bag" holds washers, a "screw terminal block" joins wires.
@@ -126,7 +135,9 @@ export interface StudyOffer { study: StudyKey; why: string; on: 'spec_sheet' | '
 const STUDY_OF_MATERIAL: Record<string, StudyKey> = {
   copper: 'copper', nylon: 'nylon', polycarbonate: 'polycarbonate', 'acetal (POM)': 'acetal', titanium: 'titanium',
   'plastic filled with carbon fibre': 'cf_plastic', 'plastic of a type not stated': 'plastic',
-  'brass or bronze': 'brass', 'acrylic (PMMA)': 'acrylic', 'plywood or OSB': 'plywood', silicone: 'silicone', polyurethane: 'polyurethane', PTFE: 'ptfe', rubber: 'rubber', 'expanded polypropylene foam': 'epp',
+  'brass or bronze': 'brass', 'acrylic (PMMA)': 'acrylic', 'plywood or OSB': 'plywood', silicone: 'silicone', polyurethane: 'polyurethane', PTFE: 'ptfe', rubber: 'rubber', 'expanded polypropylene foam': 'epp', glass: 'glass', 'mineral oil': 'oil',
+  // A board named by its base alone: what stands on it is most of its carbon, so it is read as a board with its parts on.
+  'circuit board (FR-4)': 'pcb',
 }
 /** The study for a whole assembly, by what its name says it is. Most specific first. */
 const ASSEMBLIES: Array<{ test: RegExp; not?: RegExp; study: StudyKey; why: string }> = [
@@ -151,13 +162,16 @@ function assemblyOf(name: string) {
   // The word must be what the phrase ends by saying: "radar altimeter" is one device, a "motor arm connector" is no motor.
   return ASSEMBLIES.find((a) => [...head.matchAll(new RegExp(a.test, 'g'))].some((m) => head.slice(m.index + m[0].length).replace(/\b[0-9][0-9. ]*mm shafts?\b/g, ' ').trim().split(/ +/).every((w) => STILL_IT.test(w))) && !a.not?.test(plain(name))) ?? null
 }
+/** The published figure for the whole of an assembly of that name, when its name says what it is; null when it does not. */
+export const wholeStudy = (name: string): { study: StudyKey; why: string } | null => { const a = assemblyOf(name); return a && { study: a.study, why: a.why } }
 /** A motor, a battery, a board, a cable: many materials in one, so no one density weighs it. */
 export const isAssembly = (name: string): boolean => assemblyOf(name) != null
 
 /** The study's estimate for an item, when its stated material or its name says what it is. Null: a person picks one, or none. */
 function studyFor(item: { name: string; material?: string | null }, none: Offered['none']): StudyOffer | null {
-  const byMaterial = none ? STUDY_OF_MATERIAL[none.material] : undefined
-  const why = none && `${none.material}: USLCI has none, so a published study's figure`
+  // A plastic named, but not one the studies have: the average plastic, whose range takes in most.
+  const byMaterial = none ? STUDY_OF_MATERIAL[none.material] ?? (/^[A-Z]{3,4} plastic$/.test(none.material) ? 'plastic' as const : undefined) : undefined
+  const why = none && `${none.read ?? none.material}: USLCI has none, so a published study's figure${none.material === 'circuit board (FR-4)' ? ' for a board with its parts on' : ''}`
   if (none?.on === 'spec_sheet') return byMaterial ? { study: byMaterial, why: why!, on: none.on, text: none.text } : null
   const a = assemblyOf(item.name)
   if (a) return { study: a.study, why: a.why, on: 'name', text: item.name }
@@ -198,7 +212,7 @@ function datasetsFor(item: { name: string; material?: string | null }): Omit<Off
     add({ pick: f.pick, why: f.why, standIn: f.standIn, basis: 'material', on: f.on, text: f.text })
     // A mix: its other named materials, each as a stand-in for the whole.
     if (f.standIn && f.on === 'spec_sheet') {
-      for (const part of stated.split(/,|\bwith\b|\band\b|\//i).slice(1)) {
+      for (const part of materialsIn(stated).slice(1)) {
         const m = matchMaterial(part)
         if (isMatch(m)) add({ pick: m.pick, why: `another part of the mix: ${m.why}, standing in for the whole`, standIn: true, basis: 'material', on: f.on, text: f.text })
       }
@@ -207,7 +221,7 @@ function datasetsFor(item: { name: string; material?: string | null }): Omit<Off
     for (const [pick, why] of forms) add({ pick, why, standIn: f.standIn, basis: 'material', on: f.on, text: f.text })
     return { offers: out, none: null }
   }
-  if (first) return { offers: [], none: { material: first.material, answer: first.answer, on: first.on, text: first.text } }
+  if (first) return { offers: [], none: { material: first.material, answer: first.answer, ...(first.read ? { read: first.read } : {}), on: first.on, text: first.text } }
   if (stated && PRINTED.test(stated)) for (const [pick, why] of PRINT) add({ pick, why, basis: 'kind', on: 'spec_sheet', text: item.material! })
   else if (!many(item.name, () => false)) {
     const k = PRINTED.test(item.name) ? PRINT : kindOffers(item.name)

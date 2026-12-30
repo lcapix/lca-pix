@@ -76,6 +76,8 @@ export const fileById = (ws: Workspace, id: string): WsFile => {
 
 /** Where a file stands: waiting on the person, stated, or nothing read from it. */
 export function fileState(f: WsFile): 'needs you' | 'stated' | 'nothing read' {
+  // A tab hidden in its workbook that no rule knew is kept, and waits on nobody; its one question stays open on its panel.
+  if (f.result.asked.length && f.result.asked.every((q) => q.canWait)) return 'nothing read'
   if (f.result.asked.length) return 'needs you'
   if (f.result.status === 'held') return 'needs you'
   const r = f.result.read
@@ -208,13 +210,25 @@ async function addWorkbook(ws: Workspace, store: WorkspaceStore, orgId: number, 
   }
   const book: WsFile = { id: typeof kept === 'string' ? kept : `f${ws.files.length + 1}`, name, sha256, bytes: buf.length, addedAt: new Date().toISOString(), result, answers: {}, usedBy: [] }
   ws.files.push(book)
-  const read: string[] = [], same: string[] = []
+  const read: string[] = [], same: string[] = [], made: Array<{ f: WsFile; t: (typeof tabs)[number] }> = []
   for (const t of tabs) {
     const bytes = Buffer.from(t.csv, 'utf8')
     if (ws.files.some((f) => f.sha256 === createHash('sha256').update(bytes).digest('hex'))) { same.push(t.sheet); continue }
-    await addFile(ws, store, orgId, bytes, `${name} › ${t.sheet}.csv`)
+    made.push({ f: await addFile(ws, store, orgId, bytes, `${name} › ${t.sheet}.csv`), t })
     read.push(t.sheet)
   }
+  // The author's own hidden lists (rates, look-ups) beside a tab that was known: nothing is read from them, and nobody is
+  // made to say what each is. A tab in plain sight, or one a rule knew, is asked about as ever.
+  const unknown = (x: { f: WsFile }) => x.f.result.kind.value === 'unknown'
+  const aside = made.some((x) => !unknown(x)) ? made.filter((x) => x.t.hidden && unknown(x) && x.f.result.asked.every((q) => q.code === 'confirm_columns')) : []
+  for (const x of aside) {
+    for (const q of x.f.result.asked) q.canWait = true
+    x.f.result.message = 'This tab is hidden in the workbook, and no rule knew what it is, so it is kept and nothing is read from it. If you want it counted, say what it is.'
+  }
+  if (aside.length) result.read.flags = [
+    ...result.read.flags!.filter((x) => !aside.some((y) => x.text.includes(`"${y.t.sheet}"`))),
+    { code: 'hidden_tab', text: `${aside.length} tab${aside.length === 1 ? ' is' : 's are'} hidden in the file and no rule knew ${aside.length === 1 ? 'it' : 'them'}, so nothing is read from ${aside.length === 1 ? 'it' : 'them'}: ${aside.map((x) => `"${x.t.sheet}"`).join(', ')}` },
+  ]
   result.message = `Read as ${tabs.length} records, one a tab${read.length ? `: ${read.join(', ')}` : ''}.${same.length ? ` Unchanged since a file kept before, so not read again: ${same.join(', ')}.` : ''}`
   acrossBook(ws, name)
   return book

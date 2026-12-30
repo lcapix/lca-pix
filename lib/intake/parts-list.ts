@@ -24,6 +24,9 @@ export const NAMING = ['part_number', 'name', 'description', 'manufacturer_part_
 export function wholeProduct(t: Table): number | null {
   const by = outlineColumn(t)
   if (by) {
+    const inOutline = placed(t)
+    // "M" alone on the first line, where others are "2.M" and "7.M": the module that all the others are in.
+    if (lettered(t) && t.rows.length > 2 && lettered(t)!.has((t.rows[0].cells[by] ?? '').trim())) return t.rows[0].row
     const [first, ...rest] = t.rows.map((r) => inOutline(r.cells[by])).filter(Boolean)
     return inOutline(t.rows[0].cells[by]) && rest.length > 1 && rest.every((n) => (/^0+$/.test(first) ? !/^0+(\.|$)/.test(n) : n.startsWith(`${first}.`))) ? t.rows[0].row : null
   }
@@ -91,7 +94,7 @@ export const isBomStructure = (t: Table): boolean => { const hs = new Set(t.head
 export const AN_ASSEMBLY = /(?<![\p{L}\p{N}])(sub-?)?(assembl(y|ies)|ass(y|ies|'y)|asm|pcba|harness(es)?|complete|packag(ed|ing)|(w\/|with) ?inserts?|kits?|sets?|modules?|baugruppen?|conjuntos?|ensembles?|montagem?)(?![\p{L}\p{N}])/iu
 /** Which lines are made of other lines of the list, by row, and the one each line goes straight into. `loose`: lines with
  *  nothing one level up above them. `two`: lines that give two levels. */
-export interface Nesting { by: string; heads: Set<number>; headOf: (row: number) => number | null; loose?: number[]; two?: number[]; names?: Map<number, string> }
+export interface Nesting { by: string; heads: Set<number>; headOf: (row: number) => number | null; loose?: number[]; two?: number[]; names?: Map<number, string>; /** Lines with a word for a step of the work where the others have their number. */ steps?: Set<number>; /** Lines whose number carries the letter this list puts on what is put together ("23.M", "23.A"). */ marked?: Set<number> }
 /**
  * A sheet that lists many made parts one under another (LulzBot's "Sub-Assemblies": 18 harnesses and kits), a blank row
  * between them. The first line of each gives the made part's number and how many, and its name out of the names' column; the
@@ -166,9 +169,11 @@ export function told(v: unknown): string {
   const s = String(v ?? '').trim()
   // What a spreadsheet prints where a look-up found nothing ("#N/A") is no name, number or unit.
   if (/^#(n\/a|ref!|value!|name\?|div\/0!|null!|num!)$/i.test(s)) return ''
+  // A code nobody finished ("A248_OP_------") is the pattern for one.
+  if (/[-_]{4,}$/.test(s)) return ''
   // Who may buy it, or who sends it ("OEMs, CMs ONLY (NO BROKERS)", "Part to be free issued by customer"), says nothing of what it is.
   if (/^\W*(oems?|cms?)\b.*\bonly\b|^(the )?(parts?|components?|items?)\b.{0,20}\bfree[- ]issued?\b|^free[- ]issued?$/i.test(s)) return ''
-  return /[\p{L}\p{N}]/u.test(s) && !/^(n[./]?\s?a|none|nil|null|nan|undefined|tbd|tba|tbc|unknown|unspecified|generic|various|any|not applicable|nicht zutreffend|no aplica)\.?$/i.test(s) ? s : ''
+  return /[\p{L}\p{N}]/u.test(s) && !/^(n[./]?\s?a|none|nil|null|nan|undefined|tbd|tba|tbc|unknown|unspecified|generic|various|any|not applicable|nicht zutreffend|no aplica|select|not[ _]required|\$? ?x{2,}\.x{2,})\.?$/i.test(s) ? s : ''
 }
 /**
  * A part number as one that says which part it is. A cell of words under such a heading ("1% tolerance, temperature -20 to
@@ -364,6 +369,8 @@ const PRICE = /price|cost|\beach\b|\bpp\b|\brate\b/
 const FOR_ONE = /price|unit|each|\bea\b|\bper\b|\bpp\b|\/|\brate\b/
 /** A cost paid once for a batch or a tool, or for something beside the part: never the price of one. */
 export const PAID_ONCE = /\bfixed\b|\bset-?up\b|\btool(ing|s)?\b|\bnre\b|\bone[- ]?time\b|\bmou?lds?\b|\bdie costs?\b|\bship(ping|ment)?\b|\bfreight\b|\bpostage\b|\blabou?r\b/
+/** A costed list, with a column for each part of a cost (labour, overhead, scrap): none is the price of one unless it says so. */
+export const manyCosts = (t: Table): boolean => t.headers.filter((h) => /\bcosts?\b/.test(low(h))).length >= 4
 /** A total of something other than money: "Mass Total (kg)", "Total hours". */
 /** "Mass each (g)", "grams_each": an amount of one part that is no money; "Price per kg" and "Cost each" are money. */
 export const isNoMoney = (h: string): boolean => NO_MONEY.test(h) && !/price|cost/.test(h)
@@ -454,7 +461,7 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   if (!has('extended_price')) take(free().find((p) => numbers(p) && LINE_TOTAL.test(low(p.header)) && /price|cost|total|amount/.test(low(p.header)) && !QUANTITY.test(low(p.header)) && !NO_MONEY.test(low(p.header)) && !otherMoney(p.header)), 'extended_price', 'header says total and its values are amounts')
   if (!has('unit_price')) {
     const fits = free().filter((p) => numbers(p) && PRICE.test(low(p.header)) && !isNoMoney(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && !PAID_ONCE.test(low(p.header)) && !otherMoney(p.header))
-    take(fits.find((p) => FOR_ONE.test(low(p.header))) ?? fits[0], 'unit_price', 'header names a price or cost and its values are numbers')
+    take(fits.find((p) => FOR_ONE.test(low(p.header))) ?? (has('extended_price') && manyCosts(t) ? undefined : fits[0]), 'unit_price', 'header names a price or cost and its values are numbers')
   }
   // A board's marks under a plain word (Parts: "C1, C2"), told by their shape, so they are never taken for part numbers.
   // A board program's list (Qty, Value, Device, Package, Parts) keeps its marks under "Parts", whatever they are ("5VREG").
@@ -480,6 +487,8 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
     const coded = (p: ColumnProfile) => !onlyAKind(t, p.header) && p.distinct / p.filled >= 0.5 && t.rows.filter((r) => /^\S*\d\S*$/.test(r.cells[p.header]) && (r.cells[p.header].length >= 4 || (beside && /^\p{L}{1,2}[-_.]?\d+$/u.test(r.cells[p.header])))).length / p.filled >= 0.7
     take(free().find((p) => /^(mpn|p\/?n|parts?|part ?(no|num|number|code|id|#)\.?|sku|components?|items?|item (code|id)|(component|part|item) (no|num|number|code|id|ref|reference|#)\.?|materials?|material (no|number|code)|model( no| number)?|article( no| number)?|cat(alog(ue)?)? ?(no|num|number|#)\.?|stock (no|number|code)|order code|product code|code)$/.test(low(p.header)) && coded(p) && !numbersItsLines(t, p.header)), 'part_number', 'its values look like part numbers')
   }
+  // A database's own number for each line, in a heading that says more ("Database PN ID, please read").
+  if (!NAMING.slice(0, 1).concat('manufacturer_part_number', 'supplier_part_number').some(has) && outlineColumn(t)) take(free().find((p) => /\bp\/?n\b/.test(low(p.header)) && p.filled >= 0.9 * t.rows.length && p.distinct >= 0.8 * p.filled && t.rows.filter((r) => /^\S*\d\S*$/.test(r.cells[p.header])).length >= 0.9 * p.filled), 'part_number', "the list's own number for each line")
   // The column of names is often the one with no heading: words on nearly every row that gives an amount, left of the
   // amounts, where no other heading names the part. A longer text taken for a description by its length alone gives way.
   const countCol = Object.keys(out).find((h) => out[h].value === 'quantity')
@@ -516,7 +525,10 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   // A column hardly filled, whose words are not materials ("Moons", "IGUS"), is somebody's notes under that heading.
   const said = Object.keys(out).find((h) => out[h].value === 'description' && MADE_OF.test(low(h)))
   if (said && has('name')) out[said] = { value: 'material', reason: 'header says what each part is made of', sure: false }
-  if (!has('material')) take(free().find((p) => MADE_OF.test(low(p.header)) && p.numeric / p.filled < 0.5 && (p.filled >= 0.3 * t.rows.length || madeOfWords(t, p.header) >= 0.5)), 'material', 'header says what each part is made of')
+  // A list with a set of columns for each of a part's materials is read by those (materialSets): one more column headed "Material" is not it.
+  const ofSets = materialSets(t).length > 0
+  if (ofSets) for (const h of Object.keys(out)) if (out[h].value === 'material') delete out[h]
+  if (!ofSets && !has('material')) take(free().find((p) => MADE_OF.test(low(p.header)) && t.rows.some((r) => told(r.cells[p.header])) && p.numeric / p.filled < 0.5 && (p.filled >= 0.3 * t.rows.length || madeOfWords(t, p.header) >= 0.5)), 'material', 'header says what each part is made of')
   if (!Object.keys(WEIGHT_ROLES).some(has)) for (const p of free().filter((x) => WEIGHS.test(low(x.header)) && !NOT_OF_ONE.test(low(x.header)))) {
     const cells = t.rows.map((r) => (r.cells[p.header] ?? '').trim()).filter((v) => v && !v.startsWith('#')), role = weightRole(p.header) ?? cells.map(weightRole).find(Boolean)
     if (!role || cells.filter((v) => weighsKg(v, role) || toNumber(v) === 0).length < 0.9 * cells.length || !cells.some((v) => weighsKg(v, role))) continue
@@ -601,6 +613,31 @@ const climbs = (v: string[]): boolean => {
   return after.length >= 0.85 * (at.length - 1)
 }
 const columns = new WeakMap<Table, string | null>()
+/** The letters a list puts after the number of a line that others are in ("23.M" for a module, "23.A" for an assembly). */
+const letters = new WeakMap<Table, Set<string>>(), WITH_LETTER = /^(\d+(?:\.\d+)*)\.([A-Z]{1,2})$/
+const lettered = (t: Table): Set<string> | null => (outlineColumn(t) ? letters.get(t) ?? null : null)
+/** The number each cell of the outline's column stands at, without the letter where the list puts one after it. */
+const placed = (t: Table) => (cell: string | undefined): string => inOutline(lettered(t) ? (cell ?? '').trim().replace(WITH_LETTER, '$1') : cell)
+/** What stands in a number's place on a line that is a step of the work, and no part ("OP", as "Mfg. PN / OP Sequence #" says). */
+const A_STEP = /^(op|ops|oper|operation|step|process)\.?$/i
+/**
+ * An outline under a heading this reader does not know, told by its numbers alone: they go on down the list, no number stands
+ * twice, and nearly every "2.1.3" has its "2.1" on a line of its own. Prices, sizes and versions do none of that. A letter
+ * after a number ("23.M") is no part of it, and a word may stand in a number's place (a step of the work).
+ */
+function outlineByShape(t: Table): string | null {
+  let best: { h: string; deep: number; marks: Set<string> } | null = null
+  for (const h of t.headers) {
+    const v = t.rows.map((r) => (r.cells[h] ?? '').trim()).filter(Boolean)
+    if (v.length < 20 || v.length < 0.9 * t.rows.length || v.slice(0, 40).filter((x) => /^\d/.test(x)).length < 15) continue
+    const marks = new Set<string>(), ns = v.flatMap((x) => { const m = WITH_LETTER.exec(x); if (m) marks.add(m[2]); const n = m ? m[1] : OUTLINE.test(x) ? x.replace(/\.$/, '') : ''; return n ? [n] : [] })
+    const all = new Set(ns), deep = ns.filter((n) => n.includes('.')), words = v.length - ns.length
+    if (words > 0.25 * v.length || deep.length < 10 || deep.length < 0.2 * ns.length || all.size < 0.98 * ns.length || deep.filter((n) => all.has(n.replace(/\.[^.]*$/, ''))).length < 0.9 * deep.length || !climbs(ns)) continue
+    if (!best || deep.length > best.deep) best = { h, deep: deep.length, marks }
+  }
+  if (best?.marks.size) letters.set(t, best.marks)
+  return best?.h ?? null
+}
 /** The column that numbers a list's lines as an outline (1, 1.1, 1.2, 2, 2.1), if it has one. A few lines may break its pattern. */
 export function outlineColumn(t: Table): string | null {
   const had = columns.get(t)
@@ -610,8 +647,9 @@ export function outlineColumn(t: Table): string | null {
   const by = heads.find(({ v }) => v.filter((n) => /^\d+\.\d/.test(n)).length >= 0.5 * v.length) ??
     // Or a plain count (1, 2, 3) with one line among them that others are numbered under (15, then 15.1, 15.2).
     heads.find(({ v }) => v.map((n) => n.replace(/\.$/, '')).some((n, i, all) => all[i + 1] === `${n}.1` && all[i + 2] === `${n}.2`))
-  columns.set(t, by?.x ?? null)
-  return by?.x ?? null
+  const found = by?.x ?? outlineByShape(t)
+  columns.set(t, found)
+  return found
 }
 /**
  * A list whose lines are numbered as an outline. A line that others are numbered under is made of them: it heads them, and is
@@ -621,7 +659,7 @@ export function outlineColumn(t: Table): string | null {
 export function outline(t: Table): Nesting | null {
   const by = outlineColumn(t), top = wholeProduct(t)
   if (!by) return null
-  const seen = new Map<string, number>(), all = t.rows.map((r) => ({ row: r.row, n: inOutline(r.cells[by]), said: (r.cells[by] ?? '').trim() }))
+  const at = placed(t), seen = new Map<string, number>(), all = t.rows.map((r) => ({ row: r.row, n: at(r.cells[by]), said: (r.cells[by] ?? '').trim() }))
   const later = new Map(all.filter((x) => x.n).reverse().map((x) => [x.n, x.row])), above = new Map<number, number>()
   const over = (n: string) => { for (let up = n.replace(/\.?[^.]*$/, ''); up; up = up.replace(/\.?[^.]*$/, '')) { const at = seen.get(up) ?? later.get(up); if (at !== undefined) return at } return null }
   for (const x of all) {
@@ -631,7 +669,8 @@ export function outline(t: Table): Nesting | null {
     seen.set(x.n, x.row)
   }
   const heads = new Set(above.values())
-  return heads.size ? { by, heads, headOf: (row) => above.get(row) ?? null, loose: all.filter((x) => x.said && !x.n).map((x) => x.row) } : null
+  const steps = new Set(all.filter((x) => !x.n && A_STEP.test(x.said)).map((x) => x.row))
+  return heads.size ? { by, heads, headOf: (row) => above.get(row) ?? null, loose: all.filter((x) => x.said && !x.n && x.row !== top && !steps.has(x.row)).map((x) => x.row), ...(steps.size ? { steps } : {}), ...(lettered(t) ? { marked: new Set(all.filter((x) => WITH_LETTER.test(x.said)).map((x) => x.row)) } : {}) } : null
 }
 /** A shape drawn on a board: a hole, a mark for a machine, two pads to join with solder. Listed with parts, and nothing to buy. */
 const ON_THE_BOARD = /mounting[ _]?hole|\bfiducial|solder[ _]?(jumper|bridge)|\btooling[ _]hole|\bnet[ _]?tie|\btest[ _]?(point_)?pad/i
@@ -711,7 +750,9 @@ export function ordinaryPartsList(t: Table, profiles: ColumnProfile[], roles: Ro
   const count = col('quantity') ?? col('reference_designators'), what = NAMING.map(col).find((h) => h && h !== count)
   const headers = t.headers.map(low)
   if (!count || !what || !t.rows.length || t.beside) return null
-  if (headers.some((h) => OTHER.test(h))) return null
+  // A list that numbers its parts inside one another and says what one of each weighs is one, whatever it keeps beside them
+  // (hours, factors, whose class a part is): a car's has 267 columns.
+  if (!(col('quantity') && outlineColumn(t) && Object.keys(WEIGHT_ROLES).some(col)) && headers.some((h) => OTHER.test(h))) return null
   const names = t.rows.map((r) => told(r.cells[what])).filter(Boolean)
   // What it calls itself, above its headings or over one of its groups; or a price or a cost for each line it counts.
   const itself = [...(t.preamble ?? []), ...(t.titles ?? []).map((x) => x.text), ...(t.lists ?? []).map((x) => x.title)].some((x) => ITS_NAME.test(low(x)))
@@ -747,6 +788,8 @@ export function partsListChecks(t: Table, roles: Record<string, string>): string
   const w = Object.keys(WEIGHT_ROLES).map(col).find(Boolean), bare = w ? undefined : weightWithNoUnit(t, roles)
   if (w && !FOR_ONE.test(low(w))) said.push(`"${w}" does not say whether it is of one part or of the whole line. It is read as what one part weighs.`)
   if (bare) said.push(`"${bare}" gives no unit, so no weight is read from it. If it is what one part weighs, say in which unit: pick "what one part weighs", in kg, g, lb or oz.`)
+  const made = materialSets(t)
+  if (made.length) said.push(`A part can be of up to ${made.length} materials, read from ${list(made.map((s) => `"${s.what}"`))}${made.some((s) => s.kg) ? ', each by the weight the list gives it' : ''}.`)
   const top = wholeProduct(t), levels = levelsSaid(t)
   if (top) said.push(`Row ${top} is the whole product, so it is not counted as a part of itself.`)
   if (levels) said.push(levels)
@@ -757,4 +800,55 @@ export function partsListChecks(t: Table, roles: Record<string, string>): string
   const shop = q ? undefined : t.headers.find((h) => !roles[h] && QTY.test(low(h)) && t.rows.some((r) => amountIn(r.cells[h]))), d = col('reference_designators')
   if (shop && d) said.push(`"${shop}" is filled on ${t.rows.filter((r) => amountIn(r.cells[shop])).length} of ${t.rows.length} lines, so it is not read as how many go into one: one part is counted for each mark in "${d}".`)
   return said
+}
+
+/** A step of the work by its own words ("Disconnect the harness"). */
+const BEGINS_WORK = /^(dis-?connect(ing)?|remov(e|ing)|loosen(ing)?|unscrew(ing)?|unbolt(ing)?|unclip(ping)?|unplug(ging)?|detach(ing)?|tighten(ing)?|install(ing)?)\b/i
+export const beginsWork = (name: string): boolean => BEGINS_WORK.test(name.trim())
+/**
+ * Of the lines with a word for a step in their number's place (Nesting.steps), those the list files as work too. A column that
+ * says "OEM - OP" on nearly all of them, and a sort of part on the rest, tells the two apart; with no such column, all are work.
+ */
+export function workOnly(t: Table, steps: Set<number>): Set<number> {
+  const rows = t.rows.filter((r) => steps.has(r.row)), rest = t.rows.filter((r) => !steps.has(r.row)), says = (c: string | undefined) => /(^|[\s_-])(ops?|oper|operation|step|process)\.?$/i.test((c ?? '').trim())
+  const by = t.headers.find((h) => h !== outlineColumn(t) && rows.filter((r) => says(r.cells[h])).length >= 0.8 * rows.length && rest.filter((r) => says(r.cells[h])).length <= 0.02 * rest.length)
+  return by ? new Set(rows.filter((r) => says(r.cells[by])).map((r) => r.row)) : steps
+}
+
+/** The columns of a list that gives several materials to a part, one set for each ("Material 1", "Material 1 Spec", "Material 1 Mass"). */
+export interface MaterialSet { what: string; spec?: string; kg?: string; share?: string }
+const sets = new WeakMap<Table, MaterialSet[]>()
+export function materialSets(t: Table): MaterialSet[] {
+  const had = sets.get(t)
+  if (had) return had
+  const by = new Map<number, Partial<MaterialSet>>()
+  for (const h of t.headers) {
+    const m = /^mat(?:erial|\.)? ?#?(\d{1,2})\b[ :.-]*(.*)$/.exec(low(h))
+    if (!m) continue
+    const s = by.get(Number(m[1])) ?? {}, is: keyof MaterialSet | null = /\bvol/.test(m[2]) ? null : /mass|weight|\bkg\b/.test(m[2]) && !/%/.test(m[2]) ? 'kg' : /%|share|percent|fraction/.test(m[2]) ? 'share' : /spec|grade|alloy/.test(m[2]) ? 'spec' : /^$|categ|name|type|class/.test(m[2]) ? 'what' : null
+    if (is && !s[is]) s[is] = h
+    by.set(Number(m[1]), s)
+  }
+  const out = [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, s]) => s).filter((s): s is MaterialSet => !!s.what)
+  sets.set(t, out.length > 1 ? out : [])
+  return sets.get(t)!
+}
+/** One material of a part, as its list names it, and its share of the part's weight (0 to 1) where the list says. */
+export interface OfMaterial { material: string; share: string | null }
+/** A material with its grade in brackets, "PA (PA6-GF35)", which the words that split a mix of materials leave whole; a grade the name ends in already is not said twice. */
+const graded = (what: string, grade: string): string => (!what || !grade ? what || grade : what.toLowerCase().split(' ').pop() === grade.toLowerCase() ? what : `${what} (${grade.replace(/[()]/g, ' ').trim()})`)
+/**
+ * What a line is made of, from the sets of columns for it: each material with its share of the weight. A share by volume is no
+ * share of weight and is not used. `kg` is what the list says they weigh together. A material with nothing beside it, where
+ * the others have a weight, has no share, and then none has.
+ */
+export function madeOfSeveral(t: Table, cells: Record<string, string>): { of: OfMaterial[]; kg: number | null } {
+  const words = (v: string) => told(v).replace(/_+/g, ' ').replace(/\s+/g, ' ').trim()
+  const said = materialSets(t).map((s) => ({ name: graded(words(cells[s.what] ?? ''), s.spec ? words(cells[s.spec] ?? '') : ''), kg: s.kg ? toNumber(cells[s.kg] ?? '') : null, share: s.share ? toNumber((cells[s.share] ?? '').replace('%', '')) : null })).filter((x) => x.name || (x.kg ?? 0) > 0)
+  const by = (k: 'kg' | 'share') => said.length > 0 && said.every((x) => (x[k] ?? 0) > 0), k = by('kg') ? 'kg' as const : by('share') ? 'share' as const : null
+  const sum = k ? said.reduce((a, x) => a.plus(x[k]!), new Decimal(0)) : null
+  // One material named twice ("Steel" and "Steel") is one.
+  const one = new Map<string, Decimal | null>()
+  for (const x of said) { const n = x.name || 'a material the list does not name'; one.set(n, k ? (one.get(n) ?? new Decimal(0)).plus(new Decimal(x[k]!).div(sum!)) : null) }
+  return { of: [...one].map(([material, share]) => ({ material, share: one.size === 1 ? '1' : share?.toDecimalPlaces(9).toFixed() ?? null })), kg: by('kg') ? sum!.toNumber() : null }
 }

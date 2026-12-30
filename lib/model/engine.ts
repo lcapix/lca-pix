@@ -9,6 +9,7 @@ import Decimal from 'decimal.js'
 import { convertQuantity, unitFamily } from '@/lib/units'
 import { fractions, massKept, sharesShown, splitProblem } from './coproducts'
 import { IMPACT_CODES, type ImpactCode } from './impacts'
+import { countedWhole, countsWhole, partsWeigh } from './whole'
 import type {
   Change,
   DatedValue,
@@ -211,6 +212,9 @@ export function applyChanges(model: Model, changes: Change[]): Model {
       // A changed factor replaces the base factor of the same rule.
       const it = m.items[c.itemId]
       it.factors = [c.factor, ...it.factors.filter((f) => f.rule !== c.factor.rule)]
+    } else if (c.kind === 'item.factor.end') {
+      const it = m.items[c.itemId]
+      if (it) it.factors = it.factors.filter((f) => f.rule !== c.rule)
     } else if (c.kind === 'operation.add') {
       const op = structuredClone(c.operation)
       // R2: a step names its place by name; its row is the map's place of that name, when there is one.
@@ -518,7 +522,10 @@ function evaluateRecipe(model: Model, recipe: Recipe, asOf: string, path: string
     if (isMade(model, item)) {
       // A made component: its own recipe version in force on the date, per one of it, times how many are consumed.
       const subRecipe = recipeFor(model, item.id, asOf)
-      const sub = evaluateRecipe(model, subRecipe, asOf, [...path, recipe.id])
+      let sub = evaluateRecipe(model, subRecipe, asOf, [...path, recipe.id])
+      // One figure for the whole of it, where a person chose that: its parts keep their cost, and it takes their carbon's place.
+      const whole = inForce(item.factors, asOf).find(countsWhole), each = whole?.perUnit === 'kg' && sub.operations.length ? ownMass(item, sub.unit)?.kg ?? partsWeigh(sub) : null
+      if (each) sub = countedWhole(sub, item, whole!, each)
       res.made = sub
       c.questions.push(...sub.questions)
       // In the made part's own declared unit (MOD-3): a premix made per kg and used by the litre goes through its density.

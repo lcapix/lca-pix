@@ -434,12 +434,21 @@ function applyGiven(read: Read, given: Array<{ question: Question; answer: strin
   }
 }
 
+/**
+ * A layout's key as it is kept, in 2,000 letters (intake_layout_answers.layout). A sheet of hundreds of columns runs past that,
+ * and a key cut short was never found again, so the person's answer was asked for again on every save: its end is told by a hash.
+ */
+const keptKey = (headers: string[]): string => {
+  const key = layoutKey(headers)
+  return key.length <= 1900 ? key : `${key.slice(0, 1800)}|and more ${createHash('sha256').update(key).digest('hex')}`
+}
+
 /** The one question for a table whose layout the rules are not sure of: its kind and each column's role, proposed. */
 function confirmColumns(t: Table, kind: Proposal<Kind>, roles: Record<string, Proposal<string>>, file: string): Question {
   const proposal = { kind: kind.value === 'unknown' ? null : kind.value, roles: Object.fromEntries(Object.entries(roles).map(([h, p]) => [h, p.value])) }
   return {
     code: 'confirm_columns',
-    text: `This table's layout is new (columns: ${t.headers.join(', ')}). Confirm what the file is and what each column holds; the answer is kept for this layout.`,
+    text: `This table's layout is new (${t.headers.length > 30 ? `${t.headers.length} columns` : `columns: ${t.headers.join(', ')}`}). Confirm what the file is and what each column holds; the answer is kept for this layout.`,
     covers: [file],
     proposed: JSON.stringify(proposal),
     reason: kind.value === 'unknown' ? kind.reason : `${kind.reason}, but not surely`,
@@ -642,7 +651,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
     const profiles = profile(t)
     // A layout the rules are not sure of is never guessed: the person confirms its kind and columns once, and the
     // answer, remembered for the company and the layout, reads every later file of that layout (C2.6).
-    const tableLayout = `table:${layoutKey(t.headers)}`
+    const tableLayout = `table:${keptKey(t.headers)}`
     const confirmedJson = ctx.memory.get(ctx.company, tableLayout, 'confirm_columns')
     // What the person said of this file's rows that do not look like the others.
     const rowsSaid = rowsDecided(ctx.memory.get(ctx.company, tableLayout, ofFile(ODD_ROWS, sha256)))
@@ -661,7 +670,7 @@ export async function intake(buf: Buffer, file: string, ctx: IntakeContext): Pro
       roles = proposeRoles(t, profiles, kind.value === 'unknown' ? 'bom' : kind.value)
       if (kind.sure && (isOdooFormat(t) || isOdooJournal(t))) {
         // Odoo's own export: its field names are fixed by Odoo, so it is a trusted format, stated as read.
-        layout = `${kind.value}:${layoutKey(t.headers)}`
+        layout = `${kind.value}:${keptKey(t.headers)}`
         read = readTable(t, kind.value, roles, file)
       } else if (kind.sure) {
         // Confirm first (C2.11): the rules are sure, but the company has not confirmed this layout. The table is read,

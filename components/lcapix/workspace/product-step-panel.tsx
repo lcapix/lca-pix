@@ -14,8 +14,9 @@ import { CoProducts, FormulaLine, type Modelling } from '@/components/lcapix/wor
 import { stepName } from '@/lib/ui/format'
 import { TIER_COLOURS, TIER_LABEL } from '@/lib/workspace/tier-layout'
 import { placeOf, RULE_WORDS, type StepEntry } from '@/lib/workspace/step-tree'
+import { NOT_HELD, type Held } from '@/lib/workspace/held'
 import { known } from '@/lib/workspace/known'
-import type { InputResult } from '@/lib/model/types'
+import type { InputResult, OperationResult } from '@/lib/model/types'
 
 type Edit = (action: string, args: Record<string, unknown>) => void
 /** The product page's own post, for a part's parts added from a list (a version of its own, never the draft). */
@@ -28,6 +29,7 @@ const noEnter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') e.preventDe
 
 /** "Carbon: 0.3 kg x 4.6466 kg/kg = 1.394 kg CO2e", the engine's own working; or why none is counted. */
 export function carbonLine(i: InputResult): string {
+  if (i.inWhole) return `Carbon: in the figure for the whole ${i.inWhole}`
   if (i.math?.kg) return `Carbon: ${i.math.kg} CO2e`
   if (i.kind === 'rate') return 'Carbon: none, a rate carries no carbon'
   if (i.kg != null && Number(i.kg) === 0 && !i.notCounted.some((w) => /factor|carbon/.test(w))) return 'Carbon: none for this kind of input'
@@ -36,6 +38,7 @@ export function carbonLine(i: InputResult): string {
 
 /** "Cost: 0.3 kg x $2.1/kg = $0.63", the engine's own working; or why none is counted. */
 export function costLine(i: InputResult): string {
+  if (i.whole) return "Cost: its parts' own, below"
   if (i.math?.cost) return `Cost: ${i.math.cost}`
   return 'Cost: not counted'
 }
@@ -122,7 +125,7 @@ function MadeRow({ m, line, busy, draft, lists, children }: { m: InputResult; li
   )
 }
 
-export function ProductStepPanel({ entry, op, ops, places, library, per, busy, edit, onClose, modelling, draft, lists }: {
+export function ProductStepPanel({ entry, op, ops, places, library, per, busy, edit, onClose, modelling, draft, lists, held }: {
   /** Where a part's own list is added from; absent on a view that only shows. */
   lists?: Lists
   /** R9: formulas and what else the step makes; absent where the product's modelling is not loaded. */
@@ -139,8 +142,10 @@ export function ProductStepPanel({ entry, op, ops, places, library, per, busy, e
   busy: boolean
   edit: Edit
   onClose: () => void
+  /** Whether the step's figure is the product's own total, held back by its checks. */
+  held?: (o: OperationResult) => Held
 }) {
-  const r = entry?.op ?? null
+  const r = entry?.op ?? null, back = (r && held?.(r)) || NOT_HELD
   const lines = new Map<string, any>((op.inputs ?? []).map((i: any) => [i.id, i]))
   const parts = [...new Map(ops.flatMap((o: any) => o.inputs).filter((i: any) => i.kind === 'component' && !i.leg).map((i: any) => [i.itemId, i])).values()] as any[]
   const withCarries = (l: any) => (l?.leg ? { ...l, leg: { ...l.leg, carriesLabel: parts.find((p) => p.itemId === l.leg.carries)?.label } } : l)
@@ -166,7 +171,7 @@ export function ProductStepPanel({ entry, op, ops, places, library, per, busy, e
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ fontSize: 12, color: 'var(--ds-text-3)' }}>{TIER_LABEL.operation}{entry?.part ? ` in ${entry.part}` : ''}{where ? <> · at <a className="ds-link" data-testid="step-place-link" href={`/w/site/plant?place=${encodeURIComponent(r!.place!.id)}`}>{where}</a></> : ''}</span>
           <strong style={{ display: 'block', fontSize: 15 }}>{stepName(op)}</strong>
-          {r && <span style={{ display: 'block', fontSize: 13 }} data-testid="step-figures">{known('cost', r) ? usd(r.cost) : 'cost not known'} and {known('kg', r) ? kgs(r.kg) : 'carbon not known'} per {per}</span>}
+          {r && <span style={{ display: 'block', fontSize: 13 }} data-testid="step-figures">{!known('cost', r) ? 'cost not known' : back.cost ? 'cost not ready' : usd(r.cost)} and {!known('kg', r) ? 'carbon not known' : back.kg ? 'carbon not ready' : kgs(r.kg)} per {per}</span>}
         </span>
         <Button size="small" onClick={onClose}>Close</Button>
       </div>

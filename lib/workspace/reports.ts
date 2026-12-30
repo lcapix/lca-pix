@@ -343,7 +343,7 @@ export function madeParts(res: ProductResult): Array<{ part: string; per: string
     part: named(i.label, path),
     per: `per ${i.made!.unit}`,
     inputs: [...i.made!.operations.flatMap((o) => o.inputs), ...i.made!.unallocated].filter((x) => x.quantity != null || x.kind === 'time' || x.kind === 'component')
-      .map((x) => x.quantity == null && x.kind === 'component' ? `${x.label} (amount not on record)` : `${x.quantity ?? '?'} ${x.unit} ${x.label}${x.cost != null || x.kg != null ? ` (${[x.cost != null ? `$${D(x.cost).toFixed(4)}` : null, x.kg != null ? `${D(x.kg).toFixed(4)} kg CO2e` : null].filter(Boolean).join(', ')})` : ''}`).join(', '),
+      .map((x) => x.quantity == null && x.kind === 'component' ? `${x.label} (amount not on record)` : `${x.quantity ?? '?'} ${x.unit} ${x.label}${x.cost != null || x.kg != null ? ` (${[x.cost != null ? `$${D(x.cost).toFixed(4)}` : null, x.inWhole ? 'its carbon in the figure for the whole' : x.kg != null ? `${D(x.kg).toFixed(4)} kg CO2e` : null].filter(Boolean).join(', ')})` : ''}`).join(', '),
     cost: i.made!.cost == null ? null : D(i.made!.cost).toFixed(4),
     kg: i.made!.kg == null ? null : D(i.made!.kg).toFixed(4),
   }))

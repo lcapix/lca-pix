@@ -9,6 +9,7 @@ import { Fragment, useState } from 'react'
 import { Button } from '@/components/lcapix/ds'
 import { stepName } from '@/lib/ui/format'
 import { TIER_COLOURS, TIER_LABEL } from '@/lib/workspace/tier-layout'
+import { isHeldTotal, NOT_HELD, type Held } from '@/lib/workspace/held'
 import { known } from '@/lib/workspace/known'
 import { placeOf, stepEntries } from '@/lib/workspace/step-tree'
 import { carbonLine, costLine } from '@/components/lcapix/workspace/product-step-panel'
@@ -57,7 +58,9 @@ function Row({ i, line, per, busy, edit, own }: { i: InputResult; line: any | nu
   )
 }
 
-export function ProductInventory({ result, lines, per, busy, edit, onOpenStep }: {
+export function ProductInventory({ result, lines, per, busy, edit, onOpenStep, held = NOT_HELD }: {
+  /** What the product's checks hold back: a step that is all of it shows no figure either. */
+  held?: Held
   result: ProductResult
   /** Every recipe line of the model being edited, by id (the product's and its made parts'). */
   lines: Map<string, any>
@@ -114,7 +117,7 @@ export function ProductInventory({ result, lines, per, busy, edit, onOpenStep }:
                     <span style={{ display: 'flex', gap: 12, alignItems: 'baseline', flexWrap: 'wrap' }}>
                       <button type="button" className="ds-link" onClick={() => onOpenStep(e.key)}>{stepName(e.op)}</button>
                       <span style={{ fontWeight: 400, color: 'var(--ds-text-2)' }}>{e.part ? `in ${e.part}` : ''}{placeOf(e.op) ? `${e.part ? ', ' : ''}at ${placeOf(e.op)}` : ''}</span>
-                      <span className="ds-mono" style={{ marginLeft: 'auto', fontWeight: 600 }}>{known('cost', e.op) ? usd(e.op.cost) : 'cost not known'} · {known('kg', e.op) ? `${kgs(e.op.kg)} CO2e` : 'carbon not known'}</span>
+                      <span className="ds-mono" style={{ marginLeft: 'auto', fontWeight: 600 }}>{!known('cost', e.op) ? 'cost not known' : isHeldTotal(held, result, e.op, 'cost') ? 'cost not ready' : usd(e.op.cost)} · {!known('kg', e.op) ? 'carbon not known' : isHeldTotal(held, result, e.op, 'kg') ? 'carbon not ready' : `${kgs(e.op.kg)} CO2e`}</span>
                     </span>
                   </th>
                 </tr>

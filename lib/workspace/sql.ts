@@ -59,9 +59,9 @@ import { recordYears, siteFromBooks } from './site-books'
 import { LIBRARY_ITEMS } from './library'
 import type { WorkspaceStore } from './store'
 import type { PlanStatus, Product, ProductVersion, Workspace, WsFile } from './types'
-import { keepOwnName, keepSpelling, waitingNames, confirmName } from '@/lib/items/identities'
+import { keepOwnName, keepOwnNames, keepSpelling, waitingNames, confirmName } from '@/lib/items/identities'
 import { pricePurchases, purchaseStatus, withPriceNotes } from '@/lib/items/purchase-prices'
-import { catalogueDataset, decideSuggestion, holdSuggestions, methodValues, searchCatalogue, suggestionStates } from '@/lib/factors/catalogue'
+import { catalogueDataset, decideSuggestions, holdSuggestions, methodValues, searchCatalogue, suggestionStates } from '@/lib/factors/catalogue'
 import { money } from '@/lib/exact-money'
 import { batchesOf, loadPlaces, withPlant } from '@/lib/plant/places'
 import { siteGridFactor } from '@/lib/plant/grid'
@@ -260,8 +260,7 @@ async function loadItems(conn: Conn, orgId: number): Promise<ItemsLoaded> {
   for (const p of await q(
     conn,
     `SELECT ${PRICE_COLS}
-       FROM item_prices p JOIN stock_items s ON s.item_id = p.item_id AND s.org_id = p.org_id
-      WHERE p.org_id = ? AND s.item_key IS NOT NULL ORDER BY p.price_id`,
+       FROM item_prices p WHERE p.org_id = ? ORDER BY p.price_id`,
     [orgId],
   )) {
     const at = byId.get(Number(p.item_id))
@@ -275,8 +274,7 @@ async function loadItems(conn: Conn, orgId: number): Promise<ItemsLoaded> {
     conn,
     `SELECT ${FACTOR_COLS}
        FROM item_factors l JOIN ghg_factors g ON g.factor_id = l.factor_id AND g.org_id = l.org_id
-       JOIN stock_items s ON s.item_id = l.item_id AND s.org_id = l.org_id
-      WHERE l.org_id = ? AND s.item_key IS NOT NULL ORDER BY l.link_id`,
+      WHERE l.org_id = ? ORDER BY l.link_id`,
     [orgId],
   )) {
     const at = byId.get(Number(f.item_id))
@@ -299,7 +297,7 @@ interface RecipesLoaded {
   outputs: Map<number, CoProducts>
 }
 
-async function loadRecipes(conn: Conn, orgId: number): Promise<RecipesLoaded> {
+async function loadRecipes(conn: Conn, orgId: number, items: ItemsLoaded): Promise<RecipesLoaded> {
   const rows = await q(
     conn,
     `SELECT r.*, r.valid_from::text AS vf, r.valid_to::text AS vt, (r.created_at AT TIME ZONE 'UTC')::date::text AS created_on, s.item_key
@@ -317,17 +315,14 @@ async function loadRecipes(conn: Conn, orgId: number): Promise<RecipesLoaded> {
       WHERE o.org_id = ? AND s.item_key IS NOT NULL ORDER BY o.recipe_id, o.seq, o.operation_id`,
     [orgId],
   )) (ops.get(Number(o.recipe_id)) ?? ops.set(Number(o.recipe_id), []).get(Number(o.recipe_id))!).push(o)
-  const inputs = new Map<number, any[]>()
-  for (const i of await q(
-    conn,
-    `SELECT i.*, t.item_key AS input_item_key, cr.item_key AS carries_item_key FROM recipe_inputs i
-       JOIN recipes r ON r.recipe_id = i.recipe_id AND r.org_id = i.org_id
-       JOIN stock_items s ON s.item_id = r.item_id AND s.org_id = r.org_id
-       LEFT JOIN stock_items t ON t.item_id = i.item_id AND t.org_id = i.org_id
-       LEFT JOIN stock_items cr ON cr.item_id = i.carries_item_id AND cr.org_id = i.org_id
-      WHERE i.org_id = ? AND s.item_key IS NOT NULL AND (i.kind = 'time' OR t.item_key IS NOT NULL) ORDER BY i.recipe_id, i.input_id`,
-    [orgId],
-  )) (inputs.get(Number(i.recipe_id)) ?? inputs.set(Number(i.recipe_id), []).get(Number(i.recipe_id))!).push(i)
+  // The lines alone, each item's key put to it here: joined in the database this took seconds for a car's list until the
+  // database had next counted its rows (a minute or so after they were written).
+  const inputs = new Map<number, any[]>(), keyOf = new Map([...items.items.values()].map((v) => [Number(v.row.item_id), String(v.row.item_key)]))
+  const known = new Set(rows.map((r) => Number(r.recipe_id)))
+  for (const i of (await q(conn, `SELECT * FROM recipe_inputs WHERE org_id = ? ORDER BY recipe_id, input_id`, [orgId]))
+    .filter((i) => known.has(Number(i.recipe_id)))
+    .map((i) => ({ ...i, input_item_key: keyOf.get(Number(i.item_id)) ?? null, carries_item_key: keyOf.get(Number(i.carries_item_id)) ?? null }))
+    .filter((i) => i.kind === 'time' || i.input_item_key != null)) (inputs.get(Number(i.recipe_id)) ?? inputs.set(Number(i.recipe_id), []).get(Number(i.recipe_id))!).push(i)
   const byItem = new Map<string, any[]>()
   for (const r of rows) (byItem.get(String(r.item_key)) ?? byItem.set(String(r.item_key), []).get(String(r.item_key))!).push(r)
   // R9e: what else a step makes, by its operation.
@@ -459,7 +454,7 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
   await ensureCompany(conn, orgId)
   const [org] = await q(conn, `SELECT o.org_name, s.forecast_years, s.outlook_case, s.itac_plant, s.discount_rate::text AS discount_rate, s.reporting_year, s.books_kept_in FROM organizations o JOIN org_settings s ON s.org_id = o.org_id WHERE o.org_id = ?`, [orgId])
   const items = await loadItems(conn, orgId)
-  const recipes = await loadRecipes(conn, orgId)
+  const recipes = await loadRecipes(conn, orgId, items)
   const meta: Meta = { library: new Map(), files: new Map(), products: new Map(), shared: new Map(), base: new Map(), writes: new Map(), made: new Map(), recipeWrites: new Map() }
 
   const library: Record<string, Item> = {}
@@ -595,11 +590,14 @@ export async function loadWorkspace(conn: Conn, orgId: number, opts: { history?:
     onPlant(latest.model, key)
     const vs = versions.filter((v) => Number(v.item_id) === itemId)
     const scenario = drafts.find((d) => Number(d.item_id) === itemId)
+    // Dated by the day, so a day's saves are one model, built once: a car whose gaps are filled group by group has 25 in a day.
+    const days = new Map<string, Model>()
+    const asOfDay = (on: string) => days.get(on) ?? days.set(on, onPlant(productModel(key, items, recipes, on).model, key)).get(on)!
     const p: Product = {
       id: key, name: r.product_name, itemId: String(r.item_key).slice(key.length + 1),
       versions: vs.map((v, n): ProductVersion => {
         const last = n === vs.length - 1
-        const model = last || opts.history !== key ? latest.model : onPlant(productModel(key, items, recipes, v.saved_on).model, key)
+        const model = last || opts.history !== key ? latest.model : asOfDay(String(v.saved_on))
         // migrate-281: the figures kept when it was saved (none for saves before it).
         const figures = v.figures_kept ? { cost: v.cost ?? null, kg: v.kg ?? null, ...(v.figures_said ? { said: String(v.figures_said) } : {}) } : null
         return { version: Number(v.version_no), savedAt: iso(v.saved_at), note: v.note, model, ...(last ? {} : { asOf: v.saved_on }), ...(figures ? { figures } : {}) }
@@ -745,6 +743,7 @@ export function changeRow(c: Change): Record<string, unknown> {
     }
     case 'operation.remove': return { operation_ref: c.operationId }
     // A density is stated on the Library and saved at once (every product using the item takes it in a new version).
+    case 'item.factor.end': throw new WorkspaceError('counting an assembly by its parts again is saved at once, never kept in a draft')
     case 'item.density': throw new WorkspaceError('a density is stated on the Library and saved at once, never kept in a draft')
     case 'item.weight': throw new WorkspaceError('a weight is stated on the Library and saved at once, never kept in a draft')
     case 'recipe.madeAt': throw new WorkspaceError('where a product is made is set on its page and saved at once, never kept in a draft')
@@ -831,6 +830,40 @@ async function insertItem(conn: Conn, orgId: number, key: string, item: Item, li
   return id
 }
 
+/** What insertItem writes for each, many at a time (a car's list brings 1,900 items): for items that carry no factor. */
+async function insertItems(conn: Conn, orgId: number, list: Array<{ key: string; item: Item; where: string | null; lineUnit: string | null }>): Promise<Map<string, ItemRow>> {
+  const out = new Map<string, ItemRow>()
+  for (let k = 0; k < list.length; k += 400) {
+    const part = list.slice(k, k + 400), keys = part.map((x) => x.key.slice(0, 200)), at = (n: number, one: string) => Array(n).fill(one).join(', ')
+    await conn.query(
+      `INSERT INTO stock_items (org_id, item_name, sku, stock_unit, purchase_unit, stock_per_purchase, per_purchase_state, category, weight_kg, weight_source,
+                                weight_source_kind, weight_source_url, weight_source_year, material, recipe_key,
+                                density_kg_per_l, density_source, density_source_kind, density_source_url, density_source_year, stocked, item_key, library)
+       VALUES ${at(part.length, `(?, ?, ?, coalesce(?, 'piece'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, ?, false)`)}`,
+      part.flatMap((x, n) => [orgId, ...itemCols(x.item, x.lineUnit), keys[n]]),
+    )
+    const ids = new Map((await q(conn, `SELECT item_id, item_key FROM stock_items WHERE org_id = ? AND item_key IN (${at(keys.length, '?')})`, [orgId, ...keys])).map((r) => [String(r.item_key), Number(r.item_id)]))
+    const made = part.map((x, n) => ({ ...x, id: ids.get(keys[n])! })), prices = made.flatMap((x) => x.item.prices.map((p) => ({ id: x.id, p })))
+    const had = new Map<number, ValueRow[]>()
+    if (prices.length) {
+      await conn.query(
+        `INSERT INTO item_prices (org_id, item_id, price, per_unit, valid_from, valid_to, source, source_url, source_kind, source_year) VALUES ${at(prices.length, '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')}`,
+        prices.flatMap(({ id, p }) => [orgId, id, p.value, p.perUnit.slice(0, 20), p.validFrom ?? null, p.validTo ?? null, ...sourceCols(p.source)]),
+      )
+      const priced = [...new Set(prices.map((x) => x.id))]
+      for (const p of await q(conn, `SELECT ${PRICE_COLS} FROM item_prices p WHERE p.org_id = ? AND p.item_id IN (${at(priced.length, '?')}) ORDER BY p.price_id`, [orgId, ...priced])) {
+        const id = Number(p.item_id)
+        ;(had.get(id) ?? had.set(id, []).get(id)!).push({ id: Number(p.price_id), key: valueKey(priceOf(p)), createdOn: p.created_on, from: p.vf, to: p.vt })
+      }
+    }
+    await keepOwnNames(conn as any, orgId, made.filter((x) => x.item.category !== 'made' && x.item.category !== 'labour').flatMap((x) => [
+      { itemId: x.id, kind: 'formula_name' as const, name: x.item.name, foundAt: x.where }, ...(x.item.code?.trim() ? [{ itemId: x.id, kind: 'sap_number' as const, name: x.item.code, foundAt: x.where }] : []),
+    ]))
+    for (const x of made) out.set(x.key, { itemId: x.id, scalars: scalarsKey(x.item), prices: had.get(x.id) ?? [], factors: [] })
+  }
+  return out
+}
+
 /** S7: an item renamed (or given its own number) is known by the new name too; the old names stay its names. */
 async function keepNewNames(conn: Conn, orgId: number, itemId: number, item: Item) {
   const [r] = await q(conn, `SELECT library, category FROM stock_items WHERE org_id = ? AND item_id = ?`, [orgId, itemId])
@@ -873,25 +906,38 @@ export async function putPurchasePrice(conn: Conn, orgId: number, itemId: number
   await insertPrice(conn, orgId, itemId, { ...p, ...(later.length ? { validTo: dayBefore(String(later[0].vf)) } : {}) }, from)
   return later.length ? { status: 'kept', kept: `${later[0].source_kind} price from ${later[0].source}` } : { status: 'set' }
 }
-async function insertFactor(conn: Conn, orgId: number, itemId: number, item: Item, f: FactorValue, from: string | null, n: number) {
-  const [{ c }] = await q(conn, `SELECT count(*) AS c FROM item_factors WHERE org_id = ? AND item_id = ?`, [orgId, itemId])
-  const [scope, cat] = scopeOf(item, f)
-  const factorId = await ins(
+/** One factor to write on an item: its nth in this write. */
+interface NewFactor { itemId: number; item: Item; f: FactorValue; from: string | null; n: number }
+const insertFactor = (conn: Conn, orgId: number, itemId: number, item: Item, f: FactorValue, from: string | null, n: number) => insertFactors(conn, orgId, [{ itemId, item, f, from, n }])
+/** Factors written, one or many at a time (a group of a car's gaps is 600 parts at one factor). */
+async function insertFactors(conn: Conn, orgId: number, all: NewFactor[]) {
+  for (let k = 0; k < all.length; k += 300) await insertSomeFactors(conn, orgId, all.slice(k, k + 300))
+}
+async function insertSomeFactors(conn: Conn, orgId: number, list: NewFactor[]) {
+  const ids = [...new Set(list.map((x) => x.itemId))], at = (n: number, one: string) => Array(n).fill(one).join(', ')
+  const has = new Map((await q(conn, `SELECT item_id, count(*) AS c FROM item_factors WHERE org_id = ? AND item_id IN (${at(ids.length, '?')}) GROUP BY item_id`, [orgId, ...ids])).map((r) => [Number(r.item_id), Number(r.c)]))
+  const rows = list.map((x) => ({ ...x, activity: `i${x.itemId}f${(has.get(x.itemId) ?? 0) + x.n}`.slice(0, 20) }))
+  // Read back in the order written: ids are given in that order, and the same activity and unit can start on two days.
+  const made = await q(
     conn,
-    `INSERT INTO ghg_factors (org_id, activity, scope, scope3_category, unit, co2e_kg, valid_from, valid_to, source, source_url, factor_set, region_code, lci_dataset_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, `i${itemId}f${Number(c) + n}`.slice(0, 20), scope, cat, f.perUnit.slice(0, 20), f.value, from ?? OPEN_START, f.validTo ?? null, clip(f.source.label, 255), f.source.url?.slice(0, 500) ?? null, clip(f.source.label, 120), f.region?.slice(0, 20) ?? null, f.dataset ?? null],
+    `WITH made AS (INSERT INTO ghg_factors (org_id, activity, scope, scope3_category, unit, co2e_kg, valid_from, valid_to, source, source_url, factor_set, region_code, lci_dataset_id)
+     VALUES ${at(rows.length, '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')} RETURNING factor_id, activity) SELECT factor_id, activity FROM made ORDER BY factor_id`,
+    rows.flatMap(({ item, f, from, activity }) => {
+      const [scope, cat] = scopeOf(item, f)
+      return [orgId, activity, scope, cat, f.perUnit.slice(0, 20), f.value, from ?? OPEN_START, f.validTo ?? null, clip(f.source.label, 255), f.source.url?.slice(0, 500) ?? null, clip(f.source.label, 120), f.region?.slice(0, 20) ?? null, f.dataset ?? null]
+    }),
   )
-  await conn.query(`INSERT INTO item_factors (org_id, item_id, factor_id, rule, source_kind, source_year) VALUES (?, ?, ?, ?, ?, ?)`, [orgId, itemId, factorId, f.rule, f.source.kind, f.source.year ?? null])
+  if (made.length !== rows.length || made.some((m, n) => m.activity !== rows[n].activity)) throw new Error('the factors written did not come back in the order they were given')
+  const done = rows.map((x, n) => ({ ...x, factorId: Number(made[n].factor_id) }))
+  await conn.query(`INSERT INTO item_factors (org_id, item_id, factor_id, rule, source_kind, source_year) VALUES ${at(done.length, '(?, ?, ?, ?, ?, ?)')}`,
+    done.flatMap(({ itemId, factorId, f }) => [orgId, itemId, factorId, f.rule, f.source.kind, f.source.year ?? null]))
   // R1: its other categories, each with its own source where that is not the factor's (an EPD keeps the catalogue's
   // value for a category it does not report). A supplier's own figure is method EPD; the catalogue's is TRACI 2.1.
-  for (const k of IMPACT_CODES) {
-    const v = f.impacts?.[k]
-    if (v == null) continue
-    const own = f.impactSources?.[k] ?? null
-    await conn.query(`INSERT INTO factor_impacts (org_id, factor_id, method, category, unit, value, source) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [orgId, factorId, f.rule === 'supplier' && !own ? 'EPD' : IMPACT_METHOD, k, impactOf(k).unit, v, own ? clip(own, 255) : null])
-  }
+  const impacts = done.flatMap(({ factorId, f }) => IMPACT_CODES.flatMap((k) => {
+    const v = f.impacts?.[k], own = f.impactSources?.[k] ?? null
+    return v == null ? [] : [[orgId, factorId, f.rule === 'supplier' && !own ? 'EPD' : IMPACT_METHOD, k, impactOf(k).unit, v, own ? clip(own, 255) : null]]
+  }))
+  if (impacts.length) await conn.query(`INSERT INTO factor_impacts (org_id, factor_id, method, category, unit, value, source) VALUES ${at(impacts.length, '(?, ?, ?, ?, ?, ?, ?)')}`, impacts.flat())
 }
 
 /**
@@ -998,6 +1044,7 @@ async function shareItem(conn: Conn, orgId: number, meta: Meta, item: Item, had:
  * whose numbers disagree with it was written as the product's own row instead, see `agrees`).
  */
 async function flushShared(conn: Conn, orgId: number, meta: Meta, day: string) {
+  const factors: NewFactor[] = []
   for (const [key, w] of meta.writes) {
     const row = meta.shared.get(key)!, base = meta.base.get(key)!
     const copies = [...new Map(w.copies.map((c) => [contentKey(c), c])).values()]
@@ -1053,9 +1100,9 @@ async function flushShared(conn: Conn, orgId: number, meta: Meta, day: string) {
         },
         replacedFrom(r, addedFactors, day))
     }
-    let n = 0
-    for (const f of addedFactors) await insertFactor(conn, orgId, row.itemId, item, f, f.validFrom ?? (removedFactors.length ? day : null), ++n)
+    addedFactors.forEach((f, n) => factors.push({ itemId: row.itemId, item, f, from: f.validFrom ?? (removedFactors.length ? day : null), n: n + 1 }))
   }
+  await insertFactors(conn, orgId, factors)
   meta.writes.clear()
 }
 
@@ -1088,9 +1135,9 @@ async function workCentreId(conn: Conn, orgId: number, name: string): Promise<nu
 }
 
 async function writeRecipeBody(conn: Conn, orgId: number, recipeId: number, r: Recipe, itemIds: (key: string) => number) {
-  const saveInput = (i: Input, opId: number | null) => conn.query(
-    `INSERT INTO recipe_inputs (org_id, recipe_id, operation_id, item_id, label, kind, quantity, unit, placed, source, source_url, source_kind, source_year, input_key, carries_item_id, distance_km, formula)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  // The recipe's lines are written together, in their order: a car's own recipe has hundreds.
+  const lines: unknown[][] = []
+  const saveInput = (i: Input, opId: number | null) => void lines.push(
     [orgId, recipeId, opId, i.kind === 'time' ? null : itemIds(i.itemId), i.label.slice(0, 200), i.kind, i.quantity, i.unit.slice(0, 20), i.placed ?? 'named', ...sourceCols(i.source), i.id.slice(0, 200),
       i.leg ? itemIds(i.leg.carries) : null, i.leg?.distanceKm ?? null, i.formula ?? null],
   )
@@ -1101,7 +1148,7 @@ async function writeRecipeBody(conn: Conn, orgId: number, recipeId: number, r: R
       `INSERT INTO operations (org_id, recipe_id, seq, operation_name, work_centre_id, group_label, outputs, remark, op_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [orgId, recipeId, op.seq, op.name.slice(0, 160), wc, op.group?.slice(0, 120) ?? null, op.outputs?.slice(0, 255) ?? null, op.remark?.slice(0, 255) ?? null, op.id.slice(0, 200)],
     )
-    for (const i of op.inputs) await saveInput(i, opId)
+    for (const i of op.inputs) saveInput(i, opId)
     for (const [n, o] of (op.coProducts?.outputs ?? []).entries()) {
       await conn.query(
         `INSERT INTO recipe_outputs (org_id, recipe_id, operation_id, seq, label, is_product, mass_kg, energy_mj, value_usd, basis, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1109,7 +1156,15 @@ async function writeRecipeBody(conn: Conn, orgId: number, recipeId: number, r: R
       )
     }
   }
-  for (const i of r.unallocated) await saveInput(i, null)
+  for (const i of r.unallocated) saveInput(i, null)
+  for (let k = 0; k < lines.length; k += 500) {
+    const part = lines.slice(k, k + 500)
+    await conn.query(
+      `INSERT INTO recipe_inputs (org_id, recipe_id, operation_id, item_id, label, kind, quantity, unit, placed, source, source_url, source_kind, source_year, input_key, carries_item_id, distance_km, formula)
+       VALUES ${part.map((l) => `(${l.map(() => '?').join(', ')})`).join(', ')}`,
+      part.flat(),
+    )
+  }
 }
 
 async function insertRecipe(conn: Conn, orgId: number, itemId: number, r: Recipe, from: string | null, day: string, itemIds: (key: string) => number): Promise<number> {
@@ -1201,7 +1256,20 @@ async function writeModel(conn: Conn, orgId: number, key: string, productItemId:
   const ids = new Map<string, number>()
   for (const [id, row] of known?.items ?? []) ids.set(id, row.itemId)
   const own = ownItems(model, productItemId, known, meta)
+  // Items new to the company, as the lines below write each, together: a product read from a list is nearly all of these.
+  const fresh = Object.values(model.items).filter((i) => !known?.items.has(i.id) && !i.factors.length && (own.has(i.id) || !meta.shared.has(i.id)))
+  if (fresh.length > 1) {
+    const keyed = (i: Item) => (own.has(i.id) ? `${key}/${i.id}` : i.id)
+    const made = await insertItems(conn, orgId, fresh.map((item) => ({ key: keyed(item), item, where: cameFrom(model, item.id), lineUnit: lineUnitOf(model, item.id) })))
+    for (const item of fresh) {
+      const row = made.get(keyed(item))!
+      ids.set(item.id, row.itemId)
+      if (!own.has(item.id)) { meta.shared.set(item.id, row); meta.base.set(item.id, structuredClone(item)) }
+    }
+  }
+  const written = new Set(fresh.length > 1 ? fresh.map((i) => i.id) : [])
   for (const item of Object.values(model.items)) {
+    if (written.has(item.id)) continue
     const row = known?.items.get(item.id)
     // The product's own rows as before; an item the company shares goes to its one row (S6), written once per request.
     // A made part was settled above (its recipes compared), so its first use is never split off again here.
@@ -1887,7 +1955,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
     methodValues: (method, ids) => methodValues(conn, method, ids),
     suggestionStates: () => suggestionStates(conn, orgId),
     holdSuggestions: (list) => holdSuggestions(conn, orgId, list),
-    decideSuggestion: (s, status) => decideSuggestion(conn, orgId, userId, s, status),
+    decideSuggestions: (list) => decideSuggestions(conn, orgId, userId, list),
     async names() {
       return waitingNames(conn as any, orgId)
     },

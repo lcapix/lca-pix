@@ -7,7 +7,7 @@
  */
 import type { Table } from './table'
 import { ITAC_PRODUCTION_UNITS, unitWords } from './rules'
-import { levelsSaid, NAMING, nestingColumns, partsListChecks } from './parts-list'
+import { levelsSaid, materialSets, NAMING, nestingColumns, partsListChecks } from './parts-list'
 
 /** What a column of a bill log can be (lib/intake/rules.ts billLogRoles), in the order a bill reads. */
 export const BILL_LOG_ROLES = ['vendor', 'bill_number', 'service', 'year', 'bill_date', 'period_start', 'period_end', 'meter_number', 'quantity', 'unit', 'energy_amount', 'demand_kw', 'demand_amount', 'other_amount', 'amount', 'estimated']
@@ -204,7 +204,8 @@ export function readingInWords(t: Table, roles: Record<string, string>, kindWord
   // A column with no heading and nothing in it (a mark too many at the end of one line) is none of the file's.
   // A column of levels or of outline numbers is used, for what goes into what, and is said below (partsListChecks).
   const levels = kind === 'bom' && levelsSaid(t) ? nestingColumns(t) : []
-  const unused = t.headers.filter((h, i) => !roles[h] && !levels.includes(h) && !(h === `Column ${i + 1}` && t.rows.every((r) => !(r.cells[h] ?? '').trim())))
+  const sets = kind === 'bom' ? materialSets(t).flatMap((s) => [s.what, s.spec, s.kg, s.share]).filter((h): h is string => !!h) : []
+  const unused = t.headers.filter((h, i) => !roles[h] && !levels.includes(h) && !sets.includes(h) && !(h === `Column ${i + 1}` && t.rows.every((r) => !(r.cells[h] ?? '').trim())))
   const col = (role: string) => Object.keys(roles).find((h) => roles[h] === role)
   const total = col('amount'), parts = ['energy_amount', 'demand_amount', 'other_amount'].map(col).filter((h): h is string => !!h)
   let sure: string

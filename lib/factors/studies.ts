@@ -126,6 +126,14 @@ export const STUDIES = {
     name: 'synthetic rubber', value: '4.31', low: '2.53', high: '6.24', year: 2023, region: 'Germany', cite: `${OBD}, EPDM profile`, url: obd('432e4b39-301e-4154-ac8a-ac635d6c36ad'),
     range: 'low: SEALABLE EPDM gasket EPD S-P-13427, 2.53. High: the same database, chloroprene rubber, 6.2376',
   },
+  glass: {
+    name: 'glass', value: '1.4', low: '0.82', high: '1.4', year: 2026, region: 'UK', cite: `${UK}, glass`, url: UK_URL,
+    range: 'low: the same table\'s glass from recycled glass, 0.8232. High: the figure itself; no higher one was found',
+  },
+  oil: {
+    name: 'mineral oil', value: '1.4', low: '0.68', high: '1.4', year: 2026, region: 'UK', cite: `${UK}, mineral oil`, url: UK_URL,
+    range: 'low: the same table\'s oil from used oil, 0.676. High: the figure itself; no higher one was found',
+  },
   brass: {
     name: 'brass', value: '2.855', low: '1.06', high: '5.69', year: 2024, region: 'global', cite: 'International Copper Association LCA, flat-rolled brass', url: 'https://internationalcopper.org/wp-content/uploads/2024/08/ICA-Semi-Cathodes-FINAL.pdf',
     range: `low: the same study, brass rod, mostly from scrap, 1.061. High: ${BAFA}, 5.69`,

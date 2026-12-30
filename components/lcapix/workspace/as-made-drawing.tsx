@@ -16,7 +16,9 @@ import { useState } from 'react'
 import { Segmented } from '@/components/lcapix/ds'
 import { TIER_COLOURS, TIER_LABEL, TIERS, type Tier } from '@/lib/workspace/tier-layout'
 import { stepName } from '@/lib/ui/format'
-import { asMadeRows, type Drawn } from '@/lib/workspace/as-made'
+import { asMadeRows, FOLD_PAST, foldedParts, madeIn, type Drawn } from '@/lib/workspace/as-made'
+import { isHeldTotal, NOT_HELD, type Held } from '@/lib/workspace/held'
+import { known } from '@/lib/workspace/known'
 import type { InputResult, ProductResult } from '@/lib/model/types'
 
 const SHARE = 'site-share'
@@ -32,6 +34,8 @@ interface Props {
   items?: Record<string, { category: string; name: string }>
   selected: string | null
   onSelect: (id: string) => void
+  /** What the product's checks hold back: no total of it is drawn. */
+  held?: Held
 }
 
 /** Which of the five tiers this product has, its made parts included (the key marks the others "none here"). */
@@ -56,8 +60,12 @@ function uses(o: { chips: InputResult[]; rates: InputResult[]; made: InputResult
   return bits.join(' · ')
 }
 
-function Stack({ r, path, total, view, selected, onSelect }: { r: ProductResult; path: string; total: ProductResult; view: View; selected: string | null; onSelect: (id: string) => void }) {
+/** What a folded drawing has open: made parts by where they are, and steps whose smaller parts are shown too. */
+interface Folds { open: Set<string>; toggle: (id: string) => void }
+
+function Stack({ r, path, total, view, selected, onSelect, folds, held }: { r: ProductResult; path: string; total: ProductResult; view: View; selected: string | null; onSelect: (id: string) => void; folds: Folds | null; held: Held }) {
   const { frames } = asMadeRows(r)
+  const figure = view === 'cost' ? 'cost' as const : 'kg' as const
   const fig = (x: Drawn) => (view === 'cost' ? usd(x.cost) : kgs(x.kg))
   const share = (x: { cost: string; kg: string }) => {
     const whole = Number(view === 'cost' ? total.cost : total.kg)
@@ -84,13 +92,34 @@ function Stack({ r, path, total, view, selected, onSelect }: { r: ProductResult;
                 <div className="am-left">
                 {o.made.length > 0 && (
                   <div className="am-branches">
-                    {o.made.map((i) => (
-                      <div key={i.inputId} className="am-branch">
-                        <div className="am-branch-label"><span className="am-pill" style={tier('subprocess')}>{TIER_LABEL.subprocess}</span> {i.label}</div>
-                        <Stack r={i.made!} path={`${id}/${i.inputId}`} total={total} view={view} selected={selected} onSelect={onSelect} />
-                        <div className="am-branch-arrow" aria-hidden>→</div>
-                      </div>
-                    ))}
+                    {(folds ? foldedParts(o.made, view === 'cost' ? 'cost' : 'kg', folds.open.has(id)).shown : o.made).map((i) => {
+                      const at = `${id}/${i.inputId}`, isOpen = !folds || folds.open.has(at) || !!selected?.startsWith(`${at}/`)
+                      if (!isOpen) {
+                        const inside = madeIn(i.made!), comes = view === 'cost' ? (known('cost', i) ? i.cost : null) : (known('kg', i) ? i.kg : null)
+                        return (
+                          <button key={i.inputId} type="button" data-testid="as-made-shut" aria-expanded={false} className="am-branch am-branch--shut" onClick={() => folds.toggle(at)}>
+                            <span className="am-branch-label"><span className="am-pill" style={tier('subprocess')}>{TIER_LABEL.subprocess}</span> {i.label}</span>
+                            <span className="am-fig">{view === 'cost' ? usd(comes) : kgs(comes)} <span className="am-share">{share({ cost: i.cost ?? '0', kg: i.kg ?? '0' })}</span>{inside ? ` · ${inside} made part${inside === 1 ? '' : 's'} in it` : ''}</span>
+                          </button>
+                        )
+                      }
+                      return (
+                        <div key={i.inputId} className="am-branch">
+                          <div className="am-branch-label"><span className="am-pill" style={tier('subprocess')}>{TIER_LABEL.subprocess}</span> {i.label}{folds && <> <button type="button" className="ds-link" onClick={() => folds.toggle(at)} disabled={!folds.open.has(at)}>Close</button></>}</div>
+                          <Stack r={i.made!} path={at} total={total} view={view} selected={selected} onSelect={onSelect} folds={folds} held={held} />
+                          <div className="am-branch-arrow" aria-hidden>→</div>
+                        </div>
+                      )
+                    })}
+                    {folds && (() => {
+                      const { rest, restIs } = foldedParts(o.made, view === 'cost' ? 'cost' : 'kg'), all = folds.open.has(id)
+                      return rest.length > 0 && (
+                        <button type="button" data-testid="as-made-rest" aria-expanded={all} className="am-branch am-branch--shut am-branch--rest" onClick={() => folds.toggle(id)}>
+                          <span className="am-branch-label">{all ? `Show only the ${o.made.length - rest.length} largest` : `${rest.length.toLocaleString('en-US')} smaller made parts`}</span>
+                          {!all && <span className="am-fig">{fig(restIs)} together · show them all</span>}
+                        </button>
+                      )
+                    })()}
                   </div>
                 )}
                 </div>
@@ -101,8 +130,8 @@ function Stack({ r, path, total, view, selected, onSelect }: { r: ProductResult;
                     <div className="am-kicker">{TIER_LABEL.operation}{o.place ? ` at ${o.place.name}` : ''}</div>
                     <div className="am-name">{stepName(o)}</div>
                     <div className="am-sub">{uses(o)}</div>
-                    <div className="am-fig">{fig(o.draw.own)} <span className="am-share">{share(o)}</span></div>
-                    <div className="am-fig am-fig--run">so far {fig(o.draw.run)}</div>
+                    <div className="am-fig">{isHeldTotal(held, total, o, figure) ? 'not ready' : fig(o.draw.own)} <span className="am-share">{share(o)}</span></div>
+                    <div className="am-fig am-fig--run">so far {held[figure] && r === total ? 'not ready' : fig(o.draw.run)}</div>
                   </button>
                   {!first && <div className="am-up" aria-hidden>↑</div>}
                 </div>
@@ -116,12 +145,14 @@ function Stack({ r, path, total, view, selected, onSelect }: { r: ProductResult;
   )
 }
 
-export function AsMadeDrawing({ name, result, selected, onSelect }: Props) {
+export function AsMadeDrawing({ name, result, selected, onSelect, held = NOT_HELD }: Props) {
   const { share, draw: { whole, steps, loose } } = asMadeRows(result)
   const here = tiersIn(result)
   const shareId = `${result.itemId}/${SHARE}`
   const [view, setView] = useState<View>('cost')
   const fig = (x: Drawn) => (view === 'cost' ? usd(x.cost) : kgs(x.kg))
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const folds: Folds | null = madeIn(result) > FOLD_PAST ? { open, toggle: (id) => setOpen((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n }) } : null
   return (
     <div className="am-wrap" data-testid="as-made-drawing">
       <style>{CSS}</style>
@@ -144,8 +175,8 @@ export function AsMadeDrawing({ name, result, selected, onSelect }: Props) {
             <div className="am-card am-card--product" style={tier('product')}>
               <div className="am-kicker">{TIER_LABEL.product}, one made</div>
               <div className="am-name">{name}</div>
-              <div className="am-fig am-fig--big">{whole.cost == null && whole.kg == null ? 'not known' : `${whole.cost == null ? 'cost not known' : usd(whole.cost)} · ${whole.kg == null ? 'carbon not known' : kgs(whole.kg)}`}</div>
-              <div className="am-fig">steps {fig(steps)}{loose ? ` + not at a step ${fig(loose)}` : ''}{share ? ` + site's share ${fig(share)}` : ''}</div>
+              <div className="am-fig am-fig--big">{whole.cost == null && whole.kg == null ? 'not known' : `${whole.cost == null ? 'cost not known' : held.cost ? 'cost not ready' : usd(whole.cost)} · ${whole.kg == null ? 'carbon not known' : held.kg ? 'carbon not ready' : kgs(whole.kg)}`}</div>
+              <div className="am-fig">steps {held[view === 'cost' ? 'cost' : 'kg'] ? 'not ready' : fig(steps)}{loose ? ` + not at a step ${fig(loose)}` : ''}{share ? ` + site's share ${fig(share)}` : ''}</div>
             </div>
             <div className="am-up am-up--top" aria-hidden>↑</div>
             </div>
@@ -159,8 +190,8 @@ export function AsMadeDrawing({ name, result, selected, onSelect }: Props) {
             )}
             </div>
           </div>
-          <Stack r={result} path={result.itemId} total={result} view={view} selected={selected} onSelect={onSelect} />
-          <p className="am-note">Read from the bottom up. Click a step to see and change what it uses.</p>
+          <Stack r={result} path={result.itemId} total={result} view={view} selected={selected} onSelect={onSelect} folds={folds} held={held} />
+          <p className="am-note">Read from the bottom up. Click a step to see and change what it uses.{folds ? ' Click a made part to open it: the largest are shown first.' : ''}</p>
         </div>
       </div>
     </div>
@@ -207,6 +238,10 @@ const CSS = `
 .am-ins,.am-branches{display:flex;flex-direction:column;gap:4px;position:relative}
 .am-branch{display:grid;grid-template-columns:auto auto;align-items:center;gap:0 6px;border:1.5px solid ${TIER_COLOURS.subprocess.border};border-radius:10px;padding:4px 8px 8px;position:relative;background:rgba(245,201,113,.14)}
 .am-branch-label{grid-column:1/-1;font-size:11px;font-weight:600;color:${TIER_COLOURS.subprocess.ink}}
+.am-branch--shut{grid-template-columns:1fr;width:320px;text-align:left;font:inherit;color:inherit;cursor:pointer;gap:2px 6px;padding:6px 10px}
+.am-branch--shut .am-branch-label{width:auto;min-width:0;margin:0;overflow-wrap:anywhere}
+.am-branch--shut:hover{outline:2px solid ${TIER_COLOURS.subprocess.border}}
+.am-branch--rest{border-style:dashed;background:none}
 .am-branch-arrow{font-size:18px;color:var(--ds-text-2,#666)}
 .am-note{color:var(--ds-text-2,#666);margin-top:8px}
 `

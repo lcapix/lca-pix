@@ -89,6 +89,19 @@ export async function keepOwnName(conn: Conn, orgId: number, itemId: number, n: 
   )
 }
 
+/** The same for many items at once (a car's parts list brings 1,900): a call for every few hundred names, not two for each. */
+export async function keepOwnNames(conn: Conn, orgId: number, names: Array<NameIn & { itemId: number }>): Promise<void> {
+  const list = names.filter((n) => n.name.trim())
+  for (let k = 0; k < list.length; k += 500) {
+    const part = list.slice(k, k + 500)
+    await conn.query(
+      `INSERT INTO item_identities (org_id, item_id, kind, name, vendor_id, document_id, found_at, matched_by) VALUES ${part.map(() =>
+        `(?, ?, ?, ?, ?, coalesce(?::integer, (SELECT document_id FROM documents WHERE org_id = ? AND strpos(?::text, file_name COLLATE "C") > 0 ORDER BY document_id DESC LIMIT 1)), ?, 'own')`).join(', ')} ON CONFLICT DO NOTHING`,
+      part.flatMap((n) => [orgId, n.itemId, n.kind, n.name.trim().slice(0, 255), n.vendorId ?? null, n.documentId ?? null, orgId, n.foundAt ?? null, n.foundAt?.slice(0, 255) ?? null]),
+    )
+  }
+}
+
 /**
  * Another spelling of a name an item goes by, from a second formula or list that uses the item (Evonik's matt says
  * "ACTICIDE MV", its trim "Acticide MV": one item), kept with the row it came from (migrate-246). The same name once case
