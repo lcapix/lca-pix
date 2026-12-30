@@ -7,7 +7,7 @@
  */
 import type { Table } from './table'
 import { ITAC_PRODUCTION_UNITS, unitWords } from './rules'
-import { NAMING, partsListChecks } from './parts-list'
+import { levelsSaid, NAMING, nestingColumns, partsListChecks } from './parts-list'
 
 /** What a column of a bill log can be (lib/intake/rules.ts billLogRoles), in the order a bill reads. */
 export const BILL_LOG_ROLES = ['vendor', 'bill_number', 'service', 'year', 'bill_date', 'period_start', 'period_end', 'meter_number', 'quantity', 'unit', 'energy_amount', 'demand_kw', 'demand_amount', 'other_amount', 'amount', 'estimated']
@@ -20,7 +20,7 @@ export const BILL_LOG_ROLES = ['vendor', 'bill_number', 'service', 'year', 'bill
 export const TABLE_KINDS: Array<{ kind: string; says: string; pick?: string; roles: string[]; needs: Array<{ one: string[]; words: string }> }> = [
   {
     kind: 'bom', says: 'a parts list',
-    roles: ['part_number', 'name', 'description', 'quantity', 'unit', 'unit_price', 'extended_price', 'group', 'group_multiplier', 'reference_designators', 'manufacturer_part_number', 'supplier_part_number', 'url', 'product', 'operation'],
+    roles: ['part_number', 'name', 'description', 'quantity', 'unit', 'unit_price', 'extended_price', 'group', 'group_multiplier', 'reference_designators', 'manufacturer_part_number', 'supplier_part_number', 'material', 'weight_kg', 'weight_g', 'weight_lb', 'weight_oz', 'url', 'product', 'operation'],
     needs: [{ one: ['quantity', 'reference_designators'], words: 'how many of the part go into one' }, { one: NAMING, words: 'which part it is (its number, name or description)' }],
   },
   {
@@ -114,7 +114,7 @@ const ROLE_WORDS: Record<string, string> = {
  */
 const KIND_WORDS: Record<string, Record<string, string>> = {
   // A parts list's quantity is how many of the part the product takes; an order's is how many were bought.
-  bom: { quantity: 'how many of the part go into one', unit: "the unit that quantity is in", product: 'the product the part goes into', operation: 'the operation the part is used at', name: "the part's name", description: "the part's description" },
+  bom: { material: 'what the part is made of', weight_kg: 'what one part weighs, in kg', weight_g: 'what one part weighs, in g', weight_lb: 'what one part weighs, in lb', weight_oz: 'what one part weighs, in oz', weighs_kg: 'what one weighs, in kg', quantity: 'how many of the part go into one', unit: "the unit that quantity is in", product: 'the product the part goes into', operation: 'the operation the part is used at', name: "the part's name", description: "the part's description" },
   distributor_order: { quantity: 'how many were ordered', unit: 'the unit ordered in' },
   spend_by_account: { amount: 'the amount (debit less credit)', type: 'what kind of account (income, cost of goods sold, expense)', year: 'the year', rows: 'rows in the file' },
   payroll_summary: { hours: 'the hours paid' },
@@ -202,7 +202,9 @@ export function readingInWords(t: Table, roles: Record<string, string>, kindWord
     return { column: h, as: unit ? `${roleWords(role, kind)}, in ${unit}` : roleWords(role, kind), row1: /^-?\d+\.\d*0{6,}$/.test(cell) ? cell.replace(/\.?0+$/, '') : cell }
   })
   // A column with no heading and nothing in it (a mark too many at the end of one line) is none of the file's.
-  const unused = t.headers.filter((h, i) => !roles[h] && !(h === `Column ${i + 1}` && t.rows.every((r) => !(r.cells[h] ?? '').trim())))
+  // A column of levels or of outline numbers is used, for what goes into what, and is said below (partsListChecks).
+  const levels = kind === 'bom' && levelsSaid(t) ? nestingColumns(t) : []
+  const unused = t.headers.filter((h, i) => !roles[h] && !levels.includes(h) && !(h === `Column ${i + 1}` && t.rows.every((r) => !(r.cells[h] ?? '').trim())))
   const col = (role: string) => Object.keys(roles).find((h) => roles[h] === role)
   const total = col('amount'), parts = ['energy_amount', 'demand_amount', 'other_amount'].map(col).filter((h): h is string => !!h)
   let sure: string

@@ -58,15 +58,16 @@ export default function ProductsPage() {
     try { await ws.post('/products', body); setMode(null); setForm({}); setJoins([]); setLists([]); setError(null); reload() } catch (e: any) { setError(e.message) } finally { setBusy(false) }
   }
   // A file of the kind each place takes (a confirmed BOM, operations, work centres, item prices); any file when none is.
-  const pick = (key: string, label: string, kind?: string) => {
+  // `only`: the kinds that fit, and never another file in their place (a parts list is not picked from a year of bills).
+  const pick = (key: string, label: string, kind?: string, only?: string[]) => {
     // A workbook read as its tabs is no list itself: each tab is.
-    const fit = kind ? files.filter((f) => f.kind === kind) : files.filter((f) => f.kind !== 'workbook')
+    const fit = only ? files.filter((f) => only.includes(f.kind)) : kind ? files.filter((f) => f.kind === kind) : files.filter((f) => f.kind !== 'workbook')
     return (
       <label style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--ds-text-2)' }}>
         {label}
         <select className="ds-input" value={form[key] ?? ''} onChange={(e) => setForm({ ...form, [key]: e.target.value })}>
-          <option value="">{kind && !fit.length ? `No ${kind.replace(/_/g, ' ')} file yet` : 'Choose a file'}</option>
-          {(fit.length ? fit : files).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+          <option value="">{only && !fit.length ? 'None on Records yet' : kind && !fit.length ? `No ${kind.replace(/_/g, ' ')} file yet` : 'Choose a file'}</option>
+          {(only || fit.length ? fit : files).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
         </select>
       </label>
     )
@@ -124,7 +125,7 @@ export default function ProductsPage() {
         {mode && (
           <div className="prod-way-form">
             <Field label="Name" value={form.name ?? ''} onChange={(v) => setForm({ ...form, name: v })} width={240} />
-            {mode === 'parts-list' && <>{pick('listFileId', 'Parts list (confirmed)')}{pick('specsFileId', 'Spec records (optional)')}{form.listFileId ? <PartLists key={form.listFileId} listFileId={form.listFileId} name={form.name ?? ''} onChange={setJoins} onLists={setLists} /> : null}</>}
+            {mode === 'parts-list' && <>{pick('listFileId', 'Parts list (confirmed)', undefined, ['bom', 'distributor_order'])}{pick('specsFileId', 'Spec records (optional)', undefined, ['spec_sheet'])}{form.listFileId ? <PartLists key={form.listFileId} listFileId={form.listFileId} name={form.name ?? ''} onChange={setJoins} onLists={setLists} /> : null}</>}
             {mode === 'odoo' && <>{pick('boms', 'BOMs (with a product column)', 'bom')}{pick('operations', 'Operations (optional)', 'routing')}{pick('workCentres', 'Work centre rates (optional)', 'work_centers')}{pick('items', 'Item prices (optional)', 'item_master')}
               <p style={{ fontSize: 12, color: 'var(--ds-text-2)', width: '100%', margin: 0 }}>An ERP's exports (Odoo's four) or the plant's own sheets, once their columns are confirmed on Records. Without operations the time is not counted; without rates or prices it is not priced, and each product says so.</p></>}
             <Button variant="primary" busy={busy} onClick={() => make({ from: mode, ...form, ...(mode === 'parts-list' ? { joins, lists } : {}) })}>Make the product</Button>

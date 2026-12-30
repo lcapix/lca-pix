@@ -496,3 +496,33 @@ or "DO NOT POPULATE". Their lines and amounts did not move, and nor did anything
 **What the suites caught.** Adding a list to a product already made failed on the database, as its rows had not been loaded for that request. The unit tests could not see it.
 
 **Not proven.** All are electronics or hobby machines, none a customer's own file. The app does not guess which lists belong together, and does not say which were left unticked.
+
+## The first walk from an empty company (2026-12-29)
+
+One person's path, by clicks, on a build of 05f825c9: sign up, a site, then real files the app had not read before. The files are from three unrelated owners, joined for the walk:
+the electricity bills of a wastewater plant (City of Bloomington, Indiana, open data), the parts list of a CNC mill as its maker's Odoo exports it (Mekanika, Belgium), and the costed parts list and
+3D files of a cargo drone (Arrow Air, Project Quiver). Each total was counted from the raw file first, by a separate script.
+
+| File | First run |
+|---|---|
+| Bills, 195 rows | right. 42,991,200 kWh in all; 2025 is 2,199,903 kWh, $222,222.76, 913.986 t CO2e |
+| Mill, 264 rows with levels, no price, no material | right. 183 parts, 2,284.86 pieces, 80 lines made of others |
+| Drone, 143 rows | lines, pieces and dollars right (138, 755, $6,674.36), but only **after a person put two columns right**: the supplier's number was taken for the part number, and the material column was "Not used" |
+| Six of the drone's STEP files | right. The same six volumes as a second, unrelated CAD library, to the 0.001 cm3 |
+
+**What was wrong, and is put right:**
+- "Material" and weight columns of a parts list were read by nothing, though the item has a place for both. They now fill what a part is made of and what one weighs (kg, g, lb or oz, by the heading or the cell).
+  A total, a shipping weight or "per printer" is not taken for the weight of one.
+- The list's own part number goes before a supplier's.
+- **Grams read as dollars.** On four LulzBot lists with no price (Mini 1.01, 1.02 and 1.03, and a TAZ kit), "Mass each (g)" was taken for the price of one, so a list weighing 831.29 g was shown
+  as costing $831.29. They are now weights: on Mini 1.01 and 1.02, 831.290 g on 28 lines, which is the maker's own total per printer.
+- PETG-CF, EPP foam and a nylon-insert locknut: the first two are now said to have no dataset, where a plain plastic was offered or nothing said. The locknut is a steel nut, no longer refused as nylon.
+- The product form offered bills as a parts list. A product with no carbon says where to go next. "spec sheet", "Not used: level" and "pieces in purchases" said the wrong thing.
+
+**The second walk, from another empty company, on the build with the fixes:** the drone's list needs one choice (its "category" is the assembly), its materials arrive, and with six parts weighed and matched
+it shows 8.627 kg CO2e for 6 of its 138 inputs, which is the sum by hand. The other 132 stay "not known".
+
+**On the known lists:** 468 parts-list tabs and 520 tabs read again. No count of lines or pieces moved, and no amount but the grams above. In `odd-rows.test.ts` one check reads "Material" from its new field.
+
+**Not proven.** No file is a customer's, and the company is stitched together. The site's energy is not shared to the products, as there is no production record, so no figure of energy per product is shown.
+A tube bought by the length and cut in two is counted as a price a part: $6,674.36 where the maker's own order comes to $6,501.36.

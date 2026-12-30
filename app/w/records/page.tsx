@@ -578,8 +578,8 @@ const totalWords = (k: string): string => {
  * first, and how many is always there, though it is 1 on every line (T6-closed-file-5.md). Web links come last.
  */
 /** Their headings, short enough that the columns stay side by side. */
-const PARTS_HEADS: Record<string, string> = { name: 'Name', description: 'Description', part_number: 'Part number', quantity: 'How many', quantity_unit: 'Unit', unit_price: 'Price of one', group: 'Goes into', details: 'Also says', url: 'Web link' }
-const PARTS_FIRST = ['name', 'description', 'part_number', 'quantity', 'quantity_unit', 'unit_price', 'group', 'reference_designators', 'manufacturer_part_number', 'supplier_part_number']
+const PARTS_HEADS: Record<string, string> = { name: 'Name', description: 'Description', part_number: 'Part number', quantity: 'How many', quantity_unit: 'Unit', unit_price: 'Price of one', group: 'Goes into', material: 'Made of', weighs_kg: 'One weighs (kg)', details: 'Also says', url: 'Web link' }
+const PARTS_FIRST = ['name', 'description', 'part_number', 'quantity', 'quantity_unit', 'unit_price', 'material', 'weighs_kg', 'group', 'reference_designators', 'manufacturer_part_number', 'supplier_part_number']
 function partsColumns(lines: any[], keys: string[], varies: string[]): string[] {
   const twice = lines.every((l) => l.fields.purchase_units === l.fields.quantity)
   const said = keys.filter((k) => (varies.includes(k) || ['name', 'part_number', 'quantity'].includes(k)) && !(k === 'purchase_units' && twice) && k !== 'into')

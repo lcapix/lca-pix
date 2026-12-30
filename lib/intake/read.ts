@@ -9,7 +9,7 @@ import { serviceOf, type Proposal, ITAC_PRODUCTION_UNITS } from './rules'
 import { toNumber, type Row, type Table } from './table'
 import { isPiece } from '@/lib/model/engine'
 import { isLeftOff } from './left-off'
-import { A_CHOICE, A_DOCUMENT, amountIn, blocks, codeOf, cutLength, HOURS, IN_ITS_PLACE, isBomStructure, isMeasure, isOfThePart, levels, levelsSaid, marksShare, nameLeads, namesASort, noneHere, notFitted, notItsName, numbersItsLines, onlyAKind, onTheBoard, OPTIONAL, OR_SIMILAR, otherSource, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysLeaveOut, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, wholeProduct } from './parts-list'
+import { A_CHOICE, A_DOCUMENT, amountIn, blocks, codeOf, cutLength, HOURS, IN_ITS_PLACE, isBomStructure, isMeasure, isOfThePart, levels, levelsSaid, marksShare, nameLeads, namesASort, noneHere, notFitted, notItsName, numbersItsLines, onlyAKind, onTheBoard, OPTIONAL, OR_SIMILAR, otherSource, outlineColumn, otherAmounts, outline, partName, placesIn, plainly, sameName, saysLeaveOut, saysMade, saysPieces, saysUnit, SOME_BUILDS, told, TWO_IN_ONE, weighsKg, WEIGHT_ROLES, wholeProduct } from './parts-list'
 import { inside, type Assembly, type Made } from './inside'
 import { groupOut, isCharge, isTool, isWork, NOT_A_PART, oddQuestion, type OddRow } from './odd'
 import type { LedgerCheck } from './ledger'
@@ -171,6 +171,8 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const unitCol = order ? undefined : column(roles, 'unit'), ext = order ? undefined : column(roles, 'extended_price')
   const zero: string[] = [], totals: number[] = [], worked: string[] = [], untied: string[] = [], below: string[] = [], credit: string[] = []
   const texts = ['name', 'description', 'url'].map((r) => column(roles, r)).filter(Boolean) as string[]
+  // What each part is made of, and what one of it weighs, where the list has a column for them.
+  const made_of = order ? undefined : column(roles, 'material'), weighs = order ? undefined : Object.keys(WEIGHT_ROLES).map((k) => column(roles, k)).find(Boolean)
   // No quantity column but a reference-designator one (C2.10, JLCPCB's layout, held-out batch 6): one part for each
   // designator in the cell. A quantity column, when there is one, is always the count.
   const d = q ? undefined : column(roles, 'reference_designators')
@@ -392,6 +394,9 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
     else if (current) { line.fields.group = current; groups.add(current) }
     if (price !== null) { line.fields.unit_price = price; if (qty !== null) amount += qty * mult * price }
     for (const c of texts) line.fields[roles[c].value] = r.cells[c]
+    if (made_of && told(r.cells[made_of])) line.fields.material = told(r.cells[made_of])
+    const kg = weighs && !measured ? weighsKg(r.cells[weighs], roles[weighs].value) : null
+    if (kg) line.fields.weighs_kg = Number(kg)
     const word = wordy(r.cells)
     if (word) { const more = told(line.fields.description) || told(line.fields.name); if (more) line.fields.details = more; line.fields.name = word; delete line.fields.description; delete line.fields.reference_designators }
     if (!word && madeOf && line.fields.description !== undefined) { if (told(line.fields.description)) line.fields.details = line.fields.description; delete line.fields.description }

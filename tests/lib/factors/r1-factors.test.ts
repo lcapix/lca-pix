@@ -8,6 +8,7 @@ import { evaluate, withCategories } from '@/lib/model/engine'
 import type { FactorValue, Item, Model } from '@/lib/model/types'
 import { IMPACT_CODES } from '@/lib/model/impacts'
 import { factorOfMatch, factorOfPick, factorUnit, isMatch, matchMaterial, suggestFor, suggestFromMaterial } from '@/lib/factors/materials'
+import { offersFor } from '@/lib/factors/offers'
 import { PICKED } from '@/lib/factors/uslci-picked'
 import { traciCategory } from '@/lib/intake/documents'
 import { putFactors, setCitedFactor } from '@/lib/workspace/products'
@@ -42,6 +43,9 @@ describe('a material read from words, most specific first', () => {
   it('a material USLCI has no data for gets a plain answer, never a nearby dataset; an unnamed plastic asks which', () => {
     expect(pick('Brass fitting')).toMatch(/^USLCI has no brass or bronze in this release/)
     expect(pick('Nylon spacer')).toMatch(/^USLCI has no nylon/)
+    // A nylon-insert locknut is a steel nut with a nylon ring (Arrow Air's Quiver list, row 129).
+    expect(matchMaterial('Nylon-Insert Locknut M3')).toBeNull()
+    expect(offersFor({ name: 'Nylon-Insert Locknut M3' }).offers.map((o) => o.pick)[0]).toBe('steel_hdg')
     expect(pick('Polyester powder coating')).toMatch(/^USLCI has no paint or powder coating/)
     expect(pick('Plastic cap')).toBe('the plastic is not named: say which (ABS, PP, PE, PVC, PET, polystyrene) and its dataset is offered')
     expect([pick(''), pick(null), pick('Motor')]).toEqual([null, null, null])

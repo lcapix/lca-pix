@@ -85,7 +85,7 @@ export default function ProductPage() {
               : <span className="ds-stat"><Num v={saved.cost} unit="$" dp={cents(saved.cost)} big /> <span className="ds-stat-label" title={data.check?.covers?.cost ?? undefined}>per {per}{data.check?.covers?.cost ? `; ${data.check.covers.cost.split(',')[0]}` : ''}</span></span>}
           {/* Never a silent zero (TR-2): no carbon counted with inputs left out reads "not counted", not 0.000. */}
           {bothHeld ? null : heldCarbon
-            ? <span className="ds-stat" data-testid="no-number-carbon"><span className="ds-big-word">No number</span> <span className="ds-stat-label">for carbon: {heldCarbon.said}</span></span>
+            ? <span className="ds-stat" data-testid="no-number-carbon"><span className="ds-big-word">No number</span> <span className="ds-stat-label">for carbon: {heldCarbon.said}</span> {/factor/.test(heldCarbon.said) && <Link className="ds-link" href="/w/library">Match its parts on the Library</Link>}</span>
             : data.notCounted.length && Number(saved.kg) === 0
             ? <span className="ds-stat"><span className="ds-big-word">Not counted</span> <span className="ds-stat-label">kg CO2e: {data.notCounted.length} input{data.notCounted.length === 1 ? '' : 's'} with no factor</span></span>
             : <span className="ds-stat"><Num v={saved.kg} unit="kg CO2e" dp={3} big /><span className="ds-stat-label"> per {per}{data.check?.covers?.carbon ? `; ${data.check.covers.carbon}` : data.notCounted.length ? ', counted so far' : ''}</span></span>}
@@ -371,7 +371,7 @@ function Recipe({ ex, name, notes }: { ex: any; name: string; notes: string[] })
   return (
     <>
       {facts.length > 0 && <Table head={['', '']} rows={facts.map(([k, v]) => [k, v])} />}
-      <p style={{ fontSize: 14 }}>One {b?.unit && b.unit !== 'piece' ? `${b.unit} of ` : ''}{name}: <strong>{Number(ex.pieces).toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong> pieces in <strong>{Number(ex.purchases).toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong> purchases{ex.byQuantity ? `, and ${ex.byQuantity} component${ex.byQuantity === 1 ? '' : 's'} by weight, length or volume` : ''}.</p>
+      <p style={{ fontSize: 14 }}>One {b?.unit && b.unit !== 'piece' ? `${b.unit} of ` : ''}{name}: <strong>{Number(ex.pieces).toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong> pieces{Number(ex.purchases) === Number(ex.pieces) ? '' : <> in <strong>{Number(ex.purchases).toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong> purchases</>}{ex.byQuantity ? `, and ${ex.byQuantity} component${ex.byQuantity === 1 ? '' : 's'} by weight, length or volume` : ''}.</p>
       <Table head={['Component', 'Code', 'Quantity', 'Unit', 'Pieces per purchase']} rows={ex.rows.map((r: any) => [r.name, r.code ?? '', r.quantity == null ? 'not known' : `${Number(r.quantity).toLocaleString('en-US', { maximumFractionDigits: 6 })}${r.moreNotKnown ? ', and more not known' : ''}`, r.unit, r.byQuantity || r.quantity == null ? '' : r.piecesPerPurchase ?? 'not known'])} />
       {notes.length > 0 && (
         <div style={{ marginTop: 16 }} data-testid="sap-notes">

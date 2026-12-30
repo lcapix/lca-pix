@@ -106,11 +106,15 @@ const COMPOSITES: { test: RegExp; material: string }[] = [
   { test: /\baramid\b|\bkevlar\b/, material: 'aramid composite' },
   { test: /\bphenolic\b|\bmicarta\b|\bbakelite\b/, material: 'phenolic laminate' },
   { test: /\bhoneycomb\b|\bsandwich panel\b/, material: 'sandwich or honeycomb panel' },
+  // A printing plastic with carbon fibre in it ("PETG-CF"): a kilogram of the fibre carries many times the carbon of the plastic.
+  { test: /\b(?:petg?|pla|abs|asa|pc|pp|ppa|pps|peek|nylon|pa ?-?\d{0,3})[- ]?cf ?\d{0,2}\b/, material: 'plastic filled with carbon fibre' },
 ]
 
 // How a part is packed is not what it is made of: "screws, carton of 100" names no corrugated board.
 const PACKED = /\b(?:box|carton|case|bag|roll|pack|pail|drum)s? of [0-9][0-9,]*\b|\b[0-9]+[- ]?(?:pack|pk|pcs)\b/g
-const norm = (s: string) => s.toLowerCase().replace(/[_]+/g, ' ').replace(PACKED, ' ').replace(/\s+/g, ' ').trim()
+// The nylon ring in a locknut, or the patch on a screw, is not what the nut or screw is made of.
+const NYLON_IN_IT = /\bnylon[- ]?(?:insert(?:ed|s)?|ring|collar|patch)\b/g
+const norm = (s: string) => s.toLowerCase().replace(/[_]+/g, ' ').replace(PACKED, ' ').replace(NYLON_IN_IT, ' ').replace(/\s+/g, ' ').trim()
 
 /** The dataset a part's words point to, or the plain answer for a material USLCI has no data for. Null: no rule matches. */
 export function matchMaterial(text: string | null | undefined): MaterialMatch | NoDataset | null {
@@ -128,6 +132,7 @@ export function matchMaterial(text: string | null | undefined): MaterialMatch | 
   for (const r of RULES) if (r.test.test(t)) return { pick: r.pick, why: r.why }
   // "Plastic" with no type: a person says which (ABS, PP, PE, PVC...); the type is never guessed.
   if (/\bplastics?\b|\bpolymer\b|\bresin\b/.test(t)) return { material: 'plastic of a type not stated', answer: 'the plastic is not named: say which (ABS, PP, PE, PVC, PET, polystyrene) and its dataset is offered' }
+  if (/\bepp\b|\bexpanded polypropylene\b/.test(t)) return { material: 'expanded polypropylene foam', answer: "USLCI has no expanded polypropylene foam in this release: its supplier's EPD, or a factor you state with its source, is needed" }
   if (/\bcomposites?\b/.test(t)) return { material: 'composite of a kind not stated', answer: 'the composite is not named: say which fibre and resin; USLCI has carbon-fibre and glass-fibre reinforced polymer only' }
   return null
 }

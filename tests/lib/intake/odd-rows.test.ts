@@ -116,7 +116,7 @@ describe('columns and names the fifth closed file showed', () => {
   it('a part is called by the column that names it, never by what it is made of', async () => {
     for (const head of ['Component,Material,Quantity', 'Part Name,Material,Quantity', 'Item,Colour,Quantity', 'Component,Finish,Quantity']) {
       const { r } = await read(table(head, 'Long side plate,Steel,1', 'Foot,Rubber,4', ',Brass,2'))
-      expect([head, r.read.lines.slice(0, 2).map((l) => [partName(l.fields), l.fields.details])]).toEqual([head, [['Long side plate', 'Steel'], ['Foot', 'Rubber']]])
+      expect([head, r.read.lines.slice(0, 2).map((l) => [partName(l.fields), l.fields[/Material/.test(head) ? 'material' : 'details']])]).toEqual([head, [['Long side plate', 'Steel'], ['Foot', 'Rubber']]])
       // The brass thing has no name in the file: the person is asked, and it is not called "Brass".
       expect(r.asked.map((q) => q.text)).toEqual(['Row 4 has a quantity of 2 and does not say what the part is. What is it called?'])
     }

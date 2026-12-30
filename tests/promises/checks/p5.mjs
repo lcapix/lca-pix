@@ -121,8 +121,8 @@ async function partsListProduct(page, r, e) {
   await page.getByRole('tab', { name: /^Recipe/ }).click()
   await settle(page, 800)
   const said = words(await page.getByRole('main').innerText())
-  const m = said.match(/([\d,.]+) pieces in ([\d,.]+) purchases/)
-  const pieces = m ? Number(m[1].replace(/,/g, '')) : null, purchases = m ? Number(m[2].replace(/,/g, '')) : null
+  const m = said.match(/([\d,.]+) pieces(?: in ([\d,.]+) purchases)?/) // the purchases are said only where they differ from the pieces
+  const pieces = m ? Number(m[1].replace(/,/g, '')) : null, purchases = m ? Number((m[2] ?? m[1]).replace(/,/g, '')) : null
   r.check(`${e.id}: its Recipe counts ${e.afterAnswers?.pieces} pieces in ${e.totals.units} purchases`, pieces === e.afterAnswers?.pieces && purchases === e.totals.units, { screen: m?.[0] ?? said.slice(0, 160), hand: `${e.afterAnswers?.pieces} pieces in ${e.totals.units} purchases` })
 }
 

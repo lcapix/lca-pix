@@ -8,6 +8,8 @@ import type { Proposal } from './rules'
 import type { ColumnProfile, Row, Table } from './table'
 import { OFF, saysIfFitted } from './left-off'
 import { toNumber } from './table'
+import Decimal from 'decimal.js'
+import { matchMaterial } from '@/lib/factors/materials'
 
 type Roles = Record<string, Proposal<string>>
 /** A heading in small letters, without its accents ("Quantité", "Descripción"). */
@@ -37,6 +39,13 @@ export function levelsSaid(t: Table): string | null {
     : `"${l.by}" shows parts inside other parts: ${l.heads.size === 1 ? 'one line is' : `${l.heads.size} lines are`} made of the lines under ${l.heads.size === 1 ? 'it, so it is' : 'them, so they are'} counted by those and not beside them.`
 }
 const levelColumn = (t: Table) => t.headers.find((h) => /^((bom|explosion|structure|indent(ed)?|hierarchy) )?(level|lvl|indent|stufe|ebene|niveau|nivel)( (no|nr|number))?\.?$/.test(low(h)))
+/** The columns that only say what goes into what: the outline's number, or the level and the stair of columns under it. */
+export function nestingColumns(t: Table): string[] {
+  const outlined = outlineColumn(t), by = levelColumn(t)
+  if (outlined || !by) return outlined ? [outlined] : []
+  const at = t.headers.indexOf(by), end = t.headers.findIndex((h, i) => i > at && !/^Column \d+$/.test(h))
+  return t.headers.slice(at, end < 0 ? undefined : end)
+}
 /** A line's level: "2", "2.0", and as SAP and others print it, ".2" or "..2". */
 const levelOf = (cell: string | undefined): number | null => { const m = /^[.\s*>+-]*(?:l|lvl|level)?\s?(\d{1,2})(\.0+)?$/i.exec((cell ?? '').trim()); return m ? Number(m[1]) : null }
 /** Marks with no number, one for each level down: "> > >", as Odoo's BoM Structure export prints it, or "***". */
@@ -356,7 +365,26 @@ const FOR_ONE = /price|unit|each|\bea\b|\bper\b|\bpp\b|\/|\brate\b/
 /** A cost paid once for a batch or a tool, or for something beside the part: never the price of one. */
 export const PAID_ONCE = /\bfixed\b|\bset-?up\b|\btool(ing|s)?\b|\bnre\b|\bone[- ]?time\b|\bmou?lds?\b|\bdie costs?\b|\bship(ping|ment)?\b|\bfreight\b|\bpostage\b|\blabou?r\b/
 /** A total of something other than money: "Mass Total (kg)", "Total hours". */
+/** "Mass each (g)", "grams_each": an amount of one part that is no money; "Price per kg" and "Cost each" are money. */
+export const isNoMoney = (h: string): boolean => NO_MONEY.test(h) && !/price|cost/.test(h)
 export const NO_MONEY = /\b(mass|weight|wt|kgs?|lbs?|grams?|hours?|hrs?|minutes?|co2e?|carbon)\b|\(g\)/
+/** A column that says what each part is made of ("Material", "Stock Material"); a colour or a finish only says how it looks. */
+const MADE_OF = /^(stock |raw |base |part )?(materials?|mat\.?)( (type|grade|spec|specification))?$|^(werkstoff|materiaal|materiau|made of)$/
+/** What one part weighs, by its heading ("Mass each (g)", "Weight"); a weight of the line, of one product or of a parcel is another. */
+const WEIGHS = /\b(mass|weight|wt|gewicht|poids|grams each|kgs? each|lbs? each)\b/, NOT_OF_ONE = /\b(total|ext|extended|sum|line|all|gross|ship(ping|ment)?|pack(ed|age|aging)?|basis|source|limit|max)\b|\bper (?!(unit|piece|part|each|pc|one|item)\b)/
+/** The units a weight is given in, by the role that says so, each with the kilograms in one. */
+export const WEIGHT_ROLES: Record<string, { said: RegExp; kg: string }> = {
+  weight_kg: { said: /(?:^|[^\p{L}])(?:kgs?|kilos?|kilograms?)(?:$|[^\p{L}])/iu, kg: '1' }, weight_g: { said: /(?:^|[^\p{L}])(?:g|gr|grams?)(?:$|[^\p{L}])/iu, kg: '0.001' },
+  weight_lb: { said: /(?:^|[^\p{L}])(?:lbs?|pounds?)(?:$|[^\p{L}])/iu, kg: '0.45359237' }, weight_oz: { said: /(?:^|[^\p{L}])(?:oz|ounces?)(?:$|[^\p{L}])/iu, kg: '0.028349523125' },
+}
+const weightRole = (s: string): string | undefined => Object.keys(WEIGHT_ROLES).find((k) => WEIGHT_ROLES[k].said.test(s))
+/** What a cell of a weight column says one part weighs, in kg, in the cell's own unit where it gives one. A 0 or "#N/A" says nothing. */
+export function weighsKg(cell: string | undefined, role: string): string | null {
+  const v = (cell ?? '').trim(), m = /^([\d.,]+)\s*(\p{L}+)?\.?$/u.exec(v), unit = m?.[2] ? weightRole(m[2]) : role, n = m ? toNumber(m[1]) : null
+  return n !== null && n > 0 && unit ? new Decimal(n).times(WEIGHT_ROLES[unit].kg).toDecimalPlaces(9).toFixed() : null
+}
+/** A heading that gives a weight of one part and no unit, in it or in its cells: nothing is read from it until a person says which. */
+const weightWithNoUnit = (t: Table, roles: Record<string, string>) => t.headers.find((h) => !roles[h] && WEIGHS.test(low(h)) && !NOT_OF_ONE.test(low(h)) && !weightRole(h) && t.rows.some((r) => (toNumber(r.cells[h] ?? '') ?? 0) > 0))
 const LINE_TOTAL = /total|extended|\bext\b|\bline\b|\bsum\b|[*x×] ?(number|qty|quantity|amount|no|n)\b/
 /** A price times how many, by its heading: "Price/Unit * number". */
 const TIMES = /[*×] ?(number|qty|quantity|amount|no|n)\b|\bx (qty|quantity)\b/
@@ -425,7 +453,7 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   if (!has('unit')) take(free().find((p) => p.numeric === 0 && /^(units?|uom|unidade|unidad|einheit|unite|unita|eenheid|enhet)( of measure| type)?$|^(measure|单位)$/.test(low(p.header)) && t.rows.filter((r) => saysUnit(r.cells[p.header] ?? '')).length >= p.filled / 3), 'unit', 'header names the unit each quantity is in')
   if (!has('extended_price')) take(free().find((p) => numbers(p) && LINE_TOTAL.test(low(p.header)) && /price|cost|total|amount/.test(low(p.header)) && !QUANTITY.test(low(p.header)) && !NO_MONEY.test(low(p.header)) && !otherMoney(p.header)), 'extended_price', 'header says total and its values are amounts')
   if (!has('unit_price')) {
-    const fits = free().filter((p) => numbers(p) && PRICE.test(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && !PAID_ONCE.test(low(p.header)) && !otherMoney(p.header))
+    const fits = free().filter((p) => numbers(p) && PRICE.test(low(p.header)) && !isNoMoney(low(p.header)) && !LINE_TOTAL.test(low(p.header)) && !PAID_ONCE.test(low(p.header)) && !otherMoney(p.header))
     take(fits.find((p) => FOR_ONE.test(low(p.header))) ?? fits[0], 'unit_price', 'header names a price or cost and its values are numbers')
   }
   // A board's marks under a plain word (Parts: "C1, C2"), told by their shape, so they are never taken for part numbers.
@@ -484,8 +512,21 @@ export function fillPartsList(t: Table, profiles: ColumnProfile[], given: Roles)
   // Notes about a part are not what it is called, once another column names it.
   const notes = Object.keys(out).find((h) => out[h].value === 'description' && /^(foot ?)?(notes?|remarks?)$/.test(low(h)))
   if (notes && has('name')) delete out[notes]
+  // What each part is made of, and what one weighs: a dataset is matched on the one and carbon is worked out from the other.
+  // A column hardly filled, whose words are not materials ("Moons", "IGUS"), is somebody's notes under that heading.
+  const said = Object.keys(out).find((h) => out[h].value === 'description' && MADE_OF.test(low(h)))
+  if (said && has('name')) out[said] = { value: 'material', reason: 'header says what each part is made of', sure: false }
+  if (!has('material')) take(free().find((p) => MADE_OF.test(low(p.header)) && p.numeric / p.filled < 0.5 && (p.filled >= 0.3 * t.rows.length || madeOfWords(t, p.header) >= 0.5)), 'material', 'header says what each part is made of')
+  if (!Object.keys(WEIGHT_ROLES).some(has)) for (const p of free().filter((x) => WEIGHS.test(low(x.header)) && !NOT_OF_ONE.test(low(x.header)))) {
+    const cells = t.rows.map((r) => (r.cells[p.header] ?? '').trim()).filter((v) => v && !v.startsWith('#')), role = weightRole(p.header) ?? cells.map(weightRole).find(Boolean)
+    if (!role || cells.filter((v) => weighsKg(v, role) || toNumber(v) === 0).length < 0.9 * cells.length || !cells.some((v) => weighsKg(v, role))) continue
+    take(p, role, 'header says what one part weighs')
+    break
+  }
   return out
 }
+/** The share of a column's different words that name a material this app knows. */
+const madeOfWords = (t: Table, h: string): number => { const vs = [...new Set(t.rows.map((r) => told(r.cells[h])).filter(Boolean))]; return vs.length ? vs.filter((v) => matchMaterial(v)).length / vs.length : 0 }
 
 const LEFT_OFF = new RegExp(`^\\W*${OFF}\\W*$`, 'i'), BEGINS_OFF = new RegExp(`^\\W*(${OFF}\\b|(na|nc|nf|nm|np|ns)\\s?\\(|n[af]/(?=\\w))`, 'i')
 /** The same at the end of what a part is called ("0R - DNP", "10k (NF)"), after a space, a dash or a bracket. */
@@ -703,6 +744,9 @@ export function partsListChecks(t: Table, roles: Record<string, string>): string
   if (!p && !e) said.push('No price is read, so the product\'s cost will show as not known until you add prices.')
   const more = t.headers.filter((h) => h !== q && h !== m && /\b(qty|quantity)\b/.test(low(h)) && t.rows.some((r) => amountIn(r.cells[h])))
   if (q && more.length) said.push(`${list(more.map((h) => `"${h}"`))} also ${more.length > 1 ? 'look' : 'looks'} like a quantity: check that "${q}" is how many go into one.`)
+  const w = Object.keys(WEIGHT_ROLES).map(col).find(Boolean), bare = w ? undefined : weightWithNoUnit(t, roles)
+  if (w && !FOR_ONE.test(low(w))) said.push(`"${w}" does not say whether it is of one part or of the whole line. It is read as what one part weighs.`)
+  if (bare) said.push(`"${bare}" gives no unit, so no weight is read from it. If it is what one part weighs, say in which unit: pick "what one part weighs", in kg, g, lb or oz.`)
   const top = wholeProduct(t), levels = levelsSaid(t)
   if (top) said.push(`Row ${top} is the whole product, so it is not counted as a part of itself.`)
   if (levels) said.push(levels)

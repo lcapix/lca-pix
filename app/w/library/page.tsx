@@ -15,7 +15,7 @@ import { ShapeCard } from '@/components/lcapix/records/part-shape'
 import { IMPACTS } from '@/lib/model/impacts'
 import { SOURCE_KINDS } from '@/lib/ui/format'
 
-const readFrom = (on: string, text: string) => `${on === 'spec_sheet' ? 'spec sheet' : 'its name'}: "${text}"`
+const readFrom = (on: string, text: string) => `${on === 'spec_sheet' ? 'its stated material' : 'its name'}: "${text}"`
 
 /** S5: how much of the weight bought has a factor, and what that share leaves out. */
 function Covered({ c }: { c: { percent: string | null; coveredKg: string; kg: string; noWeight: string[]; basis: 'year' | 'one' } }) {
@@ -136,7 +136,7 @@ export default function LibraryPage() {
         {suggestions.length > 0 && (
           <Panel>
             <strong style={{ fontSize: 13 }}>Datasets suggested for bought items with no factor</strong>
-            <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '4px 0 8px' }}>Up to three matches each, read from the item&apos;s spec sheet or its name, never its price. Nothing is counted until you use one. Results are a screening LCA, not a verified one.</p>
+            <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '4px 0 8px' }}>Up to three matches each, read from what the item is said to be made of or its name, never its price. Nothing is counted until you use one. Results are a screening LCA, not a verified one.</p>
             {(() => {
               const open = suggestions.filter((s: any) => s.dataset && s.status === 'held').map((s: any) => s.itemId)
               return open.length > 1 ? <div className="ds-btn-long" style={{ marginBottom: 8 }}><Button onClick={() => useAll(open)}>Use the first match for all {open.length} items whose material is stated</Button></div> : null

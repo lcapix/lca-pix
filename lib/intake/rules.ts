@@ -9,7 +9,7 @@ import { activityLogOf, activityRoles } from './activity'
 import { ledgerRoles } from './ledger'
 import { saysIfFitted } from './left-off'
 import type { ColumnProfile, Table } from './table'
-import { A_PLAIN_PART, fillPartsList, hasLevels, marksShare, NO_MONEY, notItsName, numbersItsLines, onlyAKind, ordinaryPartsList, outlineColumn, PAID_ONCE } from './parts-list'
+import { A_PLAIN_PART, fillPartsList, hasLevels, isNoMoney, marksShare, NO_MONEY, notItsName, numbersItsLines, onlyAKind, ordinaryPartsList, outlineColumn, PAID_ONCE } from './parts-list'
 
 export type Kind =
   | 'bom' | 'distributor_order' | 'routing' | 'work_centers' | 'item_master' | 'production_orders' | 'work_center_time' | 'production_log'
@@ -418,14 +418,18 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   const byProduct = t.headers.some((h) => /^(product|product name|finished (good|product)|item made|made item|parent( item)?)$/.test(low(h)))
   // Never the column that only numbers the lines ("Item no." 1, 2, 3), which hid the real part number beside it.
   const numbered = (h: string) => /part|sku|item/.test(h) && /#|no\b|num|number|code|^sku$/.test(h)
-  const first = find((h, p) => !numbersItsLines(t, p.header) && (numbered(h) || (h === 'part' && !byProduct) || (/^part/.test(h) && share(p, p.code) > 0.8)))
+  // The list's own number for each part ("id", a different code on every line) goes before the number its seller gives it.
+  const sellers = (h: string) => /dist|supplier|vendor|seller/.test(h) && numbered(h), sold = kind === 'bom' ? find(sellers) : undefined
+  const own = sold ? find((h, p) => /^(part |item |component )?id$/.test(h) && !numbersItsLines(t, p.header) && p.filled >= 0.9 * t.rows.length && p.distinct === p.filled && t.rows.every((r) => !/\s/.test((r.cells[p.header] ?? '').trim()))) ?? find((h, p) => numbered(h) && !sellers(h) && !numbersItsLines(t, p.header) && p.filled >= 0.5 * t.rows.length) : undefined
+  if (sold && own) { take(own, 'part_number', "the list's own number for each part, beside its supplier's"); take(sold, 'supplier_part_number', "header names the supplier's part number") }
+  const first = own ? undefined : find((h, p) => !numbersItsLines(t, p.header) && (numbered(h) || (h === 'part' && !byProduct) || (/^part/.test(h) && share(p, p.code) > 0.8)))
   // A plain "Part" may hold the kind or the value of each part ("C", "0.1uF"), several parts to each: beside it, a heading that
   // says number is the number; with none, such a column is no number at all.
   const plain = kind === 'bom' && !!first && A_PLAIN_PART.test(low(first))
   const part = (plain ? find((h, p) => numbered(h) && !/dist|supplier|vendor|seller/.test(h) && !numbersItsLines(t, p.header) && p.filled >= 0.5 * t.rows.length) : undefined) ?? (plain && onlyAKind(t, first!) ? undefined : first)
   // On a list with levels every line is a "product" of the system that printed it: its reference is its part number, and its name its own.
   const nested = kind === 'bom' && hasLevels(t)
-  const ref = nested && !part ? find((h, p) => /^(product|item|component|internal) (ref|reference|code)\.?$/.test(h) && p.filled >= 0.5 * t.rows.length) : undefined
+  const ref = nested && !part && !own ? find((h, p) => /^(product|item|component|internal) (ref|reference|code)\.?$/.test(h) && p.filled >= 0.5 * t.rows.length) : undefined
   if (ref) take(ref, 'part_number', "header names each line's reference, on a list that gives its levels")
   if (part) {
     const seller = maker && byHeader.get(part)!.samples.some((s) => /-ND$/i.test(s))
@@ -460,7 +464,7 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   if (mult) take(mult, 'group_multiplier', 'header says multiplier: how many of the group the product has')
   // A price column: the header says price (any precision, as distributors quote 0.16400), or cost/each/pp with money values.
   // Of several, the one that says it is for one ("Unit Cost"); a cost paid once ("Fixed Cost", "Tooling cost") is the price of none (T6-closed-file-5.md).
-  const isPrice = (h: string, p: ColumnProfile) => share(p, p.numeric) > 0.9 && (/price/.test(h) || (/cost|\bpp\b|each/.test(h) && share(p, p.money) > 0.5))
+  const isPrice = (h: string, p: ColumnProfile) => share(p, p.numeric) > 0.9 && (/price/.test(h) || (/cost|\bpp\b|each/.test(h) && !isNoMoney(h) && share(p, p.money) > 0.5))
   const price = find((h, p) => isPrice(h, p) && /\bunit\b|\beach\b|\bea\b|\bper\b|\bpp\b/.test(h)) ?? find((h, p) => isPrice(h, p) && !PAID_ONCE.test(h))
   if (price) take(price, 'unit_price', 'header names a price or cost and its values are amounts')
   // A bare "#" is as often the line's own number, so any heading that says how many goes before it.

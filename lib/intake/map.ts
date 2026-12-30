@@ -105,7 +105,8 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
     if (!items[id]) {
       // What the list says beside the part's name ("6061 aluminium, anodised") is its material where it names one and the name
       // does not: it is the words a dataset is offered on, and the part is still called by its name.
-      const beside = told(l.fields.details), material = beside && !offersFor({ name: called }).offers.length && matchMaterial(beside) ? beside : null
+      // A column of its own for the material is taken as it stands, whatever the name says.
+      const beside = told(l.fields.details), material = told(l.fields.material) || (beside && !offersFor({ name: called }).offers.length && matchMaterial(beside) ? beside : null)
       items[id] = {
         id, name: called, category: 'part',
         ...(code ? { code } : {}), ...(material ? { material } : {}),
@@ -114,6 +115,10 @@ export function partsListModel(r: IntakeResult, answers: { pack?: string }, prod
         factors: [],
       }
     }
+    // One part on several lines: what the first does not say of it, a later one may.
+    const it = items[id]
+    if (it.category === 'part' && !it.material && told(l.fields.material)) it.material = told(l.fields.material)
+    if (it.category === 'part' && !it.weightKg && l.fields.weighs_kg !== undefined) Object.assign(it, { weightKg: String(l.fields.weighs_kg), weightSource: rec(`${l.ref}, weight of one`) })
     return {
       id: `in-${l.ref.slice(-180)}`, itemId: id, label: twins.has(l) || cut ? called : told(l.fields.name) || called, kind: 'component',
       quantity: perGroup?.toFixed() ?? null, unit: size ? (byPack ? 'pack' : 'piece') : unit, source: rec(l.ref),
@@ -300,7 +305,7 @@ export function applySpecs(model: Model, list: IntakeResult, specs: IntakeResult
       ...item,
       weightKg: weightG == null ? item.weightKg ?? null : new Decimal(weightG).div(1000).toFixed(),
       ...(weightSource ? { weightSource } : {}),
-      material,
+      material: material ?? item.material ?? null,
     }
   }
   return { ...model, items }
