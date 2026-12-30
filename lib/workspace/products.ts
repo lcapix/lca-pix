@@ -666,37 +666,61 @@ const KG_PER: Record<string, Decimal> = { kg: new Decimal(1), g: new Decimal('0.
  * the mass check (MOD-7) weighs pieces by it, and a wrong weight in the records (Odoo's demo puts 0.01 kg on everything)
  * is corrected here. Saved at once: every product using the item takes it in a new version.
  */
-export function setWeight(ws: Workspace, o: { itemId: string; value: string; unit?: string; source: string; sourceKind?: string; year?: string; url?: string }): { weightKg: string; products: string[] } {
-  const raw = String(o.value ?? '').trim()
-  if (/\d\s*(to|-|–|—|\.\.)\s*\d/i.test(raw)) throw new WorkspaceError(`a weight is one value, and ${raw} is a range: which value does the company use?`)
-  let v: Decimal
-  try { v = new Decimal(raw) } catch { throw new WorkspaceError('a weight is a number, such as 0.25') }
-  if (!v.isFinite() || v.lte(0)) throw new WorkspaceError('a weight is more than zero')
-  const unit = String(o.unit ?? 'kg').trim().toLowerCase()
-  const per = KG_PER[unit]
-  if (!per) throw new WorkspaceError('a weight is in kg, g or lb')
-  if (!String(o.source ?? '').trim()) throw new WorkspaceError('a weight needs where it comes from (weighed on a scale, a drawing, a datasheet)')
-  // R4: what the weight's source is, as a place's driver says it (a simulated weight is kept as simulated, so every
-  // file that rests on it says so); a person's typed weight by default.
-  const kind = String(o.sourceKind ?? 'typed').trim().toLowerCase()
-  if (!SOURCE_KINDS.some(([k]) => k === kind)) throw new WorkspaceError(`where the weight comes from is one of: ${SOURCE_KINDS.map(([k]) => k).join(', ')}`)
-  if (o.year && !/^\d{4}$/.test(String(o.year).trim())) throw new WorkspaceError('the year is four digits')
-  const lib = ws.library[o.itemId]
-  const item = lib ?? ws.products.map((p) => latestModel(p).items[o.itemId]).find(Boolean)
-  if (!item) throw new WorkspaceError(`no Library item or bought item ${o.itemId}`)
-  const kg = v.times(per)
-  const said = unit === 'kg' ? `${v.toFixed()} kg a piece` : `${v.toFixed()} ${unit} a piece, so ${kg.toDecimalPlaces(6).toFixed()} kg`
-  const source = { label: clip(`${o.source.trim()}: ${said}`, 255), kind: kind as Source['kind'], ...(o.url ? { url: String(o.url).slice(0, 500) } : {}), ...(o.year ? { year: Number(o.year) } : {}) }
-  const weightKg = kg.toDecimalPlaces(6).toFixed()
-  const using = ws.products.filter((p) => latestModel(p).items[o.itemId])
+/** material: what the person said it is made of as they weighed it. Kept as its material only where nothing states one. */
+type WeightSaid = { itemId: string; value: string; unit?: string; source: string; sourceKind?: string; year?: string; url?: string; material?: string }
+export function setWeight(ws: Workspace, o: WeightSaid): { weightKg: string; products: string[] } {
+  const r = setWeights(ws, [o])
+  return { weightKg: r.weights[0], products: r.products }
+}
+/** Several items' weights at once, each product taking them in one new version. All are checked before any is kept. */
+export function setWeights(ws: Workspace, list: WeightSaid[]): { weights: string[]; products: string[] } {
+  const many = list.length > 1
+  if (new Set(list.map((o) => o.itemId)).size !== list.length) throw new WorkspaceError('a part is named twice: give it one weight')
+  const made = list.map((o) => {
+    const lib = ws.library[o.itemId]
+    const item = lib ?? ws.products.map((p) => latestModel(p).items[o.itemId]).find(Boolean)
+    const no = (m: string) => new WorkspaceError(many && item ? `${item.name}: ${m}` : m)
+    const raw = String(o.value ?? '').trim()
+    if (/\d\s*(to|-|–|—|\.\.)\s*\d/i.test(raw)) throw no(`a weight is one value, and ${raw} is a range: which value does the company use?`)
+    let v: Decimal
+    try { v = new Decimal(raw) } catch { throw no('a weight is a number, such as 0.25') }
+    if (!v.isFinite() || v.lte(0)) throw no('a weight is more than zero')
+    const unit = String(o.unit ?? 'kg').trim().toLowerCase()
+    const per = KG_PER[unit]
+    if (!per) throw no('a weight is in kg, g or lb')
+    if (!String(o.source ?? '').trim()) throw no('a weight needs where it comes from (weighed on a scale, a drawing, a datasheet)')
+    // R4: what the weight's source is, as a place's driver says it (a simulated weight is kept as simulated, so every
+    // file that rests on it says so); a person's typed weight by default.
+    const kind = String(o.sourceKind ?? 'typed').trim().toLowerCase()
+    if (!SOURCE_KINDS.some(([k]) => k === kind)) throw no(`where the weight comes from is one of: ${SOURCE_KINDS.map(([k]) => k).join(', ')}`)
+    if (o.year && !/^\d{4}$/.test(String(o.year).trim())) throw no('the year is four digits')
+    if (!item) throw new WorkspaceError(`no Library item or bought item ${o.itemId}`)
+    const kg = v.times(per)
+    const said = unit === 'kg' ? `${v.toFixed()} kg a piece` : `${v.toFixed()} ${unit} a piece, so ${kg.toDecimalPlaces(6).toFixed()} kg`
+    const source: Source = { label: clip(`${o.source.trim()}: ${said}`, 255), kind: kind as Source['kind'], ...(o.url ? { url: String(o.url).slice(0, 500) } : {}), ...(o.year ? { year: Number(o.year) } : {}) }
+    const weightKg = kg.toDecimalPlaces(6).toFixed()
+    if (new Decimal(weightKg).lte(0)) throw no('it comes to less than a thousandth of a gram, too light to keep')
+    return { itemId: o.itemId, lib, weightKg, source, material: o.material?.trim().slice(0, 120) || undefined, note: `${item.name}: weight ${said} (${o.source.trim()})` }
+  })
+  const using = ws.products.filter((p) => made.some((x) => latestModel(p).items[x.itemId]))
   const open = using.find((p) => p.draft.length)
   if (open) throw new WorkspaceError(`${open.name} has an open draft: save or discard it first`)
-  if (lib) Object.assign(lib, { weightKg, weightSource: source })
+  for (const x of made) if (x.lib) Object.assign(x.lib, { weightKg: x.weightKg, weightSource: x.source, ...(x.material && !x.lib.material?.trim() ? { material: x.material } : {}) })
   for (const p of using) {
-    p.draft = [{ kind: 'item.weight', itemId: o.itemId, weightKg, source, note: `${item.name}: weight ${said} (${o.source.trim()})` }]
-    saveDraft(p)
+    const items = latestModel(p).items
+    p.draft = made.filter((x) => items[x.itemId]).map((x) => ({ kind: 'item.weight' as const, itemId: x.itemId, weightKg: x.weightKg, source: x.source, note: x.note, ...(x.material ? { material: x.material } : {}) }))
+    saveDraft(p, p.draft.length > 3 ? `${p.draft.length} parts' weights set at once (${p.draft.slice(0, 3).map((c) => c.note.split(':')[0]).join(', ')} and ${p.draft.length - 3} more)` : undefined)
   }
-  return { weightKg, products: using.map((p) => p.id) }
+  return { weights: made.map((x) => x.weightKg), products: using.map((p) => p.id) }
+}
+/** Lines that are not part of the product (a tool on the list, a spare, one of two choices), taken off in one new version. */
+export function notPart(p: Product, inputIds: string[]): void {
+  if (!inputIds.length) throw new WorkspaceError('say which lines are not part of it')
+  if (p.draft.length) throw new WorkspaceError(`${p.name} has an open draft: save or discard it first`)
+  const names = inputIds.map((id) => Object.values(latestModel(p).recipes).flatMap((r) => [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]).find((i) => i.id === id)?.label ?? null)
+  if (names.some((n) => n == null)) throw new WorkspaceError('one of those lines is not in this product now: reload it')
+  try { for (const id of inputIds) editor.removeInput(p, id) } catch (e) { p.draft = []; throw e }
+  saveDraft(p, `Not part of it, taken off: ${names.slice(0, 3).join('; ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`)
 }
 
 /**

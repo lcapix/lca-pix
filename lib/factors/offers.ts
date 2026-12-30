@@ -9,7 +9,8 @@
  *
  * Nothing here sets a factor, and price is never read (D2). A person uses one, or says none of these.
  */
-import { isMatch, matchMaterial, suggestFor, suggestFromMaterial, type MaterialMatch, type NoDataset } from './materials'
+import { CU_IN_A_CODE, isMatch, matchMaterial, suggestFor, suggestFromMaterial, type MaterialMatch, type NoDataset } from './materials'
+import { STUDIES, type StudyKey } from './studies'
 import type { PickKey } from './uslci-picked'
 
 export interface Offer extends MaterialMatch {
@@ -118,10 +119,64 @@ const kindOffers = (name: string): Array<[PickKey, string]> | null => {
   return kind.offers
 }
 
-export interface Offered { offers: Offer[]; none: (NoDataset & { on: 'spec_sheet' | 'name'; text: string }) | null }
+/** A published study's estimate for an item USLCI has nothing for (lib/factors/studies.ts), and why. */
+export interface StudyOffer { study: StudyKey; why: string; on: 'spec_sheet' | 'name'; text: string }
 
-/** Up to three datasets for an item, best first; or the plain answer for a material USLCI has no data for. */
+/** The study for a stated material USLCI has no data for, by the name materials.ts gives that material. */
+const STUDY_OF_MATERIAL: Record<string, StudyKey> = {
+  copper: 'copper', nylon: 'nylon', polycarbonate: 'polycarbonate', 'acetal (POM)': 'acetal', titanium: 'titanium',
+  'plastic filled with carbon fibre': 'cf_plastic', 'plastic of a type not stated': 'plastic',
+  'brass or bronze': 'brass', 'acrylic (PMMA)': 'acrylic', 'plywood or OSB': 'plywood', silicone: 'silicone', polyurethane: 'polyurethane', PTFE: 'ptfe', rubber: 'rubber', 'expanded polypropylene foam': 'epp',
+}
+/** The study for a whole assembly, by what its name says it is. Most specific first. */
+const ASSEMBLIES: Array<{ test: RegExp; not?: RegExp; study: StudyKey; why: string }> = [
+  { test: /\bpcba?s?\b|\bcircuit boards?\b|\b(?:mother|main)boards?\b/, study: 'pcb', why: 'a circuit board, read as one with its parts on it' },
+  { test: /\b(?:batter(?:y|ies)|li ?ion|li ?po|lifepo4|lithium (?:ion|polymer))\b/, not: /\b(?:alkaline|lead|nimh|nicd|coin|cr ?[0-9]{4}|aaa?)\b/, study: 'battery_li', why: 'a battery; read as lithium-ion' },
+  { test: /\b(?:motors?|steppers?|servos?|gear ?motors?|bldc)\b/, study: 'motor', why: 'an electric motor; read as one with permanent magnets' },
+  { test: /\b(?:sensors?|lidar|radar|altimeter|gnss|gps|imu|cameras?|controllers?|computers?|raspberry pi|arduino|(?:ethernet|network) switch(?:es)?|telemetry|receiver|transmitter|transponder|displays?|lcd|touch ?screen|router|modem|encoders?|(?:stepper|motor|led) drivers?|(?:gnss|gps|rf|wi ?fi|bluetooth|lte|id|camera|display|sensor) modules?)\b/, study: 'electronics', why: 'a finished electronic device' },
+  { test: /\b(?:connectors?|receptacles?|terminal blocks?|switch(?:es)?|relays?|fuses?|antennas?|fans?|blowers?|solenoids?|power suppl(?:y|ies)|psu|smps)\b/, not: /\b(?:arms?|tubes?|pipes?|hoses?|frames?|profiles?|corners?|rods?|air|water|fluid|pneumatic|belts?|chains?|beams?|panels?)\b/, study: 'electrical', why: 'a small electrical part; no figure for one like it was found, so the average small electrical item' },
+  { test: /\b(?:cables?|harness(?:es)?|(?:hook ?up|silicone|signal|power|motor|electrical) wires?|wiring)\b/, not: /\b(?:ties?|chains?|glands?|clips?|clamps?|holders?|guides?|ducts?|trays?|steel|stainless|rope|brake|bowden|pull|optical|fib(?:er|re))\b/, study: 'cable', why: 'a cable or wire; read as copper in a plastic jacket' },
+]
+/** What may follow the word that says what an assembly is, and leave it that: a size, a count, "pack", "nema 17". */
+const STILL_IT = /^(?:\+|&|and|escs?|packs?|boards?|units?|modules?|systems?|housings?|kits?|sets?|assembl(?:y|ed)|assortment|nema[0-9]*|v?[0-9].*|[a-z]|mm|awg|mah|ah|wh|pins?|fpv|usb|mini|micro|plus|pro)?$/
+
+/** A letter code a maker puts before its part names ("ALL - Nema23 Motor", "PRO/FAB - Limit Switches PCB Assembly"). */
+const PREFIX = /^[A-Z0-9/ _.]{1,10}\s-\s+/
+/** One piece of the part is of the material, not the part: "plastic head thumb screw", "nylon handle knife". */
+const ONLY_A_PIECE = /\b(?:nylon|plastic|copper|brass|rubber|silicone|titanium|resin|polymer)[- ](?:head|handle|tip|tipped|cap|coated|plated|lined|grip)\b/i
+
+/** The assembly a name says it is, read whole: "Nema23 Stepper Motor 5A" is a motor, "Motor mount" is not. */
+function assemblyOf(name: string) {
+  const head = phrases(name.replace(PREFIX, ''))[0] ?? ''
+  // The word must be what the phrase ends by saying: "radar altimeter" is one device, a "motor arm connector" is no motor.
+  return ASSEMBLIES.find((a) => [...head.matchAll(new RegExp(a.test, 'g'))].some((m) => head.slice(m.index + m[0].length).replace(/\b[0-9][0-9. ]*mm shafts?\b/g, ' ').trim().split(/ +/).every((w) => STILL_IT.test(w))) && !a.not?.test(plain(name))) ?? null
+}
+/** A motor, a battery, a board, a cable: many materials in one, so no one density weighs it. */
+export const isAssembly = (name: string): boolean => assemblyOf(name) != null
+
+/** The study's estimate for an item, when its stated material or its name says what it is. Null: a person picks one, or none. */
+function studyFor(item: { name: string; material?: string | null }, none: Offered['none']): StudyOffer | null {
+  const byMaterial = none ? STUDY_OF_MATERIAL[none.material] : undefined
+  const why = none && `${none.material}: USLCI has none, so a published study's figure`
+  if (none?.on === 'spec_sheet') return byMaterial ? { study: byMaterial, why: why!, on: none.on, text: none.text } : null
+  const a = assemblyOf(item.name)
+  if (a) return { study: a.study, why: a.why, on: 'name', text: item.name }
+  return byMaterial && !ONLY_A_PIECE.test(item.name) ? { study: byMaterial, why: why!, on: 'name', text: none!.text } : null
+}
+
+export interface Offered {
+  offers: Offer[]
+  none: (NoDataset & { on: 'spec_sheet' | 'name'; text: string }) | null
+  /** Where USLCI has nothing: a published study's estimate. */
+  study: StudyOffer | null
+}
+
+/** Up to three datasets for an item, best first; or the plain answer for a material USLCI has no data for, and a study's estimate. */
 export function offersFor(item: { name: string; material?: string | null }): Offered {
+  const read = datasetsFor(item)
+  return { ...read, study: read.offers.length ? null : studyFor(item, read.none) }
+}
+function datasetsFor(item: { name: string; material?: string | null }): Omit<Offered, 'study'> {
   const out: Offer[] = []
   const add = (o: Offer) => { if (out.length < MOST && !out.some((x) => x.pick === o.pick)) out.push(o) }
   const stated = item.material?.trim() ? own(item.material) : ''
@@ -134,7 +189,7 @@ export function offersFor(item: { name: string; material?: string | null }): Off
   }
   if (!first) {
     // What it is for or with is another part: "screws for aluminium extrusion" are not aluminium.
-    const m = matchMaterial(plain(item.name.replace(BESIDE, ' ')))
+    const m = matchMaterial(plain(item.name.replace(BESIDE, ' ').replace(CU_IN_A_CODE, ' ')))
     // A belt, seal or cable named with a material word is still mostly something else.
     if (m && !(isMatch(m) && many(item.name, (x) => isMatch(matchMaterial(x))))) first = { ...m, on: 'name', text: item.name }
   }

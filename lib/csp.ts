@@ -23,6 +23,8 @@ export function contentSecurityPolicy(nonce: string, dev: boolean = process.env.
     "img-src 'self' data: blob: https:",
     "connect-src 'self'",
     "frame-ancestors 'none'",
+    // A 3D file is read in a worker of our own (lib/shapes/read-worker.ts), so it never leaves the browser.
+    "worker-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self' accounts.google.com",

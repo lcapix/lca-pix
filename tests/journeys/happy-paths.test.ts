@@ -67,6 +67,12 @@ async function bracketThroughApi(ctx: Company): Promise<string> {
   return id
 }
 
+/** Her rule of 2026-12-30: no carbon total until 95% of what one weighs is counted. The bracket's tab has no quantity
+ *  and no weight (its tape is packaging, left out of the weight), so it is not ready until what one weighs is stated; then
+ *  the tab is what is left of it (illustrative). */
+const NOT_READY = 'Not ready: 1 part of 4 is not counted, and how much of the weight that is cannot be said (1 part has no weight). Say what one weighs.'
+const weighBracket = async (ctx: Company, id: string, kg = '0.86') => ok(await call(ctx, 'POST', '/library/weights', { source: 'a scale', rows: [{ itemId: ok(await call(ctx, 'GET', `/products/${id}/gaps`)).itemId, value: kg, unit: 'kg' }] }))
+
 describe('happy path 1: the rover from its parts list and spec records', () => {
   it('drop, confirm the columns, answer packs and the moved pages: 9.284 kg; nothing counted until the suggested USLCI datasets are used, then 15.35 to 15.96 kg CO2e; motors, nylon and the unnamed plastics uncounted', async () => {
     const ctx = await company('Rover company')
@@ -175,12 +181,16 @@ describe('happy path 2: the bracket built in the editor from the Library, then c
     // say so; the day's last is worked out as before.
     const hist = ok(await call(ctx, 'GET', `/products/${id}`)).versions
     expect(hist.map((x: any) => [x.version, x.note])).toEqual([[1, 'started blank'], [2, 'built from the bracket study'], [3, 'add 0.05 kg of Steel sheet, 2 mm cold-rolled']])
-    expect([r(hist[1].cost, 4), r(hist[1].kg, 3), r(hist[2].kg, 3)]).toEqual(['2.5367', '1.952', '2.050'])
+    expect([r(hist[1].cost, 4), hist[1].kg, hist[2].kg]).toEqual(['2.5367', null, null]) // not ready: History shows no carbon either
     expect(hist[0].said).toMatch(/^As worked out when it was saved \(v2 was saved later the same day\)\./)
-    expect(hist[1].said).toBe('As worked out when it was saved (v3 was saved later the same day).')
+    expect(hist[1].said).toBe(`As worked out when it was saved (v3 was saved later the same day). ${NOT_READY}`)
     // The figures are kept on the version's own row.
     const kept = await query(ctx, `SELECT version_no, cost::text AS cost, kg_co2e::text AS kg, figures_kept FROM product_versions WHERE org_id = ? ORDER BY version_no`, [ctx.orgId])
     expect(kept.map((k: any) => [Number(k.version_no), Boolean(k.figures_kept), k.cost == null ? null : r(k.cost, 4)])).toEqual([[1, true, '0.0000'], [2, true, '2.5367'], [3, true, r(s.answer.saved.cost, 4)]])
+    // What one weighs is stated: 0.90 of 0.91 kg is counted, so the carbon shows, on a version of its own.
+    await weighBracket(ctx, id, '0.91')
+    const now = ok(await call(ctx, 'GET', `/products/${id}`))
+    expect([now.versions.length, r(now.versions[3].kg, 3), now.check.shows.carbon, now.check.covers.carbon]).toEqual([4, '2.050', true, 'covers 900 g of the 910 g one weighs (98.9%)'])
   }, 300000)
 })
 
@@ -336,6 +346,16 @@ describe('happy path 6: reports from what the workspace holds', () => {
     const ctx = await company('Bracket company')
     const bracket = await bracketThroughApi(ctx)
     const answer = ok(await call(ctx, 'GET', `/products/${bracket}`)).answer.saved
+    // Under her rule it is not ready, and nothing stated gets past that: no report, no footprint.
+    const early = ok(await call(ctx, 'GET', '/reports')).reports.filter((x: any) => x.productId === bracket && /^(product|pact):/.test(x.id))
+    expect(early.map((x: any) => [x.id.split(':')[0], x.ready, !!x.stateable])).toEqual([['product', false, false], ['pact', false, false]])
+    const past = await call(ctx, 'GET', `/reports/product/${bracket}?leftOut=0.5&why=small`)
+    expect([past.status, (past.json as any).error]).toEqual([400, expect.stringContaining(NOT_READY)])
+    // The tab has no mass either, so what one bracket weighs is not known: a sum of the other parts would understate it.
+    const unweighed = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated: {} })).needs
+    expect(unweighed.find((n: any) => n.field === 'plausibility').why).toBe(NOT_READY)
+    expect(unweighed.find((n: any) => n.field === 'productMassPerDeclaredUnit').why).toBe("needs product mass: no record states what one Painted steel bracket weighs, and its parts' mass is not complete (Tab (steel) has no mass); state its weight on the Library")
+    await weighBracket(ctx, bracket)
     // TR-1: two inputs carry no carbon (Packaging tape, Tab (steel)), so neither the report nor the PACT footprint is
     // ready; both wait on what only the company can state (the share they leave out and why), and can be exported then.
     const cat = ok(await call(ctx, 'GET', '/reports')).reports
@@ -360,14 +380,12 @@ describe('happy path 6: reports from what the workspace holds', () => {
     // by cost), the company states only why; the study measured neither the tab nor the tape, so neither the share by
     // mass nor by cost is known, and the footprint waits on their quantities (worked exports: plausibility.test.ts).
     const asked = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated: {} }))
-    expect([asked.doc, asked.needs.map((n: any) => n.field).sort()]).toEqual([null, ['crossSectoralStandards', 'exemptedEmissionsPercent', 'exemptedWhy', 'fossilCarbonContent', 'ipccCharacterizationFactors', 'productCode', 'productMassPerDeclaredUnit']])
+    expect([asked.doc, asked.needs.map((n: any) => n.field).sort()]).toEqual([null, ['crossSectoralStandards', 'exemptedEmissionsPercent', 'exemptedWhy', 'fossilCarbonContent', 'ipccCharacterizationFactors', 'productCode']])
     expect(asked.needs.find((n: any) => n.field === 'exemptedEmissionsPercent').why).toBe('the share left out cannot be worked out: Tab (steel), Packaging tape have no quantity recorded, so neither their weight nor their cost is known; record how much goes in')
     // Everything else stated, and a share sent anyway: it is not taken, and still nothing is exported.
     const stated = { fossilCarbonContent: '0', ipccCharacterizationFactors: ['AR6'], crossSectoralStandards: ['ISO14067'], exemptedWhy: 'no supplier figure yet', productCode: 'BRK-100', exemptedEmissionsPercent: '0.5' }
     const out = ok(await call(ctx, 'POST', `/reports/pact/${bracket}`, { stated }))
-    // The tab has no mass either, so what one bracket weighs is not known: a sum of the other parts would understate it.
-    expect([out.doc, out.needs.map((n: any) => n.field)]).toEqual([null, ['productMassPerDeclaredUnit', 'exemptedEmissionsPercent']])
-    expect(out.needs[0].why).toBe("needs product mass: no record states what one Painted steel bracket weighs, and its parts' mass is not complete (Tab (steel) has no mass); state its weight on the Library")
+    expect([out.doc, out.needs.map((n: any) => n.field)]).toEqual([null, ['exemptedEmissionsPercent']])
 
     // The site's unit has no mass (ITAC does not say what a unit is): refused, with the reason.
     const wv: Company = (globalThis as any).__wv
@@ -1166,6 +1184,7 @@ describe('stage 2c (EXP-4): every factor says primary or secondary, its year and
     // since R4). 1.95166781938 kg CO2e in all: 0.147 primary (7.532%, said 7.5%), 1.80466781938 industry (92.468%, said
     // 92.5%); the tab and tape are not counted. The engine keeps each line to 8 places and adds the lines (steel
     // 1.57877861, electricity 0.01803889 + 0.04219623 + 0.1406541), so the product reads 1.95166783.
+    await weighBracket(ctx, bracket)
     const d = ok(await call(ctx, 'GET', `/products/${bracket}`))
     expect([r(d.answer.saved.kg, 8), d.howSure.primaryShare]).toEqual(['1.95166783', '7.5'])
     expect(d.howSure.sharesSaid).toBe("7.5% of the counted carbon on primary figures (the company's own records, its suppliers' EPDs or footprints), 92.5% on industry averages")
@@ -1183,7 +1202,7 @@ describe('stage 2c (EXP-4): every factor says primary or secondary, its year and
     expect([typed.factor.rule, typed.factor.region, typed.factor.source.year, typed.products]).toEqual(['global', 'global', 2024, [bracket]])
     expect(typed.outrankedBy).toBe('USLCI: Steel; cold rolled coil; at plant (Northern America, 2018 data), FLCAC 1.2026-11.0 (an industry or regional average) comes first')
     const after = ok(await call(ctx, 'GET', `/products/${bracket}`))
-    expect([r(after.answer.saved.kg, 8), after.howSure.primaryShare, after.versions.length]).toEqual(['1.95166783', '7.5', 3])
+    expect([r(after.answer.saved.kg, 8), after.howSure.primaryShare, after.versions.length]).toEqual(['1.95166783', '7.5', 4]) // one more: what one weighs
     expect(after.model.items.steel.factors.map((x: any) => [x.rule, x.region, x.source.year]).sort()).toEqual([['global', 'global', 2024], ['industry', 'RNA', 2018]])
     // Refused with the reason, nothing saved: a factor with no year, or no word on whether it is primary.
     expect((await call(ctx, 'POST', '/library/cited-factor', { itemId: 'steel', value: '1.92', perUnit: 'kg', kind: 'secondary', geography: 'global', year: '', source: 'worldsteel' })).status).toBe(400)

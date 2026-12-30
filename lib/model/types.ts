@@ -211,7 +211,7 @@ export type Change =
   /** An item's density as stated (the Library's "State a density"): saved at once, never kept in an open draft. */
   | { kind: 'item.density'; itemId: string; densityKgPerL: string; source: Source; note: string }
   /** What one piece of an item weighs as stated (the Library's "State a weight"): saved at once, like a density. */
-  | { kind: 'item.weight'; itemId: string; weightKg: string; source: Source; note: string }
+  | { kind: 'item.weight'; itemId: string; weightKg: string; source: Source; note: string; /** What it is made of, when a person said so as they weighed it and nothing did before. */ material?: string }
   /** R2: the place on the map a product version is made at (null: not said). Saved at once, never kept in an open draft. */
   | { kind: 'recipe.madeAt'; recipeId: string; placeId: string | null; note: string }
   /** R9c: a line's amount by a formula, with the amount it gives. Saved at once, never kept in an open draft. */

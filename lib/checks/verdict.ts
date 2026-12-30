@@ -5,7 +5,8 @@
  * out its own "ready".
  *
  *   product  mass (MOD-7), units that do not convert, routing, the tie to the company's own cost, what share of its
- *            mass the cost and the carbon figures cover, and its primary share (EXP-4)
+ *            mass the cost and the carbon figures cover (no carbon total below 95% of the weight: her yes, 2026-12-30,
+ *            lib/workspace/weights.ts), and its primary share (EXP-4)
  *   item     whether the products that use it can count it: its price, its factor, its units
  *   site     the grid region (SITE-5's verdict); for the year: the days its bills' service periods cover, periods that
  *            overlap on one meter, and the same bill twice
@@ -20,6 +21,7 @@ import { regionWords } from '@/lib/carbon/grid-regions'
 import { primaryShare } from '@/lib/workspace/insight'
 import { MASS_TOLERANCE, coverage, hasRouting, massCheck, namedSteps, type Coverage, type MassCheck } from '@/lib/workspace/plausibility'
 import { latestModel, productAnswer, today } from '@/lib/workspace/products'
+import { carbonReady, pct, type CarbonReady } from '@/lib/workspace/weights'
 import { recordedCosts, recordedFor } from '@/lib/workspace/records'
 import type { Product, Workspace } from '@/lib/workspace/types'
 
@@ -98,6 +100,8 @@ export interface ProductVerdict extends ObjectVerdict {
   figures: Record<Kind, { verdict: Verdict; said: string }>
   /** Every warning in full, for the product page. */
   warnings: string[]
+  /** How much of what one weighs the carbon counts, and whether that is enough to show it; null: every part is counted. */
+  ready: CarbonReady | null
   /** Beside each figure, what share of the product it covers ("185 g of the 1 kg its parts weigh (18.5%)"); null when it counts every input, or none. */
   covers: Record<Kind, string | null>
   /** The same in a few words, for a list cell ("18.5% of its mass", "24 of 37 inputs, time and energy only"). */
@@ -141,12 +145,24 @@ function coverOf(kind: Kind, c: Coverage): { short: string; long: string; said: 
   return { short: `${n} of ${of} inputs`, long: `covers ${n} of ${of} inputs${why}`, said: `${n} of ${of} inputs${why}`, byMass: false }
 }
 
-function coverageFinding(kind: Kind, c: Coverage): Finding {
+/** What the carbon covers, against what one weighs as stated: parts of unknown weight are then in the part not counted. */
+function coverStated(ready: CarbonReady | null): ReturnType<typeof coverOf> {
+  if (!ready?.ready || ready.from !== 'stated' || ready.wholeKg == null) return null
+  const head = `${massWords(ready.countedKg)} of the ${massWords(ready.wholeKg)} one weighs (${pct(D(ready.share!))})`
+  return { short: `${pct(D(ready.share!))} of its mass`, long: `covers ${head}`, said: `counts ${head}`, byMass: true }
+}
+
+/** The carbon's share as the Weight tab says it (97.96% is "97.9%"), where it is taken of what the parts weigh. */
+const asReady = (c: Coverage, ready: CarbonReady | null): Coverage => (ready?.ready && ready.from === 'parts' && ready.share != null && c.carbonShare != null ? { ...c, carbonShare: D(ready.share).times(100).toDecimalPlaces(1, Decimal.ROUND_DOWN).toFixed(1) } : c)
+
+function coverageFinding(kind: Kind, c: Coverage, ready: CarbonReady | null = null): Finding {
   const counted = kind === 'cost' ? c.costed : c.carboned
   const missing = kind === 'cost' ? c.notCosted : c.notCarboned
   const what = kind === 'cost' ? 'a price' : 'a factor'
   const check: CheckId = kind === 'cost' ? 'cost_coverage' : 'carbon_coverage'
   const label = kind === 'cost' ? 'The cost' : 'The carbon'
+  // No carbon total until 95% of the weight is counted, and what is left could not be more than 5% of the carbon.
+  if (ready && !ready.ready && counted - (kind === 'carbon' ? c.carbonFree : 0) > 0) return { check, verdict: 'fails', short: ready.short, said: ready.said, rows: ready.rows, withholds: [kind] }
   if (counted === c.inputs) return { check, verdict: 'passes', short: `${kind} counts every input`, said: `${label} counts every input (${counted} of ${c.inputs}).` }
   // G3-3: nothing counted is no number, with the reason (CHK-1's fails), never a zero. Labour and fees carry no carbon by
   // definition: counted at zero, they are not carbon counted.
@@ -165,7 +181,7 @@ function coverageFinding(kind: Kind, c: Coverage): Finding {
       : `No ${kind} counted: ${none(c.inputs, '')}, so no ${kind} is shown.`
     return { check, verdict: 'fails', short: `no ${kind} counted`, said, rows: missing, withholds: [kind] }
   }
-  const cov = coverOf(kind, c)!
+  const cov = coverStated(ready) ?? coverOf(kind, asReady(c, ready))!
   return {
     check, verdict: 'warns', rows: missing,
     short: `${kind} counts ${cov.short}`,
@@ -202,8 +218,8 @@ export function productVerdict(res: ProductResult, model: Model, name: string, r
   }
   walk(res)
   if (unitRows.length) findings.push({ check: 'units', verdict: 'warns', short: `${plural(unitRows.length, 'unit')} not converting`, said: `${plural(unitRows.length, 'input')} not counted because a unit does not convert: ${unitRows.slice(0, 3).join('; ')}${unitRows.length > 3 ? '; ...' : ''}.`, rows: unitRows })
-  const c = coverage(res, model)
-  findings.push(coverageFinding('cost', c), coverageFinding('carbon', c))
+  const c = coverage(res, model), ready = carbonReady(res, model)
+  findings.push(coverageFinding('cost', c), coverageFinding('carbon', c, ready))
   // G3-6: no routing, in plain words.
   if (!hasRouting(res)) {
     const steps = namedSteps(res)
@@ -228,9 +244,9 @@ export function productVerdict(res: ProductResult, model: Model, name: string, r
     const fails = mine.filter((f) => f.verdict === 'fails'), warns = mine.filter((f) => f.verdict === 'warns')
     return { verdict, said: fails.length ? fails.map((f) => f.short).join('; ') : warns.length ? warns.map((f) => f.short).join('; ') : 'passes' }
   }
-  const cost = coverOf('cost', c), carbon = coverOf('carbon', c)
+  const cost = coverOf('cost', c), carbon = coverStated(ready) ?? coverOf('carbon', asReady(c, ready))
   return {
-    ...v, mass, coverage: c, primaryShare: primary, shows, showNumber: shows.cost && shows.carbon, figures: { cost: figure('cost'), carbon: figure('carbon') },
+    ...v, mass, coverage: c, ready, primaryShare: primary, shows, showNumber: shows.cost && shows.carbon, figures: { cost: figure('cost'), carbon: figure('carbon') },
     warnings: findings.filter((f) => f.verdict === 'warns').map((f) => f.said),
     covers: { cost: cost?.long ?? null, carbon: carbon?.long ?? null }, coversShort: { cost: cost?.short ?? null, carbon: carbon?.short ?? null },
   }

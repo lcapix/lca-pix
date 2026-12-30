@@ -20,10 +20,14 @@ import type { SiteBooks } from './site-books'
 import type { TargetState } from '@/lib/site/targets'
 import { initiativeOf, planAnswer, setStatus } from './plan'
 import { regionWords } from '@/lib/carbon/grid-regions'
-import { attachDocumentFactor, setDensity, setMadeAt, setWeight, setCitedFactor, madeItems, discardDraft, editor, joinAsked, joinOffers, joinPreview, joinToProduct, latestModel, listAsked, listPreviews, listToProduct, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, putFactor, putFactors, boughtItems } from './products'
+import { attachDocumentFactor, setDensity, setMadeAt, setWeight, setWeights, notPart, setCitedFactor, madeItems, discardDraft, editor, joinAsked, joinOffers, joinPreview, joinToProduct, latestModel, listAsked, listPreviews, listToProduct, newProduct, notCountedAll, productAnswer, productById, productExplosion, productFromPartsList, productFromSite, productsFromOdoo, saveProductDraft, sharedPartChanges, today, productsFromSap, setLibraryPrice, addLibraryItem, putFactor, putFactors, boughtItems } from './products'
 import { datasetsOf, isViewMethod, methodView, missingNames, refuseMixed, USUAL, VIEW_METHODS, type MethodValues, type ViewMethod } from './method-view'
-import { offerRecords, recordOf, suggestionItems, suggestionRows, weightCovered } from './suggestions'
+import { allStudies, offerRecords, recordOf, suggestionItems, suggestionRows, weightCovered } from './suggestions'
+import { allDatasets, pickOf, estimatesIn, weightPicture } from './weights'
+import { factorOfStudy, isStudy, STUDIES } from '@/lib/factors/studies'
+import { partsListed } from '@/lib/intake/map'
 import { factorOfDataset, factorOfMatch, factorUnit, type CatalogueDataset } from '@/lib/factors/materials'
+import { PICKED } from '@/lib/factors/uslci-picked'
 import type { CatalogueRow, SuggestionRecord, SuggestionStatus } from '@/lib/factors/catalogue'
 import { isPiece } from '@/lib/model/engine'
 import { unitFamily as unitFamilyOf } from '@/lib/units'
@@ -76,7 +80,7 @@ export interface BooksHooks {
   /** V2 sprint, R11a: a person's data quality score for one input, or back to the rule's (lib/workspace/quality-sql.ts). */
   rate?(productId: string, body: any, asOf: string): Promise<string>
   /** V2 sprint, T8: a 3D file and what it can weigh; its weight saved on an item; an item weighed another way (lib/workspace/shapes-sql.ts). */
-  shapes?: { read(fileId: string): Promise<unknown>; save(body: any): Promise<unknown>; end(itemId: string): Promise<void> }
+  shapes?: { read(fileId: string): Promise<unknown>; save(body: any): Promise<unknown>; saveMany(body: any): Promise<unknown>; end(itemId: string): Promise<void> }
   /** T4, C3: one site's own year (books null: no bills of its own); null when the company has no such site. */
   siteOf?(id: number): Promise<{ site: { id: number; name: string; region: string | null }; books: SiteBooks | null } | null>
   /** T4, C3: every current carbon target, with its years, its path and its gap; and saving one. */
@@ -156,6 +160,8 @@ export function productDetail(ws: Workspace, id: string, asOf = today()) {
     // MOD-7: the gate on the saved version (the header's numbers), and on the draft while there is one, so an edit
     // that fixes a unit is seen to pass before it is saved.
     check: productCheck(ws, p, answer.saved),
+    // How much of the saved carbon rests on published studies' figures, and the range they give it.
+    estimates: estimatesIn(answer.saved, latestModel(p)),
     draftCheck: answer.draft ? productVerdict(answer.draft, model, p.name, recordedFor(recordedCosts(ws), p), p.id) : null,
     // S6: a draft that changes a part made for other products too names them before it saves (and which one waits on its own draft).
     alsoChanges: (() => { const c = sharedPartChanges(ws, p); return c.products.length ? { parts: c.parts.map((x) => x.name), products: c.products.map((q) => q.name), open: c.products.find((q) => q.draft.length)?.name ?? null } : null })(),
@@ -191,7 +197,7 @@ export function rowCheck(g: ProductVerdict) {
     coversShort: g.coversShort,
     // G3-3: each figure's own verdict, for the badge ("cost warns, carbon fails"), and whether it is shown.
     figures: g.figures, shows: g.shows,
-    costSharePct: g.coversShort.cost?.includes('of its mass') ? g.coverage.costShare : null, carbonSharePct: g.coversShort.carbon?.includes('of its mass') ? g.coverage.carbonShare : null,
+    costSharePct: g.coversShort.cost?.includes('of its mass') ? g.coverage.costShare : null, carbonSharePct: g.ready?.from === 'stated' && g.ready.share ? (Number(g.ready.share) * 100).toFixed(1) : g.coversShort.carbon?.includes('of its mass') ? g.coverage.carbonShare : null,
     findings: g.findings.filter((f) => f.verdict !== 'passes').map((f) => ({ check: f.check, verdict: f.verdict, short: f.short, said: f.said })),
     // G3-4: what passed too, so a person sees what was checked.
     passed: g.findings.filter((f) => f.verdict === 'passes').map((f) => ({ check: f.check, short: f.short, said: f.said })),
@@ -361,7 +367,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const states = ctx.books ? await ctx.books.suggestionStates() : new Map<string, Map<string, SuggestionStatus>>()
       const suggestions = suggestionRows(ws, states)
       if (ctx.books) await ctx.books.holdSuggestions(suggestionItems(ws).flatMap(({ item }) => offerRecords(ws, item)))
-      return ok({ items: Object.values(ws.library).map((i) => currentFirst(i, asOf)), bought: boughtItems(ws), made: madeItems(ws), checks, suggestions, weightCovered: weightCovered(ws) })
+      return ok({ items: Object.values(ws.library).map((i) => currentFirst(i, asOf)), bought: boughtItems(ws), made: madeItems(ws), checks, suggestions, studies: allStudies(), weightCovered: weightCovered(ws) })
     }
     // R1: a suggestion used (its dataset becomes the item's factor in every product using it, a stand-in when read from a
     // mix) or declined ("not this": it is not offered again; a dataset can still be chosen from the catalogue).
@@ -395,6 +401,38 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       // "None of these": every dataset offered for the item.
       if (ctx.books) for (const { item } of picked) for (const r of offerRecords(ws, item)) await ctx.books.decideSuggestion(r, 'declined')
       return ok({ items: ids, status: 'declined' })
+    }
+    // Gaps filled, one or many at once: each item with a dataset offered for it, or a published study's estimate (any of them,
+    // a person's own choice). Each product takes them all in one version.
+    if (b === 'fill' && POST) {
+      const asked: Array<{ itemId: string; study?: string; datasetId?: string }> = Array.isArray(body.items) ? body.items : []
+      if (!asked.length) return fail(400, 'say which parts (items), each with a study or a dataset')
+      if (new Set(asked.map((x) => String(x?.itemId))).size !== asked.length) return fail(400, 'a part is named twice')
+      const picked: Array<{ item: Item; used: string | null; put: Parameters<typeof putFactors>[1][number] }> = []
+      for (const x of asked) {
+        const itemId = String(x?.itemId ?? '')
+        const holders = ws.products.map((p) => latestModel(p)).filter((m) => m.items[itemId])
+        const item = ws.library[itemId] ?? holders[0]?.items[itemId]
+        if (!item) return fail(400, `no Library item or bought item ${itemId || '(none named)'}`)
+        if (holders.some((m) => partsListed(m, m.items[itemId]))) return fail(400, `${item.name} has its own parts listed in the same product, so their factors cover it: one here would count them twice`)
+        if (x.study != null) {
+          const key = String(x.study)
+          if (!isStudy(key)) return fail(400, `no study ${key}`)
+          picked.push({ item, used: null, put: { itemId, factor: factorOfStudy(key), note: `${item.name}: a published study's estimate used (${STUDIES[key].name}), until its supplier's own figure replaces it` } })
+          continue
+        }
+        const rec = offerRecords(ws, item).find((r) => r.datasetId === String(x.datasetId ?? ''))
+        // Not one its name or material points to: a person chose what it is most like, from the list the Weight tab shows. A
+        // stand-in, and said so, so that any figure for the part itself comes before it.
+        const like = rec ? null : pickOf(String(x.datasetId ?? ''))
+        if (like) { picked.push({ item, used: null, put: { itemId, factor: factorOfMatch({ pick: like, why: '', standIn: true }), note: `${item.name}: counted as what it is most like, as a person chose (stand-in: ${PICKED[like].name})` } }); continue }
+        if (!rec) return fail(400, `that dataset is not one to choose for ${item.name}: pick one from its list`)
+        picked.push({ item, used: rec.datasetId, put: { itemId, factor: factorOfMatch(rec.match), note: `${item.name}: ${rec.standIn ? 'stand-in ' : ''}dataset used, read from its ${rec.on === 'name' ? 'name' : 'spec sheet'} ("${rec.text}")${rec.basis === 'kind' ? ': a guess from the sort of part, no material is stated' : ''}` } })
+      }
+      const offered = picked.map((x) => ({ used: x.used, recs: offerRecords(ws, x.item) }))
+      const out = putFactors(ws, picked.map((x) => x.put))
+      if (ctx.books) for (const { used, recs } of offered) for (const r of recs) await ctx.books.decideSuggestion(r, r.datasetId === used ? 'used' : 'declined')
+      return ok({ ...out, items: asked.map((x) => String(x.itemId)) }, true)
     }
     // R1: the catalogue, searched by the words of a dataset's name (steel, "cold rolled", corrugated).
     if (b === 'catalogue' && GET) {
@@ -441,6 +479,19 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       if (c && GET) return ok(await ctx.books.shapes.read(c))
       if (!c && POST) return ok(await ctx.books.shapes.save(body ?? {}), true)
     }
+    // Many parts weighed at once from a 3D file the browser read (lib/shapes/read-worker.ts): their names and volumes, no file.
+    if (b === 'shapes' && POST) {
+      if (!ctx.books?.shapes) return fail(400, 'a weight from a 3D file is kept in the database')
+      return ok(await ctx.books.shapes.saveMany(body ?? {}), true)
+    }
+    // Weights typed for many parts, or for the product itself, one Save.
+    if (b === 'weights' && POST) {
+      const rows: any[] = Array.isArray(body.rows) ? body.rows : []
+      if (!rows.length) return fail(400, 'say what each part weighs (rows)')
+      const out = setWeights(ws, rows.map((r) => ({ itemId: String(r?.itemId ?? ''), value: String(r?.value ?? ''), unit: r?.unit ? String(r.unit) : undefined, source: String(r?.source ?? body.source ?? ''), sourceKind: body.sourceKind ? String(body.sourceKind) : undefined, year: body.year ? String(body.year) : undefined })))
+      for (const r of rows) await ctx.books?.shapes?.end(String(r.itemId))
+      return ok({ ...out, items: rows.map((r) => String(r.itemId)) }, true)
+    }
     if (b === 'weight' && POST) {
       await ctx.books?.shapes?.end(String(body.itemId ?? ''))
       return ok(setWeight(ws, { itemId: String(body.itemId ?? ''), value: String(body.value ?? ''), unit: body.unit ? String(body.unit) : undefined, source: String(body.source ?? ''), sourceKind: body.sourceKind ? String(body.sourceKind) : undefined, year: body.year ? String(body.year) : undefined, url: body.url ? String(body.url) : undefined }), true)
@@ -475,6 +526,11 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       return fail(400, 'from is parts-list, odoo, sap, blank or site')
     }
     if (b && !c && GET) return ok(productDetail(ws, b, asOf))
+    // Every part by weight, what is counted and what could fill each gap (lib/workspace/weights.ts), of the saved product.
+    if (b && c === 'gaps' && GET) {
+      const p = productById(ws, b)
+      return ok({ itemId: p.itemId, rev: p.revision ?? 0, draft: p.draft.length > 0, ...weightPicture(productAnswer(p, asOf).saved, latestModel(p)), studies: allStudies(), datasets: allDatasets() })
+    }
     // R8: the saved product read by one impact method (a view: nothing is saved), or, beside another product, both by the
     // same one; two methods in one comparison are refused. missing=<category> (or missing=all) names what has no factor.
     if (b && c === 'method' && GET) {
@@ -490,7 +546,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
       const other = q.with ? productById(ws, q.with) : null
       return ok({ methods: VIEW_METHODS, view: await viewOf(ctx, p, m, asOf), ...(other ? { with: { id: other.id, name: other.name, view: await viewOf(ctx, other, m, asOf) } } : {}) })
     }
-    if (b && (c === 'edit' || c === 'save' || c === 'discard' || c === 'join' || c === 'list') && POST) {
+    if (b && (c === 'edit' || c === 'save' || c === 'discard' || c === 'join' || c === 'list' || c === 'not-part') && POST) {
       const p = productById(ws, b)
       if (body.rev != null && Number(body.rev) !== (p.revision ?? 0)) return fail(409, `${p.name} changed since you opened it (another person or tab saved first): reload it and make the change again`)
       p.revision = (p.revision ?? 0) + 1
@@ -516,6 +572,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     if (b && c === 'save' && POST) { saveProductDraft(ws, productById(ws, b), body.note); return ok(productDetail(ws, b, asOf), true) }
     if (b && c === 'join' && POST) { const { alsoSaved } = joinToProduct(ws, productById(ws, b), joinAsked(body)); return ok({ ...productDetail(ws, b, asOf), alsoSaved }, true) }
     if (b && c === 'list' && POST) { const { alsoSaved } = listToProduct(ws, productById(ws, b), listAsked(body)); return ok({ ...productDetail(ws, b, asOf), alsoSaved }, true) }
+    if (b && c === 'not-part' && POST) { notPart(productById(ws, b), Array.isArray(body.inputIds) ? body.inputIds.map(String) : []); return ok(productDetail(ws, b, asOf), true) }
     if (b && c === 'discard' && POST) { discardDraft(productById(ws, b)); return ok(productDetail(ws, b, asOf), true) }
     if (b && c === 'modelling' && (GET || POST)) {
       if (!ctx.books?.modelling) return fail(400, 'this is worked out in the books (the HTTP route or a journey on the database)')
@@ -706,7 +763,7 @@ async function route(ctx: ApiCtx, req: ApiRequest): Promise<ApiResponse> {
     // V2 sprint, R11: the ratings, the ISO 14067 report and the EPD draft. JSON is the preview: the same blocks the page and the PDF are made from.
     if ((b === 'quality' || b === 'iso14067' || b === 'epd') && c && GET) {
       const entry = reportCatalogue({ ...ws, products: [productById(ws, c)] }).find((e) => e.id === `${b}:${c}`)
-      if (!entry?.ready) return fail(400, `this report still needs ${entry?.needs.join('; ')}`)
+      if (!entry?.ready) { const need = entry?.needs.join('; ') ?? ''; return fail(400, need.startsWith('Not ready') ? need : `this report still needs ${need}`) }
       const p = productById(ws, c), res = productAnswer({ ...p, draft: [] }, asOf).saved, typed = (x?: string) => x?.trim().slice(0, 500)
       const values = b === 'quality' || !ctx.books ? new Map() : await ctx.books.methodValues('EN 15804+A2', datasetsOf(res))
       const beside = b === 'iso14067' && ctx.books?.modelling ? await ctx.books.modelling(c, null, {}, asOf) as any : null

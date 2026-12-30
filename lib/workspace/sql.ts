@@ -1908,6 +1908,7 @@ export async function serveWorkspace(conn: Conn, orgId: number, userId: number, 
       return {
         async read(fileId: string) { return (await load()).readShapeFile(conn, orgId, ws, fileId) },
         async save(body: any) { return (await load()).saveShapeWeight(conn, orgId, userId, ws, { itemRow, documentId: (id) => meta.files.get(id)?.documentId }, body) },
+        async saveMany(body: any) { return (await load()).saveShapeWeights(conn, orgId, userId, ws, { itemRow, documentId: () => undefined }, body) },
         async end(itemId: string) { const row = itemRow(itemId); if (row != null) await (await load()).endShapes(conn, orgId, userId, row) },
       }
     })(),

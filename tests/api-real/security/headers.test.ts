@@ -49,6 +49,7 @@ describe('security headers (next.config.mjs)', () => {
     expect(directives['object-src']).toEqual(["'none'"]);
     expect(directives['base-uri']).toEqual(["'self'"]);
     expect(directives['connect-src']).toEqual(["'self'"]);
+    expect(directives['worker-src']).toEqual(["'self'"]);
     expect(directives['form-action']).toEqual(["'self'", 'accounts.google.com']);
     // 'unsafe-eval' only in development.
     expect(directives['script-src']).not.toContain("'unsafe-eval'");

@@ -11,7 +11,7 @@ import type { PoolConnection } from '@/lib/db'
 import { MATERIALS } from '@/lib/shapes/densities'
 import { against, kilograms, picked, saidCm3, sumWords, weigh, type Pick, type Picked, type Weighed } from '@/lib/shapes/weigh'
 import { fileById, WorkspaceError } from './files'
-import { boughtItems, madeItems, setWeight } from './products'
+import { boughtItems, madeItems, setWeight, setWeights } from './products'
 import { WorkspaceConflict } from './sql'
 import type { Workspace, WsFile } from './types'
 
@@ -80,19 +80,74 @@ export async function saveShapeWeight(conn: Conn, orgId: number, userId: number,
   const how = [sumWords(bodies, materials), sumWords(bodies, materials, false)].find((s) => s.length <= 135)
     ?? `${bodies.reduce((n, b) => n + b.copies, 0)} bodies of ${new Set(materials.map((m) => m.name)).size} materials, ${saidCm3(volumeCm3)} cm³ in all`
   const file = f.name.length > 60 ? `${f.name.slice(0, 57)}...` : f.name
-  const out = setWeight(ws, { itemId, value: kg, unit: 'kg', source: `${simulated ? 'Simulated. ' : ''}Weight from a 3D file, ${file}: ${how}`, sourceKind: simulated ? 'simulated' : 'record', url: `/w/records?file=${encodeURIComponent(f.name)}` })
+  const out = setWeight(ws, { itemId, value: kg, unit: 'kg', source: `${simulated ? 'Simulated. ' : ''}Weight from a 3D file, ${file}: ${how}`, sourceKind: simulated ? 'simulated' : 'record', url: `/w/records?file=${encodeURIComponent(f.name)}`, ...(new Set(materials.map((m) => m.name)).size === 1 ? { material: materials[0].name } : {}) })
   const row = rows.itemRow(itemId)
   if (row == null) throw new WorkspaceError(`${item.name} is not saved yet`)
   await endShapes(conn, orgId, userId, row)
   for (const [i, b] of bodies.entries()) {
     const m = materials[i]
-    await conn.query(
-      `INSERT INTO part_shapes (org_id, item_id, document_id, file_name, file_sha256, length_unit, unit_said_by, body_no, body_name, copies, volume_mm3, material, density_g_cm3, density_source, density_url, simulated, added_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [orgId, row, rows.documentId(f.id) ?? null, f.name.slice(0, 255), f.sha256, String(f.result.read.values.drawn_in).slice(0, 40), String(f.result.read.values.unit_said_by) === 'person' ? 'person' : 'file', i + 1, b.name?.slice(0, 120) ?? null, b.copies, b.volumeMm3, m.name, m.density, m.source, m.url, simulated, userId],
-    )
+    await addShape(conn, [orgId, row, rows.documentId(f.id) ?? null, f.name.slice(0, 255), f.sha256, String(f.result.read.values.drawn_in).slice(0, 40), String(f.result.read.values.unit_said_by) === 'person' ? 'person' : 'file', i + 1, b.name?.slice(0, 120) ?? null, b.copies, b.volumeMm3, m.name, m.density, m.source, m.url, simulated, userId])
   }
   return { ...out, item: item.name, said: `Saved. ${item.name} weighs ${kg} kg a piece${out.products.length ? `; new versions of ${out.products.map((id) => ws.products.find((p) => p.id === id)?.name ?? id).join(', ')}` : ''}.` }
+}
+
+const addShape = (conn: Conn, row: unknown[]) => conn.query(
+  `INSERT INTO part_shapes (org_id, item_id, document_id, file_name, file_sha256, length_unit, unit_said_by, body_no, body_name, copies, volume_mm3, material, density_g_cm3, density_source, density_url, simulated, added_by)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, row)
+
+const MOST_FILES = 200, MOST_ROWS = 2000
+/**
+ * Many items weighed at once from 3D files the browser read (lib/shapes/read-worker.ts): no file is kept, so each row says the
+ * file's name and content and no document. One piece of an item is the bodies matched to it over how many pieces they are.
+ * All are checked before any is kept, and each product takes its weights in one new version.
+ */
+export async function saveShapeWeights(conn: Conn, orgId: number, userId: number, ws: Workspace, rows: ShapeRows, body: { files?: unknown; rows?: unknown }) {
+  const files = Array.isArray(body.files) ? body.files as any[] : [], asked = Array.isArray(body.rows) ? body.rows as any[] : []
+  if (!asked.length) throw new WorkspaceError('Tick the parts to weigh')
+  if (files.length > MOST_FILES || asked.length > MOST_ROWS) throw new WorkspaceError(`At most ${MOST_FILES} files and ${MOST_ROWS} parts are saved at once`)
+  const items = new Map(weighable(ws).map((i) => [i.id, i]))
+  const whole = (x: unknown): number | null => (Number.isInteger(x) && (x as number) > 0 && (x as number) < 1e6 ? x as number : null)
+  const made = asked.map((r) => {
+    const item = items.get(String(r?.itemId ?? ''))
+    if (!item) throw new WorkspaceError(`no Library item or bought item ${String(r?.itemId ?? '') || '(none named)'}`)
+    const no = (m: string) => new WorkspaceError(`${item.name}: ${m}`)
+    const f = files[r.file]
+    if (!f || typeof f.name !== 'string' || !f.name.trim() || !/^[0-9a-f]{64}$/.test(String(f.sha256)) || typeof f.unit !== 'string' || !f.unit.trim() || !Array.isArray(f.bodies)) throw no('its 3D file was not read')
+    const at: number[] = Array.isArray(r.bodies) ? r.bodies : []
+    const pieces = whole(r.pieces)
+    if (!at.length || new Set(at).size !== at.length || pieces == null) throw no('say which bodies it is, and how many pieces they are')
+    const bodies = at.map((i): Weighed & { no: number } => {
+      const b = f.bodies[i], copies = whole(b?.copies)
+      let v: Decimal | null = null
+      try { v = new Decimal(String(b?.volumeMm3)) } catch { /* said below */ }
+      if (!b || copies == null || !v?.isFinite() || v.lte(0) || v.gte('1e15')) throw no('a body in its file has no volume')
+      return { no: i + 1, name: b.name == null ? null : String(b.name).slice(0, 120), copies, volumeMm3: v.toDecimalPlaces(9).toFixed() }
+    })
+    const m = picked(r.material as Pick)
+    if (typeof m === 'string') throw no(m)
+    if ((r.was == null ? null : String(r.was)) !== item.weightKg) throw new WorkspaceConflict(`${item.name} was given another weight since you opened this: reload it and look again`)
+    // More pieces than one: one row, of one piece. A part's own file: a row for each body in it.
+    const one: Array<Weighed & { no: number }> = pieces === 1 ? bodies
+      : [{ no: bodies[0].no, name: bodies[0].name, copies: 1, volumeMm3: bodies.reduce((n, b) => n.plus(new Decimal(b.volumeMm3).times(b.copies)), new Decimal(0)).div(pieces).toDecimalPlaces(9).toFixed() }]
+    const { grams, volumeCm3 } = weigh(one, one.map(() => m))
+    const kg = kilograms(grams)
+    if (new Decimal(kg).lte(0)) throw no('it comes to less than a thousandth of a gram, too light to keep')
+    const simulated = f.simulated === true, name = f.name.length > 60 ? `${f.name.slice(0, 57)}...` : f.name
+    return { item, f, one, m, kg, simulated, source: `${simulated ? 'Simulated. ' : ''}Weight from a 3D file read in the browser, ${name}: ${saidCm3(volumeCm3)} cm³ x ${m.density} g/cm³ (${m.name.slice(0, 40)})` }
+  })
+  const out = { weights: [] as string[], products: new Set<string>() }
+  for (const kind of ['simulated', 'record'] as const) {
+    const of = made.filter((x) => (x.simulated ? 'simulated' : 'record') === kind)
+    if (!of.length) continue
+    for (const id of setWeights(ws, of.map((x) => ({ itemId: x.item.id, value: x.kg, unit: 'kg', source: x.source, sourceKind: kind, material: x.m.name }))).products) out.products.add(id)
+  }
+  for (const x of made) {
+    const row = rows.itemRow(x.item.id)
+    if (row == null) throw new WorkspaceError(`${x.item.name} is not saved yet`)
+    await endShapes(conn, orgId, userId, row)
+    for (const b of x.one) await addShape(conn, [orgId, row, null, x.f.name.slice(0, 255), x.f.sha256, x.f.unit.slice(0, 40), x.f.unitSaidBy === 'person' ? 'person' : 'file', b.no, b.name, b.copies, b.volumeMm3, x.m.name, x.m.density, x.m.source, x.m.url, x.simulated, userId])
+  }
+  return { products: [...out.products], saved: made.map((x) => ({ itemId: x.item.id, name: x.item.name, weightKg: x.kg })), said: `Saved. ${made.length} part${made.length === 1 ? '' : 's'} weighed.` }
 }
 
 /** An item given a weight another way: what its 3D file made it is no longer its weight. */

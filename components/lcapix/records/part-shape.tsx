@@ -14,16 +14,16 @@ import { against, cm3, kilograms, picked, saidCm3, saidGrams, weigh, type Pick, 
 
 const OWN = 'own'
 const UNITS = [['mm', 'Millimeters'], ['cm', 'Centimeters'], ['m', 'Meters'], ['inch', 'Inches']] as const
-interface Said { key: string; name: string; density: string; source: string }
-const NOTHING: Said = { key: '', name: '', density: '', source: '' }
-const pickOf = (s: Said): Pick | null => (!s.key ? null : s.key === OWN ? { name: s.name, density: s.density, source: s.source } : { material: s.key })
+export interface Said { key: string; name: string; density: string; source: string }
+export const NOTHING: Said = { key: '', name: '', density: '', source: '' }
+export const pickOf = (s: Said): Pick | null => (!s.key ? null : s.key === OWN ? { name: s.name, density: s.density, source: s.source } : { material: s.key })
 /** One column that a wide table inside cannot push past the screen's edge. */
 const stack = (gap: number) => ({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap }) as const
 const small = { fontSize: 13, margin: 0 } as const
 const quiet = { fontSize: 12, color: 'var(--ds-text-2)', margin: 0 } as const
 const aluminum = MATERIALS.filter((m) => m.group === 'Aluminum').map((m) => Number(m.density))
 
-function Material({ label, said, onChange }: { label: string; said: Said; onChange: (s: Said) => void }) {
+export function Material({ label, said, onChange }: { label: string; said: Said; onChange: (s: Said) => void }) {
   const own = said.key === OWN, p = pickOf(said), m = p && !('name' in p && !(p.name && p.density && p.source)) ? picked(p) : null
   return (
     <div style={stack(8)}>

@@ -114,7 +114,9 @@ const COMPOSITES: { test: RegExp; material: string }[] = [
 const PACKED = /\b(?:box|carton|case|bag|roll|pack|pail|drum)s? of [0-9][0-9,]*\b|\b[0-9]+[- ]?(?:pack|pk|pcs)\b/g
 // The nylon ring in a locknut, or the patch on a screw, is not what the nut or screw is made of.
 const NYLON_IN_IT = /\bnylon[- ]?(?:insert(?:ed|s)?|ring|collar|patch)\b/g
-const norm = (s: string) => s.toLowerCase().replace(/[_]+/g, ' ').replace(PACKED, ' ').replace(NYLON_IN_IT, ' ').replace(/\s+/g, ' ').trim()
+/** "Cu" is copper alone or as a grade (Cu-ETP), not inside a maker's code: a "CU-VFD plate" is a control unit's. */
+export const CU_IN_A_CODE = /\b\w+-cu\b(?!-)|\bcu-(?!(?:etp|dhp|dlp|of|ofe|hcp|frhc)\b)(?=[a-z])/gi
+const norm = (s: string) => s.toLowerCase().replace(CU_IN_A_CODE, ' ').replace(/[_]+/g, ' ').replace(PACKED, ' ').replace(NYLON_IN_IT, ' ').replace(/\s+/g, ' ').trim()
 
 /** The dataset a part's words point to, or the plain answer for a material USLCI has no data for. Null: no rule matches. */
 export function matchMaterial(text: string | null | undefined): MaterialMatch | NoDataset | null {

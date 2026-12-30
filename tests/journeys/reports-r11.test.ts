@@ -38,6 +38,14 @@ describe('the three reports on the database (R11)', () => {
 
   it('with a factor from the catalogue, all three are ready and preview', async () => {
     ok(await call(co, 'POST', '/library/suggestion', { itemId: steel, datasetId: PICKED.steel_hrc.id, use: true }))
+    // The knob is not counted and nothing says how much of the lever it is: none is made, and each says where to put it right.
+    for (const k of ['quality', 'iso14067', 'epd']) {
+      const e = await entry(co, `${k}:${id}`)
+      expect([e.ready, e.fix]).toEqual([false, { label: 'Fill the gaps', href: `/w/products/${id}?tab=weight` }])
+      expect((await call(co, 'GET', `/reports/${k}/${id}`)).json).toMatchObject({ error: expect.stringMatching(/^Not ready: 1 part of 2 is not counted/) })
+    }
+    // Weighed: 2 kg of steel in a lever of 2.04 kg is 98%.
+    ok(await call(co, 'POST', '/library/weights', { source: 'a scale', rows: [{ itemId: ok(await call(co, 'GET', `/products/${id}/gaps`)).itemId, value: '2.04', unit: 'kg' }] }))
     for (const k of ['quality', 'iso14067', 'epd']) expect((await entry(co, `${k}:${id}`)).ready).toBe(true)
     const iso = ok(await call(co, 'GET', `/reports/iso14067/${id}`, undefined, { asOf, contact: 'The plant office', purpose: 'A customer asked' }))
     const kg = ok(await call(co, 'GET', `/products/${id}`, undefined, { asOf })).answer.saved.kg

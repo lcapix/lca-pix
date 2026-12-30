@@ -38,7 +38,7 @@ describe('the 100 hand-matched lines', () => {
     expect(s.wrong.filter((w) => !/offered nothing/.test(w))).toEqual([])
   })
   it('the score sees a wrong matcher: concrete offered for everything is right for nothing', () => {
-    expect(score(scored, () => ({ offers: [{ pick: 'cement', why: '', basis: 'kind', on: 'name', text: '' }], none: null })).right).toBe(0)
+    expect(score(scored, () => ({ offers: [{ pick: 'cement', why: '', basis: 'kind', on: 'name', text: '' }], none: null, study: null })).right).toBe(0)
   })
 })
 
@@ -100,6 +100,10 @@ describe('what is offered', () => {
   it('anodised parts and cast tooling plate are aluminium; anodised titanium is not', () => {
     expect([picks('Joining plate 90 degree, black anodized')[0], picks('Bed plate, cast tooling plate, 6mm')[0]]).toEqual([['al_ingot_mix', 'material'], ['al_casting', 'material']])
     expect([picks('Titanium bolt, anodised blue'), picks('V-slot door handle')]).toEqual([[], []])
+  })
+  it('"Cu" is copper alone or as a grade, never inside a maker\'s own code', () => {
+    expect(['Busbar CU 20x3', 'Plate, Cu', 'Cu-ETP strip', 'Cu/Sn wire'].map((name) => offersFor({ name }).study?.study)).toEqual(['copper', 'copper', 'copper', 'copper'])
+    expect(['CU-VFD-Mounting plate 3mm', 'PRO-CU bracket'].map((name) => offersFor({ name }).study)).toEqual([null, null])
   })
   it('acrylic is said to have no dataset', () => expect(offersFor({ name: 'Acrylic sheet 3mm' }).none?.answer).toMatch(/USLCI has no acrylic/))
   it('a fibre part is the fibre in its resin; fibre sold as fibre is the fibre alone', () => {

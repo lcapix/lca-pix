@@ -131,15 +131,15 @@ describe('a figure with nothing counted, and what a figure covers (G3-3, G3-5)',
     m.recipes.r.operations[0].inputs.splice(3, 1)
     expect(verdict(m).said).toBe('No carbon counted: none of its 3 inputs has a factor, so no carbon is shown.')
   })
-  it('only time and energy counted: says so, never "0.0% of its mass"', () => {
+  it('only time and energy counted: says so, never "0.0% of its mass", and (her rule of 2026-12-30) no carbon total', () => {
     const m = paint({ binderFactor: false, pigmentFactor: false, canFactor: false })
     // The mixer's electricity: energy with a grid factor, per hour of mixing.
     m.items.mixer = { ...m.items.mixer, category: 'energy', factors: [{ value: '0.4', perUnit: 'h', rule: 'industry', source: src }] }
     const g = verdict(m)
     const f = g.findings.find((x) => x.check === 'carbon_coverage')!
-    expect([f.verdict, f.short, g.coversShort.carbon]).toEqual(['warns', 'carbon counts 1 of 4 inputs, time and energy only', '1 of 4 inputs, time and energy only'])
-    expect(f.said).toBe('The carbon counts the 1 of 4 inputs with a factor, time and energy only: none of the 1.28 kg its parts weigh. Not counted: Binder; Pigment; Can.')
-    expect(g.figures.carbon.verdict).toBe('warns')
+    expect([f.verdict, f.short, g.coversShort.carbon]).toEqual(['fails', 'not ready: 0% of the weight counted', '1 of 4 inputs, time and energy only'])
+    expect(f.said).toBe('Not ready: 0% of the weight counted (0 g of the 1.3 kg one weighs). 2 parts of 2 are not counted: Binder; Pigment. A total shows at 95%.')
+    expect([g.figures.carbon.verdict, g.shows.carbon, g.shows.cost]).toEqual(['fails', false, true])
   })
   it('by mass where a counted part has a weight, naming the time and energy left out', () => {
     const m = paint()
@@ -167,7 +167,9 @@ describe('a figure with nothing counted, and what a figure covers (G3-3, G3-5)',
     // The pigment's 620 g of the 1.28 kg weighed has a factor: never "covers 48.4%" with five parts of nine unweighed.
     expect(g.covers.carbon).toMatch(/^covers \d of 9 inputs: 620 g of parts; 5 parts have no weight, so the share of the whole is not known$/)
     expect(g.coversShort.carbon).toMatch(/^\d of 9 inputs$/)
-    expect(f.said).toMatch(/^The carbon counts the \d of 9 inputs with a factor: 620 g of parts; /)
+    // Her rule of 2026-12-30: against what one weighs (1.3 kg, stated), so under 95% and no carbon total.
+    expect([f.verdict, g.shows.carbon]).toEqual(['fails', false])
+    expect(f.said).toBe('Not ready: 47.6% of the weight counted (620 g of the 1.3 kg one weighs). 6 parts of 7 are not counted: Binder; Unweighed a; Unweighed b and 3 more. A total shows at 95%.')
   })
   it('no part with a known weight: the share of the mass is not known, and it says why', () => {
     const m = paint({ binderDensity: null, pigmentFactor: false })
@@ -195,21 +197,25 @@ describe('the share a footprint leaves out (FB-3)', () => {
     expect(out.needs.find((n) => n.field === 'exemptedEmissionsPercent')?.why).toMatch(/^nothing in Paint is counted/)
     expect(out.doc).toBeNull()
   })
-  it('a worked share is made (valid PACT v3.0.3, not offered past 3% exempted): per 1 liter at 1.3 kg, pCF 1.1, 41.89% left out; the same id twice, a new one once the share changes', () => {
-    const ws = paintWs(paint({ pigmentFactor: false }))
+  it('a footprint under 95% of its weight is not made at all (her rule of 2026-12-30): the pigment left out', () => {
+    const out = pactFootprint(paintWs(paint({ pigmentFactor: false })), 'p', said, { asOf: '2026-12-01', created: '2026-12-02T00:00:00Z' })
+    expect([out.needs.map((n) => n.why), out.doc]).toEqual([['Not ready: 50.7% of the weight counted (660 g of the 1.3 kg one weighs). 1 part of 2 is not counted: Pigment. A total shows at 95%.'], null])
+  })
+  it('a worked share is made (valid PACT v3.0.3): per 1 liter at 0.67 kg, pCF 1.1, 1.38% left out; the same id twice, a new one once the share changes', () => {
+    // 1.2 kg of pigment in 100 L that weigh 67 kg: 66 kg of binder counted is 98.2% of the weight.
+    const ws = paintWs(paint({ pigmentFactor: false, pigmentKg: '1.2', paintDensity: '0.67' }))
     const out = pactFootprint(ws, 'p', said, { asOf: '2026-12-01', created: '2026-12-02T00:00:00Z' })
-    // Counted for 100 L: 60 L of binder x 1 + 100 cans x 0.5 = 110 kg CO2e, so 1.1 a litre; the pigment is left out.
-    expect([out.needs, validatePact(out.doc)]).toEqual([[], []])
-    // R4: valid against the schema, but 41.89% exempted breaks the Methodology's 3% (3.3.1.2), so it is not offered.
-    expect(out.errors).toEqual([expect.stringMatching(/^41\.89% exempted: the Methodology \(3\.3\.1\.2\) keeps exclusions under 3%/)])
+    // Counted for 100 L: 60 L of binder x 1 + 100 cans x 0.5 = 110 kg CO2e, so 1.1 a litre; the pigment is left out:
+    // 1.2 of 66 + 1.2 + 20 = 87.2 kg of parts, 1.38%, under the Methodology's 3% (3.3.1.2).
+    expect([out.needs, validatePact(out.doc), out.errors]).toEqual([[], [], []])
     const pcf = (out.doc as any).pcf
-    expect([pcf.declaredUnitOfMeasurement, pcf.declaredUnitAmount, pcf.productMassPerDeclaredUnit, pcf.pcfExcludingBiogenicUptake, pcf.exemptedEmissionsPercent]).toEqual(['liter', '1', '1.3', '1.1', '41.89'])
+    expect([pcf.declaredUnitOfMeasurement, pcf.declaredUnitAmount, pcf.productMassPerDeclaredUnit, pcf.pcfExcludingBiogenicUptake, pcf.exemptedEmissionsPercent]).toEqual(['liter', '1', '0.67', '1.1', '1.38'])
     expect((out.doc as any).productIds).toEqual([expect.stringMatching(/^urn:pact:[a-z0-9-]+:product-id:P-1$/)])
-    expect((out.doc as any).comment).toMatch(/share left out: 41\.89%, estimated by mass/)
+    expect((out.doc as any).comment).toMatch(/share left out: 1\.38%, estimated by mass/)
     expect((pactFootprint(ws, 'p', said, { asOf: '2026-12-01', created: '2026-12-02T00:00:00Z' }).doc as any).id).toBe((out.doc as any).id)
-    // The binder at 1.2 kg/L (a new version): 0.62 of 0.72 + 0.62 + 0.2 = 1.54 kg of parts, 40.26%; a new footprint id.
+    // The binder at 1.2 kg/L (a new version): 1.2 of 72 + 1.2 + 20 = 93.2 kg of parts, 1.29%; a new footprint id.
     setDensity(ws, { itemId: 'binder', value: '1.2', source: 'Binder SDS section 9' })
     const changed = pactFootprint(ws, 'p', said, { asOf: '2026-12-01', created: '2026-12-02T00:00:00Z' }).doc as any
-    expect([changed.pcf.exemptedEmissionsPercent, changed.id === (out.doc as any).id]).toEqual(['40.26', false])
+    expect([changed.pcf.exemptedEmissionsPercent, changed.id === (out.doc as any).id]).toEqual(['1.29', false])
   })
 })

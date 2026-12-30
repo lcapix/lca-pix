@@ -146,7 +146,11 @@ describe('R8: one product by each method', () => {
     expect((await refused(call(ctx, 'GET', `/products/${id}/method?${read('CML-IA')}`)))[0]).toBe(400)
   })
   it('a report adds the method as its own section and keeps its usual figures; looking changes no version', async () => {
+    // 1 kg of its 4 kg, the motor, is not counted: no report, whatever is stated (her rule of 2026-12-30). A published
+    // study's figure for a motor counts it, by one click.
     const said = `leftOut=1&why=${encodeURIComponent('no supplier figure for the motor yet')}`
+    expect(await refused(call(ctx, 'GET', `/reports/product/${id}?${said}`))).toEqual([400, expect.stringMatching(/^Not ready: 75% of the weight counted/)])
+    ok(await call(ctx, 'POST', '/library/fill', { items: [{ itemId: item['Gear motor'], study: 'motor' }] }))
     const plain = ok(await call(ctx, 'GET', `/reports/product/${id}?${said}`)), by = ok(await call(ctx, 'GET', `/reports/product/${id}?${said}&method=${encodeURIComponent('ReCiPe 2016 (H)')}`))
     expect(by.categories).toEqual(plain.categories)
     expect([plain.alsoBy, by.alsoBy.method]).toEqual([null, 'ReCiPe 2016 (H)'])

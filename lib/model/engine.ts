@@ -229,7 +229,7 @@ export function applyChanges(model: Model, changes: Change[]): Model {
       if (it) Object.assign(it, { densityKgPerL: c.densityKgPerL, densitySource: c.source })
     } else if (c.kind === 'item.weight') {
       const it = m.items[c.itemId]
-      if (it) Object.assign(it, { weightKg: c.weightKg, weightSource: c.source })
+      if (it) Object.assign(it, { weightKg: c.weightKg, weightSource: c.source, ...(c.material && !it.material?.trim() ? { material: c.material } : {}) })
     } else if (c.kind === 'recipe.madeAt') {
       const r = m.recipes[c.recipeId]
       if (!r) throw new ModelError(`no recipe ${c.recipeId}`)

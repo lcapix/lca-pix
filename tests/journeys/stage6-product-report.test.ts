@@ -13,6 +13,7 @@ import path from 'node:path'
 import Decimal from 'decimal.js'
 import { bracketModel } from '../acceptance/cases/bracket'
 import type { ApiResponse } from '@/lib/workspace/api'
+import { PICKED } from '@/lib/factors/uslci-picked'
 import { company, request, type Company } from './support'
 
 const ROOT = process.cwd()
@@ -49,6 +50,9 @@ describe('stage 6, TR-4: the product report says only what the recipe holds', ()
 
     // The company's statement, as happy path 6 makes it (illustrative, as the bracket study's quantities are).
     const said = 'leftOut=0.5&why=' + encodeURIComponent('no supplier figure yet; both under 1% of the mass')
+    // Nothing can be stated past a coverage that is not known: the bracket is weighed first (0.85 kg counted of 0.86).
+    expect((await call(ctx, 'GET', `/reports/product/${id}?${said}`)).json).toMatchObject({ error: expect.stringMatching(/^Not ready: 1 part of 4 is not counted/) })
+    ok(await call(ctx, 'POST', '/library/weights', { source: 'a scale', rows: [{ itemId: ok(await call(ctx, 'GET', `/products/${id}/gaps`)).itemId, value: '0.86', unit: 'kg' }] }))
     const gs = ok(await call(ctx, 'GET', `/reports/product/${id}?${said}`)).goalAndScope
     dump('bracket', gs)
     // R4: no claim it cannot back (ISO 14067 asks for fossil and biogenic carbon apart, and a critical review).
@@ -83,6 +87,15 @@ describe('stage 6, TR-4: the product report says only what the recipe holds', ()
     expect([none.status, String((none.json as any).error)]).toEqual([400, expect.stringMatching(/^No carbon counted/)])
     const open = ok(await call(ctx, 'GET', '/library')).suggestions.filter((x: any) => x.dataset && x.status === 'held').map((x: any) => x.itemId)
     ok(await call(ctx, 'POST', '/library/suggestion', { itemIds: open, use: true }))
+
+    // 43.6% of its weight is counted: no report, whatever share is stated. Its motors, servo and wheels are counted by the
+    // published studies its Weight tab offers, and the ServoBlock (goBILDA's own word: aluminum) by the dataset picked.
+    expect((await call(ctx, 'GET', `/reports/product/${id}?leftOut=1&why=small`)).json).toMatchObject({ error: expect.stringMatching(/^Not ready: 43\.6% of the weight counted/) })
+    const gaps = ok(await call(ctx, 'GET', `/products/${id}/gaps`)), named = (re: RegExp) => gaps.parts.find((x: any) => x.state === 'missing' && re.test(x.name))
+    ok(await call(ctx, 'POST', '/library/fill', { items: [
+      ...[/Gear Motor/, /Mode Servo/, /Wasteland Wheel/].map((re) => ({ itemId: named(re).itemId, study: named(re).fills[0].id })),
+      { itemId: named(/^ServoBlock/).itemId, datasetId: PICKED.al_extrusion.id },
+    ] }))
 
     // Its report waits on the share its uncounted parts leave out (TR-1). The share stated is the app's own estimate by
     // mass (FB-3: the uncounted parts' kg over the rover's kg, both from the product's page), never a typed number.

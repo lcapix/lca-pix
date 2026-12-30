@@ -55,6 +55,13 @@ export default function LibraryPage() {
       setError(null); reload()
     } catch (e: any) { setError(e.message) }
   }
+  // A published study's figure used for an item USLCI has nothing for (her yes of 2026-12-30): an estimate, with its range.
+  const estimate = async (s: any) => {
+    try {
+      const r = await ws.post('/library/fill', { items: [{ itemId: s.itemId, study: s.study.id }] })
+      setDone(`${s.name}: ${s.study.name}, a published estimate, used; new versions of ${r.products.length ? r.products.join(', ') : 'no product (none uses the item yet)'}.`); setError(null); reload()
+    } catch (e: any) { setError(e.message) }
+  }
   const [find, setFind] = useState({ itemId: '', words: '' })
   const [found, setFound] = useState<any[] | null>(null)
   const search = async () => {
@@ -136,7 +143,7 @@ export default function LibraryPage() {
         {suggestions.length > 0 && (
           <Panel>
             <strong style={{ fontSize: 13 }}>Datasets suggested for bought items with no factor</strong>
-            <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '4px 0 8px' }}>Up to three matches each, read from what the item is said to be made of or its name, never its price. Nothing is counted until you use one. Results are a screening LCA, not a verified one.</p>
+            <p style={{ fontSize: 12, color: 'var(--ds-text-2)', margin: '4px 0 8px' }}>Up to three matches each, read from what the item is said to be made of or its name, never its price; where USLCI has none, a published study&apos;s figure with its range. Nothing is counted until you use one. Results are a screening LCA, not a verified one.</p>
             {(() => {
               const open = suggestions.filter((s: any) => s.dataset && s.status === 'held').map((s: any) => s.itemId)
               return open.length > 1 ? <div className="ds-btn-long" style={{ marginBottom: 8 }}><Button onClick={() => useAll(open)}>Use the first match for all {open.length} items whose material is stated</Button></div> : null
@@ -146,9 +153,16 @@ export default function LibraryPage() {
               rows={suggestions.flatMap((s: any): React.ReactNode[][] => {
                 const used = s.products.join(', ') || 'Library'
                 const find = <Button key="c" onClick={() => setFind({ itemId: s.itemId, words: '' })}>Choose from the catalogue</Button>
+                const study = s.study ? [
+                  s.offers.length ? '' : s.name, s.offers.length ? '' : used, s.offers.length ? '' : s.on ? readFrom(s.on, s.text) : 'the sort of part it is',
+                  <span key="s">{s.study.name}, a published estimate (<a className="ds-link" href={s.study.url} target="_blank" rel="noreferrer">{s.study.cite}</a>)</span>,
+                  `${s.study.carbon} (${s.study.low} to ${s.study.high}) / ${s.study.unit}`, s.study.why,
+                  <span key="u" style={{ display: 'flex', gap: 6 }}><Button variant={s.offers.length ? undefined : 'primary'} onClick={() => estimate(s)}>Use this estimate</Button>{s.offers.length ? null : find}</span>,
+                ] : null
+                if (!s.offers.length && study) return [study]
                 if (!s.offers.length) return [[s.name, used, s.partsListed ? 'the lines that go into it' : s.on ? readFrom(s.on, s.text) : 'nothing names a material', s.answer, '', '', find]]
                 const none = s.offers.every((o: any) => o.status === 'declined')
-                return s.offers.map((o: any, i: number) => [
+                return [...s.offers.map((o: any, i: number) => [
                   i ? '' : s.name, i ? '' : used,
                   i ? '' : o.basis === 'kind' ? 'the sort of part it is' : readFrom(s.on, s.text),
                   `${o.dataset.name} (${o.dataset.location || 'no region stated in USLCI'}, ${o.dataset.year ?? 'no year stated in USLCI'})`,
@@ -157,7 +171,7 @@ export default function LibraryPage() {
                   none
                     ? (i ? '' : <span key="d" style={{ display: 'flex', gap: 6, alignItems: 'center', color: 'var(--ds-text-3)' }}>you said none of these {find}</span>)
                     : <span key="b" style={{ display: 'flex', gap: 6 }}><Button variant={i ? undefined : 'primary'} onClick={() => decide(s.itemId, true, s.name, o.dataset)}>Use this</Button>{i ? null : <Button onClick={() => decide(s.itemId, false, s.name)}>None of these</Button>}</span>,
-                ])
+                ]), ...(study ? [study] : [])]
               })}
             />
           </Panel>

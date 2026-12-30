@@ -9,6 +9,8 @@ import Decimal from 'decimal.js'
 import type { MaterialMatch } from '@/lib/factors/materials'
 import { offersFor, type Offer, type Offered } from '@/lib/factors/offers'
 import { PICKED } from '@/lib/factors/uslci-picked'
+import { STUDIES, type StudyKey } from '@/lib/factors/studies'
+import { studyFill, type Fill } from './weights'
 import type { SuggestionRecord, SuggestionStatus } from '@/lib/factors/catalogue'
 import { partsListed } from '@/lib/intake/map'
 import { inForce } from '@/lib/model/engine'
@@ -53,7 +55,12 @@ export interface SuggestionRow {
   partsListed: boolean
   /** Every dataset offered, best first, three at most (S5). `dataset` above is the first, when a material is stated. */
   offers: OfferRow[]
+  /** Where USLCI has nothing: a published study's estimate, with its range. */
+  study: Fill | null
 }
+
+/** Every study's figure, for a person to pick one for anything. */
+export const allStudies = (): Fill[] => (Object.keys(STUDIES) as StudyKey[]).map((k) => studyFill(k, '', false)).sort((a, b) => a.name.localeCompare(b.name))
 
 /** The items a suggestion is for: bought, no factor in force, in the Library or held by a product that uses it. */
 export function suggestionItems(ws: Workspace, asOf = today()): Array<{ item: Item; products: string[] }> {
@@ -77,7 +84,7 @@ export const keysOf = (ws: Workspace, itemId: string) => [itemId, ...ws.products
 /** What is offered for an item: nothing when a product that uses it lists the parts that go into it. */
 const offered = (ws: Workspace, item: Item): Offered & { twice: boolean } => {
   const twice = ws.products.some((p) => { const m = latestModel(p); return !!m.items[item.id] && partsListed(m, m.items[item.id]) })
-  return twice ? { offers: [], none: null, twice } : { ...offersFor(item), twice }
+  return twice ? { offers: [], none: null, study: null, twice } : { ...offersFor(item), twice }
 }
 
 type Rec = SuggestionRecord & { match: MaterialMatch; basis: Offer['basis'] }
@@ -101,7 +108,7 @@ export function recordOf(ws: Workspace, item: Item): Rec | null {
 export function suggestionRows(ws: Workspace, states: Map<string, Map<string, SuggestionStatus>> = new Map(), asOf = today()): SuggestionRow[] {
   const rank: Record<SuggestionStatus, number> = { held: 0, used: 1, declined: 2 }
   return suggestionItems(ws, asOf).map(({ item, products }) => {
-    const { offers: list, none, twice } = offered(ws, item)
+    const { offers: list, none, study, twice } = offered(ws, item)
     const recs = offerRecords(ws, item)
     const offers = list.map((o, i): OfferRow => {
       const d = PICKED[o.pick]
@@ -122,6 +129,7 @@ export function suggestionRows(ws: Workspace, states: Map<string, Map<string, Su
       dataset: first?.dataset ?? null, why: first?.why ?? null, standIn: first?.standIn ?? false,
       answer: twice ? PARTS_LISTED : first ? null : none?.answer ?? NO_MATERIAL,
       status: offers[0]?.status ?? 'held',
+      study: study ? studyFill(study.study, study.why, study.on === 'spec_sheet') : null,
     }
   })
 }

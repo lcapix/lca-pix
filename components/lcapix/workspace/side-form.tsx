@@ -73,13 +73,22 @@ export function CopyLine({ label, value, verb }: { label: string; value: string;
   )
 }
 
-/** Leaving with something typed asks first. */
+/** Leaving with something typed asks first: closing the page, a link to another page of the app, or another tab of this one. */
 export function useHold(on: boolean) {
   useEffect(() => {
     if (!on) return
     const hold = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    const go = (e: MouseEvent) => {
+      const at = (e.target as Element | null)?.closest?.('a[href], [role="tab"]')
+      if (!at || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      const stays = at instanceof HTMLAnchorElement ? (at.target && at.target !== '_self') || at.hasAttribute('download') || at.origin !== location.origin || (at.pathname === location.pathname && !!at.hash) : at.getAttribute('aria-selected') === 'true'
+      if (stays || window.confirm('What you entered is not saved. Leave it anyway?')) return
+      e.preventDefault(); e.stopPropagation()
+    }
     window.addEventListener('beforeunload', hold)
-    return () => window.removeEventListener('beforeunload', hold)
+    // Before the link's or the tab's own handler, which would already have left.
+    document.addEventListener('click', go, true)
+    return () => { window.removeEventListener('beforeunload', hold); document.removeEventListener('click', go, true) }
   }, [on])
 }
 

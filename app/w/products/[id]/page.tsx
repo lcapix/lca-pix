@@ -18,11 +18,12 @@ import { AfterUse, Parameters, Scenarios, useModelling, type Modelling } from '@
 import { stepEntries } from '@/lib/workspace/step-tree'
 import { known, moreRows, withoutAFigure } from '@/lib/workspace/known'
 import { Field, Num, Pad, Panel, Problem, Question, Table, Why, useWs, ws } from '@/components/lcapix/workspace/ws'
+import { EstimateWords, WeightAndGaps } from '@/components/lcapix/workspace/weight-map'
 import { MethodResults } from '@/components/lcapix/workspace/method-results'
 import { oneUnit, stepName } from '@/lib/ui/format'
 import { CARBON_METHOD, IMPACTS } from '@/lib/model/impacts'
 
-type Tab = 'made' | 'inventory' | 'results' | 'recipe' | 'scenarios' | 'history'
+type Tab = 'made' | 'weight' | 'inventory' | 'results' | 'recipe' | 'scenarios' | 'history'
 
 export default function ProductPage() {
   const { id } = useParams<{ id: string }>()
@@ -55,7 +56,8 @@ export default function ProductPage() {
   const ready = !!data
   useEffect(() => {
     if (!ready) return
-    const want = new URLSearchParams(window.location.search).get('step')
+    const at = new URLSearchParams(window.location.search), want = at.get('step')
+    if (at.get('tab') === 'weight') setTab('weight')
     const hit = want ? stepEntries(data.answer.draft ?? data.answer.saved).find((e) => e.op.operationId === want) : null
     if (hit) { setTab('made'); setSelected(hit.key) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -70,6 +72,8 @@ export default function ProductPage() {
   const held = (figure: 'cost' | 'carbon') => (data.check?.findings ?? []).find((f: any) => f.verdict === 'fails' && f.withholds?.includes(figure)) ?? null
   const heldCost = held('cost'), heldCarbon = held('carbon')
   const bothHeld = heldCost && heldCarbon && heldCost === heldCarbon
+  // Under 95% of the weight counted there is no carbon total (her yes of 2026-12-30): the share stands where it would.
+  const notReady = heldCarbon && data.check?.ready && !data.check.ready.ready ? data.check.ready : null
   // One version a day (Shreya, 2026-11-18): a save on the day of the latest version replaces it.
   const last = data.versions[data.versions.length - 1]
   const replacesToday = last && String(last.savedAt).slice(0, 10) === new Date().toISOString().slice(0, 10)
@@ -84,11 +88,13 @@ export default function ProductPage() {
               ? <span className="ds-stat" data-testid="no-number-cost"><span className="ds-big-word">No number</span> <span className="ds-stat-label">for cost: {heldCost.said}</span></span>
               : <span className="ds-stat"><Num v={saved.cost} unit="$" dp={cents(saved.cost)} big /> <span className="ds-stat-label" title={data.check?.covers?.cost ?? undefined}>per {per}{data.check?.covers?.cost ? `; ${data.check.covers.cost.split(',')[0]}` : ''}</span></span>}
           {/* Never a silent zero (TR-2): no carbon counted with inputs left out reads "not counted", not 0.000. */}
-          {bothHeld ? null : heldCarbon
+          {bothHeld ? null : notReady
+            ? <span className="ds-stat" data-testid="no-number-carbon"><span className="ds-big-word">Not ready</span> <span className="ds-stat-label">for carbon: {notReady.short.replace(/^not ready: /, '')}</span> <button type="button" className="ds-link" onClick={() => setTab('weight')}>Fill the gaps</button></span>
+            : heldCarbon
             ? <span className="ds-stat" data-testid="no-number-carbon"><span className="ds-big-word">No number</span> <span className="ds-stat-label">for carbon: {heldCarbon.said}</span> {/factor/.test(heldCarbon.said) && <Link className="ds-link" href="/w/library">Match its parts on the Library</Link>}</span>
             : data.notCounted.length && Number(saved.kg) === 0
             ? <span className="ds-stat"><span className="ds-big-word">Not counted</span> <span className="ds-stat-label">kg CO2e: {data.notCounted.length} input{data.notCounted.length === 1 ? '' : 's'} with no factor</span></span>
-            : <span className="ds-stat"><Num v={saved.kg} unit="kg CO2e" dp={3} big /><span className="ds-stat-label"> per {per}{data.check?.covers?.carbon ? `; ${data.check.covers.carbon}` : data.notCounted.length ? ', counted so far' : ''}</span></span>}
+            : <span className="ds-stat"><Num v={saved.kg} unit="kg CO2e" dp={3} big /><span className="ds-stat-label"> per {per}{data.check?.covers?.carbon ? `; ${data.check.covers.carbon}` : data.notCounted.length ? ', counted so far' : ''}</span><EstimateWords e={data.estimates} /></span>}
           <span className="ds-stat ds-stat-side">{data.notCounted.length ? `${withoutAFigure(data.notCounted.length)} (Results says why)` : coverageWords(shown)}{shown.questions.length ? `; ${new Set(shown.questions).size} question${new Set(shown.questions).size === 1 ? '' : 's'} for you (Results)` : ''}; {data.product.code ? `${data.product.code}, ` : ''}v{data.versions.length}{(data.product.notes ?? []).some((n: string) => / is flagged: /.test(n)) ? '; its SAP BOM is flagged (Recipe says why)' : ''}</span>
         </div>
         {data.check && <Gate check={data.check} draftCheck={data.draftCheck} />}
@@ -121,10 +127,11 @@ export default function ProductPage() {
           </div>
         )}
         <Tabs<Tab> label="Product views" selected={tab} onSelect={setTab} tabs={[
-          { id: 'made', label: 'As made' }, { id: 'inventory', label: 'Inventory' }, { id: 'results', label: 'Results' }, { id: 'recipe', label: 'Recipe' }, { id: 'scenarios', label: 'Scenarios' }, { id: 'history', label: 'History', badge: data.versions.length },
+          { id: 'made', label: 'As made' }, { id: 'weight', label: 'Weight' }, { id: 'inventory', label: 'Inventory' }, { id: 'results', label: 'Results' }, { id: 'recipe', label: 'Recipe' }, { id: 'scenarios', label: 'Scenarios' }, { id: 'history', label: 'History', badge: data.versions.length },
         ]} />
         <div style={{ marginTop: 16 }}>
           {tab === 'made' && <AsMade data={data} shown={shown} busy={busy} edit={edit} act={act} join={join} selected={selected} setSelected={setSelected} modelling={modelling} />}
+          {tab === 'weight' && <WeightAndGaps id={id} name={data.product.name} revision={data.product.revision ?? 0} onSaved={reload} />}
           {tab === 'inventory' && <><ProductInventory result={shown} lines={new Map(operationsOf(data.model, data.recipeId).flatMap((o) => o.inputs).map((i: any) => [i.id, i]))} per={data.product.name} busy={busy} edit={edit} onOpenStep={(key) => { setSelected(key); setTab('made') }} /><Parameters m={modelling} draft={!!draft} /></>}
           {tab === 'results' && <><Questions data={data} shown={shown} busy={busy} edit={edit} reload={reload} setError={setError} /><Hotspots h={data.hotspots} /><Results r={shown} notCounted={data.notCounted} id={id} unsaved={!!draft} /><AfterUse m={modelling} per={data.product.name} /></>}
           {tab === 'scenarios' && <Scenarios m={modelling} library={data.library ?? []} per={data.product.name} draft={!!draft} />}

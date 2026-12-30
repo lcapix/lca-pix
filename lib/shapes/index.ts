@@ -39,6 +39,8 @@ export interface Shape {
   unitSaidBy: 'file' | 'person'
   schema: string
   description: string
+  /** An assembly read body by body (ReadOptions.each): the bodies that gave no volume, and why. Never in the volume above. */
+  unread?: Array<{ name: string | null; copies: number; why: string }>
 }
 export type Reading = { ok: true; shape: Shape } | { ok: false; needsUnit: true } | { ok: false; needsUnit?: false; why: string }
 
@@ -47,6 +49,9 @@ export interface ReadOptions {
   unit?: SaidUnit
   /** Milliseconds allowed for the whole reading. */
   budgetMs?: number
+  /** An assembly, where each body is a part of its own: one that cannot be measured is named and left out, not the whole
+   *  file refused. Never for one part's own file, whose weight would then come out too light. */
+  each?: boolean
 }
 export const MOST_BYTES = 40 * 1024 * 1024
 export const BUDGET_MS = 25_000
@@ -56,11 +61,24 @@ const MOST_PLACED = 100_000
 class NeedsUnit extends Error {}
 
 export function readShape(buf: Buffer, opts: ReadOptions = {}): Reading {
+  if (buf.length > MOST_BYTES) return { ok: false, why: `This file is larger than ${MOST_BYTES / 1024 / 1024} MB, more than is read here.` }
+  return readShapeText(buf.toString('latin1'), opts)
+}
+
+/** Of an assembly, how long each body gets, and how long the ones that needed more get when the rest are done. */
+const FIRST_MS = 300, AGAIN_MS = 2000
+class BodyLate extends ShapeRefusal { constructor() { super('It has more faces than can be worked out in the time there is.') } }
+
+/** The same, on the file's text (one character a byte): the browser reads its own large files with this, and sends none. */
+export function readShapeText(text: string, opts: ReadOptions = {}): Reading {
   try {
-    if (buf.length > MOST_BYTES) throw new ShapeRefusal(`This file is larger than ${MOST_BYTES / 1024 / 1024} MB, more than is read here.`)
-    const until = Date.now() + (opts.budgetMs ?? BUDGET_MS)
-    const check = () => { if (Date.now() > until) throw new ShapeRefusal(`This file has more faces than can be worked out in ${Math.round((opts.budgetMs ?? BUDGET_MS) / 1000)} seconds. Export the part with less detail, or type its weight.`) }
-    return { ok: true, shape: new Reader(new Part21(buf.toString('latin1'), check), check, opts.unit ?? null).read() }
+    const clock = { until: Date.now() + (opts.budgetMs ?? BUDGET_MS), body: Infinity }
+    const check = () => {
+      const now = Date.now()
+      if (now > clock.until && !(opts.each && clock.body !== Infinity)) throw new ShapeRefusal(`This file has more faces than can be worked out in ${Math.round((opts.budgetMs ?? BUDGET_MS) / 1000)} seconds. Export the part with less detail, or type its weight.`)
+      if (now > clock.body) throw new BodyLate()
+    }
+    return { ok: true, shape: new Reader(new Part21(text, check), check, opts.unit ?? null).read(opts.each ? clock : null) }
   } catch (e) {
     if (e instanceof NeedsUnit) return { ok: false, needsUnit: true }
     if (e instanceof ShapeRefusal) return { ok: false, why: e.message }
@@ -99,7 +117,7 @@ class Reader {
 
   constructor(private readonly file: Part21, private readonly check: () => void, private readonly said: SaidUnit | null) {}
 
-  read(): Shape {
+  read(clock: { until: number; body: number } | null): Shape {
     const { file } = this
     const solids = new Map<number, Rec>()
     for (const k of SOLIDS) for (const r of file.having(k)) solids.set(r.id, r)
@@ -113,27 +131,45 @@ class Reader {
     const units = new Set<number>()
     let count = 0
     const all = [...solids.values()]
-    for (const [i, solid] of all.entries()) {
+    const unread = new Map<number, { name: string | null; copies: number; why: string }>()
+    const measure = (solid: Rec, i: number): boolean => {
       const placed = times.get(solid.id)
-      if (!placed?.size) continue // in the file, and placed nowhere
+      if (!placed?.size) return true // in the file, and placed nowhere
       const rep = holds.get(solid.id)
       const unitMm = this.unitOf(rep)
       units.add(unitMm)
       let own: ReturnType<Reader['body']>
       try { own = this.body(solid) } catch (e) {
+        if (clock && e instanceof ShapeRefusal) {
+          unread.set(i, { name: names.get(solid.id) ?? null, copies: [...placed.values()].reduce((n, c) => n + c, 0), why: e.message })
+          return !(e instanceof BodyLate)
+        }
         if (e instanceof ShapeRefusal && all.length > 1) throw new ShapeRefusal(`Body ${i + 1} of ${all.length}${names.get(solid.id) ? ` (${names.get(solid.id)})` : ''}: ${e.message}`)
         throw e
       }
+      unread.delete(i)
       for (const [scale, copies] of placed) {
         count += copies
         bodies.push({ name: names.get(solid.id) ?? null, copies, volumeMm3: own.volume * (unitMm * scale) ** 3, checked: own.checked })
       }
+      return true
     }
+    const late: number[] = []
+    for (const [i, solid] of all.entries()) {
+      if (clock) clock.body = Date.now() + (Date.now() > clock.until ? 0 : FIRST_MS)
+      if (!measure(solid, i)) late.push(i)
+    }
+    for (const i of late) {
+      if (Date.now() >= clock!.until) break
+      clock!.body = Date.now() + AGAIN_MS
+      measure(all[i], i)
+    }
+    if (!bodies.length && unread.size) throw new ShapeRefusal(`None of its ${unread.size} bodies gave a volume. ${[...unread.values()][0].why}`)
     if (!bodies.length) throw new ShapeRefusal('This STEP file has a body in it that is placed nowhere, so nothing says how many there are.')
     const unitMm = [...units][0]
     return {
       bodies, count, volumeMm3: bodies.reduce((n, b) => n + b.volumeMm3 * b.copies, 0), unitMm, unit: units.size > 1 ? [...units].map(unitWord).join(' and ') : unitWord(unitMm),
-      unitSaidBy: this.unitSaidBy, schema: file.schema, description: file.description,
+      unitSaidBy: this.unitSaidBy, schema: file.schema, description: file.description, ...(clock ? { unread: [...unread.values()] } : {}),
     }
   }
 

@@ -885,7 +885,7 @@ export interface CatalogueEntry { id: string; title: string; about: string; form
 function draftEntries(p: Product, computed: { res: ProductResult; held: string | null } | string): CatalogueEntry[] {
   // Nothing counted is put right in Library, where a factor is found for each bought item; anything else on the product.
   const none = typeof computed !== 'string' && !carrying(computed.res).length
-  const fix = none ? { label: 'Find factors in Library', href: '/w/library' } : { label: 'Open the product', href: `/w/products/${p.id}` }
+  const fix = none ? { label: 'Find factors in Library', href: '/w/library' } : typeof computed !== 'string' && computed.held?.startsWith('Not ready') ? gapsOf(p.id) : { label: 'Open the product', href: `/w/products/${p.id}` }
   const need = typeof computed === 'string' ? `it cannot be computed: ${computed}` : computed.held ?? (carrying(computed.res).length ? null : 'a carbon factor for at least one of its inputs')
   const epd = need ?? (typeof computed !== 'string' && datasetsOf(computed.res).length ? null : 'an input with a catalogue factor: a carbon figure alone gives no other result')
   const entry = (id: string, title: string, about: string, n: string | null): CatalogueEntry => ({ id: `${id}:${p.id}`, productId: p.id, title: `${p.name}: ${title}`, about, formats: ['html', 'pdf'], ready: !n, needs: n ? [n] : [], ...(n ? { fix } : {}) })
@@ -895,6 +895,9 @@ function draftEntries(p: Product, computed: { res: ProductResult; held: string |
     entry('epd', 'EPD draft', 'The results EN 15804+A2 asks for, by stage; a draft, not verified, for your own use', epd),
   ]
 }
+
+/** Where a product's uncounted parts are filled. */
+const gapsOf = (id: string) => ({ label: 'Fill the gaps', href: `/w/products/${id}?tab=weight` })
 
 export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
   const out: CatalogueEntry[] = []
@@ -910,14 +913,14 @@ export function reportCatalogue(ws: Workspace): CatalogueEntry[] {
     const verdict = productCheck(ws, p)
     const leftNeed = reportNeeds(ws, p.id)
     const warns = verdict.findings.filter((f) => f.verdict === 'warns').map((f) => f.short)
-    out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: screening LCA and cost`, about: 'Goal and scope, inventory, every impact category and interpretation (ISO 14044 section 5 order); a screening LCA, not verified', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: !leftNeed, needs: leftNeed ? [leftNeed] : [], stateable: !!leftNeed && verdict.showNumber, verdict: verdict.verdict, ...(warns.length ? { warnings: warns } : {}) })
+    out.push({ id: `product:${p.id}`, productId: p.id, title: `${p.name}: screening LCA and cost`, about: 'Goal and scope, inventory, every impact category and interpretation (ISO 14044 section 5 order); a screening LCA, not verified', formats: ['html', 'pdf', 'pptx', 'csv', 'json'], ready: !leftNeed, needs: leftNeed ? [leftNeed] : [], stateable: !!leftNeed && verdict.showNumber, verdict: verdict.verdict, ...(leftNeed?.startsWith('Not ready') ? { fix: gapsOf(p.id) } : {}), ...(warns.length ? { warnings: warns } : {}) })
     // What only the person can state at export (fossil carbon, the standards, the IPCC report) is asked there; what the
     // records lack (mass) blocks; inputs left out and a missing code make it not ready, stated at export (TR-1, TR-5).
     const pact = safe(() => pactFootprint(ws, p.id, { fossilCarbonContent: '0', crossSectoralStandards: ['ISO14067'], ipccCharacterizationFactors: ['AR6'] }))
     const STATED_AT_EXPORT = ['exemptedWhy', 'productCode']
     const needs = pact ? pact.needs.filter((n) => !['fossilCarbonContent', 'crossSectoralStandards', 'ipccCharacterizationFactors', 'exemptedWhy'].includes(n.field)) : []
     const blocking = pact ? needs.filter((n) => !STATED_AT_EXPORT.includes(n.field)).map((n) => n.why) : ['the product cannot be evaluated']
-    out.push({ id: `pact:${p.id}`, productId: p.id, title: `${p.name}: PACT v${PACT_SPEC.version} footprint`, about: 'The product footprint a customer\'s system reads (PACT data exchange), and the same as a PDF for the person who receives it; asks what only you can state', formats: ['json', 'pdf'], ready: needs.length === 0 && !!pact, needs: pact ? needs.map((n) => n.why) : blocking, stateable: !!pact && blocking.length === 0 && needs.length > 0 })
+    out.push({ id: `pact:${p.id}`, productId: p.id, title: `${p.name}: PACT v${PACT_SPEC.version} footprint`, about: 'The product footprint a customer\'s system reads (PACT data exchange), and the same as a PDF for the person who receives it; asks what only you can state', formats: ['json', 'pdf'], ready: needs.length === 0 && !!pact, needs: pact ? needs.map((n) => n.why) : blocking, stateable: !!pact && blocking.length === 0 && needs.length > 0, ...(needs.some((n) => n.why.startsWith('Not ready')) ? { fix: gapsOf(p.id) } : {}) })
     out.push(...draftEntries(p, { res: productAnswer({ ...p, draft: [] }).saved, held: withheld(verdict, 'carbon')?.said ?? null }))
   }
   // R4: cost per product (Excel), every product that can be computed, for the plant's own accountant.

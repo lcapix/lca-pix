@@ -12,6 +12,9 @@ import { Field, Pad, Problem, Question, Section, Table, Why, usd, useWs, ws } fr
 import { PREVIEWED, ReportPreview } from '@/components/lcapix/workspace/report-preview'
 import { CarbonPack } from '@/components/lcapix/workspace/carbon-pack'
 
+/** Why a report cannot be made yet; a product that is not ready says so in its own words. */
+const notYet = (r: { needs: string[] }) => { const why = r.needs.join('; '); return why.startsWith('Not ready') ? `n${why.slice(1)}` : `not yet: ${why}` }
+
 export default function ReportsPage() {
   const { data, error, setError } = useWs<any>('/reports')
   const [leftOut, setLeftOut] = useState<string | null>(null)
@@ -38,7 +41,7 @@ export default function ReportsPage() {
         <Table
           head={['Report', 'State', 'Make it']}
           rows={reports.map((r) => [
-            <span key="t" title={r.about}>{r.title}</span>, r.ready ? (r.warnings?.length ? <span key="s" title={r.warnings.join('; ')}>ready, with a warning</span> : 'ready') : r.fix ? <span key="s">not yet: {r.needs.join('; ').replace(/\.$/, '')}. <Link className="ds-link" href={r.fix.href}>{r.fix.label}</Link></span> : `not yet: ${r.needs.join('; ')}`,
+            <span key="t" title={r.about}>{r.title}</span>, r.ready ? (r.warnings?.length ? <span key="s" title={r.warnings.join('; ')}>ready, with a warning</span> : 'ready') : r.fix ? <span key="s">{notYet(r).replace(/\.$/, '')}. <Link className="ds-link" href={r.fix.href}>{r.fix.label}</Link></span> : notYet(r),
             <span key="m" style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
               {PREVIEWED.includes(r.id.split(':')[0]) ? <Button size="small" disabled={!r.ready} aria-label={`Preview ${r.title}`} onClick={() => setShown(r.id)}>Preview</Button>
                 : r.id.startsWith('pact:') ? <Button size="small" disabled={!r.ready && !r.stateable} onClick={() => setPact(r.productId)}>Export</Button>
