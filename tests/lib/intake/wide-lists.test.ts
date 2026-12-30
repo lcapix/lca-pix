@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest'
 import { answer, intake, type IntakeContext } from '@/lib/intake'
 import { partsListModel } from '@/lib/intake/map'
 import { evaluate } from '@/lib/model/engine'
+import { coverage } from '@/lib/workspace/plausibility'
+import { notCountedAll } from '@/lib/workspace/products'
 import type { ProductResult } from '@/lib/model/types'
 
 const NOTES = Array.from({ length: 18 }, (_, i) => `Notes ${i + 1}, what the person taking it apart saw of how this part is held in its place, what it is joined to and what was new about it`)
@@ -112,6 +114,15 @@ describe('a list of over thirty columns', () => {
     const of = (name: string) => Object.values(model.items).find((i) => i.name === name)?.material
     expect([of('Rear Shield'), of('Mudguard'), of('Hub')]).toEqual(['Polymer Thermoplastic PP (PP-GF40)', 'Polymer Thermoplastic PP', 'Aluminum Layer'])
   })
+  it('a part of two materials has one price for all of it, so neither material is said to have none', async () => {
+    const { r } = await read(sheet()), { res, model } = built(r)
+    const c = coverage(res, model), missing = (x: ProductResult) => notCountedAll(x).filter((i) => /no price/.test(i.why)).map((i) => i.label)
+    expect([c.notCosted, c.costShare, missing(res)]).toEqual([[], '100.0', []])
+    // With no price on the tyre itself, both of its materials are missing one.
+    const tyre = Object.values(model.items).find((i) => i.name === 'Tyre, bought whole')!, bare = { ...model, items: { ...model.items, [tyre.id]: { ...tyre, prices: [] } } }, without = evaluate(bare, 'p', { asOf: '2026-12-30' })
+    expect(missing(without)).toEqual(['Rubber', 'Steel Carbon Wrought', 'Tyre, bought whole'])
+    expect(coverage(without, bare).notCosted).toEqual(['Rubber', 'Steel Carbon Wrought', 'Tyre, bought whole'])
+  })
   it('a row numbered as a step and filed as a part is asked about: a part where it costs something, not one where it costs nothing', async () => {
     // Four more steps: five of the six are filed as work, so the sixth is told apart by it.
     const steps = Array.from({ length: 4 }, (_, i): P => ['OP', 'OEM - OP', `Set down panel ${i + 1}`, 1, null, 0])
@@ -119,5 +130,17 @@ describe('a list of over thirty columns', () => {
     const one = async (name: string, cost: number) => { const { odd, r } = await read(sheet([...ROWS, ...steps, ['OP', 'T1-Cmp', name, 1, null, cost]])); return [...Object.values(odd?.proposals ?? {}).map((v) => [v.value, v.reason]), r.read.lines.some((l) => l.fields.name === name)] }
     expect(await one('Control Unit', 12)).toEqual([['a part', `Control Unit, amount 1: ${why}`], true])
     expect(await one('Clip for the panel', 0)).toEqual([['not a part', `Clip for the panel, amount 1: ${why} and no cost`], false])
+  })
+  it('steps can be numbered of their own (OP.1, OP.2), and filed with the parts by a list that has no word for work', async () => {
+    const steps = Array.from({ length: 5 }, (_, i): P => [`OP.${i + 1}`, 'T1-Cmp', `Twist clip ${i + 1} out`, 1, null, 0])
+    const { r, odd } = await read(sheet([...ROWS.map((x): P => (x[0] === 'OP' ? ['OP.1', 'T1-Cmp', 'Disconnect the harness', 1, null, 0] : x)), ...steps]))
+    expect([odd, r.read.lines.filter((l) => /^(Twist|Disconnect)/.test(String(l.fields.name)))]).toEqual([undefined, []])
+    expect(r.read.notes?.join(' ')).toMatch(/left out, a step of the work and not a part, with no weight and no cost: 6 rows: 5, 25 to 29/)
+    expect(r.read.flags?.join(' ') ?? '').not.toMatch(/nothing one level up|one part number on parts of different names/)
+  })
+  it('a line under the list that says the total again does not hide what the total is made of', async () => {
+    const list = sheet().toString(), cells = HEAD.map((h) => (h === 'Total Mfg Cost' ? SUM.toFixed(4) : h === 'Item' ? 'Check to level' : ''))
+    const { r } = await read(Buffer.from(`${list}\n${cells.map((c) => `"${c}"`).join(',')}`), undefined)
+    expect([r.read.totals.amount, Number(Number(built(r).res.cost).toFixed(6))]).toEqual([SUM, SUM])
   })
 })

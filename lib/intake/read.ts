@@ -225,7 +225,9 @@ export function readPartsList(t: Table, roles: Roles, file: string, order = fals
   const priceIn = (cells: Record<string, string>, n: number): number | null => { const one = p ? toNumber(cells[p]) : ext && n > 0 ? toNumber(cells[ext]) : null; return one === null ? null : p ? one : Number((one / n).toPrecision(12)) }
   if (many) out.apart = true
   // What the list gives for the whole product is every other row added up, the assemblies' too: then theirs is a cost of its own.
-  const cents_ = (r: Row) => (ext ? toNumber(r.cells[ext]) ?? 0 : 0), rest = top && ext && nest ? t.rows.filter((r) => r.row !== whole) : []
+  // A line under the list that says the total again is no row of its own.
+  const cents_ = (r: Row) => (ext ? toNumber(r.cells[ext]) ?? 0 : 0), again = (r: Row) => !!top && cents_(top) > 0 && Math.abs(cents_(r) - cents_(top)) <= 0.001 * cents_(top)
+  const rest = top && ext && nest ? t.rows.filter((r) => r.row !== whole && !again(r)) : []
   const onTop = !p && !!top && cents_(top) > 0 && rest.some((r) => nest!.heads.has(r.row) && cents_(r) > 0) && Math.abs(rest.reduce((a, r) => a + cents_(r), 0) - cents_(top)) <= 0.001 * cents_(top)
   // Lines with a word for a step of the work where the others have their number: work, unless the list files them as parts.
   const steps = nest?.steps ?? new Set<number>(), work = steps.size ? workOnly(t, steps) : steps, done: string[] = [], mixOff: string[] = [], mixNot: string[] = []

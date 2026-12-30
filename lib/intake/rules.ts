@@ -456,10 +456,11 @@ function namedRoles(t: Table, profiles: ColumnProfile[], kind: Kind): Record<str
   if (minCol) take(minCol, 'minutes', 'header names minutes, and every value is a number')
   const unitCol = find((h, p) => /^(unit|units|uom|u\/m|unit of measure)$/.test(h) && text(p))
   const total = (h: string, p: ColumnProfile) => /extended|ext\b|line total|total/.test(h) && !/qty|quantity/.test(h) && !NO_MONEY.test(h) && share(p, p.numeric) > 0.9
-  // Of several totals of cost, the one that is another of them and more: "Total mfg cost" is the direct cost and the indirect.
+  // Of several totals of cost, the one that is another of them and more: "Total mfg cost" is the direct cost and the indirect. A line
+  // that gives neither of the two (the list's own total, said again under it) says nothing of it.
   const totals = [...free].filter((h) => total(low(h), byHeader.get(h)!)), amountOf = (h: string) => t.rows.map((r) => toNumber(r.cells[h] ?? '') ?? 0)
   const costs = totals.length > 2 ? totals.filter((h) => /cost/.test(low(h))).map((h) => ({ h, v: amountOf(h) })) : []
-  const all = costs.find((c) => costs.some((a) => costs.some((b) => a !== b && a !== c && b !== c && a.v.some(Boolean) && b.v.some(Boolean) && c.v.every((x, i) => Math.abs(x - a.v[i] - b.v[i]) <= 0.005 + 1e-6 * Math.abs(x)))))
+  const all = costs.find((c) => costs.some((a) => costs.some((b) => a !== b && a !== c && b !== c && a.v.some(Boolean) && b.v.some(Boolean) && c.v.every((x, i) => (!a.v[i] && !b.v[i]) || Math.abs(x - a.v[i] - b.v[i]) <= 0.005 + 1e-6 * Math.abs(x)))))
   const ext = all?.h ?? totals[0]
   if (ext) take(ext, 'extended_price', 'header says extended or total and its values are amounts')
   // A multiplier only beside a quantity: a sheet whose one number column is "Qty per unit" gives each part's quantity

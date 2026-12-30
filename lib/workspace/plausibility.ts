@@ -21,6 +21,7 @@ import Decimal from 'decimal.js'
 import { unitFamily } from '@/lib/units'
 import type { InputResult, Model, ProductResult } from '@/lib/model/types'
 import { isStepTimeBasis, itemOf, NO_CARBON } from '@/lib/model/engine'
+import { pricedWhole } from '@/lib/model/whole'
 import { oneUnit } from '@/lib/ui/format'
 
 /** D-4: ordinary losses up to 5% pass; inputs and output within a factor of two still show their number. */
@@ -56,10 +57,11 @@ const unitSaid = (res: ProductResult, name: string) => {
  * product, or null with why it is not known; packaging is marked, since a product's own mass is net (as PACT's is). R5a:
  * a delivery (a transport leg, counted in t*km) is marked too: it carries a part, it is not one, so it has no mass.
  */
-export interface WalkedInput { input: InputResult; scale: Decimal; kg: Decimal | null; why?: string; packaging: boolean; delivery: boolean }
+export interface WalkedInput { input: InputResult; scale: Decimal; kg: Decimal | null; why?: string; packaging: boolean; delivery: boolean; /** Inside a part bought at one price for all of it: its price is in that one. */ priced?: boolean }
 export function walkInputs(res: ProductResult, model: Model): WalkedInput[] {
   const out: WalkedInput[] = []
-  const walk = (r: ProductResult, scale: Decimal) => {
+  const walk = (r: ProductResult, scale: Decimal, inPrice = false) => {
+    const priced = inPrice || pricedWhole(r)
     // R9e: a step that also makes something else: the kilograms up to it stay in the product only by its share of the masses.
     let kept = D(1)
     const keptAt = new Map<string, Decimal>()
@@ -67,13 +69,13 @@ export function walkInputs(res: ProductResult, model: Model): WalkedInput[] {
     for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
       if (i.coProduct) continue
       const stays = keptAt.get(i.operationId) ?? D(1)
-      if (i.made && i.madeQuantity != null && !i.notCounted.length) { walk(i.made, scale.times(i.madeQuantity)); continue }
+      if (i.made && i.madeQuantity != null && !i.notCounted.length) { walk(i.made, scale.times(i.madeQuantity), priced); continue }
       const packaging = itemOf(model, i.itemId)?.category === 'packaging'
       const why = i.massKg != null ? undefined
         : i.made ? (i.notCounted.join('; ') || 'not in its own unit')
         : i.quantity == null ? 'no quantity stated' : 'no density or weight for it'
       const delivery = unitFamily(i.unit) === 'transport'
-      out.push({ input: i, scale, kg: i.massKg != null ? D(i.massKg).times(scale).times(stays) : null, ...(why ? { why } : {}), packaging, delivery })
+      out.push({ input: i, scale, kg: i.massKg != null ? D(i.massKg).times(scale).times(stays) : null, ...(why ? { why } : {}), packaging, delivery, ...(priced ? { priced } : {}) })
     }
   }
   walk(res, D(1))
@@ -125,20 +127,21 @@ export function coverage(res: ProductResult, model: Model): Coverage {
   // Each input not counted, its own reasons beside a plain missing price (factor), and none about the other figure.
   const costWhy: string[][] = [], carbonWhy: string[][] = []
   const own = (i: { notCounted?: string[] }, skip: RegExp) => (i.notCounted ?? []).filter((r) => !skip.test(r))
-  for (const { input: i, kg, packaging, delivery } of walkInputs(res, model)) {
+  for (const { input: i, kg, packaging, delivery, priced } of walkInputs(res, model)) {
+    const paid = i.cost != null || !!priced
     // R4: a step's known time is the basis its place's rates act on, not an input to price or count carbon for; a time
     // not known yet stays an input not counted (nothing along it can be counted).
     if (isStepTimeBasis(i)) continue
     inputs++
-    if (i.cost != null) costed++; else { notCosted.push(i.label); costWhy.push(own(i, /^(no price for |no factor for |carbon: )/)) }
+    if (paid) costed++; else { notCosted.push(i.label); costWhy.push(own(i, /^(no price for |no factor for |carbon: )/)) }
     if (i.kg != null) carboned++; else { notCarboned.push(i.label); carbonWhy.push(own(i, /^(no factor for |no price for |cost: )/)) }
-    if (i.kind === 'driver') { drivers++; if (i.cost != null) costedDrivers++; if (i.kg != null) carbonedDrivers++ }
+    if (i.kind === 'driver') { drivers++; if (paid) costedDrivers++; if (i.kg != null) carbonedDrivers++ }
     if (i.kg != null && NO_CARBON.has(itemOf(model, i.itemId)?.category ?? '')) carbonFree++
     if (i.kind !== 'component' || packaging || delivery) continue
     if (kg == null) { unknownMass++; continue }
     anyMass = true
     parts = parts.plus(kg)
-    if (i.cost != null) costKg = costKg.plus(kg)
+    if (paid) costKg = costKg.plus(kg)
     if (i.kg != null) carbonKg = carbonKg.plus(kg)
   }
   // A name on more than one line says how many ("Water, 2 lines"), so the names add up to the inputs not counted.

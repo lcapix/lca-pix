@@ -55,3 +55,10 @@ export function countedWhole(sub: ProductResult, item: Item, f: FactorValue, kgE
   first.kg = kg.toFixed()
   return { ...out, kg: kg.toFixed(), kgByRule: { ...none, [f.rule]: kg.toFixed() }, carbonOnly: ['the figure for the whole'], massKg: kgEach.toFixed() }
 }
+
+/**
+ * A part bought at one price for all of it ("Bumper, bought whole", as a parts list that prices the part and not what is in it
+ * gives it: lib/intake/map.ts). The materials and parts inside have no price of their own, and none is missing: it is in that one.
+ */
+export const pricedWhole = (r: ProductResult): boolean =>
+  [...r.operations.flatMap((o) => o.inputs), ...r.unallocated].some((i) => i.itemId === `${r.itemId}-price` && Number(i.cost ?? 0) > 0 && /, bought whole$/.test(i.label))

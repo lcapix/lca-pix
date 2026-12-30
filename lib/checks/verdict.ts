@@ -13,6 +13,7 @@
  *
  * Pure: the facts come in (an engine result, the site's bills); nothing is read or written here.
  */
+import { pricedWhole } from '@/lib/model/whole'
 import Decimal from 'decimal.js'
 import type { Model, ProductResult } from '@/lib/model/types'
 import { gridVerdict } from '@/lib/carbon/grid-verdict'
@@ -268,15 +269,16 @@ export function itemVerdicts(ws: Workspace, asOf = today()): Map<string, ObjectV
   for (const p of ws.products) {
     let res: ProductResult
     try { res = productAnswer(p, asOf).saved } catch { continue }
-    const walk = (r: ProductResult) => {
+    const walk = (r: ProductResult, inPrice = false) => {
+      const priced = inPrice || pricedWhole(r)
       for (const i of [...r.operations.flatMap((o) => o.inputs), ...r.unallocated]) {
-        if (i.made && i.madeQuantity != null && !i.notCounted.length) { walk(i.made); continue }
+        if (i.made && i.madeQuantity != null && !i.notCounted.length) { walk(i.made, priced); continue }
         const e = seen.get(i.itemId) ?? { name: i.label, noPrice: new Set<string>(), noFactor: new Set<string>(), units: new Set<string>(), products: new Set<string>(), inWhole: new Set<string>() }
         e.products.add(p.name)
         if (i.inWhole) e.inWhole.add(i.inWhole)
         for (const why of i.notCounted) {
           if (isUnitProblem(why)) e.units.add(`${p.name}: ${why}`)
-          else if (/^no price for /.test(why)) e.noPrice.add(p.name)
+          else if (/^no price for /.test(why)) { if (!priced) e.noPrice.add(p.name) }
           else if (/^no factor for /.test(why)) e.noFactor.add(p.name)
         }
         seen.set(i.itemId, e)

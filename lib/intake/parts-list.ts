@@ -619,7 +619,7 @@ const lettered = (t: Table): Set<string> | null => (outlineColumn(t) ? letters.g
 /** The number each cell of the outline's column stands at, without the letter where the list puts one after it. */
 const placed = (t: Table) => (cell: string | undefined): string => inOutline(lettered(t) ? (cell ?? '').trim().replace(WITH_LETTER, '$1') : cell)
 /** What stands in a number's place on a line that is a step of the work, and no part ("OP", as "Mfg. PN / OP Sequence #" says). */
-const A_STEP = /^(op|ops|oper|operation|step|process)\.?$/i
+const A_STEP = /^(op|ops|oper|operation|step|process)(?:[ ._-]?\d{1,4})?\.?$/i
 /**
  * An outline under a heading this reader does not know, told by its numbers alone: they go on down the list, no number stands
  * twice, and nearly every "2.1.3" has its "2.1" on a line of its own. Prices, sizes and versions do none of that. A letter

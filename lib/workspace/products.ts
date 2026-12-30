@@ -9,7 +9,7 @@
 import { clip } from '@/lib/text/clip'
 import Decimal from 'decimal.js'
 import { countsAs } from '@/lib/workspace/shares'
-import { countsWhole, wholeFactor } from '@/lib/model/whole'
+import { countsWhole, pricedWhole, wholeFactor } from '@/lib/model/whole'
 import { factorOfStudy, STUDIES, type StudyKey } from '@/lib/factors/studies'
 import { applyChanges, checkModel, currentFirst, evaluate, explode, factorOf, inForce, isPack, isPiece, isStepTimeBasis, itemsUsed, ModelError, modelOf } from '@/lib/model/engine'
 import type { Change, DatedValue, FactorValue, Input, InputResult, Item, Model, Operation, ProductResult, Recipe, Source } from '@/lib/model/types'
@@ -150,17 +150,19 @@ export function madeCount(i: { cost: string | null; kg: string | null; massKg: s
 }
 
 /** Every input not counted, inside made components too (the rover's motors sit in its sub-assemblies), with its mass for one of the product. */
-export function notCountedAll(res: ProductResult, under: string[] = [], scale = new Decimal(1), figure: 'any' | 'carbon' = 'any'): Array<{ label: string; why: string; under: string | null; massKg: string | null }> {
+export function notCountedAll(res: ProductResult, under: string[] = [], scale = new Decimal(1), figure: 'any' | 'carbon' = 'any', paid = false): Array<{ label: string; why: string; under: string | null; massKg: string | null }> {
   const out: Array<{ label: string; why: string; under: string | null; massKg: string | null }> = []
   // R4: 'carbon' is the inputs whose carbon is not counted, with only their carbon reasons: a missing price is the cost's,
   // and a step's time carries no carbon of its own (the rates along it are priced, LANG-7).
-  const why = (i: ProductResult['unallocated'][number]) => (figure === 'carbon' ? [carbonWhy(i)].filter(Boolean) : i.notCounted)
-  const missing = (i: ProductResult['unallocated'][number]) => (isStepTimeBasis(i) ? false : figure === 'carbon' && i.kind !== 'time' ? i.kg == null : i.notCounted.length > 0)
+  // Inside a part bought at one price for all of it, nothing's price is missing.
+  const priced = paid || pricedWhole(res), counted = (i: ProductResult['unallocated'][number]) => (priced ? i.notCounted.filter((x) => !/^no price for /.test(x)) : i.notCounted)
+  const why = (i: ProductResult['unallocated'][number]) => (figure === 'carbon' ? [carbonWhy(i)].filter(Boolean) : counted(i))
+  const missing = (i: ProductResult['unallocated'][number]) => (isStepTimeBasis(i) ? false : figure === 'carbon' && i.kind !== 'time' ? i.kg == null : counted(i).length > 0)
   const add = (i: ProductResult['unallocated'][number]) => out.push({ label: i.label, why: why(i).join('; ') || 'no factor', under: under.length ? under.join(' > ') : null, massKg: i.massKg == null ? null : new Decimal(i.massKg).times(scale).toFixed() })
   for (const o of res.operations) for (const i of o.inputs) {
     // A made part its recipe cannot use (a premix made per kg, used by the litre with no density) is named whole.
     if (i.made && missing(i) && why(i).length) add(i)
-    else if (i.made) out.push(...notCountedAll(i.made, [...under, i.label], scale.times(madeCount(i)), figure))
+    else if (i.made) out.push(...notCountedAll(i.made, [...under, i.label], scale.times(madeCount(i)), figure, priced))
     else if (missing(i)) add(i)
   }
   for (const i of res.unallocated) if (missing(i)) add(i)
