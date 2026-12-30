@@ -157,6 +157,18 @@ describe('a figure with nothing counted, and what a figure covers (G3-3, G3-5)',
     expect(g.coversShort.cost).toBe('3 of 4 inputs')
     expect(f.said).toMatch(/^The cost counts the 3 of 4 inputs with a price: 620 g of parts; /)
   })
+  it('most parts with no known weight: no share of the few that do is given (the drone of the first walk, 132 of 138)', () => {
+    const m = paint({ binderFactor: false })
+    for (const id of ['a', 'b', 'c', 'd', 'e']) {
+      m.items[`x${id}`] = item({ id: `x${id}`, name: `Unweighed ${id}` })
+      m.recipes.r.operations[0].inputs.push({ id: `x${id}`, itemId: `x${id}`, label: `Unweighed ${id}`, kind: 'component', quantity: '100', unit: 'piece', source: src })
+    }
+    const g = verdict(m), f = g.findings.find((x) => x.check === 'carbon_coverage')!
+    // The pigment's 620 g of the 1.28 kg weighed has a factor: never "covers 48.4%" with five parts of nine unweighed.
+    expect(g.covers.carbon).toMatch(/^covers \d of 9 inputs: 620 g of parts; 5 parts have no weight, so the share of the whole is not known$/)
+    expect(g.coversShort.carbon).toMatch(/^\d of 9 inputs$/)
+    expect(f.said).toMatch(/^The carbon counts the \d of 9 inputs with a factor: 620 g of parts; /)
+  })
   it('no part with a known weight: the share of the mass is not known, and it says why', () => {
     const m = paint({ binderDensity: null, pigmentFactor: false })
     m.items.pigment.prices = []

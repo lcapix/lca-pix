@@ -522,6 +522,9 @@ the electricity bills of a wastewater plant (City of Bloomington, Indiana, open 
 **The second walk, from another empty company, on the build with the fixes:** the drone's list needs one choice (its "category" is the assembly), its materials arrive, and with six parts weighed and matched
 it shows 8.627 kg CO2e for 6 of its 138 inputs, which is the sum by hand. The other 132 stay "not known".
 
+**The third walk** went through the same steps again to make the click-through. It found one more: with six parts weighed and one of them matched, the drone's carbon was said to cover
+"567.8 g of the 1.653 kg its parts weigh (34.3%)", with nothing said of the 132 parts that have no weight. Where most inputs have no weight, no share is given now: "1 of 138 inputs".
+
 **On the known lists:** 468 parts-list tabs and 520 tabs read again. No count of lines or pieces moved, and no amount but the grams above. In `odd-rows.test.ts` one check reads "Material" from its new field.
 
 **Not proven.** No file is a customer's, and the company is stitched together. The site's energy is not shared to the products, as there is no production record, so no figure of energy per product is shown.
